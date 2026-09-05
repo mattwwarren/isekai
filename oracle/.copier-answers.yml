@@ -1,0 +1,13 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: 2809002c99242c9450218d5100a95a93b4acf34a
+_src_path: gh:mattwwarren/fastapi-template
+auth_enabled: false
+cors_origins: http://localhost:3000
+description: A FastAPI microservice
+enable_activity_logging: true
+enable_metrics: true
+multi_tenant: false
+port: 8000
+project_name: isekai-oracle
+project_slug: isekai_oracle
+storage_provider: local

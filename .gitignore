@@ -16,8 +16,22 @@ export_credentials.cfg
 data_*/
 mono_crash.*.json
 
+# gdUnit4 test-run output
+game/reports/
+
+# Python / oracle
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+
 # isekai
 wiki/local/
 wiki/private/
 .claude/settings.local.json
+.claude/cw-context.json
+.claude/cw-context.json.lock
 CLAUDE.local.md
