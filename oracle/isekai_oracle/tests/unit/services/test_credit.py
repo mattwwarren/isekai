@@ -127,7 +127,7 @@ class TestDifficultyWeight:
         event = make_event(
             verb=Verb.INTIMIDATE,
             target="npc:warden-1",
-            ctx=make_ctx(target_will_pct=0.0, telegraph_tier=3, enemies_in_range=0),
+            ctx=make_ctx(hp_pct=100.0, target_will_pct=0.0, telegraph_tier=3, enemies_in_range=0),
         )
 
         assert difficulty_weight(event) == pytest.approx(1.0)
@@ -136,7 +136,7 @@ class TestDifficultyWeight:
         event = make_event(
             verb=Verb.SOOTHE,
             target="npc:warden-1",
-            ctx=make_ctx(target_will_pct=None, telegraph_tier=0, enemies_in_range=0),
+            ctx=make_ctx(hp_pct=100.0, target_will_pct=None, telegraph_tier=0, enemies_in_range=0),
         )
 
         assert difficulty_weight(event) == pytest.approx(1.0)
