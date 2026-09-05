@@ -19,6 +19,10 @@ Do not `pre-commit install` here; the repo uses worktrees and the hook would
 land in the shared `.git`. Run `uv run pre-commit run --all-files` manually or
 rely on CI.
 
+Auth is disabled (`auth_enabled=false`, `AuthMiddleware`/`TenantIsolationMiddleware`
+commented out in `main.py`), so `GET /organizations` and `GET /memberships`
+401 for every caller until the auth-enablement follow-up lands.
+
 ## Template Variables
 
 See [fastapi-template's `copier.yaml`](https://github.com/mattwwarren/fastapi-template)
