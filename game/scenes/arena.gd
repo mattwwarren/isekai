@@ -49,8 +49,25 @@ func _spawn_player_node(peer_id: int) -> PlayerActor:
 	player.name = "Player%d" % peer_id
 	player.actor_id = "player:%d" % peer_id
 	player.owner_peer_id = peer_id
+	# Two constraints hold this block's shape, and neither is visible from the
+	# lines themselves:
+	#
+	# 1. `get_node(...)` by name, not `Actor`'s typed `verb_controller` /
+	#    `@onready` accessors — the node has not entered the tree yet, so
+	#    `_ready` has not run and every `@onready` var here is still null.
+	#    "Simplifying" these to `player.verb_controller` null-crashes at spawn.
+	# 2. The recursive `set_multiplayer_authority(peer_id)` must come *before*
+	#    the per-node overrides below. It walks the whole subtree, so running it
+	#    after would stomp both of them back to the owning peer.
+	#
+	# The synchronizer override is the same D-AUTH split as VerbController's: a
+	# MultiplayerSynchronizer only pushes from whoever holds its own authority,
+	# so the server-owned half of the body (hp, will, disposition,
+	# height_layer) needs a synchronizer that is still the server's, or those
+	# fields silently stop replicating server -> client.
 	player.set_multiplayer_authority(peer_id)
 	player.get_node("VerbController").set_multiplayer_authority(1)
+	player.get_node("ServerStateSynchronizer").set_multiplayer_authority(1)
 	return player
 
 

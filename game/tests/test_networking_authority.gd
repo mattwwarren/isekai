@@ -162,6 +162,46 @@ func test_a_non_host_peers_own_body_is_its_own_movement_authority() -> void:
 	)
 
 
+## The mirror image of the movement test above: hp, will, disposition and
+## height_layer are only ever written on the authority, so they have to travel
+## server -> client. Nothing else in this suite asserts that direction — the
+## position case flows the other way — which is exactly how a split-authority
+## change once silently stopped all four from replicating at all.
+func test_server_owned_state_replicates_to_the_client() -> void:
+	await _connect()
+	var peer_id := _client_api.get_unique_id()
+	_server_arena.spawn_player(peer_id)
+	await _pump_until(func() -> bool: return _client_arena.actor_for_peer(peer_id) != null)
+
+	var server_actor: Actor = _server_arena.actor_for_peer(peer_id)
+	# Through the real authoritative path, not a property poke: `crouch`
+	# resolves on the server's VerbController and that is what moves the layer.
+	server_actor.verb_controller.request_verb("crouch", {})
+	server_actor.take_damage(25.0)
+	var expected_hp := server_actor.hp
+
+	var client_actor: Actor = _client_arena.actor_for_peer(peer_id)
+	await _pump_until(
+		func() -> bool:
+			return (
+				client_actor.height_layer == HeightLayer.CROUCHED
+				and is_equal_approx(client_actor.hp, expected_hp)
+			)
+	)
+	(
+		assert_int(client_actor.height_layer)
+		. override_failure_message("a server-side crouch never reached the client")
+		. is_equal(HeightLayer.CROUCHED)
+	)
+	(
+		assert_float(client_actor.hp)
+		. override_failure_message(
+			"server holds hp %f, client still reads %f" % [expected_hp, client_actor.hp]
+		)
+		. is_equal_approx(expected_hp, 0.001)
+	)
+
+
 func _connect() -> int:
 	_server_peer = ENetMultiplayerPeer.new()
 	assert_int(_server_peer.create_server(0, 4)).is_equal(OK)
