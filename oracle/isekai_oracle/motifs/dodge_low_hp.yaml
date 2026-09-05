@@ -1,0 +1,12 @@
+# Staying mobile when nearly dead. hp_pct is the contract's 0-100 Percent.
+id: dodge_low_hp
+kind: context
+window_ms: 1000
+threshold: 8
+decay_half_life_s: 180
+pattern:
+  verb: dodge
+  where:
+    field: hp_pct
+    op: lt
+    value: 25

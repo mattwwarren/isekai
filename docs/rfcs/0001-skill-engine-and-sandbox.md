@@ -203,7 +203,7 @@ engine independently. Wave 3 joins them.
 - **Scope:** D-MOTIF
 - **Acceptance:**
   - Compiler accepts all four motif kinds (sequence, context, frequency, social) and rejects malformed motifs with a message naming the field.
-  - At least eight shipped motifs in `oracle/motifs/*.yaml` covering dodge-then-strike, dodge under 25 percent HP, three dodges in two seconds, persuade after observe on the same target, and four more spanning the social verbs.
+  - At least eight shipped motifs in `oracle/isekai_oracle/motifs/*.yaml` covering dodge-then-strike, dodge under 25 percent HP, three dodges in two seconds, persuade after observe on the same target, and four more spanning the social verbs.
   - Tracker maintains per-actor hit counts with recency decay and emits a crossing exactly once per threshold; a replay test on a recorded event stream produces a deterministic crossing list.
   - Model-mined motifs pass through the same compiler with no special path (proven by a test that compiles a motif document rather than a YAML file).
 
