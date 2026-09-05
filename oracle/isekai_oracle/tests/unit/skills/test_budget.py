@@ -84,7 +84,7 @@ def test_aura_scalar_is_discounted_when_conditional() -> None:
 @pytest.mark.parametrize("tier", [0, 1, 2, 3])
 @pytest.mark.parametrize("depth", [0, 1, 2, 5])
 def test_compute_budget_formula(tier: int, depth: int) -> None:
-    assert budget._compute_budget(tier, depth) == pytest.approx(1.0 + 0.5 * tier + 0.25 * depth)
+    assert budget.compute_budget(tier, depth) == pytest.approx(1.0 + 0.5 * tier + 0.25 * depth)
 
 
 def test_resolve_budget_under_budget_is_unscaled() -> None:
@@ -183,11 +183,30 @@ def test_compositional_effects_below_their_floor_are_pinned(weak: Effect, neutra
     assert resolution.power_total <= DEFAULT_BUDGET
 
 
+def test_two_pinned_compositional_effects_alongside_a_scalable_one() -> None:
+    chain = make_chain(window_ms=50)
+    convert = make_convert(ratio=0.05)
+    scalable = make_simple(target="verb.strike.power", op="mul", value=3.0)
+    effects: list[Effect] = [chain, convert, scalable]
+
+    resolution = budget.resolve_budget(effects, DEFAULT_BUDGET)
+
+    pinned_chain, pinned_convert, resolved_scalable = resolution.effects
+    assert isinstance(pinned_chain, ChainEffect)
+    assert isinstance(pinned_convert, ConvertEffect)
+    assert isinstance(resolved_scalable, SimpleEffect)
+    assert pinned_chain.window_ms == clamps.CHAIN_WINDOW_MS_CLAMP[0]
+    assert pinned_convert.ratio == pytest.approx(clamps.CONVERT_RATIO_CLAMP[0])
+    assert 1.0 < resolved_scalable.value < 3.0
+    assert resolution.power_total <= DEFAULT_BUDGET
+    assert resolution.unreachable is False
+
+
 def test_aura_only_at_neutral_fits_default_budget() -> None:
     neutral = budget._at_neutral(make_aura(radius=250.0, disposition_delta=0.4))
 
     assert budget.normalize_effect(neutral) == pytest.approx(64 / 100)
-    assert budget.normalize_effect(neutral) <= budget._compute_budget(0, 0)
+    assert budget.normalize_effect(neutral) <= budget.compute_budget(0, 0)
 
 
 def test_scaling_preserves_ratios() -> None:

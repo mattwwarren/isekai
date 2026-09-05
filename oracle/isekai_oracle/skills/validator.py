@@ -58,7 +58,7 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
     if forbidden:
         return _rejected(skill_doc, forbidden, scaled_by=1.0, power=0.0)
 
-    allowance = budget._compute_budget(difficulty_tier, lineage_depth)
+    allowance = budget.compute_budget(difficulty_tier, lineage_depth)
     resolution = budget.resolve_budget(skill.effects, allowance)
 
     if resolution.unreachable:

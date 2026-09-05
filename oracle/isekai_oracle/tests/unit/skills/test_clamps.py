@@ -108,7 +108,7 @@ def test_mul_on_an_attribute_is_a_violation() -> None:
         (make_aura(radius=120.0, disposition_delta=0.2), True),
         (make_aura(radius=20.0), False),
         (make_aura(radius=400.0), False),
-        (make_aura(disposition_delta=-3.0), False),
+        (make_aura(disposition_delta=-12.0), False),
     ],
     ids=[
         "chain-legal",

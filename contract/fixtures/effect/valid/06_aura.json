@@ -1,6 +1,6 @@
 {
   "form": "aura",
   "radius": 120,
-  "disposition_delta": -12,
+  "disposition_delta": -0.3,
   "when": { "field": "telegraph_tier", "op": "ge", "value": 2 }
 }

@@ -4,7 +4,7 @@ Sits after the contract layer -- the document is already schema-shaped by the
 time anything here has an opinion about whether it is *fair*.
 """
 
-from isekai_oracle.skills.budget import BudgetResolution, normalize_effect, power_total, resolve_budget
+from isekai_oracle.skills.budget import BudgetResolution, compute_budget, normalize_effect, power_total, resolve_budget
 from isekai_oracle.skills.clamps import CLAMPS, Clamp, allowed_range, violation
 from isekai_oracle.skills.validator import ValidationError, ValidationResult, validate
 
@@ -15,6 +15,7 @@ __all__ = [
     "ValidationError",
     "ValidationResult",
     "allowed_range",
+    "compute_budget",
     "normalize_effect",
     "power_total",
     "resolve_budget",

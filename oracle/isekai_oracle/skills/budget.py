@@ -48,7 +48,7 @@ NEUTRAL_ADDEND = 0.0
 NEUTRAL_CHAIN_WINDOW_MS = clamps.CHAIN_WINDOW_MS_CLAMP[0]
 NEUTRAL_CONVERT_RATIO = clamps.CONVERT_RATIO_CLAMP[0]
 NEUTRAL_AURA_RADIUS = clamps.AURA_RADIUS_CLAMP[0]
-NEUTRAL_AURA_DISPOSITION_DELTA = 0.0
+NEUTRAL_AURA_DISPOSITION_DELTA = sum(clamps.AURA_DISPOSITION_DELTA_CLAMP) / 2
 
 
 @dataclass(frozen=True)
@@ -115,7 +115,7 @@ def resolve_budget(effects: Sequence[Effect], budget: float) -> BudgetResolution
     )
 
 
-def _compute_budget(difficulty_tier: int, lineage_depth: int) -> float:
+def compute_budget(difficulty_tier: int, lineage_depth: int) -> float:
     return BASE_BUDGET + TIER_BUDGET_STEP * difficulty_tier + LINEAGE_BUDGET_STEP * lineage_depth
 
 
