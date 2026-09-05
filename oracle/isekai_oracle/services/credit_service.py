@@ -1,0 +1,145 @@
+"""Event ingest and proficiency persistence (RFC 0001 D-CREDIT, R9).
+
+The math lives in :mod:`isekai_oracle.services.credit`; this module owns only
+the ordering, the idempotency ledger, the row lock, and the writes.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
+
+from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.event import Event
+from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.core.metrics import verb_proficiency_updates_total
+from isekai_oracle.models.ingested_event import IngestedEvent
+from isekai_oracle.models.verb_proficiency import ProficiencyDelta, VerbProficiency
+from isekai_oracle.services.credit import proficiency_from_use_count, use_count_delta
+
+LOGGER = logging.getLogger(__name__)
+
+
+def _group_by_actor(events: list[Event]) -> dict[str, list[Event]]:
+    """Bucket events per actor, each bucket ordered by ``t_ms``.
+
+    Credit is order-sensitive only in what each event's snapshot reports, but
+    R9 makes per-actor ``t_ms`` order the contract, so a caller handing us a
+    batch out of order still gets a coherent history back.
+    """
+    grouped: dict[str, list[Event]] = defaultdict(list)
+    for event in events:
+        grouped[event.actor].append(event)
+    return {actor: sorted(actor_events, key=lambda event: event.t_ms) for actor, actor_events in grouped.items()}
+
+
+async def _claim_event(session: AsyncSession, event_id: str) -> bool:
+    """Record ``event_id`` in the ledger, returning False if already present.
+
+    ``ON CONFLICT DO NOTHING ... RETURNING`` makes the check and the claim one
+    statement, so two concurrent ingest calls carrying the same event cannot
+    both decide they are the first.
+    """
+    statement = (
+        pg_insert(IngestedEvent)
+        .values(event_id=event_id)
+        .on_conflict_do_nothing(index_elements=["event_id"])
+        .returning(col(IngestedEvent.event_id))
+    )
+    result = await session.execute(statement)
+    return result.scalar_one_or_none() is not None
+
+
+async def _lock_proficiency_row(session: AsyncSession, actor: str, verb: Verb) -> VerbProficiency:
+    """Fetch the ``(actor, verb)`` row under ``SELECT ... FOR UPDATE``, creating it first.
+
+    The insert is the same claim idiom as the ledger: it settles the first-write
+    race so the following select is guaranteed a row to lock. Holding that lock
+    for the read-modify-write is what keeps two ingest paths (a live stream and
+    a backfill, say) from losing one another's ``use_count`` increment.
+    """
+    await session.execute(
+        pg_insert(VerbProficiency)
+        .values(actor=actor, verb=verb, use_count=0.0, proficiency=proficiency_from_use_count(0.0))
+        .on_conflict_do_nothing(index_elements=["actor", "verb"])
+    )
+    result = await session.execute(
+        select(VerbProficiency)
+        .where(col(VerbProficiency.actor) == actor, col(VerbProficiency.verb) == verb)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    row: VerbProficiency = result.scalar_one()
+    return row
+
+
+async def _credit_event(session: AsyncSession, event: Event) -> ProficiencyDelta:
+    """Apply one event's credit to its locked row and snapshot the result."""
+    row = await _lock_proficiency_row(session, event.actor, event.verb)
+    credit = use_count_delta(event)
+    row.use_count += credit
+    row.proficiency = proficiency_from_use_count(row.use_count)
+    session.add(row)
+    await session.flush()  # type: ignore[attr-defined]
+    return ProficiencyDelta(
+        actor=row.actor,
+        verb=row.verb,
+        use_count=row.use_count,
+        proficiency=row.proficiency,
+        credit=credit,
+    )
+
+
+async def ingest(session: AsyncSession, events: list[Event]) -> list[ProficiencyDelta]:
+    """Credit a batch of events to per-actor, per-verb proficiency.
+
+    Idempotent on ``event.id``: a replayed event is skipped entirely, credits
+    nothing, and increments no metric. Returns one delta per *credited* event,
+    in per-actor ``t_ms`` order.
+    """
+    deltas: list[ProficiencyDelta] = []
+    credited: list[Event] = []
+    skipped_duplicates = 0
+
+    for actor_events in _group_by_actor(events).values():
+        for event in actor_events:
+            if not await _claim_event(session, event.id):
+                skipped_duplicates += 1
+                continue
+            deltas.append(await _credit_event(session, event))
+            credited.append(event)
+
+    await session.commit()
+
+    # Metrics after the commit succeeds, per core/metrics.py's usage guidelines:
+    # a counter incremented for a write that then rolls back is a lie.
+    for event in credited:
+        verb_proficiency_updates_total.labels(verb=event.verb.value, outcome=event.outcome.value).inc()
+
+    LOGGER.info(
+        "proficiency_ingested",
+        extra={
+            **get_logging_context(),
+            "actor": sorted({event.actor for event in events}),
+            "events": len(events),
+            "updated_rows": len(deltas),
+            "skipped_duplicates": skipped_duplicates,
+        },
+    )
+
+    return deltas
+
+
+async def get_verb_proficiencies(session: AsyncSession, actor: str) -> dict[Verb, float]:
+    """Persisted proficiencies for one actor, keyed by verb.
+
+    Only verbs the actor has actually used appear; callers wanting the
+    untrained baseline for the rest get it from ``credit.attribute_means``.
+    """
+    result = await session.execute(select(VerbProficiency).where(col(VerbProficiency.actor) == actor))
+    return {row.verb: row.proficiency for row in result.scalars().all()}
