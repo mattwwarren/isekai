@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
   GODOT_VERSION: 4.7.2-stable
   GDTOOLKIT_VERSION: 4.5.0
@@ -13,6 +16,7 @@ jobs:
   oracle:
     name: oracle
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: oracle
@@ -39,6 +43,7 @@ jobs:
   game:
     name: game
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
