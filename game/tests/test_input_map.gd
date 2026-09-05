@@ -20,6 +20,7 @@ const EXPECTED_KEYS := {
 const EXPECTED_MOUSE_BUTTONS := {
 	"strike": MOUSE_BUTTON_LEFT,
 	"block": MOUSE_BUTTON_RIGHT,
+	"social_menu": MOUSE_BUTTON_MIDDLE,
 }
 
 
