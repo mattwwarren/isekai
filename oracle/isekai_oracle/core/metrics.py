@@ -140,4 +140,10 @@ activity_log_entries_created = Counter(
     ["resource_type", "action"],
 )
 
+verb_proficiency_updates_total = Counter(
+    "verb_proficiency_updates_total",
+    "Total number of verb proficiency updates",
+    ["verb", "outcome"],
+)
+
 metrics_app = make_asgi_app()
