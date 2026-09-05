@@ -7,7 +7,10 @@ extends GdUnitTestSuite
 const STEP := 1.0 / 60.0
 ## The opening distance `game_bootstrap.gd` actually spawns at: 8 tiles.
 const APPROACH_START_PX := 256.0
+## Three seconds at the project's 60Hz physics tick.
 const APPROACH_BUDGET_FRAMES := 180
+## Well outside the widest aggro radius, so the parked square stays idle.
+const FIXTURE_PARK_PX := 2000.0
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -121,17 +124,32 @@ func test_the_telegraph_bar_tracks_progress() -> void:
 ## `strike.range` is melee balance data, far shorter than the opening distance
 ## — without a wider aggro radius and an approach, an enemy spawned across the
 ## arena stands still forever and B1 has no fight in it.
+##
+## The one case in this suite that cannot use the manual `tick()` drive the
+## others do: `CharacterBody2D.move_and_slide()` takes no delta and reads the
+## engine's own, and outside a physics frame that is the *process* delta, not
+## the 1/60 a caller passes to `_physics_process`. Driving it by hand advances
+## the body by whatever the last rendered frame happened to cost, so "three
+## seconds" would measure nothing. Awaiting real physics frames is what makes
+## the budget below an actual budget — and it exercises the authority-gated
+## `_physics_process` path the running game uses rather than a hand-rolled
+## substitute for it.
 func test_the_enemy_approaches_and_reaches_strike_range_within_three_seconds() -> void:
+	# The arena opens with one enemy, and this is the only test in the suite
+	# whose bodies actually travel: the shared fixture square is parked in
+	# melee range, where it would both screen the player from the approach and
+	# shove them off the mark it is measured from. Moved before the first
+	# awaited frame, so no physics step ever sees the two overlapping.
+	_enemy.global_position = _player.global_position + Vector2(0.0, -FIXTURE_PARK_PX)
 	var enemy: EnemySquare = auto_free(TestSupport.make_enemy())
 	add_child(enemy)
 	enemy.global_position = _player.global_position + Vector2(APPROACH_START_PX, 0.0)
 	var reached := false
 	for _frame in APPROACH_BUDGET_FRAMES:
-		enemy.tick(STEP)
-		enemy.movement_component._physics_process(STEP)
 		if enemy.state == EnemySquare.State.TELEGRAPH:
 			reached = true
 			break
+		await get_tree().physics_frame
 	(
 		assert_bool(reached)
 		. override_failure_message(

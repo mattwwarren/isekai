@@ -5,13 +5,14 @@ extends Actor
 ## `strike` verb and the same authoritative controller the player uses, so the
 ## verb set stays at thirteen (D-VERBS) rather than growing an "enemy attack".
 
-enum State { IDLE, TELEGRAPH, RESOLVE, COOLDOWN }
+enum State { IDLE, APPROACH, TELEGRAPH, RESOLVE, COOLDOWN }
 
 const IDLE_MS := 700
 const COOLDOWN_MS := 900
 
 @export
 var telegraph_params: TelegraphParams = preload("res://resources/defaults/telegraph_params.tres")
+@export var enemy_params: EnemyParams = preload("res://resources/defaults/enemy_params.tres")
 @export var tier := 0
 
 var state := State.IDLE
@@ -29,6 +30,7 @@ var _telegraph_filled := false
 func _ready() -> void:
 	super()
 	telegraph_params = telegraph_params.duplicate(true)
+	enemy_params = enemy_params.duplicate(true)
 
 
 func _physics_process(delta: float) -> void:
@@ -46,6 +48,8 @@ func tick(delta: float) -> void:
 		State.IDLE:
 			if _elapsed_ms >= IDLE_MS:
 				_consider_attacking()
+		State.APPROACH:
+			_tick_approach()
 		State.TELEGRAPH:
 			_tick_telegraph()
 		State.COOLDOWN:
@@ -98,14 +102,47 @@ func _resolve_attack() -> void:
 ## a motif. B1's enemy waits until something is actually in reach.
 func _consider_attacking() -> void:
 	var opponent := _nearest_opponent()
-	if opponent == null:
+	if opponent != null:
+		begin_telegraph(tier, opponent)
+		return
+	var distant := _nearest_opponent_in_aggro_range()
+	if distant == null:
 		_elapsed_ms = 0.0
 		return
-	begin_telegraph(tier, opponent)
+	attack_target = distant
+	_enter(State.APPROACH)
+
+
+## Closing the gap, at a fraction of a walk so the approach itself is readable.
+## The stop condition is `_nearest_opponent()` — the same strike-range check
+## that gates the telegraph — so movement can never stop somewhere the attack
+## decision disagrees with and leave the square stalled just out of reach.
+func _tick_approach() -> void:
+	var opponent := _nearest_opponent()
+	if opponent != null:
+		begin_telegraph(tier, opponent)
+		return
+	opponent = _nearest_opponent_in_aggro_range()
+	if opponent == null:
+		_enter(State.IDLE)
+		return
+	attack_target = opponent
+	var toward := opponent.global_position - global_position
+	if toward.is_zero_approx():
+		return
+	movement_component.input_direction = toward.normalized()
+	movement_component.speed_scale = enemy_params.approach_speed_factor
 
 
 func _nearest_opponent() -> Actor:
 	var reach: float = verb_controller.verb_params.strike.range
+	return nearest_peer_in_range(reach, func(other: Actor) -> bool: return other is EnemySquare)
+
+
+## The wider radius the square notices you from, as opposed to the melee reach
+## it can actually hit you from.
+func _nearest_opponent_in_aggro_range() -> Actor:
+	var reach: float = enemy_params.aggro_range
 	return nearest_peer_in_range(reach, func(other: Actor) -> bool: return other is EnemySquare)
 
 
@@ -116,7 +153,16 @@ func _update_bars() -> void:
 	_telegraph_bar.value = telegraph_progress()
 
 
+## Every exit from APPROACH stops the body here rather than at each call site,
+## so a state added later cannot forget to and leave the square drifting.
 func _enter(next_state: State) -> void:
 	state = next_state
 	_elapsed_ms = 0.0
 	_telegraph_filled = false
+	if next_state != State.APPROACH:
+		_stop_moving()
+
+
+func _stop_moving() -> void:
+	movement_component.input_direction = Vector2.ZERO
+	movement_component.speed_scale = 1.0

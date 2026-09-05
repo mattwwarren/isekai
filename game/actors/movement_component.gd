@@ -12,6 +12,10 @@ var movement_params: MovementParams = preload("res://resources/defaults/movement
 
 var mode := Mode.WALK
 var input_direction := Vector2.ZERO
+## Scales whichever mode's ceiling applies, so a body can move at a fraction of
+## a walk without inventing a fourth Mode for it. 1.0 leaves every existing
+## caller untouched.
+var speed_scale := 1.0
 
 @onready var _body := get_parent() as CharacterBody2D
 
@@ -28,13 +32,13 @@ func _physics_process(delta: float) -> void:
 
 
 func max_speed() -> float:
+	var ceiling := movement_params.walk_max_speed
 	match mode:
 		Mode.SPRINT:
-			return movement_params.sprint_max_speed
+			ceiling = movement_params.sprint_max_speed
 		Mode.SNEAK:
-			return movement_params.sneak_max_speed
-		_:
-			return movement_params.walk_max_speed
+			ceiling = movement_params.sneak_max_speed
+	return ceiling * speed_scale
 
 
 ## Pure in its arguments so the coast after a sprint can be asserted without a
