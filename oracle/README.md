@@ -1,23 +1,17 @@
-# FastAPI Template (Copier Branch)
+# isekai-oracle
 
-This branch contains the Copier template version of fastapi-template.
+FastAPI backend for isekai (異世界). Owns motif detection, skill invention,
+validation, balance, floors, personas, and persistence — never on the game's
+frame hot path.
 
-## Usage
+Generated from [fastapi-template](https://github.com/mattwwarren/fastapi-template)
+via Copier; see `.copier-answers.yml` for the generation parameters. Unlike a
+plain template checkout, this directory is a real, hand-editable service —
+edit it directly.
 
-Create a new project from this template:
-
-```bash
-copier copy gh:mattwwarren/fastapi-template --vcs-ref copier my-new-project
-```
-
-Or with specific options:
-
-```bash
-copier copy gh:mattwwarren/fastapi-template --vcs-ref copier my-new-project \
-  --data project_name="My API Service" \
-  --data auth_enabled=true \
-  --data auth_provider=ory
-```
+See the repo root [`CLAUDE.md`](../CLAUDE.md) and
+[RFC 0001](../docs/rfcs/0001-skill-engine-and-sandbox.md) for the contract
+this service implements.
 
 ## Development
 
@@ -27,13 +21,5 @@ rely on CI.
 
 ## Template Variables
 
-See `copier.yaml` for all available configuration options.
-
-## Source
-
-This branch is auto-generated from the main branch.
-Do not edit this branch directly - make changes in main and they will be
-published here automatically on release.
-
-See the [main branch](https://github.com/mattwwarren/fastapi-template) for
-development instructions and contribution guidelines.
+See [fastapi-template's `copier.yaml`](https://github.com/mattwwarren/fastapi-template)
+for the full set of options this service was generated with.
