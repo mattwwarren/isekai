@@ -1,0 +1,21 @@
+[
+  {
+    "actor": "player",
+    "motif_id": "parry_then_strike",
+    "score": 8.706960075485796,
+    "difficulty_tier": 2,
+    "event_ids": [
+      "a-parry-8",
+      "a-strike-8"
+    ]
+  },
+  {
+    "actor": "player",
+    "motif_id": "crowd_intimidate",
+    "score": 6.884725141203391,
+    "difficulty_tier": 1,
+    "event_ids": [
+      "b-intim-6"
+    ]
+  }
+]

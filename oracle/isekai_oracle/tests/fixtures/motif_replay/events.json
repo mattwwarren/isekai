@@ -1,0 +1,641 @@
+[
+  {
+    "id": "a-parry-0",
+    "t_ms": 0,
+    "actor": "player",
+    "verb": "parry",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-strike-0",
+    "t_ms": 300,
+    "actor": "player",
+    "verb": "strike",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-parry-1",
+    "t_ms": 1000,
+    "actor": "player",
+    "verb": "parry",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-strike-1",
+    "t_ms": 1300,
+    "actor": "player",
+    "verb": "strike",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-parry-2",
+    "t_ms": 2000,
+    "actor": "player",
+    "verb": "parry",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-strike-2",
+    "t_ms": 2300,
+    "actor": "player",
+    "verb": "strike",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-parry-3",
+    "t_ms": 3000,
+    "actor": "player",
+    "verb": "parry",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-strike-3",
+    "t_ms": 3300,
+    "actor": "player",
+    "verb": "strike",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-parry-4",
+    "t_ms": 4000,
+    "actor": "player",
+    "verb": "parry",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-strike-4",
+    "t_ms": 4300,
+    "actor": "player",
+    "verb": "strike",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-parry-5",
+    "t_ms": 5000,
+    "actor": "player",
+    "verb": "parry",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-strike-5",
+    "t_ms": 5300,
+    "actor": "player",
+    "verb": "strike",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-parry-6",
+    "t_ms": 6000,
+    "actor": "player",
+    "verb": "parry",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-strike-6",
+    "t_ms": 6300,
+    "actor": "player",
+    "verb": "strike",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-parry-7",
+    "t_ms": 7000,
+    "actor": "player",
+    "verb": "parry",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-strike-7",
+    "t_ms": 7300,
+    "actor": "player",
+    "verb": "strike",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-parry-8",
+    "t_ms": 8000,
+    "actor": "player",
+    "verb": "parry",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "a-strike-8",
+    "t_ms": 8300,
+    "actor": "player",
+    "verb": "strike",
+    "outcome": "success",
+    "target": "boss-1",
+    "observers": [],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 1,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 2,
+      "floor": 2
+    }
+  },
+  {
+    "id": "b-intim-0",
+    "t_ms": 20000,
+    "actor": "player",
+    "verb": "intimidate",
+    "outcome": "success",
+    "target": "mob-1",
+    "observers": [
+      "boss-1"
+    ],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 3,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 1,
+      "floor": 2
+    }
+  },
+  {
+    "id": "b-intim-1",
+    "t_ms": 21000,
+    "actor": "player",
+    "verb": "intimidate",
+    "outcome": "success",
+    "target": "mob-1",
+    "observers": [
+      "boss-1"
+    ],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 3,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 1,
+      "floor": 2
+    }
+  },
+  {
+    "id": "b-intim-2",
+    "t_ms": 22000,
+    "actor": "player",
+    "verb": "intimidate",
+    "outcome": "success",
+    "target": "mob-1",
+    "observers": [
+      "boss-1"
+    ],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 3,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 1,
+      "floor": 2
+    }
+  },
+  {
+    "id": "b-intim-3",
+    "t_ms": 23000,
+    "actor": "player",
+    "verb": "intimidate",
+    "outcome": "success",
+    "target": "mob-1",
+    "observers": [
+      "boss-1"
+    ],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 3,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 1,
+      "floor": 2
+    }
+  },
+  {
+    "id": "b-intim-4",
+    "t_ms": 24000,
+    "actor": "player",
+    "verb": "intimidate",
+    "outcome": "success",
+    "target": "mob-1",
+    "observers": [
+      "boss-1"
+    ],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 3,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 1,
+      "floor": 2
+    }
+  },
+  {
+    "id": "b-intim-5",
+    "t_ms": 25000,
+    "actor": "player",
+    "verb": "intimidate",
+    "outcome": "success",
+    "target": "mob-1",
+    "observers": [
+      "boss-1"
+    ],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 3,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 1,
+      "floor": 2
+    }
+  },
+  {
+    "id": "b-intim-6",
+    "t_ms": 26000,
+    "actor": "player",
+    "verb": "intimidate",
+    "outcome": "success",
+    "target": "mob-1",
+    "observers": [
+      "boss-1"
+    ],
+    "ctx": {
+      "hp_pct": 80.0,
+      "stamina_pct": 70.0,
+      "target_kind": "hostile",
+      "target_will_pct": 100.0,
+      "distance": 1.5,
+      "enemies_in_range": 3,
+      "ms_since_last_verb": 300,
+      "last_verbs": [
+        null,
+        null,
+        null
+      ],
+      "telegraph_tier": 1,
+      "floor": 2
+    }
+  }
+]
