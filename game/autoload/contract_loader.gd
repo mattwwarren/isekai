@@ -1,0 +1,482 @@
+extends Node
+
+## Validates the four contract documents against the same golden fixtures the
+## oracle validates (RFC 0001, Epic I).
+##
+## The verb and target-path vocabularies are read out of
+## contract/schema/common.json at startup rather than mirrored in a constant
+## here: a hand-copied list would be a second source of truth, and the CI matrix
+## diff would not notice it drifting until some fixture happened to cross the gap.
+
+const OUTCOMES := ["success", "fail", "partial"]
+const TARGET_KINDS := ["hostile", "neutral", "friendly", "none"]
+const DECAY_CLASSES := ["fast", "normal", "slow"]
+const MOTIF_KINDS := ["sequence", "context", "frequency", "social"]
+const EFFECT_OPS := ["add", "mul", "set"]
+const CONDITION_OPS := ["lt", "le", "gt", "ge", "eq", "ne", "in"]
+const CONVERT_POOLS := ["hp", "will"]
+const LAST_VERBS_LEN := 3
+const PCT_MAX := 100.0
+const NAME_MAX_LEN := 40
+const FLAVOR_MAX_LEN := 280
+
+var _loaded := false
+var _contract_dir := ""
+var _verbs: Array = []
+var _target_paths: Array = []
+
+
+func _ready() -> void:
+	_ensure_loaded()
+
+
+func contract_dir() -> String:
+	_ensure_loaded()
+	return "%s/contract" % _contract_dir
+
+
+func verbs() -> Array:
+	_ensure_loaded()
+	return _verbs
+
+
+func target_paths() -> Array:
+	_ensure_loaded()
+	return _target_paths
+
+
+## Lazy rather than _ready()-only: a `-s` headless script becomes the main loop
+## and runs _initialize() before the autoload's _ready() is ever processed, so
+## the matrix dump would otherwise see an empty vocabulary and reject everything.
+func _ensure_loaded() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	_contract_dir = ProjectSettings.globalize_path("res://").get_base_dir().get_base_dir()
+	var schema_path := "%s/contract/schema/common.json" % _contract_dir
+	var schema: Variant = _read_json(schema_path)
+	if typeof(schema) != TYPE_DICTIONARY or not schema.has("$defs"):
+		push_error("contract: cannot read the shared vocabulary at %s" % schema_path)
+		return
+	_verbs = _schema_enum(schema, "verb")
+	_target_paths = _schema_enum(schema, "target_path")
+
+
+## Returns an empty array when the document is legal, one message per violation
+## otherwise.
+func validate(doc_type: String, doc: Variant) -> Array:
+	_ensure_loaded()
+	var errors: Array = []
+	var clean: Variant = _strip_underscore_keys(doc)
+	match doc_type:
+		"event":
+			_validate_event(clean, "event", errors)
+		"motif":
+			_validate_motif(clean, "motif", errors)
+		"effect":
+			_validate_effect(clean, "effect", errors)
+		"skill":
+			_validate_skill(clean, "skill", errors)
+		_:
+			errors.append("unknown document type: %s" % doc_type)
+	return errors
+
+
+func _schema_enum(schema: Dictionary, defs_key: String) -> Array:
+	var defs: Variant = schema["$defs"]
+	if typeof(defs) != TYPE_DICTIONARY or not defs.has(defs_key):
+		push_error("contract: common.json has no $defs.%s" % defs_key)
+		return []
+	var entry: Variant = defs[defs_key]
+	if typeof(entry) != TYPE_DICTIONARY or not entry.has("enum"):
+		push_error("contract: $defs.%s has no enum" % defs_key)
+		return []
+	return entry["enum"]
+
+
+func _read_json(path: String) -> Variant:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return null
+	return JSON.parse_string(file.get_as_text())
+
+
+func _strip_underscore_keys(value: Variant) -> Variant:
+	if typeof(value) == TYPE_DICTIONARY:
+		var out := {}
+		for key in value.keys():
+			if not str(key).begins_with("_"):
+				out[key] = _strip_underscore_keys(value[key])
+		return out
+	if typeof(value) == TYPE_ARRAY:
+		var items: Array = []
+		for item in value:
+			items.append(_strip_underscore_keys(item))
+		return items
+	return value
+
+
+func _validate_event(doc: Variant, where: String, errors: Array) -> void:
+	var required := ["id", "t_ms", "actor", "verb", "outcome", "target", "observers", "ctx"]
+	if not _check_shape(doc, required, [], where, errors):
+		return
+	_check_non_empty_string(doc, "id", where, errors)
+	_check_integer(doc, "t_ms", 0.0, where, errors)
+	_check_non_empty_string(doc, "actor", where, errors)
+	_check_enum(doc, "verb", _verbs, where, errors)
+	_check_enum(doc, "outcome", OUTCOMES, where, errors)
+	if doc.has("target") and doc["target"] != null:
+		_check_non_empty_string(doc, "target", where, errors)
+	_check_string_array(doc, "observers", where, errors)
+	if doc.has("ctx"):
+		_validate_event_ctx(doc["ctx"], "%s.ctx" % where, errors)
+
+
+func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
+	var required := [
+		"hp_pct",
+		"stamina_pct",
+		"target_kind",
+		"target_will_pct",
+		"distance",
+		"enemies_in_range",
+		"ms_since_last_verb",
+		"last_verbs",
+		"telegraph_tier",
+		"floor",
+	]
+	if not _check_shape(ctx, required, [], where, errors):
+		return
+	_check_number(ctx, "hp_pct", 0.0, PCT_MAX, where, errors)
+	_check_number(ctx, "stamina_pct", 0.0, PCT_MAX, where, errors)
+	_check_enum(ctx, "target_kind", TARGET_KINDS, where, errors)
+	if ctx.has("target_will_pct") and ctx["target_will_pct"] != null:
+		_check_number(ctx, "target_will_pct", 0.0, PCT_MAX, where, errors)
+	_check_number(ctx, "distance", 0.0, INF, where, errors)
+	_check_integer(ctx, "enemies_in_range", 0.0, where, errors)
+	_check_integer(ctx, "ms_since_last_verb", 0.0, where, errors)
+	_check_integer(ctx, "telegraph_tier", 0.0, where, errors)
+	_check_integer(ctx, "floor", 0.0, where, errors)
+	_validate_last_verbs(ctx, where, errors)
+
+
+func _validate_last_verbs(ctx: Dictionary, where: String, errors: Array) -> void:
+	if not ctx.has("last_verbs"):
+		return
+	var last_verbs: Variant = ctx["last_verbs"]
+	if typeof(last_verbs) != TYPE_ARRAY:
+		errors.append("%s.last_verbs: expected an array" % where)
+		return
+	if last_verbs.size() != LAST_VERBS_LEN:
+		errors.append("%s.last_verbs: expected %d entries" % [where, LAST_VERBS_LEN])
+		return
+	for entry in last_verbs:
+		if entry != null and not entry in _verbs:
+			errors.append("%s.last_verbs: %s is not a verb" % [where, str(entry)])
+
+
+func _validate_motif(doc: Variant, where: String, errors: Array) -> void:
+	var required := ["id", "kind", "window_ms", "threshold", "decay_half_life_s", "pattern"]
+	if not _check_shape(doc, required, [], where, errors):
+		return
+	_check_non_empty_string(doc, "id", where, errors)
+	_check_enum(doc, "kind", MOTIF_KINDS, where, errors)
+	_check_integer(doc, "window_ms", 0.0, where, errors)
+	_check_number(doc, "threshold", -INF, INF, where, errors)
+	_check_number(doc, "decay_half_life_s", 0.0, INF, where, errors)
+	if not doc.has("pattern") or not doc.has("kind"):
+		return
+	var pattern: Variant = doc["pattern"]
+	var pattern_where := "%s.pattern" % where
+	match doc["kind"]:
+		"sequence":
+			_validate_step_pattern(pattern, pattern_where, ["outcome"], false, errors)
+		"social":
+			_validate_step_pattern(pattern, pattern_where, [], true, errors)
+		"context":
+			_validate_context_pattern(pattern, pattern_where, errors)
+		"frequency":
+			_validate_frequency_pattern(pattern, pattern_where, errors)
+
+
+func _validate_step_pattern(
+	pattern: Variant, where: String, step_optional: Array, same_target: bool, errors: Array
+) -> void:
+	var required := ["steps", "max_gap_ms"]
+	if same_target:
+		required.append("same_target")
+	if not _check_shape(pattern, required, [], where, errors):
+		return
+	_check_integer(pattern, "max_gap_ms", 0.0, where, errors)
+	if same_target and pattern.has("same_target"):
+		if typeof(pattern["same_target"]) != TYPE_BOOL:
+			errors.append("%s.same_target: expected a boolean" % where)
+	if not pattern.has("steps"):
+		return
+	var steps: Variant = pattern["steps"]
+	if typeof(steps) != TYPE_ARRAY or steps.is_empty():
+		errors.append("%s.steps: expected a non-empty array" % where)
+		return
+	for index in steps.size():
+		var step_where := "%s.steps[%d]" % [where, index]
+		if not _check_shape(steps[index], ["verb"], step_optional, step_where, errors):
+			continue
+		_check_enum(steps[index], "verb", _verbs, step_where, errors)
+		_check_enum(steps[index], "outcome", OUTCOMES, step_where, errors)
+
+
+func _validate_context_pattern(pattern: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(pattern, ["verb", "where"], ["outcome"], where, errors):
+		return
+	_check_enum(pattern, "verb", _verbs, where, errors)
+	_check_enum(pattern, "outcome", OUTCOMES, where, errors)
+	if pattern.has("where"):
+		_validate_condition(pattern["where"], "%s.where" % where, errors)
+
+
+func _validate_frequency_pattern(pattern: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(pattern, ["verb", "count", "span_ms"], [], where, errors):
+		return
+	_check_enum(pattern, "verb", _verbs, where, errors)
+	_check_integer(pattern, "count", 1.0, where, errors)
+	_check_integer(pattern, "span_ms", 0.0, where, errors)
+
+
+func _validate_condition(node: Variant, where: String, errors: Array) -> void:
+	if typeof(node) != TYPE_DICTIONARY:
+		errors.append("%s: expected a condition object" % where)
+		return
+	var keys: Array = node.keys()
+	keys.sort()
+	if keys == ["all"] or keys == ["any"]:
+		var branch: Variant = node[keys[0]]
+		if typeof(branch) != TYPE_ARRAY:
+			errors.append("%s.%s: expected an array" % [where, keys[0]])
+			return
+		for index in branch.size():
+			_validate_condition(branch[index], "%s.%s[%d]" % [where, keys[0], index], errors)
+		return
+	if keys == ["not"]:
+		_validate_condition(node["not"], "%s.not" % where, errors)
+		return
+	if keys == ["field", "op", "value"]:
+		_check_non_empty_string(node, "field", where, errors)
+		_check_enum(node, "op", CONDITION_OPS, where, errors)
+		return
+	errors.append("%s: not a legal condition node" % where)
+
+
+func _validate_effect(doc: Variant, where: String, errors: Array) -> void:
+	if typeof(doc) != TYPE_DICTIONARY:
+		errors.append("%s: expected an object" % where)
+		return
+	if not doc.has("form"):
+		_validate_simple_effect(doc, where, errors)
+		return
+	match doc["form"]:
+		"chain":
+			_validate_chain_effect(doc, where, errors)
+		"convert":
+			_validate_convert_effect(doc, where, errors)
+		"aura":
+			_validate_aura_effect(doc, where, errors)
+		_:
+			errors.append("%s.form: %s is not a legal form" % [where, str(doc["form"])])
+
+
+func _validate_simple_effect(doc: Dictionary, where: String, errors: Array) -> void:
+	var required := ["target", "op", "value", "when", "duration"]
+	if not _check_shape(doc, required, [], where, errors):
+		return
+	_check_enum(doc, "target", _target_paths, where, errors)
+	_check_enum(doc, "op", EFFECT_OPS, where, errors)
+	_check_number(doc, "value", -INF, INF, where, errors)
+	if doc.has("when") and doc["when"] != null:
+		_validate_condition(doc["when"], "%s.when" % where, errors)
+	_check_duration(doc, where, errors)
+
+
+func _validate_chain_effect(doc: Dictionary, where: String, errors: Array) -> void:
+	if not _check_shape(doc, ["form", "from", "to", "window_ms"], [], where, errors):
+		return
+	_check_enum(doc, "from", _verbs, where, errors)
+	_check_enum(doc, "to", _verbs, where, errors)
+	_check_integer(doc, "window_ms", 0.0, where, errors)
+
+
+func _validate_convert_effect(doc: Dictionary, where: String, errors: Array) -> void:
+	if not _check_shape(doc, ["form", "from", "to", "ratio"], [], where, errors):
+		return
+	_check_enum(doc, "from", CONVERT_POOLS, where, errors)
+	_check_enum(doc, "to", CONVERT_POOLS, where, errors)
+	if doc.has("ratio") and (not _is_number(doc["ratio"]) or doc["ratio"] <= 0.0):
+		errors.append("%s.ratio: expected a positive number" % where)
+
+
+func _validate_aura_effect(doc: Dictionary, where: String, errors: Array) -> void:
+	if not _check_shape(doc, ["form", "radius", "disposition_delta", "when"], [], where, errors):
+		return
+	_check_number(doc, "radius", 0.0, INF, where, errors)
+	_check_number(doc, "disposition_delta", -INF, INF, where, errors)
+	if doc.has("when") and doc["when"] != null:
+		_validate_condition(doc["when"], "%s.when" % where, errors)
+
+
+func _check_duration(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("duration"):
+		return
+	var duration: Variant = doc["duration"]
+	if typeof(duration) == TYPE_STRING:
+		if not duration in ["instant", "while"]:
+			errors.append("%s.duration: %s is not a legal duration" % [where, duration])
+		return
+	if not _is_integer(duration) or duration < 0.0:
+		errors.append("%s.duration: expected instant, while, or a non-negative int" % where)
+
+
+func _validate_skill(doc: Variant, where: String, errors: Array) -> void:
+	var required := [
+		"id",
+		"name",
+		"flavor",
+		"lineage",
+		"trigger",
+		"effects",
+		"costs",
+		"decay_class",
+		"provenance",
+		"proficiency",
+	]
+	if not _check_shape(doc, required, [], where, errors):
+		return
+	_check_non_empty_string(doc, "id", where, errors)
+	_check_non_empty_string(doc, "name", where, errors)
+	_check_bounded_string(doc, "name", NAME_MAX_LEN, where, errors)
+	_check_bounded_string(doc, "flavor", FLAVOR_MAX_LEN, where, errors)
+	_check_string_array(doc, "lineage", where, errors)
+	_check_non_empty_string(doc, "trigger", where, errors)
+	_check_enum(doc, "decay_class", DECAY_CLASSES, where, errors)
+	_check_number(doc, "proficiency", 0.0, INF, where, errors)
+	_validate_skill_effects(doc, where, errors)
+	if doc.has("costs") and _check_shape(doc["costs"], [], ["stamina"], "%s.costs" % where, errors):
+		_check_number(doc["costs"], "stamina", 0.0, INF, "%s.costs" % where, errors)
+	if doc.has("provenance"):
+		_validate_provenance(doc["provenance"], "%s.provenance" % where, errors)
+
+
+func _validate_skill_effects(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("effects"):
+		return
+	var effects: Variant = doc["effects"]
+	if typeof(effects) != TYPE_ARRAY or effects.is_empty():
+		errors.append("%s.effects: expected a non-empty array" % where)
+		return
+	for index in effects.size():
+		_validate_effect(effects[index], "%s.effects[%d]" % [where, index], errors)
+
+
+func _validate_provenance(provenance: Variant, where: String, errors: Array) -> void:
+	var required := ["motif_id", "event_ids", "prompt_hash"]
+	if not _check_shape(provenance, required, [], where, errors):
+		return
+	_check_non_empty_string(provenance, "motif_id", where, errors)
+	_check_non_empty_string(provenance, "prompt_hash", where, errors)
+	_check_string_array(provenance, "event_ids", where, errors)
+
+
+func _check_shape(
+	doc: Variant, required: Array, optional: Array, where: String, errors: Array
+) -> bool:
+	if typeof(doc) != TYPE_DICTIONARY:
+		errors.append("%s: expected an object" % where)
+		return false
+	for key in required:
+		if not doc.has(key):
+			errors.append("%s: missing required key %s" % [where, key])
+	var allowed: Array = required + optional
+	for key in doc.keys():
+		if not key in allowed:
+			errors.append("%s: unexpected key %s" % [where, str(key)])
+	return true
+
+
+func _check_enum(
+	doc: Dictionary, key: String, allowed: Array, where: String, errors: Array
+) -> void:
+	if not doc.has(key):
+		return
+	if not doc[key] in allowed:
+		errors.append("%s.%s: %s is not a legal value" % [where, key, str(doc[key])])
+
+
+func _check_non_empty_string(doc: Dictionary, key: String, where: String, errors: Array) -> void:
+	if not doc.has(key):
+		return
+	var value: Variant = doc[key]
+	if typeof(value) != TYPE_STRING or value.is_empty():
+		errors.append("%s.%s: expected a non-empty string" % [where, key])
+
+
+func _check_bounded_string(
+	doc: Dictionary, key: String, max_len: int, where: String, errors: Array
+) -> void:
+	if not doc.has(key):
+		return
+	var value: Variant = doc[key]
+	if typeof(value) != TYPE_STRING:
+		errors.append("%s.%s: expected a string" % [where, key])
+		return
+	if value.length() > max_len:
+		errors.append("%s.%s: longer than %d characters" % [where, key, max_len])
+
+
+func _check_string_array(doc: Dictionary, key: String, where: String, errors: Array) -> void:
+	if not doc.has(key):
+		return
+	var value: Variant = doc[key]
+	if typeof(value) != TYPE_ARRAY:
+		errors.append("%s.%s: expected an array" % [where, key])
+		return
+	for entry in value:
+		if typeof(entry) != TYPE_STRING or entry.is_empty():
+			errors.append("%s.%s: expected non-empty strings" % [where, key])
+			return
+
+
+func _check_number(
+	doc: Dictionary, key: String, minimum: float, maximum: float, where: String, errors: Array
+) -> void:
+	if not doc.has(key):
+		return
+	var value: Variant = doc[key]
+	if not _is_number(value):
+		errors.append("%s.%s: expected a number" % [where, key])
+		return
+	if value < minimum or value > maximum:
+		errors.append("%s.%s: outside [%s, %s]" % [where, key, str(minimum), str(maximum)])
+
+
+func _check_integer(
+	doc: Dictionary, key: String, minimum: float, where: String, errors: Array
+) -> void:
+	if not doc.has(key):
+		return
+	var value: Variant = doc[key]
+	if not _is_integer(value):
+		errors.append("%s.%s: expected an integer" % [where, key])
+		return
+	if value < minimum:
+		errors.append("%s.%s: below %s" % [where, key, str(minimum)])
+
+
+func _is_number(value: Variant) -> bool:
+	var kind := typeof(value)
+	return kind == TYPE_INT or kind == TYPE_FLOAT
+
+
+func _is_integer(value: Variant) -> bool:
+	if typeof(value) == TYPE_INT:
+		return true
+	if typeof(value) != TYPE_FLOAT:
+		return false
+	return is_equal_approx(value, floor(value))

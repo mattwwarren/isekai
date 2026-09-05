@@ -36,7 +36,7 @@ func _assert_fixture_verdicts(doc_type: String) -> void:
 	var valid_paths := _fixture_paths(doc_type, "valid")
 	assert_int(valid_paths.size()).is_greater(0)
 	for path in valid_paths:
-		var errors := ContractLoader.validate(doc_type, _load_doc(path))
+		var errors: Array = ContractLoader.validate(doc_type, _load_doc(path))
 		(
 			assert_array(errors)
 			. override_failure_message(
@@ -48,7 +48,7 @@ func _assert_fixture_verdicts(doc_type: String) -> void:
 	var invalid_paths := _fixture_paths(doc_type, "invalid")
 	assert_int(invalid_paths.size()).is_greater(0)
 	for path in invalid_paths:
-		var errors := ContractLoader.validate(doc_type, _load_doc(path))
+		var errors: Array = ContractLoader.validate(doc_type, _load_doc(path))
 		(
 			assert_array(errors)
 			. override_failure_message("%s should be rejected, got no errors" % path.get_file())
@@ -76,7 +76,11 @@ func _load_doc(path: String) -> Dictionary:
 	if file == null:
 		return {}
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	assert_bool(parsed is Dictionary).override_failure_message("%s is not an object" % path).is_true()
+	(
+		assert_bool(parsed is Dictionary)
+		. override_failure_message("%s is not an object" % path)
+		. is_true()
+	)
 	if not parsed is Dictionary:
 		return {}
 	return parsed
