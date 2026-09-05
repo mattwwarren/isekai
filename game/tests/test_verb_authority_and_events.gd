@@ -15,11 +15,11 @@ func before_test() -> void:
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_player = auto_free(TestSupport.make_player())
-	_arena.actors.add_child(_player)
+	_arena.actors.add_child(_player, true)
 	_enemy = auto_free(TestSupport.make_enemy("enemy:near"))
-	_arena.actors.add_child(_enemy)
+	_arena.actors.add_child(_enemy, true)
 	_second_enemy = auto_free(TestSupport.make_enemy("enemy:far"))
-	_arena.actors.add_child(_second_enemy)
+	_arena.actors.add_child(_second_enemy, true)
 	_player.global_position = Vector2.ZERO
 	_enemy.global_position = Vector2(40.0, 0.0)
 	_second_enemy.global_position = Vector2(100.0, 0.0)
@@ -183,12 +183,12 @@ func test_the_verb_history_is_three_slots_most_recent_first() -> void:
 
 func test_ms_since_last_verb_measures_the_gap() -> void:
 	_player.verb_controller.resolve("jump", {})
-	await await_millis(60)
+	_player.verb_controller.last_verb_at_ms = Time.get_ticks_msec() - 250
 	var event: Dictionary = _player.verb_controller.resolve("crouch", {})
 	(
 		assert_int(event["ctx"]["ms_since_last_verb"])
 		. override_failure_message("the gap since the previous resolution, in ms")
-		. is_between(40, 2000)
+		. is_between(250, 2000)
 	)
 
 

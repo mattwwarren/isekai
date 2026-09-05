@@ -1,0 +1,102 @@
+class_name Actor
+extends CharacterBody2D
+
+## Everything a verb can read or write about a body. Will and disposition are
+## replicated from the first commit but inert in B1: social verbs validate and
+## emit their Event, and B2 is where they start moving these numbers.
+
+@export var hp := 100.0
+@export var hp_max := 100.0
+@export var will := 100.0
+@export var will_max := 100.0
+## Below -0.3 reads as hostile, above 0.3 as friendly, between as neutral.
+@export var disposition := 0.0
+
+var actor_id := ""
+var height_layer := HeightLayer.GROUND
+var owner_peer_id := 1
+var cooldowns: Dictionary = {}
+## Wall-clock deadlines rather than counters, so a window is read at the moment
+## an attack resolves instead of being decremented every frame.
+var block_press_time_ms := -1
+var iframe_until_ms := 0
+var stagger_until_ms := 0
+var blocking := false
+
+@onready var movement_component: MovementComponent = $MovementComponent
+@onready var stamina_component: StaminaComponent = $StaminaComponent
+@onready var verb_controller: VerbController = $VerbController
+
+
+## An Event's `actor` must be a non-empty string, so a body that reached the
+## tree without an id gets a stable one rather than emitting an invalid Event.
+func _ready() -> void:
+	if actor_id.is_empty():
+		actor_id = "actor:%d" % get_instance_id()
+
+
+func hp_percent() -> float:
+	if hp_max <= 0.0:
+		return 0.0
+	return hp / hp_max * 100.0
+
+
+func will_percent() -> float:
+	if will_max <= 0.0:
+		return 0.0
+	return will / will_max * 100.0
+
+
+## The contract's `target_kind`, read off disposition. "none" is the caller's
+## answer for a verb with no target, not a disposition band.
+func disposition_kind() -> String:
+	if disposition < -0.3:
+		return "hostile"
+	if disposition > 0.3:
+		return "friendly"
+	return "neutral"
+
+
+func open_iframes(window_ms: int) -> void:
+	iframe_until_ms = Time.get_ticks_msec() + window_ms
+
+
+func iframe_remaining_ms() -> int:
+	return maxi(0, iframe_until_ms - Time.get_ticks_msec())
+
+
+func is_iframe_active() -> bool:
+	return iframe_remaining_ms() > 0
+
+
+func stagger(duration_ms: int) -> void:
+	stagger_until_ms = Time.get_ticks_msec() + duration_ms
+
+
+func stagger_remaining_ms() -> int:
+	return maxi(0, stagger_until_ms - Time.get_ticks_msec())
+
+
+func is_staggered() -> bool:
+	return stagger_remaining_ms() > 0
+
+
+func is_blocking() -> bool:
+	return blocking
+
+
+func take_damage(amount: float) -> void:
+	hp = maxf(0.0, hp - amount)
+
+
+## Sibling bodies. B1's arena is one flat container, so an actor's neighbours
+## are exactly the other Actors under the same parent.
+func peers() -> Array:
+	var found: Array = []
+	var parent := get_parent()
+	if parent == null:
+		return found
+	for sibling in parent.get_children():
+		if sibling is Actor and sibling != self:
+			found.append(sibling)
+	return found

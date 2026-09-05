@@ -14,7 +14,7 @@ func before_test() -> void:
 	add_child(_player)
 	_enemy = auto_free(TestSupport.make_enemy())
 	add_child(_enemy)
-	_enemy.global_position = _player.global_position + Vector2(20.0, 0.0)
+	_enemy.global_position = _player.global_position + Vector2(40.0, 0.0)
 
 
 func after_test() -> void:
@@ -69,9 +69,11 @@ func test_a_parry_is_stamina_neutral() -> void:
 
 
 func test_a_stale_block_is_an_ordinary_block() -> void:
-	_player.verb_controller.verb_params.parry.window_ms = 1
 	_player.verb_controller.resolve("block", {})
-	await await_millis(30)
+	# Back-dating the press beats waiting on a real clock: the predicate under
+	# test is "now - press <= window", and a headless CI frame is not a second.
+	var window := _player.verb_controller.parry_window_ms()
+	_player.block_press_time_ms = Time.get_ticks_msec() - (window + 200)
 	var before := _player.hp
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"shape": "sweep", "target": _player}

@@ -14,7 +14,7 @@ func before_test() -> void:
 	add_child(_player)
 	_enemy = auto_free(TestSupport.make_enemy())
 	add_child(_enemy)
-	_enemy.global_position = _player.global_position + Vector2(20.0, 0.0)
+	_enemy.global_position = _player.global_position + Vector2(40.0, 0.0)
 
 
 func after_test() -> void:
@@ -65,9 +65,10 @@ func test_i_frames_ignore_the_height_layer_and_the_block_state() -> void:
 
 
 func test_an_attack_after_the_window_connects() -> void:
-	_player.verb_controller.verb_params.dodge.window_ms = 1
 	_player.verb_controller.resolve("dodge", {})
-	await await_millis(30)
+	# The window is read when the attack resolves, so expiring it after the
+	# dodge has already started is exactly the case worth asserting.
+	_player.iframe_until_ms = Time.get_ticks_msec() - 1
 	var before := _player.hp
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"shape": "sweep", "target": _player}
