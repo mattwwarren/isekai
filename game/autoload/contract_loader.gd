@@ -3,17 +3,13 @@ extends Node
 ## Validates the four contract documents against the same golden fixtures the
 ## oracle validates (RFC 0001, Epic I).
 ##
-## The verb and target-path vocabularies are read out of
-## contract/schema/common.json at startup rather than mirrored in a constant
-## here: a hand-copied list would be a second source of truth, and the CI matrix
-## diff would not notice it drifting until some fixture happened to cross the gap.
+## Every shared vocabulary is read out of contract/schema/common.json at
+## startup rather than mirrored in a constant here: a hand-copied list would
+## be a second source of truth, and the CI matrix diff would not notice it
+## drifting until some fixture happened to cross the gap.
 
-const OUTCOMES := ["success", "fail", "partial"]
-const TARGET_KINDS := ["hostile", "neutral", "friendly", "none"]
-const DECAY_CLASSES := ["fast", "normal", "slow"]
-const MOTIF_KINDS := ["sequence", "context", "frequency", "social"]
-const EFFECT_OPS := ["add", "mul", "set"]
-const CONDITION_OPS := ["lt", "le", "gt", "ge", "eq", "ne", "in"]
+## Not in common.json's $defs — local to the convert-effect shape, not part
+## of the shared cross-side vocabulary, so there is nothing to load here.
 const CONVERT_POOLS := ["hp", "will"]
 const LAST_VERBS_LEN := 3
 const PCT_MAX := 100.0
@@ -24,6 +20,12 @@ var _loaded := false
 var _contract_dir := ""
 var _verbs: Array = []
 var _target_paths: Array = []
+var _outcomes: Array = []
+var _target_kinds: Array = []
+var _decay_classes: Array = []
+var _motif_kinds: Array = []
+var _effect_ops: Array = []
+var _condition_ops: Array = []
 
 
 func _ready() -> void:
@@ -52,6 +54,9 @@ func _ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
+	# globalize_path("res://") returns a trailing-slash path, so the first
+	# get_base_dir() only strips that slash; the second climbs from the game/
+	# project dir up to the repo root where contract/ lives.
 	_contract_dir = ProjectSettings.globalize_path("res://").get_base_dir().get_base_dir()
 	var schema_path := "%s/contract/schema/common.json" % _contract_dir
 	var schema: Variant = _read_json(schema_path)
@@ -60,6 +65,12 @@ func _ensure_loaded() -> void:
 		return
 	_verbs = _schema_enum(schema, "verb")
 	_target_paths = _schema_enum(schema, "target_path")
+	_outcomes = _schema_enum(schema, "outcome")
+	_target_kinds = _schema_enum(schema, "target_kind")
+	_decay_classes = _schema_enum(schema, "decay_class")
+	_motif_kinds = _schema_enum(schema, "motif_kind")
+	_effect_ops = _schema_enum(schema, "effect_op")
+	_condition_ops = _schema_enum(schema, "condition_op")
 
 
 ## Returns an empty array when the document is legal, one message per violation
@@ -124,7 +135,7 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 	_check_integer(doc, "t_ms", 0.0, where, errors)
 	_check_non_empty_string(doc, "actor", where, errors)
 	_check_enum(doc, "verb", _verbs, where, errors)
-	_check_enum(doc, "outcome", OUTCOMES, where, errors)
+	_check_enum(doc, "outcome", _outcomes, where, errors)
 	if doc.has("target") and doc["target"] != null:
 		_check_non_empty_string(doc, "target", where, errors)
 	_check_string_array(doc, "observers", where, errors)
@@ -149,7 +160,7 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 		return
 	_check_number(ctx, "hp_pct", 0.0, PCT_MAX, where, errors)
 	_check_number(ctx, "stamina_pct", 0.0, PCT_MAX, where, errors)
-	_check_enum(ctx, "target_kind", TARGET_KINDS, where, errors)
+	_check_enum(ctx, "target_kind", _target_kinds, where, errors)
 	if ctx.has("target_will_pct") and ctx["target_will_pct"] != null:
 		_check_number(ctx, "target_will_pct", 0.0, PCT_MAX, where, errors)
 	_check_number(ctx, "distance", 0.0, INF, where, errors)
@@ -180,7 +191,7 @@ func _validate_motif(doc: Variant, where: String, errors: Array) -> void:
 	if not _check_shape(doc, required, [], where, errors):
 		return
 	_check_non_empty_string(doc, "id", where, errors)
-	_check_enum(doc, "kind", MOTIF_KINDS, where, errors)
+	_check_enum(doc, "kind", _motif_kinds, where, errors)
 	_check_integer(doc, "window_ms", 0.0, where, errors)
 	_check_number(doc, "threshold", -INF, INF, where, errors)
 	_check_number(doc, "decay_half_life_s", 0.0, INF, where, errors)
@@ -222,14 +233,14 @@ func _validate_step_pattern(
 		if not _check_shape(steps[index], ["verb"], step_optional, step_where, errors):
 			continue
 		_check_enum(steps[index], "verb", _verbs, step_where, errors)
-		_check_enum(steps[index], "outcome", OUTCOMES, step_where, errors)
+		_check_enum(steps[index], "outcome", _outcomes, step_where, errors)
 
 
 func _validate_context_pattern(pattern: Variant, where: String, errors: Array) -> void:
 	if not _check_shape(pattern, ["verb", "where"], ["outcome"], where, errors):
 		return
 	_check_enum(pattern, "verb", _verbs, where, errors)
-	_check_enum(pattern, "outcome", OUTCOMES, where, errors)
+	_check_enum(pattern, "outcome", _outcomes, where, errors)
 	if pattern.has("where"):
 		_validate_condition(pattern["where"], "%s.where" % where, errors)
 
@@ -240,6 +251,13 @@ func _validate_frequency_pattern(pattern: Variant, where: String, errors: Array)
 	_check_enum(pattern, "verb", _verbs, where, errors)
 	_check_integer(pattern, "count", 1.0, where, errors)
 	_check_integer(pattern, "span_ms", 0.0, where, errors)
+
+
+func _validate_optional_condition(
+	doc: Dictionary, key: String, where: String, errors: Array
+) -> void:
+	if doc.has(key) and doc[key] != null:
+		_validate_condition(doc[key], "%s.%s" % [where, key], errors)
 
 
 func _validate_condition(node: Variant, where: String, errors: Array) -> void:
@@ -261,7 +279,7 @@ func _validate_condition(node: Variant, where: String, errors: Array) -> void:
 		return
 	if keys == ["field", "op", "value"]:
 		_check_non_empty_string(node, "field", where, errors)
-		_check_enum(node, "op", CONDITION_OPS, where, errors)
+		_check_enum(node, "op", _condition_ops, where, errors)
 		return
 	errors.append("%s: not a legal condition node" % where)
 
@@ -289,10 +307,9 @@ func _validate_simple_effect(doc: Dictionary, where: String, errors: Array) -> v
 	if not _check_shape(doc, required, [], where, errors):
 		return
 	_check_enum(doc, "target", _target_paths, where, errors)
-	_check_enum(doc, "op", EFFECT_OPS, where, errors)
+	_check_enum(doc, "op", _effect_ops, where, errors)
 	_check_number(doc, "value", -INF, INF, where, errors)
-	if doc.has("when") and doc["when"] != null:
-		_validate_condition(doc["when"], "%s.when" % where, errors)
+	_validate_optional_condition(doc, "when", where, errors)
 	_check_duration(doc, where, errors)
 
 
@@ -318,8 +335,7 @@ func _validate_aura_effect(doc: Dictionary, where: String, errors: Array) -> voi
 		return
 	_check_number(doc, "radius", 0.0, INF, where, errors)
 	_check_number(doc, "disposition_delta", -INF, INF, where, errors)
-	if doc.has("when") and doc["when"] != null:
-		_validate_condition(doc["when"], "%s.when" % where, errors)
+	_validate_optional_condition(doc, "when", where, errors)
 
 
 func _check_duration(doc: Dictionary, where: String, errors: Array) -> void:
@@ -355,7 +371,7 @@ func _validate_skill(doc: Variant, where: String, errors: Array) -> void:
 	_check_bounded_string(doc, "flavor", FLAVOR_MAX_LEN, where, errors)
 	_check_string_array(doc, "lineage", where, errors)
 	_check_non_empty_string(doc, "trigger", where, errors)
-	_check_enum(doc, "decay_class", DECAY_CLASSES, where, errors)
+	_check_enum(doc, "decay_class", _decay_classes, where, errors)
 	_check_number(doc, "proficiency", 0.0, INF, where, errors)
 	_validate_skill_effects(doc, where, errors)
 	if doc.has("costs") and _check_shape(doc["costs"], [], ["stamina"], "%s.costs" % where, errors):
@@ -384,6 +400,9 @@ func _validate_provenance(provenance: Variant, where: String, errors: Array) -> 
 	_check_string_array(provenance, "event_ids", where, errors)
 
 
+## Returns true whenever doc is a Dictionary, even if required-key errors were
+## just appended — the bool only gates "safe to keep indexing into doc for
+## further per-key checks," not "doc is a valid document."
 func _check_shape(
 	doc: Variant, required: Array, optional: Array, where: String, errors: Array
 ) -> bool:
