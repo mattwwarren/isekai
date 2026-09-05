@@ -21,7 +21,7 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if _body == null:
+	if _body == null or not _body.is_multiplayer_authority():
 		return
 	_body.velocity = step_velocity(_body.velocity, input_direction, delta)
 	_body.move_and_slide()

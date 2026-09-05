@@ -10,6 +10,8 @@ var current := 0.0
 
 var _idle_s := 0.0
 
+@onready var _body := get_parent() as CharacterBody2D
+
 
 func _ready() -> void:
 	stamina_params = stamina_params.duplicate(true)
@@ -17,6 +19,8 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _body == null or not _body.is_multiplayer_authority():
+		return
 	tick(delta)
 
 
