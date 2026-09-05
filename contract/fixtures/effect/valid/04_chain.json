@@ -1,0 +1,6 @@
+{
+  "form": "chain",
+  "from": "dodge",
+  "to": "strike",
+  "window_ms": 600
+}

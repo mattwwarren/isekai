@@ -1,0 +1,7 @@
+{
+  "target": "verb.dodge.window_ms",
+  "op": "add",
+  "value": 40,
+  "when": null,
+  "duration": "instant"
+}

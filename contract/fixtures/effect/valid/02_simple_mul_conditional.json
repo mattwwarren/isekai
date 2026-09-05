@@ -1,0 +1,12 @@
+{
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.15,
+  "when": {
+    "any": [
+      { "field": "hp_pct", "op": "lt", "value": 30 },
+      { "field": "target_kind", "op": "in", "value": ["hostile", "neutral"] }
+    ]
+  },
+  "duration": 2500
+}

@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isekai.invalid/contract/skill.json",
+  "title": "Skill",
+  "description": "A model-invented skill, already reduced to the Effect grammar. Overrun `name`/`flavor` are truncated by A3's validator, not rejected here.",
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+    "flavor": { "type": "string", "maxLength": 280 },
+    "lineage": {
+      "description": "Parent skill ids, oldest first. Empty for a first-generation skill.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "trigger": { "type": "string", "minLength": 1 },
+    "effects": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "effect.json" }
+    },
+    "costs": { "$ref": "#/$defs/costs" },
+    "decay_class": { "$ref": "common.json#/$defs/decay_class" },
+    "provenance": { "$ref": "#/$defs/provenance" },
+    "proficiency": { "type": "number", "minimum": 0 }
+  },
+  "required": [
+    "id",
+    "name",
+    "flavor",
+    "lineage",
+    "trigger",
+    "effects",
+    "costs",
+    "decay_class",
+    "provenance",
+    "proficiency"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "costs": {
+      "type": "object",
+      "properties": {
+        "stamina": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "provenance": {
+      "description": "The play that earned the skill (D-LLM).",
+      "type": "object",
+      "properties": {
+        "motif_id": { "type": "string", "minLength": 1 },
+        "event_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "prompt_hash": { "type": "string", "minLength": 1 }
+      },
+      "required": ["motif_id", "event_ids", "prompt_hash"],
+      "additionalProperties": false
+    }
+  }
+}

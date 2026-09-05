@@ -1,0 +1,21 @@
+{
+  "id": "b8e5d0c1-2a44-4f39-90ab-77c3e6d1f4a9",
+  "t_ms": 210740,
+  "actor": "player:1",
+  "verb": "persuade",
+  "outcome": "partial",
+  "target": "npc:warden-1",
+  "observers": ["npc:warden-1", "enemy:hollow-3", "npc:tallow-2"],
+  "ctx": {
+    "hp_pct": 100.0,
+    "stamina_pct": 88.25,
+    "target_kind": "neutral",
+    "target_will_pct": 46.5,
+    "distance": 3.2,
+    "enemies_in_range": 0,
+    "ms_since_last_verb": 1620,
+    "last_verbs": ["observe", null, null],
+    "telegraph_tier": 0,
+    "floor": 3
+  }
+}

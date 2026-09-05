@@ -1,0 +1,36 @@
+{
+  "id": "skill:warden-s-ear",
+  "name": "Warden's Ear",
+  "flavor": "You watched first. That is why they answered.",
+  "lineage": ["skill:tide-step"],
+  "trigger": "motif:persuade-after-observe",
+  "effects": [
+    {
+      "form": "aura",
+      "radius": 5.0,
+      "disposition_delta": 8,
+      "when": null
+    },
+    {
+      "form": "convert",
+      "from": "will",
+      "to": "hp",
+      "ratio": 0.25
+    },
+    {
+      "target": "verb.persuade.range",
+      "op": "add",
+      "value": 1.5,
+      "when": { "field": "target_kind", "op": "eq", "value": "neutral" },
+      "duration": "while"
+    }
+  ],
+  "costs": { "stamina": 6.5 },
+  "decay_class": "fast",
+  "provenance": {
+    "motif_id": "motif:persuade-after-observe",
+    "event_ids": ["b8e5d0c1-2a44-4f39-90ab-77c3e6d1f4a9"],
+    "prompt_hash": "sha256:c30ab417e5d92f68"
+  },
+  "proficiency": 7
+}

@@ -28,6 +28,9 @@ __pycache__/
 .mypy_cache/
 .coverage
 
+# Contract fixture matrix dumped for the CI drift check
+oracle/contract-results.json
+
 # isekai
 wiki/local/
 wiki/private/
