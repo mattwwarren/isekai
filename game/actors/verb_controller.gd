@@ -55,15 +55,25 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 
 ## A parry is not requested, it is what a well-timed block turns into when an
 ## attack resolves against it — so the defender's Event is minted here rather
-## than through `resolve`.
+## than through `resolve`. A defender who cannot afford the cost does not get
+## the conversion at all: the caller should fall through to an ordinary block
+## or hit instead of calling this.
 func resolve_parry(attacker: Actor) -> Dictionary:
 	var spec := verb_params.parry
+	if not can_afford_parry():
+		return {}
+	var before := _actor.stamina_component.current
 	_actor.stamina_component.spend(spec.cost)
-	_actor.stamina_component.refund(spec.cost)
+	var deducted := before - _actor.stamina_component.current
+	_actor.stamina_component.refund(deducted)
 	var event := _event("parry", "success", attacker, build_ctx(attacker))
 	EventSink.submit(event)
 	_record("parry")
 	return event
+
+
+func can_afford_parry() -> bool:
+	return _actor.stamina_component.can_spend(verb_params.parry.cost)
 
 
 func parry_window_ms() -> int:
@@ -168,11 +178,13 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 	if not attack.lands_on(target.height_layer):
 		return "fail"
 	var guard: VerbController = target.verb_controller
-	if guard != null and guard.is_parrying():
+	if guard != null and guard.is_parrying() and guard.can_afford_parry():
 		guard.resolve_parry(_actor)
 		_actor.stagger(guard.verb_params.parry_stagger_ms)
 		return "fail"
-	var multiplier := verb_params.block.power if target.is_blocking() else 1.0
+	var multiplier := 1.0
+	if target.is_blocking() and guard != null:
+		multiplier = guard.verb_params.block.power
 	target.take_damage(attack.power * multiplier)
 	return "success"
 

@@ -89,6 +89,32 @@ func test_a_stale_block_is_an_ordinary_block() -> void:
 	)
 
 
+func test_a_parry_does_not_trigger_when_stamina_is_short() -> void:
+	_player.verb_controller.resolve("block", {})
+	_player.stamina_component.current = 5.0
+	var before_attack := _player.stamina_component.current
+	var before_hp := _player.hp
+	var event: Dictionary = _enemy.verb_controller.resolve(
+		"strike", {"shape": "sweep", "target": _player}
+	)
+	(
+		assert_str(event["outcome"])
+		. override_failure_message("an unaffordable parry should fall through to an ordinary block")
+		. is_equal("success")
+	)
+	assert_array(_parry_events()).is_empty()
+	(
+		assert_bool(_player.hp < before_hp)
+		. override_failure_message("a defender who can't afford to parry still takes the hit")
+		. is_true()
+	)
+	(
+		assert_float(_player.stamina_component.current)
+		. override_failure_message("a failed parry attempt must not raise stamina above its pre-attack value")
+		. is_less_equal(before_attack)
+	)
+
+
 func test_an_unguarded_strike_takes_full_damage() -> void:
 	var before := _player.hp
 	_enemy.verb_controller.resolve("strike", {"shape": "sweep", "target": _player})
