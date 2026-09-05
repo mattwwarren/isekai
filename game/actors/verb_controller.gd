@@ -269,7 +269,10 @@ func _hostiles_in_range() -> int:
 		var other: Actor = peer
 		if (
 			other.disposition_kind() == "hostile"
-			and _actor.global_position.distance_to(other.global_position) <= _perception_range(other)
+			and (
+				_actor.global_position.distance_to(other.global_position)
+				<= _perception_range(other)
+			)
 		):
 			count += 1
 	return count

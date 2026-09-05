@@ -199,9 +199,7 @@ func test_ms_since_last_verb_measures_the_gap() -> void:
 func test_sneak_and_crouch_shrink_the_perceived_range_to_that_actor() -> void:
 	_enemy.global_position = Vector2(250.0, 0.0)
 	_second_enemy.global_position = Vector2(5000.0, 0.0)
-	var full_ctx: Dictionary = (
-		_player.verb_controller.resolve("observe", {"target": _enemy})["ctx"]
-	)
+	var full_ctx: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})["ctx"]
 	(
 		assert_int(full_ctx["enemies_in_range"])
 		. override_failure_message("an upright enemy at 250px sits inside the unhalved range")
@@ -213,7 +211,9 @@ func test_sneak_and_crouch_shrink_the_perceived_range_to_that_actor() -> void:
 	)
 	(
 		assert_int(sneak_ctx["enemies_in_range"])
-		. override_failure_message("a sneaking enemy should halve the range at which it is perceived")
+		. override_failure_message(
+			"a sneaking enemy should halve the range at which it is perceived"
+		)
 		. is_equal(0)
 	)
 	_enemy.movement_component.mode = MovementComponent.Mode.WALK
@@ -223,7 +223,9 @@ func test_sneak_and_crouch_shrink_the_perceived_range_to_that_actor() -> void:
 	)
 	(
 		assert_int(crouch_ctx["enemies_in_range"])
-		. override_failure_message("a crouching enemy should halve the range at which it is perceived")
+		. override_failure_message(
+			"a crouching enemy should halve the range at which it is perceived"
+		)
 		. is_equal(0)
 	)
 

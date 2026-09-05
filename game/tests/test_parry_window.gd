@@ -110,7 +110,7 @@ func test_a_parry_does_not_trigger_when_stamina_is_short() -> void:
 	)
 	(
 		assert_float(_player.stamina_component.current)
-		. override_failure_message("a failed parry attempt must not raise stamina above its pre-attack value")
+		. override_failure_message("a failed parry attempt must not raise stamina above pre-attack")
 		. is_less_equal(before_attack)
 	)
 
