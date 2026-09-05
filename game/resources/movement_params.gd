@@ -6,7 +6,6 @@ extends Resource
 @export var walk_accel: float = 1800.0
 @export var walk_max_speed: float = 220.0
 @export var sprint_max_speed: float = 340.0
-@export var sprint_stamina_cost_per_s: float = 4.0
 @export var sneak_max_speed: float = 110.0
 @export var sneak_perception_multiplier: float = 0.5
 @export var crouch_perception_multiplier: float = 0.5
