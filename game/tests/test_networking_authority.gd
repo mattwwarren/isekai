@@ -117,10 +117,7 @@ func _connect() -> int:
 
 	await _pump_until(
 		func() -> bool:
-			return (
-				_client_peer.get_connection_status()
-				== MultiplayerPeer.CONNECTION_CONNECTED
-			)
+			return _client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 	)
 	return port
 

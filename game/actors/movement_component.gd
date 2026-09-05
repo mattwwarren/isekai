@@ -7,9 +7,8 @@ extends Node
 
 enum Mode { WALK, SPRINT, SNEAK }
 
-@export var movement_params: MovementParams = preload(
-	"res://resources/defaults/movement_params.tres"
-)
+@export
+var movement_params: MovementParams = preload("res://resources/defaults/movement_params.tres")
 
 var mode := Mode.WALK
 var input_direction := Vector2.ZERO

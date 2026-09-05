@@ -86,7 +86,9 @@ func test_resolved_attacks_alternate_sweep_and_swing() -> void:
 		shapes.append(_run_one_attack_cycle())
 	(
 		assert_array(shapes)
-		. override_failure_message("the enemy should alternate its two shapes, got %s" % str(shapes))
+		. override_failure_message(
+			"the enemy should alternate its two shapes, got %s" % str(shapes)
+		)
 		. is_equal(["sweep", "swing", "sweep", "swing"])
 	)
 

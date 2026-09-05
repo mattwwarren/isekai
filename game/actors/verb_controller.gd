@@ -6,7 +6,6 @@ extends Node
 ## fails silently is a hole in the record the oracle mines for motifs.
 
 const HISTORY_LEN := 3
-const SOCIAL_VERBS := ["persuade", "intimidate", "deceive", "soothe"]
 const TARGETED_VERBS := ["strike", "observe", "persuade", "intimidate", "deceive", "soothe"]
 ## Block is the exhausted player's last answer, so it is not gated on the pool
 ## it still drains.
@@ -90,9 +89,8 @@ func build_ctx(target: Actor) -> Dictionary:
 		"stamina_pct": _actor.stamina_component.percent(),
 		"target_kind": "none" if target == null else target.disposition_kind(),
 		"target_will_pct": null if target == null else target.will_percent(),
-		"distance": (
-			0.0 if target == null else _actor.global_position.distance_to(target.global_position)
-		),
+		"distance":
+		0.0 if target == null else _actor.global_position.distance_to(target.global_position),
 		"enemies_in_range": _hostiles_in_range(),
 		"ms_since_last_verb": _gap_ms(),
 		"last_verbs": _history.duplicate(),

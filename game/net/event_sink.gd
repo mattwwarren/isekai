@@ -14,6 +14,7 @@ func submit(event: Dictionary) -> bool:
 	if not errors.is_empty():
 		push_error("event: %s rejected: %s" % [str(event.get("id", "?")), str(errors)])
 		return false
+	print("event: %s %s %s" % [event["actor"], event["verb"], event["outcome"]])
 	_events.append(event)
 	if _events.size() > RING_SIZE:
 		_events = _events.slice(_events.size() - RING_SIZE)

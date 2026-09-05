@@ -31,9 +31,7 @@ func _physics_process(_delta: float) -> void:
 		_reconcile()
 		return
 	social_menu_open = is_social_menu_held()
-	movement_component.input_direction = (
-		Vector2.ZERO if social_menu_open else _movement_input()
-	)
+	movement_component.input_direction = (Vector2.ZERO if social_menu_open else _movement_input())
 	_poll_verbs()
 	_predicted_position = position
 

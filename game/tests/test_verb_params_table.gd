@@ -26,7 +26,11 @@ const EXPECTED := {
 
 func test_default_resource_loads() -> void:
 	var params: VerbParams = load(DEFAULT_VERB_PARAMS)
-	assert_object(params).override_failure_message("cannot load %s" % DEFAULT_VERB_PARAMS).is_not_null()
+	(
+		assert_object(params)
+		. override_failure_message("cannot load %s" % DEFAULT_VERB_PARAMS)
+		. is_not_null()
+	)
 
 
 func test_every_verb_matches_the_table() -> void:

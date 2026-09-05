@@ -52,9 +52,7 @@ func test_a_sprinting_body_keeps_momentum_after_input_stops() -> void:
 	var component := _component()
 	var params := component.movement_params
 	var travelled := _coast_distance(component)
-	var ideal := (
-		params.sprint_max_speed * params.sprint_max_speed / (2.0 * params.ground_friction)
-	)
+	var ideal := params.sprint_max_speed * params.sprint_max_speed / (2.0 * params.ground_friction)
 	(
 		assert_float(travelled)
 		. override_failure_message(

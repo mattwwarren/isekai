@@ -92,8 +92,10 @@ func test_social_verbs_mutate_nothing_in_b1() -> void:
 		assert_float(_enemy.hp).override_failure_message("%s changed hp" % verb).is_equal_approx(
 			80.0, 0.001
 		)
-		assert_float(_enemy.will).override_failure_message("%s changed will" % verb).is_equal_approx(
-			55.0, 0.001
+		(
+			assert_float(_enemy.will)
+			. override_failure_message("%s changed will" % verb)
+			. is_equal_approx(55.0, 0.001)
 		)
 		(
 			assert_float(_enemy.disposition)
@@ -156,7 +158,9 @@ func test_target_kind_reads_the_targets_disposition() -> void:
 		var event: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})
 		(
 			assert_str(event["ctx"]["target_kind"])
-			. override_failure_message("disposition %f should read as %s" % [disposition, cases[disposition]])
+			. override_failure_message(
+				"disposition %f should read as %s" % [disposition, cases[disposition]]
+			)
 			. is_equal(cases[disposition])
 		)
 

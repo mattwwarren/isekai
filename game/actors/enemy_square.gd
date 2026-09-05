@@ -10,9 +10,8 @@ enum State { IDLE, TELEGRAPH, RESOLVE, COOLDOWN }
 const IDLE_MS := 700
 const COOLDOWN_MS := 900
 
-@export var telegraph_params: TelegraphParams = preload(
-	"res://resources/defaults/telegraph_params.tres"
-)
+@export
+var telegraph_params: TelegraphParams = preload("res://resources/defaults/telegraph_params.tres")
 @export var tier := 0
 
 var state := State.IDLE
@@ -44,7 +43,7 @@ func tick(delta: float) -> void:
 	match state:
 		State.IDLE:
 			if _elapsed_ms >= IDLE_MS:
-				begin_telegraph(tier, _nearest_opponent())
+				_consider_attacking()
 		State.TELEGRAPH:
 			_tick_telegraph()
 		State.COOLDOWN:
@@ -92,9 +91,21 @@ func _resolve_attack() -> void:
 	_enter(State.COOLDOWN)
 
 
+## Telegraphing at nobody would fill the record with strikes that could never
+## have connected, which is exactly the kind of noise the oracle would mine as
+## a motif. B1's enemy waits until something is actually in reach.
+func _consider_attacking() -> void:
+	var opponent := _nearest_opponent()
+	if opponent == null:
+		_elapsed_ms = 0.0
+		return
+	begin_telegraph(tier, opponent)
+
+
 func _nearest_opponent() -> Actor:
-	var nearest: Actor = attack_target
-	var best := INF
+	var reach: float = verb_controller.verb_params.strike.range
+	var nearest: Actor = null
+	var best := reach
 	for peer in peers():
 		var other: Actor = peer
 		if other is EnemySquare:
