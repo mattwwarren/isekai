@@ -104,17 +104,7 @@ func _consider_attacking() -> void:
 
 func _nearest_opponent() -> Actor:
 	var reach: float = verb_controller.verb_params.strike.range
-	var nearest: Actor = null
-	var best := reach
-	for peer in peers():
-		var other: Actor = peer
-		if other is EnemySquare:
-			continue
-		var distance := global_position.distance_to(other.global_position)
-		if distance < best:
-			best = distance
-			nearest = other
-	return nearest
+	return nearest_peer_in_range(reach, func(other: Actor) -> bool: return other is EnemySquare)
 
 
 func _enter(next_state: State) -> void:

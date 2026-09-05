@@ -111,3 +111,21 @@ func peers() -> Array:
 		if sibling is Actor and sibling != self:
 			found.append(sibling)
 	return found
+
+
+## The closest peer within `reach`, or null. `exclude` is called with a
+## candidate peer and, if it returns true, that peer is skipped — the player's
+## aim and the enemy's target search share this loop and differ only in who
+## they refuse to target.
+func nearest_peer_in_range(reach: float, exclude: Callable = Callable()) -> Actor:
+	var nearest: Actor = null
+	var best := reach
+	for peer in peers():
+		var other: Actor = peer
+		if exclude.is_valid() and exclude.call(other):
+			continue
+		var distance := global_position.distance_to(other.global_position)
+		if distance <= best:
+			best = distance
+			nearest = other
+	return nearest

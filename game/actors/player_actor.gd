@@ -88,14 +88,7 @@ func _poll_social() -> void:
 ## reference rather than trusting a client-supplied one.
 func _aimed_target_path() -> NodePath:
 	var reach: float = verb_controller.verb_params.strike.range
-	var nearest: Actor = null
-	var best := reach
-	for peer in peers():
-		var other: Actor = peer
-		var distance := global_position.distance_to(other.global_position)
-		if distance <= best:
-			best = distance
-			nearest = other
+	var nearest := nearest_peer_in_range(reach)
 	return NodePath() if nearest == null else nearest.get_path()
 
 
