@@ -6,7 +6,7 @@ extends SceneTree
 ## where the oracle names it "schema_valid" so the diff script cannot compare a
 ## matrix to itself.
 
-const DOC_TYPES := ["event", "motif", "effect", "skill"]
+const DOC_TYPES := ["event", "motif", "effect", "skill", "floor"]
 const KINDS := ["valid", "invalid"]
 const REPORT_DIR := "res://reports"
 const REPORT_PATH := "res://reports/contract-results.json"

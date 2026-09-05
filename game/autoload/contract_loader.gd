@@ -1,6 +1,6 @@
 extends Node
 
-## Validates the four contract documents against the same golden fixtures the
+## Validates the five contract documents against the same golden fixtures the
 ## oracle validates (RFC 0001, Epic I).
 ##
 ## Every shared vocabulary is read out of contract/schema/common.json at
@@ -15,6 +15,10 @@ const LAST_VERBS_LEN := 3
 const PCT_MAX := 100.0
 const NAME_MAX_LEN := 40
 const FLAVOR_MAX_LEN := 280
+const PERSONA_NAME_MAX_LEN := 40
+const PERSONA_TEXT_MAX_LEN := 400
+const RUMOR_TEXT_MAX_LEN := 280
+const EDGE_LEN := 2
 
 var _loaded := false
 var _contract_dir := ""
@@ -28,6 +32,9 @@ var _effect_ops: Array = []
 var _condition_ops: Array = []
 var _effect_forms: Array = []
 var _duration_strings: Array = []
+var _room_kinds: Array = []
+var _actor_kinds: Array = []
+var _rumor_abouts: Array = []
 
 
 func _ready() -> void:
@@ -89,6 +96,21 @@ func duration_strings() -> Array:
 	return _duration_strings
 
 
+func room_kinds() -> Array:
+	_ensure_loaded()
+	return _room_kinds
+
+
+func actor_kinds() -> Array:
+	_ensure_loaded()
+	return _actor_kinds
+
+
+func rumor_abouts() -> Array:
+	_ensure_loaded()
+	return _rumor_abouts
+
+
 ## Lazy rather than _ready()-only: a `-s` headless script becomes the main loop
 ## and runs _initialize() before the autoload's _ready() is ever processed, so
 ## the matrix dump would otherwise see an empty vocabulary and reject everything.
@@ -114,6 +136,9 @@ func _ensure_loaded() -> void:
 	_effect_ops = _schema_enum(schema, "effect_op")
 	_condition_ops = _schema_enum(schema, "condition_op")
 	_effect_forms = _schema_enum(schema, "effect_form")
+	_room_kinds = _schema_enum(schema, "room_kind")
+	_actor_kinds = _schema_enum(schema, "actor_kind")
+	_rumor_abouts = _schema_enum(schema, "rumor_about")
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
 
 
@@ -132,6 +157,8 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			_validate_effect(clean, "effect", errors)
 		"skill":
 			_validate_skill(clean, "skill", errors)
+		"floor":
+			_validate_floor(clean, "floor", errors)
 		_:
 			errors.append("unknown document type: %s" % doc_type)
 	return errors
@@ -461,6 +488,144 @@ func _validate_provenance(provenance: Variant, where: String, errors: Array) -> 
 	_check_non_empty_string(provenance, "motif_id", where, errors)
 	_check_non_empty_string(provenance, "prompt_hash", where, errors)
 	_check_string_array(provenance, "event_ids", where, errors)
+
+
+func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
+	var required := [
+		"id",
+		"world",
+		"floor",
+		"seed",
+		"rooms",
+		"edges",
+		"spawns",
+		"personas",
+		"rumors",
+		"boss",
+		"checkpoint",
+	]
+	if not _check_shape(doc, required, [], where, errors):
+		return
+	_check_non_empty_string(doc, "id", where, errors)
+	_check_non_empty_string(doc, "world", where, errors)
+	_check_integer(doc, "floor", 0.0, where, errors)
+	_check_integer(doc, "seed", 0.0, where, errors)
+	_check_non_empty_string(doc, "checkpoint", where, errors)
+	_validate_rooms(doc, where, errors)
+	_validate_edges(doc, where, errors)
+	_validate_spawns(doc, where, errors)
+	_validate_personas(doc, where, errors)
+	_validate_rumors(doc, where, errors)
+	if doc.has("boss"):
+		_validate_boss(doc["boss"], "%s.boss" % where, errors)
+
+
+func _validate_rooms(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("rooms"):
+		return
+	var rooms: Variant = doc["rooms"]
+	if typeof(rooms) != TYPE_ARRAY or rooms.is_empty():
+		errors.append("%s.rooms: expected a non-empty array" % where)
+		return
+	for index in rooms.size():
+		var room_where := "%s.rooms[%d]" % [where, index]
+		if not _check_shape(rooms[index], ["id", "kind", "depth"], [], room_where, errors):
+			continue
+		_check_non_empty_string(rooms[index], "id", room_where, errors)
+		_check_enum(rooms[index], "kind", _room_kinds, room_where, errors)
+		_check_integer(rooms[index], "depth", 0.0, room_where, errors)
+
+
+func _validate_edges(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("edges"):
+		return
+	var edges: Variant = doc["edges"]
+	if typeof(edges) != TYPE_ARRAY:
+		errors.append("%s.edges: expected an array" % where)
+		return
+	for index in edges.size():
+		var edge_where := "%s.edges[%d]" % [where, index]
+		var edge: Variant = edges[index]
+		if typeof(edge) != TYPE_ARRAY or edge.size() != EDGE_LEN:
+			errors.append("%s: expected exactly %d room ids" % [edge_where, EDGE_LEN])
+			continue
+		for room_id in edge:
+			if typeof(room_id) != TYPE_STRING or room_id.is_empty():
+				errors.append("%s: expected non-empty room ids" % edge_where)
+				break
+
+
+func _validate_spawns(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("spawns"):
+		return
+	var spawns: Variant = doc["spawns"]
+	if typeof(spawns) != TYPE_ARRAY:
+		errors.append("%s.spawns: expected an array" % where)
+		return
+	var required := ["room", "actor_kind", "archetype", "telegraph_tier", "count", "persona_id"]
+	for index in spawns.size():
+		var spawn_where := "%s.spawns[%d]" % [where, index]
+		var spawn: Variant = spawns[index]
+		if not _check_shape(spawn, required, [], spawn_where, errors):
+			continue
+		_check_non_empty_string(spawn, "room", spawn_where, errors)
+		_check_enum(spawn, "actor_kind", _actor_kinds, spawn_where, errors)
+		_check_non_empty_string(spawn, "archetype", spawn_where, errors)
+		_check_integer(spawn, "telegraph_tier", 0.0, spawn_where, errors)
+		_check_integer(spawn, "count", 1.0, spawn_where, errors)
+		# Null is the ordinary case: only a persona's own spawn names one.
+		if spawn.has("persona_id") and spawn["persona_id"] != null:
+			_check_non_empty_string(spawn, "persona_id", spawn_where, errors)
+
+
+func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("personas"):
+		return
+	var personas: Variant = doc["personas"]
+	if typeof(personas) != TYPE_ARRAY:
+		errors.append("%s.personas: expected an array" % where)
+		return
+	var required := ["id", "name", "room", "archetype", "text", "rumors"]
+	for index in personas.size():
+		var persona_where := "%s.personas[%d]" % [where, index]
+		var persona: Variant = personas[index]
+		if not _check_shape(persona, required, [], persona_where, errors):
+			continue
+		_check_non_empty_string(persona, "id", persona_where, errors)
+		_check_non_empty_string(persona, "name", persona_where, errors)
+		_check_bounded_string(persona, "name", PERSONA_NAME_MAX_LEN, persona_where, errors)
+		_check_non_empty_string(persona, "room", persona_where, errors)
+		_check_non_empty_string(persona, "archetype", persona_where, errors)
+		_check_non_empty_string(persona, "text", persona_where, errors)
+		_check_bounded_string(persona, "text", PERSONA_TEXT_MAX_LEN, persona_where, errors)
+		_check_string_array(persona, "rumors", persona_where, errors)
+
+
+func _validate_rumors(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("rumors"):
+		return
+	var rumors: Variant = doc["rumors"]
+	if typeof(rumors) != TYPE_ARRAY:
+		errors.append("%s.rumors: expected an array" % where)
+		return
+	for index in rumors.size():
+		var rumor_where := "%s.rumors[%d]" % [where, index]
+		var rumor: Variant = rumors[index]
+		if not _check_shape(rumor, ["id", "about", "subject", "text"], [], rumor_where, errors):
+			continue
+		_check_non_empty_string(rumor, "id", rumor_where, errors)
+		_check_enum(rumor, "about", _rumor_abouts, rumor_where, errors)
+		_check_non_empty_string(rumor, "subject", rumor_where, errors)
+		_check_non_empty_string(rumor, "text", rumor_where, errors)
+		_check_bounded_string(rumor, "text", RUMOR_TEXT_MAX_LEN, rumor_where, errors)
+
+
+func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(boss, ["room", "archetype", "telegraph_tier"], [], where, errors):
+		return
+	_check_non_empty_string(boss, "room", where, errors)
+	_check_non_empty_string(boss, "archetype", where, errors)
+	_check_integer(boss, "telegraph_tier", 0.0, where, errors)
 
 
 ## Returns true whenever doc is a Dictionary, even if required-key errors were
