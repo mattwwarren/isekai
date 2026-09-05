@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="TelegraphParams" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/telegraph_params.gd" id="1_telegraph_params"]
+
+[resource]
+script = ExtResource("1_telegraph_params")

@@ -1,0 +1,70 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://actors/enemy_square.gd" id="1_lbo48"]
+[ext_resource type="Script" path="res://actors/movement_component.gd" id="2_wpql2"]
+[ext_resource type="Script" path="res://actors/stamina_component.gd" id="3_pmw46"]
+[ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_on418"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_eyq0y"]
+size = Vector2(24, 24)
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_4l6qd"]
+properties/0/path = NodePath(".:position")
+properties/0/spawn = true
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:velocity")
+properties/1/spawn = true
+properties/1/replication_mode = 1
+properties/2/path = NodePath(".:hp")
+properties/2/spawn = true
+properties/2/replication_mode = 1
+properties/3/path = NodePath(".:will")
+properties/3/spawn = true
+properties/3/replication_mode = 1
+properties/4/path = NodePath(".:disposition")
+properties/4/spawn = true
+properties/4/replication_mode = 1
+properties/5/path = NodePath(".:owner_peer_id")
+properties/5/spawn = true
+properties/5/replication_mode = 1
+properties/6/path = NodePath(".:height_layer")
+properties/6/spawn = true
+properties/6/replication_mode = 1
+properties/7/path = NodePath("StaminaComponent:current")
+properties/7/spawn = true
+properties/7/replication_mode = 1
+
+[node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
+script = ExtResource("1_lbo48")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=305900500]
+shape = SubResource("RectangleShape2D_eyq0y")
+
+[node name="Body" type="ColorRect" parent="." unique_id=1488938246]
+offset_left = -12.0
+offset_top = -12.0
+offset_right = 12.0
+offset_bottom = 12.0
+mouse_filter = 2
+color = Color(0.72, 0.24, 0.28, 1)
+
+[node name="MovementComponent" type="Node" parent="." unique_id=1952581266]
+script = ExtResource("2_wpql2")
+
+[node name="StaminaComponent" type="Node" parent="." unique_id=1541751228]
+script = ExtResource("3_pmw46")
+
+[node name="VerbController" type="Node" parent="." unique_id=1422299403]
+script = ExtResource("4_on418")
+
+[node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=2071584986]
+replication_config = SubResource("SceneReplicationConfig_4l6qd")
+
+[node name="TelegraphBar" type="ProgressBar" parent="." unique_id=1663949440]
+offset_left = -16.0
+offset_top = -24.0
+offset_right = 16.0
+offset_bottom = -19.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false

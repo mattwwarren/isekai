@@ -1,0 +1,241 @@
+extends GdUnitTestSuite
+
+# D-AUTH: a verb resolves on the authority or it does not resolve. Every
+# resolution — including a refused one — emits a contract Event, because a
+# silently dropped verb is a gap in the record the oracle mines.
+
+var _player: PlayerActor
+var _enemy: EnemySquare
+var _second_enemy: EnemySquare
+var _arena: Arena
+
+
+func before_test() -> void:
+	EventSink.clear()
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	_player = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(_player, true)
+	_enemy = auto_free(TestSupport.make_enemy("enemy:near"))
+	_arena.actors.add_child(_enemy, true)
+	_second_enemy = auto_free(TestSupport.make_enemy("enemy:far"))
+	_arena.actors.add_child(_second_enemy, true)
+	_player.global_position = Vector2.ZERO
+	_enemy.global_position = Vector2(40.0, 0.0)
+	_second_enemy.global_position = Vector2(100.0, 0.0)
+
+
+func after_test() -> void:
+	EventSink.clear()
+
+
+func test_a_non_authority_request_is_a_no_op() -> void:
+	_player.set_multiplayer_authority(2)
+	_player.verb_controller.request_verb("dodge", {})
+	(
+		assert_array(EventSink.events())
+		. override_failure_message("a non-authority peer must not resolve a verb")
+		. is_empty()
+	)
+
+
+func test_an_authority_request_resolves() -> void:
+	_player.verb_controller.request_verb("dodge", {})
+	assert_array(EventSink.events()).has_size(1)
+	assert_str(EventSink.events()[0]["verb"]).is_equal("dodge")
+
+
+func test_every_verb_emits_a_contract_event() -> void:
+	for verb in ContractLoader.verbs():
+		EventSink.clear()
+		var event: Dictionary = _player.verb_controller.resolve(verb, {"target": _enemy})
+		(
+			assert_array(ContractLoader.validate("event", event))
+			. override_failure_message("%s emitted an off-contract event" % verb)
+			. is_empty()
+		)
+		assert_str(event["verb"]).is_equal(verb)
+		(
+			assert_array(EventSink.events())
+			. override_failure_message("%s did not reach the sink" % verb)
+			. has_size(1)
+		)
+
+
+func test_insufficient_stamina_still_emits_a_failure() -> void:
+	_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
+	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
+	assert_str(event["outcome"]).is_equal("fail")
+	assert_array(ContractLoader.validate("event", event)).is_empty()
+	assert_array(EventSink.events()).has_size(1)
+
+
+func test_out_of_range_still_emits_a_failure() -> void:
+	_enemy.global_position = Vector2(5000.0, 0.0)
+	var event: Dictionary = _player.verb_controller.resolve("strike", {"target": _enemy})
+	assert_str(event["outcome"]).is_equal("fail")
+	assert_float(_enemy.hp).is_equal_approx(_enemy.hp_max, 0.001)
+
+
+func test_social_verbs_mutate_nothing_in_b1() -> void:
+	for verb in ["persuade", "intimidate", "deceive", "soothe", "observe"]:
+		_player.stamina_component.reset()
+		_enemy.hp = 80.0
+		_enemy.will = 55.0
+		_enemy.disposition = -1.0
+		var event: Dictionary = _player.verb_controller.resolve(verb, {"target": _enemy})
+		(
+			assert_str(event["outcome"])
+			. override_failure_message("%s should still resolve in B1" % verb)
+			. is_equal("success")
+		)
+		assert_float(_enemy.hp).override_failure_message("%s changed hp" % verb).is_equal_approx(
+			80.0, 0.001
+		)
+		(
+			assert_float(_enemy.will)
+			. override_failure_message("%s changed will" % verb)
+			. is_equal_approx(55.0, 0.001)
+		)
+		(
+			assert_float(_enemy.disposition)
+			. override_failure_message("%s changed disposition" % verb)
+			. is_equal_approx(-1.0, 0.001)
+		)
+
+
+func test_every_ctx_field_reports_its_named_source() -> void:
+	_player.hp = 75.0
+	_player.hp_max = 100.0
+	_player.stamina_component.current = 60.0
+	_enemy.will = 50.0
+	_enemy.will_max = 100.0
+	_enemy.disposition = -1.0
+	_second_enemy.disposition = -1.0
+	_enemy.begin_telegraph(1, _player)
+
+	var ctx: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})["ctx"]
+
+	assert_float(ctx["hp_pct"]).override_failure_message("hp_pct is hp/hp_max").is_equal_approx(
+		75.0, 0.001
+	)
+	(
+		assert_float(ctx["stamina_pct"])
+		. override_failure_message("stamina_pct is the component's current/max")
+		. is_equal_approx(60.0, 0.001)
+	)
+	(
+		assert_str(ctx["target_kind"])
+		. override_failure_message("a negative disposition is hostile")
+		. is_equal("hostile")
+	)
+	assert_float(ctx["target_will_pct"]).is_equal_approx(50.0, 0.001)
+	(
+		assert_float(ctx["distance"])
+		. override_failure_message("distance is measured in pixels")
+		. is_equal_approx(40.0, 0.001)
+	)
+	(
+		assert_int(ctx["enemies_in_range"])
+		. override_failure_message("both hostiles sit inside perception_range")
+		. is_equal(2)
+	)
+	assert_int(ctx["ms_since_last_verb"]).is_equal(0)
+	assert_array(ctx["last_verbs"]).is_equal([null, null, null])
+	(
+		assert_int(ctx["telegraph_tier"])
+		. override_failure_message("the tier of whoever is telegraphing at this actor")
+		. is_equal(1)
+	)
+	assert_int(ctx["floor"]).is_equal(_arena.floor_index)
+
+
+func test_target_kind_reads_the_targets_disposition() -> void:
+	var cases := {-1.0: "hostile", 0.0: "neutral", 1.0: "friendly"}
+	for disposition in cases:
+		_player.stamina_component.reset()
+		_enemy.disposition = disposition
+		var event: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})
+		(
+			assert_str(event["ctx"]["target_kind"])
+			. override_failure_message(
+				"disposition %f should read as %s" % [disposition, cases[disposition]]
+			)
+			. is_equal(cases[disposition])
+		)
+
+
+func test_an_untargeted_verb_reports_no_target() -> void:
+	var event: Dictionary = _player.verb_controller.resolve("jump", {})
+	assert_str(event["ctx"]["target_kind"]).is_equal("none")
+	assert_that(event["ctx"]["target_will_pct"]).is_null()
+	assert_float(event["ctx"]["distance"]).is_equal_approx(0.0, 0.001)
+	assert_that(event["target"]).is_null()
+
+
+func test_the_verb_history_is_three_slots_most_recent_first() -> void:
+	_player.verb_controller.resolve("observe", {"target": _enemy})
+	_player.verb_controller.resolve("jump", {})
+	_player.verb_controller.resolve("crouch", {})
+	var event: Dictionary = _player.verb_controller.resolve("sneak", {})
+	(
+		assert_array(event["ctx"]["last_verbs"])
+		. override_failure_message("last_verbs is most recent first, the in-flight verb excluded")
+		. is_equal(["crouch", "jump", "observe"])
+	)
+
+
+func test_ms_since_last_verb_measures_the_gap() -> void:
+	_player.verb_controller.resolve("jump", {})
+	_player.verb_controller.last_verb_at_ms = Time.get_ticks_msec() - 250
+	var event: Dictionary = _player.verb_controller.resolve("crouch", {})
+	(
+		assert_int(event["ctx"]["ms_since_last_verb"])
+		. override_failure_message("the gap since the previous resolution, in ms")
+		. is_between(250, 2000)
+	)
+
+
+func test_sneak_and_crouch_shrink_the_perceived_range_to_that_actor() -> void:
+	_enemy.global_position = Vector2(250.0, 0.0)
+	_second_enemy.global_position = Vector2(5000.0, 0.0)
+	var full_ctx: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})["ctx"]
+	(
+		assert_int(full_ctx["enemies_in_range"])
+		. override_failure_message("an upright enemy at 250px sits inside the unhalved range")
+		. is_equal(1)
+	)
+	_enemy.movement_component.mode = MovementComponent.Mode.SNEAK
+	var sneak_ctx: Dictionary = (
+		_player.verb_controller.resolve("observe", {"target": _enemy})["ctx"]
+	)
+	(
+		assert_int(sneak_ctx["enemies_in_range"])
+		. override_failure_message(
+			"a sneaking enemy should halve the range at which it is perceived"
+		)
+		. is_equal(0)
+	)
+	_enemy.movement_component.mode = MovementComponent.Mode.WALK
+	_enemy.height_layer = HeightLayer.CROUCHED
+	var crouch_ctx: Dictionary = (
+		_player.verb_controller.resolve("observe", {"target": _enemy})["ctx"]
+	)
+	(
+		assert_int(crouch_ctx["enemies_in_range"])
+		. override_failure_message(
+			"a crouching enemy should halve the range at which it is perceived"
+		)
+		. is_equal(0)
+	)
+
+
+func test_movement_verbs_change_the_actors_stance() -> void:
+	_player.verb_controller.resolve("crouch", {})
+	assert_int(_player.height_layer).is_equal(HeightLayer.CROUCHED)
+	_player.verb_controller.resolve("jump", {})
+	assert_int(_player.height_layer).is_equal(HeightLayer.AIRBORNE)
+	_player.verb_controller.resolve("sprint", {})
+	assert_int(_player.movement_component.mode).is_equal(MovementComponent.Mode.SPRINT)
+	_player.verb_controller.resolve("sneak", {})
+	assert_int(_player.movement_component.mode).is_equal(MovementComponent.Mode.SNEAK)
