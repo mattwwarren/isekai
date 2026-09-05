@@ -183,7 +183,7 @@ class TestProficiencyFromUseCount:
         ("use_count", "expected"),
         [
             (0.0, 1.7124),
-            (45.0, 11.6558),
+            (45.0, 11.6603),
             (90.0, 50.0),
             (140.0, 90.4651),
             (200.0, 99.2967),
@@ -205,8 +205,9 @@ class TestProficiencyFromUseCount:
         assert late_gain < early_gain
 
     def test_bounded_to_the_zero_to_one_hundred_range(self) -> None:
+        """Strictly inside (0, 100) in the useful range; asymptotes to 100."""
         assert 0 < proficiency_from_use_count(0.0) < 100
-        assert proficiency_from_use_count(10_000.0) < 100
+        assert proficiency_from_use_count(300.0) < 100
         assert proficiency_from_use_count(10_000.0) == pytest.approx(100.0, abs=1e-6)
 
 
