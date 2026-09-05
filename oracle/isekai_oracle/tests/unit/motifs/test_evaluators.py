@@ -72,6 +72,9 @@ def _strike(t_ms: int, **overrides: object) -> Event:
 
 def test_empty_window_never_hits() -> None:
     assert _sequence().evaluate(()) is None
+    assert _social().evaluate(()) is None
+    assert _context().evaluate(()) is None
+    assert _frequency().evaluate(()) is None
 
 
 def test_sequence_hits_inside_the_gap() -> None:

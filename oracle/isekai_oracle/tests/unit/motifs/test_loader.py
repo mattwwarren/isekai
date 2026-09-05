@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from isekai_oracle.motifs import ORACLE_MOTIFS_DIR, load_shipped_motifs
+from isekai_oracle.motifs import ORACLE_MOTIFS_DIR, MotifCompileError, load_shipped_motifs
 
 SHIPPED: dict[str, dict[str, Any]] = {
     "dodge_then_strike": {
@@ -140,6 +141,20 @@ def test_shipped_values_match_the_pinned_table(motif_id: str) -> None:
     compiled = {c.motif.id: c for c in load_shipped_motifs()}
 
     assert compiled[motif_id].motif.model_dump(mode="json", by_alias=True) == SHIPPED[motif_id]
+
+
+def test_a_yaml_file_that_is_not_a_mapping_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "listy.yaml").write_text("- one\n- two\n")
+
+    with pytest.raises(MotifCompileError, match="expected a mapping"):
+        load_shipped_motifs(tmp_path)
+
+
+def test_a_filename_that_disagrees_with_the_id_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "misnamed.yaml").write_text("id: dodge_burst\nkind: frequency\n")
+
+    with pytest.raises(MotifCompileError, match="does not match the filename"):
+        load_shipped_motifs(tmp_path)
 
 
 def test_the_shipped_set_spans_the_social_verbs() -> None:

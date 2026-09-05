@@ -51,7 +51,9 @@ def test_every_operator(case: tuple[str, dict[str, Any], bool]) -> None:
 
 
 def test_all_requires_every_branch() -> None:
-    assert _evaluate({"all": [{"field": "hp_pct", "op": "lt", "value": 25}, {"field": "telegraph_tier", "op": "ge", "value": 2}]})
+    assert _evaluate(
+        {"all": [{"field": "hp_pct", "op": "lt", "value": 25}, {"field": "telegraph_tier", "op": "ge", "value": 2}]}
+    )
     assert not _evaluate(
         {"all": [{"field": "hp_pct", "op": "lt", "value": 25}, {"field": "telegraph_tier", "op": "ge", "value": 3}]}
     )
@@ -75,7 +77,12 @@ def test_nested_combinators() -> None:
     doc = {
         "all": [
             {"field": "hp_pct", "op": "lt", "value": 25},
-            {"any": [{"field": "enemies_in_range", "op": "ge", "value": 3}, {"field": "telegraph_tier", "op": "eq", "value": 9}]},
+            {
+                "any": [
+                    {"field": "enemies_in_range", "op": "ge", "value": 3},
+                    {"field": "telegraph_tier", "op": "eq", "value": 9},
+                ]
+            },
             {"not": {"field": "target_kind", "op": "eq", "value": "friendly"}},
         ]
     }

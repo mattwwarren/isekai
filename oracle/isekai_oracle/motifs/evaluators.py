@@ -31,6 +31,17 @@ class _Step:
     outcome: Outcome | None
 
 
+@dataclass(frozen=True, slots=True)
+class _TargetRule:
+    """Whether every step must land on the same target, and which one that is."""
+
+    required: str | None
+    enforced: bool
+
+    def allows(self, event: Event) -> bool:
+        return not self.enforced or event.target == self.required
+
+
 def evaluate_sequence(motif: SequenceMotif, window: Sequence[Event]) -> Hit | None:
     steps = [_Step(step.verb, step.outcome) for step in motif.pattern.steps]
     return _match_backwards(window, steps, motif.pattern.max_gap_ms, same_target=False)
@@ -60,9 +71,7 @@ def evaluate_frequency(motif: FrequencyMotif, window: Sequence[Event]) -> Hit | 
     pattern = motif.pattern
     if newest.verb != pattern.verb:
         return None
-    within = [
-        event for event in window if event.verb == pattern.verb and newest.t_ms - event.t_ms <= pattern.span_ms
-    ]
+    within = [event for event in window if event.verb == pattern.verb and newest.t_ms - event.t_ms <= pattern.span_ms]
     if len(within) < pattern.count:
         return None
     return Hit(events=tuple(within[-pattern.count :]))
@@ -82,12 +91,12 @@ def _match_backwards(
     if not window or not _matches(steps[-1], window[-1]):
         return None
 
-    target = window[-1].target
+    rule = _TargetRule(required=window[-1].target, enforced=same_target)
     matched = [window[-1]]
     cursor = len(window) - 1
 
     for step in reversed(steps[:-1]):
-        found = _previous_match(window, cursor, step, max_gap_ms, target, same_target=same_target)
+        found = _previous_match(window, cursor, step, max_gap_ms, rule)
         if found is None:
             return None
         cursor = found
@@ -101,15 +110,13 @@ def _previous_match(
     cursor: int,
     step: _Step,
     max_gap_ms: int,
-    target: str | None,
-    *,
-    same_target: bool,
+    rule: _TargetRule,
 ) -> int | None:
     later = window[cursor]
     for index in range(cursor - 1, -1, -1):
         candidate = window[index]
         if later.t_ms - candidate.t_ms > max_gap_ms:
             return None
-        if _matches(step, candidate) and (not same_target or candidate.target == target):
+        if _matches(step, candidate) and rule.allows(candidate):
             return index
     return None

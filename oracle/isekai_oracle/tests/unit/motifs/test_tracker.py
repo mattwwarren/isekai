@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.motif import ContextMotif
 from isekai_oracle.motifs import Hit, MotifTracker, compile_motif
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 
@@ -15,7 +16,7 @@ HALF_LIFE_S = 60.0
 HALF_LIFE_MS = HALF_LIFE_S * 1000.0
 
 
-def _motif(threshold: float = 2.0, decay_half_life_s: float = HALF_LIFE_S) -> Any:
+def _motif(threshold: float = 2.0, decay_half_life_s: float = HALF_LIFE_S) -> ContextMotif:
     doc: dict[str, Any] = {
         "id": "tracked",
         "kind": "context",
@@ -24,7 +25,9 @@ def _motif(threshold: float = 2.0, decay_half_life_s: float = HALF_LIFE_S) -> An
         "decay_half_life_s": decay_half_life_s,
         "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
     }
-    return compile_motif(doc).motif
+    motif = compile_motif(doc).motif
+    assert isinstance(motif, ContextMotif)
+    return motif
 
 
 def _hit(*telegraph_tiers: int) -> Hit:

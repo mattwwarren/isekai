@@ -79,7 +79,11 @@ def test_compiling_does_not_mutate_the_source_document() -> None:
 REJECTIONS: list[tuple[str, dict[str, Any], str]] = [
     ("sequence missing steps", _without(SEQUENCE_DOC, "steps"), "pattern.steps"),
     ("context missing where", _without(CONTEXT_DOC, "where"), "pattern.where"),
-    ("frequency count below one", {**FREQUENCY_DOC, "pattern": {**FREQUENCY_DOC["pattern"], "count": 0}}, "pattern.count"),
+    (
+        "frequency count below one",
+        {**FREQUENCY_DOC, "pattern": {**FREQUENCY_DOC["pattern"], "count": 0}},
+        "pattern.count",
+    ),
     ("social missing same_target", _without(SOCIAL_DOC, "same_target"), "pattern.same_target"),
     ("unknown top level key", {**SEQUENCE_DOC, "colour": "red"}, "colour"),
     ("unknown kind", {**SEQUENCE_DOC, "kind": "vibes"}, "kind"),
