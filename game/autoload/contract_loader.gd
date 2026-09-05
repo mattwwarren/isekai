@@ -27,6 +27,7 @@ var _motif_kinds: Array = []
 var _effect_ops: Array = []
 var _condition_ops: Array = []
 var _effect_forms: Array = []
+var _duration_strings: Array = []
 
 
 func _ready() -> void:
@@ -46,6 +47,46 @@ func verbs() -> Array:
 func target_paths() -> Array:
 	_ensure_loaded()
 	return _target_paths
+
+
+func outcomes() -> Array:
+	_ensure_loaded()
+	return _outcomes
+
+
+func target_kinds() -> Array:
+	_ensure_loaded()
+	return _target_kinds
+
+
+func decay_classes() -> Array:
+	_ensure_loaded()
+	return _decay_classes
+
+
+func motif_kinds() -> Array:
+	_ensure_loaded()
+	return _motif_kinds
+
+
+func effect_ops() -> Array:
+	_ensure_loaded()
+	return _effect_ops
+
+
+func condition_ops() -> Array:
+	_ensure_loaded()
+	return _condition_ops
+
+
+func effect_forms() -> Array:
+	_ensure_loaded()
+	return _effect_forms
+
+
+func duration_strings() -> Array:
+	_ensure_loaded()
+	return _duration_strings
 
 
 ## Lazy rather than _ready()-only: a `-s` headless script becomes the main loop
@@ -73,6 +114,7 @@ func _ensure_loaded() -> void:
 	_effect_ops = _schema_enum(schema, "effect_op")
 	_condition_ops = _schema_enum(schema, "condition_op")
 	_effect_forms = _schema_enum(schema, "effect_form")
+	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
 
 
 ## Returns an empty array when the document is legal, one message per violation
@@ -105,6 +147,26 @@ func _schema_enum(schema: Dictionary, defs_key: String) -> Array:
 		push_error("contract: $defs.%s has no enum" % defs_key)
 		return []
 	return entry["enum"]
+
+
+func _schema_oneof_enum(schema: Dictionary, defs_key: String, branch_index: int) -> Array:
+	var defs: Variant = schema["$defs"]
+	if typeof(defs) != TYPE_DICTIONARY or not defs.has(defs_key):
+		push_error("contract: common.json has no $defs.%s" % defs_key)
+		return []
+	var entry: Variant = defs[defs_key]
+	if typeof(entry) != TYPE_DICTIONARY or not entry.has("oneOf"):
+		push_error("contract: $defs.%s has no oneOf" % defs_key)
+		return []
+	var branches: Array = entry["oneOf"]
+	if branch_index >= branches.size() or typeof(branches[branch_index]) != TYPE_DICTIONARY:
+		push_error("contract: $defs.%s.oneOf has no branch %d" % [defs_key, branch_index])
+		return []
+	var branch: Dictionary = branches[branch_index]
+	if not branch.has("enum"):
+		push_error("contract: $defs.%s.oneOf[%d] has no enum" % [defs_key, branch_index])
+		return []
+	return branch["enum"]
 
 
 func _read_json(path: String) -> Variant:
@@ -301,8 +363,6 @@ func _validate_effect(doc: Variant, where: String, errors: Array) -> void:
 			_validate_convert_effect(doc, where, errors)
 		"aura":
 			_validate_aura_effect(doc, where, errors)
-		_:
-			errors.append("%s.form: %s is not a legal form" % [where, str(doc["form"])])
 
 
 func _validate_simple_effect(doc: Dictionary, where: String, errors: Array) -> void:
@@ -346,7 +406,7 @@ func _check_duration(doc: Dictionary, where: String, errors: Array) -> void:
 		return
 	var duration: Variant = doc["duration"]
 	if typeof(duration) == TYPE_STRING:
-		if not duration in ["instant", "while"]:
+		if not duration in _duration_strings:
 			errors.append("%s.duration: %s is not a legal duration" % [where, duration])
 		return
 	if not _is_integer(duration) or duration < 0.0:

@@ -32,6 +32,54 @@ func test_unknown_doc_type_is_rejected() -> void:
 	assert_array(ContractLoader.validate("floor", {})).is_not_empty()
 
 
+## Game-side mirror of the oracle's MIRRORED_ENUMS parametrized test
+## (test_fixtures.py): common.json's $defs is the source of truth, so every
+## loaded vocabulary array must report the same member set as its schema enum.
+func test_enums_mirror_the_schema() -> void:
+	var schema_path := "%s/schema/common.json" % ContractLoader.contract_dir()
+	var file := FileAccess.open(schema_path, FileAccess.READ)
+	assert_bool(file != null).override_failure_message("cannot read %s" % schema_path).is_true()
+	if file == null:
+		return
+	var schema: Dictionary = JSON.parse_string(file.get_as_text())
+	var defs: Dictionary = schema["$defs"]
+
+	var cases := [
+		["verb", ContractLoader.verbs()],
+		["target_path", ContractLoader.target_paths()],
+		["outcome", ContractLoader.outcomes()],
+		["target_kind", ContractLoader.target_kinds()],
+		["decay_class", ContractLoader.decay_classes()],
+		["motif_kind", ContractLoader.motif_kinds()],
+		["effect_op", ContractLoader.effect_ops()],
+		["condition_op", ContractLoader.condition_ops()],
+		["effect_form", ContractLoader.effect_forms()],
+	]
+	for case in cases:
+		var defs_key: String = case[0]
+		var loaded: Array = case[1]
+		var expected: Array = defs[defs_key]["enum"]
+		(
+			assert_array(loaded)
+			. override_failure_message(
+				"%s: expected %s, got %s" % [defs_key, str(expected), str(loaded)]
+			)
+			. contains_exactly_in_any_order(expected)
+		)
+
+	var expected_durations: Array = defs["duration"]["oneOf"][0]["enum"]
+	(
+		assert_array(ContractLoader.duration_strings())
+		. override_failure_message(
+			(
+				"duration: expected %s, got %s"
+				% [str(expected_durations), str(ContractLoader.duration_strings())]
+			)
+		)
+		. contains_exactly_in_any_order(expected_durations)
+	)
+
+
 func _assert_fixture_verdicts(doc_type: String) -> void:
 	var valid_paths := _fixture_paths(doc_type, "valid")
 	assert_int(valid_paths.size()).is_greater(0)
