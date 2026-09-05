@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -16,6 +16,16 @@ from isekai_oracle.models.membership import (
     MembershipCreate,
     MembershipUpdate,
 )
+
+
+def _user_memberships_stmt(user_id: UUID) -> Select[tuple[Membership]]:
+    """Build a Select for memberships in organizations the given user belongs to.
+
+    Composable with the API layer's apaginate() (which needs an
+    unmaterialized Select).
+    """
+    user_org_ids = select(Membership.organization_id).where(col(Membership.user_id) == user_id)
+    return select(Membership).where(col(Membership.organization_id).in_(user_org_ids))
 
 
 async def get_membership(session: AsyncSession, membership_id: UUID) -> Membership | None:

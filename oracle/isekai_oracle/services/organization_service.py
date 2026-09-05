@@ -13,7 +13,7 @@ import logging
 import time
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -33,6 +33,20 @@ from isekai_oracle.models.organization import (
 from isekai_oracle.models.user import User
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _user_orgs_stmt(user_id: UUID) -> Select[tuple[Organization]]:
+    """Build a Select for organizations the given user is a member of.
+
+    Composable with both list_organizations()'s offset/limit pagination and
+    the API layer's apaginate() (which needs an unmaterialized Select, not
+    a list).
+    """
+    return (
+        select(Organization)
+        .join(Membership, col(Membership.organization_id) == col(Organization.id))
+        .where(col(Membership.user_id) == user_id)
+    )
 
 
 async def get_organization(
@@ -98,13 +112,7 @@ async def list_organizations(
         see their own orgs.
     """
     start = time.perf_counter()
-    stmt = select(Organization)
-
-    # Filter by user membership for tenant isolation
-    if user_id:
-        stmt = stmt.join(Membership, col(Membership.organization_id) == col(Organization.id))
-        stmt = stmt.where(col(Membership.user_id) == user_id)
-
+    stmt = _user_orgs_stmt(user_id) if user_id else select(Organization)
     stmt = stmt.offset(offset).limit(limit)
     result = await session.execute(stmt)
     duration = time.perf_counter() - start
