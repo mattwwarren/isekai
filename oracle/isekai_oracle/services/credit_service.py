@@ -78,14 +78,27 @@ async def _lock_proficiency_row(session: AsyncSession, actor: str, verb: Verb) -
     return row
 
 
-async def _credit_event(session: AsyncSession, event: Event) -> ProficiencyDelta:
-    """Apply one event's credit to its locked row and snapshot the result."""
-    row = await _lock_proficiency_row(session, event.actor, event.verb)
+async def _lock_rows(
+    session: AsyncSession, pairs: list[tuple[str, Verb]]
+) -> dict[tuple[str, Verb], VerbProficiency]:
+    """Lock every ``(actor, verb)`` row in ``pairs``, in the order given.
+
+    Callers are responsible for sorting ``pairs`` first: two concurrent
+    ``ingest`` batches that both lock through this function in the same
+    global order can never form the circular wait a Postgres deadlock needs,
+    regardless of what order either batch's events arrived in.
+    """
+    locked: dict[tuple[str, Verb], VerbProficiency] = {}
+    for actor, verb in pairs:
+        locked[(actor, verb)] = await _lock_proficiency_row(session, actor, verb)
+    return locked
+
+
+async def _credit_event(event: Event, row: VerbProficiency) -> ProficiencyDelta:
+    """Apply one event's credit to its already-locked row and snapshot the result."""
     credit = use_count_delta(event)
     row.use_count += credit
     row.proficiency = proficiency_from_use_count(row.use_count)
-    session.add(row)
-    await session.flush()  # type: ignore[attr-defined]
     return ProficiencyDelta(
         actor=row.actor,
         verb=row.verb,
@@ -101,17 +114,25 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
     Idempotent on ``event.id``: a replayed event is skipped entirely, credits
     nothing, and increments no metric. Returns one delta per *credited* event,
     in per-actor ``t_ms`` order.
+
+    Row locks for every distinct ``(actor, verb)`` pair in the batch are
+    acquired up front, sorted, before any credit is applied — independent of
+    the per-actor ``t_ms`` order used below to apply them. See ``_lock_rows``.
     """
     deltas: list[ProficiencyDelta] = []
     credited: list[Event] = []
     skipped_duplicates = 0
+
+    pairs = sorted({(event.actor, event.verb) for event in events}, key=lambda pair: (pair[0], pair[1].value))
+    locked_rows = await _lock_rows(session, pairs)
 
     for actor_events in _group_by_actor(events).values():
         for event in actor_events:
             if not await _claim_event(session, event.id):
                 skipped_duplicates += 1
                 continue
-            deltas.append(await _credit_event(session, event))
+            row = locked_rows[(event.actor, event.verb)]
+            deltas.append(await _credit_event(event, row))
             credited.append(event)
 
     await session.commit()

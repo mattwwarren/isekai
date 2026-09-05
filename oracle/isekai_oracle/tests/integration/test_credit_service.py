@@ -8,11 +8,12 @@ can live in ``tests/unit``.
 
 from __future__ import annotations
 
+import asyncio
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract.common import Outcome, Verb
@@ -227,6 +228,54 @@ class TestIngestOrdering:
         assert deltas[1].use_count == pytest.approx(
             use_count_delta(earlier_fail) + use_count_delta(later_success)
         )
+
+
+class TestIngestLockOrdering:
+    @pytest.mark.asyncio
+    async def test_reversed_pair_order_batches_do_not_deadlock(
+        self, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """MUST_FIX (issue #7 Stage 3, Comment 6): concurrent batches touching the
+        same (actor, verb) pairs in reversed relative order must not deadlock.
+
+        Before the fix, ``ingest`` locked rows in per-event traversal order, so
+        two batches disagreeing on which pair comes first could each hold the
+        lock the other needs next and hit Postgres deadlock error 55P03.
+        ``ingest`` now locks every distinct pair in the batch in one sorted
+        order up front, so two concurrent batches always agree on lock order
+        regardless of their own event order, ruling the cycle out.
+        """
+        actor = _actor()
+        # Batch 1 sees DODGE before STRIKE (by t_ms); batch 2 sees STRIKE
+        # before DODGE - the reversed relative pair order Comment 6 names.
+        batch_1 = [
+            make_event(actor=actor, verb=Verb.DODGE, t_ms=1000),
+            make_event(actor=actor, verb=Verb.STRIKE, t_ms=2000),
+        ]
+        batch_2 = [
+            make_event(actor=actor, verb=Verb.STRIKE, t_ms=1000),
+            make_event(actor=actor, verb=Verb.DODGE, t_ms=2000),
+        ]
+
+        async with session_maker() as session_1, session_maker() as session_2:
+            deltas_1, deltas_2 = await asyncio.gather(
+                ingest(session_1, batch_1),
+                ingest(session_2, batch_2),
+            )
+
+        assert len(deltas_1) == 2
+        assert len(deltas_2) == 2
+
+        async with session_maker() as verify_session:
+            row_dodge = await _row(verify_session, actor, Verb.DODGE)
+            row_strike = await _row(verify_session, actor, Verb.STRIKE)
+
+        assert row_dodge is not None
+        assert row_strike is not None
+        expected_dodge = use_count_delta(batch_1[0]) + use_count_delta(batch_2[1])
+        expected_strike = use_count_delta(batch_1[1]) + use_count_delta(batch_2[0])
+        assert row_dodge.use_count == pytest.approx(expected_dodge)
+        assert row_strike.use_count == pytest.approx(expected_strike)
 
 
 class TestGetVerbProficiencies:
