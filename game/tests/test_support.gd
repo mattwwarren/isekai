@@ -117,14 +117,13 @@ class NetLoopback:
 	## The bound port, so a caller can assert the OS actually handed one back.
 	func connect_peers() -> int:
 		server_peer = ENetMultiplayerPeer.new()
-		if server_peer.create_server(0, 4) != OK:
-			return 0
+		assert(server_peer.create_server(0, 4) == OK, "NetLoopback: server failed to bind")
 		var port := server_peer.host.get_local_port()
 		server_api.multiplayer_peer = server_peer
 
 		client_peer = ENetMultiplayerPeer.new()
-		if client_peer.create_client("127.0.0.1", port) != OK:
-			return 0
+		var client_connect_ok := client_peer.create_client("127.0.0.1", port) == OK
+		assert(client_connect_ok, "NetLoopback: client failed to connect")
 		client_api.multiplayer_peer = client_peer
 
 		await pump_until(
