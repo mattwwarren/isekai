@@ -245,7 +245,7 @@ async def get_jwks_cached(jwks_url: str) -> dict[str, Any]:
     async with http_client(timeout=10.0) as client:
         response = await client.get(jwks_url)
         response.raise_for_status()
-        jwks = response.json()
+        jwks: dict[str, Any] = response.json()
 
     # Update cache
     _jwks_cache = jwks
@@ -320,7 +320,7 @@ async def _verify_token_remote_ory(token: str) -> dict[str, Any] | None:
                 )
                 return None
 
-            data = response.json()
+            data: dict[str, Any] = response.json()
             if not data.get("active"):
                 context = get_logging_context()
                 context["provider"] = "ory"
@@ -385,7 +385,7 @@ async def _verify_token_remote_auth0(token: str) -> dict[str, Any] | None:
                 )
                 return None
 
-            data = response.json()
+            data: dict[str, Any] = response.json()
             context = get_logging_context()
             context.update({"validation_method": "auth0", "subject": data.get("sub")})
             LOGGER.info("token_validated", extra=context)
@@ -444,7 +444,7 @@ async def _verify_token_remote_keycloak(token: str) -> dict[str, Any] | None:
                 )
                 return None
 
-            data = response.json()
+            data: dict[str, Any] = response.json()
             if not data.get("active"):
                 context = get_logging_context()
                 context["provider"] = "keycloak"
@@ -849,7 +849,7 @@ def get_current_user(request: Request) -> CurrentUser:
         async def protected_endpoint(current_user: CurrentUserDep) -> dict:
             return {"user_id": current_user.id}
     """
-    user = getattr(request.state, "user", None)
+    user: CurrentUser | None = getattr(request.state, "user", None)
     if not user:
         msg = "Authentication required"
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=msg)

@@ -38,7 +38,7 @@ jobs:
         run: uv run ruff check
 
       - name: mypy
-        run: uv run mypy isekai_oracle
+        run: uv run mypy --strict isekai_oracle
 
       - name: Contract fixture matrix
         run: uv run python -m isekai_oracle.contract.dump_matrix --out contract-results.json

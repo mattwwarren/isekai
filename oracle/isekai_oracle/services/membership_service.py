@@ -30,7 +30,8 @@ def user_memberships_stmt(user_id: UUID) -> Select[tuple[Membership]]:
 
 async def get_membership(session: AsyncSession, membership_id: UUID) -> Membership | None:
     result = await session.execute(select(Membership).where(col(Membership.id) == membership_id))
-    return result.scalar_one_or_none()
+    membership: Membership | None = result.scalar_one_or_none()
+    return membership
 
 
 async def list_memberships(session: AsyncSession, offset: int = 0, limit: int = 100) -> list[Membership]:

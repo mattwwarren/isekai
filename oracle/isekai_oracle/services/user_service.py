@@ -45,7 +45,8 @@ async def get_user(session: AsyncSession, user_id: UUID) -> User | None:
     # Observe duration in histogram with query_type label
     database_query_duration_seconds.labels(query_type="select").observe(duration)
 
-    return result.scalar_one_or_none()
+    user: User | None = result.scalar_one_or_none()
+    return user
 
 
 async def list_users(session: AsyncSession, offset: int = 0, limit: int = 100) -> list[User]:
