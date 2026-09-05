@@ -39,11 +39,12 @@ func spawn_player(peer_id: int) -> Actor:
 
 ## `MultiplayerSpawner.spawn_function`: called with the same `peer_id` on
 ## every peer, and the returned node is added under `spawn_path` by the
-## spawner itself. D-AUTH splits authority two ways — movement/stamina
-## prediction is the owning peer's, but verb resolution stays the server's
-## regardless of who owns the body — and this callback is the one place
-## Godot lets a spawned node's authority diverge from its spawner's without
-## breaking its MultiplayerSynchronizer.
+## spawner itself. D-AUTH splits authority two ways — movement prediction is
+## the owning peer's, but verb resolution (and everything only a verb can
+## write, stamina included) stays the server's regardless of who owns the
+## body — and this callback is the one place Godot lets a spawned node's
+## authority diverge from its spawner's without breaking its
+## MultiplayerSynchronizer.
 func _spawn_player_node(peer_id: int) -> PlayerActor:
 	var player: PlayerActor = load(PLAYER_SCENE).instantiate()
 	player.name = "Player%d" % peer_id
@@ -63,8 +64,9 @@ func _spawn_player_node(peer_id: int) -> PlayerActor:
 	# The synchronizer override is the same D-AUTH split as VerbController's: a
 	# MultiplayerSynchronizer only pushes from whoever holds its own authority,
 	# so the server-owned half of the body (hp, will, disposition,
-	# height_layer) needs a synchronizer that is still the server's, or those
-	# fields silently stop replicating server -> client.
+	# height_layer, StaminaComponent:current) needs a synchronizer that is
+	# still the server's, or those fields silently stop replicating
+	# server -> client.
 	player.set_multiplayer_authority(peer_id)
 	player.get_node("VerbController").set_multiplayer_authority(1)
 	player.get_node("ServerStateSynchronizer").set_multiplayer_authority(1)

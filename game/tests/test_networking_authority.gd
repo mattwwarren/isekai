@@ -202,6 +202,44 @@ func test_server_owned_state_replicates_to_the_client() -> void:
 	)
 
 
+## The regression this cycle's fix closes: `StaminaComponent:current` still
+## sat on the client-owned synchronizer after the authority split, so a
+## server-side spend never replicated — this drives a costed verb through the
+## real authoritative path (VerbController.request_verb on the server actor,
+## same as the crouch/hp case above) and asserts the client's mirror
+## converges downward to match.
+func test_a_costed_verb_replicates_stamina_to_the_client() -> void:
+	await _connect()
+	var peer_id := _client_api.get_unique_id()
+	_server_arena.spawn_player(peer_id)
+	await _pump_until(func() -> bool: return _client_arena.actor_for_peer(peer_id) != null)
+
+	var server_actor: Actor = _server_arena.actor_for_peer(peer_id)
+	var before := server_actor.stamina_component.current
+	server_actor.verb_controller.request_verb("dodge", {})
+	var expected := server_actor.stamina_component.current
+	(
+		assert_float(expected)
+		. override_failure_message("dodge should have spent stamina on the server")
+		. is_less(before)
+	)
+
+	var client_actor: Actor = _client_arena.actor_for_peer(peer_id)
+	await _pump_until(
+		func() -> bool: return is_equal_approx(client_actor.stamina_component.current, expected)
+	)
+	(
+		assert_float(client_actor.stamina_component.current)
+		. override_failure_message(
+			(
+				"server holds stamina %f, client still reads %f"
+				% [expected, client_actor.stamina_component.current]
+			)
+		)
+		. is_equal_approx(expected, 0.001)
+	)
+
+
 func _connect() -> int:
 	_server_peer = ENetMultiplayerPeer.new()
 	assert_int(_server_peer.create_server(0, 4)).is_equal(OK)

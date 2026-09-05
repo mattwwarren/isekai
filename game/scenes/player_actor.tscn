@@ -10,10 +10,11 @@ size = Vector2(24, 24)
 
 ; A MultiplayerSynchronizer only ever pushes from the peer that holds its own
 ; authority, and D-AUTH splits this body two ways — so one synchronizer cannot
-; carry both halves. The predicted half (position/velocity, and the stamina the
-; owning peer's own StaminaComponent ticks) flows client -> server; the
-; server-owned half (hp, will, disposition, height_layer) flows server ->
-; client. `arena.gd::_spawn_player_node` pins each one's authority to match.
+; carry both halves. The predicted half (position/velocity) flows client ->
+; server; the server-owned half (hp, will, disposition, owner_peer_id,
+; height_layer, and StaminaComponent:current — VerbController is the only
+; thing that ever spends or refunds it) flows server -> client.
+; `arena.gd::_spawn_player_node` pins each one's authority to match.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_bgfcc"]
 properties/0/path = NodePath(".:position")
 properties/0/spawn = true
@@ -21,9 +22,6 @@ properties/0/replication_mode = 1
 properties/1/path = NodePath(".:velocity")
 properties/1/spawn = true
 properties/1/replication_mode = 1
-properties/2/path = NodePath("StaminaComponent:current")
-properties/2/spawn = true
-properties/2/replication_mode = 1
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_srv01"]
 properties/0/path = NodePath(".:hp")
@@ -41,6 +39,9 @@ properties/3/replication_mode = 1
 properties/4/path = NodePath(".:height_layer")
 properties/4/spawn = true
 properties/4/replication_mode = 1
+properties/5/path = NodePath("StaminaComponent:current")
+properties/5/spawn = true
+properties/5/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

@@ -84,21 +84,25 @@ func test_exhaustion_gates_the_costed_verbs() -> void:
 		)
 
 
-## D-AUTH: `_physics_process` guards on `is_multiplayer_authority()` so a peer
-## never ticks regen for a body it does not own. Every other case here calls
-## `tick`/`spend` directly, so nothing else in this suite would catch a
-## deleted guard.
-func test_physics_process_is_a_no_op_without_authority() -> void:
+## D-AUTH: `current` replicates from the server now, so the only node allowed
+## to tick its regen is whichever one actually holds server authority —
+## VerbController, not the body (the body's own authority belongs to the
+## owning peer, split apart from VerbController's precisely so a client can
+## never write this property). `VerbController._physics_process` is where
+## that tick lives; nothing else in this suite would catch a deleted guard.
+func test_regen_is_a_no_op_without_verb_controller_authority() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	add_child(player)
-	player.set_multiplayer_authority(2)
+	player.verb_controller.set_multiplayer_authority(2)
 	var stamina: StaminaComponent = player.stamina_component
 	stamina.spend(30.0)
 	var before := stamina.current
-	stamina._physics_process(stamina.stamina_params.regen_delay_s + 1.0)
+	player.verb_controller._physics_process(stamina.stamina_params.regen_delay_s + 1.0)
 	(
 		assert_float(stamina.current)
-		. override_failure_message("a non-authority peer must not regen this body's stamina")
+		. override_failure_message(
+			"a non-authority VerbController must not regen this body's stamina"
+		)
 		. is_equal_approx(before, 0.001)
 	)
 

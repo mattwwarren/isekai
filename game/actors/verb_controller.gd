@@ -35,10 +35,16 @@ func _ready() -> void:
 
 ## Where a held stance's cost is actually taken: block and sprint drain per
 ## second for as long as they are held, instead of the flat charge `_apply()`
-## takes for every other verb (see the DRAINED_WHILE_HELD skip there).
+## takes for every other verb (see the DRAINED_WHILE_HELD skip there). Regen
+## ticks here too, not in StaminaComponent's own `_physics_process` — the
+## component's `current` replicates from the server (D-AUTH), and this is the
+## only node whose authority actually matches that: the actor body's own
+## authority belongs to the owning peer, but VerbController's is pinned to the
+## server regardless of who owns the body.
 func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
+	_actor.stamina_component.tick(delta)
 	if _actor.blocking:
 		_actor.stamina_component.spend(verb_params.block.cost * delta)
 	if _actor.movement_component == null:
