@@ -95,10 +95,7 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 	var spec := verb_params.parry
 	if not can_afford_parry():
 		return {}
-	var before := _actor.stamina_component.current
-	_actor.stamina_component.spend(spec.cost)
-	var deducted := before - _actor.stamina_component.current
-	_actor.stamina_component.refund(deducted)
+	_actor.stamina_component.refund(spec.cost)
 	var event := _event("parry", "success", attacker, build_ctx(attacker))
 	EventSink.submit(event)
 	_record("parry")
