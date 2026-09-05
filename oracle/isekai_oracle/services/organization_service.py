@@ -82,7 +82,8 @@ async def get_organization(
     result = await session.execute(stmt)
     duration = time.perf_counter() - start
     database_query_duration_seconds.labels(query_type="select").observe(duration)
-    return result.scalar_one_or_none()
+    organization: Organization | None = result.scalar_one_or_none()
+    return organization
 
 
 async def list_organizations(

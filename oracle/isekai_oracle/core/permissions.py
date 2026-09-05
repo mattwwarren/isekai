@@ -92,7 +92,8 @@ async def _get_user_role(
         .where(Membership.user_id == user_id)
         .where(Membership.organization_id == organization_id)
     )
-    return result.scalar_one_or_none()
+    role: MembershipRole | None = result.scalar_one_or_none()
+    return role
 
 
 def _role_hierarchy_check(user_role: MembershipRole, required_role: MembershipRole) -> bool:
