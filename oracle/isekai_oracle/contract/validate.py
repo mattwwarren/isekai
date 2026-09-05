@@ -18,6 +18,7 @@ from referencing import Registry, Resource
 
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.floor import Floor
 from isekai_oracle.contract.motif import Motif
 from isekai_oracle.contract.skill import Skill
 
@@ -26,7 +27,7 @@ SCHEMA_DIR = CONTRACT_ROOT / "schema"
 FIXTURE_DIR = CONTRACT_ROOT / "fixtures"
 
 SCHEMA_BASE_URI = "https://isekai.invalid/contract/"
-DOC_TYPES = ("event", "motif", "effect", "skill")
+DOC_TYPES = ("event", "motif", "effect", "skill", "floor")
 FIXTURE_KINDS = ("valid", "invalid")
 SCHEMA_NAMES = ("common", *DOC_TYPES)
 
@@ -35,6 +36,7 @@ _ADAPTERS: dict[str, TypeAdapter[Any]] = {
     "motif": TypeAdapter(Motif),
     "effect": TypeAdapter(Effect),
     "skill": TypeAdapter(Skill),
+    "floor": TypeAdapter(Floor),
 }
 
 

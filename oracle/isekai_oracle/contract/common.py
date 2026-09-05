@@ -68,6 +68,25 @@ class MotifKind(enum.StrEnum):
     SOCIAL = "social"
 
 
+class RoomKind(enum.StrEnum):
+    ENTRY = "entry"
+    CHAMBER = "chamber"
+    CHECKPOINT = "checkpoint"
+    BOSS = "boss"
+
+
+class ActorKind(enum.StrEnum):
+    HOSTILE = "hostile"
+    NEUTRAL = "neutral"
+    FRIENDLY = "friendly"
+
+
+class RumorAbout(enum.StrEnum):
+    FLOOR = "floor"
+    PERSONA = "persona"
+    PLAYER = "player"
+
+
 class ConditionOp(enum.StrEnum):
     LT = "lt"
     LE = "le"
