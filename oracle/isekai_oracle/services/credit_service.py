@@ -115,25 +115,32 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
     nothing, and increments no metric. Returns one delta per *credited* event,
     in per-actor ``t_ms`` order.
 
-    Row locks for every distinct ``(actor, verb)`` pair in the batch are
-    acquired up front, sorted, before any credit is applied — independent of
-    the per-actor ``t_ms`` order used below to apply them. See ``_lock_rows``.
+    Row locks for every distinct ``(actor, verb)`` pair among the *surviving*
+    (non-duplicate) events are acquired up front, sorted, before any credit is
+    applied — independent of the per-actor ``t_ms`` order used below to apply
+    them. See ``_lock_rows``. Duplicate detection runs first so an
+    all-duplicate batch (a pure backfill replay) takes zero row locks, instead
+    of locking every pair in the input only to credit none of them.
     """
     deltas: list[ProficiencyDelta] = []
     credited: list[Event] = []
     skipped_duplicates = 0
-
-    pairs = sorted({(event.actor, event.verb) for event in events}, key=lambda pair: (pair[0], pair[1].value))
-    locked_rows = await _lock_rows(session, pairs)
+    surviving: list[Event] = []
 
     for actor_events in _group_by_actor(events).values():
         for event in actor_events:
             if not await _claim_event(session, event.id):
                 skipped_duplicates += 1
                 continue
-            row = locked_rows[(event.actor, event.verb)]
-            deltas.append(await _credit_event(event, row))
-            credited.append(event)
+            surviving.append(event)
+
+    pairs = sorted({(event.actor, event.verb) for event in surviving}, key=lambda pair: (pair[0], pair[1].value))
+    locked_rows = await _lock_rows(session, pairs)
+
+    for event in surviving:
+        row = locked_rows[(event.actor, event.verb)]
+        deltas.append(await _credit_event(event, row))
+        credited.append(event)
 
     await session.commit()
 
