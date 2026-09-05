@@ -45,10 +45,10 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 ## Authority
 
 ### D-AUTH — Server-authoritative from the first commit
-All verb resolution, HP damage, and will damage resolve on the authority.
-Only movement and the player's own dodge start are client-predicted. The
-prototype runs as a listen server; a dedicated headless server is reserved
-behind a launch flag.
+All verb resolution, i-frames, HP damage, and will damage resolve on the
+authority. Only movement and the player's own dodge start are
+client-predicted. The prototype runs as a listen server; a dedicated
+headless server is reserved behind a launch flag.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ### D-MOVE — Momentum-based movement
