@@ -1,10 +1,10 @@
 # RFC 0001 — Skill engine and sandbox foundation
 
 **Date:** 2026-09-04
-**Status:** approved design (pending operator spec review)
+**Status:** approved design
 **Project:** isekai (異世界)
-**Milestone:** v0.1.0
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** [v0.1.0](https://github.com/mattwwarren/isekai/milestone/1)
+**Issues:** epics I #1, II #2, III #3, IV #4 · tickets S1 #5, S2 #6, A1 #7, A2 #8, A3 #9, B1 #10, B2 #11, A4 #12, A5 #13, A6 #14, A7 #15, B3 #16, B4 #17, C1 #18, C2 #19, C3 #20, C4 #21, C5 #22, C6 #23
 
 ## Summary
 
@@ -429,4 +429,4 @@ engine independently. Wave 3 joins them.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Milestone [v0.1.0](https://github.com/mattwwarren/isekai/milestone/1) · epics #1 #2 #3 #4 · tickets #5–#23 (filed 2026-09-04 by `/sprint-buildout`)
