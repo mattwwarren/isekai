@@ -85,6 +85,17 @@ func is_blocking() -> bool:
 	return blocking
 
 
+## How far another actor's perception reaches to spot this one — sneak and
+## crouch each halve it, and the two stack.
+func perception_multiplier() -> float:
+	if movement_component == null:
+		return 1.0
+	var mult := movement_component.perception_multiplier()
+	if height_layer == HeightLayer.CROUCHED:
+		mult *= movement_component.movement_params.crouch_perception_multiplier
+	return mult
+
+
 func take_damage(amount: float) -> void:
 	hp = maxf(0.0, hp - amount)
 

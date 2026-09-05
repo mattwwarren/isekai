@@ -203,31 +203,35 @@ func _gap_ms() -> int:
 	return maxi(0, Time.get_ticks_msec() - last_verb_at_ms)
 
 
-func _perception_range() -> float:
+## Reach for spotting `observed`: sneak and crouch are the observed actor's own
+## multipliers on how far *others* can perceive it, so they apply here rather
+## than to this actor's own base range.
+func _perception_range(observed: Actor = null) -> float:
 	if _actor.movement_component == null:
 		return DEFAULT_PERCEPTION_RANGE
-	return _actor.movement_component.movement_params.perception_range
+	var reach := _actor.movement_component.movement_params.perception_range
+	if observed != null:
+		reach *= observed.perception_multiplier()
+	return reach
 
 
 func _hostiles_in_range() -> int:
-	var reach := _perception_range()
 	var count := 0
 	for peer in _actor.peers():
 		var other: Actor = peer
 		if (
 			other.disposition_kind() == "hostile"
-			and _actor.global_position.distance_to(other.global_position) <= reach
+			and _actor.global_position.distance_to(other.global_position) <= _perception_range(other)
 		):
 			count += 1
 	return count
 
 
 func _observers() -> Array:
-	var reach := _perception_range()
 	var seen: Array = []
 	for peer in _actor.peers():
 		var other: Actor = peer
-		if _actor.global_position.distance_to(other.global_position) <= reach:
+		if _actor.global_position.distance_to(other.global_position) <= _perception_range(other):
 			seen.append(other.actor_id)
 	return seen
 
