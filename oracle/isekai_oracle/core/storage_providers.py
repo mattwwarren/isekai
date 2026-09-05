@@ -542,7 +542,8 @@ class AzureBlobStorageService:
             storage_error = f"Failed to upload to Azure Blob Storage: {e}"
             raise StorageError(storage_error) from e
         else:
-            return blob_client.url
+            url: str = blob_client.url
+            return url
 
     async def download(
         self,
@@ -569,7 +570,8 @@ class AzureBlobStorageService:
 
         try:
             download_stream = await blob_client.download_blob()
-            return await download_stream.readall()
+            data: bytes = await download_stream.readall()
+            return data
         except AzureResourceNotFoundError:
             return None
         except Exception as e:
@@ -946,7 +948,8 @@ class GCSStorageService:
             storage_error = f"Failed to upload to Google Cloud Storage: {e}"
             raise StorageError(storage_error) from e
         else:
-            return blob.public_url
+            public_url: str = blob.public_url
+            return public_url
 
     async def download(
         self,
