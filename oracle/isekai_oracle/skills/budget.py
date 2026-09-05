@@ -48,7 +48,11 @@ NEUTRAL_ADDEND = 0.0
 NEUTRAL_CHAIN_WINDOW_MS = clamps.CHAIN_WINDOW_MS_CLAMP[0]
 NEUTRAL_CONVERT_RATIO = clamps.CONVERT_RATIO_CLAMP[0]
 NEUTRAL_AURA_RADIUS = clamps.AURA_RADIUS_CLAMP[0]
-NEUTRAL_AURA_DISPOSITION_DELTA = sum(clamps.AURA_DISPOSITION_DELTA_CLAMP) / 2
+# Disposition's power is V-shaped (abs(delta) / 10, minimized at 0), so neutral
+# is the clamp-bounded value nearest zero -- not the clamp midpoint.
+NEUTRAL_AURA_DISPOSITION_DELTA = max(
+    clamps.AURA_DISPOSITION_DELTA_CLAMP[0], min(clamps.AURA_DISPOSITION_DELTA_CLAMP[1], 0.0)
+)
 
 
 @dataclass(frozen=True)

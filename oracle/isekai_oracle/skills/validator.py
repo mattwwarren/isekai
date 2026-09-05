@@ -58,6 +58,10 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
     if forbidden:
         return _rejected(skill_doc, forbidden, scaled_by=1.0, power=0.0)
 
+    raw_out_of_range = _clamp_errors(skill.effects)
+    if raw_out_of_range:
+        return _rejected(skill_doc, raw_out_of_range, scaled_by=1.0, power=0.0)
+
     allowance = budget.compute_budget(difficulty_tier, lineage_depth)
     resolution = budget.resolve_budget(skill.effects, allowance)
 
@@ -69,6 +73,9 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
         )
         return _rejected(skill_doc, [unreachable], scaled_by=resolution.scaled_by, power=resolution.power_total)
 
+    # Defensive: scaling toward neutral should never produce a clamp violation
+    # once the raw submission is already clamp-clean, but this is the algorithm's
+    # own belt-and-suspenders check, not a redundant one to remove.
     out_of_range = _clamp_errors(resolution.effects)
     if out_of_range:
         return _rejected(skill_doc, out_of_range, scaled_by=resolution.scaled_by, power=resolution.power_total)

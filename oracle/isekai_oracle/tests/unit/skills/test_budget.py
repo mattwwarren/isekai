@@ -238,6 +238,8 @@ def test_at_neutral_reproduces_the_least_powerful_legal_form() -> None:
     assert chain.window_ms == clamps.CHAIN_WINDOW_MS_CLAMP[0]
     assert convert.ratio == pytest.approx(clamps.CONVERT_RATIO_CLAMP[0])
     assert aura.radius == pytest.approx(clamps.AURA_RADIUS_CLAMP[0])
+    # 0.0 is the clamp-bounded value nearest zero, not the clamp midpoint --
+    # they coincide here only because AURA_DISPOSITION_DELTA_CLAMP is symmetric.
     assert aura.disposition_delta == pytest.approx(0.0)
     assert mul.value == pytest.approx(1.0)
     assert add.value == pytest.approx(0.0)

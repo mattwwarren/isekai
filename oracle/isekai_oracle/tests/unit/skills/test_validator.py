@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from isekai_oracle.contract import validate as contract_validate
-from isekai_oracle.contract.effect import AuraEffect, SimpleEffect
+from isekai_oracle.contract.effect import SimpleEffect
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN
 from isekai_oracle.skills import validator
 from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple, make_skill_doc
@@ -69,6 +69,28 @@ def test_clamp_violation_after_scaling_rejects() -> None:
     assert result.accepted is None
     assert [error.code for error in result.errors] == ["clamp"]
     assert result.scaled_by == 1.0
+
+
+def test_clamp_checked_before_scaling_catches_a_raw_violation_scaling_would_hide() -> None:
+    """A combined scale factor can carry an individually clamp-illegal raw value back into range.
+
+    ``mul=2.0`` on a ``(0.4, 1.5)``-clamped path plus ``mul=20.0`` on a
+    ``(0.5, 2.5)``-clamped path, at ``budget=1.0``, bisects to a shared scale
+    factor small enough to legalize the first effect (~1.08) -- so the clamp
+    check must run on the raw submission, before budget resolution, or this
+    slips through.
+    """
+    document = make_skill_doc(
+        [
+            make_simple(target="verb.dodge.cost", op="mul", value=2.0),
+            make_simple(target="verb.strike.power", op="mul", value=20.0),
+        ]
+    )
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is None
+    assert "clamp" in {error.code for error in result.errors}
 
 
 def test_budget_overrun_scales_not_rejects() -> None:
@@ -160,19 +182,15 @@ def test_aura_effect_normalization_and_clamp() -> None:
     assert [error.code for error in illegal.errors] == ["clamp"]
 
 
-def test_aura_only_skill_accepted_with_radius_pinned_at_default_budget() -> None:
-    """The aura sits below its radius floor, so it is pinned there rather than scaled."""
+def test_aura_below_clamp_floor_rejects_as_raw_clamp_violation() -> None:
+    """Below-floor values are raw clamp violations; the pre-scale clamp check must reject them, not the
+    budget's below-floor pinning silently rescue them into a legal-looking accepted skill."""
     document = make_skill_doc([make_aura(radius=20.0, disposition_delta=-12.0)])
 
     result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
 
-    assert result.accepted is not None
-    assert result.errors == []
-    pinned = result.accepted.effects[0]
-    assert isinstance(pinned, AuraEffect)
-    assert pinned.radius == pytest.approx(64.0)
-    assert pinned.disposition_delta == pytest.approx(0.0)
-    assert result.power_total == pytest.approx(0.64)
+    assert result.accepted is None
+    assert [error.code for error in result.errors] == ["clamp"]
 
 
 def test_accepted_skill_carries_the_scaled_effects() -> None:
