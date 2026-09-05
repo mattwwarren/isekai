@@ -34,14 +34,13 @@ def test_a_different_seed_returns_a_different_order(source: RecordedPersonaSourc
     assert source.personas(seed=7, count=4, flavor=FLAVOR) != source.personas(seed=8, count=4, flavor=FLAVOR)
 
 
-def test_flavor_does_not_change_what_a_recorded_source_returns(source: RecordedPersonaSource) -> None:
-    """The recorded source accepts ``flavor`` for interface conformance only.
-
-    Pinned rather than left implicit: a future live source *will* condition on
-    flavor, and a test that never asserted the recorded one does not would let
-    that difference land silently.
+def test_flavor_changes_selection_deterministically(source: RecordedPersonaSource) -> None:
+    """The recorded source folds ``flavor.floor``/``flavor.room_kind`` into its
+    selection seed: two calls with the same seed but different flavors pick a
+    different order, and the same seed+flavor pair repeats exactly.
     """
-    assert source.personas(seed=7, count=3, flavor=FLAVOR) == source.personas(seed=7, count=3, flavor=OTHER_FLAVOR)
+    assert source.personas(seed=7, count=3, flavor=FLAVOR) != source.personas(seed=7, count=3, flavor=OTHER_FLAVOR)
+    assert source.personas(seed=7, count=3, flavor=FLAVOR) == source.personas(seed=7, count=3, flavor=FLAVOR)
 
 
 def test_every_persona_is_non_empty_and_within_the_contract_bound(source: RecordedPersonaSource) -> None:

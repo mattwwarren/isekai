@@ -34,7 +34,7 @@ def generate_personas(
     rumor_pool: Sequence[Rumor],
 ) -> tuple[list[Persona], list[Spawn]]:
     """Build ``floor``'s personas and the neutral spawns that place them."""
-    rng = random.Random(seed ^ floor ^ PERSONA_SALT)  # noqa: S311 - world generation, not cryptography
+    rng = random.Random(seed ^ floor ^ PERSONA_SALT)
 
     # A persona standing in the boss room would be in the arena when the fight
     # starts, so they are placed anywhere else on the floor.

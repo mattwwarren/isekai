@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import random
+import zlib
 from dataclasses import dataclass
 from itertools import cycle, islice
 from pathlib import Path
@@ -26,8 +27,10 @@ _FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "flo
 class PersonaFlavor:
     """What the floor knows about a persona before its text exists.
 
-    A live source will condition its prompt on all of this; the recorded source
-    accepts it for interface conformance and ignores it.
+    A live source will condition its prompt on all of this; the recorded
+    source folds ``floor``/``room_kind`` into its selection seed so a
+    different flavor deterministically picks a different entry, but has no
+    prompt to condition on ``archetype``/``rumor_hints``.
     """
 
     floor: int
@@ -52,9 +55,13 @@ class RecordedPersonaSource:
         document = json.loads((path or self.DEFAULT_PATH).read_text())
         self._texts: tuple[str, ...] = tuple(document["personas"])
 
-    def personas(self, seed: int, count: int, flavor: PersonaFlavor) -> list[str]:  # noqa: ARG002 - Protocol conformance
+    def personas(self, seed: int, count: int, flavor: PersonaFlavor) -> list[str]:
         pool = list(self._texts)
-        random.Random(seed).shuffle(pool)  # noqa: S311 - world generation, not cryptography
+        # crc32 on a formatted string, not hash() on a tuple/str: hash() of a
+        # str is salted per-process (PYTHONHASHSEED), which would make the
+        # same (seed, flavor) select different personas across runs.
+        flavor_material = f"{flavor.floor}:{flavor.room_kind}".encode()
+        random.Random(seed ^ zlib.crc32(flavor_material)).shuffle(pool)
         # Cycled rather than truncated: a caller asking for more personas than
         # the fixture holds should get repeats, not a short list that silently
         # violates the count it asked for.

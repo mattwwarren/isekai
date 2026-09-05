@@ -67,7 +67,7 @@ def _loop_edges(
 
 def generate_layout(floor: int, seed: int) -> Layout:
     """Build ``floor``'s room graph. Pure: equal ``(floor, seed)`` give an equal graph."""
-    rng = random.Random(seed ^ floor ^ LAYOUT_SALT)  # noqa: S311 - world generation, not cryptography
+    rng = random.Random(seed ^ floor ^ LAYOUT_SALT)
 
     room_ids = [f"room:{index}" for index in range(curves.chamber_count(floor) + 1)]
     tree_edges = [(room_ids[rng.randrange(index)], room_ids[index]) for index in range(1, len(room_ids))]

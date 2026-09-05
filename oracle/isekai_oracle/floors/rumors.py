@@ -41,7 +41,7 @@ NAMES = (
 
 def generate_rumor_pool(floor: int, seed: int, boss_archetype: str, rooms: Sequence[Room]) -> list[Rumor]:
     """Build ``floor``'s rumor pool. Pure in ``(floor, seed, boss_archetype, rooms)``."""
-    rng = random.Random(seed ^ floor ^ RUMOR_SALT)  # noqa: S311 - world generation, not cryptography
+    rng = random.Random(seed ^ floor ^ RUMOR_SALT)
 
     pool: list[Rumor] = []
     for index in range(curves.rumor_count(floor)):
@@ -74,7 +74,7 @@ def generate_rumor_pool(floor: int, seed: int, boss_archetype: str, rooms: Seque
 
 def assign_persona_rumors(seed: int, persona_ids: Sequence[str], pool: Sequence[Rumor]) -> dict[str, list[str]]:
     """Hand each persona nought to two of the floor's own rumors."""
-    rng = random.Random(seed ^ ASSIGNMENT_SALT)  # noqa: S311 - world generation, not cryptography
+    rng = random.Random(seed ^ ASSIGNMENT_SALT)
 
     rumor_ids = [rumor.id for rumor in pool]
     return {

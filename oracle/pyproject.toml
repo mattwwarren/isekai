@@ -84,6 +84,9 @@ max-complexity = 10
 # PT009 allows raw assert statements which are appropriate for pytest
 # PLR2004 allows magic numbers in test assertions (expected counts, etc.)
 "isekai_oracle/tests/**" = ["S", "PT009", "PLR2004", "ARG002", "TRY002"]
+# random.Random(...) is seeded, reproducible world generation, never
+# cryptography -- S311 does not apply to this package's purpose.
+"isekai_oracle/floors/**" = ["S311"]
 # PLC0415 allows late imports for optional dependencies (azure, aws, gcs)
 "isekai_oracle/core/storage.py" = ["PLC0415"]
 

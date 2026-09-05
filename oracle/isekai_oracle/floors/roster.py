@@ -35,7 +35,7 @@ BOSS_ARCHETYPES = (
 
 def generate_roster(floor: int, seed: int, graph: Layout) -> tuple[list[Spawn], Boss]:
     """Populate ``graph``'s chambers and name its boss."""
-    rng = random.Random(seed ^ floor ^ ROSTER_SALT)  # noqa: S311 - world generation, not cryptography
+    rng = random.Random(seed ^ floor ^ ROSTER_SALT)
 
     spawns = [
         Spawn(
