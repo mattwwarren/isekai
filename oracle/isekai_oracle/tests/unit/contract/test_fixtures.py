@@ -7,6 +7,7 @@ failure rather than a mystery (RFC 0001, Epic I).
 
 from __future__ import annotations
 
+import enum
 import json
 from pathlib import Path
 
@@ -94,6 +95,25 @@ def test_verb_enum_mirrors_the_schema_enum() -> None:
     schema_verbs = set(validate.load_schema("common")["$defs"]["verb"]["enum"])
 
     assert {v.value for v in common.Verb} == schema_verbs
+
+
+MIRRORED_ENUMS = [
+    (common.Outcome, "outcome"),
+    (common.TargetKind, "target_kind"),
+    (common.DecayClass, "decay_class"),
+    (common.EffectOp, "effect_op"),
+    (common.EffectForm, "effect_form"),
+    (common.MotifKind, "motif_kind"),
+    (common.ConditionOp, "condition_op"),
+]
+
+
+@pytest.mark.parametrize("case", MIRRORED_ENUMS, ids=lambda case: case[1])
+def test_enum_mirrors_the_schema_enum(case: tuple[type[enum.StrEnum], str]) -> None:
+    enum_cls, defs_key = case
+    schema_values = set(validate.load_schema("common")["$defs"][defs_key]["enum"])
+
+    assert {member.value for member in enum_cls} == schema_values
 
 
 def test_unknown_doc_type_is_rejected() -> None:
