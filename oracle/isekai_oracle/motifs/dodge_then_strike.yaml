@@ -1,0 +1,11 @@
+# Punishing the opening a dodge buys.
+id: dodge_then_strike
+kind: sequence
+window_ms: 2000
+threshold: 12
+decay_half_life_s: 120
+pattern:
+  steps:
+    - verb: dodge
+    - verb: strike
+  max_gap_ms: 500

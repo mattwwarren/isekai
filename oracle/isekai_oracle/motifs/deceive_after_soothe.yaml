@@ -1,0 +1,12 @@
+# Calming a mark down, then lying to them.
+id: deceive_after_soothe
+kind: social
+window_ms: 12000
+threshold: 5
+decay_half_life_s: 300
+pattern:
+  steps:
+    - verb: soothe
+    - verb: deceive
+  same_target: true
+  max_gap_ms: 6000

@@ -1,0 +1,11 @@
+# Scouting from cover before committing.
+id: sneak_observe
+kind: sequence
+window_ms: 3000
+threshold: 10
+decay_half_life_s: 200
+pattern:
+  steps:
+    - verb: sneak
+    - verb: observe
+  max_gap_ms: 1500

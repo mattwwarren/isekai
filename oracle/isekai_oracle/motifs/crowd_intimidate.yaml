@@ -1,0 +1,12 @@
+# Facing down a group rather than one enemy.
+id: crowd_intimidate
+kind: context
+window_ms: 1000
+threshold: 6
+decay_half_life_s: 180
+pattern:
+  verb: intimidate
+  where:
+    field: enemies_in_range
+    op: ge
+    value: 3
