@@ -6,8 +6,6 @@ extends GdUnitTestSuite
 # body this peer actually owns, which is what the two-peer loopback below can
 # actually tell apart.
 
-const SMOOTHING_SPEED := 8.0
-
 var _net: TestSupport.NetLoopback
 
 
@@ -44,7 +42,10 @@ func test_camera_smoothing_and_zoom_match_spec() -> void:
 		. override_failure_message("an unsmoothed camera snaps on every frame of input")
 		. is_true()
 	)
-	assert_float(camera.position_smoothing_speed).is_equal_approx(SMOOTHING_SPEED, 0.001)
+	(
+		assert_float(camera.position_smoothing_speed)
+		. is_equal_approx(PlayerActor.CAMERA_SMOOTHING_SPEED, 0.001)
+	)
 	assert_vector(camera.zoom).is_equal(Vector2.ONE)
 
 
