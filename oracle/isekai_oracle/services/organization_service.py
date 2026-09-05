@@ -35,7 +35,7 @@ from isekai_oracle.models.user import User
 LOGGER = logging.getLogger(__name__)
 
 
-def _user_orgs_stmt(user_id: UUID) -> Select[tuple[Organization]]:
+def user_orgs_stmt(user_id: UUID) -> Select[tuple[Organization]]:
     """Build a Select for organizations the given user is a member of.
 
     Composable with both list_organizations()'s offset/limit pagination and
@@ -112,7 +112,7 @@ async def list_organizations(
         see their own orgs.
     """
     start = time.perf_counter()
-    stmt = _user_orgs_stmt(user_id) if user_id else select(Organization)
+    stmt = user_orgs_stmt(user_id) if user_id else select(Organization)
     stmt = stmt.offset(offset).limit(limit)
     result = await session.execute(stmt)
     duration = time.perf_counter() - start

@@ -4,7 +4,6 @@ from http import HTTPStatus
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
@@ -12,28 +11,7 @@ from isekai_oracle.models.user import User
 
 # Test constants
 EXPECTED_USER_COUNT = 3
-
-
-@pytest.fixture
-async def org_b_with_membership(session: AsyncSession) -> Membership:
-    """A membership in Organization B, owned by a user who is NOT the default
-    test user.
-
-    Used to prove the default test user's /memberships listing excludes
-    memberships in orgs it does not belong to.
-    """
-    org_b = Organization(name="Organization B")
-    session.add(org_b)
-    await session.flush()  # type: ignore[attr-defined]
-
-    user_b = User(name="User B", email="org-b-owner@example.com")
-    session.add(user_b)
-    await session.flush()  # type: ignore[attr-defined]
-
-    membership_b = Membership(user_id=user_b.id, organization_id=org_b.id)
-    session.add(membership_b)
-    await session.commit()
-    return membership_b
+DEFAULT_TEST_ORG_ID = "00000000-0000-0000-0000-000000000000"
 
 
 class TestMembershipCRUD:
@@ -167,16 +145,21 @@ class TestMembershipCRUD:
     async def test_list_memberships_excludes_other_tenant_membership(
         self,
         client: AsyncClient,
-        org_b_with_membership: Membership,
+        org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """GET /memberships as the default test user must not include a
         membership in an org the default test user does not belong to
-        (cross-tenant isolation).
+        (cross-tenant isolation), but must still include the default test
+        user's own membership.
         """
+        _org_b, _user_b, membership_b = org_b_with_membership
         list_response = await client.get("/memberships")
         assert list_response.status_code == HTTPStatus.OK
-        membership_ids = {item["id"] for item in list_response.json()["items"]}
-        assert str(org_b_with_membership.id) not in membership_ids
+        items = list_response.json()["items"]
+        membership_ids = {item["id"] for item in items}
+        default_org_membership_ids = {item["id"] for item in items if item["organization_id"] == DEFAULT_TEST_ORG_ID}
+        assert default_org_membership_ids, "default test user's own membership missing from listing"
+        assert str(membership_b.id) not in membership_ids
 
 
 class TestMembershipConstraints:

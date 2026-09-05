@@ -20,13 +20,13 @@ from isekai_oracle.models.organization import (
 )
 from isekai_oracle.models.shared import UserInfo
 from isekai_oracle.services.organization_service import (
-    _user_orgs_stmt,
     create_organization,
     delete_organization,
     get_organization,
     list_users_for_organization,
     list_users_for_organizations,
     update_organization,
+    user_orgs_stmt,
 )
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
@@ -66,7 +66,7 @@ async def list_orgs(
     tenant: TenantDep,
 ) -> Page[OrganizationRead]:
     """List organizations the authenticated user is a member of."""
-    stmt = _user_orgs_stmt(tenant.user_id).order_by(Organization.created_at)
+    stmt = user_orgs_stmt(tenant.user_id).order_by(Organization.created_at)
     page = await apaginate(session, stmt, params)
     organizations = page.items
     organization_ids = [org.id for org in organizations]

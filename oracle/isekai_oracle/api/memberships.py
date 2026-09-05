@@ -19,11 +19,11 @@ from isekai_oracle.models.membership import (
     MembershipUpdate,
 )
 from isekai_oracle.services.membership_service import (
-    _user_memberships_stmt,
     create_membership,
     delete_membership,
     get_membership,
     update_membership,
+    user_memberships_stmt,
 )
 from isekai_oracle.services.organization_service import get_organization
 from isekai_oracle.services.user_service import get_user
@@ -75,7 +75,7 @@ async def list_memberships_endpoint(
     tenant: TenantDep,
 ) -> Page[MembershipRead]:
     """List memberships in organizations the authenticated user belongs to."""
-    stmt = _user_memberships_stmt(tenant.user_id).order_by(Membership.created_at)
+    stmt = user_memberships_stmt(tenant.user_id).order_by(Membership.created_at)
     return await apaginate(session, stmt, params)
 
 

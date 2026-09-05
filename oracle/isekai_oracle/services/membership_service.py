@@ -18,7 +18,7 @@ from isekai_oracle.models.membership import (
 )
 
 
-def _user_memberships_stmt(user_id: UUID) -> Select[tuple[Membership]]:
+def user_memberships_stmt(user_id: UUID) -> Select[tuple[Membership]]:
     """Build a Select for memberships in organizations the given user belongs to.
 
     Composable with the API layer's apaginate() (which needs an

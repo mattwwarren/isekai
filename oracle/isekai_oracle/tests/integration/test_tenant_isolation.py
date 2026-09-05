@@ -52,30 +52,6 @@ async def org_a_with_user_a(session: AsyncSession) -> tuple[Organization, User]:
 
 
 @pytest.fixture
-async def org_b_with_user_b(session: AsyncSession) -> tuple[Organization, User]:
-    """Organization B with User B as a member.
-
-    Represents Tenant B in multi-tenant scenario.
-    """
-    # Create Organization B
-    org_b = Organization(name="Organization B")
-    session.add(org_b)
-    await session.flush()  # type: ignore[attr-defined]
-
-    # Create User B
-    user_b = User(name="User B", email="user_b@example.com")
-    session.add(user_b)
-    await session.flush()  # type: ignore[attr-defined]
-
-    # Create membership: User B → Organization B
-    membership_b = Membership(user_id=user_b.id, organization_id=org_b.id)
-    session.add(membership_b)
-
-    await session.commit()
-    return org_b, user_b
-
-
-@pytest.fixture
 async def org_c_without_user(session: AsyncSession) -> Organization:
     """Organization C with no members.
 
@@ -95,14 +71,14 @@ class TestTenantIsolationDocuments:
         self,
         session: AsyncSession,
         org_a_with_user_a: tuple[Organization, User],
-        org_b_with_user_b: tuple[Organization, User],
+        org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """User A cannot download Organization B's document.
 
         CRITICAL SECURITY TEST: Verify cross-tenant document access is denied.
         """
         org_a, user_a = org_a_with_user_a
-        org_b, _user_b = org_b_with_user_b
+        org_b, _user_b, _membership_b = org_b_with_membership
 
         # Upload document to Organization B as User B
         # (In real scenario, User B would upload via API)
@@ -142,14 +118,14 @@ class TestTenantIsolationDocuments:
         self,
         session: AsyncSession,
         org_a_with_user_a: tuple[Organization, User],
-        org_b_with_user_b: tuple[Organization, User],
+        org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """User A cannot list Organization B's documents.
 
         Verify that query filtering prevents access to other tenants' data.
         """
         org_a, user_a = org_a_with_user_a
-        org_b, _user_b = org_b_with_user_b
+        org_b, _user_b, _membership_b = org_b_with_membership
 
         # Create documents in both orgs
         doc_a = Document(
@@ -192,7 +168,7 @@ class TestTenantIsolationUsers:
         self,
         session: AsyncSession,
         org_a_with_user_a: tuple[Organization, User],
-        org_b_with_user_b: tuple[Organization, User],
+        org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """User A cannot see Organization B's users.
 
@@ -204,7 +180,7 @@ class TestTenantIsolationUsers:
         memberships.
         """
         org_a, user_a = org_a_with_user_a
-        _org_b, _user_b = org_b_with_user_b
+        _org_b, _user_b, _membership_b = org_b_with_membership
 
         # Verify users exist - there will be at least user_a, user_b, plus the default test user
         users_all = await session.execute(select(User))
@@ -233,7 +209,7 @@ class TestPathParameterValidation:
     async def test_path_param_org_id_must_match_jwt_claim(
         self,
         org_a_with_user_a: tuple[Organization, User],
-        org_b_with_user_b: tuple[Organization, User],
+        org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """Accessing /organizations/{org_id} must match JWT org_id claim.
 
@@ -243,7 +219,7 @@ class TestPathParameterValidation:
         - Path param: org_id=org_b.id
         """
         org_a, _user_a = org_a_with_user_a
-        org_b, _user_b = org_b_with_user_b
+        org_b, _user_b, _membership_b = org_b_with_membership
 
         # In real endpoint, this would be enforced by middleware:
         # if path_org_id != jwt_org_id:
@@ -331,11 +307,11 @@ class TestQueryFilterVerification:
         self,
         session: AsyncSession,
         org_a_with_user_a: tuple[Organization, User],
-        org_b_with_user_b: tuple[Organization, User],
+        org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """Verify filter excludes documents from other tenants."""
         org_a, user_a = org_a_with_user_a
-        org_b, _user_b = org_b_with_user_b
+        org_b, _user_b, _membership_b = org_b_with_membership
 
         # Create documents in both orgs
         doc_a = Document(
