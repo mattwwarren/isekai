@@ -1,0 +1,116 @@
+"""Every golden fixture is judged twice: by JSON Schema and by the Pydantic models.
+
+The two verdicts must agree with each other and with the fixture's directory
+label, so a drift between the schema and the hand-written models is a test
+failure rather than a mystery (RFC 0001, Epic I).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from isekai_oracle.contract import common, dump_matrix, validate
+
+MIN_FIXTURES_PER_TYPE = 3
+
+
+def _all_fixtures() -> list[tuple[str, str, Path]]:
+    return [
+        (doc_type, kind, path)
+        for doc_type in validate.DOC_TYPES
+        for kind in validate.FIXTURE_KINDS
+        for path in validate.iter_fixtures(doc_type, kind)
+    ]
+
+
+def _fixture_id(case: tuple[str, str, Path]) -> str:
+    doc_type, kind, path = case
+    return f"{doc_type}/{kind}/{path.name}"
+
+
+ALL_FIXTURES = _all_fixtures()
+
+
+@pytest.mark.parametrize("case", ALL_FIXTURES, ids=_fixture_id)
+def test_schema_and_pydantic_agree(case: tuple[str, str, Path]) -> None:
+    doc_type, _kind, path = case
+    check = validate.check_fixture(doc_type, path)
+
+    assert check.schema_valid == check.pydantic_valid, (
+        f"{_fixture_id(case)}: JSON Schema says {check.schema_valid}, "
+        f"Pydantic says {check.pydantic_valid} ({check.detail})"
+    )
+
+
+@pytest.mark.parametrize("case", ALL_FIXTURES, ids=_fixture_id)
+def test_verdict_matches_directory_label(case: tuple[str, str, Path]) -> None:
+    doc_type, kind, path = case
+    check = validate.check_fixture(doc_type, path)
+    expected = kind == "valid"
+
+    assert check.schema_valid is expected, f"{_fixture_id(case)}: schema verdict {check.schema_valid} ({check.detail})"
+    assert check.pydantic_valid is expected, (
+        f"{_fixture_id(case)}: pydantic verdict {check.pydantic_valid} ({check.detail})"
+    )
+
+
+@pytest.mark.parametrize("doc_type", validate.DOC_TYPES)
+def test_invalid_fixtures_name_their_violation(doc_type: str) -> None:
+    invalid = validate.iter_fixtures(doc_type, "invalid")
+    assert invalid, f"{doc_type} has no invalid fixture"
+
+    for path in invalid:
+        doc = json.loads(path.read_text())
+        reason = doc.get("_reason")
+        assert isinstance(reason, str) and reason.strip(), f"{path.name} carries no non-empty _reason"
+
+
+@pytest.mark.parametrize("doc_type", validate.DOC_TYPES)
+def test_at_least_three_golden_documents_per_type(doc_type: str) -> None:
+    total = sum(len(validate.iter_fixtures(doc_type, kind)) for kind in validate.FIXTURE_KINDS)
+    assert total >= MIN_FIXTURES_PER_TYPE
+
+
+def test_underscore_keys_are_stripped_recursively() -> None:
+    stripped = validate.strip_underscore_keys(
+        {"_reason": "x", "keep": 1, "nested": {"_note": "y", "deep": [{"_skip": True, "ok": 2}]}}
+    )
+
+    assert stripped == {"keep": 1, "nested": {"deep": [{"ok": 2}]}}
+
+
+def test_target_paths_mirror_the_schema_enum() -> None:
+    """The oracle builds TARGET_PATHS by cartesian product; common.json lists them literally."""
+    schema_paths = set(validate.load_schema("common")["$defs"]["target_path"]["enum"])
+
+    assert common.TARGET_PATHS == schema_paths
+
+
+def test_verb_enum_mirrors_the_schema_enum() -> None:
+    schema_verbs = set(validate.load_schema("common")["$defs"]["verb"]["enum"])
+
+    assert {v.value for v in common.Verb} == schema_verbs
+
+
+def test_unknown_doc_type_is_rejected() -> None:
+    with pytest.raises(KeyError):
+        validate.check_fixture("floor", Path("nope.json"))
+
+
+def test_matrix_covers_every_fixture() -> None:
+    matrix = validate.build_matrix()
+
+    assert set(matrix) == {_fixture_id(case) for case in ALL_FIXTURES}
+    assert all(set(entry) == {"schema_valid"} for entry in matrix.values())
+
+
+def test_dump_matrix_writes_the_agreed_shape(tmp_path: Path) -> None:
+    out = tmp_path / "contract-results.json"
+
+    dump_matrix.main(["--out", str(out)])
+
+    written = json.loads(out.read_text())
+    assert written == validate.build_matrix()

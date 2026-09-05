@@ -1,0 +1,82 @@
+extends GdUnitTestSuite
+
+# The game side must reach the same verdict as the oracle on every golden
+# fixture; CI diffs the two pass/fail matrices (RFC 0001, Epic I).
+
+
+func test_event_fixtures() -> void:
+	_assert_fixture_verdicts("event")
+
+
+func test_motif_fixtures() -> void:
+	_assert_fixture_verdicts("motif")
+
+
+func test_effect_fixtures() -> void:
+	_assert_fixture_verdicts("effect")
+
+
+func test_skill_fixtures() -> void:
+	_assert_fixture_verdicts("skill")
+
+
+func test_verb_enum_loaded_from_schema() -> void:
+	assert_array(ContractLoader.verbs()).has_size(13)
+
+
+func test_target_path_enum_loaded_from_schema() -> void:
+	assert_array(ContractLoader.target_paths()).has_size(75)
+
+
+func test_unknown_doc_type_is_rejected() -> void:
+	assert_array(ContractLoader.validate("floor", {})).is_not_empty()
+
+
+func _assert_fixture_verdicts(doc_type: String) -> void:
+	var valid_paths := _fixture_paths(doc_type, "valid")
+	assert_int(valid_paths.size()).is_greater(0)
+	for path in valid_paths:
+		var errors := ContractLoader.validate(doc_type, _load_doc(path))
+		(
+			assert_array(errors)
+			. override_failure_message(
+				"%s should be accepted, got %s" % [path.get_file(), str(errors)]
+			)
+			. is_empty()
+		)
+
+	var invalid_paths := _fixture_paths(doc_type, "invalid")
+	assert_int(invalid_paths.size()).is_greater(0)
+	for path in invalid_paths:
+		var errors := ContractLoader.validate(doc_type, _load_doc(path))
+		(
+			assert_array(errors)
+			. override_failure_message("%s should be rejected, got no errors" % path.get_file())
+			. is_not_empty()
+		)
+
+
+func _fixture_paths(doc_type: String, kind: String) -> Array:
+	var dir_path := "%s/fixtures/%s/%s" % [ContractLoader.contract_dir(), doc_type, kind]
+	var dir := DirAccess.open(dir_path)
+	assert_bool(dir != null).override_failure_message("no fixture dir at %s" % dir_path).is_true()
+	if dir == null:
+		return []
+	var paths: Array = []
+	for file_name in dir.get_files():
+		if file_name.ends_with(".json"):
+			paths.append("%s/%s" % [dir_path, file_name])
+	paths.sort()
+	return paths
+
+
+func _load_doc(path: String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	assert_bool(file != null).override_failure_message("cannot read %s" % path).is_true()
+	if file == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	assert_bool(parsed is Dictionary).override_failure_message("%s is not an object" % path).is_true()
+	if not parsed is Dictionary:
+		return {}
+	return parsed
