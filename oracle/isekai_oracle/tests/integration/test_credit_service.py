@@ -1,0 +1,283 @@
+"""Integration tests for credit_service.ingest against Postgres (RFC 0001 D-CREDIT).
+
+Direct service-function tests with a real session, matching
+``test_membership_service.py``'s style. The idempotency ledger and the
+``SELECT ... FOR UPDATE`` row lock both need a real database, so none of this
+can live in ``tests/unit``.
+"""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from isekai_oracle.contract.common import Outcome, Verb
+from isekai_oracle.core.metrics import verb_proficiency_updates_total
+from isekai_oracle.models.ingested_event import IngestedEvent
+from isekai_oracle.models.verb_proficiency import VerbProficiency
+from isekai_oracle.services.credit import (
+    difficulty_weight,
+    proficiency_from_use_count,
+    use_count_delta,
+)
+from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
+from isekai_oracle.tests.helpers import make_ctx, make_event
+
+
+def _actor() -> str:
+    """A fresh actor id per test, so rows never collide across the suite."""
+    return f"player:{uuid4()}"
+
+
+async def _row(session: AsyncSession, actor: str, verb: Verb) -> VerbProficiency | None:
+    result = await session.execute(
+        select(VerbProficiency).where(VerbProficiency.actor == actor, VerbProficiency.verb == verb)
+    )
+    row: VerbProficiency | None = result.scalar_one_or_none()
+    return row
+
+
+def _counter_value(verb: Verb, outcome: Outcome) -> float:
+    try:
+        value: float = verb_proficiency_updates_total.labels(verb=verb.value, outcome=outcome.value)._value.get()
+    except AttributeError:  # pragma: no cover - prometheus_client always exposes _value
+        return 0.0
+    return value
+
+
+class TestIngestEmptyBatch:
+    @pytest.mark.asyncio
+    async def test_empty_batch_is_a_no_op(self, session: AsyncSession) -> None:
+        deltas = await ingest(session, [])
+
+        assert deltas == []
+
+        count = await session.execute(select(func.count()).select_from(VerbProficiency))
+        assert count.scalar_one() == 0
+
+
+class TestIngestFirstEvent:
+    @pytest.mark.asyncio
+    async def test_creates_the_row_and_returns_a_matching_delta(self, session: AsyncSession) -> None:
+        actor = _actor()
+        event = make_event(actor=actor, verb=Verb.DODGE, outcome=Outcome.SUCCESS)
+        expected_credit = use_count_delta(event)
+
+        deltas = await ingest(session, [event])
+
+        assert len(deltas) == 1
+        delta = deltas[0]
+        assert delta.actor == actor
+        assert delta.verb == Verb.DODGE
+        assert delta.credit == pytest.approx(expected_credit)
+        assert delta.use_count == pytest.approx(expected_credit)
+        assert delta.proficiency == pytest.approx(proficiency_from_use_count(expected_credit))
+
+        row = await _row(session, actor, Verb.DODGE)
+        assert row is not None
+        assert row.use_count == pytest.approx(delta.use_count)
+        assert row.proficiency == pytest.approx(delta.proficiency)
+
+    @pytest.mark.asyncio
+    async def test_use_count_equals_the_difficulty_weight_for_a_success(self, session: AsyncSession) -> None:
+        actor = _actor()
+        event = make_event(
+            actor=actor,
+            verb=Verb.STRIKE,
+            outcome=Outcome.SUCCESS,
+            ctx=make_ctx(hp_pct=50.0, telegraph_tier=2, enemies_in_range=3),
+        )
+
+        await ingest(session, [event])
+
+        row = await _row(session, actor, Verb.STRIKE)
+        assert row is not None
+        assert row.use_count == pytest.approx(difficulty_weight(event))
+
+
+class TestIngestAccumulates:
+    @pytest.mark.asyncio
+    async def test_second_event_accumulates_and_delta_reports_both_readings(self, session: AsyncSession) -> None:
+        """MUST_FIX 2: `credit` is this event's increment, `use_count` is the row total."""
+        actor = _actor()
+        first = make_event(actor=actor, verb=Verb.DODGE, t_ms=1000)
+        second = make_event(actor=actor, verb=Verb.DODGE, t_ms=2000, ctx=make_ctx(hp_pct=25.0, telegraph_tier=1))
+
+        first_deltas = await ingest(session, [first])
+        second_deltas = await ingest(session, [second])
+
+        second_credit = use_count_delta(second)
+        expected_total = first_deltas[0].use_count + second_credit
+
+        assert len(second_deltas) == 1
+        delta = second_deltas[0]
+        assert delta.credit == pytest.approx(second_credit)
+        assert delta.credit != pytest.approx(delta.use_count)
+        assert delta.use_count == pytest.approx(expected_total)
+        assert delta.use_count > first_deltas[0].use_count
+        assert delta.proficiency == pytest.approx(proficiency_from_use_count(expected_total))
+
+        row = await _row(session, actor, Verb.DODGE)
+        assert row is not None
+        assert row.use_count == pytest.approx(delta.use_count)
+        assert row.proficiency == pytest.approx(delta.proficiency)
+
+    @pytest.mark.asyncio
+    async def test_failure_outcome_still_increases_use_count(self, session: AsyncSession) -> None:
+        actor = _actor()
+        success = make_event(actor=actor, verb=Verb.PARRY, outcome=Outcome.SUCCESS, t_ms=1000)
+        failure = make_event(actor=actor, verb=Verb.PARRY, outcome=Outcome.FAIL, t_ms=2000)
+
+        after_success = await ingest(session, [success])
+        after_failure = await ingest(session, [failure])
+
+        assert after_failure[0].credit > 0
+        assert after_failure[0].use_count > after_success[0].use_count
+
+    @pytest.mark.asyncio
+    async def test_distinct_verbs_get_distinct_rows(self, session: AsyncSession) -> None:
+        actor = _actor()
+        events = [
+            make_event(actor=actor, verb=Verb.DODGE, t_ms=1000),
+            make_event(actor=actor, verb=Verb.STRIKE, t_ms=2000),
+        ]
+
+        deltas = await ingest(session, events)
+
+        assert {delta.verb for delta in deltas} == {Verb.DODGE, Verb.STRIKE}
+        assert await _row(session, actor, Verb.DODGE) is not None
+        assert await _row(session, actor, Verb.STRIKE) is not None
+
+    @pytest.mark.asyncio
+    async def test_distinct_actors_do_not_share_credit(self, session: AsyncSession) -> None:
+        actor_a = _actor()
+        actor_b = _actor()
+        events = [
+            make_event(actor=actor_a, verb=Verb.DODGE, t_ms=1000),
+            make_event(actor=actor_b, verb=Verb.DODGE, t_ms=1000),
+        ]
+
+        await ingest(session, events)
+
+        row_a = await _row(session, actor_a, Verb.DODGE)
+        row_b = await _row(session, actor_b, Verb.DODGE)
+        assert row_a is not None
+        assert row_b is not None
+        assert row_a.use_count == pytest.approx(row_b.use_count)
+
+
+class TestIngestIdempotency:
+    @pytest.mark.asyncio
+    async def test_replaying_the_same_event_id_is_a_no_op(self, session: AsyncSession) -> None:
+        actor = _actor()
+        event = make_event(actor=actor, verb=Verb.DODGE)
+
+        first_deltas = await ingest(session, [event])
+        replay_deltas = await ingest(session, [event])
+
+        assert replay_deltas == []
+
+        row = await _row(session, actor, Verb.DODGE)
+        assert row is not None
+        assert row.use_count == pytest.approx(first_deltas[0].use_count)
+        assert row.proficiency == pytest.approx(first_deltas[0].proficiency)
+
+        ledger = await session.execute(
+            select(func.count()).select_from(IngestedEvent).where(IngestedEvent.event_id == event.id)
+        )
+        assert ledger.scalar_one() == 1
+
+    @pytest.mark.asyncio
+    async def test_duplicate_inside_one_batch_credits_once(self, session: AsyncSession) -> None:
+        actor = _actor()
+        event = make_event(actor=actor, verb=Verb.DODGE)
+
+        deltas = await ingest(session, [event, event])
+
+        assert len(deltas) == 1
+        row = await _row(session, actor, Verb.DODGE)
+        assert row is not None
+        assert row.use_count == pytest.approx(use_count_delta(event))
+
+
+class TestIngestOrdering:
+    @pytest.mark.asyncio
+    async def test_events_are_credited_in_t_ms_order_within_an_actor(self, session: AsyncSession) -> None:
+        """Deltas are emitted in t_ms order, so the snapshots reveal the sort.
+
+        Passed newest-first: unsorted processing would put the success (credit
+        1.0) first and report a 1.0 snapshot; sorted processing puts the fail
+        (credit 0.3) first and reports a 0.3 snapshot.
+        """
+        actor = _actor()
+        ctx = make_ctx(hp_pct=100.0, telegraph_tier=0, enemies_in_range=0)
+        later_success = make_event(actor=actor, verb=Verb.DODGE, t_ms=9000, outcome=Outcome.SUCCESS, ctx=ctx)
+        earlier_fail = make_event(actor=actor, verb=Verb.DODGE, t_ms=1000, outcome=Outcome.FAIL, ctx=ctx)
+
+        deltas = await ingest(session, [later_success, earlier_fail])
+
+        assert len(deltas) == 2
+        assert deltas[0].credit == pytest.approx(use_count_delta(earlier_fail))
+        assert deltas[0].use_count == pytest.approx(use_count_delta(earlier_fail))
+        assert deltas[1].credit == pytest.approx(use_count_delta(later_success))
+        assert deltas[1].use_count == pytest.approx(
+            use_count_delta(earlier_fail) + use_count_delta(later_success)
+        )
+
+
+class TestGetVerbProficiencies:
+    @pytest.mark.asyncio
+    async def test_returns_only_persisted_rows_for_that_actor(self, session: AsyncSession) -> None:
+        actor = _actor()
+        other = _actor()
+        await ingest(
+            session,
+            [
+                make_event(actor=actor, verb=Verb.DODGE, t_ms=1000),
+                make_event(actor=actor, verb=Verb.OBSERVE, t_ms=2000),
+                make_event(actor=other, verb=Verb.STRIKE, t_ms=3000),
+            ],
+        )
+
+        proficiencies = await get_verb_proficiencies(session, actor)
+
+        assert set(proficiencies) == {Verb.DODGE, Verb.OBSERVE}
+        row = await _row(session, actor, Verb.DODGE)
+        assert row is not None
+        assert proficiencies[Verb.DODGE] == pytest.approx(row.proficiency)
+
+    @pytest.mark.asyncio
+    async def test_unknown_actor_returns_empty(self, session: AsyncSession) -> None:
+        assert await get_verb_proficiencies(session, _actor()) == {}
+
+
+class TestIngestMetrics:
+    @pytest.mark.asyncio
+    async def test_counter_increments_once_per_credited_event(self, session: AsyncSession) -> None:
+        """MUST_FIX 1: verb_proficiency_updates_total labeled (verb, outcome)."""
+        actor = _actor()
+        success = make_event(actor=actor, verb=Verb.SNEAK, outcome=Outcome.SUCCESS, t_ms=1000)
+        failure = make_event(actor=actor, verb=Verb.SNEAK, outcome=Outcome.FAIL, t_ms=2000)
+
+        before_success = _counter_value(Verb.SNEAK, Outcome.SUCCESS)
+        before_failure = _counter_value(Verb.SNEAK, Outcome.FAIL)
+
+        await ingest(session, [success, failure])
+
+        assert _counter_value(Verb.SNEAK, Outcome.SUCCESS) == pytest.approx(before_success + 1)
+        assert _counter_value(Verb.SNEAK, Outcome.FAIL) == pytest.approx(before_failure + 1)
+
+    @pytest.mark.asyncio
+    async def test_duplicate_replay_does_not_increment_the_counter(self, session: AsyncSession) -> None:
+        actor = _actor()
+        event = make_event(actor=actor, verb=Verb.CROUCH, outcome=Outcome.SUCCESS)
+
+        await ingest(session, [event])
+        before = _counter_value(Verb.CROUCH, Outcome.SUCCESS)
+
+        await ingest(session, [event])
+
+        assert _counter_value(Verb.CROUCH, Outcome.SUCCESS) == pytest.approx(before)
