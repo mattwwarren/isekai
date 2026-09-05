@@ -12,7 +12,7 @@ import socket
 from collections.abc import AsyncGenerator, Generator
 from http import HTTPStatus
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
@@ -21,7 +21,7 @@ import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi import Depends, Request
+from fastapi import Depends, FastAPI, Request
 from httpx import ASGITransport, AsyncClient
 from psycopg import sql
 from pytest_docker.plugin import DockerComposeExecutor, Services
@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import NullPool
 from sqlmodel import SQLModel
+from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
@@ -514,6 +515,15 @@ class TestAuthMiddleware(BaseHTTPMiddleware):
         return response
 
 
+def without_auth_middleware(app: FastAPI) -> list[Middleware]:
+    """Return app.user_middleware with any AuthMiddleware entries removed.
+
+    Compares by class identity, not name, so a shadow import or class
+    merely named AuthMiddleware doesn't silently match.
+    """
+    return [m for m in app.user_middleware if cast(object, m.cls) is not AuthMiddleware]
+
+
 @pytest.fixture
 async def client_bypass_auth(
     engine: AsyncEngine,
@@ -564,7 +574,7 @@ async def client_bypass_auth(
     app.middleware_stack = None
 
     # Remove AuthMiddleware if present and add TestAuthMiddleware that injects test user
-    app.user_middleware = [m for m in app.user_middleware if getattr(m.cls, "__name__", "") != AuthMiddleware.__name__]
+    app.user_middleware = without_auth_middleware(app)
     app.add_middleware(TestAuthMiddleware)
 
     # Need to rebuild the middleware stack
@@ -691,7 +701,7 @@ async def client(
     app.middleware_stack = None
 
     # Remove AuthMiddleware if present and add TestAuthMiddleware that injects test user
-    app.user_middleware = [m for m in app.user_middleware if getattr(m.cls, "__name__", "") != AuthMiddleware.__name__]
+    app.user_middleware = without_auth_middleware(app)
     app.add_middleware(TestAuthMiddleware)
 
     # Need to rebuild the middleware stack

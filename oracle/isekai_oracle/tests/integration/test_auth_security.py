@@ -30,6 +30,7 @@ from isekai_oracle.core.auth import (
 from isekai_oracle.db.session import get_session
 from isekai_oracle.main import app
 from isekai_oracle.models.organization import Organization
+from isekai_oracle.tests.conftest import without_auth_middleware
 
 # Test constants
 VALID_USER_ID = str(uuid4())
@@ -75,7 +76,7 @@ async def auth_client(
     app.middleware_stack = None
 
     # Remove all auth middleware and add real AuthMiddleware
-    app.user_middleware = [m for m in app.user_middleware if getattr(m.cls, "__name__", "") != AuthMiddleware.__name__]
+    app.user_middleware = without_auth_middleware(app)
     app.add_middleware(AuthMiddleware)
 
     # Rebuild middleware stack
