@@ -5,7 +5,9 @@ table models by importing their modules, so keep new models listed here.
 """
 
 from isekai_oracle.models.activity_log import ActivityLog, ActivityLogArchive
+from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.document import Document
+from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
@@ -15,7 +17,9 @@ from isekai_oracle.models.verb_proficiency import VerbProficiency
 __all__ = [
     "ActivityLog",
     "ActivityLogArchive",
+    "ActorProgress",
     "Document",
+    "FloorRecord",
     "IngestedEvent",
     "Membership",
     "Organization",
