@@ -15,3 +15,9 @@ export_credentials.cfg
 .mono/
 data_*/
 mono_crash.*.json
+
+# isekai
+wiki/local/
+wiki/private/
+.claude/settings.local.json
+CLAUDE.local.md

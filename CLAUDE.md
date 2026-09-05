@@ -1,0 +1,41 @@
+# isekai (異世界)
+
+A top-down soulsborne descent where every skill a player has was invented by
+an LLM from the way that player actually plays. No skill points, no designed
+tree. Social verbs are combat verbs, so the game is beatable without a strike.
+
+Read [docs/rfcs/0001-skill-engine-and-sandbox.md](docs/rfcs/0001-skill-engine-and-sandbox.md)
+before designing anything. Its `## Resolved decisions` are the contract; cite
+`D-*` ids when a choice depends on one.
+
+## Layout
+
+- `contract/` — JSON Schema and golden fixtures for Event, Motif, Effect,
+  Skill, Floor. The one source of truth both processes validate against.
+- `oracle/` — Python service (from `fastapi-template`; Copier answers scoped
+  here). Owns motif detection, invention, validation, balance, floors,
+  personas, persistence. Never on the frame hot path.
+- `game/` — Godot 4.7 project. Owns the real-time simulation and emits
+  events. Server-authoritative from the first commit (D-AUTH).
+- `viewer/` — browser skill-tree viewer (from `react-template`; not started).
+- `docs/rfcs/` — RFCs in the `cw sprint` format (`TEMPLATE.md`).
+
+Each subdir keeps its own tooling; nothing at the repo root but docs and
+cross-cutting config.
+
+## Non-negotiables
+
+- Verbs are fixed (thirteen, D-VERBS). The model invents skills and effects
+  only inside the Effect grammar. Anything outside it is a validation failure.
+- No test hits a model. Recorded fixtures only (D-LLM).
+- Both sides round-trip `contract/fixtures/` in CI. Drift is a failure.
+
+## Toolchain
+
+- Godot: `~/.local/bin/godot` (4.7.2 stable official). Headless runs need no
+  editor. Lint: `gdlint`, `gdformat` (uv tool). Tests: gdUnit4, headless.
+- Oracle: `uv`, `ruff check`, `mypy --strict`, `pytest`. Postgres in a local
+  docker container per the template's quickstart.
+- Local model: LM Studio, OpenAI-compatible, on the home LAN. The host is on
+  DHCP and moves; confirm the address before a live run, never trust a
+  hardcoded one.
