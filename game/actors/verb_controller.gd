@@ -8,8 +8,15 @@ extends Node
 const HISTORY_LEN := 3
 const TARGETED_VERBS := ["strike", "observe", "persuade", "intimidate", "deceive", "soothe"]
 ## Block is the exhausted player's last answer, so it is not gated on the pool
-## it still drains.
+## it still drains. This is about the *gate* only — see DRAINED_WHILE_HELD for
+## the separate question of how the cost is taken.
 const STAMINA_EXEMPT := ["block"]
+## Verbs whose cost column is a rate, not a charge: block at 6/s and sprint at
+## 4/s. `_physics_process` takes their cost per second for as long as the stance
+## is held, so `_apply` must not also charge them flat on the press. Kept apart
+## from STAMINA_EXEMPT because the two lists answer different questions —
+## sprint is drained *and* gated, block is drained and ungated.
+const DRAINED_WHILE_HELD := ["block", "sprint"]
 const DEFAULT_PERCEPTION_RANGE := 320.0
 
 @export var verb_params: VerbParams = preload("res://resources/defaults/verb_params.tres")
@@ -26,14 +33,23 @@ func _ready() -> void:
 	verb_params = verb_params.duplicate(true)
 
 
-## Block is a held stance, not a one-shot spend: while it's held, its cost
-## drains per second instead of the flat charge `_apply()` takes for every
-## other verb (see the STAMINA_EXEMPT skip there).
+## Where a held stance's cost is actually taken: block and sprint drain per
+## second for as long as they are held, instead of the flat charge `_apply()`
+## takes for every other verb (see the DRAINED_WHILE_HELD skip there).
 func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
 	if _actor.blocking:
 		_actor.stamina_component.spend(verb_params.block.cost * delta)
+	if _actor.movement_component == null:
+		return
+	if _actor.movement_component.mode == MovementComponent.Mode.SPRINT:
+		_actor.stamina_component.spend(verb_params.sprint.cost * delta)
+		# Gating the press is not enough on its own: a sprint that started on a
+		# full bar would otherwise keep running for free once the bar emptied
+		# under it. Same reversion `release_stance("sprint")` performs.
+		if _actor.stamina_component.current <= 0.0:
+			_actor.movement_component.mode = MovementComponent.Mode.WALK
 
 
 ## The only entry point a peer can reach. `call_local` so the listen server's
@@ -164,11 +180,21 @@ func _gate(verb: String, spec: VerbSpec, target: Actor) -> String:
 		return "fail"
 	if cooldown_remaining_ms(verb) > 0:
 		return "fail"
-	if not verb in STAMINA_EXEMPT and not _actor.stamina_component.can_spend(spec.cost):
+	if not verb in STAMINA_EXEMPT and not _can_start(verb, spec):
 		return "fail"
 	if verb in TARGETED_VERBS and not _in_range(spec, target):
 		return "fail"
 	return "success"
+
+
+## A flat-cost verb needs its whole cost sitting in the pool. A drained stance's
+## cost is a rate, so comparing the pool against it would be a category error —
+## what disqualifies sprint is an empty bar, not a bar shorter than one second
+## of running.
+func _can_start(verb: String, spec: VerbSpec) -> bool:
+	if verb in DRAINED_WHILE_HELD:
+		return _actor.stamina_component.current > 0.0
+	return _actor.stamina_component.can_spend(spec.cost)
 
 
 func _in_range(spec: VerbSpec, target: Actor) -> bool:
@@ -178,11 +204,11 @@ func _in_range(spec: VerbSpec, target: Actor) -> bool:
 
 
 ## One exit so the branch table stays readable; social verbs and observe pay
-## their cost, emit, and change nothing until B2. Block is exempt: its cost
-## drains per second while held (see `_physics_process`) rather than being
-## spent flat on press.
+## their cost, emit, and change nothing until B2. Block and sprint are exempt
+## from the flat charge: their cost drains per second while the stance is held
+## (see `_physics_process`) rather than being spent on press.
 func _apply(verb: String, spec: VerbSpec, target: Actor, aim: Dictionary) -> String:
-	if not verb in STAMINA_EXEMPT:
+	if not verb in DRAINED_WHILE_HELD:
 		_actor.stamina_component.spend(spec.cost)
 	_actor.cooldowns[verb] = Time.get_ticks_msec() + spec.cooldown_ms
 	var outcome := "success"

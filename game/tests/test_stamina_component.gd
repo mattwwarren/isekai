@@ -3,6 +3,9 @@ extends GdUnitTestSuite
 # Block is the one verb that still answers at zero stamina: an exhausted player
 # who cannot dodge, strike or talk still has to have *something* to press.
 
+const STEP := 1.0 / 60.0
+const SPRINT_FRAMES := 30
+
 const GATED_VERBS := [
 	"dodge",
 	"sprint",
@@ -117,3 +120,57 @@ func test_block_and_movement_survive_exhaustion() -> void:
 		. override_failure_message("movement is never gated on stamina")
 		. is_true()
 	)
+
+
+## Sprint's cost is 4/s, not 4 — the same held-stance shape as block. A flat
+## charge on the press would read identically for a one-frame tap and a
+## ten-second run, which is why both hold lengths are asserted here.
+func test_sprint_drains_per_second_instead_of_charging_on_press() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	var rate: float = player.verb_controller.verb_params.sprint.cost
+	var before := player.stamina_component.current
+	player.verb_controller.resolve("sprint", {})
+	(
+		assert_float(player.stamina_component.current)
+		. override_failure_message("entering the sprint stance is not itself a charge")
+		. is_equal_approx(before, 0.001)
+	)
+	var short_hold := _hold_sprint(player, SPRINT_FRAMES)
+	(
+		assert_float(short_hold)
+		. override_failure_message("holding sprint should drain %f/s" % rate)
+		. is_equal_approx(rate * SPRINT_FRAMES * STEP, 0.001)
+	)
+	var long_hold := _hold_sprint(player, SPRINT_FRAMES * 2)
+	(
+		assert_float(long_hold)
+		. override_failure_message("twice the hold should cost twice as much")
+		. is_equal_approx(short_hold * 2.0, 0.001)
+	)
+
+
+## Gating the press alone would let a sprint that started full run forever once
+## the bar emptied under it, so the drain has to end the stance too.
+func test_an_emptied_pool_ends_a_held_sprint() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	player.verb_controller.resolve("sprint", {})
+	assert_int(player.movement_component.mode).is_equal(MovementComponent.Mode.SPRINT)
+	player.stamina_component.current = 0.5
+	_hold_sprint(player, SPRINT_FRAMES)
+	assert_float(player.stamina_component.current).is_equal_approx(0.0, 0.001)
+	(
+		assert_int(player.movement_component.mode)
+		. override_failure_message("an empty bar should drop a held sprint back to a walk")
+		. is_equal(MovementComponent.Mode.WALK)
+	)
+
+
+## Drives the controller's own `_physics_process`, since that is where a held
+## stance's per-second cost is taken.
+func _hold_sprint(player: PlayerActor, frames: int) -> float:
+	var before := player.stamina_component.current
+	for _frame in frames:
+		player.verb_controller._physics_process(STEP)
+	return before - player.stamina_component.current
