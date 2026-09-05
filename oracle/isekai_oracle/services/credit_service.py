@@ -115,6 +115,13 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
     nothing, and increments no metric. Returns one delta per *credited* event,
     in per-actor ``t_ms`` order.
 
+    Ledger claims happen first, in a canonical ``event.id`` sort — independent
+    of the per-actor ``t_ms`` order used below to build ``surviving`` — so two
+    concurrent ``ingest`` calls sharing overlapping event ids always claim
+    them in the same global order and can never form the circular wait a
+    Postgres deadlock needs on ``ingested_event``, the same reasoning
+    ``_lock_rows`` applies to ``verb_proficiency``.
+
     Row locks for every distinct ``(actor, verb)`` pair among the *surviving*
     (non-duplicate) events are acquired up front, sorted, before any credit is
     applied — independent of the per-actor ``t_ms`` order used below to apply
@@ -127,11 +134,17 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
     skipped_duplicates = 0
     surviving: list[Event] = []
 
+    claimed: dict[str, bool] = {}
+    for event_id in sorted({event.id for event in events}):
+        claimed[event_id] = await _claim_event(session, event_id)
+
+    seen_ids: set[str] = set()
     for actor_events in _group_by_actor(events).values():
         for event in actor_events:
-            if not await _claim_event(session, event.id):
+            if event.id in seen_ids or not claimed[event.id]:
                 skipped_duplicates += 1
                 continue
+            seen_ids.add(event.id)
             surviving.append(event)
 
     pairs = sorted({(event.actor, event.verb) for event in surviving}, key=lambda pair: (pair[0], pair[1].value))

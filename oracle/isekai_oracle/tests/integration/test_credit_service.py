@@ -278,6 +278,54 @@ class TestIngestLockOrdering:
         assert row_strike.use_count == pytest.approx(expected_strike)
 
 
+class TestIngestLedgerClaimOrdering:
+    @pytest.mark.asyncio
+    async def test_reversed_ledger_claim_order_batches_do_not_deadlock(
+        self, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """Architecture/Performance Reviewers (issue #7 Stage 3 round 3): concurrent
+        batches sharing overlapping event ids, claimed in reversed relative order,
+        must not deadlock on the ``ingested_event`` ledger.
+
+        Before the fix, ``ingest`` claimed ledger rows in per-actor traversal
+        order, a function of each caller's own batch construction. Two batches
+        sharing ``event.id``s that disagree on which id comes first could each
+        hold one ledger insert's uncommitted lock while waiting on the other's,
+        the same ABBA cycle the sorted ``(actor, verb)`` lock order rules out
+        for ``verb_proficiency``. ``ingest`` now claims every id in one
+        canonical sort up front, so two concurrent batches always agree on
+        claim order regardless of their own traversal order.
+
+        Distinct actors per batch keep the ``(actor, verb)`` pairs disjoint,
+        isolating the ledger-claim mechanism from the row-lock mechanism
+        already covered by ``TestIngestLockOrdering``.
+        """
+        actor_1 = _actor()
+        actor_2 = _actor()
+        id_a = str(uuid4())
+        id_b = str(uuid4())
+        # Batch 1 sees id_a before id_b (by t_ms, under actor_1); batch 2
+        # shares both ids but sees id_b before id_a (under actor_2) - the
+        # reversed relative claim order.
+        batch_1 = [
+            make_event(id=id_a, actor=actor_1, verb=Verb.DODGE, t_ms=1000),
+            make_event(id=id_b, actor=actor_1, verb=Verb.STRIKE, t_ms=2000),
+        ]
+        batch_2 = [
+            make_event(id=id_b, actor=actor_2, verb=Verb.PARRY, t_ms=1000),
+            make_event(id=id_a, actor=actor_2, verb=Verb.SNEAK, t_ms=2000),
+        ]
+
+        async with session_maker() as session_1, session_maker() as session_2:
+            deltas_1, deltas_2 = await asyncio.gather(
+                ingest(session_1, batch_1),
+                ingest(session_2, batch_2),
+            )
+
+        total_credited = len(deltas_1) + len(deltas_2)
+        assert total_credited == 2
+
+
 class TestGetVerbProficiencies:
     @pytest.mark.asyncio
     async def test_returns_only_persisted_rows_for_that_actor(self, session: AsyncSession) -> None:
