@@ -1,0 +1,13 @@
+# Answering a telegraphed low attack with height.
+id: jump_over_sweep
+kind: context
+window_ms: 1000
+threshold: 8
+decay_half_life_s: 120
+pattern:
+  verb: jump
+  outcome: success
+  where:
+    field: telegraph_tier
+    op: ge
+    value: 1

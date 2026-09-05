@@ -1,0 +1,12 @@
+# Reading someone before talking them round.
+id: observe_then_persuade
+kind: social
+window_ms: 8000
+threshold: 6
+decay_half_life_s: 240
+pattern:
+  steps:
+    - verb: observe
+    - verb: persuade
+  same_target: true
+  max_gap_ms: 4000
