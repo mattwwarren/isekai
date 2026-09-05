@@ -1,0 +1,24 @@
+{
+  "_reason": "required \"trigger\" (the motif id that fires the skill) is absent; a skill with no trigger motif has no provenance chain",
+  "id": "skill:orphan-step",
+  "name": "Orphan Step",
+  "flavor": "No motif ever earned this.",
+  "lineage": [],
+  "effects": [
+    {
+      "target": "verb.dodge.cost",
+      "op": "add",
+      "value": -2,
+      "when": null,
+      "duration": "instant"
+    }
+  ],
+  "costs": {},
+  "decay_class": "normal",
+  "provenance": {
+    "motif_id": "motif:dodge-then-strike",
+    "event_ids": [],
+    "prompt_hash": "sha256:0000000000000000"
+  },
+  "proficiency": 0
+}

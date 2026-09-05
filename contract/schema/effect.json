@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isekai.invalid/contract/effect.json",
+  "title": "Effect",
+  "description": "The only grammar a generated skill may express itself in (D-GEN). Anything outside it is a validation failure, never applied.",
+  "oneOf": [
+    { "$ref": "#/$defs/simple_effect" },
+    { "$ref": "#/$defs/chain_effect" },
+    { "$ref": "#/$defs/convert_effect" },
+    { "$ref": "#/$defs/aura_effect" }
+  ],
+  "$defs": {
+    "simple_effect": {
+      "type": "object",
+      "properties": {
+        "target": { "$ref": "common.json#/$defs/target_path" },
+        "op": { "$ref": "common.json#/$defs/effect_op" },
+        "value": { "type": "number" },
+        "when": {
+          "oneOf": [{ "$ref": "common.json#/$defs/condition" }, { "type": "null" }]
+        },
+        "duration": { "$ref": "common.json#/$defs/duration" }
+      },
+      "required": ["target", "op", "value", "when", "duration"],
+      "additionalProperties": false
+    },
+    "chain_effect": {
+      "type": "object",
+      "properties": {
+        "form": { "const": "chain" },
+        "from": { "$ref": "common.json#/$defs/verb" },
+        "to": { "$ref": "common.json#/$defs/verb" },
+        "window_ms": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["form", "from", "to", "window_ms"],
+      "additionalProperties": false
+    },
+    "convert_effect": {
+      "type": "object",
+      "properties": {
+        "form": { "const": "convert" },
+        "from": { "type": "string", "enum": ["hp", "will"] },
+        "to": { "type": "string", "enum": ["hp", "will"] },
+        "ratio": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "required": ["form", "from", "to", "ratio"],
+      "additionalProperties": false
+    },
+    "aura_effect": {
+      "type": "object",
+      "properties": {
+        "form": { "const": "aura" },
+        "radius": { "type": "number", "minimum": 0 },
+        "disposition_delta": { "type": "number" },
+        "when": {
+          "oneOf": [{ "$ref": "common.json#/$defs/condition" }, { "type": "null" }]
+        }
+      },
+      "required": ["form", "radius", "disposition_delta", "when"],
+      "additionalProperties": false
+    }
+  }
+}

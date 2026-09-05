@@ -1,0 +1,7 @@
+{
+  "target": "resource.stamina.regen",
+  "op": "set",
+  "value": 12.5,
+  "when": { "not": { "field": "enemies_in_range", "op": "ge", "value": 3 } },
+  "duration": "while"
+}

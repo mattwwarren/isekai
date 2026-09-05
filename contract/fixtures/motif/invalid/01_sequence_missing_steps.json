@@ -1,0 +1,9 @@
+{
+  "_reason": "kind is \"sequence\" but pattern is missing the required \"steps\" array",
+  "id": "motif:malformed-sequence",
+  "kind": "sequence",
+  "window_ms": 4000,
+  "threshold": 8,
+  "decay_half_life_s": 600,
+  "pattern": { "max_gap_ms": 900 }
+}

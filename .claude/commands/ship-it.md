@@ -69,19 +69,23 @@ the ticket; a partial step gets `Refs #N` so the issue survives the merge.
 
 This repository is private on a free plan, so GitHub rulesets and required
 status checks are unavailable. `gh pr merge --auto` would therefore merge the
-instant the PR is mergeable, before CI has run. Do not use it. Gate the merge
-on checks explicitly:
+instant the PR is mergeable, before CI has run. Do not use it. And do not hand
+the merge to `/review-monitor`: it approves and nudges but never merges, it
+relies on auto-merge, so a PR handed to it here sits open forever (observed on
+PR #31). Gate the merge on checks explicitly, inline, in this step:
 
 ```bash
-gh pr checks --watch --fail-fast --interval 30
+timeout 1800 gh pr checks --watch --fail-fast --interval 30
 gh pr merge --squash --delete-branch
 ```
 
 `gh pr checks --watch` exits non-zero if any check fails. On failure, stop and
-report the failing job by name; do not merge and do not retry the merge. The
-game job downloads and caches the Godot binary on a cache miss, so the first
-run after a Godot version bump takes a few extra minutes.
+report the failing job by name; do not merge and do not retry the merge. If the
+30-minute timeout expires with checks still pending, report the PR URL and
+which checks are pending as a BLOCK; do not merge. The game job downloads and
+caches the Godot binary on a cache miss, so the first run after a Godot version
+bump takes a few extra minutes.
 
-If a headless caller needs to hand the wait back to its own CI-wait stage
-rather than block here, pass `--no-wait`: Step 4 then only records the PR URL
-and returns, leaving the merge to the caller.
+Headless callers (`--headless`) run this step exactly the same way. There is no
+`--no-wait` variant. A sentinel of `shipped` from this repo means the PR is
+merged, not merely opened.

@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isekai.invalid/contract/motif.json",
+  "title": "Motif",
+  "description": "A predicate over a sliding event window. Shipped motifs and model-mined motifs use the same grammar (D-MOTIF).",
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "kind": { "$ref": "common.json#/$defs/motif_kind" },
+    "window_ms": { "type": "integer", "minimum": 0 },
+    "threshold": { "type": "number" },
+    "decay_half_life_s": { "type": "number", "minimum": 0 },
+    "pattern": { "type": "object" }
+  },
+  "required": ["id", "kind", "window_ms", "threshold", "decay_half_life_s", "pattern"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "sequence" } }, "required": ["kind"] },
+      "then": { "properties": { "pattern": { "$ref": "#/$defs/sequence_pattern" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "context" } }, "required": ["kind"] },
+      "then": { "properties": { "pattern": { "$ref": "#/$defs/context_pattern" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "frequency" } }, "required": ["kind"] },
+      "then": { "properties": { "pattern": { "$ref": "#/$defs/frequency_pattern" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "social" } }, "required": ["kind"] },
+      "then": { "properties": { "pattern": { "$ref": "#/$defs/social_pattern" } } }
+    }
+  ],
+  "$defs": {
+    "sequence_pattern": {
+      "description": "Steps in order inside the window.",
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "verb": { "$ref": "common.json#/$defs/verb" },
+              "outcome": { "$ref": "common.json#/$defs/outcome" }
+            },
+            "required": ["verb"],
+            "additionalProperties": false
+          }
+        },
+        "max_gap_ms": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["steps", "max_gap_ms"],
+      "additionalProperties": false
+    },
+    "context_pattern": {
+      "description": "A single verb use under a condition.",
+      "type": "object",
+      "properties": {
+        "verb": { "$ref": "common.json#/$defs/verb" },
+        "outcome": { "$ref": "common.json#/$defs/outcome" },
+        "where": { "$ref": "common.json#/$defs/condition" }
+      },
+      "required": ["verb", "where"],
+      "additionalProperties": false
+    },
+    "frequency_pattern": {
+      "description": "N uses of one verb inside a span.",
+      "type": "object",
+      "properties": {
+        "verb": { "$ref": "common.json#/$defs/verb" },
+        "count": { "type": "integer", "minimum": 1 },
+        "span_ms": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["verb", "count", "span_ms"],
+      "additionalProperties": false
+    },
+    "social_pattern": {
+      "description": "A sequence constrained to one target.",
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "verb": { "$ref": "common.json#/$defs/verb" }
+            },
+            "required": ["verb"],
+            "additionalProperties": false
+          }
+        },
+        "same_target": { "type": "boolean" },
+        "max_gap_ms": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["steps", "same_target", "max_gap_ms"],
+      "additionalProperties": false
+    }
+  }
+}
