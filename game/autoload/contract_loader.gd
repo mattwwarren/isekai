@@ -26,6 +26,7 @@ var _decay_classes: Array = []
 var _motif_kinds: Array = []
 var _effect_ops: Array = []
 var _condition_ops: Array = []
+var _effect_forms: Array = []
 
 
 func _ready() -> void:
@@ -71,6 +72,7 @@ func _ensure_loaded() -> void:
 	_motif_kinds = _schema_enum(schema, "motif_kind")
 	_effect_ops = _schema_enum(schema, "effect_op")
 	_condition_ops = _schema_enum(schema, "condition_op")
+	_effect_forms = _schema_enum(schema, "effect_form")
 
 
 ## Returns an empty array when the document is legal, one message per violation
@@ -291,6 +293,7 @@ func _validate_effect(doc: Variant, where: String, errors: Array) -> void:
 	if not doc.has("form"):
 		_validate_simple_effect(doc, where, errors)
 		return
+	_check_enum(doc, "form", _effect_forms, where, errors)
 	match doc["form"]:
 		"chain":
 			_validate_chain_effect(doc, where, errors)
