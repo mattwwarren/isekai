@@ -1,0 +1,134 @@
+"""Judge one generated skill: schema, forbidden ops, power budget, clamps (D-BUDGET, D-GEN).
+
+``difficulty_tier`` comes from the ``MotifCrossing`` that fired the skill and
+``lineage_depth`` from the skill's own lineage, so both are the caller's to
+supply -- neither is a property of the motif document itself.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
+from typing import Any
+
+import pydantic
+from pydantic import JsonValue
+from pydantic_core import ErrorDetails
+
+from isekai_oracle.contract.common import EffectOp
+from isekai_oracle.contract.effect import Effect, SimpleEffect
+from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Skill
+from isekai_oracle.skills import budget, clamps
+
+LOGGER = logging.getLogger(__name__)
+
+_PROSE_LIMITS = (("name", SKILL_NAME_MAX_LEN), ("flavor", SKILL_FLAVOR_MAX_LEN))
+
+
+@dataclass(frozen=True)
+class ValidationError:
+    """One refusal, addressed to the field that caused it."""
+
+    code: str
+    path: str
+    message: str
+
+
+@dataclass(frozen=True)
+class ValidationResult:
+    """The verdict: the granted skill, or why it was refused."""
+
+    accepted: Skill | None
+    scaled_by: float
+    errors: list[ValidationError]
+    power_total: float
+
+
+def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineage_depth: int) -> ValidationResult:
+    document = _truncate_prose(skill_doc)
+
+    try:
+        skill = Skill.model_validate(document)
+    except pydantic.ValidationError as exc:
+        errors = [_schema_error(detail) for detail in exc.errors()]
+        return _rejected(skill_doc, errors, scaled_by=1.0, power=0.0)
+
+    forbidden = _forbidden_op_errors(skill.effects)
+    if forbidden:
+        return _rejected(skill_doc, forbidden, scaled_by=1.0, power=0.0)
+
+    allowance = budget._compute_budget(difficulty_tier, lineage_depth)
+    resolution = budget.resolve_budget(skill.effects, allowance)
+
+    if resolution.unreachable:
+        unreachable = ValidationError(
+            code="budget_unreachable",
+            path="effects",
+            message=(f"even at neutral these effects spend {resolution.power_total:.3f} of a {allowance:.3f} budget"),
+        )
+        return _rejected(skill_doc, [unreachable], scaled_by=resolution.scaled_by, power=resolution.power_total)
+
+    out_of_range = _clamp_errors(resolution.effects)
+    if out_of_range:
+        return _rejected(skill_doc, out_of_range, scaled_by=resolution.scaled_by, power=resolution.power_total)
+
+    return ValidationResult(
+        accepted=skill.model_copy(update={"effects": resolution.effects}),
+        scaled_by=resolution.scaled_by,
+        errors=[],
+        power_total=resolution.power_total,
+    )
+
+
+def _truncate_prose(skill_doc: Mapping[str, JsonValue]) -> dict[str, Any]:
+    """Trim an overlong name or flavor before Pydantic sees it -- length is truncated, never refused."""
+    document: dict[str, Any] = dict(skill_doc)
+    for field, limit in _PROSE_LIMITS:
+        value = document.get(field)
+        if isinstance(value, str):
+            document[field] = value[:limit]
+    return document
+
+
+def _schema_error(detail: ErrorDetails) -> ValidationError:
+    return ValidationError(
+        code="schema",
+        path=".".join(str(part) for part in detail["loc"]),
+        message=detail["msg"],
+    )
+
+
+def _forbidden_op_errors(effects: Sequence[Effect]) -> list[ValidationError]:
+    return [
+        ValidationError(
+            code="forbidden_op",
+            path=f"effects.{index}.op",
+            message=f"op 'set' is not granted in v0 ({effect.target})",
+        )
+        for index, effect in enumerate(effects)
+        if isinstance(effect, SimpleEffect) and effect.op is EffectOp.SET
+    ]
+
+
+def _clamp_errors(effects: Sequence[Effect]) -> list[ValidationError]:
+    return [
+        ValidationError(code="clamp", path=f"effects.{index}", message=message)
+        for index, effect in enumerate(effects)
+        if (message := clamps.violation(effect)) is not None
+    ]
+
+
+def _rejected(
+    skill_doc: Mapping[str, JsonValue],
+    errors: list[ValidationError],
+    *,
+    scaled_by: float,
+    power: float,
+) -> ValidationResult:
+    """The single rejection log site, so one refused skill is one warning."""
+    LOGGER.warning(
+        "skill_rejected",
+        extra={"errors": [asdict(error) for error in errors], "skill_doc": dict(skill_doc)},
+    )
+    return ValidationResult(accepted=None, scaled_by=scaled_by, errors=errors, power_total=power)

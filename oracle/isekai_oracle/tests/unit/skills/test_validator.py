@@ -205,7 +205,9 @@ REJECTION_CASES: list[tuple[str, dict[str, Any]]] = [
 
 
 @pytest.mark.parametrize("case", REJECTION_CASES, ids=lambda case: case[0])
-def test_rejection_is_logged_with_skill_doc(case: tuple[str, dict[str, Any]], caplog: pytest.LogCaptureFixture) -> None:
+def test_rejection_is_logged_with_skill_doc(
+    case: tuple[str, dict[str, Any]], caplog: pytest.LogCaptureFixture
+) -> None:
     expected_code, document = case
 
     with caplog.at_level(logging.WARNING, logger=VALIDATOR_LOGGER):

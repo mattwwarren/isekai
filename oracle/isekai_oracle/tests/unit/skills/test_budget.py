@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, SimpleEffect
+from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
 from isekai_oracle.skills import budget, clamps
 from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple
 
@@ -133,7 +133,7 @@ def test_resolve_budget_pins_effect_that_crosses_neutral() -> None:
     """An aura below its radius floor cannot give power back; it is pinned at neutral."""
     scalable = make_simple(target="verb.strike.power", op="mul", value=3.0)
     below_floor = make_aura(radius=20.0, disposition_delta=0.0)
-    effects = [scalable, below_floor]
+    effects: list[Effect] = [scalable, below_floor]
 
     resolution = budget.resolve_budget(effects, DEFAULT_BUDGET)
 
