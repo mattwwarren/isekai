@@ -7,6 +7,16 @@ extends Node2D
 const PLAYER_SCENE := "res://scenes/player_actor.tscn"
 const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
 
+## The placeholder ground: 40x24 tiles centred on the origin, which is also
+## where `spawn_player` leaves a body. B3's real floors (D-FLOOR) replace the
+## drawn rectangle entirely; these constants exist so distances in the arena
+## are expressed in tiles rather than round pixel numbers, and they back the
+## `FloorFill`/`FloorBorder` offsets in `arena.tscn` by hand — the same
+## convention `Body`'s 24x24 offsets already follow in the actor scenes.
+const TILE_PX := 32.0
+const FLOOR_HALF_WIDTH_PX := 640.0
+const FLOOR_HALF_HEIGHT_PX := 384.0
+
 ## B3 wires real floors; every B1 Event reports the ground floor.
 @export var floor_index := 0
 
