@@ -95,6 +95,12 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 	var spec := verb_params.parry
 	if not can_afford_parry():
 		return {}
+	# Net-zero, not free: `can_afford_parry` already guarantees the pool covers
+	# the cost, so `spend` never clamps and the refund undoes it exactly. The
+	# round trip is what restarts the regen delay — a parry is still a verb the
+	# player paid attention for, so it should not leave the pool regenerating as
+	# though nothing happened.
+	_actor.stamina_component.spend(spec.cost)
 	_actor.stamina_component.refund(spec.cost)
 	var event := _event("parry", "success", attacker, build_ctx(attacker))
 	EventSink.submit(event)

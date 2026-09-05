@@ -59,12 +59,21 @@ func test_a_parry_staggers_the_attacker() -> void:
 
 func test_a_parry_is_stamina_neutral() -> void:
 	_player.verb_controller.resolve("block", {})
-	var after_block := _player.stamina_component.current
+	# Deliberately below the ceiling: at a full pool `refund`'s clamp swallows
+	# the whole cost, so a parry that only refunds reads as neutral and the
+	# assertion below measures nothing.
+	_player.stamina_component.current = 50.0
+	var before_attack := _player.stamina_component.current
 	_enemy.verb_controller.resolve("strike", {"shape": "sweep", "target": _player})
+	(
+		assert_array(_parry_events())
+		. override_failure_message("the strike should have been parried")
+		. has_size(1)
+	)
 	(
 		assert_float(_player.stamina_component.current)
 		. override_failure_message("a parry spends its cost and refunds it")
-		. is_equal_approx(after_block, 0.001)
+		. is_equal_approx(before_attack, 0.001)
 	)
 
 
