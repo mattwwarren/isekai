@@ -1,0 +1,21 @@
+{
+  "id": "3d1c8a97-5f20-41d6-8b7c-9e4a0d2c6b02",
+  "t_ms": 149105,
+  "actor": "player:1",
+  "verb": "dodge",
+  "outcome": "success",
+  "target": null,
+  "observers": [],
+  "ctx": {
+    "hp_pct": 18.0,
+    "stamina_pct": 34.5,
+    "target_kind": "none",
+    "target_will_pct": null,
+    "distance": 0.0,
+    "enemies_in_range": 3,
+    "ms_since_last_verb": 785,
+    "last_verbs": ["strike", "dodge", "observe"],
+    "telegraph_tier": 3,
+    "floor": 2
+  }
+}

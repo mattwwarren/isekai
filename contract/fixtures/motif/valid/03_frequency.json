@@ -1,0 +1,12 @@
+{
+  "id": "motif:three-dodges-in-two-seconds",
+  "kind": "frequency",
+  "window_ms": 2000,
+  "threshold": 4,
+  "decay_half_life_s": 300,
+  "pattern": {
+    "verb": "dodge",
+    "count": 3,
+    "span_ms": 2000
+  }
+}

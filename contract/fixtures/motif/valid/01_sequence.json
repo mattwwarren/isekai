@@ -1,0 +1,14 @@
+{
+  "id": "motif:dodge-then-strike",
+  "kind": "sequence",
+  "window_ms": 4000,
+  "threshold": 8,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "steps": [
+      { "verb": "dodge", "outcome": "success" },
+      { "verb": "strike" }
+    ],
+    "max_gap_ms": 900
+  }
+}

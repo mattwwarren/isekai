@@ -1,0 +1,17 @@
+{
+  "id": "motif:dodge-under-quarter-hp",
+  "kind": "context",
+  "window_ms": 10000,
+  "threshold": 5,
+  "decay_half_life_s": 900,
+  "pattern": {
+    "verb": "dodge",
+    "outcome": "success",
+    "where": {
+      "all": [
+        { "field": "hp_pct", "op": "lt", "value": 25 },
+        { "not": { "field": "enemies_in_range", "op": "eq", "value": 0 } }
+      ]
+    }
+  }
+}

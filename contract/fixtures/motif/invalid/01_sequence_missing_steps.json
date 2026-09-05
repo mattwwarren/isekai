@@ -1,0 +1,13 @@
+{
+  "_reason": "kind is \"sequence\" but pattern carries a frequency shape: the required \"steps\" array is missing",
+  "id": "motif:malformed-sequence",
+  "kind": "sequence",
+  "window_ms": 4000,
+  "threshold": 8,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "dodge",
+    "count": 3,
+    "span_ms": 2000
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "skill:tide-step",
+  "name": "Tide Step",
+  "flavor": "The roll that outlasts the swing.",
+  "lineage": [],
+  "trigger": "motif:three-dodges-in-two-seconds",
+  "effects": [
+    {
+      "target": "verb.dodge.window_ms",
+      "op": "add",
+      "value": 30,
+      "when": null,
+      "duration": "instant"
+    }
+  ],
+  "costs": {},
+  "decay_class": "normal",
+  "provenance": {
+    "motif_id": "motif:three-dodges-in-two-seconds",
+    "event_ids": ["3d1c8a97-5f20-41d6-8b7c-9e4a0d2c6b02"],
+    "prompt_hash": "sha256:8f1c0b2d4e6a7931"
+  },
+  "proficiency": 0
+}

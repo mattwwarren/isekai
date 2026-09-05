@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isekai.invalid/contract/event.json",
+  "title": "Event",
+  "description": "One resolved verb use on the authority, with the context snapshot that made it hard or easy.",
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "format": "uuid", "minLength": 1 },
+    "t_ms": { "type": "integer", "minimum": 0 },
+    "actor": { "type": "string", "minLength": 1 },
+    "verb": { "$ref": "common.json#/$defs/verb" },
+    "outcome": { "$ref": "common.json#/$defs/outcome" },
+    "target": { "type": ["string", "null"], "minLength": 1 },
+    "observers": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "ctx": { "$ref": "#/$defs/event_ctx" }
+  },
+  "required": ["id", "t_ms", "actor", "verb", "outcome", "target", "observers", "ctx"],
+  "additionalProperties": false,
+  "$defs": {
+    "event_ctx": {
+      "type": "object",
+      "properties": {
+        "hp_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "stamina_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "target_kind": { "$ref": "common.json#/$defs/target_kind" },
+        "target_will_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "distance": { "type": "number", "minimum": 0 },
+        "enemies_in_range": { "type": "integer", "minimum": 0 },
+        "ms_since_last_verb": { "type": "integer", "minimum": 0 },
+        "last_verbs": {
+          "description": "The three preceding verbs, most recent first, padded with null.",
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "oneOf": [{ "$ref": "common.json#/$defs/verb" }, { "type": "null" }]
+          }
+        },
+        "telegraph_tier": { "type": "integer", "minimum": 0 },
+        "floor": { "type": "integer", "minimum": 0 }
+      },
+      "required": [
+        "hp_pct",
+        "stamina_pct",
+        "target_kind",
+        "target_will_pct",
+        "distance",
+        "enemies_in_range",
+        "ms_since_last_verb",
+        "last_verbs",
+        "telegraph_tier",
+        "floor"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
