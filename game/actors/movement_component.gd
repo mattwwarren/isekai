@@ -1,0 +1,53 @@
+class_name MovementComponent
+extends Node
+
+## D-MOVE: velocity plus friction on a CharacterBody2D, never `position +=
+## speed`. A slide verb added later is a change to `ground_friction`, not a
+## rewrite of this file.
+
+enum Mode { WALK, SPRINT, SNEAK }
+
+@export
+var movement_params: MovementParams = preload("res://resources/defaults/movement_params.tres")
+
+var mode := Mode.WALK
+var input_direction := Vector2.ZERO
+
+@onready var _body := get_parent() as CharacterBody2D
+
+
+func _ready() -> void:
+	movement_params = movement_params.duplicate(true)
+
+
+func _physics_process(delta: float) -> void:
+	if _body == null or not _body.is_multiplayer_authority():
+		return
+	_body.velocity = step_velocity(_body.velocity, input_direction, delta)
+	_body.move_and_slide()
+
+
+func max_speed() -> float:
+	match mode:
+		Mode.SPRINT:
+			return movement_params.sprint_max_speed
+		Mode.SNEAK:
+			return movement_params.sneak_max_speed
+		_:
+			return movement_params.walk_max_speed
+
+
+## Pure in its arguments so the coast after a sprint can be asserted without a
+## physics server: with no input, friction sheds `ground_friction * delta` px/s
+## per frame and the body keeps travelling until it runs out.
+func step_velocity(velocity: Vector2, direction: Vector2, delta: float) -> Vector2:
+	if direction.is_zero_approx():
+		return velocity.move_toward(Vector2.ZERO, movement_params.ground_friction * delta)
+	var accelerated := velocity + direction.normalized() * movement_params.walk_accel * delta
+	return accelerated.limit_length(max_speed())
+
+
+func perception_multiplier() -> float:
+	if mode == Mode.SNEAK:
+		return movement_params.sneak_perception_multiplier
+	return 1.0

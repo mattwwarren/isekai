@@ -1,0 +1,56 @@
+extends GdUnitTestSuite
+
+# Every Event the game emits is validated against the same contract the oracle
+# validates against, on the way in. An Event that would not survive the round
+# trip never reaches the buffer, because the drift has to be loud.
+
+
+func before_test() -> void:
+	EventSink.clear()
+
+
+func after_test() -> void:
+	EventSink.clear()
+
+
+func test_a_valid_event_is_accepted() -> void:
+	assert_bool(EventSink.submit(TestSupport.make_event())).is_true()
+	assert_array(EventSink.events()).has_size(1)
+
+
+func test_a_malformed_event_is_rejected_and_never_buffered() -> void:
+	var broken := TestSupport.make_event({"verb": "flourish"})
+	(
+		assert_bool(EventSink.submit(broken))
+		. override_failure_message("an off-contract verb must not reach the buffer")
+		. is_false()
+	)
+	assert_array(EventSink.events()).is_empty()
+
+
+func test_a_missing_ctx_field_is_rejected() -> void:
+	var ctx := TestSupport.make_ctx()
+	ctx.erase("telegraph_tier")
+	assert_bool(EventSink.submit(TestSupport.make_event({"ctx": ctx}))).is_false()
+	assert_array(EventSink.events()).is_empty()
+
+
+func test_every_buffered_event_validates() -> void:
+	for index in 5:
+		EventSink.submit(TestSupport.make_event({"id": "event-%d" % index}))
+	for event in EventSink.events():
+		(
+			assert_array(ContractLoader.validate("event", event))
+			. override_failure_message("buffered %s is off-contract" % str(event.get("id")))
+			. is_empty()
+		)
+
+
+func test_the_ring_buffer_drops_the_oldest() -> void:
+	var overflow := EventSink.RING_SIZE + 10
+	for index in overflow:
+		EventSink.submit(TestSupport.make_event({"id": "event-%d" % index}))
+	var events := EventSink.events()
+	assert_array(events).has_size(EventSink.RING_SIZE)
+	assert_str(events[0]["id"]).is_equal("event-10")
+	assert_str(events[-1]["id"]).is_equal("event-%d" % (overflow - 1))

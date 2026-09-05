@@ -1,0 +1,73 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://actors/player_actor.gd" id="1_nlbyy"]
+[ext_resource type="Script" path="res://actors/movement_component.gd" id="2_b4kdd"]
+[ext_resource type="Script" path="res://actors/stamina_component.gd" id="3_7cftg"]
+[ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_kr6up"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_6ytb4"]
+size = Vector2(24, 24)
+
+; A MultiplayerSynchronizer only ever pushes from the peer that holds its own
+; authority, and D-AUTH splits this body two ways — so one synchronizer cannot
+; carry both halves. The predicted half (position/velocity) flows client ->
+; server; the server-owned half (hp, will, disposition, owner_peer_id,
+; height_layer, and StaminaComponent:current — VerbController is the only
+; thing that ever spends or refunds it) flows server -> client.
+; `arena.gd::_spawn_player_node` pins each one's authority to match.
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_bgfcc"]
+properties/0/path = NodePath(".:position")
+properties/0/spawn = true
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:velocity")
+properties/1/spawn = true
+properties/1/replication_mode = 1
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_srv01"]
+properties/0/path = NodePath(".:hp")
+properties/0/spawn = true
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:will")
+properties/1/spawn = true
+properties/1/replication_mode = 1
+properties/2/path = NodePath(".:disposition")
+properties/2/spawn = true
+properties/2/replication_mode = 1
+properties/3/path = NodePath(".:owner_peer_id")
+properties/3/spawn = true
+properties/3/replication_mode = 1
+properties/4/path = NodePath(".:height_layer")
+properties/4/spawn = true
+properties/4/replication_mode = 1
+properties/5/path = NodePath("StaminaComponent:current")
+properties/5/spawn = true
+properties/5/replication_mode = 1
+
+[node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
+script = ExtResource("1_nlbyy")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=896703574]
+shape = SubResource("RectangleShape2D_6ytb4")
+
+[node name="Body" type="ColorRect" parent="." unique_id=545439440]
+offset_left = -12.0
+offset_top = -12.0
+offset_right = 12.0
+offset_bottom = 12.0
+mouse_filter = 2
+color = Color(0.85, 0.87, 0.9, 1)
+
+[node name="MovementComponent" type="Node" parent="." unique_id=483983779]
+script = ExtResource("2_b4kdd")
+
+[node name="StaminaComponent" type="Node" parent="." unique_id=1550321911]
+script = ExtResource("3_7cftg")
+
+[node name="VerbController" type="Node" parent="." unique_id=489731301]
+script = ExtResource("4_kr6up")
+
+[node name="PredictedStateSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=381960003]
+replication_config = SubResource("SceneReplicationConfig_bgfcc")
+
+[node name="ServerStateSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=381960004]
+replication_config = SubResource("SceneReplicationConfig_srv01")
