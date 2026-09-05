@@ -5,7 +5,7 @@
   "description": "One resolved verb use on the authority, with the context snapshot that made it hard or easy.",
   "type": "object",
   "properties": {
-    "id": { "type": "string", "format": "uuid", "minLength": 1 },
+    "id": { "type": "string", "minLength": 1, "description": "Opaque non-empty string; no shape is enforced." },
     "t_ms": { "type": "integer", "minimum": 0 },
     "actor": { "type": "string", "minLength": 1 },
     "verb": { "$ref": "common.json#/$defs/verb" },
