@@ -7,11 +7,12 @@ from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import apaginate
 from sqlalchemy.exc import IntegrityError
 
-from isekai_oracle.core.activity_logging import ActivityAction, log_activity_decorator
+from isekai_oracle.core.activity_logging import log_activity_decorator
 from isekai_oracle.core.pagination import ParamsDep
 from isekai_oracle.core.permissions import RequireAdmin, RequireOwner
 from isekai_oracle.core.tenants import TenantDep
 from isekai_oracle.db.session import SessionDep
+from isekai_oracle.models.activity_log import ActivityAction
 from isekai_oracle.models.membership import (
     Membership,
     MembershipCreate,
@@ -76,7 +77,8 @@ async def list_memberships_endpoint(
 ) -> Page[MembershipRead]:
     """List memberships in organizations the authenticated user belongs to."""
     stmt = user_memberships_stmt(tenant.user_id).order_by(Membership.created_at)
-    return await apaginate(session, stmt, params)
+    page: Page[MembershipRead] = await apaginate(session, stmt, params)
+    return page
 
 
 @router.patch("/{membership_id}", response_model=MembershipRead)

@@ -8,6 +8,7 @@ These tests cover:
 - Decorator functionality
 """
 
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
@@ -216,7 +217,7 @@ class TestLogActivityDecorator:
         resource_id = uuid4()
 
         @log_activity_decorator(ActivityAction.CREATE, "test_decorated")
-        async def mock_endpoint(session: AsyncSession) -> dict:  # noqa: ARG001
+        async def mock_endpoint(session: AsyncSession) -> dict[str, Any]:  # noqa: ARG001
             return {"id": resource_id}
 
         result = await mock_endpoint(session=session)
@@ -241,7 +242,7 @@ class TestLogActivityDecorator:
         resource_id = uuid4()
 
         @log_activity_decorator(ActivityAction.READ, "test_dict")
-        async def mock_endpoint(session: AsyncSession) -> dict:  # noqa: ARG001
+        async def mock_endpoint(session: AsyncSession) -> dict[str, Any]:  # noqa: ARG001
             return {"id": resource_id, "name": "test"}
 
         await mock_endpoint(session=session)
@@ -285,7 +286,7 @@ class TestLogActivityDecorator:
         resource_id = uuid4()
 
         @log_activity_decorator(ActivityAction.CREATE, "test_no_session")
-        async def endpoint_without_session() -> dict:
+        async def endpoint_without_session() -> dict[str, Any]:
             return {"id": resource_id}
 
         await endpoint_without_session()

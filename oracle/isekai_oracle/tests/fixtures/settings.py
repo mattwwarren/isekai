@@ -40,7 +40,7 @@ def test_settings_factory() -> Callable[..., Settings]:
         Callable that accepts keyword arguments for Settings fields
     """
 
-    def _factory(**overrides: dict) -> Settings:
+    def _factory(**overrides: str | bool | int | StorageProvider | None) -> Settings:
         # Build field dictionary with test defaults
         fields = {
             "database_url": "postgresql+asyncpg://app:app@localhost:5432/app_test",
@@ -86,7 +86,6 @@ def test_settings_factory() -> Callable[..., Settings]:
                 try:
                     fields["storage_provider"] = StorageProvider(provider)
                 except ValueError as err:
-                    error_msg = str(err)
                     # Raise ValidationError matching Pydantic's format
                     error_title = "Settings"
                     raise ValidationError.from_exception_data(
@@ -95,7 +94,6 @@ def test_settings_factory() -> Callable[..., Settings]:
                             {
                                 "type": "enum",
                                 "loc": ("storage_provider",),
-                                "msg": error_msg,
                                 "input": provider,
                                 "ctx": {"expected": "a valid StorageProvider"},
                             }

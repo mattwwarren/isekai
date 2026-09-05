@@ -6,11 +6,12 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi_pagination import Page, create_page
 from fastapi_pagination.ext.sqlalchemy import apaginate
 
-from isekai_oracle.core.activity_logging import ActivityAction, log_activity_decorator
+from isekai_oracle.core.activity_logging import log_activity_decorator
 from isekai_oracle.core.pagination import ParamsDep
 from isekai_oracle.core.permissions import RequireAdmin, RequireOwner
 from isekai_oracle.core.tenants import TenantDep
 from isekai_oracle.db.session import SessionDep
+from isekai_oracle.models.activity_log import ActivityAction
 from isekai_oracle.models.membership import Membership, MembershipRole
 from isekai_oracle.models.organization import (
     Organization,

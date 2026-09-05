@@ -10,11 +10,12 @@ from fastapi_pagination.ext.sqlalchemy import apaginate
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from isekai_oracle.core.activity_logging import ActivityAction, log_activity_decorator
+from isekai_oracle.core.activity_logging import log_activity_decorator
 from isekai_oracle.core.auth import CurrentUserFromHeaders
 from isekai_oracle.core.background_tasks import send_welcome_email_task
 from isekai_oracle.core.pagination import ParamsDep
 from isekai_oracle.db.session import SessionDep
+from isekai_oracle.models.activity_log import ActivityAction
 from isekai_oracle.models.shared import OrganizationInfo
 from isekai_oracle.models.user import User, UserCreate, UserRead, UserUpdate
 from isekai_oracle.services.user_service import (

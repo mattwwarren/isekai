@@ -33,7 +33,7 @@ from fastapi.responses import RedirectResponse, StreamingResponse
 from sqlalchemy import select
 from sqlmodel import col
 
-from isekai_oracle.core.activity_logging import ActivityAction, log_activity_decorator
+from isekai_oracle.core.activity_logging import log_activity_decorator
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import (
     database_query_duration_seconds,
@@ -47,6 +47,7 @@ from isekai_oracle.core.storage import (
 )
 from isekai_oracle.core.tenants import TenantDep, add_tenant_filter
 from isekai_oracle.db.session import SessionDep
+from isekai_oracle.models.activity_log import ActivityAction
 from isekai_oracle.models.document import Document, DocumentRead
 
 router = APIRouter(prefix="/documents", tags=["documents"])
