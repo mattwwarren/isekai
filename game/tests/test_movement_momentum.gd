@@ -1,0 +1,110 @@
+extends GdUnitTestSuite
+
+# D-MOVE: velocity plus friction, never `position += speed`. The point of the
+# suite is that the coast after a sprint is a *number in a Resource*, so a slide
+# verb can be added later by changing that number rather than the movement code.
+
+const STEP := 1.0 / 60.0
+const MAX_FRAMES := 600
+const RELATIVE_TOLERANCE := 0.15
+
+
+func test_acceleration_reaches_the_sprint_ceiling() -> void:
+	var component := _component()
+	var params := component.movement_params
+	component.mode = MovementComponent.Mode.SPRINT
+	var velocity := _accelerate_to_top_speed(component)
+	(
+		assert_float(velocity.length())
+		. override_failure_message("sprint should cap at %f" % params.sprint_max_speed)
+		. is_equal_approx(params.sprint_max_speed, 0.5)
+	)
+
+
+func test_walking_caps_below_sprinting() -> void:
+	var component := _component()
+	component.mode = MovementComponent.Mode.WALK
+	var walk := _accelerate_to_top_speed(component).length()
+	component.mode = MovementComponent.Mode.SNEAK
+	var sneak := _accelerate_to_top_speed(component).length()
+	assert_float(walk).is_equal_approx(component.movement_params.walk_max_speed, 0.5)
+	assert_float(sneak).is_equal_approx(component.movement_params.sneak_max_speed, 0.5)
+	assert_bool(sneak < walk).is_true()
+
+
+func test_velocity_decays_at_the_configured_friction() -> void:
+	var component := _component()
+	var params := component.movement_params
+	component.mode = MovementComponent.Mode.SPRINT
+	var velocity := _accelerate_to_top_speed(component)
+	var after := component.step_velocity(velocity, Vector2.ZERO, STEP)
+	var expected := velocity.length() - params.ground_friction * STEP
+	(
+		assert_float(after.length())
+		. override_failure_message(
+			"one frictional frame should shed %f px/s" % (params.ground_friction * STEP)
+		)
+		. is_equal_approx(expected, 0.001)
+	)
+
+
+func test_a_sprinting_body_keeps_momentum_after_input_stops() -> void:
+	var component := _component()
+	var params := component.movement_params
+	var travelled := _coast_distance(component)
+	var ideal := (
+		params.sprint_max_speed * params.sprint_max_speed / (2.0 * params.ground_friction)
+	)
+	(
+		assert_float(travelled)
+		. override_failure_message(
+			"coasted %f px, expected roughly %f px (v^2 / 2a)" % [travelled, ideal]
+		)
+		. is_between(ideal * (1.0 - RELATIVE_TOLERANCE), ideal * (1.0 + RELATIVE_TOLERANCE))
+	)
+
+
+func test_the_coast_distance_is_a_parameter_not_a_constant() -> void:
+	var component := _component()
+	var baseline := _coast_distance(component)
+	component.movement_params.ground_friction /= 2.0
+	var slippery := _coast_distance(component)
+	var ratio := slippery / baseline
+	(
+		assert_float(ratio)
+		. override_failure_message(
+			"halving ground_friction should roughly double the coast, got %fx" % ratio
+		)
+		. is_between(1.8, 2.2)
+	)
+
+
+func _component() -> MovementComponent:
+	var component: MovementComponent = auto_free(MovementComponent.new())
+	component.movement_params = MovementParams.new()
+	return component
+
+
+func _accelerate_to_top_speed(component: MovementComponent) -> Vector2:
+	var velocity := Vector2.ZERO
+	for _frame in MAX_FRAMES:
+		var next := component.step_velocity(velocity, Vector2.RIGHT, STEP)
+		if is_equal_approx(next.length(), velocity.length()):
+			return next
+		velocity = next
+	return velocity
+
+
+## Integrates position the same way `_physics_process` does — one friction step,
+## then travel at the post-friction velocity — so the assertion is about the
+## component's arithmetic and not about the physics server.
+func _coast_distance(component: MovementComponent) -> float:
+	component.mode = MovementComponent.Mode.SPRINT
+	var velocity := _accelerate_to_top_speed(component)
+	var travelled := 0.0
+	for _frame in MAX_FRAMES:
+		velocity = component.step_velocity(velocity, Vector2.ZERO, STEP)
+		travelled += velocity.length() * STEP
+		if velocity.is_zero_approx():
+			break
+	return travelled

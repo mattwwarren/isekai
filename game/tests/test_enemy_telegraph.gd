@@ -1,0 +1,115 @@
+extends GdUnitTestSuite
+
+# An enemy has to show its intent before it swings, or jump and crouch are
+# reflex tests rather than reads. The tell's length is a tier in
+# TelegraphParams, and the tier is what the Event reports.
+
+const STEP := 1.0 / 60.0
+
+var _player: PlayerActor
+var _enemy: EnemySquare
+
+
+func before_test() -> void:
+	EventSink.clear()
+	_player = auto_free(TestSupport.make_player())
+	add_child(_player)
+	_enemy = auto_free(TestSupport.make_enemy())
+	add_child(_enemy)
+	_enemy.global_position = _player.global_position + Vector2(20.0, 0.0)
+	_enemy.attack_target = _player
+
+
+func after_test() -> void:
+	EventSink.clear()
+
+
+func test_it_starts_idle() -> void:
+	assert_int(_enemy.state).is_equal(EnemySquare.State.IDLE)
+	assert_int(_enemy.current_tier).is_equal(0)
+	assert_float(_enemy.telegraph_progress()).is_equal_approx(0.0, 0.001)
+
+
+func test_each_tier_fills_the_bar_over_its_configured_span() -> void:
+	var params := _enemy.telegraph_params
+	for tier in params.tier_count():
+		var enemy: EnemySquare = auto_free(TestSupport.make_enemy())
+		add_child(enemy)
+		enemy.attack_target = _player
+		enemy.begin_telegraph(tier, _player)
+		var span_s := params.ms_for_tier(tier) / 1000.0
+		enemy.tick(span_s * 0.5)
+		(
+			assert_float(enemy.telegraph_progress())
+			. override_failure_message("tier %d should be half filled at half its span" % tier)
+			. is_equal_approx(0.5, 0.02)
+		)
+		enemy.tick(span_s * 0.5)
+		(
+			assert_float(enemy.telegraph_progress())
+			. override_failure_message(
+				"tier %d should be full at %dms" % [tier, params.ms_for_tier(tier)]
+			)
+			. is_equal_approx(1.0, 0.001)
+		)
+
+
+func test_the_tier_is_readable_while_telegraphing() -> void:
+	_enemy.begin_telegraph(2, _player)
+	assert_int(_enemy.state).is_equal(EnemySquare.State.TELEGRAPH)
+	assert_int(_enemy.current_tier).is_equal(2)
+	_enemy.tick(0.05)
+	(
+		assert_int(_enemy.current_tier)
+		. override_failure_message("the tier has to stay readable mid-tell")
+		. is_equal(2)
+	)
+
+
+func test_the_telegraph_resolves_into_a_strike() -> void:
+	_enemy.begin_telegraph(0, _player)
+	_enemy.tick(_enemy.telegraph_params.ms_for_tier(0) / 1000.0)
+	_enemy.tick(STEP)
+	var strikes := _strike_events()
+	(
+		assert_array(strikes)
+		. override_failure_message("a finished telegraph should resolve one strike")
+		. has_size(1)
+	)
+	assert_str(strikes[0]["actor"]).is_equal(_enemy.actor_id)
+	assert_array(ContractLoader.validate("event", strikes[0])).is_empty()
+
+
+func test_resolved_attacks_alternate_sweep_and_swing() -> void:
+	var shapes: Array = []
+	for _round in 4:
+		shapes.append(_run_one_attack_cycle())
+	(
+		assert_array(shapes)
+		. override_failure_message("the enemy should alternate its two shapes, got %s" % str(shapes))
+		. is_equal(["sweep", "swing", "sweep", "swing"])
+	)
+
+
+func test_the_tier_returns_to_zero_outside_the_telegraph() -> void:
+	_enemy.begin_telegraph(2, _player)
+	_enemy.tick(_enemy.telegraph_params.ms_for_tier(2) / 1000.0)
+	_enemy.tick(STEP)
+	assert_int(_enemy.current_tier).is_equal(0)
+	assert_int(_enemy.state).is_not_equal(EnemySquare.State.TELEGRAPH)
+
+
+func _run_one_attack_cycle() -> String:
+	_enemy.begin_telegraph(0, _player)
+	var shape := _enemy.next_shape
+	_enemy.tick(_enemy.telegraph_params.ms_for_tier(0) / 1000.0)
+	_enemy.tick(STEP)
+	return shape
+
+
+func _strike_events() -> Array:
+	var strikes: Array = []
+	for event in EventSink.events():
+		if event["verb"] == "strike":
+			strikes.append(event)
+	return strikes

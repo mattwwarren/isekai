@@ -1,0 +1,132 @@
+extends GdUnitTestSuite
+
+# A real ENet loopback, not a mock: two independent SceneMultiplayer instances
+# on disjoint roots of one SceneTree, so CI exercises the same replication path
+# a second Godot instance would (D-AUTH). The port is whatever the OS hands
+# back, never a literal, so a parallel run cannot collide with the game's 7777.
+
+const MAX_POLL_FRAMES := 600
+const POSITION_EPSILON := 0.5
+
+var _server_root: Node
+var _client_root: Node
+var _server_peer: ENetMultiplayerPeer
+var _client_peer: ENetMultiplayerPeer
+var _server_api: SceneMultiplayer
+var _client_api: SceneMultiplayer
+var _server_arena: Arena
+var _client_arena: Arena
+
+
+func before_test() -> void:
+	EventSink.clear()
+	_server_root = Node.new()
+	_server_root.name = "NetServerRoot"
+	get_tree().root.add_child(_server_root)
+	_client_root = Node.new()
+	_client_root.name = "NetClientRoot"
+	get_tree().root.add_child(_client_root)
+
+	_server_arena = TestSupport.make_arena()
+	_server_root.add_child(_server_arena)
+	_client_arena = TestSupport.make_arena()
+	_client_root.add_child(_client_arena)
+
+	_server_api = SceneMultiplayer.new()
+	get_tree().set_multiplayer(_server_api, _server_root.get_path())
+	_client_api = SceneMultiplayer.new()
+	get_tree().set_multiplayer(_client_api, _client_root.get_path())
+
+
+func after_test() -> void:
+	if _server_peer != null:
+		_server_peer.close()
+	if _client_peer != null:
+		_client_peer.close()
+	get_tree().set_multiplayer(null, _server_root.get_path())
+	get_tree().set_multiplayer(null, _client_root.get_path())
+	_server_root.queue_free()
+	_client_root.queue_free()
+	EventSink.clear()
+
+
+func test_a_client_connects_over_enet_loopback() -> void:
+	var port := await _connect()
+	(
+		assert_int(port)
+		. override_failure_message("the server should have bound an ephemeral port")
+		. is_greater(0)
+	)
+	(
+		assert_int(_client_api.get_unique_id())
+		. override_failure_message("the client never received a peer id")
+		. is_greater(1)
+	)
+
+
+func test_the_server_spawns_an_actor_the_client_can_see() -> void:
+	await _connect()
+	var peer_id := _client_api.get_unique_id()
+	_server_arena.spawn_player(peer_id)
+	await _pump_until(func() -> bool: return _client_arena.actor_for_peer(peer_id) != null)
+	(
+		assert_object(_client_arena.actor_for_peer(peer_id))
+		. override_failure_message("the spawn never replicated to the client")
+		. is_not_null()
+	)
+
+
+func test_an_authoritative_move_replicates_to_the_client() -> void:
+	await _connect()
+	var peer_id := _client_api.get_unique_id()
+	_server_arena.spawn_player(peer_id)
+	await _pump_until(func() -> bool: return _client_arena.actor_for_peer(peer_id) != null)
+
+	var server_actor: Actor = _server_arena.actor_for_peer(peer_id)
+	var moved := Vector2(128.0, -64.0)
+	server_actor.position = moved
+	await _pump_until(
+		func() -> bool:
+			var mirror: Actor = _client_arena.actor_for_peer(peer_id)
+			return mirror != null and mirror.position.distance_to(moved) < POSITION_EPSILON
+	)
+
+	var client_actor: Actor = _client_arena.actor_for_peer(peer_id)
+	assert_object(client_actor).is_not_null()
+	(
+		assert_float(client_actor.position.distance_to(server_actor.position))
+		. override_failure_message(
+			(
+				"client sees %s, server holds %s"
+				% [str(client_actor.position), str(server_actor.position)]
+			)
+		)
+		. is_less(POSITION_EPSILON)
+	)
+
+
+func _connect() -> int:
+	_server_peer = ENetMultiplayerPeer.new()
+	assert_int(_server_peer.create_server(0, 4)).is_equal(OK)
+	var port := _server_peer.host.get_local_port()
+	_server_api.multiplayer_peer = _server_peer
+
+	_client_peer = ENetMultiplayerPeer.new()
+	assert_int(_client_peer.create_client("127.0.0.1", port)).is_equal(OK)
+	_client_api.multiplayer_peer = _client_peer
+
+	await _pump_until(
+		func() -> bool:
+			return (
+				_client_peer.get_connection_status()
+				== MultiplayerPeer.CONNECTION_CONNECTED
+			)
+	)
+	return port
+
+
+func _pump_until(predicate: Callable) -> void:
+	for _frame in MAX_POLL_FRAMES:
+		if predicate.call():
+			return
+		await get_tree().process_frame
