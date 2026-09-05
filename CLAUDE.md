@@ -8,6 +8,11 @@ Read [docs/rfcs/0001-skill-engine-and-sandbox.md](docs/rfcs/0001-skill-engine-an
 before designing anything. Its `## Resolved decisions` are the contract; cite
 `D-*` ids when a choice depends on one.
 
+Plan reviews check proposals against
+[ARCHITECTURE.md](ARCHITECTURE.md), which restates every `D-*` decision as a
+one-paragraph principle grouped by concern; open the RFC itself only for the
+full rationale behind a decision.
+
 ## Layout
 
 - `contract/` — JSON Schema and golden fixtures for Event, Motif, Effect,
