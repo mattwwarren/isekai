@@ -60,6 +60,8 @@ func _poll_verbs() -> void:
 		verb_controller.request_verb.rpc_id(1, "strike", {"target_path": _aimed_target_path()})
 	if Input.is_action_just_pressed("block"):
 		verb_controller.request_verb.rpc_id(1, "block", {})
+	elif Input.is_action_just_released("block"):
+		verb_controller.release_block.rpc_id(1)
 	if Input.is_action_just_pressed("observe"):
 		verb_controller.request_verb.rpc_id(1, "observe", {"target_path": _aimed_target_path()})
 	_poll_stance()
@@ -67,12 +69,18 @@ func _poll_verbs() -> void:
 
 
 func _poll_stance() -> void:
-	if Input.is_action_just_pressed("sprint"):
-		verb_controller.request_verb.rpc_id(1, "sprint", {})
-	if Input.is_action_just_pressed("crouch"):
-		verb_controller.request_verb.rpc_id(1, "crouch", {})
-	if Input.is_action_just_pressed("sneak"):
-		verb_controller.request_verb.rpc_id(1, "sneak", {})
+	_poll_stance_verb("sprint")
+	_poll_stance_verb("crouch")
+	_poll_stance_verb("sneak")
+
+
+## Sprint, crouch and sneak are held stances: press starts the verb, release
+## reverts it, mirroring block's own hold/release handling above.
+func _poll_stance_verb(verb: String) -> void:
+	if Input.is_action_just_pressed(verb):
+		verb_controller.request_verb.rpc_id(1, verb, {})
+	elif Input.is_action_just_released(verb):
+		verb_controller.release_stance.rpc_id(1, verb)
 
 
 func _poll_social() -> void:

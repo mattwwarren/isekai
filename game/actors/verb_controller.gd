@@ -26,6 +26,16 @@ func _ready() -> void:
 	verb_params = verb_params.duplicate(true)
 
 
+## Block is a held stance, not a one-shot spend: while it's held, its cost
+## drains per second instead of the flat charge `_apply()` takes for every
+## other verb (see the STAMINA_EXEMPT skip there).
+func _physics_process(delta: float) -> void:
+	if not is_multiplayer_authority():
+		return
+	if _actor.blocking:
+		_actor.stamina_component.spend(verb_params.block.cost * delta)
+
+
 ## The only entry point a peer can reach. `call_local` so the listen server's
 ## own player takes the same path as a remote one.
 @rpc("any_peer", "call_local", "reliable")
@@ -33,6 +43,29 @@ func request_verb(verb: String, aim: Dictionary) -> void:
 	if not is_multiplayer_authority():
 		return
 	resolve(verb, aim)
+
+
+## Block's release edge: not a verb of its own (D-VERBS keeps the set at
+## thirteen), just the state a held block reverts to when the button lifts.
+@rpc("any_peer", "call_local", "reliable")
+func release_block() -> void:
+	if not is_multiplayer_authority():
+		return
+	_actor.blocking = false
+	_actor.block_press_time_ms = -1
+
+
+## Sprint/sneak/crouch's release edge — same reasoning as release_block: the
+## verb itself entered the stance, this is only its reversion.
+@rpc("any_peer", "call_local", "reliable")
+func release_stance(verb: String) -> void:
+	if not is_multiplayer_authority():
+		return
+	match verb:
+		"sprint", "sneak":
+			_actor.movement_component.mode = MovementComponent.Mode.WALK
+		"crouch":
+			_actor.height_layer = HeightLayer.GROUND
 
 
 ## Returns the emitted Event so a caller can assert on it; the Event has
@@ -142,9 +175,12 @@ func _in_range(spec: VerbSpec, target: Actor) -> bool:
 
 
 ## One exit so the branch table stays readable; social verbs and observe pay
-## their cost, emit, and change nothing until B2.
+## their cost, emit, and change nothing until B2. Block is exempt: its cost
+## drains per second while held (see `_physics_process`) rather than being
+## spent flat on press.
 func _apply(verb: String, spec: VerbSpec, target: Actor, aim: Dictionary) -> String:
-	_actor.stamina_component.spend(spec.cost)
+	if not verb in STAMINA_EXEMPT:
+		_actor.stamina_component.spend(spec.cost)
 	_actor.cooldowns[verb] = Time.get_ticks_msec() + spec.cooldown_ms
 	var outcome := "success"
 	match verb:
