@@ -84,7 +84,10 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 Each motif earns a power budget from its difficulty. Effects that exceed the
 budget are scaled down proportionally rather than rejected. Only schema and
 clamp violations are rejected and logged; a budget overrun on its own never
-is.
+is. One exception (A3, 2026-09-05): normalization is not linear for every
+effect form, so scaling iterates toward the budget, and a skill whose effects
+all sit at their clamp floors while still over budget is rejected with the
+distinct code `budget_unreachable`.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ### D-SIM — Two simulators with different jobs
