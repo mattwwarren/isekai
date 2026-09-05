@@ -5,6 +5,9 @@ extends GdUnitTestSuite
 # TelegraphParams, and the tier is what the Event reports.
 
 const STEP := 1.0 / 60.0
+## The opening distance `game_bootstrap.gd` actually spawns at: 8 tiles.
+const APPROACH_START_PX := 256.0
+const APPROACH_BUDGET_FRAMES := 180
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -99,6 +102,46 @@ func test_the_tier_returns_to_zero_outside_the_telegraph() -> void:
 	_enemy.tick(STEP)
 	assert_int(_enemy.current_tier).is_equal(0)
 	assert_int(_enemy.state).is_not_equal(EnemySquare.State.TELEGRAPH)
+
+
+## The bar is the read, so it has to be driven by the same number
+## `telegraph_progress()` reports rather than a second, drifting copy of it.
+func test_the_telegraph_bar_tracks_progress() -> void:
+	_enemy.begin_telegraph(0, _player)
+	_enemy.tick(_enemy.telegraph_params.ms_for_tier(0) / 1000.0 * 0.5)
+	_enemy._update_bars()
+	var bar: ProgressBar = _enemy.get_node("TelegraphBar")
+	(
+		assert_float(bar.value)
+		. override_failure_message("the drawn bar drifted from the telegraph it reports")
+		. is_equal_approx(_enemy.telegraph_progress(), 0.001)
+	)
+
+
+## `strike.range` is melee balance data, far shorter than the opening distance
+## — without a wider aggro radius and an approach, an enemy spawned across the
+## arena stands still forever and B1 has no fight in it.
+func test_the_enemy_approaches_and_reaches_strike_range_within_three_seconds() -> void:
+	var enemy: EnemySquare = auto_free(TestSupport.make_enemy())
+	add_child(enemy)
+	enemy.global_position = _player.global_position + Vector2(APPROACH_START_PX, 0.0)
+	var reached := false
+	for _frame in APPROACH_BUDGET_FRAMES:
+		enemy.tick(STEP)
+		enemy.movement_component._physics_process(STEP)
+		if enemy.state == EnemySquare.State.TELEGRAPH:
+			reached = true
+			break
+	(
+		assert_bool(reached)
+		. override_failure_message(
+			(
+				"the enemy stalled %fpx away instead of closing"
+				% enemy.global_position.distance_to(_player.global_position)
+			)
+		)
+		. is_true()
+	)
 
 
 func _run_one_attack_cycle() -> String:
