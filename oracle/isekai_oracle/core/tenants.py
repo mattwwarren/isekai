@@ -45,7 +45,7 @@ Usage:
 
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Annotated
+from typing import Annotated, TypeVar
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
@@ -62,6 +62,8 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.models.membership import Membership, MembershipRole
 
 LOGGER = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 # Public endpoints that don't require tenant isolation
 # These paths are accessible without authentication or tenant context
@@ -155,7 +157,7 @@ def _extract_org_id_from_jwt(current_user: object) -> UUID | None:
         UUID if found in JWT claims, None otherwise
     """
     if hasattr(current_user, "organization_id") and current_user.organization_id:
-        organization_id = current_user.organization_id
+        organization_id: UUID = current_user.organization_id
         LOGGER.debug("Extracted tenant from JWT claims: %s", str(organization_id))
         return organization_id
     return None
@@ -406,7 +408,7 @@ def get_tenant_context(request: Request) -> TenantContext:
             # User has been verified as member of this organization
             ...
     """
-    tenant = getattr(request.state, "tenant", None)
+    tenant: TenantContext | None = getattr(request.state, "tenant", None)
     if not tenant:
         missing_tenant_msg = "Tenant context required but not available"
         raise HTTPException(
@@ -421,10 +423,10 @@ TenantDep = Annotated[TenantContext, Depends(get_tenant_context)]
 
 
 def add_tenant_filter(
-    statement: Select,
+    statement: Select[T],
     tenant: TenantContext,
     organization_column: ColumnElement[UUID],
-) -> Select:
+) -> Select[T]:
     """Add tenant isolation filter to SQLAlchemy query.
 
     This helper ensures all queries are scoped to the current tenant's organization.
