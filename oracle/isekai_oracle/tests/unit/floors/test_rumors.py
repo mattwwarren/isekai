@@ -1,0 +1,107 @@
+"""Rumors are persisted objects, not flavour text (D-SCOPE: the shared-world seam)."""
+
+from __future__ import annotations
+
+import pytest
+
+from isekai_oracle.contract.common import RumorAbout
+from isekai_oracle.contract.floor import Rumor
+from isekai_oracle.floors import curves, layout, rumors
+
+SEED = 20260905
+BOSS_ARCHETYPE = "the-warden"
+FLOORS = list(range(31))
+
+
+def _pool(floor: int, seed: int = SEED) -> list[Rumor]:
+    graph = layout.generate_layout(floor, seed)
+    return rumors.generate_rumor_pool(floor, seed, BOSS_ARCHETYPE, graph.rooms)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_pool_size_follows_the_documented_count_formula(floor: int) -> None:
+    assert len(_pool(floor)) == curves.rumor_count(floor)
+
+
+@pytest.mark.parametrize("floor", [0, 4, 17])
+def test_the_same_seed_and_floor_rebuild_an_identical_pool(floor: int) -> None:
+    assert _pool(floor) == _pool(floor)
+
+
+def test_a_different_seed_builds_a_different_pool() -> None:
+    assert _pool(6) != _pool(6, SEED + 1)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_rumor_ids_are_unique_within_a_floor(floor: int) -> None:
+    pool = _pool(floor)
+
+    assert len({rumor.id for rumor in pool}) == len(pool)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_a7_never_mints_a_rumor_about_the_player(floor: int) -> None:
+    """Player-directed rumors are C4's, not A7's (D-SCOPE)."""
+    assert all(rumor.about is not RumorAbout.PLAYER for rumor in _pool(floor))
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_both_categories_appear_and_use_their_templates(floor: int) -> None:
+    pool = _pool(floor)
+    by_kind = {kind: [rumor for rumor in pool if rumor.about is kind] for kind in RumorAbout}
+
+    assert by_kind[RumorAbout.FLOOR]
+    assert by_kind[RumorAbout.PERSONA]
+    for rumor in by_kind[RumorAbout.FLOOR]:
+        assert rumor.text == rumors.FLOOR_TEMPLATE.format(n=floor, boss_archetype=BOSS_ARCHETYPE)
+        assert rumor.subject == str(floor)
+    for rumor in by_kind[RumorAbout.PERSONA]:
+        assert rumor.text.startswith(f"{rumor.subject} keeps a door in room ")
+        assert rumor.text.endswith(" closed")
+
+
+@pytest.mark.parametrize("floor", [0, 4, 17])
+def test_a_persona_rumor_names_a_room_that_exists_on_this_floor(floor: int) -> None:
+    graph = layout.generate_layout(floor, SEED)
+    room_ids = {room.id for room in graph.rooms}
+    pool = rumors.generate_rumor_pool(floor, SEED, BOSS_ARCHETYPE, graph.rooms)
+
+    for rumor in pool:
+        if rumor.about is RumorAbout.PERSONA:
+            named_room = rumor.text.removesuffix(" closed").rsplit(" ", 1)[-1]
+            assert named_room in room_ids
+
+
+class TestAssignPersonaRumors:
+    PERSONA_IDS = ["persona:4:0", "persona:4:1", "persona:4:2"]
+
+    def test_every_persona_gets_between_zero_and_two_rumors(self) -> None:
+        assignments = rumors.assign_persona_rumors(SEED, self.PERSONA_IDS, _pool(4))
+
+        assert set(assignments) == set(self.PERSONA_IDS)
+        assert all(0 <= len(held) <= rumors.MAX_RUMORS_PER_PERSONA for held in assignments.values())
+
+    def test_assignments_are_deterministic_for_a_fixed_seed(self) -> None:
+        pool = _pool(4)
+
+        assert rumors.assign_persona_rumors(SEED, self.PERSONA_IDS, pool) == rumors.assign_persona_rumors(
+            SEED, self.PERSONA_IDS, pool
+        )
+
+    def test_a_persona_only_ever_holds_this_floors_own_rumors(self) -> None:
+        pool = _pool(4)
+        pool_ids = {rumor.id for rumor in pool}
+
+        assignments = rumors.assign_persona_rumors(SEED, self.PERSONA_IDS, pool)
+
+        for held in assignments.values():
+            assert set(held) <= pool_ids
+            assert len(set(held)) == len(held)
+
+    def test_no_personas_yields_no_assignments(self) -> None:
+        assert rumors.assign_persona_rumors(SEED, [], _pool(4)) == {}
+
+    def test_an_empty_pool_leaves_every_persona_empty_handed(self) -> None:
+        assignments = rumors.assign_persona_rumors(SEED, self.PERSONA_IDS, [])
+
+        assert all(held == [] for held in assignments.values())
