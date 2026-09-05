@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from isekai_oracle.contract.common import Outcome, Verb
 from isekai_oracle.core.metrics import verb_proficiency_updates_total
@@ -34,7 +35,7 @@ def _actor() -> str:
 
 async def _row(session: AsyncSession, actor: str, verb: Verb) -> VerbProficiency | None:
     result = await session.execute(
-        select(VerbProficiency).where(VerbProficiency.actor == actor, VerbProficiency.verb == verb)
+        select(VerbProficiency).where(col(VerbProficiency.actor) == actor, col(VerbProficiency.verb) == verb)
     )
     row: VerbProficiency | None = result.scalar_one_or_none()
     return row
@@ -186,7 +187,7 @@ class TestIngestIdempotency:
         assert row.proficiency == pytest.approx(first_deltas[0].proficiency)
 
         ledger = await session.execute(
-            select(func.count()).select_from(IngestedEvent).where(IngestedEvent.event_id == event.id)
+            select(func.count()).select_from(IngestedEvent).where(col(IngestedEvent.event_id) == event.id)
         )
         assert ledger.scalar_one() == 1
 

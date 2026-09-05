@@ -156,7 +156,7 @@ class TestDifficultyWeight:
         assert difficulty_weight(event) == DIFFICULTY_MAX
 
     def test_non_social_verbs_are_not_in_the_social_set(self) -> None:
-        assert SOCIAL_VERBS == {Verb.PERSUADE, Verb.INTIMIDATE, Verb.DECEIVE, Verb.SOOTHE}
+        assert {Verb.PERSUADE, Verb.INTIMIDATE, Verb.DECEIVE, Verb.SOOTHE} == SOCIAL_VERBS
 
 
 class TestUseCountDelta:
