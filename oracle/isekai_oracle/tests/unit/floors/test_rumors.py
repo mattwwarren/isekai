@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pytest
 
 from isekai_oracle.contract.common import RumorAbout
@@ -73,7 +75,7 @@ def test_a_persona_rumor_names_a_room_that_exists_on_this_floor(floor: int) -> N
 
 
 class TestAssignPersonaRumors:
-    PERSONA_IDS = ["persona:4:0", "persona:4:1", "persona:4:2"]
+    PERSONA_IDS: ClassVar[list[str]] = ["persona:4:0", "persona:4:1", "persona:4:2"]
 
     def test_every_persona_gets_between_zero_and_two_rumors(self) -> None:
         assignments = rumors.assign_persona_rumors(SEED, self.PERSONA_IDS, _pool(4))

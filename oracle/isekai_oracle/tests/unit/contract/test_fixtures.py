@@ -121,7 +121,7 @@ def test_enum_mirrors_the_schema_enum(case: tuple[type[enum.StrEnum], str]) -> N
 
 def test_unknown_doc_type_is_rejected() -> None:
     with pytest.raises(KeyError):
-        validate.check_fixture("nonexistent", Path("nope.json"))
+        validate.check_document("nonexistent", {})
 
 
 def test_matrix_covers_every_fixture() -> None:
