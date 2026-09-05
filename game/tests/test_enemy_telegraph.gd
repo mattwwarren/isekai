@@ -162,6 +162,21 @@ func test_the_enemy_approaches_and_reaches_strike_range_within_three_seconds() -
 	)
 
 
+## Losing the target mid-chase has to hand the body back to `_stop_moving()`
+## the same way every other APPROACH exit does, or a square that wandered off
+## the aggro radius keeps drifting with stale input.
+func test_the_enemy_returns_to_idle_when_the_target_leaves_aggro_range() -> void:
+	_enemy.state = EnemySquare.State.APPROACH
+	_enemy.attack_target = _player
+	_player.global_position = (
+		_enemy.global_position + Vector2(_enemy.enemy_params.aggro_range + 50.0, 0.0)
+	)
+	_enemy.tick(STEP)
+	assert_int(_enemy.state).is_equal(EnemySquare.State.IDLE)
+	assert_vector(_enemy.movement_component.input_direction).is_equal(Vector2.ZERO)
+	assert_float(_enemy.movement_component.speed_scale).is_equal_approx(1.0, 0.001)
+
+
 func _run_one_attack_cycle() -> String:
 	_enemy.begin_telegraph(0, _player)
 	var shape := _enemy.next_shape
