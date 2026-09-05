@@ -49,7 +49,7 @@ class MembershipBase(SQLModel):
         sa_column=sa.Column(
             sa.Enum(MembershipRole, name="membership_role", native_enum=False),
             nullable=False,
-            server_default="member",
+            server_default=MembershipRole.MEMBER.value,
         ),
     )
 
