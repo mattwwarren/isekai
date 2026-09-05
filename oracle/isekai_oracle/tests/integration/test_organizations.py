@@ -7,11 +7,37 @@ from http import HTTPStatus
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from isekai_oracle.models.membership import Membership
+from isekai_oracle.models.organization import Organization
+from isekai_oracle.models.user import User
 
 # Test constants
 NUM_TEST_ORGS = 3
 NUM_TEST_USERS_PER_ORG = 3
 NONEXISTENT_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+
+
+@pytest.fixture
+async def org_b_with_membership(session: AsyncSession) -> Organization:
+    """Organization B, owned by a user who is NOT the default test user.
+
+    Used to prove the default test user's /organizations listing excludes
+    orgs it has no membership in.
+    """
+    org_b = Organization(name="Organization B")
+    session.add(org_b)
+    await session.flush()  # type: ignore[attr-defined]
+
+    user_b = User(name="User B", email="org-b-owner@example.com")
+    session.add(user_b)
+    await session.flush()  # type: ignore[attr-defined]
+
+    membership_b = Membership(user_id=user_b.id, organization_id=org_b.id)
+    session.add(membership_b)
+    await session.commit()
+    return org_b
 
 
 class TestOrganizationCRUD:
@@ -112,6 +138,20 @@ class TestOrganizationCRUD:
         assert len(data["items"]) == NUM_TEST_ORGS + 1
         assert data["page"] == 1
         assert data["size"] >= NUM_TEST_ORGS
+
+    @pytest.mark.asyncio
+    async def test_list_organizations_excludes_other_tenant_org(
+        self,
+        client: AsyncClient,
+        org_b_with_membership: Organization,
+    ) -> None:
+        """GET /organizations as the default test user must not include an org
+        the default test user has no membership in (cross-tenant isolation).
+        """
+        list_response = await client.get("/organizations")
+        assert list_response.status_code == HTTPStatus.OK
+        org_ids = {item["id"] for item in list_response.json()["items"]}
+        assert str(org_b_with_membership.id) not in org_ids
 
 
 class TestOrganizationValidation:
