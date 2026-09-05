@@ -38,15 +38,22 @@ func before_test() -> void:
 	get_tree().set_multiplayer(_client_api, _client_root.get_path())
 
 
+## Order matters: the replicated actors have to leave the tree while their
+## multiplayer API is still attached, or the interface tries to build despawn
+## packets for nodes that are already gone.
 func after_test() -> void:
+	_server_arena.free()
+	_client_arena.free()
+	_server_api.multiplayer_peer = null
+	_client_api.multiplayer_peer = null
 	if _server_peer != null:
 		_server_peer.close()
 	if _client_peer != null:
 		_client_peer.close()
 	get_tree().set_multiplayer(null, _server_root.get_path())
 	get_tree().set_multiplayer(null, _client_root.get_path())
-	_server_root.queue_free()
-	_client_root.queue_free()
+	_server_root.free()
+	_client_root.free()
 	EventSink.clear()
 
 
