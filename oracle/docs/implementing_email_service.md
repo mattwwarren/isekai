@@ -158,6 +158,7 @@ import os
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
 
+
 async def send_welcome_email_task(user_id: UUID, email: str) -> None:
     """Send welcome email using SendGrid."""
     try:
@@ -171,16 +172,13 @@ async def send_welcome_email_task(user_id: UUID, email: str) -> None:
             from_email="noreply@isekai_oracle.example.com",
             to_emails=email,
             subject="Welcome to isekai_oracle!",
-            html_content="<strong>Welcome!</strong><p>Your account has been created.</p>"
+            html_content="<strong>Welcome!</strong><p>Your account has been created.</p>",
         )
 
         # Send email (non-blocking via event loop)
         sg = SendGridAPIClient(os.environ.get("SENDGRID_API_KEY"))
         # Note: SendGrid client is sync, so run in executor to avoid blocking
-        await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: sg.send(message)
-        )
+        await asyncio.get_event_loop().run_in_executor(None, lambda: sg.send(message))
 
         logger.info(
             "welcome_email_sent",
@@ -205,7 +203,7 @@ message = Mail(
 message.template_id = "d-your-template-id"  # Create in SendGrid dashboard
 message.dynamic_template_data = {
     "user_id": str(user_id),
-    "first_name": "User"  # Pass from database
+    "first_name": "User",  # Pass from database
 }
 ```
 
@@ -237,6 +235,7 @@ uv pip install boto3
 import aioboto3
 from botocore.exceptions import ClientError
 
+
 async def send_welcome_email_task(user_id: UUID, email: str) -> None:
     """Send welcome email using AWS SES."""
     try:
@@ -253,12 +252,8 @@ async def send_welcome_email_task(user_id: UUID, email: str) -> None:
                 Destination={"ToAddresses": [email]},
                 Message={
                     "Subject": {"Data": "Welcome to isekai_oracle!"},
-                    "Body": {
-                        "Html": {
-                            "Data": "<strong>Welcome!</strong><p>Your account has been created.</p>"
-                        }
-                    }
-                }
+                    "Body": {"Html": {"Data": "<strong>Welcome!</strong><p>Your account has been created.</p>"}},
+                },
             )
 
         logger.info(
@@ -304,6 +299,7 @@ uv pip install httpx>=0.27.0
 import httpx
 from isekai_oracle.core.http_client import http_client
 
+
 async def send_welcome_email_task(user_id: UUID, email: str) -> None:
     """Send welcome email using Mailgun."""
     try:
@@ -323,8 +319,8 @@ async def send_welcome_email_task(user_id: UUID, email: str) -> None:
                     "from": f"noreply@isekai_oracle.example.com",
                     "to": email,
                     "subject": "Welcome to isekai_oracle!",
-                    "html": "<strong>Welcome!</strong><p>Your account has been created.</p>"
-                }
+                    "html": "<strong>Welcome!</strong><p>Your account has been created.</p>",
+                },
             )
             response.raise_for_status()
 
@@ -372,6 +368,7 @@ import aiosmtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
+
 async def send_welcome_email_task(user_id: UUID, email: str) -> None:
     """Send welcome email using SMTP."""
     try:
@@ -390,7 +387,9 @@ async def send_welcome_email_task(user_id: UUID, email: str) -> None:
         message.attach(html)
 
         # Send email
-        async with aiosmtplib.SMTP(hostname=os.environ.get("SMTP_HOST"), port=int(os.environ.get("SMTP_PORT", 587))) as smtp:
+        async with aiosmtplib.SMTP(
+            hostname=os.environ.get("SMTP_HOST"), port=int(os.environ.get("SMTP_PORT", 587))
+        ) as smtp:
             await smtp.starttls()
             await smtp.login(os.environ.get("SMTP_USERNAME"), os.environ.get("SMTP_PASSWORD"))
             await smtp.send_message(message)
@@ -449,6 +448,7 @@ docker run -d -p 1025:1025 -p 8025:8025 mailhog/mailhog
 import httpx
 import pytest
 
+
 @pytest.fixture
 async def mailhog_client():
     """HTTP client for querying Mailhog API."""
@@ -469,6 +469,7 @@ import pytest
 from unittest.mock import patch, AsyncMock
 from uuid import UUID
 
+
 @pytest.mark.asyncio
 async def test_sendgrid_401_unauthorized():
     """Test handling of SendGrid authentication failure."""
@@ -479,6 +480,7 @@ async def test_sendgrid_401_unauthorized():
         mock_instance = mock_sg.return_value
         # Simulate 401 Unauthorized from SendGrid
         from sendgrid.helpers.errors import SendGridException
+
         mock_instance.send.side_effect = SendGridException("401 Unauthorized")
 
         # Call should log exception, not raise
@@ -486,6 +488,7 @@ async def test_sendgrid_401_unauthorized():
 
         # Verify exception was logged
         # (check logs contain "401" and "Unauthorized")
+
 
 @pytest.mark.asyncio
 async def test_sendgrid_500_server_error():
@@ -497,6 +500,7 @@ async def test_sendgrid_500_server_error():
         mock_instance = mock_sg.return_value
         # Simulate 500 Internal Server Error from SendGrid
         from sendgrid.helpers.errors import SendGridException
+
         mock_instance.send.side_effect = SendGridException("500 Server Error")
 
         # Should trigger retry logic
@@ -520,6 +524,7 @@ async def test_email_timeout():
         mock_instance = mock_sg.return_value
         # Simulate timeout
         import httpx
+
         mock_instance.send.side_effect = httpx.TimeoutException("Request timeout")
 
         # Should be retried (transient failure)
@@ -567,6 +572,7 @@ async def test_network_connection_error():
         mock_instance = mock_sg.return_value
         # Simulate network unreachable
         import httpx
+
         mock_instance.send.side_effect = httpx.ConnectError("Network unreachable")
 
         # Should be retried (transient failure)
@@ -613,15 +619,18 @@ Add these fixtures to your `conftest.py`:
 import pytest
 from pytest_httpx import HTTPXMock
 
+
 @pytest.fixture
 def httpx_mock() -> HTTPXMock:
     """Mock for httpx requests (provided by pytest-httpx)."""
     return HTTPXMock()
 
+
 @pytest.fixture
 async def mailhog_client():
     """HTTP client for Mailhog API."""
     import httpx
+
     async with httpx.AsyncClient(base_url="http://localhost:8025") as client:
         # Clear all messages before each test
         await client.delete("/api/v1/messages")
@@ -641,10 +650,11 @@ from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_excep
 from sendgrid.helpers.errors import SendGridException
 import httpx
 
+
 @retry(
     retry=retry_if_exception_type((httpx.RequestError, SendGridException)),
     stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=1, max=10)
+    wait=wait_exponential(multiplier=1, min=1, max=10),
 )
 async def send_welcome_email_task(user_id: UUID, email: str) -> None:
     """Send welcome email with automatic retries."""
@@ -665,11 +675,7 @@ async def handle_email_failure(user_id: UUID, email: str, error: str) -> None:
 
     async with AsyncSessionLocal() as session:
         failed_email = FailedEmail(
-            user_id=user_id,
-            email=email,
-            error_message=error,
-            created_at=datetime.now(UTC),
-            retry_count=0
+            user_id=user_id, email=email, error_message=error, created_at=datetime.now(UTC), retry_count=0
         )
         session.add(failed_email)
         await session.commit()
@@ -697,6 +703,7 @@ async def send_welcome_email_task(user_id: UUID, email: str) -> None:
 import pytest
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
+
 
 @pytest.mark.asyncio
 async def test_send_welcome_email_with_sendgrid():
@@ -735,7 +742,7 @@ async def test_send_welcome_email_with_mailgun(httpx_mock):
         method="POST",
         url="https://api.mailgun.net/v3/mg.example.com/messages",
         status_code=200,
-        json={"message": "Queued. Thank you.", "id": "<20230101000000.1234567890@mg.example.com>"}
+        json={"message": "Queued. Thank you.", "id": "<20230101000000.1234567890@mg.example.com>"},
     )
 
     # Call function
@@ -917,7 +924,7 @@ except NetworkError:
 @retry(
     stop=stop_after_attempt(3),
     retry=retry_if_exception_type((httpx.TimeoutException, httpx.ConnectError)),
-    wait=wait_exponential(multiplier=1, min=2, max=10)
+    wait=wait_exponential(multiplier=1, min=2, max=10),
 )
 async def send_email():
     await send_email_service()
@@ -929,6 +936,7 @@ async def send_email():
 # BAD - blocks event loop, breaks concurrency
 from sendgrid import SendGridAPIClient
 
+
 async def send_email():
     sg = SendGridAPIClient(api_key)
     sg.send(message)  # Synchronous call blocks entire event loop!
@@ -939,10 +947,7 @@ async def send_email():
 # GOOD - offloads sync work to thread pool
 async def send_email():
     sg = SendGridAPIClient(api_key)
-    await asyncio.get_event_loop().run_in_executor(
-        None,
-        lambda: sg.send(message)
-    )
+    await asyncio.get_event_loop().run_in_executor(None, lambda: sg.send(message))
 ```
 
 ---
@@ -977,10 +982,7 @@ The **CAN-SPAM Act** requires all marketing emails to include specific elements:
 
 ```python
 async def send_marketing_email_can_spam_compliant(
-    recipient_email: str,
-    subject: str,
-    html_content: str,
-    org_id: UUID
+    recipient_email: str, subject: str, html_content: str, org_id: UUID
 ) -> None:
     """Send CAN-SPAM compliant marketing email."""
     from sendgrid import SendGridAPIClient
@@ -988,10 +990,7 @@ async def send_marketing_email_can_spam_compliant(
 
     # Create email with unsubscribe header
     message = Mail(
-        from_email=settings.marketing_from_email,
-        to_emails=recipient_email,
-        subject=subject,
-        html_content=html_content
+        from_email=settings.marketing_from_email, to_emails=recipient_email, subject=subject, html_content=html_content
     )
 
     # Add List-Unsubscribe header (RFC 8058)
@@ -1000,7 +999,7 @@ async def send_marketing_email_can_spam_compliant(
     # Add custom headers for unsubscribe
     message.custom_headers = {
         "List-Unsubscribe": f"<https://yourdomain.com/unsubscribe?org_id={org_id}>",
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     }
 
     # Include footer with company address and unsubscribe link
@@ -1017,26 +1016,16 @@ async def send_marketing_email_can_spam_compliant(
     message.html_content = f"{html_content}{footer_html}"
 
     sg = SendGridAPIClient(settings.sendgrid_api_key)
-    await asyncio.get_event_loop().run_in_executor(
-        None,
-        lambda: sg.send(message)
-    )
+    await asyncio.get_event_loop().run_in_executor(None, lambda: sg.send(message))
 
-    logger.info(
-        "can_spam_compliant_email_sent",
-        extra={"org_id": str(org_id), "recipient": recipient_email}
-    )
+    logger.info("can_spam_compliant_email_sent", extra={"org_id": str(org_id), "recipient": recipient_email})
 ```
 
 ### Unsubscribe Endpoint
 
 ```python
 @router.get("/unsubscribe")
-async def unsubscribe_from_emails(
-    org_id: UUID,
-    token: str = None,
-    session: AsyncSession = Depends(get_session)
-):
+async def unsubscribe_from_emails(org_id: UUID, token: str = None, session: AsyncSession = Depends(get_session)):
     """Handle unsubscribe requests (must honor within 10 days)."""
     try:
         # Mark organization as unsubscribed
@@ -1045,10 +1034,7 @@ async def unsubscribe_from_emails(
             org.marketing_emails_enabled = False
             await session.commit()
 
-            logger.info(
-                "user_unsubscribed",
-                extra={"org_id": str(org_id)}
-            )
+            logger.info("user_unsubscribed", extra={"org_id": str(org_id)})
 
         return {"message": "You have been unsubscribed. Changes take effect immediately."}
 
@@ -1069,42 +1055,26 @@ Track these metrics for email service health:
 from prometheus_client import Counter, Histogram, Gauge
 
 # Metrics
-email_sent_total = Counter(
-    "email_sent_total",
-    "Total emails sent",
-    ["provider", "template"]
-)
+email_sent_total = Counter("email_sent_total", "Total emails sent", ["provider", "template"])
 
-email_failed_total = Counter(
-    "email_failed_total",
-    "Total email failures",
-    ["provider", "error_type"]
-)
+email_failed_total = Counter("email_failed_total", "Total email failures", ["provider", "error_type"])
 
-email_delivery_time = Histogram(
-    "email_delivery_time_seconds",
-    "Time to send email",
-    ["provider"]
-)
+email_delivery_time = Histogram("email_delivery_time_seconds", "Time to send email", ["provider"])
 
-email_queue_size = Gauge(
-    "email_queue_size",
-    "Current email queue size"
-)
+email_queue_size = Gauge("email_queue_size", "Current email queue size")
+
 
 async def send_welcome_email_with_metrics(user_id: UUID, email: str) -> None:
     """Send email and track metrics."""
     import time
+
     start = time.time()
 
     try:
         await send_welcome_email_task(user_id, email)
         email_sent_total.labels(provider="sendgrid", template="welcome").inc()
     except Exception as e:
-        email_failed_total.labels(
-            provider="sendgrid",
-            error_type=type(e).__name__
-        ).inc()
+        email_failed_total.labels(provider="sendgrid", error_type=type(e).__name__).inc()
         raise
     finally:
         duration = time.time() - start
@@ -1127,7 +1097,7 @@ async def send_welcome_email_observable(user_id: UUID, email: str) -> None:
         "user_id": str(user_id),
         "email": email,
         "timestamp": datetime.now(UTC).isoformat(),
-        "provider": "sendgrid"
+        "provider": "sendgrid",
     }
 
     try:

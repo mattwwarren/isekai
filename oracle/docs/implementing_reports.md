@@ -51,11 +51,8 @@ async def generate_activity_report_task(org_id: UUID, period: str) -> None:
 from datetime import datetime, timedelta, UTC
 from sqlalchemy import select, func
 
-async def get_report_data(
-    session: AsyncSession,
-    org_id: UUID,
-    period: str
-) -> dict:
+
+async def get_report_data(session: AsyncSession, org_id: UUID, period: str) -> dict:
     """Query analytics data for report generation."""
 
     # Determine date range based on period
@@ -72,48 +69,43 @@ async def get_report_data(
         raise ValueError(f"Unknown period: {period}")
 
     # Count actions by type
-    actions_stmt = select(
-        ActivityLog.action,
-        func.count(ActivityLog.id).label("count")
-    ).where(
-        ActivityLog.org_id == org_id,
-        ActivityLog.created_at >= start_date,
-        ActivityLog.created_at < end_date
-    ).group_by(ActivityLog.action)
+    actions_stmt = (
+        select(ActivityLog.action, func.count(ActivityLog.id).label("count"))
+        .where(ActivityLog.org_id == org_id, ActivityLog.created_at >= start_date, ActivityLog.created_at < end_date)
+        .group_by(ActivityLog.action)
+    )
 
     actions_result = await session.execute(actions_stmt)
     actions = {row[0]: row[1] for row in actions_result}
 
     # Count resources created
-    resources_stmt = select(
-        ActivityLog.resource_type,
-        func.count(ActivityLog.id).label("count")
-    ).where(
-        ActivityLog.org_id == org_id,
-        ActivityLog.action == "CREATE",
-        ActivityLog.created_at >= start_date,
-        ActivityLog.created_at < end_date
-    ).group_by(ActivityLog.resource_type)
+    resources_stmt = (
+        select(ActivityLog.resource_type, func.count(ActivityLog.id).label("count"))
+        .where(
+            ActivityLog.org_id == org_id,
+            ActivityLog.action == "CREATE",
+            ActivityLog.created_at >= start_date,
+            ActivityLog.created_at < end_date,
+        )
+        .group_by(ActivityLog.resource_type)
+    )
 
     resources_result = await session.execute(resources_stmt)
     resources = {row[0]: row[1] for row in resources_result}
 
     # Get top active users
-    users_stmt = select(
-        User.id,
-        User.email,
-        func.count(ActivityLog.id).label("activity_count")
-    ).select_from(ActivityLog).join(User).where(
-        ActivityLog.org_id == org_id,
-        ActivityLog.created_at >= start_date,
-        ActivityLog.created_at < end_date
-    ).group_by(User.id).order_by(func.count(ActivityLog.id).desc()).limit(10)
+    users_stmt = (
+        select(User.id, User.email, func.count(ActivityLog.id).label("activity_count"))
+        .select_from(ActivityLog)
+        .join(User)
+        .where(ActivityLog.org_id == org_id, ActivityLog.created_at >= start_date, ActivityLog.created_at < end_date)
+        .group_by(User.id)
+        .order_by(func.count(ActivityLog.id).desc())
+        .limit(10)
+    )
 
     users_result = await session.execute(users_stmt)
-    top_users = [
-        {"email": row[1], "activity_count": row[2]}
-        for row in users_result
-    ]
+    top_users = [{"email": row[1], "activity_count": row[2]} for row in users_result]
 
     return {
         "period": period,
@@ -147,11 +139,8 @@ async def get_report_data(
 ```python
 from datetime import datetime, timedelta, UTC
 
-async def get_report_data(
-    session: AsyncSession,
-    org_id: UUID,
-    period: str
-) -> dict:
+
+async def get_report_data(session: AsyncSession, org_id: UUID, period: str) -> dict:
     """Query analytics data using UTC throughout."""
 
     # Always use UTC.now(), never datetime.now() (which uses local time)
@@ -190,9 +179,9 @@ scheduler = AsyncIOScheduler()
 scheduler.add_job(
     generate_daily_reports,
     trigger="cron",
-    hour=2,        # 02:00 UTC (universal, no DST changes)
+    hour=2,  # 02:00 UTC (universal, no DST changes)
     minute=0,
-    timezone="UTC"  # Explicitly use UTC
+    timezone="UTC",  # Explicitly use UTC
 )
 
 # WEEKLY REPORTS: Monday 02:00 UTC (recommended)
@@ -200,19 +189,19 @@ scheduler.add_job(
     generate_weekly_reports,
     trigger="cron",
     day_of_week=0,  # Monday (0=Monday, 6=Sunday in APScheduler)
-    hour=2,         # 02:00 UTC
+    hour=2,  # 02:00 UTC
     minute=0,
-    timezone="UTC"
+    timezone="UTC",
 )
 
 # MONTHLY REPORTS: 1st of month 02:00 UTC (recommended)
 scheduler.add_job(
     generate_monthly_reports,
     trigger="cron",
-    day=1,          # 1st of month
-    hour=2,         # 02:00 UTC
+    day=1,  # 1st of month
+    hour=2,  # 02:00 UTC
     minute=0,
-    timezone="UTC"
+    timezone="UTC",
 )
 ```
 
@@ -228,6 +217,7 @@ Ensure your database columns store UTC with timezone:
 ```python
 from sqlalchemy import Column, DateTime
 from datetime import datetime, UTC
+
 
 class ActivityLog(Base):
     __tablename__ = "activity_logs"
@@ -250,16 +240,17 @@ Migration content:
 def upgrade():
     # Ensure created_at column has timezone
     op.alter_column(
-        'activity_logs',
-        'created_at',
+        "activity_logs",
+        "created_at",
         type_=DateTime(timezone=True),
         existing_type=DateTime(timezone=False),
     )
 
+
 def downgrade():
     op.alter_column(
-        'activity_logs',
-        'created_at',
+        "activity_logs",
+        "created_at",
         type_=DateTime(timezone=False),
         existing_type=DateTime(timezone=True),
     )
@@ -276,13 +267,7 @@ scheduler.add_job(generate_reports, trigger="cron", hour=2, minute=0)
 **Fix: Always specify timezone=UTC**
 ```python
 # CORRECT - 02:00 UTC is stable
-scheduler.add_job(
-    generate_reports,
-    trigger="cron",
-    hour=2,
-    minute=0,
-    timezone="UTC"
-)
+scheduler.add_job(generate_reports, trigger="cron", hour=2, minute=0, timezone="UTC")
 ```
 
 **Mistake 2: Storing reports without UTC clarity**
@@ -298,7 +283,7 @@ report_data = {
 # CORRECT - explicitly UTC
 report_data = {
     "generated_at": datetime.now(UTC).isoformat(),  # 2024-01-15T02:00:00+00:00
-    "timezone": "UTC"
+    "timezone": "UTC",
 }
 ```
 
@@ -313,9 +298,7 @@ logs = select(ActivityLog).where(ActivityLog.created_at < end_date)
 ```python
 # CORRECT - explicit UTC
 end_date = datetime.now(UTC).date()  # Explicitly UTC
-logs = select(ActivityLog).where(ActivityLog.created_at < datetime.combine(
-    end_date, time(0, 0, 0), tzinfo=UTC
-))
+logs = select(ActivityLog).where(ActivityLog.created_at < datetime.combine(end_date, time(0, 0, 0), tzinfo=UTC))
 ```
 
 #### Verification Checklist
@@ -335,6 +318,7 @@ Before deploying reports to production:
 ```python
 # Ensure indexes exist on Activity Logs table
 from sqlalchemy import Index
+
 
 # Add to model definition
 class ActivityLog(Base):
@@ -394,10 +378,8 @@ import csv
 import io
 from datetime import date
 
-async def generate_csv_report(
-    data: dict,
-    org_id: UUID
-) -> str:
+
+async def generate_csv_report(data: dict, org_id: UUID) -> str:
     """Generate CSV report from analytics data."""
 
     csv_buffer = io.StringIO()
@@ -456,10 +438,8 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 import io
 
-async def generate_pdf_report(
-    data: dict,
-    org_id: UUID
-) -> bytes:
+
+async def generate_pdf_report(data: dict, org_id: UUID) -> bytes:
     """Generate PDF report from analytics data."""
 
     # Create PDF buffer
@@ -469,10 +449,10 @@ async def generate_pdf_report(
 
     styles = getSampleStyleSheet()
     title_style = ParagraphStyle(
-        'CustomTitle',
-        parent=styles['Heading1'],
+        "CustomTitle",
+        parent=styles["Heading1"],
         fontSize=24,
-        textColor=colors.HexColor('#1f2937'),
+        textColor=colors.HexColor("#1f2937"),
         spaceAfter=30,
     )
 
@@ -488,53 +468,61 @@ async def generate_pdf_report(
         ["Total Actions", str(data["total_actions"])],
     ]
     metadata_table = Table(metadata_data, colWidths=[200, 200])
-    metadata_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (0, -1), colors.lightgrey),
-        ('TEXTCOLOR', (0, 0), (-1, -1), colors.black),
-        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-        ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-        ('FONTSIZE', (0, 0), (-1, -1), 10),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
-        ('GRID', (0, 0), (-1, -1), 1, colors.black)
-    ]))
+    metadata_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (0, -1), colors.lightgrey),
+                ("TEXTCOLOR", (0, 0), (-1, -1), colors.black),
+                ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+                ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 10),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
+                ("GRID", (0, 0), (-1, -1), 1, colors.black),
+            ]
+        )
+    )
     elements.append(metadata_table)
     elements.append(Spacer(1, 20))
 
     # Add actions table
-    elements.append(Paragraph("Actions by Type", styles['Heading2']))
-    actions_data = [["Action", "Count"]] + [
-        [action, str(count)]
-        for action, count in data["actions_by_type"].items()
-    ]
+    elements.append(Paragraph("Actions by Type", styles["Heading2"]))
+    actions_data = [["Action", "Count"]] + [[action, str(count)] for action, count in data["actions_by_type"].items()]
     actions_table = Table(actions_data, colWidths=[250, 100])
-    actions_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
-        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
-        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-        ('FONTSIZE', (0, 0), (-1, -1), 9),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
-        ('GRID', (0, 0), (-1, -1), 1, colors.black)
-    ]))
+    actions_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
+                ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
+                ("GRID", (0, 0), (-1, -1), 1, colors.black),
+            ]
+        )
+    )
     elements.append(actions_table)
     elements.append(Spacer(1, 20))
 
     # Add top users
-    elements.append(Paragraph("Top Active Users", styles['Heading2']))
+    elements.append(Paragraph("Top Active Users", styles["Heading2"]))
     users_data = [["Email", "Activity Count"]] + [
-        [user["email"], str(user["activity_count"])]
-        for user in data["top_active_users"]
+        [user["email"], str(user["activity_count"])] for user in data["top_active_users"]
     ]
     users_table = Table(users_data, colWidths=[300, 100])
-    users_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
-        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
-        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-        ('FONTSIZE', (0, 0), (-1, -1), 9),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
-        ('GRID', (0, 0), (-1, -1), 1, colors.black)
-    ]))
+    users_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
+                ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
+                ("GRID", (0, 0), (-1, -1), 1, colors.black),
+            ]
+        )
+    )
     elements.append(users_table)
 
     # Build PDF
@@ -549,16 +537,10 @@ async def generate_pdf_report(
 ```python
 import json
 
-async def generate_json_report(
-    data: dict,
-    org_id: UUID
-) -> bytes:
+
+async def generate_json_report(data: dict, org_id: UUID) -> bytes:
     """Generate JSON report (returns bytes for consistency)."""
-    report = {
-        "type": "activity_report",
-        "org_id": str(org_id),
-        **data
-    }
+    report = {"type": "activity_report", "org_id": str(org_id), **data}
     json_str = json.dumps(report, indent=2)
     return json_str.encode("utf-8")  # Returns BYTES like PDF/CSV
 ```
@@ -577,12 +559,8 @@ from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail, Attachment
 import base64
 
-async def send_report_email(
-    org_id: UUID,
-    email: str,
-    report_content: bytes,
-    report_format: str = "pdf"
-) -> None:
+
+async def send_report_email(org_id: UUID, email: str, report_content: bytes, report_format: str = "pdf") -> None:
     """Send report as email attachment."""
 
     # Create email message
@@ -590,26 +568,24 @@ async def send_report_email(
         from_email=settings.reports_from_email,
         to_emails=email,
         subject=f"Your Activity Report",
-        html_content="<p>Your monthly activity report is attached.</p>"
+        html_content="<p>Your monthly activity report is attached.</p>",
     )
 
     # Add attachment
     from datetime import datetime, UTC
+
     filename = f"activity-report-{org_id}-{datetime.now(UTC).date()}.{report_format}"
     attachment = Attachment(
         file_content=base64.b64encode(report_content).decode(),
         file_type=f"application/{report_format}" if report_format == "pdf" else "text/csv",
         file_name=filename,
-        disposition="attachment"
+        disposition="attachment",
     )
     message.attachment = attachment
 
     # Send
     sg = SendGridAPIClient(os.environ.get("SENDGRID_API_KEY"))
-    await asyncio.get_event_loop().run_in_executor(
-        None,
-        lambda: sg.send(message)
-    )
+    await asyncio.get_event_loop().run_in_executor(None, lambda: sg.send(message))
 ```
 
 ### Delivery Option 2: S3 Storage + Signed URL
@@ -619,15 +595,13 @@ async def send_report_email(
 ```python
 import aioboto3
 
-async def store_report_s3(
-    org_id: UUID,
-    report_content: bytes,
-    report_format: str = "pdf"
-) -> str:
+
+async def store_report_s3(org_id: UUID, report_content: bytes, report_format: str = "pdf") -> str:
     """Store report in S3 and return signed URL."""
     from isekai_oracle.core.config import settings
 
     from datetime import datetime, UTC
+
     key = f"reports/{org_id}/{datetime.now(UTC).date().isoformat()}/activity-report.{report_format}"
 
     session = aioboto3.Session()
@@ -637,14 +611,14 @@ async def store_report_s3(
             Bucket=settings.archive_bucket,
             Key=key,
             Body=report_content,
-            ContentType="application/pdf" if report_format == "pdf" else "text/csv"
+            ContentType="application/pdf" if report_format == "pdf" else "text/csv",
         )
 
         # Generate signed URL (valid for 7 days)
         signed_url = await s3.generate_presigned_url(
             "get_object",
             Params={"Bucket": settings.archive_bucket, "Key": key},
-            ExpiresIn=7 * 24 * 3600  # 7 days
+            ExpiresIn=7 * 24 * 3600,  # 7 days
         )
 
     return signed_url
@@ -660,16 +634,13 @@ from sendgrid.helpers.errors import SendGridException
 from http.client import HTTPException
 import httpx
 
+
 @retry(
     retry=retry_if_exception_type((SendGridException, HTTPException, httpx.RequestError)),
     stop=stop_after_attempt(5),
-    wait=wait_exponential(multiplier=2, min=2, max=60)
+    wait=wait_exponential(multiplier=2, min=2, max=60),
 )
-async def send_report_email(
-    org_id: UUID,
-    report_data: bytes,
-    filename: str
-) -> None:
+async def send_report_email(org_id: UUID, report_data: bytes, filename: str) -> None:
     """Send report via email with retry on transient failures."""
     from sendgrid import SendGridAPIClient
     from sendgrid.helpers.mail import Mail, Attachment, FileContent, FileName, FileType
@@ -679,32 +650,23 @@ async def send_report_email(
         from_email=settings.reports_from_email,
         to_emails=await get_org_admin_emails(org_id),
         subject=f"Monthly Activity Report - {datetime.now(UTC).strftime('%B %Y')}",
-        html_content="<p>Please find your activity report attached.</p>"
+        html_content="<p>Please find your activity report attached.</p>",
     )
 
     # Attach report
     encoded_file = base64.b64encode(report_data).decode()
-    attachment = Attachment(
-        FileContent(encoded_file),
-        FileName(filename),
-        FileType("application/pdf")
-    )
+    attachment = Attachment(FileContent(encoded_file), FileName(filename), FileType("application/pdf"))
     message.attachment = attachment
 
     sg = SendGridAPIClient(settings.sendgrid_api_key)
 
     # Properly await executor
-    response = await asyncio.get_event_loop().run_in_executor(
-        None, sg.send, message
-    )
+    response = await asyncio.get_event_loop().run_in_executor(None, sg.send, message)
 
     # Check for rate limiting
     if response.status_code == 429:
         retry_after = int(response.headers.get("Retry-After", 60))
-        logger.warning(
-            "sendgrid_rate_limited",
-            extra={"retry_after": retry_after}
-        )
+        logger.warning("sendgrid_rate_limited", extra={"retry_after": retry_after})
         raise SendGridException("Rate limited")  # Will trigger retry
 
     response.raise_for_status()
@@ -719,24 +681,18 @@ import hmac
 import hashlib
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
+
 def generate_webhook_signature(payload: bytes, secret: str) -> str:
     """Generate HMAC signature for webhook verification."""
-    return hmac.new(
-        secret.encode(),
-        payload,
-        hashlib.sha256
-    ).hexdigest()
+    return hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
+
 
 @retry(
     retry=retry_if_exception_type(httpx.RequestError),
     stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=1, max=10)
+    wait=wait_exponential(multiplier=1, min=1, max=10),
 )
-async def send_report_webhook(
-    org_id: UUID,
-    report_data: bytes,
-    filename: str
-) -> None:
+async def send_report_webhook(org_id: UUID, report_data: bytes, filename: str) -> None:
     """Send report to webhook with retry and signature."""
     from isekai_oracle.core.http_client import http_client
 
@@ -750,11 +706,8 @@ async def send_report_webhook(
         response = await client.post(
             webhook_url,
             files={"report": (filename, report_data, "application/pdf")},
-            headers={
-                "X-Webhook-Signature": signature,
-                "X-Organization-ID": str(org_id)
-            },
-            timeout=60.0  # Longer timeout for large files
+            headers={"X-Webhook-Signature": signature, "X-Organization-ID": str(org_id)},
+            timeout=60.0,  # Longer timeout for large files
         )
         response.raise_for_status()
 ```
@@ -845,12 +798,8 @@ templates/
 from jinja2 import Environment, FileSystemLoader
 from pathlib import Path
 
-async def send_report_email_with_template(
-    org_id: UUID,
-    admin_email: str,
-    report_data: dict,
-    org_name: str
-) -> None:
+
+async def send_report_email_with_template(org_id: UUID, admin_email: str, report_data: dict, org_name: str) -> None:
     """Send report email using Jinja2 template."""
     from sendgrid import SendGridAPIClient
     from sendgrid.helpers.mail import Mail
@@ -868,7 +817,7 @@ async def send_report_email_with_template(
         end_date=report_data["end_date"],
         total_actions=report_data["total_actions"],
         actions_by_type=report_data["actions_by_type"],
-        top_active_users=report_data["top_active_users"]
+        top_active_users=report_data["top_active_users"],
     )
 
     # Send email
@@ -876,19 +825,13 @@ async def send_report_email_with_template(
         from_email=settings.reports_from_email,
         to_emails=admin_email,
         subject=f"Your {report_data['period'].title()} Activity Report",
-        html_content=html_content
+        html_content=html_content,
     )
 
     sg = SendGridAPIClient(settings.sendgrid_api_key)
-    await asyncio.get_event_loop().run_in_executor(
-        None,
-        lambda: sg.send(message)
-    )
+    await asyncio.get_event_loop().run_in_executor(None, lambda: sg.send(message))
 
-    logger.info(
-        "report_email_sent",
-        extra={"org_id": str(org_id), "template": "report_email.html"}
-    )
+    logger.info("report_email_sent", extra={"org_id": str(org_id), "template": "report_email.html"})
 ```
 
 #### Option 2: Database-Stored Templates
@@ -899,6 +842,7 @@ async def send_report_email_with_template(
 ```python
 from sqlalchemy import Column, String, DateTime, Text
 from isekai_oracle.models import Base
+
 
 class EmailTemplate(Base):
     __tablename__ = "email_templates"
@@ -915,11 +859,7 @@ class EmailTemplate(Base):
 **Load and Render**:
 ```python
 async def send_report_email_from_db(
-    session: AsyncSession,
-    org_id: UUID,
-    admin_email: str,
-    report_data: dict,
-    org_name: str
+    session: AsyncSession, org_id: UUID, admin_email: str, report_data: dict, org_name: str
 ) -> None:
     """Send report email using template stored in database."""
     from sendgrid import SendGridAPIClient
@@ -927,10 +867,7 @@ async def send_report_email_from_db(
     from jinja2 import Template
 
     # Load template from database
-    stmt = select(EmailTemplate).where(
-        EmailTemplate.org_id == org_id,
-        EmailTemplate.name == "report_email"
-    )
+    stmt = select(EmailTemplate).where(EmailTemplate.org_id == org_id, EmailTemplate.name == "report_email")
     result = await session.execute(stmt)
     db_template = result.scalar_one_or_none()
 
@@ -948,7 +885,7 @@ async def send_report_email_from_db(
         end_date=report_data["end_date"],
         total_actions=report_data["total_actions"],
         actions_by_type=report_data["actions_by_type"],
-        top_active_users=report_data["top_active_users"]
+        top_active_users=report_data["top_active_users"],
     )
 
     # Render subject
@@ -957,22 +894,13 @@ async def send_report_email_from_db(
 
     # Send email
     message = Mail(
-        from_email=settings.reports_from_email,
-        to_emails=admin_email,
-        subject=subject,
-        html_content=html_content
+        from_email=settings.reports_from_email, to_emails=admin_email, subject=subject, html_content=html_content
     )
 
     sg = SendGridAPIClient(settings.sendgrid_api_key)
-    await asyncio.get_event_loop().run_in_executor(
-        None,
-        lambda: sg.send(message)
-    )
+    await asyncio.get_event_loop().run_in_executor(None, lambda: sg.send(message))
 
-    logger.info(
-        "report_email_sent",
-        extra={"org_id": str(org_id), "template_id": str(db_template.id)}
-    )
+    logger.info("report_email_sent", extra={"org_id": str(org_id), "template_id": str(db_template.id)})
 ```
 
 ---
@@ -982,11 +910,7 @@ async def send_report_email_from_db(
 ### Using All Pieces Together
 
 ```python
-async def generate_activity_report_task(
-    session: AsyncSession,
-    org_id: UUID,
-    period: str
-) -> None:
+async def generate_activity_report_task(session: AsyncSession, org_id: UUID, period: str) -> None:
     """Generate activity report (session injected)."""
     try:
         logger.info(
@@ -1010,10 +934,7 @@ async def generate_activity_report_task(
         pdf_content = await generate_pdf_report(report_data, org_id)
 
         # 4. Deliver via email to org owner
-        admin_stmt = select(User).where(
-            User.org_id == org_id,
-            User.role == "admin"
-        ).limit(1)
+        admin_stmt = select(User).where(User.org_id == org_id, User.role == "admin").limit(1)
         admin_result = await session.execute(admin_stmt)
         admin = admin_result.scalar_one_or_none()
 
@@ -1095,8 +1016,9 @@ scheduler.add_job(
     trigger="cron",
     day=1,  # First day of month
     hour=2,  # 2 AM UTC
-    minute=0
+    minute=0,
 )
+
 
 async def generate_monthly_reports():
     """Generate reports for all organizations."""
@@ -1108,9 +1030,7 @@ async def generate_monthly_reports():
         orgs = orgs_result.scalars().all()
 
         for org in orgs:
-            asyncio.create_task(
-                generate_activity_report_task(session, org.id, "monthly")
-            )
+            asyncio.create_task(generate_activity_report_task(session, org.id, "monthly"))
 ```
 
 ### Option 2: Celery (Distributed, Production-Grade)
@@ -1119,11 +1039,7 @@ async def generate_monthly_reports():
 from celery import Celery
 from celery.schedules import crontab
 
-celery_app = Celery(
-    "isekai_oracle",
-    broker="redis://localhost:6379/0",
-    backend="redis://localhost:6379/1"
-)
+celery_app = Celery("isekai_oracle", broker="redis://localhost:6379/0", backend="redis://localhost:6379/1")
 
 # Configure celery beat schedule
 celery_app.conf.beat_schedule = {
@@ -1137,6 +1053,7 @@ celery_app.conf.beat_schedule = {
     },
 }
 
+
 @celery_app.task(name="generate_activity_report")
 def generate_activity_report_celery_task(org_id: str, report_type: str):
     """Sync wrapper for Celery - calls async function."""
@@ -1145,13 +1062,10 @@ def generate_activity_report_celery_task(org_id: str, report_type: str):
 
     async def run():
         async with AsyncSessionLocal() as session:
-            await generate_activity_report_task(
-                session=session,
-                org_id=UUID(org_id),
-                period=report_type
-            )
+            await generate_activity_report_task(session=session, org_id=UUID(org_id), period=report_type)
 
     asyncio.run(run())
+
 
 # Usage:
 # generate_activity_report_celery_task.delay(str(org_id), "monthly")
@@ -1162,12 +1076,9 @@ def generate_activity_report_celery_task(org_id: str, report_type: str):
 ```python
 from isekai_oracle.api.deps import CurrentUserDep
 
+
 @router.post("/reports/generate")
-async def request_report(
-    period: str,
-    format: str = "pdf",
-    current_user: CurrentUserDep = None
-):
+async def request_report(period: str, format: str = "pdf", current_user: CurrentUserDep = None):
     """User-requested report generation."""
     from isekai_oracle.core.database import AsyncSessionLocal
 
@@ -1199,17 +1110,13 @@ import pytest
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 
+
 @pytest.fixture
 async def test_db():
     """Async database session for testing."""
-    engine = create_async_engine(
-        "postgresql+asyncpg://user:pass@localhost/test_db",
-        echo=True
-    )
+    engine = create_async_engine("postgresql+asyncpg://user:pass@localhost/test_db", echo=True)
 
-    async_session = sessionmaker(
-        engine, class_=AsyncSession, expire_on_commit=False
-    )
+    async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
     async with async_session() as session:
         yield session
@@ -1226,6 +1133,7 @@ async def test_db():
 import pytest
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
+
 
 @pytest.mark.asyncio
 async def test_generate_pdf_report():
@@ -1281,8 +1189,8 @@ async def test_generate_activity_report_full_pipeline(test_db):
             user_id=user.id,
             action="CREATE",
             resource_type="Document",
-            resource_id=UUID(int=100+i),
-            created_at=datetime.now(UTC) - timedelta(days=5)
+            resource_id=UUID(int=100 + i),
+            created_at=datetime.now(UTC) - timedelta(days=5),
         )
         for i in range(10)
     ]
@@ -1309,11 +1217,7 @@ async def test_send_report_email(httpx_mock):
     report_content = b"%PDF fake pdf content"
 
     # Mock SendGrid API
-    httpx_mock.add_response(
-        method="POST",
-        url="https://api.sendgrid.com/v3/mail/send",
-        status_code=202
-    )
+    httpx_mock.add_response(method="POST", url="https://api.sendgrid.com/v3/mail/send", status_code=202)
 
     # Send email
     await send_report_email(org_id, email, report_content, "pdf")
@@ -1396,20 +1300,16 @@ for user in users:
 **Fix**: Join in single query:
 ```python
 # GOOD - single query with JOIN
-stmt = select(
-    User.email,
-    func.count(ActivityLog.id).label("count")
-).select_from(ActivityLog).join(User).group_by(User.id)
+stmt = (
+    select(User.email, func.count(ActivityLog.id).label("count")).select_from(ActivityLog).join(User).group_by(User.id)
+)
 ```
 
 ### ❌ Mistake 4: Hardcoded Email Templates
 
 ```python
 # BAD - email content hardcoded, hard to change
-message = Mail(
-    subject="Your monthly report",
-    html_content="Here's your report..."
-)
+message = Mail(subject="Your monthly report", html_content="Here's your report...")
 ```
 
 **Fix**: Use templates:
@@ -1419,10 +1319,7 @@ from jinja2 import Template
 
 with open("templates/report_email.html") as f:
     template = Template(f.read())
-    html_content = template.render(
-        org_name=org.name,
-        period="monthly"
-    )
+    html_content = template.render(org_name=org.name, period="monthly")
 ```
 
 ### ❌ Mistake 5: No Error Recovery
@@ -1475,11 +1372,12 @@ Reports must respect organizational timezones:
 from datetime import datetime, timezone, timedelta, UTC
 from zoneinfo import ZoneInfo
 
+
 async def get_report_data_with_timezone(
     session: AsyncSession,
     org_id: UUID,
     period: str,
-    org_timezone: str = "UTC"  # e.g., "America/New_York"
+    org_timezone: str = "UTC",  # e.g., "America/New_York"
 ) -> dict:
     """Query analytics data respecting organization timezone."""
 
@@ -1506,9 +1404,7 @@ async def get_report_data_with_timezone(
 
     # Query with UTC times
     stmt = select(ActivityLog).where(
-        ActivityLog.org_id == org_id,
-        ActivityLog.created_at >= start_utc,
-        ActivityLog.created_at < end_utc
+        ActivityLog.org_id == org_id, ActivityLog.created_at >= start_utc, ActivityLog.created_at < end_utc
     )
 
     result = await session.execute(stmt)
@@ -1527,7 +1423,7 @@ async def get_report_data_with_timezone(
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
         "timezone": org_timezone,
-        "logs": logs_in_tz
+        "logs": logs_in_tz,
     }
 ```
 
@@ -1538,11 +1434,12 @@ Schedule reports to generate at optimal times for your users:
 ```python
 # Configuration for per-timezone report generation
 REPORT_GENERATION_SCHEDULE = {
-    "America/New_York": {"hour": 6, "minute": 0},      # 6 AM ET
-    "Europe/London": {"hour": 7, "minute": 0},         # 7 AM GMT
-    "Asia/Tokyo": {"hour": 8, "minute": 0},            # 8 AM JST
-    "Australia/Sydney": {"hour": 9, "minute": 0},      # 9 AM AEDT
+    "America/New_York": {"hour": 6, "minute": 0},  # 6 AM ET
+    "Europe/London": {"hour": 7, "minute": 0},  # 7 AM GMT
+    "Asia/Tokyo": {"hour": 8, "minute": 0},  # 8 AM JST
+    "Australia/Sydney": {"hour": 9, "minute": 0},  # 9 AM AEDT
 }
+
 
 async def generate_reports_by_timezone() -> None:
     """Generate reports at optimal local times per organization."""
@@ -1568,9 +1465,7 @@ async def generate_reports_by_timezone() -> None:
 
             # If within 1-minute window, generate report
             if now_in_tz.hour == target_hour and now_in_tz.minute == target_minute:
-                asyncio.create_task(
-                    generate_activity_report_task(org.id, "daily")
-                )
+                asyncio.create_task(generate_activity_report_task(org.id, "daily"))
 ```
 
 ---
@@ -1590,20 +1485,14 @@ async def validate_aws_credentials() -> bool:
         session = aioboto3.Session(
             aws_access_key_id=settings.aws_access_key_id,
             aws_secret_access_key=settings.aws_secret_access_key,
-            region_name=settings.aws_region
+            region_name=settings.aws_region,
         )
 
         async with session.client("s3") as s3:
             # Try to list bucket (requires permissions)
-            await s3.list_objects_v2(
-                Bucket=settings.archive_bucket,
-                MaxKeys=1
-            )
+            await s3.list_objects_v2(Bucket=settings.archive_bucket, MaxKeys=1)
 
-        logger.info(
-            "aws_credentials_valid",
-            extra={"bucket": settings.archive_bucket}
-        )
+        logger.info("aws_credentials_valid", extra={"bucket": settings.archive_bucket})
         return True
 
     except ClientError as e:
@@ -1633,10 +1522,8 @@ from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet
 
-async def generate_pdf_report_safe(
-    org_id: UUID,
-    report_data: dict
-) -> bytes:
+
+async def generate_pdf_report_safe(org_id: UUID, report_data: dict) -> bytes:
     """Generate PDF with null checks for safe rendering."""
     from io import BytesIO
 
@@ -1656,7 +1543,7 @@ async def generate_pdf_report_safe(
 
     # Add title
     org_name = report_data.get("org_name") or "Unknown Organization"
-    title = Paragraph(f"<b>Activity Report - {org_name}</b>", styles['Title'])
+    title = Paragraph(f"<b>Activity Report - {org_name}</b>", styles["Title"])
     elements.append(title)
     elements.append(Spacer(1, 12))
 
@@ -1673,15 +1560,19 @@ async def generate_pdf_report_safe(
     ]
 
     summary_table = Table(summary_data, colWidths=[200, 200])
-    summary_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (0, -1), colors.lightgrey),
-        ('TEXTCOLOR', (0, 0), (-1, -1), colors.black),
-        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-        ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
-        ('FONTSIZE', (0, 0), (-1, -1), 10),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
-        ('GRID', (0, 0), (-1, -1), 1, colors.black)
-    ]))
+    summary_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (0, -1), colors.lightgrey),
+                ("TEXTCOLOR", (0, 0), (-1, -1), colors.black),
+                ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+                ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+                ("FONTSIZE", (0, 0), (-1, -1), 10),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
+                ("GRID", (0, 0), (-1, -1), 1, colors.black),
+            ]
+        )
+    )
 
     elements.append(summary_table)
     elements.append(Spacer(1, 12))
@@ -1689,22 +1580,26 @@ async def generate_pdf_report_safe(
     # Add actions by type (safe iteration)
     actions_by_type = report_data.get("actions_by_type") or {}
     if actions_by_type:
-        elements.append(Paragraph("<b>Actions by Type</b>", styles['Heading2']))
+        elements.append(Paragraph("<b>Actions by Type</b>", styles["Heading2"]))
 
         actions_data = [["Action", "Count"]]
         for action, count in actions_by_type.items():
             actions_data.append([str(action), str(count)])
 
         actions_table = Table(actions_data, colWidths=[200, 200])
-        actions_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
-            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 9),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
-            ('GRID', (0, 0), (-1, -1), 1, colors.black)
-        ]))
+        actions_table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 9),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
+                    ("GRID", (0, 0), (-1, -1), 1, colors.black),
+                ]
+            )
+        )
 
         elements.append(actions_table)
 
@@ -1717,10 +1612,7 @@ async def generate_pdf_report_safe(
             logger.error("PDF generation produced empty content", extra={"org_id": str(org_id)})
             raise ValueError("PDF generation failed - empty output")
 
-        logger.info(
-            "pdf_generated",
-            extra={"org_id": str(org_id), "size_bytes": len(pdf_content)}
-        )
+        logger.info("pdf_generated", extra={"org_id": str(org_id), "size_bytes": len(pdf_content)})
 
         return pdf_content
 
@@ -1739,34 +1631,21 @@ Track report generation metrics and observability:
 from prometheus_client import Counter, Histogram, Gauge
 
 # Metrics
-reports_generated_total = Counter(
-    "reports_generated_total",
-    "Total reports generated",
-    ["org_id", "format"]
-)
+reports_generated_total = Counter("reports_generated_total", "Total reports generated", ["org_id", "format"])
 
 reports_delivery_duration_seconds = Histogram(
     "reports_delivery_duration_seconds",
     "Time to deliver report",
-    ["delivery_method"]  # email, s3, webhook
+    ["delivery_method"],  # email, s3, webhook
 )
 
-reports_failed_total = Counter(
-    "reports_failed_total",
-    "Total report generation failures",
-    ["org_id", "error_type"]
-)
+reports_failed_total = Counter("reports_failed_total", "Total report generation failures", ["org_id", "error_type"])
 
-reports_queue_size = Gauge(
-    "reports_queue_size",
-    "Current report generation queue size"
-)
+reports_queue_size = Gauge("reports_queue_size", "Current report generation queue size")
+
 
 async def generate_activity_report_with_observability(
-    session: AsyncSession,
-    org_id: UUID,
-    period: str,
-    format: str = "pdf"
+    session: AsyncSession, org_id: UUID, period: str, format: str = "pdf"
 ) -> None:
     """Generate report with comprehensive observability."""
     import time
@@ -1774,10 +1653,7 @@ async def generate_activity_report_with_observability(
     start_time = time.time()
 
     try:
-        logger.info(
-            "report_generation_started",
-            extra={"org_id": str(org_id), "period": period, "format": format}
-        )
+        logger.info("report_generation_started", extra={"org_id": str(org_id), "period": period, "format": format})
 
         # Generate report
         report_data = await get_report_data(session, org_id, period)
@@ -1807,23 +1683,13 @@ async def generate_activity_report_with_observability(
                 "format": format,
                 "generation_time_seconds": time.time() - start_time,
                 "delivery_time_seconds": delivery_duration,
-                "report_size_bytes": len(report_content)
-            }
+                "report_size_bytes": len(report_content),
+            },
         )
 
     except Exception as e:
-        reports_failed_total.labels(
-            org_id=str(org_id),
-            error_type=type(e).__name__
-        ).inc()
+        reports_failed_total.labels(org_id=str(org_id), error_type=type(e).__name__).inc()
 
-        logger.exception(
-            "report_generation_failed",
-            extra={
-                "org_id": str(org_id),
-                "period": period,
-                "error": str(e)
-            }
-        )
+        logger.exception("report_generation_failed", extra={"org_id": str(org_id), "period": period, "error": str(e)})
         raise
 ```

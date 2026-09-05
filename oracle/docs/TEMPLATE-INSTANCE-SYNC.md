@@ -402,6 +402,7 @@ def validate_ory_user_id(user_id: str) -> str:
         raise ValueError("Ory user ID must start with 'identity/'")
     return user_id
 
+
 # When using AWS Cognito authentication:
 def validate_cognito_user_id(user_id: str) -> str:
     """Validate AWS Cognito user ID format."""

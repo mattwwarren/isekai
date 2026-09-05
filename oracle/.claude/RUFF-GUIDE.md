@@ -166,6 +166,7 @@ async def dispatch(type_param: str):
         return await handle_b()
     # ... more returns
 
+
 # ✅ CORRECT: Use dispatch
 handlers = {
     "a": handle_a,
@@ -223,6 +224,7 @@ if response.status_code == HTTP_201_CREATED:
 async def gen() -> AsyncGenerator[int, None]:
     yield 1
 
+
 # ✅ CORRECT
 async def gen() -> AsyncGenerator[int]:
     yield 1
@@ -241,9 +243,11 @@ async def gen() -> AsyncGenerator[int]:
 def process(data, config):
     return result
 
+
 # ✅ CORRECT
 def process(data: dict[str, Any], config: Config) -> ProcessResult:
     return result
+
 
 # ✅ PROTOCOL METHODS
 class MyImpl(MyProtocol):

@@ -406,21 +406,15 @@ To add custom metrics for alerting, update your application code:
 from prometheus_client import Counter, Histogram
 
 # Custom counter for business metrics
-orders_created = Counter(
-    'orders_created_total',
-    'Total orders created',
-    ['status']
-)
+orders_created = Counter("orders_created_total", "Total orders created", ["status"])
 
 # Custom histogram for specific operations
 payment_processing_time = Histogram(
-    'payment_processing_seconds',
-    'Time spent processing payments',
-    buckets=[0.1, 0.5, 1.0, 2.0, 5.0]
+    "payment_processing_seconds", "Time spent processing payments", buckets=[0.1, 0.5, 1.0, 2.0, 5.0]
 )
 
 # Usage in your code
-orders_created.labels(status='success').inc()
+orders_created.labels(status="success").inc()
 with payment_processing_time.time():
     process_payment()
 ```

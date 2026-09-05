@@ -21,6 +21,7 @@ async def get_user(user_id: int, db: AsyncSession = Depends(get_db)):
     user = result.scalar_one_or_none()
     return user
 
+
 # ❌ Async endpoint with blocking call
 @router.get("/users/{user_id}")
 async def get_user(user_id: int, db: Session = Depends(get_db)):
@@ -36,6 +37,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with async_session_maker() as session:
         yield session
         # Automatically commits/rollbacks
+
 
 # ❌ Sync session in async app
 def get_db() -> Generator[Session, None, None]:
@@ -55,10 +57,9 @@ async def get_user_data(user_id: int):
     orders_task = get_orders(user_id)
     preferences_task = get_preferences(user_id)
 
-    user, orders, preferences = await asyncio.gather(
-        user_task, orders_task, preferences_task
-    )
+    user, orders, preferences = await asyncio.gather(user_task, orders_task, preferences_task)
     return {"user": user, "orders": orders, "preferences": preferences}
+
 
 # ❌ Sequential async calls (slow)
 async def get_user_data(user_id: int):
@@ -73,15 +74,17 @@ async def get_user_data(user_id: int):
 ```python
 # ❌ Blocking I/O in async function
 async def process_file(filename: str):
-    with open(filename, 'r') as f:  # Blocking!
+    with open(filename, "r") as f:  # Blocking!
         data = f.read()
     return data
+
 
 # ✅ Use async file I/O
 import aiofiles
 
+
 async def process_file(filename: str):
-    async with aiofiles.open(filename, 'r') as f:
+    async with aiofiles.open(filename, "r") as f:
         data = await f.read()
     return data
 ```
@@ -95,6 +98,7 @@ async def process_file(filename: str):
 async def get_users():
     users = db.query(User).all()  # Blocking call
     return users
+
 
 # ✅ Correct - async query
 async def get_users(db: AsyncSession):
@@ -112,6 +116,7 @@ async def create_user(data: UserCreate, db: AsyncSession):
     db.add(user)
     db.commit()  # Missing await!
     return user
+
 
 # ✅ Await all async operations
 async def create_user(data: UserCreate, db: AsyncSession):

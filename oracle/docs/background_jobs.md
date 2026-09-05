@@ -21,6 +21,7 @@ Simplest pattern - ideal for short-lived tasks that don't need tracking.
 import asyncio
 from uuid import uuid4
 
+
 @router.post("/send-email", status_code=202)
 async def send_email_endpoint(email_data: EmailRequest) -> dict:
     """Send email in background, return immediately."""
@@ -34,6 +35,7 @@ async def send_email_endpoint(email_data: EmailRequest) -> dict:
         "message": "Email queued for sending",
         "id": str(stored_email.id),
     }
+
 
 async def send_email_task(email_id: UUID) -> None:
     """Background task to actually send email."""
@@ -69,11 +71,13 @@ from typing import Any
 # In main.py
 scheduler = None
 
+
 @app.on_event("startup")
 async def startup():
     """Initialize job scheduler on startup."""
     global scheduler
     scheduler = await aiojobs.create_scheduler()
+
 
 @app.on_event("shutdown")
 async def shutdown():
@@ -81,6 +85,7 @@ async def shutdown():
     global scheduler
     if scheduler:
         await scheduler.close()
+
 
 # In endpoints
 @router.post("/process-file", status_code=202)
@@ -101,8 +106,9 @@ async def process_file_endpoint(file: UploadFile) -> dict:
     return {
         "message": "File queued for processing",
         "file_id": str(file_id),
-        "job_id": job._id if hasattr(job, '_id') else str(file_id),
+        "job_id": job._id if hasattr(job, "_id") else str(file_id),
     }
+
 
 async def process_file_job(file_id: UUID) -> None:
     """Background job to process uploaded file."""
@@ -115,6 +121,7 @@ async def process_file_job(file_id: UUID) -> None:
     except Exception as exc:
         LOGGER.error(f"Failed to process file {file_id}: {exc}")
         await save_error(file_id, str(exc))
+
 
 # Endpoint to check job status
 @router.get("/jobs/{file_id}/status")
@@ -167,6 +174,7 @@ import redis
 redis_conn = redis.Redis()
 q = Queue(connection=redis_conn)
 
+
 @router.post("/generate-report", status_code=202)
 async def generate_report(params: ReportParams) -> dict:
     """Generate report in background job queue."""
@@ -182,12 +190,14 @@ async def generate_report(params: ReportParams) -> dict:
         "job_id": job.id,
     }
 
+
 def generate_report_task(params: dict) -> str:
     """Celery task to generate report."""
     # This runs on job queue worker, not in web process
     report_data = expensive_report_generation(params)
     report_id = save_report(report_data)
     return str(report_id)
+
 
 @router.get("/jobs/{job_id}")
 async def get_job_status(job_id: str) -> dict:
@@ -224,6 +234,7 @@ from contextlib import asynccontextmanager
 
 active_jobs = set()
 
+
 @asynccontextmanager
 async def tracked_job(job_id: UUID):
     """Context manager to track active job."""
@@ -233,6 +244,7 @@ async def tracked_job(job_id: UUID):
     finally:
         active_jobs.remove(job_id)
 
+
 async def shutdown_handler(signum, frame):
     """Handle graceful shutdown of jobs."""
     LOGGER.info(f"Received signal {signum}, shutting down gracefully...")
@@ -240,6 +252,7 @@ async def shutdown_handler(signum, frame):
 
     # Wait for all jobs to finish (with timeout)
     import asyncio
+
     try:
         await asyncio.wait_for(
             asyncio.gather(*[wait_for_job(j) for j in active_jobs]),
@@ -250,6 +263,7 @@ async def shutdown_handler(signum, frame):
 
     # Cleanup
     await scheduler.close() if scheduler else None
+
 
 # Register signal handlers
 signal.signal(signal.SIGTERM, shutdown_handler)
@@ -291,6 +305,7 @@ async def upload_document(
 
     return DocumentRead.model_validate(document)
 
+
 async def process_document_job(document_id: UUID) -> None:
     """Process uploaded document asynchronously."""
     async with async_session_maker() as session:
@@ -327,6 +342,7 @@ async def process_document_job(document_id: UUID) -> None:
 import aioscheduler
 from datetime import timedelta
 
+
 async def schedule_cleanup_jobs(scheduler):
     """Schedule periodic cleanup tasks."""
     # Delete files older than 30 days
@@ -340,6 +356,7 @@ async def schedule_cleanup_jobs(scheduler):
         archive_old_activity_logs(),
         _name="archive_logs",
     )
+
 
 async def cleanup_old_files_job() -> None:
     """Periodic job to clean up old uploaded files."""
@@ -400,6 +417,7 @@ async def submit_batch(batch_data: BatchRequest) -> dict:
         "status": "queued",
         "total_items": batch.total_items,
     }
+
 
 async def process_batch_job(batch_id: UUID, items: list[Any]) -> None:
     """Process batch with progress tracking."""
@@ -474,10 +492,12 @@ job_duration = Histogram(
     ["job_name"],
 )
 
+
 @asynccontextmanager
 async def tracked_job_with_metrics(job_name: str):
     """Track job execution with Prometheus metrics."""
     import time
+
     jobs_active.inc()
     start = time.perf_counter()
 
@@ -532,10 +552,13 @@ async def background_task(task_id: UUID) -> None:
         result = await expensive_operation()
         LOGGER.info(f"Task {task_id} completed", extra={"result": result})
     except Exception as exc:
-        LOGGER.exception(f"Task {task_id} failed", extra={
-            "error": str(exc),
-            "error_type": type(exc).__name__,
-        })
+        LOGGER.exception(
+            f"Task {task_id} failed",
+            extra={
+                "error": str(exc),
+                "error_type": type(exc).__name__,
+            },
+        )
 ```
 
 ## See Also

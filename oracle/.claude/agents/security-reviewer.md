@@ -57,6 +57,7 @@ user.password = request_data.password
 
 # ✅ Hashed
 from passlib.context import CryptContext
+
 pwd_context = CryptContext(schemes=["bcrypt"])
 user.password = pwd_context.hash(request_data.password)
 ```
@@ -69,6 +70,8 @@ SECRET_KEY = "supersecret123"
 
 # ✅ From environment
 from pydantic_settings import BaseSettings
+
+
 class Settings(BaseSettings):
     secret_key: str  # From .env or environment
 ```
