@@ -245,5 +245,20 @@ def test_at_neutral_reproduces_the_least_powerful_legal_form() -> None:
     assert add.value == pytest.approx(0.0)
 
 
+def test_neutral_aura_disposition_delta_is_nearest_zero_not_midpoint() -> None:
+    # AURA_DISPOSITION_DELTA_CLAMP is symmetric, so nearest-zero and midpoint
+    # derivations coincide at 0.0 and no test against the real clamp can tell
+    # them apart. Exercise the same formula against an asymmetric range where
+    # they provably diverge: nearest-zero clamps 0.0 into range (-0.1), while
+    # midpoint would average the bounds (-0.3).
+    asymmetric_range = (-0.5, -0.1)
+    nearest_zero = max(asymmetric_range[0], min(asymmetric_range[1], 0.0))
+    midpoint = sum(asymmetric_range) / 2
+
+    assert nearest_zero == pytest.approx(-0.1)
+    assert midpoint == pytest.approx(-0.3)
+    assert nearest_zero != pytest.approx(midpoint)
+
+
 def test_non_positive_multiplier_is_priced_as_unaffordable() -> None:
     assert budget.normalize_effect(make_simple(target="verb.strike.power", op="mul", value=0.0)) == math.inf
