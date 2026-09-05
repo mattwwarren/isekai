@@ -81,15 +81,16 @@ async def _lock_proficiency_row(session: AsyncSession, actor: str, verb: Verb) -
 async def _lock_rows(
     session: AsyncSession, pairs: list[tuple[str, Verb]]
 ) -> dict[tuple[str, Verb], VerbProficiency]:
-    """Lock every ``(actor, verb)`` row in ``pairs``, in the order given.
+    """Lock every ``(actor, verb)`` row in ``pairs``, sorted internally.
 
-    Callers are responsible for sorting ``pairs`` first: two concurrent
-    ``ingest`` batches that both lock through this function in the same
-    global order can never form the circular wait a Postgres deadlock needs,
-    regardless of what order either batch's events arrived in.
+    Sorting inside the function (mirroring ``_claim_events``) means any
+    caller, present or future, gets the deadlock-safety guarantee regardless
+    of what order it passes ``pairs`` in: two concurrent ``ingest`` batches
+    that both lock through this function can never form the circular wait a
+    Postgres deadlock needs.
     """
     locked: dict[tuple[str, Verb], VerbProficiency] = {}
-    for actor, verb in pairs:
+    for actor, verb in sorted(pairs, key=lambda pair: (pair[0], pair[1].value)):
         locked[(actor, verb)] = await _lock_proficiency_row(session, actor, verb)
     return locked
 
@@ -159,7 +160,7 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
             seen_ids.add(event.id)
             surviving.append(event)
 
-    pairs = sorted({(event.actor, event.verb) for event in surviving}, key=lambda pair: (pair[0], pair[1].value))
+    pairs = list({(event.actor, event.verb) for event in surviving})
     locked_rows = await _lock_rows(session, pairs)
 
     for event in surviving:
