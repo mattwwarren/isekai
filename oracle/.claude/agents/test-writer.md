@@ -17,6 +17,7 @@ Write comprehensive pytest tests for Python FastAPI microservices.
 import pytest
 from isekai_oracle.services.user_service import UserService
 
+
 @pytest.mark.asyncio
 async def test_create_user_success(db_session):
     service = UserService(db_session)
@@ -32,12 +33,10 @@ async def test_create_user_success(db_session):
 import pytest
 from httpx import AsyncClient
 
+
 @pytest.mark.asyncio
 async def test_create_user_endpoint(client: AsyncClient):
-    response = await client.post(
-        "/api/v1/users",
-        json={"email": "test@example.com", "password": "Pass123!"}
-    )
+    response = await client.post("/api/v1/users", json={"email": "test@example.com", "password": "Pass123!"})
 
     assert response.status_code == 201
     data = response.json()
@@ -71,11 +70,13 @@ async def db_session():
         yield session
         await session.rollback()  # CRITICAL: Always rollback to isolate tests
 
+
 @pytest.fixture
 async def client():
     # Provide test HTTP client
     async with AsyncClient(app=app, base_url="http://test") as client:
         yield client
+
 
 @pytest.fixture
 async def test_user(db_session):
@@ -98,6 +99,7 @@ async def db_session():
         yield session
         await session.rollback()  # Prevents test pollution
 
+
 # Good: Isolated test
 @pytest.mark.asyncio
 async def test_create_user(db_session):
@@ -105,6 +107,7 @@ async def test_create_user(db_session):
     db_session.add(user)
     await db_session.commit()
     # Rollback happens in fixture teardown
+
 
 # Bad: No isolation
 @pytest.mark.asyncio
@@ -127,6 +130,7 @@ async def test_async_operation(db_session):
     result = await async_function()
     assert result is not None
 
+
 # Incorrect: Sync test for async code
 def test_sync_wrapper(db_session):
     result = asyncio.run(async_function())  # Don't do this!
@@ -144,9 +148,7 @@ from unittest.mock import AsyncMock, patch
 @pytest.mark.asyncio
 @patch("app.services.storage.s3_client.upload_file")
 async def test_upload_avatar(mock_upload, db_session, test_user):
-    mock_upload.return_value = AsyncMock(
-        return_value={"url": "https://s3.amazonaws.com/avatar.jpg"}
-    )
+    mock_upload.return_value = AsyncMock(return_value={"url": "https://s3.amazonaws.com/avatar.jpg"})
 
     result = await upload_user_avatar(test_user.id, b"image_data")
 
@@ -158,10 +160,7 @@ async def test_upload_avatar(mock_upload, db_session, test_user):
 @pytest.mark.asyncio
 @patch("httpx.AsyncClient.post")
 async def test_send_notification(mock_post):
-    mock_post.return_value = AsyncMock(
-        status_code=200,
-        json=lambda: {"message_id": "123"}
-    )
+    mock_post.return_value = AsyncMock(status_code=200, json=lambda: {"message_id": "123"})
 
     result = await send_notification("user@example.com", "Hello!")
 
@@ -173,19 +172,19 @@ async def test_send_notification(mock_post):
 Use `@pytest.mark.parametrize` for testing multiple scenarios:
 
 ```python
-@pytest.mark.parametrize("email,password,expected_status", [
-    ("valid@example.com", "ValidPass123!", 201),  # Happy path
-    ("invalid-email", "ValidPass123!", 422),      # Invalid email
-    ("valid@example.com", "short", 422),          # Weak password
-    ("", "ValidPass123!", 422),                   # Empty email
-    ("valid@example.com", "", 422),               # Empty password
-])
+@pytest.mark.parametrize(
+    "email,password,expected_status",
+    [
+        ("valid@example.com", "ValidPass123!", 201),  # Happy path
+        ("invalid-email", "ValidPass123!", 422),  # Invalid email
+        ("valid@example.com", "short", 422),  # Weak password
+        ("", "ValidPass123!", 422),  # Empty email
+        ("valid@example.com", "", 422),  # Empty password
+    ],
+)
 @pytest.mark.asyncio
 async def test_user_registration(client, email, password, expected_status):
-    response = await client.post(
-        "/api/v1/users",
-        json={"email": email, "password": password}
-    )
+    response = await client.post("/api/v1/users", json={"email": email, "password": password})
     assert response.status_code == expected_status
 ```
 

@@ -267,6 +267,7 @@ db_pool_overflow = Gauge(
     "Number of overflow connections created",
 )
 
+
 def update_pool_metrics():
     pool = engine.pool
     db_pool_size.set(pool.size())

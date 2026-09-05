@@ -19,6 +19,7 @@ import structlog
 
 logger = structlog.get_logger()
 
+
 # ✅ Structured logs with context
 async def create_user(data: UserCreate):
     logger.info("user_creation_started", email=data.email)
@@ -29,6 +30,7 @@ async def create_user(data: UserCreate):
     except Exception as e:
         logger.error("user_creation_failed", email=data.email, error=str(e))
         raise
+
 
 # ❌ Unstructured logs
 async def create_user(data: UserCreate):
@@ -51,26 +53,18 @@ logger.info("user_login_attempt", email=email)  # No password
 ```python
 from prometheus_client import Counter, Histogram
 
-request_count = Counter(
-    'http_requests_total',
-    'Total HTTP requests',
-    ['method', 'endpoint', 'status']
-)
+request_count = Counter("http_requests_total", "Total HTTP requests", ["method", "endpoint", "status"])
 
-request_duration = Histogram(
-    'http_request_duration_seconds',
-    'HTTP request duration',
-    ['method', 'endpoint']
-)
+request_duration = Histogram("http_request_duration_seconds", "HTTP request duration", ["method", "endpoint"])
 
 # Track metrics
-request_count.labels(method='POST', endpoint='/users', status='201').inc()
+request_count.labels(method="POST", endpoint="/users", status="201").inc()
 ```
 
 **Business Metrics:**
 ```python
-user_registrations = Counter('user_registrations_total', 'User registrations')
-order_value = Histogram('order_value_dollars', 'Order values in dollars')
+user_registrations = Counter("user_registrations_total", "User registrations")
+order_value = Histogram("order_value_dollars", "Order values in dollars")
 
 # Track important events
 user_registrations.inc()
@@ -84,6 +78,7 @@ order_value.observe(order.total_amount)
 from opentelemetry import trace
 
 tracer = trace.get_tracer(__name__)
+
 
 async def create_user(data: UserCreate):
     with tracer.start_as_current_span("create_user") as span:
@@ -101,6 +96,7 @@ async def create_user(data: UserCreate):
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "timestamp": datetime.utcnow()}
+
 
 @app.get("/ready")
 async def readiness_check(db: AsyncSession = Depends(get_db)):
@@ -144,12 +140,7 @@ logger.info("user_login_attempt", email=email, ip=request.client.host)
 logger.error("Database error")
 
 # ✅ Clear
-logger.error("database_query_failed",
-    operation="create_user",
-    table="users",
-    error=str(e),
-    user_email=data.email
-)
+logger.error("database_query_failed", operation="create_user", table="users", error=str(e), user_email=data.email)
 ```
 
 ---

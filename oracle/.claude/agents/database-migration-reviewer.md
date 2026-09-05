@@ -24,12 +24,13 @@ Review Alembic database migrations for Python FastAPI applications.
 ```python
 # ❌ Dangerous - will fail on existing data
 def upgrade():
-    op.add_column('users', sa.Column('phone', sa.String(), nullable=False))
+    op.add_column("users", sa.Column("phone", sa.String(), nullable=False))
+
 
 # ✅ Safe - two-step migration
 def upgrade():
     # Step 1: Add column with default
-    op.add_column('users', sa.Column('phone', sa.String(), server_default=''))
+    op.add_column("users", sa.Column("phone", sa.String(), server_default=""))
     # Step 2: Later migration removes default and adds constraint
 ```
 
@@ -38,7 +39,8 @@ def upgrade():
 ```python
 # ❌ Immediate data loss
 def upgrade():
-    op.drop_column('users', 'old_field')
+    op.drop_column("users", "old_field")
+
 
 # ✅ Safe - mark deprecated first, drop later
 # Migration 1: Add new column, mark old as deprecated
@@ -50,14 +52,15 @@ def upgrade():
 ```python
 # ❌ Missing index on foreign key
 def upgrade():
-    op.add_column('orders', sa.Column('user_id', sa.Integer(), nullable=True))
-    op.create_foreign_key(None, 'orders', 'users', ['user_id'], ['id'])
+    op.add_column("orders", sa.Column("user_id", sa.Integer(), nullable=True))
+    op.create_foreign_key(None, "orders", "users", ["user_id"], ["id"])
+
 
 # ✅ Add index
 def upgrade():
-    op.add_column('orders', sa.Column('user_id', sa.Integer(), nullable=True))
-    op.create_index('ix_orders_user_id', 'orders', ['user_id'])
-    op.create_foreign_key(None, 'orders', 'users', ['user_id'], ['id'])
+    op.add_column("orders", sa.Column("user_id", sa.Integer(), nullable=True))
+    op.create_index("ix_orders_user_id", "orders", ["user_id"])
+    op.create_foreign_key(None, "orders", "users", ["user_id"], ["id"])
 ```
 
 ## Review Checklist

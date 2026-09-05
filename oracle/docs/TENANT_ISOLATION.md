@@ -35,7 +35,7 @@ Extract JWT   Validate user   Extract org_id from:     Require tenant    Filter 
 ```python
 class TenantContext(BaseModel):
     organization_id: UUID  # Current tenant identifier
-    user_id: UUID          # Current user (for audit)
+    user_id: UUID  # Current user (for audit)
 ```
 
 **Properties:**
@@ -67,6 +67,7 @@ class TenantContext(BaseModel):
 ```python
 from isekai_oracle.core.tenants import TenantDep
 
+
 @router.get("/documents")
 async def list_documents(tenant: TenantDep) -> list[DocumentRead]:
     # tenant.organization_id is guaranteed valid
@@ -97,6 +98,7 @@ Validates that a resource belongs to the current tenant (for create operations):
 ```python
 from isekai_oracle.core.tenants import validate_tenant_ownership
 
+
 @router.post("/documents")
 async def create_document(
     session: SessionDep,
@@ -119,13 +121,12 @@ class DocumentBase(SQLModel):
     file_size: int
     organization_id: UUID  # NEW: Tenant isolation field
 
+
 class Document(TimestampedTable, DocumentBase, table=True):
     storage_path: str
     storage_url: str
 
-    __table_args__ = (
-        sa.Index("ix_document_organization_id", "organization_id"),
-    )
+    __table_args__ = (sa.Index("ix_document_organization_id", "organization_id"),)
 ```
 
 **Migration Required:**
@@ -178,6 +179,7 @@ async def upload_document(
     )
     ...
 
+
 @router.get("/{document_id}")
 async def download_document(
     document_id: UUID,
@@ -208,10 +210,12 @@ ENFORCE_TENANT_ISOLATION=true
 
 # 1. Add AuthMiddleware first
 from isekai_oracle.core.auth import AuthMiddleware
+
 app.add_middleware(AuthMiddleware)
 
 # 2. Add TenantIsolationMiddleware AFTER AuthMiddleware
 from isekai_oracle.core.tenants import TenantIsolationMiddleware
+
 app.add_middleware(TenantIsolationMiddleware)
 ```
 
@@ -223,6 +227,7 @@ app.add_middleware(TenantIsolationMiddleware)
 
 ```python
 from isekai_oracle.core.tenants import TenantDep, add_tenant_filter
+
 
 @router.get("/documents")
 async def list_documents(
@@ -239,6 +244,7 @@ async def list_documents(
 
 ```python
 from isekai_oracle.core.tenants import TenantDep
+
 
 @router.post("/documents")
 async def create_document(
@@ -260,6 +266,7 @@ async def create_document(
 
 ```python
 from isekai_oracle.core.tenants import TenantDep, add_tenant_filter
+
 
 @router.delete("/documents/{document_id}")
 async def delete_document(
@@ -321,6 +328,7 @@ An OWNER can perform all ADMIN operations, and an ADMIN can perform all MEMBER o
 ```python
 from isekai_oracle.models.membership import MembershipRole
 
+
 class MembershipRole(str, enum.Enum):
     OWNER = "owner"
     ADMIN = "admin"
@@ -345,6 +353,7 @@ class Membership(TimestampedTable, MembershipBase, table=True):
 ```python
 from isekai_oracle.core.permissions import RequireAdmin, RequireOwner
 
+
 # Require ADMIN role (or higher)
 @router.patch("/organizations/{organization_id}")
 async def update_org(
@@ -352,8 +361,8 @@ async def update_org(
     payload: OrganizationUpdate,
     session: SessionDep,
     role_check: RequireAdmin,  # Enforces ADMIN or OWNER
-) -> OrganizationRead:
-    ...
+) -> OrganizationRead: ...
+
 
 # Require OWNER role
 @router.delete("/organizations/{organization_id}")
@@ -361,8 +370,7 @@ async def delete_org(
     organization_id: UUID,
     session: SessionDep,
     role_check: RequireOwner,  # Enforces OWNER only
-) -> None:
-    ...
+) -> None: ...
 ```
 
 ### Protected Operations
@@ -409,6 +417,7 @@ async def delete_org(
 ```python
 from isekai_oracle.core.permissions import RequireAdmin, RequireOwner
 from isekai_oracle.core.tenants import TenantDep
+
 
 @router.post("/memberships")
 async def add_member(

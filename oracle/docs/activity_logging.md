@@ -48,6 +48,7 @@ ActivityLog stored with all metadata
 ```python
 from isekai_oracle.core.activity_logging import ActivityAction, log_activity_decorator
 
+
 @router.post("", response_model=UserRead, status_code=201)
 @log_activity_decorator(ActivityAction.CREATE, "user")
 async def create_user_endpoint(
@@ -67,10 +68,12 @@ async def create_user_endpoint(
     # - request_id: extracted from request context
     return user
 
+
 @router.delete("/{user_id}", status_code=204)
 @log_activity_decorator(
-    ActivityAction.DELETE, "user",
-    resource_id_param_name="user_id"  # For 204 responses with no body
+    ActivityAction.DELETE,
+    "user",
+    resource_id_param_name="user_id",  # For 204 responses with no body
 )
 async def delete_user_endpoint(
     user_id: UUID,
@@ -87,6 +90,7 @@ async def delete_user_endpoint(
 
 ```python
 from isekai_oracle.core.activity_logging import log_activity, ActivityAction
+
 
 async def archive_document(
     session: AsyncSession,
@@ -113,6 +117,7 @@ async def archive_document(
 
 ```python
 from isekai_oracle.core.activity_logging import log_activity, ActivityAction
+
 
 async def send_email_notification(user_id: UUID, email: str) -> None:
     """Background task - log independently from request."""
@@ -153,6 +158,7 @@ Context is automatically available via dependency injection:
 
 ```python
 from isekai_oracle.core.logging import get_logging_context
+
 
 @router.post("/documents")
 async def create_document(
@@ -247,9 +253,7 @@ details = {
 
 ```python
 # All actions by specific user
-stmt = select(ActivityLog).where(
-    ActivityLog.user_id == target_user_id
-).order_by(ActivityLog.created_at.desc())
+stmt = select(ActivityLog).where(ActivityLog.user_id == target_user_id).order_by(ActivityLog.created_at.desc())
 results = await session.execute(stmt)
 actions = results.scalars().all()
 ```
@@ -258,10 +262,11 @@ actions = results.scalars().all()
 
 ```python
 # All changes to a document
-stmt = select(ActivityLog).where(
-    (ActivityLog.resource_type == "document")
-    & (ActivityLog.resource_id == document_id)
-).order_by(ActivityLog.created_at)
+stmt = (
+    select(ActivityLog)
+    .where((ActivityLog.resource_type == "document") & (ActivityLog.resource_id == document_id))
+    .order_by(ActivityLog.created_at)
+)
 results = await session.execute(stmt)
 changes = results.scalars().all()
 ```
@@ -270,11 +275,9 @@ changes = results.scalars().all()
 
 ```python
 # Last 100 actions in organization
-stmt = select(ActivityLog).where(
-    ActivityLog.organization_id == org_id
-).order_by(
-    ActivityLog.created_at.desc()
-).limit(100)
+stmt = (
+    select(ActivityLog).where(ActivityLog.organization_id == org_id).order_by(ActivityLog.created_at.desc()).limit(100)
+)
 results = await session.execute(stmt)
 recent = results.scalars().all()
 ```
@@ -285,13 +288,10 @@ recent = results.scalars().all()
 from sqlalchemy import func
 
 # Count actions by type
-stmt = select(
-    ActivityLog.action,
-    func.count().label("count")
-).where(
-    ActivityLog.organization_id == org_id
-).group_by(
-    ActivityLog.action
+stmt = (
+    select(ActivityLog.action, func.count().label("count"))
+    .where(ActivityLog.organization_id == org_id)
+    .group_by(ActivityLog.action)
 )
 results = await session.execute(stmt)
 summary = results.all()
@@ -387,10 +387,11 @@ async def get_resource_audit_log(
     tenant: TenantDep,
 ) -> list[ActivityLogRead]:
     """Get audit trail for a resource."""
-    stmt = select(ActivityLog).where(
-        (ActivityLog.resource_id == resource_id)
-        & (ActivityLog.organization_id == tenant.organization_id)
-    ).order_by(ActivityLog.created_at.desc())
+    stmt = (
+        select(ActivityLog)
+        .where((ActivityLog.resource_id == resource_id) & (ActivityLog.organization_id == tenant.organization_id))
+        .order_by(ActivityLog.created_at.desc())
+    )
 
     result = await session.execute(stmt)
     return [ActivityLogRead.model_validate(log) for log in result.scalars().all()]
@@ -404,10 +405,11 @@ async def user_activity_report(user_id: UUID, days: int = 30):
     """Generate activity report for user."""
     since = datetime.utcnow() - timedelta(days=days)
 
-    stmt = select(ActivityLog).where(
-        (ActivityLog.user_id == user_id)
-        & (ActivityLog.created_at >= since)
-    ).order_by(ActivityLog.created_at)
+    stmt = (
+        select(ActivityLog)
+        .where((ActivityLog.user_id == user_id) & (ActivityLog.created_at >= since))
+        .order_by(ActivityLog.created_at)
+    )
 
     results = await session.execute(stmt)
     return results.scalars().all()
@@ -464,11 +466,15 @@ async def check_suspicious_activity(
     # Find failed auth attempts in last hour
     since = datetime.utcnow() - timedelta(hours=1)
 
-    stmt = select(func.count()).select_from(ActivityLog).where(
-        (ActivityLog.organization_id == organization_id)
-        & (ActivityLog.action == ActivityAction.READ)
-        & (ActivityLog.created_at >= since)
-        & (ActivityLog.details["error"].astext == "Unauthorized")
+    stmt = (
+        select(func.count())
+        .select_from(ActivityLog)
+        .where(
+            (ActivityLog.organization_id == organization_id)
+            & (ActivityLog.action == ActivityAction.READ)
+            & (ActivityLog.created_at >= since)
+            & (ActivityLog.details["error"].astext == "Unauthorized")
+        )
     )
 
     result = await session.execute(stmt)
@@ -476,9 +482,7 @@ async def check_suspicious_activity(
 
     if count > 10:
         # Alert: possible brute force attack
-        await send_security_alert(
-            f"Suspicious activity in org {organization_id}: {count} failed auth attempts"
-        )
+        await send_security_alert(f"Suspicious activity in org {organization_id}: {count} failed auth attempts")
 ```
 
 ## See Also

@@ -107,10 +107,13 @@ Invalid inputs, expected 422 responses:
 ```python
 async def test_create_user_invalid_email(client: AsyncClient) -> None:
     """Create user with invalid email returns 422."""
-    response = await client.post("/users", json={
-        "name": "Jane",
-        "email": "not-an-email"  # Invalid
-    })
+    response = await client.post(
+        "/users",
+        json={
+            "name": "Jane",
+            "email": "not-an-email",  # Invalid
+        },
+    )
     assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
     # Validate error detail mentions email
 ```
@@ -316,10 +319,7 @@ async def test_user_with_organizations(client: AsyncClient) -> None:
     # Create org
     org = await client.post("/organizations", json={...}).json()
     # Create membership
-    await client.post("/memberships", json={
-        "user_id": user["id"],
-        "organization_id": org["id"]
-    })
+    await client.post("/memberships", json={"user_id": user["id"], "organization_id": org["id"]})
     # Get user - should include organizations
     response = await client.get(f"/users/{user['id']}")
     assert len(response.json()["organizations"]) == 1
@@ -328,9 +328,12 @@ async def test_user_with_organizations(client: AsyncClient) -> None:
 ### Testing error scenarios
 ```python
 async def test_create_with_missing_field(client: AsyncClient) -> None:
-    response = await client.post("/users", json={
-        "name": "Jane"  # Missing email
-    })
+    response = await client.post(
+        "/users",
+        json={
+            "name": "Jane"  # Missing email
+        },
+    )
     assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
     error = response.json()
     assert "email" in error["detail"][0]["loc"]
@@ -358,15 +361,13 @@ While not included in basic test suite, here's how to add performance tests:
 ```python
 import time
 
+
 @pytest.mark.asyncio
 async def test_list_users_performance(client: AsyncClient) -> None:
     """List users should complete in <100ms with 100 items."""
     # Create 100 users
     for i in range(100):
-        await client.post("/users", json={
-            "name": f"User {i}",
-            "email": f"user{i}@example.com"
-        })
+        await client.post("/users", json={"name": f"User {i}", "email": f"user{i}@example.com"})
 
     # Time the list operation
     start = time.time()

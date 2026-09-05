@@ -39,13 +39,13 @@ This guide explains:
 ```python
 from isekai_oracle.core.http_client import http_client
 
+
 async def call_external_service():
     """Example: Call external service."""
     async with http_client() as client:
         try:
             response = await client.get(
-                "https://external-api.example.com/data",
-                headers={"Authorization": f"Bearer {token}"}
+                "https://external-api.example.com/data", headers={"Authorization": f"Bearer {token}"}
             )
             response.raise_for_status()  # Raise for 4xx/5xx
             data = response.json()
@@ -93,19 +93,14 @@ uv pip install tenacity
 ### Implementation
 
 ```python
-from tenacity import (
-    retry,
-    stop_after_attempt,
-    wait_exponential,
-    retry_if_exception_type,
-    retry_if_result
-)
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type, retry_if_result
 import httpx
+
 
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=2, max=10),
-    retry=retry_if_exception_type((httpx.TimeoutException, httpx.ConnectError))
+    retry=retry_if_exception_type((httpx.TimeoutException, httpx.ConnectError)),
 )
 async def call_flaky_service() -> dict:
     """Call external service with exponential backoff retry.
@@ -128,20 +123,19 @@ async def call_flaky_service() -> dict:
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=2, max=10),
-    retry=retry_if_exception_type((
-        httpx.TimeoutException,
-        httpx.ConnectError,
-        ConnectionError,
-    )),
-    reraise=True
+    retry=retry_if_exception_type(
+        (
+            httpx.TimeoutException,
+            httpx.ConnectError,
+            ConnectionError,
+        )
+    ),
+    reraise=True,
 )
 async def call_with_smart_retry() -> dict:
     """Only retry on transient failures."""
     async with http_client() as client:
-        response = await client.post(
-            "https://api.example.com/action",
-            json={"data": "value"}
-        )
+        response = await client.post("https://api.example.com/action", json={"data": "value"})
         # Don't retry on 401, 403, 400, 422
         response.raise_for_status()
         return response.json()
@@ -155,10 +149,9 @@ def is_retryable_response(response: httpx.Response) -> bool:
     # Retry on 503, 504, but not 400-level errors
     return response.status_code in (503, 504)
 
+
 @retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1),
-    retry=retry_if_result(lambda result: not result)
+    stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1), retry=retry_if_result(lambda result: not result)
 )
 async def call_with_result_check() -> bool:
     """Retry based on response status."""
@@ -201,10 +194,11 @@ uv pip install pybreaker
 from circuitbreaker import circuit
 import httpx
 
+
 @circuit(
     failure_threshold=5,  # Open circuit after 5 failures
     recovery_timeout=60,  # Try recovery after 60 seconds
-    expected_exception=httpx.RequestError  # Treat these as failures
+    expected_exception=httpx.RequestError,  # Treat these as failures
 )
 async def call_with_circuit_breaker(url: str) -> dict:
     """Call external service with circuit breaker.
@@ -226,6 +220,7 @@ async def call_with_circuit_breaker(url: str) -> dict:
 ```python
 from circuitbreaker import CircuitBreakerError
 
+
 async def call_monitored_service():
     """Call service and monitor circuit state."""
     try:
@@ -234,11 +229,7 @@ async def call_monitored_service():
     except CircuitBreakerError:
         # Circuit is open - service is down
         logger.warning("Circuit breaker open - service unavailable")
-        return {
-            "success": False,
-            "error": "Service temporarily unavailable",
-            "status": 503
-        }
+        return {"success": False, "error": "Service temporarily unavailable", "status": 503}
     except Exception as e:
         logger.exception("Service call failed")
         raise
@@ -248,10 +239,7 @@ async def call_monitored_service():
 
 ```python
 @circuit(failure_threshold=5, recovery_timeout=60)
-@retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=1, max=5)
-)
+@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=5))
 async def resilient_service_call(url: str) -> dict:
     """Retry transient failures, circuit break on cascade."""
     async with http_client() as client:
@@ -270,6 +258,7 @@ async def resilient_service_call(url: str) -> dict:
 # In isekai_oracle/core/config.py
 
 from pydantic import BaseSettings, validator
+
 
 class Settings(BaseSettings):
     """Application settings with external service URLs."""
@@ -312,13 +301,11 @@ ANALYTICS_SERVICE_URL=http://localhost:8003
 ```python
 from isekai_oracle.core.config import settings
 
+
 async def verify_token():
     """Use configured service URL."""
     async with http_client() as client:
-        response = await client.post(
-            f"{settings.auth_service_url}/verify",
-            json={"token": token}
-        )
+        response = await client.post(f"{settings.auth_service_url}/verify", json={"token": token})
         return response.json()
 ```
 
@@ -333,7 +320,7 @@ The following patterns are commented in `http_client.py` - uncomment and adapt f
 ```python
 # From http_client.py - uncomment to use
 async def verify_token_with_auth_service(token: str) -> dict | None:
-    '''Verify JWT token with external auth service.
+    """Verify JWT token with external auth service.
 
     Returns decoded token claims if valid, None if invalid.
 
@@ -343,7 +330,7 @@ async def verify_token_with_auth_service(token: str) -> dict | None:
         claims = await verify_token_with_auth_service(token)
         if claims is None:
             raise HTTPException(status_code=401)
-    '''
+    """
     async with http_client(timeout=5.0) as client:
         try:
             response = await client.post(
@@ -361,6 +348,7 @@ async def verify_token_with_auth_service(token: str) -> dict | None:
 **To use in middleware**:
 ```python
 from isekai_oracle.core.http_client import verify_token_with_auth_service
+
 
 async def verify_auth(request: Request):
     """Middleware to verify tokens."""
@@ -384,14 +372,14 @@ async def send_notification(
     message: str,
     channel: str = "email",
 ) -> bool:
-    '''Send notification via external notification service.
+    """Send notification via external notification service.
 
     Returns True if sent, False if service unavailable.
 
     Usage:
         user = await create_user(...)
         await send_notification(user.id, "Welcome!")
-    '''
+    """
     async with http_client(timeout=10.0) as client:
         try:
             response = await client.post(
@@ -416,10 +404,7 @@ async def create_user(payload: UserCreate):
     user = await create_user_service(payload)
 
     # Send notification (non-blocking)
-    success = await send_notification(
-        user_id=user.id,
-        message=f"Welcome {user.name}! Your account is ready."
-    )
+    success = await send_notification(user_id=user.id, message=f"Welcome {user.name}! Your account is ready.")
 
     if not success:
         logger.warning("Failed to send welcome notification", extra={"user_id": user.id})
@@ -437,7 +422,7 @@ async def report_activity(
     resource_type: str,
     resource_id: str,
 ) -> bool:
-    '''Send activity report to analytics service.
+    """Send activity report to analytics service.
 
     Non-blocking: failures don't affect primary request.
 
@@ -449,7 +434,7 @@ async def report_activity(
             resource_type="document",
             resource_id=document.id
         )
-    '''
+    """
     async with http_client(timeout=5.0) as client:
         try:
             from datetime import datetime  # Add this import
@@ -479,12 +464,7 @@ async def create_document(payload: DocumentCreate, current_user: CurrentUserDep)
 
     # Report activity (fire-and-forget)
     asyncio.create_task(
-        report_activity(
-            user_id=current_user.id,
-            action="create",
-            resource_type="document",
-            resource_id=document.id
-        )
+        report_activity(user_id=current_user.id, action="create", resource_type="document", resource_id=document.id)
     )
 
     return document
@@ -506,6 +486,7 @@ uv pip install pytest-httpx
 import pytest
 from unittest.mock import AsyncMock
 
+
 @pytest.mark.asyncio
 async def test_verify_token_with_mock(httpx_mock):
     """Test token verification with mocked HTTP response."""
@@ -516,7 +497,7 @@ async def test_verify_token_with_mock(httpx_mock):
         method="POST",
         url="http://localhost:8001/verify",
         status_code=200,
-        json={"sub": "user-123", "email": "user@example.com"}
+        json={"sub": "user-123", "email": "user@example.com"},
     )
 
     # Call function
@@ -576,6 +557,7 @@ async def test_verify_token_integration():
 import pytest
 from unittest.mock import AsyncMock, patch
 
+
 @pytest.fixture
 def mock_auth_service():
     """Fixture to mock auth service."""
@@ -585,6 +567,7 @@ def mock_auth_service():
         mock_response.json.return_value = {"sub": "user-123"}
         mock_post.return_value = mock_response
         yield mock_post
+
 
 @pytest.mark.asyncio
 async def test_with_fixture(mock_auth_service):
@@ -610,20 +593,14 @@ async with http_client(timeout=5.0) as client:  # 5 second timeout
 
 ```python
 async with http_client() as client:
-    response = await client.get(
-        url,
-        headers={"Authorization": f"Bearer {api_key}"}
-    )
+    response = await client.get(url, headers={"Authorization": f"Bearer {api_key}"})
 ```
 
 ### Pattern: POST with JSON
 
 ```python
 async with http_client() as client:
-    response = await client.post(
-        url,
-        json={"key": "value"}
-    )
+    response = await client.post(url, json={"key": "value"})
 ```
 
 ### Pattern: Error Handling

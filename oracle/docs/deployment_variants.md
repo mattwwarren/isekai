@@ -51,9 +51,7 @@ async def list_documents(
     tenant: TenantDep,  # Current tenant context
 ) -> list[DocumentRead]:
     # All queries automatically scoped to tenant.organization_id
-    stmt = select(Document).where(
-        Document.organization_id == tenant.organization_id
-    )
+    stmt = select(Document).where(Document.organization_id == tenant.organization_id)
     return results
 ```
 
@@ -63,7 +61,7 @@ Multi-tenant is enabled by default:
 
 ```python
 # .env
-ENFORCE_TENANT_ISOLATION=true  # Require tenant context
+ENFORCE_TENANT_ISOLATION = true  # Require tenant context
 
 # Settings in core/config.py
 enforce_tenant_isolation: bool = Field(
@@ -91,13 +89,11 @@ enforce_tenant_isolation: bool = Field(
 ```python
 # 1. Always filter by tenant_id in queries
 # GOOD
-stmt = select(Document).where(
-    (Document.organization_id == tenant.organization_id)
-    & (Document.archived_at.is_(None))
-)
+stmt = select(Document).where((Document.organization_id == tenant.organization_id) & (Document.archived_at.is_(None)))
 
 # BAD - Missing tenant filter!
 stmt = select(Document).where(Document.archived_at.is_(None))
+
 
 # 2. Use helper functions to enforce filtering
 async def get_documents_for_tenant(
@@ -105,10 +101,9 @@ async def get_documents_for_tenant(
     tenant: TenantContext,
 ) -> list[Document]:
     """Ensures tenant filtering is applied."""
-    stmt = select(Document).where(
-        Document.organization_id == tenant.organization_id
-    )
+    stmt = select(Document).where(Document.organization_id == tenant.organization_id)
     return results
+
 
 # 3. Audit all tenant access
 @router.get("/documents/{doc_id}")
@@ -125,6 +120,7 @@ async def get_document(
         raise HTTPException(status_code=403, detail="Not your document")
 
     return DocumentRead.model_validate(document)
+
 
 # 4. Test tenant isolation
 def test_user_cannot_access_other_tenant():
@@ -167,7 +163,7 @@ Customer A                Customer B
 
 ```python
 # .env
-ENFORCE_TENANT_ISOLATION=false  # Each instance is single-tenant
+ENFORCE_TENANT_ISOLATION = false  # Each instance is single-tenant
 
 # Or handle in middleware
 if not settings.is_multi_tenant:

@@ -86,6 +86,7 @@ The settings are defined in `isekai_oracle/core/config.py`:
 ```python
 # isekai_oracle/core/config.py
 
+
 class Settings(BaseSettings):
     # ... existing fields ...
 
@@ -125,10 +126,12 @@ Authentication middleware is configured in `isekai_oracle/main.py`:
 
 # When authentication is enabled (AUTH_PROVIDER_TYPE != 'none'):
 from isekai_oracle.core.auth import AuthMiddleware
+
 app.add_middleware(AuthMiddleware)
 
 # When multi-tenant isolation is enabled (ENFORCE_TENANT_ISOLATION=true):
 from isekai_oracle.core.tenants import TenantIsolationMiddleware
+
 app.add_middleware(TenantIsolationMiddleware)
 ```
 
@@ -146,9 +149,9 @@ Test mocks are available for each auth provider:
 
 # Import the appropriate mock for your auth provider:
 from isekai_oracle.tests.mocks.auth_providers import (
-    mock_ory_provider,      # When using Ory
-    mock_auth0_provider,    # When using Auth0
-    mock_keycloak_provider, # When using Keycloak
+    mock_ory_provider,  # When using Ory
+    mock_auth0_provider,  # When using Auth0
+    mock_keycloak_provider,  # When using Keycloak
     mock_cognito_provider,  # When using Cognito
 )
 
@@ -266,6 +269,7 @@ For custom auth providers:
 
 from isekai_oracle.core.auth import AuthProvider
 
+
 class CustomAuthProvider(AuthProvider):
     """Custom authentication provider implementation."""
 
@@ -284,6 +288,7 @@ For supporting multiple providers:
 
 PRIMARY_PROVIDER = get_provider(settings.auth_provider_type)
 FALLBACK_PROVIDERS = [...]
+
 
 async def validate_token(token: str) -> dict:
     """Try primary, fall back to alternatives."""

@@ -33,6 +33,7 @@ import pytest
 from isekai_oracle.services.user_service import UserService
 from isekai_oracle.models import UserCreate
 
+
 @pytest.mark.asyncio
 async def test_create_user_success(db_session):
     # Arrange
@@ -46,6 +47,7 @@ async def test_create_user_success(db_session):
     assert user.id is not None
     assert user.email == "test@example.com"
     assert user.password != "Pass123!"  # Hashed
+
 
 @pytest.mark.asyncio
 async def test_create_user_duplicate_email_raises_error(db_session, test_user):
@@ -65,13 +67,11 @@ async def test_create_user_duplicate_email_raises_error(db_session, test_user):
 import pytest
 from httpx import AsyncClient
 
+
 @pytest.mark.asyncio
 async def test_create_user_endpoint(client: AsyncClient):
     # Arrange
-    payload = {
-        "email": "new@example.com",
-        "password": "Pass123!"
-    }
+    payload = {"email": "new@example.com", "password": "Pass123!"}
 
     # Act
     response = await client.post("/api/v1/users", json=payload)
@@ -81,6 +81,7 @@ async def test_create_user_endpoint(client: AsyncClient):
     data = response.json()
     assert data["email"] == "new@example.com"
     assert "password" not in data  # Not in response
+
 
 @pytest.mark.asyncio
 async def test_get_nonexistent_user_returns_404(client: AsyncClient):
@@ -98,20 +99,24 @@ from httpx import AsyncClient
 from isekai_oracle.main import app
 from isekai_oracle.db import get_db, async_session_maker
 
+
 @pytest.fixture
 async def db_session():
     async with async_session_maker() as session:
         yield session
         await session.rollback()
 
+
 @pytest.fixture
 async def client():
     async with AsyncClient(app=app, base_url="http://test") as client:
         yield client
 
+
 @pytest.fixture
 async def test_user(db_session):
     from isekai_oracle.db.models import User
+
     user = User(email="test@example.com", password_hash="hashed")
     db_session.add(user)
     await db_session.commit()

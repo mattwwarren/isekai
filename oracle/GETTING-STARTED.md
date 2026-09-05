@@ -203,6 +203,7 @@ class UserService:
         # Business logic here
         ...
 
+
 # api/users.py
 @router.post("/users")
 async def create_user(
@@ -225,6 +226,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env")
 
+
 settings = Settings()
 ```
 
@@ -234,6 +236,7 @@ Use the async session dependency:
 
 ```python
 from my_new_service.db.session import get_session
+
 
 @router.get("/items")
 async def list_items(session: AsyncSession = Depends(get_session)):

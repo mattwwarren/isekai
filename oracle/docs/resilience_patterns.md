@@ -51,6 +51,7 @@ from tenacity import (
     retry_if_exception_type,
 )
 
+
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=2, max=10),
@@ -72,10 +73,11 @@ from pybreaker import CircuitBreaker
 
 # Create circuit breaker for auth provider
 auth_breaker = CircuitBreaker(
-    fail_max=5,           # Open after 5 failures
-    reset_timeout=60,     # Try recovery after 60 seconds
+    fail_max=5,  # Open after 5 failures
+    reset_timeout=60,  # Try recovery after 60 seconds
     name="auth_provider",
 )
+
 
 async def validate_token_with_breaker(token: str) -> dict | None:
     """Validate token with circuit breaker protection."""
@@ -100,10 +102,12 @@ from typing import Any, Awaitable, Callable, TypeVar
 LOGGER = logging.getLogger(__name__)
 T = TypeVar("T")
 
+
 class CircuitState(Enum):
     """Circuit breaker states."""
-    CLOSED = "closed"      # Normal operation
-    OPEN = "open"          # Failing, reject requests
+
+    CLOSED = "closed"  # Normal operation
+    OPEN = "open"  # Failing, reject requests
     HALF_OPEN = "half_open"  # Testing recovery
 
 
@@ -158,9 +162,7 @@ class AsyncCircuitBreaker:
                 self.state = CircuitState.HALF_OPEN
                 LOGGER.info(f"{self.name}: attempting recovery")
             else:
-                raise CircuitBreakerOpen(
-                    f"{self.name}: circuit breaker is open"
-                )
+                raise CircuitBreakerOpen(f"{self.name}: circuit breaker is open")
 
         try:
             result = await func(*args, **kwargs)
@@ -191,14 +193,12 @@ class AsyncCircuitBreaker:
 
         if self.failure_count >= self.failure_threshold:
             self.state = CircuitState.OPEN
-            LOGGER.warning(
-                f"{self.name}: circuit breaker opened after "
-                f"{self.failure_count} failures"
-            )
+            LOGGER.warning(f"{self.name}: circuit breaker opened after {self.failure_count} failures")
 
 
 class CircuitBreakerOpen(Exception):
     """Raised when circuit breaker is open."""
+
     pass
 
 
@@ -209,6 +209,7 @@ auth_breaker = AsyncCircuitBreaker(
     expected_exception=ConnectionError,
     name="auth_provider",
 )
+
 
 async def validate_token(token: str) -> dict:
     """Validate token with circuit breaker."""
@@ -227,6 +228,7 @@ import asyncio
 from typing import TypeVar
 
 T = TypeVar("T")
+
 
 async def retry_with_backoff(
     func,
@@ -284,6 +286,7 @@ async def get_user_from_auth_provider(user_id: str) -> dict:
 
 ```python
 import asyncio
+
 
 async def call_with_timeout(
     coro,
@@ -379,6 +382,7 @@ remote_auth_breaker = AsyncCircuitBreaker(
     name="remote_auth_provider",
 )
 
+
 async def validate_token_remote(token: str) -> dict:
     """Validate token with remote auth provider.
 
@@ -407,6 +411,7 @@ storage_breaker = AsyncCircuitBreaker(
     expected_exception=(ConnectionError, TimeoutError),
     name="storage_service",
 )
+
 
 async def upload_with_resilience(
     document_id: UUID,
@@ -453,12 +458,12 @@ async def breaker_health() -> dict:
 # For critical auth service: fail slow, recover quick
 auth_breaker = AsyncCircuitBreaker(
     failure_threshold=10,  # More tolerance
-    recovery_timeout=30,   # Try recovery soon
+    recovery_timeout=30,  # Try recovery soon
 )
 
 # For non-critical storage: fail fast, long recovery
 storage_breaker = AsyncCircuitBreaker(
-    failure_threshold=3,   # Less tolerance
+    failure_threshold=3,  # Less tolerance
     recovery_timeout=300,  # Long before retry
 )
 ```
