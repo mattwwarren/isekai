@@ -10,14 +10,16 @@ Tests the individual functions and edge cases not covered by integration tests:
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import httpx
 import jwt
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from isekai_oracle.core.auth import (
     AuthMiddleware,
@@ -40,6 +42,7 @@ from isekai_oracle.core.auth import (
     get_jwks_cached,
     verify_token,
 )
+from isekai_oracle.tests.conftest import without_auth_middleware
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -733,6 +736,40 @@ class TestAuthMiddleware:
                 response = await middleware.dispatch(mock_request, mock_call_next)
                 assert response == mock_response
                 assert mock_request.state.user is None
+
+
+class TestWithoutAuthMiddleware:
+    """Tests for without_auth_middleware(), the identity-based middleware filter."""
+
+    def test_strips_real_auth_middleware_keeps_others(self) -> None:
+        """Should remove the real AuthMiddleware but keep unrelated middleware."""
+        app = FastAPI()
+        app.add_middleware(CORSMiddleware, allow_origins=["*"])
+        app.add_middleware(AuthMiddleware)
+
+        result = without_auth_middleware(app)
+
+        classes = [cast(object, m.cls) for m in result]
+        assert AuthMiddleware not in classes
+        assert CORSMiddleware in classes
+
+    def test_does_not_strip_shadow_class_with_same_name(self) -> None:
+        """A different class merely named AuthMiddleware must survive the filter.
+
+        This is the case the identity comparison exists to protect: a
+        name-string comparison would incorrectly strip this shadow class.
+        """
+
+        class AuthMiddleware(BaseHTTPMiddleware):
+            async def dispatch(self, request: Any, call_next: Any) -> Any:  # noqa: ANN401
+                return await call_next(request)
+
+        app = FastAPI()
+        app.add_middleware(AuthMiddleware)
+
+        result = without_auth_middleware(app)
+
+        assert any(cast(object, m.cls) is AuthMiddleware for m in result)
 
 
 class TestGetCurrentUser:
