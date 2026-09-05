@@ -135,14 +135,16 @@ func _tick_approach() -> void:
 
 
 func _nearest_opponent() -> Actor:
-	var reach: float = verb_controller.verb_params.strike.range
-	return nearest_peer_in_range(reach, func(other: Actor) -> bool: return other is EnemySquare)
+	return _nearest_opponent_at(verb_controller.verb_params.strike.range)
 
 
 ## The wider radius the square notices you from, as opposed to the melee reach
 ## it can actually hit you from.
 func _nearest_opponent_in_aggro_range() -> Actor:
-	var reach: float = enemy_params.aggro_range
+	return _nearest_opponent_at(enemy_params.aggro_range)
+
+
+func _nearest_opponent_at(reach: float) -> Actor:
 	return nearest_peer_in_range(reach, func(other: Actor) -> bool: return other is EnemySquare)
 
 
