@@ -77,6 +77,31 @@ func test_the_coast_distance_is_a_parameter_not_a_constant() -> void:
 	)
 
 
+## D-AUTH: `_physics_process` guards on `is_multiplayer_authority()` so a peer
+## never simulates a body it does not own. `step_velocity` is pure and every
+## other case here calls it directly, so nothing else in this suite would
+## catch a deleted guard.
+func test_physics_process_is_a_no_op_without_authority() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	player.set_multiplayer_authority(2)
+	var component := player.movement_component
+	component.input_direction = Vector2.RIGHT
+	var before_velocity := player.velocity
+	var before_position := player.position
+	component._physics_process(STEP)
+	(
+		assert_vector(player.velocity)
+		. override_failure_message("a non-authority peer must not simulate this body's velocity")
+		. is_equal_approx(before_velocity, Vector2(0.001, 0.001))
+	)
+	(
+		assert_vector(player.position)
+		. override_failure_message("a non-authority peer must not move this body")
+		. is_equal_approx(before_position, Vector2(0.001, 0.001))
+	)
+
+
 func _accelerate_to_top_speed(component: MovementComponent) -> Vector2:
 	var velocity := Vector2.ZERO
 	for _frame in MAX_FRAMES:

@@ -81,6 +81,25 @@ func test_exhaustion_gates_the_costed_verbs() -> void:
 		)
 
 
+## D-AUTH: `_physics_process` guards on `is_multiplayer_authority()` so a peer
+## never ticks regen for a body it does not own. Every other case here calls
+## `tick`/`spend` directly, so nothing else in this suite would catch a
+## deleted guard.
+func test_physics_process_is_a_no_op_without_authority() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	player.set_multiplayer_authority(2)
+	var stamina: StaminaComponent = player.stamina_component
+	stamina.spend(30.0)
+	var before := stamina.current
+	stamina._physics_process(stamina.stamina_params.regen_delay_s + 1.0)
+	(
+		assert_float(stamina.current)
+		. override_failure_message("a non-authority peer must not regen this body's stamina")
+		. is_equal_approx(before, 0.001)
+	)
+
+
 func test_block_and_movement_survive_exhaustion() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	add_child(player)

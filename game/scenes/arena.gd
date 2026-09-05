@@ -14,6 +14,18 @@ const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
 @onready var spawner: MultiplayerSpawner = $ActorSpawner
 
 
+func _ready() -> void:
+	## A plain `add_child` under `_spawnable_scenes` replicates the node but not
+	## a per-instance authority change — Godot only picks that up when the
+	## authority is set inside the spawner's own `spawn_function` callback, at
+	## the point it calls `add_child` itself; setting it any other time leaves
+	## the spawned MultiplayerSynchronizer stuck with no network ID on the
+	## client. Player spawning routes through `spawner.spawn()` for exactly
+	## this reason; enemies keep the plain path since they never need
+	## authority off the server default.
+	spawner.spawn_function = _spawn_player_node
+
+
 ## Only the authority spawns. A client reaches the same node through
 ## replication, which is why this returns null there rather than building one.
 func spawn_player(peer_id: int) -> Actor:
@@ -22,12 +34,23 @@ func spawn_player(peer_id: int) -> Actor:
 	var existing := actor_for_peer(peer_id)
 	if existing != null:
 		return existing
+	return spawner.spawn(peer_id) as Actor
+
+
+## `MultiplayerSpawner.spawn_function`: called with the same `peer_id` on
+## every peer, and the returned node is added under `spawn_path` by the
+## spawner itself. D-AUTH splits authority two ways — movement/stamina
+## prediction is the owning peer's, but verb resolution stays the server's
+## regardless of who owns the body — and this callback is the one place
+## Godot lets a spawned node's authority diverge from its spawner's without
+## breaking its MultiplayerSynchronizer.
+func _spawn_player_node(peer_id: int) -> PlayerActor:
 	var player: PlayerActor = load(PLAYER_SCENE).instantiate()
 	player.name = "Player%d" % peer_id
 	player.actor_id = "player:%d" % peer_id
 	player.owner_peer_id = peer_id
-	actors.add_child(player, true)
-	player.set_multiplayer_authority(1)
+	player.set_multiplayer_authority(peer_id)
+	player.get_node("VerbController").set_multiplayer_authority(1)
 	return player
 
 
