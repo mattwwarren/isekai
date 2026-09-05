@@ -1,0 +1,88 @@
+"""The Motif grammar: a predicate over a sliding event window (D-MOTIF).
+
+Shipped YAML motifs and model-mined motifs are the same documents, so this is
+the only place either shape is described.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from isekai_oracle.contract.common import Condition, ContractModel, MotifKind, NonEmptyStr, Outcome, Verb
+
+Milliseconds = Annotated[int, Field(ge=0)]
+
+
+class SequenceStep(ContractModel):
+    verb: Verb
+    outcome: Outcome | None = None
+
+
+class SocialStep(ContractModel):
+    verb: Verb
+
+
+class SequencePattern(ContractModel):
+    """Steps in order inside the window."""
+
+    steps: Annotated[list[SequenceStep], Field(min_length=1)]
+    max_gap_ms: Milliseconds
+
+
+class ContextPattern(ContractModel):
+    """A single verb use under a condition."""
+
+    verb: Verb
+    outcome: Outcome | None = None
+    where: Condition
+
+
+class FrequencyPattern(ContractModel):
+    """N uses of one verb inside a span."""
+
+    verb: Verb
+    count: Annotated[int, Field(ge=1)]
+    span_ms: Milliseconds
+
+
+class SocialPattern(ContractModel):
+    """A sequence constrained to one target."""
+
+    steps: Annotated[list[SocialStep], Field(min_length=1)]
+    same_target: bool
+    max_gap_ms: Milliseconds
+
+
+class _MotifBase(ContractModel):
+    id: NonEmptyStr
+    window_ms: Milliseconds
+    threshold: float
+    decay_half_life_s: Annotated[float, Field(ge=0)]
+
+
+class SequenceMotif(_MotifBase):
+    kind: Literal[MotifKind.SEQUENCE]
+    pattern: SequencePattern
+
+
+class ContextMotif(_MotifBase):
+    kind: Literal[MotifKind.CONTEXT]
+    pattern: ContextPattern
+
+
+class FrequencyMotif(_MotifBase):
+    kind: Literal[MotifKind.FREQUENCY]
+    pattern: FrequencyPattern
+
+
+class SocialMotif(_MotifBase):
+    kind: Literal[MotifKind.SOCIAL]
+    pattern: SocialPattern
+
+
+Motif = Annotated[
+    SequenceMotif | ContextMotif | FrequencyMotif | SocialMotif,
+    Field(discriminator="kind"),
+]

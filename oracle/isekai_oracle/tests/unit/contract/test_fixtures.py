@@ -65,7 +65,8 @@ def test_invalid_fixtures_name_their_violation(doc_type: str) -> None:
     for path in invalid:
         doc = json.loads(path.read_text())
         reason = doc.get("_reason")
-        assert isinstance(reason, str) and reason.strip(), f"{path.name} carries no non-empty _reason"
+        assert isinstance(reason, str), f"{path.name} carries no _reason string"
+        assert reason.strip(), f"{path.name} carries an empty _reason"
 
 
 @pytest.mark.parametrize("doc_type", validate.DOC_TYPES)
@@ -86,7 +87,7 @@ def test_target_paths_mirror_the_schema_enum() -> None:
     """The oracle builds TARGET_PATHS by cartesian product; common.json lists them literally."""
     schema_paths = set(validate.load_schema("common")["$defs"]["target_path"]["enum"])
 
-    assert common.TARGET_PATHS == schema_paths
+    assert schema_paths == common.TARGET_PATHS
 
 
 def test_verb_enum_mirrors_the_schema_enum() -> None:
