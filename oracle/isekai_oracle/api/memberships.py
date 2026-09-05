@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from isekai_oracle.core.activity_logging import ActivityAction, log_activity_decorator
 from isekai_oracle.core.pagination import ParamsDep
 from isekai_oracle.core.permissions import RequireAdmin, RequireOwner
-from isekai_oracle.core.tenants import TenantDep
+from isekai_oracle.core.tenants import TenantDep, add_tenant_filter
 from isekai_oracle.db.session import SessionDep
 from isekai_oracle.models.membership import (
     Membership,
@@ -68,11 +68,19 @@ async def create_membership_endpoint(
 
 
 @router.get("", response_model=Page[MembershipRead])
+@log_activity_decorator(ActivityAction.READ, "membership")
 async def list_memberships_endpoint(
     session: SessionDep,
     params: ParamsDep,
+    tenant: TenantDep,
 ) -> Page[MembershipRead]:
-    return await apaginate(session, select(Membership).order_by(Membership.created_at), params)
+    """List memberships for the authenticated user's current organization."""
+    stmt = add_tenant_filter(
+        select(Membership).order_by(Membership.created_at),
+        tenant,
+        Membership.organization_id,  # type: ignore[arg-type]
+    )
+    return await apaginate(session, stmt, params)
 
 
 @router.patch("/{membership_id}", response_model=MembershipRead)

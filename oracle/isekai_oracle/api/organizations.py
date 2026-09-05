@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi_pagination import Page, create_page
 from fastapi_pagination.ext.sqlalchemy import apaginate
 from sqlalchemy import select
+from sqlmodel import col
 
 from isekai_oracle.core.activity_logging import ActivityAction, log_activity_decorator
 from isekai_oracle.core.pagination import ParamsDep
@@ -59,11 +60,20 @@ async def create_org(
 
 
 @router.get("", response_model=Page[OrganizationRead])
+@log_activity_decorator(ActivityAction.READ, "organization")
 async def list_orgs(
     session: SessionDep,
     params: ParamsDep,
+    tenant: TenantDep,
 ) -> Page[OrganizationRead]:
-    page = await apaginate(session, select(Organization).order_by(Organization.created_at), params)
+    """List organizations the authenticated user is a member of."""
+    stmt = (
+        select(Organization)
+        .join(Membership, col(Membership.organization_id) == col(Organization.id))
+        .where(col(Membership.user_id) == tenant.user_id)
+        .order_by(Organization.created_at)
+    )
+    page = await apaginate(session, stmt, params)
     organizations = page.items
     organization_ids = [org.id for org in organizations]
     users_by_org = await list_users_for_organizations(session, organization_ids)
