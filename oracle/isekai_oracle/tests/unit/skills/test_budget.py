@@ -148,6 +148,41 @@ def test_resolve_budget_pins_effect_that_crosses_neutral() -> None:
     assert resolution.unreachable is False
 
 
+CROSSING_CASES: list[tuple[Effect, bool]] = [
+    (make_chain(window_ms=50), True),
+    (make_chain(window_ms=600), False),
+    (make_convert(ratio=0.05), True),
+    (make_convert(ratio=0.35), False),
+    (make_aura(radius=20.0), True),
+    (make_aura(radius=120.0), False),
+    (make_simple(target="verb.strike.power", op="mul", value=0.5), False),
+    (make_simple(target="verb.block.cost", op="add", value=-9.0), False),
+]
+
+
+@pytest.mark.parametrize(("effect", "crosses"), CROSSING_CASES)
+def test_crosses_neutral_detects_the_weak_side_of_neutral(effect: Effect, crosses: bool) -> None:
+    assert budget._crosses_neutral(effect) is crosses
+
+
+@pytest.mark.parametrize(
+    ("weak", "neutral_field", "expected"),
+    [
+        (make_chain(window_ms=50), "window_ms", 100),
+        (make_convert(ratio=0.05), "ratio", 0.1),
+    ],
+    ids=["chain", "convert"],
+)
+def test_compositional_effects_below_their_floor_are_pinned(weak: Effect, neutral_field: str, expected: float) -> None:
+    effects: list[Effect] = [make_simple(target="verb.strike.power", op="mul", value=3.0), weak]
+
+    resolution = budget.resolve_budget(effects, DEFAULT_BUDGET)
+
+    assert resolution.unreachable is False
+    assert getattr(resolution.effects[1], neutral_field) == pytest.approx(expected)
+    assert resolution.power_total <= DEFAULT_BUDGET
+
+
 def test_aura_only_at_neutral_fits_default_budget() -> None:
     neutral = budget._at_neutral(make_aura(radius=250.0, disposition_delta=0.4))
 
