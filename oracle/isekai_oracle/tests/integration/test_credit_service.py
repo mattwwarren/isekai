@@ -325,6 +325,27 @@ class TestIngestLedgerClaimOrdering:
         total_credited = len(deltas_1) + len(deltas_2)
         assert total_credited == 2
 
+        # Whichever batch's claim wins for a given id is the only one credited;
+        # the losing batch's event was skipped as a duplicate, so its
+        # (actor, verb) row was never created at all.
+        async with session_maker() as verify_session:
+            row_dodge = await _row(verify_session, actor_1, Verb.DODGE)  # id_a, batch_1
+            row_sneak = await _row(verify_session, actor_2, Verb.SNEAK)  # id_a, batch_2
+            row_strike = await _row(verify_session, actor_1, Verb.STRIKE)  # id_b, batch_1
+            row_parry = await _row(verify_session, actor_2, Verb.PARRY)  # id_b, batch_2
+
+        assert (row_dodge is None) != (row_sneak is None)
+        winning_id_a = row_dodge if row_dodge is not None else row_sneak
+        assert winning_id_a is not None
+        expected_id_a = use_count_delta(batch_1[0] if row_dodge is not None else batch_2[1])
+        assert winning_id_a.use_count == pytest.approx(expected_id_a)
+
+        assert (row_strike is None) != (row_parry is None)
+        winning_id_b = row_strike if row_strike is not None else row_parry
+        assert winning_id_b is not None
+        expected_id_b = use_count_delta(batch_1[1] if row_strike is not None else batch_2[0])
+        assert winning_id_b.use_count == pytest.approx(expected_id_b)
+
 
 class TestGetVerbProficiencies:
     @pytest.mark.asyncio

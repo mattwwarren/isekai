@@ -94,6 +94,21 @@ async def _lock_rows(
     return locked
 
 
+async def _claim_events(session: AsyncSession, event_ids: set[str]) -> dict[str, bool]:
+    """Claim every event id in ``event_ids``, in canonical sorted order.
+
+    Callers are responsible for passing the full id set (not pre-sorted): this
+    function sorts internally, so two concurrent ``ingest`` calls sharing
+    overlapping ids always claim in the same global order and can never form
+    the circular wait a Postgres deadlock needs — the same reasoning
+    ``_lock_rows`` applies to ``verb_proficiency``.
+    """
+    claimed: dict[str, bool] = {}
+    for event_id in sorted(event_ids):
+        claimed[event_id] = await _claim_event(session, event_id)
+    return claimed
+
+
 async def _credit_event(event: Event, row: VerbProficiency) -> ProficiencyDelta:
     """Apply one event's credit to its already-locked row and snapshot the result."""
     credit = use_count_delta(event)
@@ -130,13 +145,10 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
     of locking every pair in the input only to credit none of them.
     """
     deltas: list[ProficiencyDelta] = []
-    credited: list[Event] = []
     skipped_duplicates = 0
     surviving: list[Event] = []
 
-    claimed: dict[str, bool] = {}
-    for event_id in sorted({event.id for event in events}):
-        claimed[event_id] = await _claim_event(session, event_id)
+    claimed = await _claim_events(session, {event.id for event in events})
 
     seen_ids: set[str] = set()
     for actor_events in _group_by_actor(events).values():
@@ -153,13 +165,12 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
     for event in surviving:
         row = locked_rows[(event.actor, event.verb)]
         deltas.append(await _credit_event(event, row))
-        credited.append(event)
 
     await session.commit()
 
     # Metrics after the commit succeeds, per core/metrics.py's usage guidelines:
     # a counter incremented for a write that then rolls back is a lie.
-    for event in credited:
+    for event in surviving:
         verb_proficiency_updates_total.labels(verb=event.verb.value, outcome=event.outcome.value).inc()
 
     LOGGER.info(
