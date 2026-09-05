@@ -16,12 +16,12 @@ const GATED_VERBS := [
 
 
 func test_starts_full() -> void:
-	var component := _component()
+	var component := auto_free(TestSupport.make_stamina_component())
 	assert_float(component.current).is_equal_approx(component.stamina_params.max_stamina, 0.001)
 
 
 func test_spending_reduces_and_clamps_at_zero() -> void:
-	var component := _component()
+	var component := auto_free(TestSupport.make_stamina_component())
 	assert_bool(component.spend(30.0)).is_true()
 	assert_float(component.current).is_equal_approx(70.0, 0.001)
 	assert_bool(component.spend(200.0)).is_false()
@@ -29,7 +29,7 @@ func test_spending_reduces_and_clamps_at_zero() -> void:
 
 
 func test_regeneration_waits_out_the_delay() -> void:
-	var component := _component()
+	var component := auto_free(TestSupport.make_stamina_component())
 	var params := component.stamina_params
 	component.spend(50.0)
 	component.tick(params.regen_delay_s * 0.5)
@@ -48,7 +48,7 @@ func test_regeneration_waits_out_the_delay() -> void:
 
 
 func test_regeneration_delay_restarts_on_every_spend() -> void:
-	var component := _component()
+	var component := auto_free(TestSupport.make_stamina_component())
 	component.spend(50.0)
 	for _tick in 5:
 		component.tick(component.stamina_params.regen_delay_s * 0.5)
@@ -61,7 +61,7 @@ func test_regeneration_delay_restarts_on_every_spend() -> void:
 
 
 func test_regeneration_stops_at_the_ceiling() -> void:
-	var component := _component()
+	var component := auto_free(TestSupport.make_stamina_component())
 	component.spend(5.0)
 	component.tick(100.0)
 	assert_float(component.current).is_equal_approx(component.stamina_params.max_stamina, 0.001)
@@ -98,10 +98,3 @@ func test_block_and_movement_survive_exhaustion() -> void:
 		. override_failure_message("movement is never gated on stamina")
 		. is_true()
 	)
-
-
-func _component() -> StaminaComponent:
-	var component: StaminaComponent = auto_free(StaminaComponent.new())
-	component.stamina_params = StaminaParams.new()
-	component.reset()
-	return component

@@ -10,7 +10,7 @@ const RELATIVE_TOLERANCE := 0.15
 
 
 func test_acceleration_reaches_the_sprint_ceiling() -> void:
-	var component := _component()
+	var component := auto_free(TestSupport.make_movement_component())
 	var params := component.movement_params
 	component.mode = MovementComponent.Mode.SPRINT
 	var velocity := _accelerate_to_top_speed(component)
@@ -22,7 +22,7 @@ func test_acceleration_reaches_the_sprint_ceiling() -> void:
 
 
 func test_walking_caps_below_sprinting() -> void:
-	var component := _component()
+	var component := auto_free(TestSupport.make_movement_component())
 	component.mode = MovementComponent.Mode.WALK
 	var walk := _accelerate_to_top_speed(component).length()
 	component.mode = MovementComponent.Mode.SNEAK
@@ -33,7 +33,7 @@ func test_walking_caps_below_sprinting() -> void:
 
 
 func test_velocity_decays_at_the_configured_friction() -> void:
-	var component := _component()
+	var component := auto_free(TestSupport.make_movement_component())
 	var params := component.movement_params
 	component.mode = MovementComponent.Mode.SPRINT
 	var velocity := _accelerate_to_top_speed(component)
@@ -49,7 +49,7 @@ func test_velocity_decays_at_the_configured_friction() -> void:
 
 
 func test_a_sprinting_body_keeps_momentum_after_input_stops() -> void:
-	var component := _component()
+	var component := auto_free(TestSupport.make_movement_component())
 	var params := component.movement_params
 	var travelled := _coast_distance(component)
 	var ideal := params.sprint_max_speed * params.sprint_max_speed / (2.0 * params.ground_friction)
@@ -63,7 +63,7 @@ func test_a_sprinting_body_keeps_momentum_after_input_stops() -> void:
 
 
 func test_the_coast_distance_is_a_parameter_not_a_constant() -> void:
-	var component := _component()
+	var component := auto_free(TestSupport.make_movement_component())
 	var baseline := _coast_distance(component)
 	component.movement_params.ground_friction /= 2.0
 	var slippery := _coast_distance(component)
@@ -75,12 +75,6 @@ func test_the_coast_distance_is_a_parameter_not_a_constant() -> void:
 		)
 		. is_between(1.8, 2.2)
 	)
-
-
-func _component() -> MovementComponent:
-	var component: MovementComponent = auto_free(MovementComponent.new())
-	component.movement_params = MovementParams.new()
-	return component
 
 
 func _accelerate_to_top_speed(component: MovementComponent) -> Vector2:

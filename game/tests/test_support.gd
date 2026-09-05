@@ -26,6 +26,19 @@ static func make_arena() -> Arena:
 	return load(ARENA_SCENE).instantiate()
 
 
+static func make_movement_component() -> MovementComponent:
+	var component := MovementComponent.new()
+	component.movement_params = MovementParams.new()
+	return component
+
+
+static func make_stamina_component() -> StaminaComponent:
+	var component := StaminaComponent.new()
+	component.stamina_params = StaminaParams.new()
+	component.reset()
+	return component
+
+
 ## The minimal ctx the contract accepts, so a suite only states the fields it
 ## is actually asserting on.
 static func make_ctx(overrides: Dictionary = {}) -> Dictionary:
