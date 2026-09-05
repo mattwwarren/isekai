@@ -57,6 +57,26 @@ offset_bottom = 12.0
 mouse_filter = 2
 color = Color(0.85, 0.87, 0.9, 1)
 
+; A 4x2 nub parked at the body's edge along the last movement direction, so a
+; standing player still shows which way they are facing. `player_actor.gd`
+; positions it every frame; the offsets here only fix its size.
+[node name="FacingTick" type="ColorRect" parent="." unique_id=545439441]
+offset_left = -2.0
+offset_top = -1.0
+offset_right = 2.0
+offset_bottom = 1.0
+mouse_filter = 2
+color = Color(0.2, 0.22, 0.26, 1)
+
+[node name="StaminaBar" type="ProgressBar" parent="." unique_id=545439442]
+offset_left = -16.0
+offset_top = -24.0
+offset_right = 16.0
+offset_bottom = -19.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
 [node name="MovementComponent" type="Node" parent="." unique_id=483983779]
 script = ExtResource("2_b4kdd")
 

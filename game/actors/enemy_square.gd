@@ -23,6 +23,8 @@ var _elapsed_ms := 0.0
 var _telegraph_target: Actor = null
 var _telegraph_filled := false
 
+@onready var _telegraph_bar: ProgressBar = $TelegraphBar
+
 
 func _ready() -> void:
 	super()
@@ -105,6 +107,13 @@ func _consider_attacking() -> void:
 func _nearest_opponent() -> Actor:
 	var reach: float = verb_controller.verb_params.strike.range
 	return nearest_peer_in_range(reach, func(other: Actor) -> bool: return other is EnemySquare)
+
+
+## The tell has to be drawn from the same number `telegraph_progress()`
+## reports, or the bar becomes a second, drifting account of the attack.
+func _update_bars() -> void:
+	super()
+	_telegraph_bar.value = telegraph_progress()
 
 
 func _enter(next_state: State) -> void:

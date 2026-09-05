@@ -15,15 +15,29 @@ const SOCIAL_RADIAL := {
 	"move_left": "soothe",
 }
 const RECONCILE_EPSILON := 24.0
+## Whose square this is has to be legible at a glance, so the player's fill is
+## an identity rather than a disposition reading like every other body's.
+const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
+const CAMERA_SMOOTHING_SPEED := 8.0
+## Half the 24x24 body, so the tick sits on the edge it points at.
+const FACING_TICK_RADIUS_PX := 12.0
 
 var social_menu_open := false
+## Movement input zeroes the instant a key is released, but a standing player
+## still faces somewhere — so the tick tracks the last direction actually
+## travelled rather than the current input.
+var facing_direction := Vector2.DOWN
 
 var _predicted_position := Vector2.ZERO
+
+@onready var _facing_tick: ColorRect = $FacingTick
 
 
 func _ready() -> void:
 	super()
 	_predicted_position = position
+	if is_local_player():
+		_attach_local_camera()
 
 
 func _physics_process(_delta: float) -> void:
@@ -31,13 +45,46 @@ func _physics_process(_delta: float) -> void:
 		_reconcile()
 		return
 	social_menu_open = is_social_menu_held()
-	movement_component.input_direction = (Vector2.ZERO if social_menu_open else _movement_input())
+	var direction := Vector2.ZERO if social_menu_open else _movement_input()
+	movement_component.input_direction = direction
+	if not direction.is_zero_approx():
+		facing_direction = direction.normalized()
 	_poll_verbs()
 	_predicted_position = position
 
 
 func is_local_player() -> bool:
 	return multiplayer.has_multiplayer_peer() and multiplayer.get_unique_id() == owner_peer_id
+
+
+func body_color() -> Color:
+	return COLOR_PLAYER
+
+
+## Built here rather than baked into `player_actor.tscn`: the scene is
+## replicated to every peer, so a camera in it would ride each remote copy too
+## and which body the view followed would come down to spawn order.
+func _attach_local_camera() -> void:
+	var camera := Camera2D.new()
+	camera.name = "Camera2D"
+	camera.position_smoothing_enabled = true
+	camera.position_smoothing_speed = CAMERA_SMOOTHING_SPEED
+	camera.zoom = Vector2.ONE
+	add_child(camera)
+	# Only ever after the camera is in the tree — a Camera2D cannot make itself
+	# current before it has a viewport to be current in.
+	camera.make_current()
+
+
+func _update_body_visual() -> void:
+	super()
+	_facing_tick.position = _body_rest_position_center() + facing_direction * FACING_TICK_RADIUS_PX
+
+
+## `_body_rest_position` is the ColorRect's top-left corner; the tick orbits
+## the body's middle.
+func _body_rest_position_center() -> Vector2:
+	return _body_rest_position + _body.size * 0.5
 
 
 ## Held rather than tapped: the radial menu is open for as long as the key is

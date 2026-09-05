@@ -60,6 +60,17 @@ script = ExtResource("4_on418")
 [node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=2071584986]
 replication_config = SubResource("SceneReplicationConfig_4l6qd")
 
+; Stacked above the telegraph bar so the tell stays closest to the body — the
+; tell is the read the fight turns on; the pool is reference.
+[node name="StaminaBar" type="ProgressBar" parent="." unique_id=1663949441]
+offset_left = -16.0
+offset_top = -32.0
+offset_right = 16.0
+offset_bottom = -27.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
 [node name="TelegraphBar" type="ProgressBar" parent="." unique_id=1663949440]
 offset_left = -16.0
 offset_top = -24.0
