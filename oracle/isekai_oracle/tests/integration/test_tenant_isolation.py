@@ -28,30 +28,6 @@ NONEXISTENT_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
 
 
 @pytest.fixture
-async def org_a_with_user_a(session: AsyncSession) -> tuple[Organization, User]:
-    """Organization A with User A as a member.
-
-    Represents Tenant A in multi-tenant scenario.
-    """
-    # Create Organization A
-    org_a = Organization(name="Organization A")
-    session.add(org_a)
-    await session.flush()  # type: ignore[attr-defined]
-
-    # Create User A
-    user_a = User(name="User A", email="user_a@example.com")
-    session.add(user_a)
-    await session.flush()  # type: ignore[attr-defined]
-
-    # Create membership: User A → Organization A
-    membership_a = Membership(user_id=user_a.id, organization_id=org_a.id)
-    session.add(membership_a)
-
-    await session.commit()
-    return org_a, user_a
-
-
-@pytest.fixture
 async def org_c_without_user(session: AsyncSession) -> Organization:
     """Organization C with no members.
 
@@ -70,14 +46,14 @@ class TestTenantIsolationDocuments:
     async def test_user_a_cannot_download_org_b_document(
         self,
         session: AsyncSession,
-        org_a_with_user_a: tuple[Organization, User],
+        org_a_with_user_a: tuple[Organization, User, Membership],
         org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """User A cannot download Organization B's document.
 
         CRITICAL SECURITY TEST: Verify cross-tenant document access is denied.
         """
-        org_a, user_a = org_a_with_user_a
+        org_a, user_a, _membership_a = org_a_with_user_a
         org_b, _user_b, _membership_b = org_b_with_membership
 
         # Upload document to Organization B as User B
@@ -117,14 +93,14 @@ class TestTenantIsolationDocuments:
     async def test_user_cannot_list_other_org_documents(
         self,
         session: AsyncSession,
-        org_a_with_user_a: tuple[Organization, User],
+        org_a_with_user_a: tuple[Organization, User, Membership],
         org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """User A cannot list Organization B's documents.
 
         Verify that query filtering prevents access to other tenants' data.
         """
-        org_a, user_a = org_a_with_user_a
+        org_a, user_a, _membership_a = org_a_with_user_a
         org_b, _user_b, _membership_b = org_b_with_membership
 
         # Create documents in both orgs
@@ -167,7 +143,7 @@ class TestTenantIsolationUsers:
     async def test_user_a_cannot_list_org_b_users(
         self,
         session: AsyncSession,
-        org_a_with_user_a: tuple[Organization, User],
+        org_a_with_user_a: tuple[Organization, User, Membership],
         org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """User A cannot see Organization B's users.
@@ -179,7 +155,7 @@ class TestTenantIsolationUsers:
         created directly in the DB (not via API), so they don't have auto-created
         memberships.
         """
-        org_a, user_a = org_a_with_user_a
+        org_a, user_a, _membership_a = org_a_with_user_a
         _org_b, _user_b, _membership_b = org_b_with_membership
 
         # Verify users exist - there will be at least user_a, user_b, plus the default test user
@@ -208,7 +184,7 @@ class TestPathParameterValidation:
     @pytest.mark.asyncio
     async def test_path_param_org_id_must_match_jwt_claim(
         self,
-        org_a_with_user_a: tuple[Organization, User],
+        org_a_with_user_a: tuple[Organization, User, Membership],
         org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """Accessing /organizations/{org_id} must match JWT org_id claim.
@@ -218,7 +194,7 @@ class TestPathParameterValidation:
         - JWT claim: org_id=org_a.id
         - Path param: org_id=org_b.id
         """
-        org_a, _user_a = org_a_with_user_a
+        org_a, _user_a, _membership_a = org_a_with_user_a
         org_b, _user_b, _membership_b = org_b_with_membership
 
         # In real endpoint, this would be enforced by middleware:
@@ -240,14 +216,14 @@ class TestMembershipValidation:
     async def test_user_not_member_of_org_denied(
         self,
         session: AsyncSession,
-        org_a_with_user_a: tuple[Organization, User],
+        org_a_with_user_a: tuple[Organization, User, Membership],
         org_c_without_user: Organization,
     ) -> None:
         """User without membership to organization cannot access it.
 
         User A is not a member of Organization C.
         """
-        _org_a, user_a = org_a_with_user_a
+        _org_a, user_a, _membership_a = org_a_with_user_a
         org_c = org_c_without_user
 
         # Check if User A is a member of Org C
@@ -266,14 +242,14 @@ class TestQueryFilterVerification:
     async def test_add_tenant_filter_creates_correct_where_clause(
         self,
         session: AsyncSession,
-        org_a_with_user_a: tuple[Organization, User],
+        org_a_with_user_a: tuple[Organization, User, Membership],
     ) -> None:
         """Verify add_tenant_filter() adds correct WHERE clause.
 
         The filter should enforce:
         WHERE organization_id = tenant.organization_id
         """
-        org_a, user_a = org_a_with_user_a
+        org_a, user_a, _membership_a = org_a_with_user_a
 
         # Create a test document in Org A
         doc = Document(
@@ -306,11 +282,11 @@ class TestQueryFilterVerification:
     async def test_add_tenant_filter_excludes_other_tenants(
         self,
         session: AsyncSession,
-        org_a_with_user_a: tuple[Organization, User],
+        org_a_with_user_a: tuple[Organization, User, Membership],
         org_b_with_membership: tuple[Organization, User, Membership],
     ) -> None:
         """Verify filter excludes documents from other tenants."""
-        org_a, user_a = org_a_with_user_a
+        org_a, user_a, _membership_a = org_a_with_user_a
         org_b, _user_b, _membership_b = org_b_with_membership
 
         # Create documents in both orgs
@@ -354,7 +330,7 @@ class TestTenantIsolationMiddlewareIntegration:
     async def test_protected_endpoint_requires_tenant_context(
         self,
         client: AsyncClient,
-        org_a_with_user_a: tuple[Organization, User],
+        org_a_with_user_a: tuple[Organization, User, Membership],
     ) -> None:
         """Protected endpoints enforce tenant isolation when accessed.
 
@@ -367,7 +343,7 @@ class TestTenantIsolationMiddlewareIntegration:
         In production, missing tenant context would result in 401/403.
         In test environment, TestAuthMiddleware injects tenant context for all requests.
         """
-        _org_a, _user_a = org_a_with_user_a
+        _org_a, _user_a, _membership_a = org_a_with_user_a
 
         # Access endpoint with tenant context (injected by TestAuthMiddleware)
         response = await client.get(

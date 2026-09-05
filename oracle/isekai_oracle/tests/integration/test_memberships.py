@@ -8,10 +8,10 @@ from httpx import AsyncClient
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.user import User
+from isekai_oracle.tests.integration.conftest import DEFAULT_TEST_ORG_ID
 
 # Test constants
 EXPECTED_USER_COUNT = 3
-DEFAULT_TEST_ORG_ID = "00000000-0000-0000-0000-000000000000"
 
 
 class TestMembershipCRUD:

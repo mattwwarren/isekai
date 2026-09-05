@@ -11,12 +11,12 @@ from httpx import AsyncClient
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.user import User
+from isekai_oracle.tests.integration.conftest import DEFAULT_TEST_ORG_ID
 
 # Test constants
 NUM_TEST_ORGS = 3
 NUM_TEST_USERS_PER_ORG = 3
 NONEXISTENT_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
-DEFAULT_TEST_ORG_ID = "00000000-0000-0000-0000-000000000000"
 
 
 class TestOrganizationCRUD:
