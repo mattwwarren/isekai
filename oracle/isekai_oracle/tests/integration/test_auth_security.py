@@ -75,7 +75,7 @@ async def auth_client(
     app.middleware_stack = None
 
     # Remove all auth middleware and add real AuthMiddleware
-    app.user_middleware = [m for m in app.user_middleware if m.cls != AuthMiddleware]
+    app.user_middleware = [m for m in app.user_middleware if getattr(m.cls, "__name__", "") != AuthMiddleware.__name__]
     app.add_middleware(AuthMiddleware)
 
     # Rebuild middleware stack

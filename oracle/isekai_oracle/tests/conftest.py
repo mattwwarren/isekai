@@ -510,7 +510,8 @@ class TestAuthMiddleware(BaseHTTPMiddleware):
                 role=user_role,
             )
 
-        return await call_next(request)
+        response: Response = await call_next(request)
+        return response
 
 
 @pytest.fixture
@@ -563,7 +564,7 @@ async def client_bypass_auth(
     app.middleware_stack = None
 
     # Remove AuthMiddleware if present and add TestAuthMiddleware that injects test user
-    app.user_middleware = [m for m in app.user_middleware if m.cls != AuthMiddleware]
+    app.user_middleware = [m for m in app.user_middleware if getattr(m.cls, "__name__", "") != AuthMiddleware.__name__]
     app.add_middleware(TestAuthMiddleware)
 
     # Need to rebuild the middleware stack
@@ -690,7 +691,7 @@ async def client(
     app.middleware_stack = None
 
     # Remove AuthMiddleware if present and add TestAuthMiddleware that injects test user
-    app.user_middleware = [m for m in app.user_middleware if m.cls != AuthMiddleware]
+    app.user_middleware = [m for m in app.user_middleware if getattr(m.cls, "__name__", "") != AuthMiddleware.__name__]
     app.add_middleware(TestAuthMiddleware)
 
     # Need to rebuild the middleware stack
@@ -727,7 +728,8 @@ async def test_user(client: AsyncClient) -> dict[str, Any]:
         },
     )
     assert response.status_code == HTTPStatus.CREATED
-    return response.json()
+    data: dict[str, Any] = response.json()
+    return data
 
 
 @pytest.fixture
@@ -742,7 +744,8 @@ async def test_organization(client: AsyncClient) -> dict[str, Any]:
         json={"name": "Test Organization"},
     )
     assert response.status_code == HTTPStatus.CREATED
-    return response.json()
+    data: dict[str, Any] = response.json()
+    return data
 
 
 @pytest.fixture

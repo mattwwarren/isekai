@@ -45,7 +45,7 @@ Usage:
 
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Annotated, TypeVar
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
@@ -62,8 +62,6 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.models.membership import Membership, MembershipRole
 
 LOGGER = logging.getLogger(__name__)
-
-T = TypeVar("T")
 
 # Public endpoints that don't require tenant isolation
 # These paths are accessible without authentication or tenant context
@@ -422,7 +420,8 @@ def get_tenant_context(request: Request) -> TenantContext:
 TenantDep = Annotated[TenantContext, Depends(get_tenant_context)]
 
 
-def add_tenant_filter(
+# The `tuple[Any, ...]` bound mirrors SQLAlchemy's own `_TP` bound on `Select`.
+def add_tenant_filter[T: tuple[Any, ...]](
     statement: Select[T],
     tenant: TenantContext,
     organization_column: ColumnElement[UUID],

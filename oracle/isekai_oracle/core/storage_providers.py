@@ -571,12 +571,13 @@ class AzureBlobStorageService:
         try:
             download_stream = await blob_client.download_blob()
             data: bytes = await download_stream.readall()
-            return data
         except AzureResourceNotFoundError:
             return None
         except Exception as e:
             storage_error = f"Failed to download from Azure Blob Storage: {e}"
             raise StorageError(storage_error) from e
+        else:
+            return data
 
     async def delete(
         self,
