@@ -83,32 +83,82 @@ func test_the_server_spawns_an_actor_the_client_can_see() -> void:
 	)
 
 
-func test_an_authoritative_move_replicates_to_the_client() -> void:
+## D-AUTH gives a player's own body's position authority to the owning peer,
+## not the server (see the split-authority test below) — so the authoritative
+## write for a player's position now originates on the client, not the
+## server, and this asserts the replication direction that actually matches.
+func test_an_authoritative_move_replicates_from_the_owning_peer() -> void:
+	await _connect()
+	var peer_id := _client_api.get_unique_id()
+	_server_arena.spawn_player(peer_id)
+	await _pump_until(func() -> bool: return _client_arena.actor_for_peer(peer_id) != null)
+
+	var client_actor: Actor = _client_arena.actor_for_peer(peer_id)
+	var moved := Vector2(128.0, -64.0)
+	client_actor.position = moved
+	await _pump_until(
+		func() -> bool:
+			var mirror: Actor = _server_arena.actor_for_peer(peer_id)
+			return mirror != null and mirror.position.distance_to(moved) < POSITION_EPSILON
+	)
+
+	var server_actor: Actor = _server_arena.actor_for_peer(peer_id)
+	assert_object(server_actor).is_not_null()
+	(
+		assert_float(server_actor.position.distance_to(client_actor.position))
+		. override_failure_message(
+			(
+				"server sees %s, client holds %s"
+				% [str(server_actor.position), str(client_actor.position)]
+			)
+		)
+		. is_less(POSITION_EPSILON)
+	)
+
+
+## D-AUTH splits one Godot flag two ways: movement/stamina authority belongs
+## to the owning peer, verb resolution stays the server's. The position-write
+## test above bypasses the input/authority path entirely, so it cannot catch
+## a regression here — this one drives movement through the real mechanism a
+## second peer actually uses: its own local `MovementComponent` ticking under
+## its own multiplayer authority.
+func test_a_non_host_peers_own_body_is_its_own_movement_authority() -> void:
 	await _connect()
 	var peer_id := _client_api.get_unique_id()
 	_server_arena.spawn_player(peer_id)
 	await _pump_until(func() -> bool: return _client_arena.actor_for_peer(peer_id) != null)
 
 	var server_actor: Actor = _server_arena.actor_for_peer(peer_id)
-	var moved := Vector2(128.0, -64.0)
-	server_actor.position = moved
-	await _pump_until(
-		func() -> bool:
-			var mirror: Actor = _client_arena.actor_for_peer(peer_id)
-			return mirror != null and mirror.position.distance_to(moved) < POSITION_EPSILON
+	(
+		assert_int(server_actor.get_multiplayer_authority())
+		. override_failure_message("movement/stamina authority must belong to the owning peer")
+		. is_equal(peer_id)
+	)
+	(
+		assert_int(server_actor.verb_controller.get_multiplayer_authority())
+		. override_failure_message(
+			"verb resolution must stay server-authoritative regardless of who owns movement"
+		)
+		. is_equal(1)
 	)
 
 	var client_actor: Actor = _client_arena.actor_for_peer(peer_id)
-	assert_object(client_actor).is_not_null()
+	await _pump_until(func() -> bool: return client_actor.is_multiplayer_authority())
 	(
-		assert_float(client_actor.position.distance_to(server_actor.position))
+		assert_bool(client_actor.is_multiplayer_authority())
 		. override_failure_message(
-			(
-				"client sees %s, server holds %s"
-				% [str(client_actor.position), str(server_actor.position)]
-			)
+			"a real second peer's own copy of its body must be its own movement authority"
 		)
-		. is_less(POSITION_EPSILON)
+		. is_true()
+	)
+
+	var start := client_actor.position
+	client_actor.movement_component.input_direction = Vector2.RIGHT
+	client_actor.movement_component._physics_process(1.0 / 60.0)
+	(
+		assert_vector(client_actor.position)
+		. override_failure_message("a real second peer's own player square must be able to move")
+		. is_not_equal(start)
 	)
 
 
