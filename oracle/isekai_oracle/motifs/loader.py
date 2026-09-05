@@ -1,4 +1,4 @@
-"""Read the shipped motifs off disk and hand them to the compiler unchanged.
+"""Read the shipped motifs off package data and hand them to the compiler unchanged.
 
 YAML is a source of dicts and nothing more (D-MOTIF): this module never
 interprets a field, so a shipped motif and a model-mined one are the same
@@ -7,32 +7,35 @@ document by the time either reaches ``compile_motif``.
 
 from __future__ import annotations
 
-from pathlib import Path
+import importlib.resources
+from importlib.resources.abc import Traversable
 from typing import Any
 
 import yaml
 
 from isekai_oracle.motifs.compiler import CompiledMotif, MotifCompileError, compile_motif
 
-ORACLE_MOTIFS_DIR = Path(__file__).resolve().parents[2] / "motifs"
+MOTIFS_PACKAGE = "isekai_oracle.motifs"
 
 
-def load_yaml_motif(path: Path) -> dict[str, Any]:
-    doc = yaml.safe_load(path.read_text())
+def load_yaml_motif(resource: Traversable) -> dict[str, Any]:
+    doc = yaml.safe_load(resource.read_text())
     if not isinstance(doc, dict):
-        msg = f"{path.name}: expected a mapping, got {type(doc).__name__}"
+        msg = f"{resource.name}: expected a mapping, got {type(doc).__name__}"
         raise MotifCompileError(msg)
     return doc
 
 
-def load_shipped_motifs(directory: Path | None = None) -> list[CompiledMotif]:
-    """Compile every ``*.yaml`` in the shipped motif directory, in filename order."""
-    root = ORACLE_MOTIFS_DIR if directory is None else directory
+def load_shipped_motifs(directory: Traversable | None = None) -> list[CompiledMotif]:
+    """Compile every ``*.yaml`` shipped as package data, in filename order."""
+    root = importlib.resources.files(MOTIFS_PACKAGE) if directory is None else directory
+    resources = sorted((r for r in root.iterdir() if r.name.endswith(".yaml")), key=lambda r: r.name)
     compiled: list[CompiledMotif] = []
-    for path in sorted(root.glob("*.yaml")):
-        doc = load_yaml_motif(path)
-        if doc.get("id") != path.stem:
-            msg = f"{path.name}: id {doc.get('id')!r} does not match the filename"
+    for resource in resources:
+        doc = load_yaml_motif(resource)
+        stem = resource.name.removesuffix(".yaml")
+        if doc.get("id") != stem:
+            msg = f"{resource.name}: id {doc.get('id')!r} does not match the filename"
             raise MotifCompileError(msg)
         compiled.append(compile_motif(doc))
     return compiled

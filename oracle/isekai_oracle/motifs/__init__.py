@@ -4,11 +4,11 @@ from isekai_oracle.motifs.compiler import CompiledMotif, MotifCompileError, Moti
 from isekai_oracle.motifs.conditions import evaluate_condition
 from isekai_oracle.motifs.engine import MotifEngine, replay
 from isekai_oracle.motifs.evaluators import Hit
-from isekai_oracle.motifs.loader import ORACLE_MOTIFS_DIR, load_shipped_motifs, load_yaml_motif
+from isekai_oracle.motifs.loader import MOTIFS_PACKAGE, load_shipped_motifs, load_yaml_motif
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker, difficulty_tier
 
 __all__ = [
-    "ORACLE_MOTIFS_DIR",
+    "MOTIFS_PACKAGE",
     "CompiledMotif",
     "Hit",
     "MotifCompileError",

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.resources
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from isekai_oracle.motifs import ORACLE_MOTIFS_DIR, MotifCompileError, load_shipped_motifs
+from isekai_oracle.motifs import MOTIFS_PACKAGE, MotifCompileError, load_shipped_motifs
 
 SHIPPED: dict[str, dict[str, Any]] = {
     "dodge_then_strike": {
@@ -131,7 +132,8 @@ def test_every_yaml_file_compiles() -> None:
 
 
 def test_one_file_per_shipped_motif() -> None:
-    stems = sorted(path.stem for path in ORACLE_MOTIFS_DIR.glob("*.yaml"))
+    resources = importlib.resources.files(MOTIFS_PACKAGE)
+    stems = sorted(r.name.removesuffix(".yaml") for r in resources.iterdir() if r.name.endswith(".yaml"))
 
     assert stems == sorted(SHIPPED)
 
