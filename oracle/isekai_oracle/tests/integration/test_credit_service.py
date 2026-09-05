@@ -225,9 +225,7 @@ class TestIngestOrdering:
         assert deltas[0].credit == pytest.approx(use_count_delta(earlier_fail))
         assert deltas[0].use_count == pytest.approx(use_count_delta(earlier_fail))
         assert deltas[1].credit == pytest.approx(use_count_delta(later_success))
-        assert deltas[1].use_count == pytest.approx(
-            use_count_delta(earlier_fail) + use_count_delta(later_success)
-        )
+        assert deltas[1].use_count == pytest.approx(use_count_delta(earlier_fail) + use_count_delta(later_success))
 
 
 class TestIngestLockOrdering:

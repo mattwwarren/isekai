@@ -78,9 +78,7 @@ async def _lock_proficiency_row(session: AsyncSession, actor: str, verb: Verb) -
     return row
 
 
-async def _lock_rows(
-    session: AsyncSession, pairs: list[tuple[str, Verb]]
-) -> dict[tuple[str, Verb], VerbProficiency]:
+async def _lock_rows(session: AsyncSession, pairs: list[tuple[str, Verb]]) -> dict[tuple[str, Verb], VerbProficiency]:
     """Lock every ``(actor, verb)`` row in ``pairs``, sorted internally.
 
     Sorting inside the function (mirroring ``_claim_events``) means any
