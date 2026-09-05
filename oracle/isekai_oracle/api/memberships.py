@@ -7,11 +7,12 @@ from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import apaginate
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlmodel import col
 
 from isekai_oracle.core.activity_logging import ActivityAction, log_activity_decorator
 from isekai_oracle.core.pagination import ParamsDep
 from isekai_oracle.core.permissions import RequireAdmin, RequireOwner
-from isekai_oracle.core.tenants import TenantDep, add_tenant_filter
+from isekai_oracle.core.tenants import TenantDep
 from isekai_oracle.db.session import SessionDep
 from isekai_oracle.models.membership import (
     Membership,
@@ -74,11 +75,12 @@ async def list_memberships_endpoint(
     params: ParamsDep,
     tenant: TenantDep,
 ) -> Page[MembershipRead]:
-    """List memberships for the authenticated user's current organization."""
-    stmt = add_tenant_filter(
-        select(Membership).order_by(Membership.created_at),
-        tenant,
-        Membership.organization_id,  # type: ignore[arg-type]
+    """List memberships in organizations the authenticated user belongs to."""
+    user_org_ids = select(Membership.organization_id).where(col(Membership.user_id) == tenant.user_id)
+    stmt = (
+        select(Membership)
+        .where(col(Membership.organization_id).in_(user_org_ids))
+        .order_by(Membership.created_at)
     )
     return await apaginate(session, stmt, params)
 
