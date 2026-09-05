@@ -72,6 +72,9 @@ PUBLIC_ENDPOINTS = [
     "/openapi.json",
     "/redoc",
     "/metrics",
+    # The game client is a world, not an organization: it holds no tenant
+    # identity to isolate on (RFC 0001 D-FLOOR).
+    "/worlds",
 ]
 
 

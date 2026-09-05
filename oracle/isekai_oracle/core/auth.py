@@ -778,7 +778,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # Public endpoints don't require authentication
         # Customize this list based on your needs
-        public_paths = ["/health", "/ping", "/docs", "/openapi.json", "/metrics"]
+        public_paths = ["/health", "/ping", "/docs", "/openapi.json", "/metrics", "/worlds"]
         if any(request.url.path.startswith(path) for path in public_paths):
             request.state.user = None
             return await call_next(request)

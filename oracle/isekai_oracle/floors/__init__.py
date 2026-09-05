@@ -19,6 +19,7 @@ from isekai_oracle.floors.persona_source import PersonaFlavor, PersonaSource, Re
 from isekai_oracle.floors.personas import generate_personas
 from isekai_oracle.floors.roster import generate_roster
 from isekai_oracle.floors.rumors import assign_persona_rumors, generate_rumor_pool
+from isekai_oracle.floors.service import generate_floor, on_floor_entered, seed_for_world
 
 __all__ = [
     "Layout",
@@ -30,12 +31,15 @@ __all__ = [
     "build_floor_document",
     "chamber_count",
     "extra_edges",
+    "generate_floor",
     "generate_layout",
     "generate_personas",
     "generate_roster",
     "generate_rumor_pool",
     "hostiles_per_room",
+    "on_floor_entered",
     "persona_count",
     "rumor_count",
+    "seed_for_world",
     "telegraph_tier",
 ]

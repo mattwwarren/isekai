@@ -17,7 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract.common import Outcome, Verb
+from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import verb_proficiency_updates_total
+from isekai_oracle.floors import service as floor_service
+from isekai_oracle.floors.service import on_floor_entered
+from isekai_oracle.models.actor_progress import ActorProgress
+from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.services.credit import (
@@ -26,7 +31,7 @@ from isekai_oracle.services.credit import (
     use_count_delta,
 )
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
-from isekai_oracle.tests.helpers import make_ctx, make_event
+from isekai_oracle.tests.helpers import capture_logs, logged_events, make_ctx, make_event
 
 
 def _actor() -> str:
@@ -369,6 +374,118 @@ class TestGetVerbProficiencies:
     @pytest.mark.asyncio
     async def test_unknown_actor_returns_empty(self, session: AsyncSession) -> None:
         assert await get_verb_proficiencies(session, _actor()) == {}
+
+
+async def _floor_records(session: AsyncSession, floor: int) -> int:
+    result = await session.execute(
+        select(func.count())
+        .select_from(FloorRecord)
+        .where(col(FloorRecord.world) == settings.world_id, col(FloorRecord.floor) == floor)
+    )
+    return int(result.scalar_one())
+
+
+async def _progress(session: AsyncSession, actor: str) -> ActorProgress | None:
+    result = await session.execute(select(ActorProgress).where(col(ActorProgress.actor) == actor))
+    row: ActorProgress | None = result.scalar_one_or_none()
+    return row
+
+
+class TestIngestAdvancesActorProgress:
+    @pytest.mark.asyncio
+    async def test_the_deepest_floor_in_the_batch_becomes_the_actors_progress(self, session: AsyncSession) -> None:
+        actor = _actor()
+
+        await ingest(
+            session,
+            [
+                make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=2)),
+                make_event(actor=actor, t_ms=2000, ctx=make_ctx(floor=5)),
+                make_event(actor=actor, t_ms=3000, ctx=make_ctx(floor=3)),
+            ],
+        )
+
+        row = await _progress(session, actor)
+        assert row is not None
+        assert row.last_seen_floor == 5
+
+    @pytest.mark.asyncio
+    async def test_progress_never_moves_backwards(self, session: AsyncSession) -> None:
+        """A late-arriving event from a shallower floor is not a retreat."""
+        actor = _actor()
+
+        await ingest(session, [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=5))])
+        await ingest(session, [make_event(actor=actor, t_ms=2000, ctx=make_ctx(floor=2))])
+
+        row = await _progress(session, actor)
+        assert row is not None
+        assert row.last_seen_floor == 5
+
+    @pytest.mark.asyncio
+    async def test_entering_a_deeper_floor_generates_the_next_one(self, session: AsyncSession) -> None:
+        actor = _actor()
+
+        await ingest(session, [make_event(actor=actor, ctx=make_ctx(floor=6))])
+
+        assert await _floor_records(session, 7) == 1
+
+
+class TestIngestFloorGenerationFailure:
+    @pytest.mark.asyncio
+    async def test_a_failed_generation_neither_rolls_back_credit_nor_reaches_the_caller(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The fan-out runs after ingest's own commit, so it cannot undo it.
+
+        A floor the oracle failed to build must not cost the player the credit
+        they already earned, and must not surface as an ingest error either.
+        """
+
+        async def explode(*_args: object, **_kwargs: object) -> None:
+            msg = "the oracle is having a day"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr("isekai_oracle.floors.service.generate_floor", explode)
+        actor = _actor()
+        event = make_event(actor=actor, verb=Verb.DODGE, ctx=make_ctx(floor=6))
+
+        with capture_logs(floor_service.LOGGER) as records:
+            deltas = await ingest(session, [event])
+
+        assert len(deltas) == 1
+        assert deltas[0].credit == pytest.approx(use_count_delta(event))
+        row = await _progress(session, actor)
+        assert row is not None
+        assert row.last_seen_floor == 6
+        assert await _floor_records(session, 7) == 0
+        assert "floor_generation_failed" in logged_events(records)
+
+    @pytest.mark.asyncio
+    async def test_the_endpoint_trigger_still_recovers_the_missed_floor(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why both triggers exist: the endpoint keys on the row, not on progress.
+
+        After a failed fan-out the actor's progress has already advanced, so a
+        further ingest at the same depth will not retry. The floor-entered
+        endpoint asks "does floor N+1 exist" instead, so it still recovers.
+        """
+
+        async def explode(*_args: object, **_kwargs: object) -> None:
+            msg = "the oracle is having a day"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr("isekai_oracle.floors.service.generate_floor", explode)
+        actor = _actor()
+        await ingest(session, [make_event(actor=actor, ctx=make_ctx(floor=6))])
+        assert await _floor_records(session, 7) == 0
+
+        monkeypatch.undo()
+        await on_floor_entered(session, settings.world_id, 6)
+
+        assert await _floor_records(session, 7) == 1
 
 
 class TestIngestMetrics:

@@ -14,7 +14,11 @@ from sqlmodel import SQLModel
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # disable_existing_loggers defaults to True, which silently sets
+    # `disabled = True` on every logger already imported -- every
+    # isekai_oracle.* logger, when migrations run in-process as they do in the
+    # test suite. Application logging then vanishes with no error anywhere.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 if config.get_main_option("sqlalchemy.url") in {
     "",

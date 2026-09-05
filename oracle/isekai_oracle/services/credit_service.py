@@ -1,7 +1,13 @@
 """Event ingest and proficiency persistence (RFC 0001 D-CREDIT, R9).
 
 The math lives in :mod:`isekai_oracle.services.credit`; this module owns only
-the ordering, the idempotency ledger, the row lock, and the writes.
+the ordering, the idempotency ledger, the row locks, and the writes.
+
+Ingest also advances each actor's recorded depth, which is what tells the
+oracle to build the floor below (D-FLOOR). That generation runs *after* the
+commit, in its own session, so a floor that fails to build cannot roll back
+the credit the player already earned. Two tables are now locked in one
+transaction, so ``db/LOCK_ORDER.md`` fixes the order between them.
 """
 
 from __future__ import annotations
@@ -16,8 +22,12 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
+from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import verb_proficiency_updates_total
+from isekai_oracle.db import session as db_session
+from isekai_oracle.floors.service import on_floor_entered
+from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta, VerbProficiency
 from isekai_oracle.services.credit import proficiency_from_use_count, use_count_delta
@@ -93,6 +103,64 @@ async def _lock_rows(session: AsyncSession, pairs: list[tuple[str, Verb]]) -> di
     return locked
 
 
+async def _lock_actor_progress_rows(session: AsyncSession, actors: set[str]) -> dict[str, ActorProgress]:
+    """Lock every actor's progress row, sorted by ``actor``, creating it first.
+
+    Sorted internally for the same reason ``_lock_rows`` is, and taken before
+    it: ``db/LOCK_ORDER.md`` ranks ``actor_progress`` ahead of
+    ``verb_proficiency`` so two transactions touching both cannot form the
+    circular wait a Postgres deadlock needs.
+    """
+    locked: dict[str, ActorProgress] = {}
+    for actor in sorted(actors):
+        await session.execute(
+            pg_insert(ActorProgress).values(actor=actor).on_conflict_do_nothing(index_elements=["actor"])
+        )
+        result = await session.execute(
+            select(ActorProgress)
+            .where(col(ActorProgress.actor) == actor)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        locked[actor] = result.scalar_one()
+    return locked
+
+
+def _advance_progress(rows: dict[str, ActorProgress], events: list[Event]) -> list[int]:
+    """Move each actor to the deepest floor in the batch, returning the floors reached.
+
+    Depth only ever increases: a late event from a shallower floor is a
+    reordering, not a retreat, and re-triggering generation for a floor the
+    player has already left would be work with nothing waiting on it.
+    """
+    deepest: dict[str, int] = defaultdict(int)
+    for event in events:
+        deepest[event.actor] = max(deepest[event.actor], event.ctx.floor)
+
+    reached: list[int] = []
+    for actor, floor in deepest.items():
+        row = rows[actor]
+        if floor > row.last_seen_floor:
+            row.last_seen_floor = floor
+            reached.append(floor)
+    return reached
+
+
+async def _generate_floors_below(floors: list[int]) -> None:
+    """Build the floor under each newly reached depth, in a session of our own.
+
+    Opened after ``ingest``'s commit and never reusing its session: the whole
+    point is that a floor failing to build cannot undo credit that has already
+    landed. ``on_floor_entered`` swallows its own failures, so this returns
+    normally even when nothing was generated.
+    """
+    if not floors:
+        return
+    async with db_session.async_session_maker() as fanout_session:
+        for floor in sorted(set(floors)):
+            await on_floor_entered(fanout_session, settings.world_id, floor)
+
+
 async def _claim_events(session: AsyncSession, event_ids: set[str]) -> dict[str, bool]:
     """Claim every event id in ``event_ids``, in canonical sorted order.
 
@@ -142,6 +210,11 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
     them. See ``_lock_rows``. Duplicate detection runs first so an
     all-duplicate batch (a pure backfill replay) takes zero row locks, instead
     of locking every pair in the input only to credit none of them.
+
+    Each surviving actor's ``actor_progress`` row is locked first, ahead of
+    ``verb_proficiency``, per ``db/LOCK_ORDER.md``. Any actor whose depth
+    increased triggers generation of the floor below — after the commit, in a
+    separate session, and never raising into this function's return.
     """
     deltas: list[ProficiencyDelta] = []
     skipped_duplicates = 0
@@ -158,6 +231,7 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
             seen_ids.add(event.id)
             surviving.append(event)
 
+    progress_rows = await _lock_actor_progress_rows(session, {event.actor for event in surviving})
     pairs = list({(event.actor, event.verb) for event in surviving})
     locked_rows = await _lock_rows(session, pairs)
 
@@ -165,7 +239,11 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
         row = locked_rows[(event.actor, event.verb)]
         deltas.append(await _credit_event(event, row))
 
+    reached = _advance_progress(progress_rows, surviving)
+
     await session.commit()
+
+    await _generate_floors_below(reached)
 
     # Metrics after the commit succeeds, per core/metrics.py's usage guidelines:
     # a counter incremented for a write that then rolls back is a lie.
