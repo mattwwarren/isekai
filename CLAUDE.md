@@ -39,6 +39,8 @@ cross-cutting config.
 
 - Godot: `~/.local/bin/godot` (4.7.2 stable official). Headless runs need no
   editor. Lint: `gdlint`, `gdformat` (uv tool). Tests: gdUnit4, headless.
+- Playtest capture (a scripted run, as frames — needs a display, not headless):
+  `godot --path game res://tools/play/play_main.tscn --write-movie <dir>/f.png --fixed-fps 30 --quit-after 420`
 - Oracle: `uv`, `ruff check`, `mypy --strict`, `pytest`. Postgres in a local
   docker container per the template's quickstart.
 - Contract lint/type gate: `uv tool run ruff check contract/scripts`,

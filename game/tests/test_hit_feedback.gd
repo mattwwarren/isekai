@@ -23,9 +23,7 @@ func before_test() -> void:
 	DamageNumbers.clear()
 	_player = auto_free(TestSupport.make_player())
 	add_child(_player)
-	_enemy = auto_free(TestSupport.make_enemy())
-	add_child(_enemy)
-	_enemy.global_position = _player.global_position + Vector2(40.0, 0.0)
+	_enemy = _spawn_quiet_enemy("enemy:test", Vector2(40.0, 0.0))
 
 
 func after_test() -> void:
@@ -231,9 +229,7 @@ func test_damage_number_pool_caps_at_eight_live_and_recycles_the_oldest() -> voi
 
 
 func test_two_hits_in_one_frame_each_flash_and_number_but_hit_stop_arms_once() -> void:
-	var west := auto_free(TestSupport.make_enemy("enemy:west")) as EnemySquare
-	add_child(west)
-	west.global_position = _player.global_position - Vector2(40.0, 0.0)
+	var west := _spawn_quiet_enemy("enemy:west", Vector2(-40.0, 0.0))
 
 	_player.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _enemy})
 	west.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
@@ -255,6 +251,19 @@ func test_two_hits_in_one_frame_each_flash_and_number_but_hit_stop_arms_once() -
 		. override_failure_message("two bodies struck in one frame share one viewport freeze")
 		. is_equal(1)
 	)
+
+
+## Every case here awaits real frames, and an enemy left to its own devices will
+## spend them attacking — which lands verbs this suite never asked for and adds
+## flashes and numbers to the ones it is counting. `_physics_process` is the
+## only thing driving `EnemySquare.tick()`, so switching it off leaves the body
+## fully intact as a target while making the frames deterministic.
+func _spawn_quiet_enemy(actor_id: String, offset: Vector2) -> EnemySquare:
+	var enemy := auto_free(TestSupport.make_enemy(actor_id)) as EnemySquare
+	add_child(enemy)
+	enemy.set_physics_process(false)
+	enemy.global_position = _player.global_position + offset
+	return enemy
 
 
 ## The component diffs hp/will in its own `_process`, which runs after the parent

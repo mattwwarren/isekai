@@ -60,9 +60,15 @@ static func stylebox_color(actor: Actor, bar: String, box: String) -> Color:
 static func assert_color(
 	suite: GdUnitTestSuite, actual: Color, expected: Color, message: String
 ) -> void:
-	suite.assert_float(actual.r).override_failure_message(message).is_equal_approx(expected.r, 0.002)
-	suite.assert_float(actual.g).override_failure_message(message).is_equal_approx(expected.g, 0.002)
-	suite.assert_float(actual.b).override_failure_message(message).is_equal_approx(expected.b, 0.002)
+	suite.assert_float(actual.r).override_failure_message(message).is_equal_approx(
+		expected.r, 0.002
+	)
+	suite.assert_float(actual.g).override_failure_message(message).is_equal_approx(
+		expected.g, 0.002
+	)
+	suite.assert_float(actual.b).override_failure_message(message).is_equal_approx(
+		expected.b, 0.002
+	)
 
 
 static func make_movement_component() -> MovementComponent:
