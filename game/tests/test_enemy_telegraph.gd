@@ -141,7 +141,7 @@ func test_the_enemy_approaches_and_reaches_strike_range_within_three_seconds() -
 	_enemy.global_position = _player.global_position + Vector2(0.0, -FIXTURE_PARK_PX)
 	var enemy: EnemySquare = auto_free(TestSupport.make_enemy())
 	add_child(enemy)
-	enemy.global_position = _player.global_position + GameBootstrap.ENEMY_START
+	enemy.global_position = _player.global_position + TestSupport.ENEMY_START_OFFSET
 	var reached := false
 	for _frame in APPROACH_BUDGET_FRAMES:
 		if enemy.state == EnemySquare.State.TELEGRAPH:

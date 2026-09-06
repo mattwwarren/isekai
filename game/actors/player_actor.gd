@@ -43,6 +43,7 @@ func _ready() -> void:
 	if is_local_player():
 		_attach_local_camera()
 		_attach_attention_line()
+		_attach_warp_menu()
 
 
 func _physics_process(_delta: float) -> void:
@@ -90,6 +91,17 @@ func _attach_attention_line() -> void:
 	line.owner_actor = self
 	line.ttl_ms = verb_controller.social_params.observed_by_ttl_ms
 	add_child(line)
+
+
+## Third of the same kind: where the local player has been is the local
+## player's screen's business, so the menu is attached here rather than baked
+## into the replicated scene every peer receives.
+func _attach_warp_menu() -> void:
+	var menu := WarpMenu.new()
+	menu.name = "WarpMenu"
+	menu.arena = Arena.containing(self)
+	menu.player = self
+	add_child(menu)
 
 
 func _update_body_visual() -> void:
