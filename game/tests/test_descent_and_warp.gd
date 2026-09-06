@@ -30,6 +30,29 @@ func test_the_first_floor_is_built_and_indexed_on_startup() -> void:
 	assert_bool(_checkpoint() != null).override_failure_message("no checkpoint").is_true()
 
 
+## Draw order is child order in a `Node2D`, and a floor appended after `Actors`
+## paints its room and corridor fills over every body standing on it — the
+## player and the hollows go invisible until they walk into a gap.
+func test_the_floor_is_drawn_under_the_actors_standing_on_it() -> void:
+	var floor_root := _arena.get_node_or_null("Floor")
+	assert_bool(floor_root != null).override_failure_message("no floor was built").is_true()
+	if floor_root == null:
+		return
+	(
+		assert_int(_arena.actors.get_index())
+		. override_failure_message("the floor is drawn over the actors standing on it")
+		. is_greater(floor_root.get_index())
+	)
+	# The other end of the same sandwich: a real floor replaces the placeholder
+	# ground (D-FLOOR), so pushing it all the way to index 0 would fix the actors
+	# by burying the floor under `FloorFill` instead.
+	(
+		assert_int(floor_root.get_index())
+		. override_failure_message("the placeholder ground is drawn over the real floor")
+		. is_greater(_arena.get_node("FloorFill").get_index())
+	)
+
+
 ## The stairs are the floor's ending, not a shortcut past it: while anything
 ## hostile still stands, touching them does nothing.
 func test_the_stairs_are_inert_until_the_floor_is_clear() -> void:

@@ -134,6 +134,13 @@ func build_floor(doc: Dictionary) -> void:
 	var built := FloorBuilder.build(doc)
 	_floor_root = built["root"]
 	add_child(_floor_root)
+	# `add_child` appends, which would put the whole floor after `Actors` in the
+	# child list and so draw its room and corridor fills over every body on it —
+	# the player and the hollows are invisible until they walk into a gap. Slotted
+	# immediately ahead of `Actors` rather than at index 0: the real floor is
+	# meant to cover `FloorFill`/`FloorBorder`, the placeholder ground it
+	# replaces (D-FLOOR), and index 0 would bury it under them instead.
+	move_child(_floor_root, actors.get_index())
 	var centers: Dictionary = built["room_centers"]
 
 	_dispatch_spawns(doc, centers)
