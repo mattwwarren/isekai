@@ -11,7 +11,7 @@ import math
 import pytest
 
 from isekai_oracle.contract.common import ATTRIBUTES, TARGET_PATHS, Outcome, TargetKind, Verb
-from isekai_oracle.services.credit import (
+from isekai_oracle.domain.credit import (
     BASE_CURVES,
     DIFFICULTY_MAX,
     DIFFICULTY_MIN,
