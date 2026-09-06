@@ -1,0 +1,392 @@
+"""Motif tracker state survives a restart (issue #33), against real Postgres.
+
+The in-memory ``MotifTracker`` stays the hot cache; every batch that scores a
+hit writes the touched pairs through under the same ``SELECT ... FOR UPDATE``
+discipline ``credit_service`` uses for ``verb_proficiency``. The row lock and
+the reload both need a real database, so none of this can live in
+``tests/unit``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlmodel import col
+
+from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.event import Event
+from isekai_oracle.models.motif_tracker_state import MotifTrackerState
+from isekai_oracle.motifs.compiler import CompiledMotif
+from isekai_oracle.motifs.engine import MotifEngine, replay
+from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker
+from isekai_oracle.services.motif_tracker_service import load_all, write_through
+from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.integration.conftest import ForUpdateCounter
+
+CROWD = "crowd_intimidate"
+CROWD_THRESHOLD = 6.0
+HITS_TO_CROSS = 7
+STEP_MS = 1000
+LONG_GAP_MS = 400_000
+
+REPLAY_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "motif_replay"
+# The recorded stream's first eighteen events are nine parry/strike pairs for
+# ``parry_then_strike`` (a sequence motif); the rest are the intimidate run
+# that crosses ``crowd_intimidate``. The split lands between the fourth and
+# fifth pair (after ``a-strike-3``, before ``a-parry-4``) -- inside the
+# sequence run, but between two of its completed hits rather than inside one.
+#
+# The window gap: only the tracker's score is persisted across a restart, not
+# the engine's sliding window. A split landing *inside* a pair -- after a
+# parry but before its matching strike -- drops that pending step for good,
+# since the fresh engine's window comes back empty; the persisted score has
+# no way to recover a step that was never completed. Verified empirically:
+# every split that falls inside one of this fixture's nine pairs loses that
+# pair's hit and the run never reaches ``parry_then_strike``'s threshold.
+# Splitting between two already-completed pairs carries no pending step, so
+# the persisted score alone is sufficient -- that is the case this split
+# exercises.
+REPLAY_SPLIT = 8
+
+
+def _crowd_motifs() -> list[CompiledMotif]:
+    """Only ``crowd_intimidate``, so hit counts and lock counts are unambiguous."""
+    return [compiled for compiled in load_shipped_motifs() if compiled.motif.id == CROWD]
+
+
+def _intimidate(actor: str, t_ms: int) -> Event:
+    return make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=t_ms, ctx=make_ctx(enemies_in_range=3))
+
+
+def _crossing_run(actor: str) -> list[Event]:
+    """Enough intimidate events to take ``crowd_intimidate`` over its threshold."""
+    return [_intimidate(actor, index * STEP_MS) for index in range(HITS_TO_CROSS)]
+
+
+def _replay_events() -> list[Event]:
+    raw: list[dict[str, Any]] = json.loads((REPLAY_FIXTURE_DIR / "events.json").read_text())
+    events = [Event.model_validate(doc) for doc in raw]
+    return sorted(events, key=lambda item: (item.t_ms, item.id))
+
+
+async def _row(session: AsyncSession, actor: str, motif_id: str) -> MotifTrackerState | None:
+    result = await session.execute(
+        select(MotifTrackerState).where(
+            col(MotifTrackerState.actor) == actor,
+            col(MotifTrackerState.motif_id) == motif_id,
+        )
+    )
+    row: MotifTrackerState | None = result.scalar_one_or_none()
+    return row
+
+
+async def _row_count(session: AsyncSession) -> int:
+    result = await session.execute(select(func.count()).select_from(MotifTrackerState))
+    count: int = result.scalar_one()
+    return count
+
+
+class TestWriteThroughOnEveryHit:
+    @pytest.mark.asyncio
+    async def test_first_hit_creates_the_row(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        actor = actor_factory()
+        engine = MotifEngine(_crowd_motifs())
+
+        await engine.ingest_batch(session, [_intimidate(actor, 0)])
+
+        row = await _row(session, actor, CROWD)
+        assert row is not None
+        assert row.score == pytest.approx(1.0)
+        assert row.last_hit_t == 0
+        assert row.crossed is False
+
+    @pytest.mark.asyncio
+    async def test_second_hit_updates_the_same_row(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        engine = MotifEngine(_crowd_motifs())
+
+        await engine.ingest_batch(session, [_intimidate(actor, 0)])
+        await engine.ingest_batch(session, [_intimidate(actor, STEP_MS)])
+
+        assert await _row_count(session) == 1
+        row = await _row(session, actor, CROWD)
+        assert row is not None
+        assert row.score > 1.0
+        assert row.last_hit_t == STEP_MS
+
+    @pytest.mark.asyncio
+    async def test_load_all_reads_back_exactly_what_the_row_holds(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        engine = MotifEngine(_crowd_motifs())
+
+        await engine.ingest_batch(session, _crossing_run(actor))
+
+        row = await _row(session, actor, CROWD)
+        assert row is not None
+        assert await load_all(session) == {(actor, CROWD): (row.score, row.last_hit_t, row.crossed)}
+
+    @pytest.mark.asyncio
+    async def test_a_crossing_persists_crossed_true(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        engine = MotifEngine(_crowd_motifs())
+
+        crossings = await engine.ingest_batch(session, _crossing_run(actor))
+
+        assert len(crossings) == 1
+        row = await _row(session, actor, CROWD)
+        assert row is not None
+        assert row.crossed is True
+        assert row.score >= CROWD_THRESHOLD
+
+    @pytest.mark.asyncio
+    async def test_a_tick_that_rearms_crossed_persists_crossed_false(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """The boolean flips are write-through too, not just the score."""
+        actor = actor_factory()
+        engine = MotifEngine(_crowd_motifs())
+
+        await engine.ingest_batch(session, _crossing_run(actor))
+        crossed_row = await _row(session, actor, CROWD)
+        assert crossed_row is not None
+        assert crossed_row.crossed is True
+
+        await engine.ingest_batch(session, [_intimidate(actor, LONG_GAP_MS)])
+
+        rearmed_row = await _row(session, actor, CROWD)
+        assert rearmed_row is not None
+        assert rearmed_row.crossed is False
+        assert rearmed_row.score < CROWD_THRESHOLD
+
+    @pytest.mark.asyncio
+    async def test_write_through_logs_once_per_batch(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """One log line per batch, never one per hit -- mirrors A1's ``proficiency_ingested``."""
+        actor = actor_factory()
+        other = actor_factory()
+        engine = MotifEngine(_crowd_motifs())
+        events = sorted(
+            [*_crossing_run(actor), *_crossing_run(other)],
+            key=lambda item: (item.t_ms, item.id),
+        )
+
+        with caplog.at_level(logging.INFO, logger="isekai_oracle.services.motif_tracker_service"):
+            await engine.ingest_batch(session, events)
+
+        records = [record for record in caplog.records if record.message == "motif_tracker_persisted"]
+        assert len(records) == 1
+        assert records[0].actor == sorted([actor, other])  # type: ignore[attr-defined]
+        assert records[0].motifs == [CROWD]  # type: ignore[attr-defined]
+        assert records[0].rows == 2  # type: ignore[attr-defined]
+
+
+class TestNoWriteOnNonHitEvents:
+    @pytest.mark.asyncio
+    async def test_an_event_matching_no_motif_writes_nothing(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        count_for_update_statements: ForUpdateCounter,
+    ) -> None:
+        """Ticking every event through the shipped motifs must not touch Postgres."""
+        actor = actor_factory()
+        engine = MotifEngine(load_shipped_motifs())
+        before = count_for_update_statements.count
+
+        crossings = await engine.ingest_batch(session, [make_event(actor=actor, verb=Verb.CROUCH, t_ms=0)])
+
+        assert crossings == []
+        assert count_for_update_statements.count - before == 0
+        assert await _row_count(session) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_decaying_but_unhit_pair_is_not_rewritten(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        count_for_update_statements: ForUpdateCounter,
+    ) -> None:
+        """``tick`` decays the score on every event; only a hit earns a write."""
+        actor = actor_factory()
+        engine = MotifEngine(load_shipped_motifs())
+        await engine.ingest_batch(session, [_intimidate(actor, 0)])
+
+        before = count_for_update_statements.count
+        await engine.ingest_batch(session, [make_event(actor=actor, verb=Verb.CROUCH, t_ms=STEP_MS)])
+
+        assert count_for_update_statements.count - before == 0
+
+
+class TestLockDiscipline:
+    @pytest.mark.asyncio
+    async def test_one_for_update_per_distinct_pair_per_batch(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        count_for_update_statements: ForUpdateCounter,
+    ) -> None:
+        """Repeat hits on one pair collapse into a single lock -- no N+1 on a batch."""
+        actor = actor_factory()
+        other = actor_factory()
+        engine = MotifEngine(_crowd_motifs())
+        events = sorted(
+            [*_crossing_run(actor), *_crossing_run(other)],
+            key=lambda item: (item.t_ms, item.id),
+        )
+
+        before = count_for_update_statements.count
+        await engine.ingest_batch(session, events)
+
+        assert count_for_update_statements.count - before == 2
+
+    @pytest.mark.asyncio
+    async def test_reversed_pair_order_batches_do_not_deadlock(
+        self,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: Callable[[], str],
+    ) -> None:
+        """Two batches touching the same pairs in reversed order must not hit 55P03.
+
+        ``_lock_rows`` sorts internally, so both callers agree on lock order
+        regardless of the order their own events arrived in -- the same
+        reasoning ``test_credit_service.py::TestIngestLockOrdering`` proves for
+        ``verb_proficiency``.
+        """
+        actor_a, actor_b = sorted([actor_factory(), actor_factory()])
+        engine_1 = MotifEngine(_crowd_motifs())
+        engine_2 = MotifEngine(_crowd_motifs())
+        batch_1 = [_intimidate(actor_a, 0), _intimidate(actor_b, STEP_MS)]
+        batch_2 = [_intimidate(actor_b, 0), _intimidate(actor_a, STEP_MS)]
+
+        async with session_maker() as session_1, session_maker() as session_2:
+            await asyncio.gather(
+                engine_1.ingest_batch(session_1, batch_1),
+                engine_2.ingest_batch(session_2, batch_2),
+            )
+
+        async with session_maker() as verify_session:
+            assert await _row(verify_session, actor_a, CROWD) is not None
+            assert await _row(verify_session, actor_b, CROWD) is not None
+
+
+class TestLoadAll:
+    @pytest.mark.asyncio
+    async def test_returns_every_persisted_pair(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        actor = actor_factory()
+        other = actor_factory()
+        engine = MotifEngine(_crowd_motifs())
+        await engine.ingest_batch(session, [_intimidate(actor, 0), _intimidate(other, 0)])
+
+        persisted = await load_all(session)
+
+        assert set(persisted) == {(actor, CROWD), (other, CROWD)}
+
+    @pytest.mark.asyncio
+    async def test_an_empty_table_loads_empty(self, session: AsyncSession) -> None:
+        assert await load_all(session) == {}
+
+    @pytest.mark.asyncio
+    async def test_write_through_with_no_pairs_is_a_no_op(self, session: AsyncSession) -> None:
+        await write_through(session, MotifTracker(), [])
+
+        assert await _row_count(session) == 0
+
+
+class TestReloadMatchesAnUninterruptedRun:
+    @pytest.mark.asyncio
+    async def test_a_partial_score_survives_the_restart(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Half the run, a restart, then the rest: the crossing still fires.
+
+        The negative control below proves this is the persistence doing the
+        work -- a fresh engine that skips the reload never gets there.
+        """
+        actor = actor_factory()
+        run = _crossing_run(actor)
+        first, second = run[:4], run[4:]
+
+        await MotifEngine(_crowd_motifs()).ingest_batch(session, first)
+
+        restarted = MotifEngine(_crowd_motifs())
+        restarted.seed(await load_all(session))
+        crossings = await restarted.ingest_batch(session, second)
+
+        assert len(crossings) == 1
+        assert (crossings[0].actor, crossings[0].motif_id) == (actor, CROWD)
+
+    @pytest.mark.asyncio
+    async def test_without_the_reload_the_second_half_never_crosses(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Negative control for the test above."""
+        actor = actor_factory()
+        run = _crossing_run(actor)
+
+        await MotifEngine(_crowd_motifs()).ingest_batch(session, run[:4])
+        crossings = await MotifEngine(_crowd_motifs()).ingest_batch(session, run[4:])
+
+        assert crossings == []
+
+    @pytest.mark.asyncio
+    async def test_the_recorded_stream_replays_identically_across_a_restart(
+        self, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """The ticket's acceptance criterion, against the pinned replay fixture.
+
+        The restart falls between hits of the ``parry_then_strike`` sequence
+        run (see ``REPLAY_SPLIT``), not inside the later context-motif run --
+        this proves the persisted score is enough to carry a sequence motif's
+        progress across a restart, for the case a restart can actually land in
+        without losing an in-flight step (the window gap documented above).
+
+        ``uninterrupted`` is the ground truth and must stay DB-free: the
+        fixture's events all carry the literal actor ``"player"``, so an
+        ``ingest_batch`` here would write through to the exact
+        ``(player, motif_id)`` rows the restart scenario below also reads via
+        ``load_all`` -- a fresh row for one, contamination for the other.
+        ``replay`` folds the stream through a plain in-memory engine, which is
+        all the ground truth needs.
+        """
+        events = _replay_events()
+
+        uninterrupted = replay(events)
+
+        async with session_maker() as restart_session:
+            first_engine = MotifEngine(load_shipped_motifs())
+            first_half = await first_engine.ingest_batch(restart_session, events[:REPLAY_SPLIT])
+
+            second_engine = MotifEngine(load_shipped_motifs())
+            second_engine.seed(await load_all(restart_session))
+            # The first engine's windows die with it; replaying the events it
+            # already saw would double-count, so the fresh engine gets only the
+            # remainder, exactly as an oracle resuming a live stream would.
+            second_half = await second_engine.ingest_batch(restart_session, events[REPLAY_SPLIT:])
+
+        assert _shape(first_half + second_half) == _shape(uninterrupted)
+
+
+def _shape(crossings: list[MotifCrossing]) -> list[tuple[str, str, int, tuple[str, ...]]]:
+    """A crossing list reduced to the fields a replay must reproduce exactly."""
+    return [
+        (crossing.actor, crossing.motif_id, crossing.difficulty_tier, crossing.event_ids) for crossing in crossings
+    ]

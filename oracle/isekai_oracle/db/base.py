@@ -10,6 +10,7 @@ from isekai_oracle.models.document import Document
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.membership import Membership
+from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.user import User
 from isekai_oracle.models.verb_proficiency import VerbProficiency
@@ -22,6 +23,7 @@ __all__ = [
     "FloorRecord",
     "IngestedEvent",
     "Membership",
+    "MotifTrackerState",
     "Organization",
     "User",
     "VerbProficiency",
