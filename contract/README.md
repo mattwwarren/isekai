@@ -1,7 +1,17 @@
 # Contract
 
-JSON Schema and golden fixtures for Event, Motif, Effect, Skill, Floor — the
-one source of truth both `oracle/` and `game/` validate against.
+JSON Schema and golden fixtures for Event, Motif, Effect, Skill, Floor and
+LinkMessage — the one source of truth both `oracle/` and `game/` validate
+against.
+
+`link_message.json` is the C1 WebSocket envelope (RFC 0001 D-LINK): `{type,
+seq, payload}`, where `type` is one of `hello`, `event`, `ack`, `grant` and the
+payload shape follows from it. `seq` is monotonic from 1 within its own
+direction and never restarts on reconnect, so an `ack`'s own `seq` names its
+position in the acknowledging direction while `payload.seq` is the cumulative
+watermark it grants over the opposite one. A `grant` payload wraps `{actor,
+skill}` rather than being a bare Skill document, because a Skill carries no
+actor of its own.
 
 Clamp ranges (per-target `mul`/`add` bounds on verb, resource, attribute, and
 compositional effect parameters) are enforced by the oracle's

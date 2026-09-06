@@ -11,6 +11,9 @@ extends Node
 ## Not in common.json's $defs — local to the convert-effect shape, not part
 ## of the shared cross-side vocabulary, so there is nothing to load here.
 const CONVERT_POOLS := ["hp", "will"]
+## Same: the link envelope's four types live in link_message.json, not in the
+## shared vocabulary, because nothing but the link speaks them.
+const LINK_MESSAGE_TYPES := ["hello", "event", "ack", "grant"]
 const LAST_VERBS_LEN := 3
 const PCT_MAX := 100.0
 const NAME_MAX_LEN := 40
@@ -159,6 +162,8 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			_validate_skill(clean, "skill", errors)
 		"floor":
 			_validate_floor(clean, "floor", errors)
+		"link_message":
+			_validate_link_message(clean, "link_message", errors)
 		_:
 			errors.append("unknown document type: %s" % doc_type)
 	return errors
@@ -646,6 +651,47 @@ func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
 	_check_integer(boss, "telegraph_tier", 0.0, where, errors)
 	_check_integer(boss, "hp_max", 0.0, where, errors)
 	_check_integer(boss, "will_max", 0.0, where, errors)
+
+
+func _validate_link_message(doc: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(doc, ["type", "seq", "payload"], [], where, errors):
+		return
+	_check_enum(doc, "type", LINK_MESSAGE_TYPES, where, errors)
+	_check_integer(doc, "seq", 1.0, where, errors)
+	if not doc.has("payload") or not doc.has("type"):
+		return
+	var payload: Variant = doc["payload"]
+	var payload_where := "%s.payload" % where
+	match doc["type"]:
+		"hello":
+			_validate_link_hello(payload, payload_where, errors)
+		"event":
+			_validate_event(payload, payload_where, errors)
+		"ack":
+			_validate_link_ack(payload, payload_where, errors)
+		"grant":
+			_validate_link_grant(payload, payload_where, errors)
+
+
+func _validate_link_hello(payload: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(payload, ["world", "last_ack"], [], where, errors):
+		return
+	_check_non_empty_string(payload, "world", where, errors)
+	_check_integer(payload, "last_ack", 0.0, where, errors)
+
+
+func _validate_link_ack(payload: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(payload, ["seq"], [], where, errors):
+		return
+	_check_integer(payload, "seq", 1.0, where, errors)
+
+
+func _validate_link_grant(payload: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(payload, ["actor", "skill"], [], where, errors):
+		return
+	_check_non_empty_string(payload, "actor", where, errors)
+	if payload.has("skill"):
+		_validate_skill(payload["skill"], "%s.skill" % where, errors)
 
 
 ## Returns true whenever doc is a Dictionary, even if required-key errors were
