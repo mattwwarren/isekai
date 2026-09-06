@@ -282,6 +282,40 @@ func test_a_spawned_number_carries_a_readable_size_and_clears_the_body() -> void
 	)
 
 
+## The bug this case exists for: the lurch used to start on the same frame as the
+## freeze, so its whole out-leg — the 80ms that carries the entire 6px — played
+## behind a viewport that was not drawing, and the body was already most of the
+## way home by the time the picture came back. Stepped on the tween's own clock
+## rather than on real frames, because what is under test is where the lurch has
+## got to at a given point in the animation, and a frame's delta is not a number
+## this suite controls.
+func test_the_knockback_lurch_waits_out_the_hit_stop_freeze() -> void:
+	var params := _feedback_params()
+	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
+	# By hand rather than by awaiting a frame, so the tween is caught at exactly
+	# zero elapsed time instead of wherever the scheduler happened to leave it.
+	var component := _player.hit_feedback_component
+	component._process(0.0)
+	var tween := component.offset_tween
+	assert_object(tween).is_not_null()
+	tween.pause()
+
+	var freeze_seconds := params.strike.hit_stop_ms / 1000.0
+	tween.custom_step(freeze_seconds * 0.5)
+	(
+		assert_float(_visual_offset_of(_player).position.length())
+		. override_failure_message("a lurch spent behind a frozen viewport is a lurch nobody sees")
+		. is_equal_approx(0.0, 0.001)
+	)
+
+	tween.custom_step(freeze_seconds * 0.5 + params.strike.knockback_out_ms / 1000.0)
+	(
+		assert_float(_visual_offset_of(_player).position.length())
+		. override_failure_message("the lurch has to reach its full peak once the picture is back")
+		. is_equal_approx(params.strike.knockback_px, 0.05)
+	)
+
+
 func test_two_hits_in_one_frame_each_flash_and_number_but_hit_stop_arms_once() -> void:
 	var west := _spawn_quiet_enemy("enemy:west", Vector2(-40.0, 0.0))
 
