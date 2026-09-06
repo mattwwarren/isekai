@@ -26,6 +26,7 @@ const _MAX_CLOCK_POLL_FRAMES := 600
 
 var _player: PlayerActor
 var _enemy: EnemySquare
+var _net: TestSupport.NetLoopback
 
 
 func before_test() -> void:
@@ -38,6 +39,9 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if _net != null:
+		_net.teardown()
+		_net = null
 	EventSink.clear()
 	HitStop.reset()
 
@@ -129,6 +133,60 @@ func test_actor_style_bars_reads_the_stamina_flash_the_same_way_it_reads_the_wil
 		TestSupport.fill_color(_player, "StaminaBar"),
 		base,
 		"the bar has to go back to its own fill once the flash deadline passes"
+	)
+
+
+## The delivery half, and the reason the flash is armed off a replicated
+## breadcrumb rather than at the resolution site: `resolve()` runs on the
+## multiplayer authority and nowhere else, so a flash armed by a direct call
+## there is a flash only the authority's own process ever draws. Every case above
+## drives a listen-server player, where those two processes happen to be the same
+## one — this is the case where they are not.
+func test_a_non_authority_peer_sees_the_stamina_gate_flash_the_authority_armed() -> void:
+	_net = TestSupport.NetLoopback.new(get_tree())
+	var client_actor := await _net.spawn_client_owned_player()
+	(
+		assert_object(client_actor)
+		. override_failure_message("NetLoopback failed to spawn a client-owned player")
+		. is_not_null()
+	)
+	var server_actor: Actor = _net.server_arena.actor_for_peer(client_actor.owner_peer_id)
+	var target := TestSupport.add_enemy_to_arena(
+		_net.server_arena, "enemy:refuser", server_actor.global_position + Vector2(40.0, 0.0)
+	)
+	auto_free(target)
+	target.set_physics_process(false)
+
+	# Starved and resolved in the same tick, so the server's own regen never gets
+	# a frame to put the verb back within reach of the pool.
+	server_actor.cooldowns.clear()
+	server_actor.stamina_component.spend(server_actor.stamina_component.stamina_params.max_stamina)
+	var event: Dictionary = server_actor.verb_controller.resolve("persuade", {"target": target})
+	(
+		assert_str(event["outcome"])
+		. override_failure_message("persuade on an empty pool has to be refused on the server")
+		. is_equal("fail")
+	)
+
+	# Pumped until the flash itself is up rather than until the breadcrumb lands
+	# and then waiting a fixed number of frames after it: the window is only
+	# 100ms, so a fixed wait would be racing the deadline under test.
+	await _net.pump_until(
+		func() -> bool: return client_actor.hit_feedback_component.is_stamina_bar_flashing()
+	)
+
+	(
+		assert_bool(client_actor.hit_feedback_component.is_stamina_bar_flashing())
+		. override_failure_message(
+			"the remote peer's own bar never flashed for the refusal it observed"
+		)
+		. is_true()
+	)
+	TestSupport.assert_color(
+		self,
+		client_actor.hit_feedback_component.stamina_bar_flash_color(),
+		_SOCIAL_RING_COLORS["persuade"],
+		"a remote peer's flash carries the refused verb's own colour, not a default"
 	)
 
 
