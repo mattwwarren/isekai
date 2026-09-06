@@ -1,0 +1,8 @@
+{
+  "actor": "player:1",
+  "distribution": {
+    "skill:answering-step": 22.0,
+    "skill:second-wind": 6.0
+  },
+  "reset": false
+}

@@ -1,0 +1,7 @@
+{
+  "_reason": "An actor who dies before earning a skill still owes a debt; the empty list is legal, not a missing field.",
+  "actor": "player:2",
+  "floor": 0,
+  "pending_decay": 10.0,
+  "skills": []
+}

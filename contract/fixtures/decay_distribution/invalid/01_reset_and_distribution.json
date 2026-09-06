@@ -1,0 +1,6 @@
+{
+  "_reason": "reset and a non-empty distribution are alternatives; carrying both hides which one the service honoured.",
+  "actor": "player:1",
+  "distribution": { "skill:answering-step": 10.0 },
+  "reset": true
+}

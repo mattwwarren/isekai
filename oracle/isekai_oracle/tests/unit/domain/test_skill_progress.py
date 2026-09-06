@@ -57,8 +57,9 @@ class TestSkillProficiencyCurve:
         assert values == sorted(values)
 
     def test_it_stays_inside_the_percent_scale(self) -> None:
+        """Saturates *to* 100 in float64 rather than approaching it, and never past."""
         assert 0.0 < skill_proficiency_from_use_count(0.0) < PCT_SCALE
-        assert skill_proficiency_from_use_count(1000.0) < PCT_SCALE
+        assert skill_proficiency_from_use_count(1000.0) <= PCT_SCALE
 
 
 class TestUseCountFromProficiency:
