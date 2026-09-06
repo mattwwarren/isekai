@@ -12,7 +12,7 @@
     "stamina_pct": 40.0,
     "target_kind": "hostile",
     "target_will_pct": 70.0,
-    "distance": 1.1,
+    "distance": 44.0,
     "enemies_in_range": 1,
     "ms_since_last_verb": 300,
     "last_verbs": ["sneak", "observe", null],

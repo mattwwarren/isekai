@@ -1,0 +1,121 @@
+"""The legal range for every value a generated skill may write (D-BUDGET, D-GEN).
+
+``set`` is rejected for every target path in v0, so this table only carries
+``mul``/``add`` ranges. The compositional effects have no target path, so each
+is bounded by its own constant instead, alongside the structural constraints
+that keep a chain or a convert meaningful.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from isekai_oracle.contract.common import (
+    ATTRIBUTES,
+    RESOURCE_STATS,
+    RESOURCES,
+    VERB_PARAMS,
+    EffectOp,
+    Verb,
+)
+from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
+
+Range = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class Clamp:
+    """The legal range per operator; ``mul is None`` means multiplying that path is forbidden."""
+
+    mul: Range | None
+    add: Range
+
+
+_VERB_PARAM_CLAMPS: dict[str, Clamp] = {
+    "cost": Clamp(mul=(0.4, 1.5), add=(-15.0, 15.0)),
+    "window_ms": Clamp(mul=(0.5, 2.5), add=(-100.0, 400.0)),
+    "range": Clamp(mul=(0.6, 2.0), add=(-40.0, 120.0)),
+    "cooldown_ms": Clamp(mul=(0.3, 1.5), add=(-500.0, 500.0)),
+    "power": Clamp(mul=(0.5, 2.5), add=(-8.0, 12.0)),
+}
+
+_RESOURCE_STAT_CLAMPS: dict[str, Clamp] = {
+    "max": Clamp(mul=(0.8, 1.6), add=(-20.0, 40.0)),
+    "regen": Clamp(mul=(0.5, 2.0), add=(-5.0, 10.0)),
+}
+
+# Attributes are the character, not a knob: they may be nudged, never multiplied.
+_ATTR_CLAMP = Clamp(mul=None, add=(-5.0, 10.0))
+
+CLAMPS: dict[str, Clamp] = {
+    **{f"verb.{verb}.{param}": _VERB_PARAM_CLAMPS[param] for verb in Verb for param in VERB_PARAMS},
+    **{
+        f"resource.{resource}.{stat}": _RESOURCE_STAT_CLAMPS[stat] for resource in RESOURCES for stat in RESOURCE_STATS
+    },
+    **{f"attr.{attribute}": _ATTR_CLAMP for attribute in ATTRIBUTES},
+}
+
+CHAIN_WINDOW_MS_CLAMP: tuple[int, int] = (100, 1500)
+CONVERT_RATIO_CLAMP: Range = (0.1, 0.75)
+# Pixels, matching the game's world units.
+AURA_RADIUS_CLAMP: Range = (64.0, 320.0)
+AURA_DISPOSITION_DELTA_CLAMP: Range = (-0.5, 0.5)
+
+
+def allowed_range(target: str, op: EffectOp) -> Range | None:
+    """The legal value range for ``op`` on ``target``, or ``None`` if that pairing is forbidden."""
+    clamp = CLAMPS.get(target)
+    if clamp is None or op is EffectOp.SET:
+        return None
+    return clamp.mul if op is EffectOp.MUL else clamp.add
+
+
+def violation(effect: Effect) -> str | None:
+    """Why the effect is out of balance range, or ``None`` if it is legal."""
+    if isinstance(effect, SimpleEffect):
+        return _simple_violation(effect)
+    if isinstance(effect, ChainEffect):
+        return _chain_violation(effect)
+    if isinstance(effect, ConvertEffect):
+        return _convert_violation(effect)
+    return _aura_violation(effect)
+
+
+def _in_range(value: float, bounds: tuple[float, float]) -> bool:
+    low, high = bounds
+    return low <= value <= high
+
+
+def _simple_violation(effect: SimpleEffect) -> str | None:
+    bounds = allowed_range(effect.target, effect.op)
+    if bounds is None:
+        return f"op {effect.op.value!r} is not allowed on {effect.target!r}"
+    if not _in_range(effect.value, bounds):
+        return f"{effect.op.value} {effect.value} on {effect.target!r} is outside {bounds}"
+    return None
+
+
+def _chain_violation(effect: ChainEffect) -> str | None:
+    if effect.from_ is effect.to:
+        return "a chain must link two different verbs"
+    if effect.to is Verb.DODGE:
+        return "a chain may not open into dodge"
+    if not _in_range(effect.window_ms, CHAIN_WINDOW_MS_CLAMP):
+        return f"window_ms {effect.window_ms} is outside {CHAIN_WINDOW_MS_CLAMP}"
+    return None
+
+
+def _convert_violation(effect: ConvertEffect) -> str | None:
+    if effect.from_ == effect.to:
+        return "a convert must move between two different pools"
+    if not _in_range(effect.ratio, CONVERT_RATIO_CLAMP):
+        return f"ratio {effect.ratio} is outside {CONVERT_RATIO_CLAMP}"
+    return None
+
+
+def _aura_violation(effect: AuraEffect) -> str | None:
+    if not _in_range(effect.radius, AURA_RADIUS_CLAMP):
+        return f"radius {effect.radius} is outside {AURA_RADIUS_CLAMP}"
+    if not _in_range(effect.disposition_delta, AURA_DISPOSITION_DELTA_CLAMP):
+        return f"disposition_delta {effect.disposition_delta} is outside {AURA_DISPOSITION_DELTA_CLAMP}"
+    return None
