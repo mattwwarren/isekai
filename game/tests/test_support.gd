@@ -37,6 +37,40 @@ static func add_enemy_to_arena(arena: Arena, actor_id: String, at: Vector2) -> E
 	return enemy
 
 
+## A bar's fill/track colour, read back off the theme override `_style_bars()`
+## installed. Shared rather than private to one suite: every suite that asserts
+## on a bar's colour needs the same stylebox lookup.
+static func fill_color(actor: Actor, bar: String) -> Color:
+	return stylebox_color(actor, bar, "fill")
+
+
+static func track_color(actor: Actor, bar: String) -> Color:
+	return stylebox_color(actor, bar, "background")
+
+
+static func stylebox_color(actor: Actor, bar: String, box: String) -> Color:
+	var style := (actor.get_node(bar) as ProgressBar).get_theme_stylebox(box) as StyleBoxFlat
+	return Color.TRANSPARENT if style == null else style.bg_color
+
+
+## Component-wise rather than `is_equal`: a tinted fill is the result of a lerp,
+## so an exact-equality assertion would pin float arithmetic rather than colour.
+## Takes the calling suite because `assert_float` and `override_failure_message`
+## are instance methods on `GdUnitTestSuite`, which this class does not extend.
+static func assert_color(
+	suite: GdUnitTestSuite, actual: Color, expected: Color, message: String
+) -> void:
+	suite.assert_float(actual.r).override_failure_message(message).is_equal_approx(
+		expected.r, 0.002
+	)
+	suite.assert_float(actual.g).override_failure_message(message).is_equal_approx(
+		expected.g, 0.002
+	)
+	suite.assert_float(actual.b).override_failure_message(message).is_equal_approx(
+		expected.b, 0.002
+	)
+
+
 static func make_movement_component() -> MovementComponent:
 	var component := MovementComponent.new()
 	component.movement_params = MovementParams.new()
