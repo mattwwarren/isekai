@@ -338,9 +338,7 @@ class TestLockDiscipline:
             fired = gate.event_for(await session_2.connection(), statement_contains="SELECT actor_event_window")
             lock_rows = actor_window_service._lock_rows
 
-            async def _gated_lock_rows(
-                session: AsyncSession, actors: list[str]
-            ) -> dict[str, ActorEventWindow]:
+            async def _gated_lock_rows(session: AsyncSession, actors: list[str]) -> dict[str, ActorEventWindow]:
                 rows = await lock_rows(session, actors)
                 if session is session_1:
                     await fired.wait()
