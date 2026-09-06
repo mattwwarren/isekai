@@ -377,6 +377,8 @@ func _style_bars() -> void:
 	# Stamina keeps the theme's own track: this ticket owes it the same outline
 	# as its neighbours, not a colour nothing ever specified for it.
 	var stamina_track := _stamina_bar.get_theme_stylebox("background") as StyleBoxFlat
+	if stamina_track == null:
+		stamina_track = StyleBoxFlat.new()
 	_stamina_bar.add_theme_stylebox_override("background", _outlined(stamina_track.duplicate()))
 
 
