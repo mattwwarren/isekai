@@ -9,6 +9,10 @@ enum State { IDLE, APPROACH, TELEGRAPH, RESOLVE, COOLDOWN }
 
 const IDLE_MS := 700
 const COOLDOWN_MS := 900
+## A follower stops short rather than pressing into the body it is following —
+## a square that walks into you reads as an attack, which is the opposite of
+## what soothing it just bought.
+const FOLLOW_DISTANCE_PX := 48.0
 
 @export
 var telegraph_params: TelegraphParams = preload("res://resources/defaults/telegraph_params.tres")
@@ -44,6 +48,12 @@ func _physics_process(delta: float) -> void:
 ## tick *after* the bar fills, so a full bar is always observable.
 func tick(delta: float) -> void:
 	_elapsed_ms += delta * 1000.0
+	if is_will_broken():
+		_tick_break_state()
+		return
+	if not will_break_state.is_empty():
+		_leave_break_state()
+		return
 	match state:
 		State.IDLE:
 			if _elapsed_ms >= IDLE_MS:
@@ -68,8 +78,79 @@ func _tick_telegraph() -> void:
 func begin_telegraph(telegraph_tier: int, target: Actor) -> void:
 	current_tier = telegraph_tier
 	_telegraph_target = target
-	attack_target = target
+	aim_at(target)
 	_enter(State.TELEGRAPH)
+
+
+## `attention_id` is what an observer's attention line reads, so it has to move
+## with the target rather than being written at only some of the places a
+## target gets assigned.
+func aim_at(target: Actor) -> void:
+	attack_target = target
+	attention_id = "" if target == null else target.actor_id
+
+
+## What a broken square does with the seconds the break gave it. Only betray
+## keeps fighting, and only against the target the deceiver handed it.
+func _tick_break_state() -> void:
+	match will_break_state:
+		"flee", "extract":
+			_flee_from(attack_target)
+		"betray":
+			_tick_betrayal()
+		"follow":
+			_tick_following()
+		_:
+			_stop_moving()
+
+
+## Back to a plain hostile square with nothing carried over: the affordance
+## belongs to the yield, and every break state's target was the break's rather
+## than the square's own.
+func _leave_break_state() -> void:
+	will_break_state = ""
+	will_break_until_ms = 0
+	dialogue_affordance_open = false
+	aim_at(null)
+	_enter(State.IDLE)
+
+
+func _flee_from(pursuer: Actor) -> void:
+	if pursuer == null:
+		_stop_moving()
+		return
+	var away := global_position - pursuer.global_position
+	if away.is_zero_approx():
+		return
+	movement_component.input_direction = away.normalized()
+	movement_component.speed_scale = 1.0
+
+
+func _tick_following() -> void:
+	if attack_target == null or edge_distance_to(attack_target) <= FOLLOW_DISTANCE_PX:
+		_stop_moving()
+		return
+	_approach(attack_target)
+
+
+## Betrayal runs the ordinary approach/telegraph/cooldown cycle against a target
+## that was assigned rather than searched for — the whole point of a betrayal is
+## that the square is aimed somewhere it would never have chosen.
+func _tick_betrayal() -> void:
+	if attack_target == null:
+		_stop_moving()
+		return
+	match state:
+		State.TELEGRAPH:
+			_tick_telegraph()
+		State.COOLDOWN:
+			if _elapsed_ms >= COOLDOWN_MS:
+				_enter(State.IDLE)
+		_:
+			if _in_strike_range(attack_target):
+				begin_telegraph(tier, attack_target)
+			else:
+				_approach(attack_target)
 
 
 ## Filled bar, 0 to 1. The bar is the whole point: an attack you cannot read is
@@ -107,7 +188,7 @@ func _consider_attacking() -> void:
 	if distant == null:
 		_elapsed_ms = 0.0
 		return
-	attack_target = distant
+	aim_at(distant)
 	_enter(State.APPROACH)
 
 
@@ -122,8 +203,15 @@ func _tick_approach() -> void:
 	if opponent == null:
 		_enter(State.IDLE)
 		return
-	attack_target = opponent
-	var toward := opponent.global_position - global_position
+	aim_at(opponent)
+	_approach(opponent)
+
+
+## Closing the gap, at a fraction of a walk so the approach itself is readable.
+## Shared with the betrayal cycle, which needs the same movement against a
+## target it was handed rather than one it searched for.
+func _approach(target: Actor) -> void:
+	var toward := target.global_position - global_position
 	if toward.is_zero_approx():
 		return
 	movement_component.input_direction = toward.normalized()
@@ -143,6 +231,12 @@ func _try_begin_telegraph() -> bool:
 
 func _nearest_opponent() -> Actor:
 	return _nearest_opponent_at(verb_controller.verb_params.strike.range)
+
+
+## The same reach `_nearest_opponent()` searches with, asked about one specific
+## body — a betrayal already knows who it is going for.
+func _in_strike_range(target: Actor) -> bool:
+	return edge_distance_to(target) <= verb_controller.verb_params.strike.range
 
 
 ## The wider radius the square notices you from, as opposed to the melee reach
