@@ -70,9 +70,8 @@ async def write_through(session: AsyncSession, tracker: MotifTracker, pairs: lis
         return
 
     locked = await _lock_rows(session, pairs)
-    snapshot = tracker.snapshot()
     for key, row in locked.items():
-        score, last_hit_t, crossed = snapshot[key]
+        score, last_hit_t, crossed = tracker.get(*key)
         row.score = score
         row.last_hit_t = last_hit_t
         row.crossed = crossed

@@ -83,6 +83,11 @@ class MotifTracker:
         """Every tracked pair's current ``(score, last_hit_t, crossed)``, for write-through."""
         return {key: (state.score, state.last_hit_t, state.crossed) for key, state in self._states.items()}
 
+    def get(self, actor: str, motif_id: str) -> TrackedState:
+        """One pair's current ``(score, last_hit_t, crossed)``, without materializing every pair."""
+        state = self._states[(actor, motif_id)]
+        return (state.score, state.last_hit_t, state.crossed)
+
     def restore(self, actor: str, motif_id: str, *, score: float, last_hit_t: int | None, crossed: bool) -> None:
         """Seed one pair's state directly, bypassing ``record_hit``'s decay math.
 
