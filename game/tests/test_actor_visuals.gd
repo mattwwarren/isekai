@@ -14,6 +14,21 @@ const _WILL_BAR_FILL_COLOR := Color("2e86de")
 const _WILL_BAR_TRACK_COLOR := Color("1f2a3a")
 const _WILL_BAR_FRIENDLY_COLOR := Color("27ae60")
 const _WILL_BAR_HOSTILE_COLOR := Color("c0392b")
+## P3's geometry, likewise spelled out here rather than read off
+## `FeedbackParams` — a suite that sources its expectations from the resource
+## under test would pass on any value that resource happened to hold.
+const _BAR_WIDTH_PX := 26.0
+const _BAR_HEIGHT_PX := 4.0
+const _BAR_GAP_PX := 2.0
+const _BAR_OUTLINE_WIDTH_PX := 1
+const _BAR_OUTLINE_COLOR := Color("101014")
+## Every bar that owns its own track. `HpBar` is the exception on purpose: it
+## rides transparently on `HpBarGhost`, which is the one that draws the track
+## and therefore the outline.
+const _OUTLINED_BARS := ["StaminaBar", "WillBar", "HpBarGhost"]
+## Enough headroom over a timed animation that a slow headless frame cannot
+## fail the assertion that the animation has finished.
+const _ANIMATION_SLACK_S := 0.1
 
 
 func test_hostile_disposition_is_red() -> void:
@@ -108,18 +123,21 @@ func test_process_applies_body_visual_and_bars_on_a_real_frame() -> void:
 	)
 
 
+## HP no longer lands on the bar the frame it changes — it animates down over
+## `hp_fill_shrink_ms` — so this waits the animation out rather than asserting
+## against a bar that is still on its way there.
 func test_process_applies_hp_and_will_bars_on_a_real_frame() -> void:
 	var actor: Actor = auto_free(TestSupport.make_enemy())
 	add_child(actor)
 	actor.hp = 40.0
 	actor.will = 25.0
 
-	await get_tree().process_frame
+	await _settled_hp(actor)
 
 	(
 		assert_float((actor.get_node("HpBar") as ProgressBar).value)
 		. override_failure_message("_process never applied hp percent to the HpBar node")
-		. is_equal_approx(actor.hp_percent() / 100.0, 0.001)
+		. is_equal_approx(actor.hp_percent() / 100.0, 0.01)
 	)
 	(
 		assert_float((actor.get_node("WillBar") as ProgressBar).value)
@@ -150,42 +168,92 @@ func test_bar_stack_order_is_hp_above_will_above_stamina() -> void:
 		)
 
 
-## Relative ordering alone would still pass a bar shrunk to 2px or a gap closed
-## to 1px. `WillBar`/`HpBar` are the two the operator's bar-geometry comment
-## binds to a literal 24x3px, 4px-gapped-above-its-neighbor size — `StaminaBar`
-## predates this ticket and is not one of them, so only its gap to `WillBar` is
-## asserted, not its own size.
-func test_will_and_hp_bars_are_24x3px_with_a_4px_gap_above_their_neighbor() -> void:
+## Relative ordering alone would still pass a bar shrunk back to 3px or a gap
+## reopened to 4px. Playtest round 1 read all three as unreadable slivers, so
+## all three — stamina included, which the earlier pass exempted — are pinned to
+## the ticket's 26x4px with 2px of clear air between them. The enemy's
+## `TelegraphBar` keeps its own size: the pose replaced it as the read.
+func test_every_bar_is_26x4px_with_a_2px_gap_above_its_neighbor() -> void:
 	for body: Actor in [TestSupport.make_player(), TestSupport.make_enemy()]:
 		var actor: Actor = auto_free(body)
 		add_child(actor)
 		var stamina := actor.get_node("StaminaBar") as Control
 		var will := actor.get_node("WillBar") as Control
 		var hp := actor.get_node("HpBar") as Control
-		_assert_bar_is_24x3(will, actor.name)
-		_assert_bar_is_24x3(hp, actor.name)
+		for bar: Control in [stamina, will, hp, actor.get_node("HpBarGhost") as Control]:
+			_assert_bar_geometry(bar, actor.name)
 		(
 			assert_float(stamina.offset_top - will.offset_bottom)
-			. override_failure_message("%s: will should sit 4px above stamina" % actor.name)
-			. is_equal_approx(4.0, 0.001)
+			. override_failure_message("%s: will should sit 2px above stamina" % actor.name)
+			. is_equal_approx(_BAR_GAP_PX, 0.001)
 		)
 		(
 			assert_float(will.offset_top - hp.offset_bottom)
-			. override_failure_message("%s: hp should sit 4px above will" % actor.name)
-			. is_equal_approx(4.0, 0.001)
+			. override_failure_message("%s: hp should sit 2px above will" % actor.name)
+			. is_equal_approx(_BAR_GAP_PX, 0.001)
 		)
 
 
-func _assert_bar_is_24x3(bar: Control, actor_name: String) -> void:
+## The ghost is the same rect as the fill it trails, or the segment between them
+## would read as a bar of its own rather than as HP on its way down.
+func test_the_hp_ghost_shares_the_hp_bars_rect() -> void:
+	for body: Actor in [TestSupport.make_player(), TestSupport.make_enemy()]:
+		var actor: Actor = auto_free(body)
+		add_child(actor)
+		var hp := actor.get_node("HpBar") as Control
+		var ghost := actor.get_node("HpBarGhost") as Control
+		(
+			assert_vector(ghost.position)
+			. override_failure_message("%s: the ghost drifted off the HP bar" % actor.name)
+			. is_equal_approx(hp.position, Vector2.ONE * 0.001)
+		)
+		assert_vector(ghost.size).is_equal_approx(hp.size, Vector2.ONE * 0.001)
+
+
+func test_bars_have_a_1px_outline_in_the_spec_color() -> void:
+	for body: Actor in [TestSupport.make_player(), TestSupport.make_enemy()]:
+		var actor: Actor = auto_free(body)
+		add_child(actor)
+		for bar_name: String in _OUTLINED_BARS:
+			var box := _background_box(actor, bar_name)
+			var where := "%s: %s" % [actor.name, bar_name]
+			(
+				assert_int(box.border_width_top)
+				. override_failure_message(
+					"%s needs a 1px outline to read against the arena" % where
+				)
+				. is_equal(_BAR_OUTLINE_WIDTH_PX)
+			)
+			assert_int(box.border_width_left).is_equal(_BAR_OUTLINE_WIDTH_PX)
+			assert_int(box.border_width_right).is_equal(_BAR_OUTLINE_WIDTH_PX)
+			assert_int(box.border_width_bottom).is_equal(_BAR_OUTLINE_WIDTH_PX)
+			TestSupport.assert_color(
+				self, box.border_color, _BAR_OUTLINE_COLOR, "%s outline is #101014" % where
+			)
+
+
+## Two opaque tracks stacked would hide the ghost segment entirely, which is the
+## whole thing the pair exists to show.
+func test_the_hp_bar_rides_transparently_on_its_own_ghost() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	add_child(actor)
+	(
+		assert_float(_background_box(actor, "HpBar").bg_color.a)
+		. override_failure_message("an opaque HP track would paint over the ghost behind it")
+		. is_equal_approx(0.0, 0.001)
+	)
+
+
+func _assert_bar_geometry(bar: Control, actor_name: String) -> void:
 	(
 		assert_float(bar.offset_right - bar.offset_left)
-		. override_failure_message("%s: %s should be 24px wide" % [actor_name, bar.name])
-		. is_equal_approx(24.0, 0.001)
+		. override_failure_message("%s: %s should be 26px wide" % [actor_name, bar.name])
+		. is_equal_approx(_BAR_WIDTH_PX, 0.001)
 	)
 	(
 		assert_float(bar.offset_bottom - bar.offset_top)
-		. override_failure_message("%s: %s should be 3px tall" % [actor_name, bar.name])
-		. is_equal_approx(3.0, 0.001)
+		. override_failure_message("%s: %s should be 4px tall" % [actor_name, bar.name])
+		. is_equal_approx(_BAR_HEIGHT_PX, 0.001)
 	)
 
 
@@ -199,8 +267,12 @@ func test_bar_base_colors_match_the_spec() -> void:
 	TestSupport.assert_color(
 		self, TestSupport.fill_color(actor, "HpBar"), _HP_BAR_FILL_COLOR, "HP fill is #C0392B"
 	)
+	# The ghost owns the track now, so that is where the HP track colour lives.
 	TestSupport.assert_color(
-		self, TestSupport.track_color(actor, "HpBar"), _HP_BAR_TRACK_COLOR, "HP track is #3A1F1F"
+		self,
+		TestSupport.track_color(actor, "HpBarGhost"),
+		_HP_BAR_TRACK_COLOR,
+		"HP track is #3A1F1F"
 	)
 	TestSupport.assert_color(
 		self,
@@ -242,5 +314,89 @@ func test_will_bar_tints_by_disposition_band() -> void:
 	)
 
 
+## Playtest round 1 could not tell a half-talked-round square from a neutral one
+## at a glance, so the tint reaches full saturation at half the disposition it
+## used to need.
+func test_will_tint_saturation_is_doubled() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	add_child(actor)
+
+	actor.disposition = 0.5
+	await get_tree().process_frame
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(actor, "WillBar"),
+		_WILL_BAR_FRIENDLY_COLOR,
+		"half friendly should already read fully green"
+	)
+
+	actor.disposition = -0.5
+	await get_tree().process_frame
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(actor, "WillBar"),
+		_WILL_BAR_HOSTILE_COLOR,
+		"half hostile should already read fully red"
+	)
+
+
+## A hit that only moved a number is not a hit you felt. The fill drops over
+## `hp_fill_shrink_ms` and a paler ghost trails behind it for
+## `hp_ghost_catchup_ms`, so how much was taken is legible after the fact.
+func test_hp_loss_animates_the_fill_and_the_ghost_catches_up() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	add_child(actor)
+	await get_tree().process_frame
+	var hp_bar := actor.get_node("HpBar") as ProgressBar
+	var ghost := actor.get_node("HpBarGhost") as ProgressBar
+
+	actor.take_damage(50.0)
+	await get_tree().process_frame
+	(
+		assert_float(hp_bar.value)
+		. override_failure_message("the fill snapped to the new HP instead of animating down")
+		. is_greater(0.8)
+	)
+
+	await get_tree().create_timer(_shrink_s(actor)).timeout
+	(
+		assert_float(hp_bar.value)
+		. override_failure_message("the fill never arrived at the HP it was animating toward")
+		. is_equal_approx(0.5, 0.02)
+	)
+	(
+		assert_float(ghost.value)
+		. override_failure_message("the ghost should still be trailing above the fill")
+		. is_greater(hp_bar.value)
+	)
+
+	await get_tree().create_timer(_catchup_s(actor)).timeout
+	(
+		assert_float(ghost.value)
+		. override_failure_message("the ghost never caught up to the fill")
+		. is_equal_approx(hp_bar.value, 0.02)
+	)
+
+
+## Long enough for both the fill and the ghost to have finished, so a caller
+## that only wants the settled number does not have to know either duration.
+func _settled_hp(actor: Actor) -> void:
+	await get_tree().create_timer(_catchup_s(actor)).timeout
+
+
+func _shrink_s(actor: Actor) -> float:
+	return actor.feedback_params.hp_fill_shrink_ms / 1000.0 + _ANIMATION_SLACK_S
+
+
+func _catchup_s(actor: Actor) -> float:
+	return actor.feedback_params.hp_ghost_catchup_ms / 1000.0 + _ANIMATION_SLACK_S
+
+
 func _bar_top(actor: Actor, bar: String) -> float:
 	return (actor.get_node(bar) as Control).position.y
+
+
+## The whole stylebox rather than one colour off it, because the outline test
+## asserts on border widths too. Colour-only lookups go through `TestSupport`.
+func _background_box(actor: Actor, bar: String) -> StyleBoxFlat:
+	return (actor.get_node(bar) as ProgressBar).get_theme_stylebox("background") as StyleBoxFlat

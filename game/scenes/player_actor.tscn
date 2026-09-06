@@ -89,9 +89,9 @@ mouse_filter = 2
 color = Color(0.2, 0.22, 0.26, 1)
 
 [node name="StaminaBar" type="ProgressBar" parent="." unique_id=545439442]
-offset_left = -16.0
-offset_top = -24.0
-offset_right = 16.0
+offset_left = -13.0
+offset_top = -23.0
+offset_right = 13.0
 offset_bottom = -19.0
 mouse_filter = 2
 max_value = 1.0
@@ -99,22 +99,36 @@ show_percentage = false
 
 ; Bottom to top: stamina, will, HP — the pool you spend nearest the body, and
 ; above it the two numbers that decide whether the square is still in the
-; fight. 24x3px each, centred on the 24px body, 4px of clear air between them.
+; fight. 26x4px each, slightly wider than the 24px body they sit over, with 2px
+; of clear air between them: at 24x3 with a 4px gap, playtest round 1 read the
+; stack as one smeared line rather than three readings.
 ; `actor.gd::_style_bars()` supplies the colours; nothing here overrides them.
 [node name="WillBar" type="ProgressBar" parent="." unique_id=545439443]
-offset_left = -12.0
-offset_top = -31.0
-offset_right = 12.0
-offset_bottom = -28.0
+offset_left = -13.0
+offset_top = -29.0
+offset_right = 13.0
+offset_bottom = -25.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
+; The paler segment a hit leaves behind, in the same rect as `HpBar` and listed
+; before it so `HpBar`'s opaque fill draws on top. This one owns the track;
+; `HpBar` contributes only its fill.
+[node name="HpBarGhost" type="ProgressBar" parent="." unique_id=545439445]
+offset_left = -13.0
+offset_top = -35.0
+offset_right = 13.0
+offset_bottom = -31.0
 mouse_filter = 2
 max_value = 1.0
 show_percentage = false
 
 [node name="HpBar" type="ProgressBar" parent="." unique_id=545439444]
-offset_left = -12.0
-offset_top = -38.0
-offset_right = 12.0
-offset_bottom = -35.0
+offset_left = -13.0
+offset_top = -35.0
+offset_right = 13.0
+offset_bottom = -31.0
 mouse_filter = 2
 max_value = 1.0
 show_percentage = false

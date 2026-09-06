@@ -1,20 +1,28 @@
 class_name FeedbackParams
 extends Resource
 
-## How hard a landed verb reads. Split into two profiles because R4 keeps the
-## two channels apart: a strike whitens the body and shoves it off its mark, a
-## social verb flashes the will bar and shivers in place. Neither ever reaches
-## into the other's channel, so neither profile has a field the other needs.
-##
-## Same shape as `VerbParams`/`VerbSpec` beside it — the tuned numbers live in
-## the `make()` calls below rather than on the profile fields, so there is one
-## place to read the balance off and one place to change it.
+## The numbers behind what a fight *looks* like: how hard a landed verb reads,
+## how a bar draws the hit-point it just lost, and how the enemy's wind-up
+## poses. Playtest round 1 could read none of it, and every one of these is a
+## value that wants retuning against a person rather than a test, so they live
+## in a resource an operator can edit instead of as constants in several
+## different scripts. Geometry is the exception — bar rects (26x4px, 2px gap)
+## are scene data on `enemy_square.tscn`/`player_actor.tscn`, matching every
+## other geometry value in this repo.
 
 
 ## The four numbers every landed-hit profile carries regardless of channel: how
 ## long the freeze holds, how long and what colour the flash is, and what
 ## colour its damage number reads. `StrikeProfile`/`WillProfile` add only the
 ## motion that is theirs alone.
+##
+## Split into two profiles because R4 keeps the two channels apart: a strike
+## whitens the body and shoves it off its mark, a social verb flashes the will
+## bar and shivers in place. Neither ever reaches into the other's channel, so
+## neither profile has a field the other needs. Same shape as
+## `VerbParams`/`VerbSpec` beside it — the tuned numbers live in the `make()`
+## calls below rather than on the profile fields, so there is one place to read
+## the balance off and one place to change it.
 class HitProfile:
 	extends Resource
 
@@ -93,3 +101,35 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 @export var pool_cap: int = 8
 @export var number_drift_px: float = 16.0
 @export var number_fade_ms: int = 600
+
+## Near-black rather than black: the outline is what separates a bar from the
+## arena floor behind it, and a pure black reads as a hole at this size.
+@export var bar_outline_width_px: float = 1.0
+@export var bar_outline_color: Color = Color("101014")
+## Disposition is clamped to 1.0 after this multiplies it, so at 2.0 the will
+## bar reaches full red or full green at half the disposition it used to need.
+@export var will_saturation_multiplier: float = 2.0
+
+## How long the red fill takes to drop to the HP that was just lost.
+@export var hp_fill_shrink_ms: int = 150
+## How long the paler segment behind it takes to follow. Deliberately much
+## longer than the shrink: the gap between the two *is* the reading of how much
+## a hit took, and it has to stay on screen long enough to be read.
+@export var hp_ghost_catchup_ms: int = 400
+@export var hp_ghost_fill_color: Color = Color("e8a29c")
+
+## Wider than it is tall, so the wind-up reads as a body loading a swing.
+@export var windup_squash_scale: Vector2 = Vector2(1.15, 0.85)
+## The outline grows from nothing to this over the whole tell, so how far along
+## an attack is can be read off the square itself rather than off a bar.
+@export var windup_outline_max_px: float = 3.0
+@export var windup_outline_color: Color = Color("c0392b")
+## The last moment to dodge, as a flash. Shorter than the fastest tier's tell
+## (450ms) by enough that the flash is a final warning rather than the whole
+## wind-up.
+@export var windup_flash_window_ms: int = 150
+@export var windup_flash_color: Color = Color("ff5a3c")
+## Faint on purpose: the preview says which shape is coming, and a solid one
+## would compete with the body's own pose for attention.
+@export var windup_preview_alpha: float = 0.3
+@export var windup_arc_degrees: float = 90.0

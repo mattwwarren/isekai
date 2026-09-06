@@ -46,6 +46,8 @@ const DISPOSITION_FRIENDLY := "friendly"
 @export var attention_id := ""
 ## What intimidate can extract. Empty is the common case — a floor stocks these.
 @export var rumors: Array[String] = []
+@export
+var feedback_params: FeedbackParams = preload("res://resources/defaults/feedback_params.tres")
 
 var actor_id := ""
 var height_layer := HeightLayer.GROUND
@@ -77,6 +79,15 @@ var last_hit_from_position := Vector2.ZERO
 var last_parry_at_ms := 0
 
 var _will_bar_fill: StyleBoxFlat = null
+## Where each half of the HP display was when the current hit landed, what it is
+## heading for, and when it started. Two `from`s rather than one because the
+## fill and the ghost run the same interpolation over different spans, and a
+## second hit mid-animation has to pick each of them up where it actually is.
+var _hp_fill_from_percent := 0.0
+var _hp_ghost_from_percent := 0.0
+var _hp_anim_to_percent := 0.0
+var _hp_anim_started_ms := 0
+var _hp_last_seen_percent := 0.0
 
 @onready var movement_component: MovementComponent = $MovementComponent
 @onready var stamina_component: StaminaComponent = $StaminaComponent
@@ -86,6 +97,7 @@ var _will_bar_fill: StyleBoxFlat = null
 @onready var _body: ColorRect = $VisualOffset/Body
 @onready var _stamina_bar: ProgressBar = $StaminaBar
 @onready var _hp_bar: ProgressBar = $HpBar
+@onready var _hp_bar_ghost: ProgressBar = $HpBarGhost
 @onready var _will_bar: ProgressBar = $WillBar
 @onready var _body_rest_position: Vector2 = _body.position
 
@@ -95,6 +107,14 @@ var _will_bar_fill: StyleBoxFlat = null
 func _ready() -> void:
 	if actor_id.is_empty():
 		actor_id = "actor:%d" % get_instance_id()
+	feedback_params = feedback_params.duplicate(true)
+	# Starting the animation already settled on the HP the body spawned with,
+	# so a square that opens on less than full HP does not play a hit it never
+	# took on its first frame.
+	_hp_last_seen_percent = hp_percent()
+	_hp_fill_from_percent = _hp_last_seen_percent
+	_hp_ghost_from_percent = _hp_last_seen_percent
+	_hp_anim_to_percent = _hp_last_seen_percent
 	_style_bars()
 
 
@@ -305,35 +325,104 @@ func _update_body_visual() -> void:
 
 func _update_bars() -> void:
 	_stamina_bar.value = stamina_component.percent() / 100.0
-	_hp_bar.value = hp_percent() / 100.0
+	_track_hp_change()
+	_hp_bar_ghost.value = _hp_ghost_display_percent() / 100.0
+	_hp_bar.value = _hp_fill_display_percent() / 100.0
 	_will_bar.value = will_percent() / 100.0
 	_will_bar_fill.bg_color = _will_bar_fill_color()
 
 
+## Nothing announces a hit to the side that draws it — `take_damage()` writes
+## `hp` and the authority replicates the number — so the animation is armed by
+## noticing the value moved, the same way `AttentionLine` watches a replicated
+## deadline rather than being told a fresh observe landed. Gaining HP snaps:
+## only losing it is a reading worth drawing out.
+func _track_hp_change() -> void:
+	var current := hp_percent()
+	if is_equal_approx(current, _hp_last_seen_percent):
+		return
+	if current < _hp_last_seen_percent:
+		# Read both displays before the animation is re-aimed, so a second hit
+		# mid-animation continues from where each half is rather than snapping
+		# back to where the first hit started.
+		_hp_fill_from_percent = _hp_fill_display_percent()
+		_hp_ghost_from_percent = _hp_ghost_display_percent()
+	else:
+		_hp_fill_from_percent = current
+		_hp_ghost_from_percent = current
+	_hp_anim_to_percent = current
+	_hp_anim_started_ms = Time.get_ticks_msec()
+	_hp_last_seen_percent = current
+
+
+func _hp_fill_display_percent() -> float:
+	return _hp_anim_percent(_hp_fill_from_percent, feedback_params.hp_fill_shrink_ms)
+
+
+func _hp_ghost_display_percent() -> float:
+	return _hp_anim_percent(_hp_ghost_from_percent, feedback_params.hp_ghost_catchup_ms)
+
+
+## Clamped at both ends, so a finished animation simply reports the real number
+## rather than drifting past it — and a span tuned to zero disables the
+## animation instead of dividing by it.
+func _hp_anim_percent(from_percent: float, span_ms: int) -> float:
+	if span_ms <= 0:
+		return _hp_anim_to_percent
+	var elapsed := float(Time.get_ticks_msec() - _hp_anim_started_ms)
+	return lerpf(from_percent, _hp_anim_to_percent, clampf(elapsed / float(span_ms), 0.0, 1.0))
+
+
 ## Only the will bar's *fill* is tinted. Modulating the whole bar would drag the
 ## fixed track along with it, and the track is what makes the fill legible.
+##
+## HP is drawn as a pair: `HpBarGhost` sits behind `HpBar` in the same rect and
+## owns the track, and `HpBar` contributes only a fill. A track of its own would
+## paint over the ghost segment, which is the entire thing the pair exists to
+## show.
 func _style_bars() -> void:
+	_hp_bar_ghost.add_theme_stylebox_override(
+		"fill", _flat_box(feedback_params.hp_ghost_fill_color)
+	)
+	_hp_bar_ghost.add_theme_stylebox_override("background", _outlined_box(HP_BAR_TRACK_COLOR))
 	_hp_bar.add_theme_stylebox_override("fill", _flat_box(HP_BAR_FILL_COLOR))
-	_hp_bar.add_theme_stylebox_override("background", _flat_box(HP_BAR_TRACK_COLOR))
+	_hp_bar.add_theme_stylebox_override("background", _flat_box(Color.TRANSPARENT))
 	_will_bar_fill = _flat_box(WILL_BAR_FILL_COLOR)
 	_will_bar.add_theme_stylebox_override("fill", _will_bar_fill)
-	_will_bar.add_theme_stylebox_override("background", _flat_box(WILL_BAR_TRACK_COLOR))
+	_will_bar.add_theme_stylebox_override("background", _outlined_box(WILL_BAR_TRACK_COLOR))
+	# Stamina keeps the theme's own track: this ticket owes it the same outline
+	# as its neighbours, not a colour nothing ever specified for it.
+	var stamina_track := _stamina_bar.get_theme_stylebox("background") as StyleBoxFlat
+	if stamina_track == null:
+		stamina_track = StyleBoxFlat.new()
+	_stamina_bar.add_theme_stylebox_override("background", _outlined(stamina_track.duplicate()))
 
 
 ## The same disposition reading the body already carries, on the will bar: a
 ## square you are halfway to talking round should look it while you are still
-## working on its will.
+## working on its will. Doubled before the clamp, because at 1:1 a square you
+## had genuinely swung round still drew as very nearly the neutral blue.
 func _will_bar_fill_color() -> Color:
 	# The flash outranks the disposition tint for as long as it runs: what a
 	# social verb just did to this bar is more urgent than how the square feels.
 	if hit_feedback_component.is_will_bar_flashing():
 		return hit_feedback_component.will_bar_flash_color()
-	if disposition >= 0.0:
-		return WILL_BAR_FILL_COLOR.lerp(WILL_BAR_FRIENDLY_COLOR, minf(disposition, 1.0))
-	return WILL_BAR_FILL_COLOR.lerp(WILL_BAR_HOSTILE_COLOR, minf(-disposition, 1.0))
+	var weight := absf(disposition) * feedback_params.will_saturation_multiplier
+	var toward := WILL_BAR_FRIENDLY_COLOR if disposition >= 0.0 else WILL_BAR_HOSTILE_COLOR
+	return WILL_BAR_FILL_COLOR.lerp(toward, minf(weight, 1.0))
 
 
 func _flat_box(color: Color) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = color
+	return box
+
+
+func _outlined_box(color: Color) -> StyleBoxFlat:
+	return _outlined(_flat_box(color))
+
+
+func _outlined(box: StyleBoxFlat) -> StyleBoxFlat:
+	box.set_border_width_all(int(feedback_params.bar_outline_width_px))
+	box.border_color = feedback_params.bar_outline_color
 	return box
