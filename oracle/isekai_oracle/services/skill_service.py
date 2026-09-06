@@ -115,8 +115,6 @@ async def _lock_skills(session: AsyncSession, actors: set[str]) -> list[GrantedS
     The ``ORDER BY`` beneath ``FOR UPDATE`` is the order Postgres takes the
     locks in, which is what stops two concurrent batches forming a cycle.
     """
-    if not actors:
-        return []
     result = await session.execute(
         select(GrantedSkill)
         .where(col(GrantedSkill.actor).in_(sorted(actors)))

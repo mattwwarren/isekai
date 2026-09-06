@@ -71,7 +71,6 @@ def _fire(actor: str, motif_id: str = GRANTABLE_MOTIF) -> SkillFire:
 
 
 async def _granted_for(session: AsyncSession, actor: str) -> list[GrantedSkill]:
-    session.expire_all()
     result = await session.execute(
         select(GrantedSkill).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.granted_at))
     )
@@ -96,8 +95,7 @@ class TestEnqueueEvolution:
         job_id = await service.enqueue_evolution(session, parent, _fire("player:evolve"))
         await service.drain_jobs()
 
-        session.expire_all()
-        job = await session.get(InventionJob, job_id)
+        job = await session.get(InventionJob, job_id, populate_existing=True)
         assert job is not None
         assert job.parent_skill_id == parent.id
         assert job.actor == "player:evolve"
@@ -123,8 +121,7 @@ class TestEnqueueEvolution:
         await service.enqueue_evolution(session, parent, _fire("player:keep"))
         await service.drain_jobs()
 
-        session.expire_all()
-        reloaded = await session.get(GrantedSkill, parent.id)
+        reloaded = await session.get(GrantedSkill, parent.id, populate_existing=True)
         assert reloaded is not None
         assert reloaded.dormant is False
         assert reloaded.proficiency == pytest.approx(80.0)
@@ -138,25 +135,20 @@ class TestEnqueueEvolution:
         await service.enqueue_evolution(session, first, _fire("player:three"))
         await service.drain_jobs()
         second = next(row for row in await _granted_for(session, "player:three") if row.id != first.id)
-        # Read off the live row now: the next _granted_for expires the session,
-        # and an expired attribute cannot be reloaded from inside an async test.
-        second_id = second.id
-        second_lineage = second.skill_json["lineage"]
 
         await service.enqueue_evolution(session, second, _fire("player:three"))
         await service.drain_jobs()
-        third = next(row for row in await _granted_for(session, "player:three") if row.id not in {first.id, second_id})
+        third = next(row for row in await _granted_for(session, "player:three") if row.id not in {first.id, second.id})
 
-        assert second_lineage == [first.id]
-        assert third.skill_json["lineage"] == [first.id, second_id]
+        assert second.skill_json["lineage"] == [first.id]
+        assert third.skill_json["lineage"] == [first.id, second.id]
 
     @pytest.mark.asyncio
     async def test_a_plain_grant_still_records_no_parent(self, session: AsyncSession) -> None:
         job_id = await service.enqueue(session, make_crossing(actor="player:plain"))
         await service.drain_jobs()
 
-        session.expire_all()
-        job = await session.get(InventionJob, job_id)
+        job = await session.get(InventionJob, job_id, populate_existing=True)
         assert job is not None
         assert job.parent_skill_id is None
 
@@ -212,8 +204,7 @@ class TestEvolutionIsEnqueuedAtMostOnce:
         await service.enqueue_evolution(session, parent, _fire("player:once"))
         await service.drain_jobs()
 
-        session.expire_all()
-        reloaded = await session.get(GrantedSkill, parent.id)
+        reloaded = await session.get(GrantedSkill, parent.id, populate_existing=True)
         assert reloaded is not None
         assert reloaded.evolved_at is not None
 
@@ -263,8 +254,7 @@ class TestEvolutionIsEnqueuedAtMostOnce:
         await service.enqueue_evolution(session, parent, _fire("player:failed"))
         await service.drain_jobs()
 
-        session.expire_all()
-        reloaded = await session.get(GrantedSkill, parent.id)
+        reloaded = await session.get(GrantedSkill, parent.id, populate_existing=True)
         assert reloaded is not None
         assert reloaded.evolved_at is not None
         assert await service.enqueue_evolution(session, reloaded, _fire("player:failed")) is None

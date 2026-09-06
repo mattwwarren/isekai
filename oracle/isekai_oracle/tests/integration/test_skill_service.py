@@ -75,14 +75,19 @@ def _fire(actor: str, motif_id: str = GRANTABLE_MOTIF, **event_overrides: object
 
 
 async def _reload(session: AsyncSession, skill: GrantedSkill) -> GrantedSkill:
-    session.expire_all()
-    row: GrantedSkill | None = await session.get(GrantedSkill, skill.id)
-    assert row is not None
-    return row
+    """Re-read one row through ``refresh`` rather than ``expire_all`` + ``get``.
+
+    ``expire_all`` would also expire every *other* instance the test holds, and
+    reading even ``.id`` off one of those afterwards fires a lazy load --
+    synchronous IO inside an async test, which raises ``MissingGreenlet``
+    rather than reloading. ``refresh`` is awaited, is scoped to the one row,
+    and works on an instance a service's rollback already expired.
+    """
+    await session.refresh(skill)
+    return skill
 
 
 async def _job_count(session: AsyncSession, actor: str) -> int:
-    session.expire_all()
     result = await session.execute(
         select(func.count()).select_from(InventionJob).where(col(InventionJob.actor) == actor)
     )
@@ -90,8 +95,7 @@ async def _job_count(session: AsyncSession, actor: str) -> int:
 
 
 async def _pending_decay(session: AsyncSession, actor: str) -> float:
-    session.expire_all()
-    row: ActorProgress | None = await session.get(ActorProgress, actor)
+    row: ActorProgress | None = await session.get(ActorProgress, actor, populate_existing=True)
     assert row is not None
     pending: float = row.pending_decay
     return pending
@@ -372,6 +376,24 @@ class TestApplyDecay:
 
         assert (await _reload(session, first)).proficiency == pytest.approx(34.0)
         assert (await _reload(session, second)).proficiency == pytest.approx(30.0 - (debt.pending_decay - 6.0))
+
+    @pytest.mark.asyncio
+    async def test_a_distribution_naming_someone_elses_skill_is_refused(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """The sum can be right while the recipients are wrong; both have to hold."""
+        mine = await grant_skill("player:wrong-owner", id="skill:mine", proficiency=50.0)
+        theirs = await grant_skill("player:someone-else", id="skill:theirs", proficiency=50.0)
+        debt = await skill_service.record_death(session, "player:wrong-owner", floor=0)
+
+        with pytest.raises(ValueError, match="not a skill granted"):
+            await skill_service.apply_decay(
+                session,
+                DecayDistribution(actor="player:wrong-owner", distribution={theirs.id: debt.pending_decay}),
+            )
+
+        assert (await _reload(session, mine)).proficiency == pytest.approx(50.0)
+        assert (await _reload(session, theirs)).proficiency == pytest.approx(50.0)
 
     @pytest.mark.asyncio
     async def test_it_clears_the_pending_debt(self, session: AsyncSession, grant_skill: GrantSkillFactory) -> None:

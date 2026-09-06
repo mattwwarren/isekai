@@ -78,13 +78,6 @@ def grant_skill(session: AsyncSession) -> Callable[..., Awaitable[GrantedSkill]]
         session.add(row)
         await session.commit()
         await session.refresh(row)
-        # Detached on purpose. A service under test commits, which expires every
-        # attached instance, and reading even ``.id`` off an expired one would
-        # fire a lazy refresh -- synchronous IO in an async test, which raises
-        # MissingGreenlet rather than reloading. Expunged, the returned row is a
-        # plain snapshot of what was written, and a test that wants the current
-        # state re-reads it by id.
-        session.expunge(row)
         return row
 
     return _make
