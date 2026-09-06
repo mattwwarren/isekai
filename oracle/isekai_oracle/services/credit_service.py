@@ -111,19 +111,22 @@ async def _lock_actor_progress_rows(session: AsyncSession, actors: set[str]) -> 
     ``verb_proficiency`` so two transactions touching both cannot form the
     circular wait a Postgres deadlock needs.
     """
-    locked: dict[str, ActorProgress] = {}
-    for actor in sorted(actors):
-        await session.execute(
-            pg_insert(ActorProgress).values(actor=actor).on_conflict_do_nothing(index_elements=["actor"])
-        )
-        result = await session.execute(
-            select(ActorProgress)
-            .where(col(ActorProgress.actor) == actor)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        locked[actor] = result.scalar_one()
-    return locked
+    if not actors:
+        return {}
+    sorted_actors = sorted(actors)
+    await session.execute(
+        pg_insert(ActorProgress)
+        .values([{"actor": actor} for actor in sorted_actors])
+        .on_conflict_do_nothing(index_elements=["actor"])
+    )
+    result = await session.execute(
+        select(ActorProgress)
+        .where(col(ActorProgress.actor).in_(sorted_actors))
+        .order_by(col(ActorProgress.actor))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return {row.actor: row for row in result.scalars().all()}
 
 
 def _advance_progress(rows: dict[str, ActorProgress], events: list[Event]) -> list[int]:
