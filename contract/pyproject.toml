@@ -1,0 +1,31 @@
+# Lint and type-check config for contract/scripts. There is no [project]
+# table on purpose: contract/ ships no installable package, and the CI job
+# that gates it runs the tools with `uv tool run` so it stays dependency-free.
+
+[tool.ruff]
+line-length = 119
+show-fixes = true
+
+[tool.ruff.lint]
+# Mirrors oracle/pyproject.toml's rule set, minus PT (flake8-pytest-style).
+# PT is excluded because contract/scripts is stdlib `unittest` on purpose --
+# see the "Stdlib unittest on purpose" docstring in
+# scripts/test_diff_fixture_matrix.py -- so PT's pytest idioms would fight the
+# design rather than improve it. Do not re-add PT without changing that.
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "PL", "RUF", "ANN", "S", "W", "EM", "TRY", "A", "ARG", "C90", "RSE", "RET"]
+
+[tool.ruff.lint.per-file-ignores]
+# Same relaxations oracle grants its own tests: intentionally insecure test
+# data (S), magic numbers in assertions (PLR2004), unused method arguments
+# (ARG002), and bare Exception raises (TRY002).
+"scripts/test_*.py" = ["S", "PLR2004", "ARG002", "TRY002"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unused_configs = true
+# contract/scripts has no __init__.py by design (PEP 420 namespace package, per
+# commit 4d36b7f). Without this, mypy sees each file under two module names.
+explicit_package_bases = true
