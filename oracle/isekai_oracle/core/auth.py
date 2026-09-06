@@ -70,6 +70,16 @@ JWKS_CACHE_TTL_SECONDS = 3600  # 1 hour cache for JWKS
 # silently inherit the exemption. Shared with core/tenants.py's PUBLIC_ENDPOINTS.
 WORLDS_FLOOR_ENTERED_PATH = re.compile(r"^/worlds/[^/]+/floors/\d+/entered$")
 
+
+def is_exempt_path(path: str, known_prefixes: list[str]) -> bool:
+    """Check whether a request path is exempt from auth/tenant enforcement.
+
+    Shared by AuthMiddleware and TenantIsolationMiddleware so the
+    prefix-list-or-floor-entered-regex check can't drift out of sync
+    between the two call sites.
+    """
+    return any(path.startswith(prefix) for prefix in known_prefixes) or bool(WORLDS_FLOOR_ENTERED_PATH.match(path))
+
 # JWKS cache for providers that use JSON Web Key Sets (Cognito, Auth0, etc.)
 # This avoids fetching JWKS on every request, significantly improving performance.
 _jwks_cache: dict[str, Any] | None = None
@@ -786,9 +796,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # Public endpoints don't require authentication
         # Customize this list based on your needs
         public_paths = ["/health", "/ping", "/docs", "/openapi.json", "/metrics"]
-        if any(request.url.path.startswith(path) for path in public_paths) or WORLDS_FLOOR_ENTERED_PATH.match(
-            request.url.path
-        ):
+        if is_exempt_path(request.url.path, public_paths):
             request.state.user = None
             return await call_next(request)
 
