@@ -209,11 +209,9 @@ func _shake_camera(magnitude_px: float, freeze_ms: int) -> void:
 		return
 	_camera_shake_px = magnitude_px
 	_camera_shake_until_ms = (Time.get_ticks_msec() + freeze_ms + feedback_params.camera_shake_ms)
-	if camera_shake_tween != null and camera_shake_tween.is_valid():
-		camera_shake_tween.kill()
-	camera.offset = Vector2.ZERO
-	camera_shake_tween = create_tween()
-	camera_shake_tween.tween_interval(_ms(freeze_ms))
+	camera_shake_tween = _restart_or_create(
+		camera_shake_tween, func() -> void: camera.offset = Vector2.ZERO, freeze_ms
+	)
 	var leg_seconds := _ms(feedback_params.camera_shake_ms) / float(CAMERA_SHAKE_STEPS)
 	for step in CAMERA_SHAKE_STEPS:
 		# The last leg lands on zero, so the shake always hands the camera back
@@ -241,11 +239,23 @@ func _shake_camera(magnitude_px: float, freeze_ms: int) -> void:
 ## is wall-clock state shared with whatever else landed this frame, and pinning
 ## the delay to the profile keeps one hit's motion a function of that hit alone.
 func _restart_tween(freeze_ms: int) -> void:
-	if offset_tween != null and offset_tween.is_valid():
-		offset_tween.kill()
-	_visual_offset.position = Vector2.ZERO
-	offset_tween = create_tween()
-	offset_tween.tween_interval(_ms(freeze_ms))
+	offset_tween = _restart_or_create(
+		offset_tween, func() -> void: _visual_offset.position = Vector2.ZERO, freeze_ms
+	)
+
+
+## Kills whichever tween is still mid-flight from the previous hit, resets the
+## property it was driving, and lays the freeze-interval leg the caller builds
+## its own legs on top of. GDScript has no by-reference locals, so the two call
+## sites above reassign their own tween var to what this returns rather than
+## this mutating one in place.
+func _restart_or_create(tween: Tween, reset_to_zero: Callable, freeze_ms: int) -> Tween:
+	if tween != null and tween.is_valid():
+		tween.kill()
+	reset_to_zero.call()
+	var fresh := create_tween()
+	fresh.tween_interval(_ms(freeze_ms))
+	return fresh
 
 
 func _ms(milliseconds: int) -> float:
