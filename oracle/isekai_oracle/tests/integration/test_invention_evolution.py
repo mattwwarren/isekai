@@ -16,7 +16,7 @@ import json
 from collections.abc import Awaitable, Callable
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -30,6 +30,7 @@ from isekai_oracle.skills import budget
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_event
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, make_crossing, verdict
+from isekai_oracle.tests.integration.conftest import _job_count
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 
@@ -75,13 +76,6 @@ async def _granted_for(session: AsyncSession, actor: str) -> list[GrantedSkill]:
         select(GrantedSkill).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.granted_at))
     )
     return list(result.scalars().all())
-
-
-async def _job_count(session: AsyncSession, actor: str) -> int:
-    result = await session.execute(
-        select(func.count()).select_from(InventionJob).where(col(InventionJob.actor) == actor)
-    )
-    return int(result.scalar_one())
 
 
 @pytest.mark.usefixtures("accept_everything", "serve_a_valid_response")

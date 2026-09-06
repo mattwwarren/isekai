@@ -6,13 +6,14 @@ from typing import Any, cast
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import event, func, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.invention.service import crossing_to_json
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.skill import GrantedSkill
@@ -148,6 +149,13 @@ async def _stored_document(session: AsyncSession, world: str, floor: int) -> dic
     await session.refresh(record)
     document: dict[str, Any] = record.document
     return document
+
+
+async def _job_count(session: AsyncSession, actor: str) -> int:
+    result = await session.execute(
+        select(func.count()).select_from(InventionJob).where(col(InventionJob.actor) == actor)
+    )
+    return int(result.scalar_one())
 
 
 @dataclass(slots=True)

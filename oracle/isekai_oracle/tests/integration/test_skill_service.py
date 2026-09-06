@@ -19,9 +19,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import col
 
 from isekai_oracle.contract.decay import DecayDistribution
 from isekai_oracle.core.config import settings
@@ -35,7 +33,6 @@ from isekai_oracle.domain.skill_progress import (
     use_count_from_proficiency,
 )
 from isekai_oracle.models.actor_progress import ActorProgress
-from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.services import skill_service
@@ -43,6 +40,7 @@ from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
+from isekai_oracle.tests.integration.conftest import _job_count
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 OTHER_MOTIF = "parry_then_strike"
@@ -85,13 +83,6 @@ async def _reload(session: AsyncSession, skill: GrantedSkill) -> GrantedSkill:
     """
     await session.refresh(skill)
     return skill
-
-
-async def _job_count(session: AsyncSession, actor: str) -> int:
-    result = await session.execute(
-        select(func.count()).select_from(InventionJob).where(col(InventionJob.actor) == actor)
-    )
-    return int(result.scalar_one())
 
 
 async def _pending_decay(session: AsyncSession, actor: str) -> float:
