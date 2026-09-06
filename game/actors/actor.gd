@@ -13,11 +13,6 @@ extends GuardedBody
 const COLOR_HOSTILE := Color(0.72, 0.24, 0.28, 1)
 const COLOR_NEUTRAL := Color(0.55, 0.55, 0.58, 1)
 const COLOR_FRIENDLY := Color(0.3, 0.65, 0.35, 1)
-## The top-down view has no perspective to spend on height, so the third axis
-## reads as a small lift for airborne and a darker fill for crouched — enough
-## to tell which layer an attack can reach (D-VERBS).
-const AIRBORNE_OFFSET_PX := -4.0
-const CROUCH_FILL_MULTIPLIER := 0.6
 ## Nothing overrode a bar's colours before B2, so all of them drew in the
 ## default theme and three different readings looked like the same bar three
 ## times. HP is a fixed pair; the will bar's fill is recomputed every frame
@@ -81,7 +76,39 @@ var dialogue_affordance_open := false
 var last_hit_from_position := Vector2.ZERO
 var last_parry_at_ms := 0
 
+## The verb-telegraphy breadcrumbs, replicated for the same reason
+## `last_hit_from_position` is: the visuals are drawn on every peer, and a verb
+## resolves on exactly one of them. `VerbTelegraphComponent` diffs these in its
+## own `_process` rather than being told a verb landed, which is the only shape
+## that works across a process boundary.
+##
+## Dodge and strike are the acting body's own; the social three are stamped on
+## the body that was *talked at*, matching where every other receiving-end
+## channel lives.
+var last_dodge_at_ms := 0
+var last_strike_at_ms := 0
+var last_strike_direction := Vector2.ZERO
+var last_strike_landed := false
+var last_social_at_ms := 0
+var last_social_verb := ""
+var last_social_outcome := ""
+var last_social_from_position := Vector2.ZERO
+
+## The one breadcrumb a *refused* verb leaves. Stamped on the body that pressed
+## the verb rather than on a target, because a refusal never reaches one — and
+## replicated for the same reason the four above are: the stamina bar that has to
+## answer for the press is drawn on every peer, and the gate that refused it ran
+## on exactly one of them.
+var last_stamina_gate_fail_at_ms := 0
+var last_stamina_gate_fail_verb := ""
+
 var _will_bar_fill: StyleBoxFlat = null
+var _stamina_bar_fill: StyleBoxFlat = null
+## The theme's own stamina fill, captured once so the flash has something to
+## revert to. Read off the theme rather than declared as a constant here: this
+## bar never had a colour of its own specified for it, and inventing one now
+## would change how it draws outside the flash this ticket is adding.
+var _stamina_bar_base_fill_color := Color.WHITE
 ## Where each half of the HP display was when the current hit landed, what it is
 ## heading for, and when it started. Two `from`s rather than one because the
 ## fill and the ghost run the same interpolation over different spans, and a
@@ -96,6 +123,7 @@ var _hp_last_seen_percent := 0.0
 @onready var stamina_component: StaminaComponent = $StaminaComponent
 @onready var verb_controller: VerbController = $VerbController
 @onready var hit_feedback_component: HitFeedbackComponent = $HitFeedbackComponent
+@onready var verb_telegraph_component: VerbTelegraphComponent = $VerbTelegraphComponent
 
 @onready var _body: ColorRect = $VisualOffset/Body
 @onready var _stamina_bar: ProgressBar = $StaminaBar
@@ -140,18 +168,6 @@ func body_color() -> Color:
 			return COLOR_FRIENDLY
 		_:
 			return COLOR_NEUTRAL
-
-
-func height_offset() -> float:
-	if height_layer == HeightLayer.AIRBORNE:
-		return AIRBORNE_OFFSET_PX
-	return 0.0
-
-
-func height_fill_multiplier() -> float:
-	if height_layer == HeightLayer.CROUCHED:
-		return CROUCH_FILL_MULTIPLIER
-	return 1.0
 
 
 func hp_percent() -> float:
@@ -314,7 +330,7 @@ func nearest_peer_in_range(reach: float, exclude: Callable = Callable()) -> Acto
 ## out.
 func _update_body_visual() -> void:
 	var tint := body_color()
-	var fill := height_fill_multiplier()
+	var fill := HeightLayer.fill_multiplier(height_layer)
 	_body.color = Color(tint.r * fill, tint.g * fill, tint.b * fill, tint.a)
 	# Applied after the height dimming rather than through it: the flash is an
 	# overlay saying "this landed", not a reading of state, so a crouched square
@@ -323,7 +339,12 @@ func _update_body_visual() -> void:
 	# returns an identity colour that ignores everything else about the body.
 	if hit_feedback_component.is_body_flashing():
 		_body.color = hit_feedback_component.body_flash_color()
-	_body.position = _body_rest_position + Vector2(0.0, height_offset())
+	_body.position = _body_rest_position + Vector2(0.0, HeightLayer.offset(height_layer))
+	# Independent of the colour and position writes above, so the order among the
+	# three does not matter. Scaled about `Body.pivot_offset`, which both scenes
+	# set to the rect's own centre — without that the body would grow toward its
+	# bottom-right corner instead of about its middle.
+	_body.scale = HeightLayer.scale(height_layer)
 
 
 func _update_bars() -> void:
@@ -333,6 +354,7 @@ func _update_bars() -> void:
 	_hp_bar.value = _hp_fill_display_percent() / 100.0
 	_will_bar.value = will_percent() / 100.0
 	_will_bar_fill.bg_color = _will_bar_fill_color()
+	_stamina_bar_fill.bg_color = _stamina_bar_fill_color()
 
 
 ## Nothing announces a hit to the side that draws it — `take_damage()` writes
@@ -399,6 +421,14 @@ func _style_bars() -> void:
 	if stamina_track == null:
 		stamina_track = StyleBoxFlat.new()
 	_stamina_bar.add_theme_stylebox_override("background", _outlined(stamina_track.duplicate()))
+	# Its fill keeps the theme's colour too, but now through an override this
+	# class owns, so the per-frame recompute has somewhere to write. Captured
+	# first: the flash has to have a base to revert to, and reading it back off
+	# the override afterwards would read whatever the flash last left there.
+	var stamina_fill := _stamina_bar.get_theme_stylebox("fill") as StyleBoxFlat
+	_stamina_bar_base_fill_color = Color.WHITE if stamina_fill == null else stamina_fill.bg_color
+	_stamina_bar_fill = _flat_box(_stamina_bar_base_fill_color)
+	_stamina_bar.add_theme_stylebox_override("fill", _stamina_bar_fill)
 
 
 ## The same disposition reading the body already carries, on the will bar: a
@@ -413,6 +443,17 @@ func _will_bar_fill_color() -> Color:
 	var weight := absf(disposition) * feedback_params.will_saturation_multiplier
 	var toward := WILL_BAR_FRIENDLY_COLOR if disposition >= 0.0 else WILL_BAR_HOSTILE_COLOR
 	return WILL_BAR_FILL_COLOR.lerp(toward, minf(weight, 1.0))
+
+
+## The same flash-outranks-base precedence `_will_bar_fill_color()` uses, on the
+## bar that refuses a verb rather than the bar a verb empties. There is no
+## reading underneath it to preserve the way disposition tints the will bar —
+## the pool's own colour is whatever the theme says — so the base is a captured
+## constant rather than a second computed reading.
+func _stamina_bar_fill_color() -> Color:
+	if hit_feedback_component.is_stamina_bar_flashing():
+		return hit_feedback_component.stamina_bar_flash_color()
+	return _stamina_bar_base_fill_color
 
 
 func _flat_box(color: Color) -> StyleBoxFlat:

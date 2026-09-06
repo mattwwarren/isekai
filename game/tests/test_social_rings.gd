@@ -1,0 +1,263 @@
+extends GdUnitTestSuite
+
+# A social verb spends the same attention a strike does and, until this ticket,
+# looked like nothing at all. The ring is that spend made visible: it runs from
+# where the caster stood to the body it was aimed at, in the verb's own colour,
+# for exactly that verb's `window_ms`.
+#
+# The ring belongs to the *target*, like every other receiving-end channel — the
+# breadcrumb `VerbController._stamp_social()` writes lands on the body that was
+# talked at, so the component that draws it is that body's.
+#
+# R4 is the line this suite polices: a verb the gate refused draws nothing at
+# all. The ring is stamped only inside `_apply()`'s social branch, which
+# `resolve()` never reaches on a gate failure, so "no ring on a gate failure"
+# holds by construction rather than by a conditional somebody has to remember.
+
+## The operator's resolution comment's literal hex, kept apart from
+## `FeedbackParams`' own fields so a typo in the resource fails this suite
+## instead of grading itself against its own mistake.
+const _PERSUADE_RING_COLOR := Color("2e86de")
+const _INTIMIDATE_RING_COLOR := Color("c0392b")
+const _DECEIVE_RING_COLOR := Color("8e44ad")
+const _SOOTHE_RING_COLOR := Color("27ae60")
+const _SOCIAL_VERBS := ["persuade", "intimidate", "deceive", "soothe"]
+const _SLACK_MS := 80
+
+var _player: PlayerActor
+var _enemy: EnemySquare
+
+
+func before_test() -> void:
+	EventSink.clear()
+	HitStop.reset()
+	DamageNumbers.clear()
+	_player = auto_free(TestSupport.make_player())
+	add_child(_player)
+	_enemy = auto_free(TestSupport.make_enemy("enemy:test")) as EnemySquare
+	add_child(_enemy)
+	_enemy.set_physics_process(false)
+	_enemy.global_position = _player.global_position + Vector2(40.0, 0.0)
+
+
+func after_test() -> void:
+	EventSink.clear()
+	HitStop.reset()
+	DamageNumbers.clear()
+
+
+func test_persuade_intimidate_deceive_soothe_each_draw_their_own_ring_color() -> void:
+	var expected := {
+		"persuade": _PERSUADE_RING_COLOR,
+		"intimidate": _INTIMIDATE_RING_COLOR,
+		"deceive": _DECEIVE_RING_COLOR,
+		"soothe": _SOOTHE_RING_COLOR,
+	}
+	for verb: String in _SOCIAL_VERBS:
+		_reset_caster()
+		_reset_target()
+		_player.verb_controller.resolve(verb, {"target": _enemy})
+
+		await _settle()
+
+		var ring := _telegraph().active_social_ring()
+		(
+			assert_object(ring)
+			. override_failure_message("%s left no ring on the body it was aimed at" % verb)
+			. is_not_null()
+		)
+		assert_str(ring.verb).is_equal(verb)
+		TestSupport.assert_color(self, ring.color, expected[verb], "%s draws its own colour" % verb)
+
+
+func test_a_successful_social_verb_collapses_the_ring_onto_the_target() -> void:
+	_player.verb_controller.resolve("persuade", {"target": _enemy})
+
+	await _settle()
+
+	var ring := _telegraph().active_social_ring()
+	assert_object(ring).is_not_null()
+	(
+		assert_bool(ring.collapsing)
+		. override_failure_message("a landed social verb closes on the body, it does not dissipate")
+		. is_true()
+	)
+
+	await _wait_ms(_window_ms("persuade") + _SLACK_MS)
+
+	(
+		assert_object(_telegraph().active_social_ring())
+		. override_failure_message("the ring lives for the verb's own window_ms, not longer")
+		. is_null()
+	)
+
+
+## R4, as a test rather than as a promise: a refused verb is not a quieter
+## version of a landed one, it is nothing at all. The breadcrumb is asserted
+## alongside the ring because the breadcrumb is *why* there is no ring — nothing
+## downstream has to know about the gate.
+func test_a_gated_social_failure_draws_no_ring() -> void:
+	_starve_caster()
+	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": _enemy})
+	assert_str(event["outcome"]).is_equal("fail")
+
+	await _settle()
+
+	(
+		assert_object(_telegraph().active_social_ring())
+		. override_failure_message("a verb the gate refused must draw nothing")
+		. is_null()
+	)
+	(
+		assert_int(_enemy.last_social_at_ms)
+		. override_failure_message("the breadcrumb is stamped past the gate or not at all")
+		. is_equal(0)
+	)
+
+
+## The visual-layer half of the R5 case. The canonical copy — outcome, contract
+## validity, and the single sink entry — lives in
+## `test_verb_authority_and_events.gd`, which already owns
+## `test_insufficient_stamina_still_emits_a_failure`; this one asserts only that
+## the reason the flash reads is the reason the gate actually failed on, and
+## that neither the ring nor the breadcrumb followed it.
+func test_a_stamina_gated_social_press_reports_stamina_and_keeps_the_fail_outcome() -> void:
+	_starve_caster()
+	var spec := _player.verb_controller.verb_params.get_spec("persuade")
+	var reason: String = _player.verb_controller._gate_fail_reason("persuade", spec, _enemy)
+	(
+		assert_str(reason)
+		. override_failure_message("an in-range, off-cooldown, unstaggered caster fails on stamina")
+		. is_equal("stamina")
+	)
+
+	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": _enemy})
+	(
+		assert_str(event["outcome"])
+		. override_failure_message("the reason query must never widen the contract's outcome enum")
+		. is_equal("fail")
+	)
+
+	await _settle()
+
+	assert_object(_telegraph().active_social_ring()).is_null()
+	assert_int(_enemy.last_social_at_ms).is_equal(0)
+
+
+## R6, pinned rather than left as a comment. `SocialRing` carries a
+## dissipate-on-fail branch for the will-break/resistance ticket that will make a
+## post-gate social failure reachable; today `_social()` cannot return anything
+## but "success" against a non-null target, so that branch is deliberately dead
+## code rather than a bug to chase down here.
+func test_dissipate_branch_is_reachable_only_by_a_post_gate_fail_today() -> void:
+	for verb: String in _SOCIAL_VERBS:
+		_reset_caster()
+		_reset_target()
+		var outcome: String = _player.verb_controller._social(
+			verb, _player.verb_controller.verb_params.get_spec(verb), _enemy
+		)
+		(
+			assert_str(outcome)
+			. override_failure_message(
+				"%s has no post-gate failure today, so no ring can dissipate yet" % verb
+			)
+			. is_equal("success")
+		)
+
+
+## The third channel separation, alongside the strike/social split
+## `test_hit_feedback.gd` already polices: a social verb draws a ring and
+## flashes the will bar, and reaches neither the body flash nor the strike arc.
+func test_social_ring_channel_is_independent_of_the_strike_and_will_hit_channels() -> void:
+	# Persuade scales by `1.0 + disposition`, so against the fully hostile square
+	# `make_enemy()` builds it lands for exactly zero — and a will bar that never
+	# moved cannot flash. Neutral is the disposition where this case has a will
+	# hit to be independent *of*.
+	_enemy.disposition = 0.0
+	_player.verb_controller.resolve("persuade", {"target": _enemy})
+
+	await _settle()
+
+	(
+		assert_object(_telegraph().active_social_ring())
+		. override_failure_message("a landed persuade draws its ring")
+		. is_not_null()
+	)
+	(
+		assert_bool(_enemy.hit_feedback_component.is_will_bar_flashing())
+		. override_failure_message("a landed persuade still flashes the will bar it emptied")
+		. is_true()
+	)
+	(
+		assert_bool(_enemy.hit_feedback_component.is_body_flashing())
+		. override_failure_message("a social verb must never whiten the body (R4)")
+		. is_false()
+	)
+	(
+		assert_object(_telegraph().active_strike_arc())
+		. override_failure_message("a social verb must never draw a swing's reach")
+		. is_null()
+	)
+
+
+## Read off `VerbParams` rather than pinned to a literal, so retuning a verb's
+## window in `verb_params.tres` moves its ring with it instead of leaving the
+## visual and the balance disagreeing about how long the verb lasts.
+func test_window_ms_used_for_each_rings_duration_matches_verb_params() -> void:
+	for verb: String in _SOCIAL_VERBS:
+		_reset_caster()
+		_reset_target()
+		_player.verb_controller.resolve(verb, {"target": _enemy})
+
+		await _settle()
+
+		var ring := _telegraph().active_social_ring()
+		assert_object(ring).is_not_null()
+		(
+			assert_int(ring.duration_ms)
+			. override_failure_message(
+				"%s's ring has to last exactly %s's window_ms" % [verb, verb]
+			)
+			. is_equal(_window_ms(verb))
+		)
+
+
+func _telegraph() -> VerbTelegraphComponent:
+	return _enemy.verb_telegraph_component
+
+
+func _window_ms(verb: String) -> int:
+	return _player.verb_controller.verb_params.get_spec(verb).window_ms
+
+
+func _reset_caster() -> void:
+	_player.stamina_component.reset()
+	_player.cooldowns.clear()
+
+
+## Will and disposition go back to where they started so a verb that emptied the
+## bar on the previous pass cannot leave the next one resolving against a broken
+## square instead of a fresh one.
+func _reset_target() -> void:
+	_enemy.will = _enemy.will_max
+	_enemy.disposition = -1.0
+	_enemy.will_break_state = ""
+	_enemy.will_break_until_ms = 0
+	_enemy.last_social_at_ms = 0
+
+
+func _starve_caster() -> void:
+	_player.cooldowns.clear()
+	_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
+
+
+## Three frames, the same wait `test_hit_feedback.gd` uses: the feedback
+## component diffs `will` in its own `_process`, which runs after the actor's.
+func _settle() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _wait_ms(milliseconds: int) -> void:
+	await get_tree().create_timer(milliseconds / 1000.0).timeout
