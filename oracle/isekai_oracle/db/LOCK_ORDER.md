@@ -15,16 +15,21 @@ relies on `INSERT` applying its `VALUES` in the order given. Batching is what
 keeps the cost off the round-trip count; the ordering guarantee is unchanged.
 
 Ingesting an event now also advances `actor_progress`, so two tables are
-locked in one transaction and the same reasoning has to span them.
+locked in one transaction and the same reasoning has to span them. Motif
+ingest does the same on its own side: since issue #44 a batch writes both
+`motif_tracker_state` and `actor_event_window` under one commit, so the order
+has to be total across all four rather than a pair of local conventions.
 
 ## The order
 
 1. **`actor_progress`** — rows sorted by `actor`, locked first.
 2. **`verb_proficiency`** — rows sorted by `(actor, verb)`, locked second.
+3. **`motif_tracker_state`** — rows sorted by `(actor, motif_id)`, locked third.
+4. **`actor_event_window`** — rows sorted by `actor`, locked fourth.
 
-Any transaction touching both takes them in that order. A transaction that
-touches only one is unaffected: a single-table transaction cannot be half of a
-cycle.
+Any transaction touching two or more of these takes them in this order; a
+transaction touching only one table is unaffected: a single-table transaction
+cannot be half of a cycle.
 
 ## Why this order
 
@@ -33,7 +38,19 @@ thirteen, so locking the narrow table first holds the wider table's locks for
 a shorter interval. The direction is otherwise arbitrary — what matters is
 that it is fixed, not which way round it points.
 
-## Adding a third table
+`motif_tracker_state` before `actor_event_window` is the same reasoning turned
+the other way up: the tracker holds up to one row per `(actor, motif_id)` while
+the window table holds exactly one row per actor, so the table with more rows
+per actor goes first and the single-row table's locks are held for the shorter
+interval.
+
+That rank is load-bearing rather than future-proofing. Before #44 each
+`write_through` self-committed, so the two tables' locks were never actually
+held at the same time and the order between them could not have mattered. The
+single shared commit is what makes them concurrent, and concurrent locks
+without a fixed order are the circular wait.
+
+## Adding another table
 
 Give it a rank in the list above and sort its own rows internally, in the
 function that locks them, the way `_lock_rows` does — one bulk statement whose

@@ -5,6 +5,11 @@ row lock and the writes, mirroring ``credit_service``'s discipline for
 ``verb_proficiency``. Locks are taken once per distinct ``(actor, motif_id)``
 pair per batch, in one canonical sort, so concurrent batches can never form the
 circular wait a Postgres deadlock needs.
+
+Neither ``write_through`` nor this module commits: ``MotifEngine.ingest_batch``
+stages this table and ``actor_event_window`` in one transaction and owns the
+single commit, which is why the log line lives in ``log_persisted`` rather than
+inside the write.
 """
 
 from __future__ import annotations
@@ -65,6 +70,10 @@ async def write_through(session: AsyncSession, tracker: MotifTracker, pairs: lis
     holds: ``tick`` decays scores on every event, and rewriting a pair that
     merely decayed would turn one live event into a write against every actor's
     every motif.
+
+    Mutation only -- the caller commits. Since #44 an ingest batch also writes
+    ``actor_event_window``, and the two tables have to land or roll back
+    together rather than each self-committing half of a batch.
     """
     if not pairs:
         return
@@ -76,11 +85,15 @@ async def write_through(session: AsyncSession, tracker: MotifTracker, pairs: lis
         row.last_hit_t = last_hit_t
         row.crossed = crossed
 
-    await session.commit()
 
-    # After the commit succeeds, never before: a log line for a write that then
-    # rolled back is a lie, the same reasoning credit_service.ingest applies to
-    # its counters.
+def log_persisted(pairs: list[tuple[str, str]]) -> None:
+    """Announce a completed tracker write.
+
+    Called after the caller's commit succeeds, never before: a log line for a
+    write that then rolled back is a lie, the same reasoning
+    ``credit_service.ingest`` applies to its counters. It stays in this module
+    so the logger's identity keeps naming the thing that was written.
+    """
     LOGGER.info(
         "motif_tracker_persisted",
         extra={
