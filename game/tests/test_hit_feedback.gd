@@ -76,6 +76,13 @@ func test_a_landed_strike_flashes_knocks_back_and_spawns_one_number() -> void:
 		. is_true()
 	)
 
+	await component.offset_tween.finished
+	(
+		assert_float(_visual_offset_of(_player).position.x)
+		. override_failure_message("the knockback has to settle back to zero once its return leg finishes")
+		. is_equal_approx(0.0, 0.001)
+	)
+
 	assert_int(DamageNumbers.live_count()).is_equal(1)
 	var label := DamageNumbers.live_labels()[0]
 	assert_str(label.text).is_equal("%d" % roundi(dealt))
