@@ -6,7 +6,6 @@ nor Godot, so the detector's own tests must not add a dependency to it.
 
 from __future__ import annotations
 
-import importlib.util
 import io
 import json
 import tempfile
@@ -15,13 +14,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
 
-# Loaded by path: `contract/scripts/` is a bare script directory, not a package,
-# so neither a plain import nor a package-relative one resolves here.
-_SCRIPT = Path(__file__).resolve().parent / "diff_fixture_matrix.py"
-_spec = importlib.util.spec_from_file_location("diff_fixture_matrix", _SCRIPT)
-assert _spec is not None and _spec.loader is not None
-diff_fixture_matrix = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(diff_fixture_matrix)
+from contract.scripts import diff_fixture_matrix
 
 KEY = "event/valid/basic.json"
 OTHER_KEY = "motif/invalid/missing_kind.json"
