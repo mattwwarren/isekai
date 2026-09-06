@@ -554,7 +554,19 @@ func test_the_camera_shake_waits_out_the_hit_stop_freeze() -> void:
 		. is_equal_approx(0.0, 0.001)
 	)
 
-	tween.custom_step(params.strike.hit_stop_ms / 1000.0 * 0.1 + params.camera_shake_ms / 1000.0)
+	# Both boundary samples above stay at zero whether or not a shake ever
+	# fires — a silent no-op `_shake_camera` would pass them unchanged. This
+	# mid-window sample is the one that actually proves a shake is playing.
+	tween.custom_step(
+		params.strike.hit_stop_ms / 1000.0 * 0.1 + params.camera_shake_ms / 1000.0 * 0.4
+	)
+	(
+		assert_float(camera.offset.length())
+		. override_failure_message("the shake never displaced the camera while it was active")
+		. is_greater(0.0)
+	)
+
+	tween.custom_step(params.camera_shake_ms / 1000.0 * 0.6)
 	(
 		assert_float(camera.offset.length())
 		. override_failure_message("the shake has to hand the camera back where it found it")
