@@ -5,6 +5,19 @@ extends CharacterBody2D
 ## replicated from the first commit but inert in B1: social verbs validate and
 ## emit their Event, and B2 is where they start moving these numbers.
 
+## Placeholder fills until the art pass. Disposition is already replicated and
+## already drives `target_kind`, so the square's colour is a reading of state
+## rather than decoration: a body that turns friendly under a social verb has
+## to stop looking like a threat.
+const COLOR_HOSTILE := Color(0.72, 0.24, 0.28, 1)
+const COLOR_NEUTRAL := Color(0.55, 0.55, 0.58, 1)
+const COLOR_FRIENDLY := Color(0.3, 0.65, 0.35, 1)
+## The top-down view has no perspective to spend on height, so the third axis
+## reads as a small lift for airborne and a darker fill for crouched — enough
+## to tell which layer an attack can reach (D-VERBS).
+const AIRBORNE_OFFSET_PX := -4.0
+const CROUCH_FILL_MULTIPLIER := 0.6
+
 @export var hp := 100.0
 @export var hp_max := 100.0
 @export var will := 100.0
@@ -27,12 +40,62 @@ var blocking := false
 @onready var stamina_component: StaminaComponent = $StaminaComponent
 @onready var verb_controller: VerbController = $VerbController
 
+@onready var _body: ColorRect = $Body
+@onready var _stamina_bar: ProgressBar = $StaminaBar
+@onready var _body_rest_position: Vector2 = _body.position
+
 
 ## An Event's `actor` must be a non-empty string, so a body that reached the
 ## tree without an id gets a stable one rather than emitting an invalid Event.
 func _ready() -> void:
 	if actor_id.is_empty():
 		actor_id = "actor:%d" % get_instance_id()
+
+
+## Deliberately `_process`, not `_physics_process`: what a square looks like is
+## every peer's business, but only the authority is allowed to tick the
+## gameplay state underneath it (D-AUTH). Splitting them means a remote body
+## still draws its replicated disposition, height and stamina correctly.
+func _process(_delta: float) -> void:
+	_update_body_visual()
+	_update_bars()
+
+
+## The three disposition bands, as fills. Overridden by anything whose colour
+## is an identity rather than a reading.
+func body_color() -> Color:
+	match disposition_kind():
+		"hostile":
+			return COLOR_HOSTILE
+		"friendly":
+			return COLOR_FRIENDLY
+		_:
+			return COLOR_NEUTRAL
+
+
+func height_offset() -> float:
+	if height_layer == HeightLayer.AIRBORNE:
+		return AIRBORNE_OFFSET_PX
+	return 0.0
+
+
+func height_fill_multiplier() -> float:
+	if height_layer == HeightLayer.CROUCHED:
+		return CROUCH_FILL_MULTIPLIER
+	return 1.0
+
+
+## Alpha survives the height dimming — a crouched square is darker, not fading
+## out.
+func _update_body_visual() -> void:
+	var tint := body_color()
+	var fill := height_fill_multiplier()
+	_body.color = Color(tint.r * fill, tint.g * fill, tint.b * fill, tint.a)
+	_body.position = _body_rest_position + Vector2(0.0, height_offset())
+
+
+func _update_bars() -> void:
+	_stamina_bar.value = stamina_component.percent() / 100.0
 
 
 func hp_percent() -> float:

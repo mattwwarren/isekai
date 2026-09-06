@@ -10,7 +10,9 @@ enum LaunchMode { HEADLESS_SERVER, LISTEN_SERVER_WITH_LOCAL_CLIENT, REMOTE_CLIEN
 const DEFAULT_PORT := 7777
 const MAX_CLIENTS := 8
 const ARENA_SCENE := "res://scenes/arena.tscn"
-const ENEMY_START := Vector2(220.0, 0.0)
+## Eight tiles down the arena's long axis — far enough that the opening is an
+## approach rather than an ambush, close enough to stay on screen.
+const ENEMY_START := Vector2(256.0, 0.0)
 
 var arena: Arena = null
 

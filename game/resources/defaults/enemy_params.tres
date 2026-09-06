@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="EnemyParams" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/enemy_params.gd" id="1_enemy_params"]
+
+[resource]
+script = ExtResource("1_enemy_params")
