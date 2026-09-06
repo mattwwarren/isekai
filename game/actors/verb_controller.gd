@@ -130,6 +130,10 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 	# though nothing happened.
 	_actor.stamina_component.spend(spec.cost)
 	_actor.stamina_component.refund(spec.cost)
+	# A parry is the one landed thing that leaves no mark on hp or will, so it
+	# gets its own breadcrumb for the feedback component to diff — see
+	# `Actor.last_parry_at_ms`.
+	_actor.last_parry_at_ms = Time.get_ticks_msec()
 	var event := _event("parry", "success", attacker, build_ctx(attacker))
 	EventSink.submit(event)
 	_record("parry")
@@ -268,8 +272,17 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 	var multiplier := 1.0
 	if target.is_blocking() and guard != null:
 		multiplier = guard.verb_params.block.power
+	_stamp_attacker(target)
 	target.take_damage(attack.power * multiplier)
 	return "success"
+
+
+## Where the blow came from, left on the body that took it. Only the knockback
+## lurch reads it, and only for its direction — this is not a relationship the
+## game models, it is one frame's worth of "that way".
+func _stamp_attacker(target: Actor) -> void:
+	target.last_attacker_id = _actor.actor_id
+	target.last_hit_from_position = _actor.global_position
 
 
 ## Observe is the cheap verb, and the only state it writes is the window that
@@ -291,6 +304,7 @@ func _social(verb: String, spec: VerbSpec, target: Actor) -> String:
 	if verb == "soothe":
 		_soothe(target)
 		return "success"
+	_stamp_attacker(target)
 	target.will = maxf(0.0, target.will - _social_will_damage(verb, spec, target))
 	if target.will <= 0.0:
 		_break_will(verb, target)

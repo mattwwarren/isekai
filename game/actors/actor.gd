@@ -68,13 +68,31 @@ var will_break_until_ms := 0
 ## it yet beyond the tests pinning that it opens on yield and closes with it.
 var dialogue_affordance_open := false
 
+## Who last landed something on this body, and from where. A breadcrumb rather
+## than a replicated relationship: the only thing that reads it is the knockback
+## lurch, which needs a direction and nothing else. `last_parry_at_ms` is the
+## same idea for the one feedback trigger that leaves no mark on hp or will —
+## a parry takes no damage, so there is no drop for the component to diff.
+var last_attacker_id := ""
+var last_hit_from_position := Vector2.ZERO
+var last_parry_at_ms := 0
+
 var _will_bar_fill: StyleBoxFlat = null
+## Wall-clock deadlines, the same convention the guard windows use. Kept as two
+## independent pairs because R4 keeps the two channels apart: a strike whitens
+## the body and never touches the will bar, a social verb flashes the will bar
+## and never touches the body.
+var _flash_until_ms := 0
+var _flash_color := Color.WHITE
+var _will_flash_until_ms := 0
+var _will_flash_color := WILL_BAR_FILL_COLOR
 
 @onready var movement_component: MovementComponent = $MovementComponent
 @onready var stamina_component: StaminaComponent = $StaminaComponent
 @onready var verb_controller: VerbController = $VerbController
+@onready var hit_feedback_component: HitFeedbackComponent = $HitFeedbackComponent
 
-@onready var _body: ColorRect = $Body
+@onready var _body: ColorRect = $VisualOffset/Body
 @onready var _stamina_bar: ProgressBar = $StaminaBar
 @onready var _hp_bar: ProgressBar = $HpBar
 @onready var _will_bar: ProgressBar = $WillBar
@@ -284,6 +302,13 @@ func _update_body_visual() -> void:
 	var tint := body_color()
 	var fill := height_fill_multiplier()
 	_body.color = Color(tint.r * fill, tint.g * fill, tint.b * fill, tint.a)
+	# Applied after the height dimming rather than through it: the flash is an
+	# overlay saying "this landed", not a reading of state, so a crouched square
+	# still flashes at full strength. Overriding here rather than in
+	# `body_color()` is what lets the player flash at all — its own override
+	# returns an identity colour that ignores everything else about the body.
+	if Time.get_ticks_msec() < _flash_until_ms:
+		_body.color = _flash_color
 	_body.position = _body_rest_position + Vector2(0.0, height_offset())
 
 
@@ -308,6 +333,10 @@ func _style_bars() -> void:
 ## square you are halfway to talking round should look it while you are still
 ## working on its will.
 func _will_bar_fill_color() -> Color:
+	# The flash outranks the disposition tint for as long as it runs: what a
+	# social verb just did to this bar is more urgent than how the square feels.
+	if Time.get_ticks_msec() < _will_flash_until_ms:
+		return _will_flash_color
 	if disposition >= 0.0:
 		return WILL_BAR_FILL_COLOR.lerp(WILL_BAR_FRIENDLY_COLOR, minf(disposition, 1.0))
 	return WILL_BAR_FILL_COLOR.lerp(WILL_BAR_HOSTILE_COLOR, minf(-disposition, 1.0))
