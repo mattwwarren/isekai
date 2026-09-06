@@ -8,6 +8,12 @@ defence is a single global order that every transaction follows.
 `(actor, verb)` and `_claim_events` sorts by `event.id`, both internally, so a
 caller cannot opt out by passing its input in a different order.
 
+Each takes its whole batch in one statement, so the sort is expressed in SQL
+rather than by a Python loop: `_lock_rows` relies on `ORDER BY` beneath
+`FOR UPDATE`, which is the order Postgres locks the rows in, and `_claim_events`
+relies on `INSERT` applying its `VALUES` in the order given. Batching is what
+keeps the cost off the round-trip count; the ordering guarantee is unchanged.
+
 Ingesting an event now also advances `actor_progress`, so two tables are
 locked in one transaction and the same reasoning has to span them.
 
@@ -30,6 +36,6 @@ that it is fixed, not which way round it points.
 ## Adding a third table
 
 Give it a rank in the list above and sort its own rows internally, in the
-function that locks them, the way `_lock_rows` does. Do not sort at the call
-site: a guarantee a caller has to remember is a guarantee that will be
-forgotten.
+function that locks them, the way `_lock_rows` does — one bulk statement whose
+`ORDER BY` fixes the order. Do not sort at the call site: a guarantee a caller
+has to remember is a guarantee that will be forgotten.
