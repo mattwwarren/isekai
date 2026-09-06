@@ -264,6 +264,21 @@ func take_damage(amount: float) -> void:
 	hp = maxf(0.0, hp - amount)
 
 
+## The struck-body flash's write path. Kept on `Actor` rather than left to a
+## sibling component reaching into `_flash_color`/`_flash_until_ms` directly —
+## those stay this body's own implementation detail, the same as every other
+## private field here.
+func flash_body(color: Color, until_ms: int) -> void:
+	_flash_color = color
+	_flash_until_ms = until_ms
+
+
+## Same idea as `flash_body`, for the will bar's flash instead of the body.
+func flash_will_bar(color: Color, until_ms: int) -> void:
+	_will_flash_color = color
+	_will_flash_until_ms = until_ms
+
+
 ## Sibling bodies. B1's arena is one flat container, so an actor's neighbours
 ## are exactly the other Actors under the same parent.
 func peers() -> Array:

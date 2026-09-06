@@ -62,8 +62,7 @@ func is_offset_tween_running() -> bool:
 func _on_struck(amount: float) -> void:
 	var profile := feedback_params.strike
 	HitStop.trigger(profile.hit_stop_ms)
-	_actor._flash_color = profile.flash_color
-	_actor._flash_until_ms = Time.get_ticks_msec() + profile.flash_ms
+	_actor.flash_body(profile.flash_color, Time.get_ticks_msec() + profile.flash_ms)
 	DamageNumbers.request(_actor, amount, "hp", profile.number_color)
 	_play_knockback(profile)
 
@@ -71,8 +70,7 @@ func _on_struck(amount: float) -> void:
 func _on_will_hit(amount: float) -> void:
 	var profile := feedback_params.will
 	HitStop.trigger(profile.hit_stop_ms)
-	_actor._will_flash_color = profile.flash_color
-	_actor._will_flash_until_ms = Time.get_ticks_msec() + profile.flash_ms
+	_actor.flash_will_bar(profile.flash_color, Time.get_ticks_msec() + profile.flash_ms)
 	DamageNumbers.request(_actor, amount, "will", profile.number_color)
 	_play_shiver(profile)
 
