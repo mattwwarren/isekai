@@ -97,6 +97,13 @@ class WillProfile:
 var strike: StrikeProfile = StrikeProfile.make(60, 100, Color.WHITE, Color("c0392b"), 6.0, 80, 160)
 @export
 var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"), 4.0, 2, 120)
+## How hard the view itself is rattled by a hit landing on the body it is
+## following. Shared duration across both channels: the two magnitudes are what
+## separate a strike from a social hit, and a second deadline to keep in step
+## buys nothing a capture could read.
+@export var camera_shake_hp_px: float = 3.0
+@export var camera_shake_will_px: float = 2.0
+@export var camera_shake_ms: int = 120
 ## A parry is the read the whole fight turns on, so its freeze is the longest
 ## one the game spends. Not a profile of its own: a parry produces no damage,
 ## no flash and no number, only the hold.
@@ -177,6 +184,22 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## four flashes rather than one continuous glow.
 @export var stamina_gate_flash_ms: int = 100
 
+## The social radial's four wedges. Named `social_wedge_*` rather than after the
+## ring P2 draws, so the two can land in either order without colliding. Colours
+## are P2's, spelled out here for the same reason the profile colours above are
+## — a resource that reaches into another script for a default buys a load-order
+## dependency to save a literal.
+@export var social_wedge_persuade_color: Color = Color("2e86de")
+@export var social_wedge_intimidate_color: Color = Color("c0392b")
+@export var social_wedge_deceive_color: Color = Color("8e44ad")
+@export var social_wedge_soothe_color: Color = Color("27ae60")
+## Close enough to the body that the menu reads as belonging to it rather than
+## as an overlay parked on the floor.
+@export var social_wedge_radius_px: float = 40.0
+## What an unaimed wedge draws at. The aimed one draws opaque, and the gap
+## between the two is the whole selection reading.
+@export var social_wedge_dim_alpha: float = 0.55
+
 
 ## White for anything else, which no caller should reach: `VerbController` only
 ## asks for this on the four verbs in `SOCIAL_VERBS`.
@@ -190,5 +213,22 @@ func social_ring_color(verb: String) -> Color:
 			return deceive_ring_color
 		"soothe":
 			return soothe_ring_color
+		_:
+			return Color.WHITE
+
+
+## The colour for one of the four wedge verbs, so the drawn menu asks for a verb
+## rather than carrying its own map from verb name to field. Matched against
+## `SocialVerbs` rather than re-spelled here — see that file for why.
+func social_wedge_color(verb: String) -> Color:
+	match verb:
+		SocialVerbs.PERSUADE:
+			return social_wedge_persuade_color
+		SocialVerbs.INTIMIDATE:
+			return social_wedge_intimidate_color
+		SocialVerbs.DECEIVE:
+			return social_wedge_deceive_color
+		SocialVerbs.SOOTHE:
+			return social_wedge_soothe_color
 		_:
 			return Color.WHITE

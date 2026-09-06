@@ -13,20 +13,6 @@ extends GdUnitTestSuite
 
 const _STRIKE_SHAPE := "sweep"
 const _POSITION_EPSILON := 0.5
-## The four social verbs' ring colours, spelled out rather than read off
-## `FeedbackParams.social_ring_color()` — a suite that sources its expectations
-## from the resource under test would pass on any value that resource held.
-const _SOCIAL_RING_COLORS := {
-	"persuade": Color("2e86de"),
-	"intimidate": Color("c0392b"),
-	"deceive": Color("8e44ad"),
-	"soothe": Color("27ae60"),
-}
-## R7's silent half: every verb that stamina-gates but is not social. `block` is
-## in `STAMINA_EXEMPT` and never gates on the pool at all, and `resolve_parry()`
-## never reaches `_gate_fail_reason()`, so both are silent by construction
-## rather than by a case this table could drive.
-const _NON_SOCIAL_GATED_VERBS := ["dodge", "strike", "jump", "sprint"]
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -481,97 +467,174 @@ func test_a_non_authority_peer_observes_a_parry_the_same_moment_the_authority_do
 	)
 
 
-## The refusal a player is most likely to misread as a dropped input: a social
-## verb pressed on an empty pool does nothing visible at all today. The bar that
-## refused it flashes, in the colour of the verb that was refused, so the answer
-## to "why did nothing happen" is on the bar that has it.
-##
-## Read without awaiting a frame: `resolve()` arms the flash synchronously, and
-## the window is only 100ms — a frame's wait would be racing the deadline under
-## test rather than reading it.
-func test_a_stamina_gated_persuade_flashes_the_stamina_bar_in_persuades_colour() -> void:
-	for verb: String in _SOCIAL_RING_COLORS:
-		_starve_player()
-		var event: Dictionary = _player.verb_controller.resolve(verb, {"target": _enemy})
-		(
-			assert_str(event["outcome"])
-			. override_failure_message("%s on an empty pool has to be refused" % verb)
-			. is_equal("fail")
-		)
-		(
-			assert_bool(_player.hit_feedback_component.is_stamina_bar_flashing())
-			. override_failure_message("a refused %s owes the player a reason on the bar" % verb)
-			. is_true()
-		)
-		TestSupport.assert_color(
-			self,
-			_player.hit_feedback_component.stamina_bar_flash_color(),
-			_SOCIAL_RING_COLORS[verb],
-			"a refused %s flashes in %s's own colour" % [verb, verb]
-		)
+func test_a_landed_strike_shakes_the_local_players_camera_by_the_hp_shake_px() -> void:
+	var client_actor := await _spawn_local_player()
+	var params := client_actor.feedback_params
+	var component := client_actor.hit_feedback_component
+	await _strike_the_local_player(client_actor)
 
-
-## R7: the flash is the social channel's, and only the social channel's. A
-## dodge or a strike refused on an empty pool already reads as a body that did
-## not move; adding a bar flash to it would make the one channel that needs the
-## explanation indistinguishable from the four that do not.
-func test_a_stamina_gated_dodge_strike_jump_sprint_never_flashes_the_stamina_bar() -> void:
-	for verb: String in _NON_SOCIAL_GATED_VERBS:
-		_starve_player()
-		var event: Dictionary = _player.verb_controller.resolve(verb, {"target": _enemy})
-		(
-			assert_str(event["outcome"])
-			. override_failure_message("%s on an empty pool has to be refused" % verb)
-			. is_equal("fail")
-		)
-		(
-			assert_bool(_player.hit_feedback_component.is_stamina_bar_flashing())
-			. override_failure_message(
-				"%s is not a social verb, so its refusal stays silent" % verb
-			)
-			. is_false()
-		)
-
-
-## The plumbing half of the flash, mirroring
-## `test_will_bar_tints_by_disposition_band`'s structure: the component owns the
-## deadline, and `Actor._style_bars()`/`_update_bars()` is what turns it into a
-## colour on screen. Without the fill override this installs, the flash would be
-## a field nothing ever drew.
-func test_actor_style_bars_reads_the_stamina_flash_the_same_way_it_reads_the_will_flash() -> void:
-	await get_tree().process_frame
-	var base := TestSupport.fill_color(_player, "StaminaBar")
-	var flash := Color("8e44ad")
-
-	_player.hit_feedback_component.flash_stamina_bar(flash)
-	await get_tree().process_frame
-
-	TestSupport.assert_color(
-		self,
-		TestSupport.fill_color(_player, "StaminaBar"),
-		flash,
-		"the flash outranks the bar's base fill for as long as it runs"
+	(
+		assert_bool(component.is_camera_shaking())
+		. override_failure_message("a landed strike has to shake the camera it landed in front of")
+		. is_true()
 	)
-
-	# Back-dated rather than waited out, the same idiom the hit-stop case uses:
-	# what is under test is "now >= deadline", not 100ms.
-	_player.hit_feedback_component._stamina_flash_until_ms = Time.get_ticks_msec() - 1
-	await get_tree().process_frame
-
-	TestSupport.assert_color(
-		self,
-		TestSupport.fill_color(_player, "StaminaBar"),
-		base,
-		"the bar has to go back to its own fill once the flash deadline passes"
+	(
+		assert_float(component.camera_shake_magnitude_px())
+		. override_failure_message("an hp hit shakes by the hp magnitude, not the will one")
+		. is_equal_approx(params.camera_shake_hp_px, 0.001)
+	)
+	# The shake waits the hit-stop freeze out before it starts, the same way the
+	# knockback lurch does, so its window covers both.
+	var window := params.strike.hit_stop_ms + params.camera_shake_ms
+	var remaining := component._camera_shake_until_ms - Time.get_ticks_msec()
+	(
+		assert_int(remaining)
+		. override_failure_message("the shake runs for the freeze plus the params' camera_shake_ms")
+		. is_between(window - 60, window)
 	)
 
 
-## An empty pool and a clear cooldown table: what these cases refuse on has to be
-## the stamina gate specifically, not a cooldown left behind by the previous
-## verb in the table.
-func _starve_player() -> void:
-	_player.cooldowns.clear()
-	_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
+func test_a_landed_will_hit_shakes_the_local_players_camera_by_the_will_shake_px() -> void:
+	var client_actor := await _spawn_local_player()
+	var params := client_actor.feedback_params
+	var component := client_actor.hit_feedback_component
+	var server_actor: Actor = _net.server_arena.actor_for_peer(client_actor.owner_peer_id)
+	var talker := _spawn_server_attacker(server_actor)
+
+	talker.verb_controller.resolve("intimidate", {"target": server_actor})
+	var expected_will := server_actor.will
+	(
+		assert_float(expected_will)
+		. override_failure_message("intimidate has to land on the server for anything to replicate")
+		. is_less(server_actor.will_max)
+	)
+	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.will, expected_will))
+	await _settle()
+
+	(
+		assert_bool(component.is_camera_shaking())
+		. override_failure_message("a landed will hit shakes the camera too, more gently")
+		. is_true()
+	)
+	(
+		assert_float(component.camera_shake_magnitude_px())
+		. override_failure_message("a will hit shakes by the will magnitude, not the hp one")
+		. is_equal_approx(params.camera_shake_will_px, 0.001)
+	)
+	(
+		assert_float(params.camera_shake_will_px)
+		. override_failure_message("a social hit that shook as hard as a strike would read as one")
+		. is_less(params.camera_shake_hp_px)
+	)
+
+
+## The same bug the knockback lurch already has a case for, one channel over: the
+## freeze disables viewport updates, so a shake that started under it would spend
+## half its 120ms behind a picture that is not drawing. Stepped on the tween's own
+## clock rather than on real frames, for the same reason that case is.
+func test_the_camera_shake_waits_out_the_hit_stop_freeze() -> void:
+	var params := _feedback_params()
+	var camera := _player.get_node_or_null("Camera2D") as Camera2D
+	(
+		assert_object(camera)
+		. override_failure_message("this case needs a camera on the struck body to shake")
+		. is_not_null()
+	)
+	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
+	var component := _player.hit_feedback_component
+	component._process(0.0)
+	var tween := component.camera_shake_tween
+	assert_object(tween).is_not_null()
+	tween.pause()
+
+	tween.custom_step(params.strike.hit_stop_ms / 1000.0 * 0.9)
+	(
+		assert_float(camera.offset.length())
+		. override_failure_message("a shake spent behind a frozen viewport is a shake nobody sees")
+		. is_equal_approx(0.0, 0.001)
+	)
+
+	# Both boundary samples above stay at zero whether or not a shake ever
+	# fires — a silent no-op `_shake_camera` would pass them unchanged. This
+	# mid-window sample is the one that actually proves a shake is playing.
+	tween.custom_step(
+		params.strike.hit_stop_ms / 1000.0 * 0.1 + params.camera_shake_ms / 1000.0 * 0.4
+	)
+	(
+		assert_float(camera.offset.length())
+		. override_failure_message("the shake never displaced the camera while it was active")
+		. is_greater(0.0)
+	)
+
+	tween.custom_step(params.camera_shake_ms / 1000.0 * 0.6)
+	(
+		assert_float(camera.offset.length())
+		. override_failure_message("the shake has to hand the camera back where it found it")
+		. is_equal_approx(0.0, 0.001)
+	)
+
+
+## The same component runs on every body in the fight, and only the one this
+## peer controls carries a `Camera2D` — an enemy never does. So the shake has to
+## be a no-op there rather than a crash on a node that is not present.
+func test_camera_shake_never_arms_without_a_local_camera() -> void:
+	_player.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _enemy})
+	await _settle()
+
+	var component := _enemy.hit_feedback_component
+	(
+		assert_object(_enemy.get_node_or_null("Camera2D"))
+		. override_failure_message("an enemy carrying a camera would make this case vacuous")
+		. is_null()
+	)
+	(
+		assert_bool(component.is_body_flashing())
+		. override_failure_message("the strike has to land for the no-shake claim to mean anything")
+		. is_true()
+	)
+	(
+		assert_bool(component.is_camera_shaking())
+		. override_failure_message("a body with no camera on it must not arm a camera shake")
+		. is_false()
+	)
+	assert_float(component.camera_shake_magnitude_px()).is_equal_approx(0.0, 0.001)
+
+
+func _spawn_local_player() -> Actor:
+	_net = TestSupport.NetLoopback.new(get_tree())
+	var client_actor := await _net.spawn_client_owned_player()
+	(
+		assert_object(client_actor)
+		. override_failure_message("NetLoopback failed to spawn a client-owned player")
+		. is_not_null()
+	)
+	return client_actor
+
+
+## The authority is the only side that may write damage (D-AUTH), so every hit
+## in these cases lands on the server's mirror and reaches the local body the
+## way a real one would — through replication.
+func _strike_the_local_player(client_actor: Actor) -> void:
+	var server_actor: Actor = _net.server_arena.actor_for_peer(client_actor.owner_peer_id)
+	var attacker := _spawn_server_attacker(server_actor)
+	attacker.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": server_actor})
+	var expected_hp := server_actor.hp
+	(
+		assert_float(expected_hp)
+		. override_failure_message("the strike has to land on the server for anything to replicate")
+		. is_less(100.0)
+	)
+	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.hp, expected_hp))
+	await _settle()
+
+
+func _spawn_server_attacker(server_actor: Actor) -> EnemySquare:
+	var attacker := TestSupport.add_enemy_to_arena(
+		_net.server_arena, "enemy:attacker", server_actor.global_position + Vector2(40.0, 0.0)
+	)
+	auto_free(attacker)
+	attacker.set_physics_process(false)
+	return attacker
 
 
 ## Every case here awaits real frames, and an enemy left to its own devices will

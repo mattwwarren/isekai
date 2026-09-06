@@ -44,6 +44,23 @@ static func add_enemy_to_arena(arena: Arena, actor_id: String, at: Vector2) -> E
 	return enemy
 
 
+## Telegraph to resolved attack in one call, returning the shape that landed.
+## Two suites had grown their own copy of this with divergent signatures — one
+## reading the suite's own fields and returning the shape, one taking its bodies
+## as arguments and returning nothing — so the shared version takes the bodies
+## and returns the shape, and a caller that only wants the state change ignores
+## the return.
+##
+## The trailing single-frame tick is what carries the square out of RESOLVE and
+## into COOLDOWN; without it the cycle is only half run.
+static func run_one_attack_cycle(enemy: EnemySquare, player: PlayerActor, tier: int = 0) -> String:
+	enemy.begin_telegraph(tier, player)
+	var shape := enemy.next_shape
+	enemy.tick(enemy.telegraph_params.ms_for_tier(tier) / 1000.0)
+	enemy.tick(1.0 / 60.0)
+	return shape
+
+
 static func make_npc(actor_id: String = "npc:test") -> NPCSquare:
 	var npc: NPCSquare = load(NPC_SCENE).instantiate()
 	npc.actor_id = actor_id
