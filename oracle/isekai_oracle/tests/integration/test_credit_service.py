@@ -9,6 +9,7 @@ can live in ``tests/unit``.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from uuid import uuid4
 
 import pytest
@@ -27,11 +28,6 @@ from isekai_oracle.services.credit import (
 )
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
 from isekai_oracle.tests.helpers import make_ctx, make_event
-
-
-def _actor() -> str:
-    """A fresh actor id per test, so rows never collide across the suite."""
-    return f"player:{uuid4()}"
 
 
 async def _row(session: AsyncSession, actor: str, verb: Verb) -> VerbProficiency | None:
@@ -63,8 +59,10 @@ class TestIngestEmptyBatch:
 
 class TestIngestFirstEvent:
     @pytest.mark.asyncio
-    async def test_creates_the_row_and_returns_a_matching_delta(self, session: AsyncSession) -> None:
-        actor = _actor()
+    async def test_creates_the_row_and_returns_a_matching_delta(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
         event = make_event(actor=actor, verb=Verb.DODGE, outcome=Outcome.SUCCESS)
         expected_credit = use_count_delta(event)
 
@@ -84,8 +82,10 @@ class TestIngestFirstEvent:
         assert row.proficiency == pytest.approx(delta.proficiency)
 
     @pytest.mark.asyncio
-    async def test_use_count_equals_the_difficulty_weight_for_a_success(self, session: AsyncSession) -> None:
-        actor = _actor()
+    async def test_use_count_equals_the_difficulty_weight_for_a_success(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
         event = make_event(
             actor=actor,
             verb=Verb.STRIKE,
@@ -102,9 +102,11 @@ class TestIngestFirstEvent:
 
 class TestIngestAccumulates:
     @pytest.mark.asyncio
-    async def test_second_event_accumulates_and_delta_reports_both_readings(self, session: AsyncSession) -> None:
+    async def test_second_event_accumulates_and_delta_reports_both_readings(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
         """MUST_FIX 2: `credit` is this event's increment, `use_count` is the row total."""
-        actor = _actor()
+        actor = actor_factory()
         first = make_event(actor=actor, verb=Verb.DODGE, t_ms=1000)
         second = make_event(actor=actor, verb=Verb.DODGE, t_ms=2000, ctx=make_ctx(hp_pct=25.0, telegraph_tier=1))
 
@@ -128,8 +130,10 @@ class TestIngestAccumulates:
         assert row.proficiency == pytest.approx(delta.proficiency)
 
     @pytest.mark.asyncio
-    async def test_failure_outcome_still_increases_use_count(self, session: AsyncSession) -> None:
-        actor = _actor()
+    async def test_failure_outcome_still_increases_use_count(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
         success = make_event(actor=actor, verb=Verb.PARRY, outcome=Outcome.SUCCESS, t_ms=1000)
         failure = make_event(actor=actor, verb=Verb.PARRY, outcome=Outcome.FAIL, t_ms=2000)
 
@@ -140,8 +144,10 @@ class TestIngestAccumulates:
         assert after_failure[0].use_count > after_success[0].use_count
 
     @pytest.mark.asyncio
-    async def test_distinct_verbs_get_distinct_rows(self, session: AsyncSession) -> None:
-        actor = _actor()
+    async def test_distinct_verbs_get_distinct_rows(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
         events = [
             make_event(actor=actor, verb=Verb.DODGE, t_ms=1000),
             make_event(actor=actor, verb=Verb.STRIKE, t_ms=2000),
@@ -154,9 +160,11 @@ class TestIngestAccumulates:
         assert await _row(session, actor, Verb.STRIKE) is not None
 
     @pytest.mark.asyncio
-    async def test_distinct_actors_do_not_share_credit(self, session: AsyncSession) -> None:
-        actor_a = _actor()
-        actor_b = _actor()
+    async def test_distinct_actors_do_not_share_credit(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor_a = actor_factory()
+        actor_b = actor_factory()
         events = [
             make_event(actor=actor_a, verb=Verb.DODGE, t_ms=1000),
             make_event(actor=actor_b, verb=Verb.DODGE, t_ms=1000),
@@ -173,8 +181,10 @@ class TestIngestAccumulates:
 
 class TestIngestIdempotency:
     @pytest.mark.asyncio
-    async def test_replaying_the_same_event_id_is_a_no_op(self, session: AsyncSession) -> None:
-        actor = _actor()
+    async def test_replaying_the_same_event_id_is_a_no_op(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
         event = make_event(actor=actor, verb=Verb.DODGE)
 
         first_deltas = await ingest(session, [event])
@@ -193,8 +203,10 @@ class TestIngestIdempotency:
         assert ledger.scalar_one() == 1
 
     @pytest.mark.asyncio
-    async def test_duplicate_inside_one_batch_credits_once(self, session: AsyncSession) -> None:
-        actor = _actor()
+    async def test_duplicate_inside_one_batch_credits_once(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
         event = make_event(actor=actor, verb=Verb.DODGE)
 
         deltas = await ingest(session, [event, event])
@@ -207,14 +219,16 @@ class TestIngestIdempotency:
 
 class TestIngestOrdering:
     @pytest.mark.asyncio
-    async def test_events_are_credited_in_t_ms_order_within_an_actor(self, session: AsyncSession) -> None:
+    async def test_events_are_credited_in_t_ms_order_within_an_actor(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
         """Deltas are emitted in t_ms order, so the snapshots reveal the sort.
 
         Passed newest-first: unsorted processing would put the success (credit
         1.0) first and report a 1.0 snapshot; sorted processing puts the fail
         (credit 0.3) first and reports a 0.3 snapshot.
         """
-        actor = _actor()
+        actor = actor_factory()
         ctx = make_ctx(hp_pct=100.0, telegraph_tier=0, enemies_in_range=0)
         later_success = make_event(actor=actor, verb=Verb.DODGE, t_ms=9000, outcome=Outcome.SUCCESS, ctx=ctx)
         earlier_fail = make_event(actor=actor, verb=Verb.DODGE, t_ms=1000, outcome=Outcome.FAIL, ctx=ctx)
@@ -231,7 +245,9 @@ class TestIngestOrdering:
 class TestIngestLockOrdering:
     @pytest.mark.asyncio
     async def test_reversed_pair_order_batches_do_not_deadlock(
-        self, session_maker: async_sessionmaker[AsyncSession]
+        self,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: Callable[[], str],
     ) -> None:
         """MUST_FIX (issue #7 Stage 3, Comment 6): concurrent batches touching the
         same (actor, verb) pairs in reversed relative order must not deadlock.
@@ -243,7 +259,7 @@ class TestIngestLockOrdering:
         order up front, so two concurrent batches always agree on lock order
         regardless of their own event order, ruling the cycle out.
         """
-        actor = _actor()
+        actor = actor_factory()
         # Batch 1 sees DODGE before STRIKE (by t_ms); batch 2 sees STRIKE
         # before DODGE - the reversed relative pair order Comment 6 names.
         batch_1 = [
@@ -279,7 +295,9 @@ class TestIngestLockOrdering:
 class TestIngestLedgerClaimOrdering:
     @pytest.mark.asyncio
     async def test_reversed_ledger_claim_order_batches_do_not_deadlock(
-        self, session_maker: async_sessionmaker[AsyncSession]
+        self,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: Callable[[], str],
     ) -> None:
         """Architecture/Performance Reviewers (issue #7 Stage 3 round 3): concurrent
         batches sharing overlapping event ids, claimed in reversed relative order,
@@ -298,8 +316,8 @@ class TestIngestLedgerClaimOrdering:
         isolating the ledger-claim mechanism from the row-lock mechanism
         already covered by ``TestIngestLockOrdering``.
         """
-        actor_1 = _actor()
-        actor_2 = _actor()
+        actor_1 = actor_factory()
+        actor_2 = actor_factory()
         id_a = str(uuid4())
         id_b = str(uuid4())
         # Batch 1 sees id_a before id_b (by t_ms, under actor_1); batch 2
@@ -347,9 +365,11 @@ class TestIngestLedgerClaimOrdering:
 
 class TestGetVerbProficiencies:
     @pytest.mark.asyncio
-    async def test_returns_only_persisted_rows_for_that_actor(self, session: AsyncSession) -> None:
-        actor = _actor()
-        other = _actor()
+    async def test_returns_only_persisted_rows_for_that_actor(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        other = actor_factory()
         await ingest(
             session,
             [
@@ -367,15 +387,17 @@ class TestGetVerbProficiencies:
         assert proficiencies[Verb.DODGE] == pytest.approx(row.proficiency)
 
     @pytest.mark.asyncio
-    async def test_unknown_actor_returns_empty(self, session: AsyncSession) -> None:
-        assert await get_verb_proficiencies(session, _actor()) == {}
+    async def test_unknown_actor_returns_empty(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        assert await get_verb_proficiencies(session, actor_factory()) == {}
 
 
 class TestIngestMetrics:
     @pytest.mark.asyncio
-    async def test_counter_increments_once_per_credited_event(self, session: AsyncSession) -> None:
+    async def test_counter_increments_once_per_credited_event(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
         """MUST_FIX 1: verb_proficiency_updates_total labeled (verb, outcome)."""
-        actor = _actor()
+        actor = actor_factory()
         success = make_event(actor=actor, verb=Verb.SNEAK, outcome=Outcome.SUCCESS, t_ms=1000)
         failure = make_event(actor=actor, verb=Verb.SNEAK, outcome=Outcome.FAIL, t_ms=2000)
 
@@ -388,8 +410,10 @@ class TestIngestMetrics:
         assert _counter_value(Verb.SNEAK, Outcome.FAIL) == pytest.approx(before_failure + 1)
 
     @pytest.mark.asyncio
-    async def test_duplicate_replay_does_not_increment_the_counter(self, session: AsyncSession) -> None:
-        actor = _actor()
+    async def test_duplicate_replay_does_not_increment_the_counter(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
         event = make_event(actor=actor, verb=Verb.CROUCH, outcome=Outcome.SUCCESS)
 
         await ingest(session, [event])

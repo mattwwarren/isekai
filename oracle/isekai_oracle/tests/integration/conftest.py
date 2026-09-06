@@ -1,13 +1,68 @@
 """Shared fixtures for integration tests."""
 
+from collections.abc import Callable, Generator
+from dataclasses import dataclass
+from uuid import uuid4
+
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import event
+from sqlalchemy.engine import Connection
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.user import User
 
 DEFAULT_TEST_ORG_ID = "00000000-0000-0000-0000-000000000000"
+
+FOR_UPDATE_MARKER = "FOR UPDATE"
+
+
+@pytest.fixture
+def actor_factory() -> Callable[[], str]:
+    """A factory for fresh contract-side actor ids, so rows never collide across the suite.
+
+    Returns a callable rather than a single id: a test that needs two distinct
+    actors calls it twice, which a plain value fixture cannot express.
+    """
+
+    def _make() -> str:
+        return f"player:{uuid4()}"
+
+    return _make
+
+
+@dataclass(slots=True)
+class ForUpdateCounter:
+    """How many ``SELECT ... FOR UPDATE`` statements ran while the fixture was live."""
+
+    count: int = 0
+
+
+@pytest.fixture
+def count_for_update_statements(engine: AsyncEngine) -> Generator[ForUpdateCounter]:
+    """Count row-lock statements issued on the test engine.
+
+    Deliberately generic (not scoped to one table) so any suite proving a
+    ``FOR UPDATE`` discipline -- one lock per distinct key per batch, no N+1 --
+    can assert on the count without inventing its own listener.
+    """
+    counter = ForUpdateCounter()
+
+    def _on_execute(
+        _conn: Connection,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        if FOR_UPDATE_MARKER in statement.upper():
+            counter.count += 1
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _on_execute)
+    yield counter
+    event.remove(engine.sync_engine, "before_cursor_execute", _on_execute)
 
 
 @pytest.fixture
