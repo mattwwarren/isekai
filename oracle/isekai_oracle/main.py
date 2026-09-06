@@ -60,9 +60,6 @@ from isekai_oracle.services.motif_tracker_service import load_all
 
 logger = logging.getLogger(__name__)
 
-SHUTDOWN_DRAIN_TIMEOUT_SECONDS = 5.0
-"""How long shutdown waits for in-flight invention jobs before abandoning them."""
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -156,7 +153,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # an unawaited-task exception instead of shutting down cleanly.
     logger.info("Shutting down: draining in-flight invention jobs")
     try:
-        await asyncio.wait_for(invention_service.drain_jobs(), timeout=SHUTDOWN_DRAIN_TIMEOUT_SECONDS)
+        await asyncio.wait_for(invention_service.drain_jobs(), timeout=settings.shutdown_drain_timeout_s)
     except TimeoutError:
         logger.warning("Invention jobs did not drain before the shutdown timeout; abandoning them")
 

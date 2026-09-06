@@ -18,7 +18,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 import pytest
@@ -99,7 +99,30 @@ def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(service, "SLEEP", instant)
 
 
-def _serve(monkeypatch: pytest.MonkeyPatch, client: StubClient) -> StubClient:
+class _ParkedClient:
+    """A model client that reports it started, then waits to be released.
+
+    Used to hold a job task genuinely mid-flight -- parked between its
+    ``running`` commit and its terminal write -- so a test can land a redrive
+    on the same row while that task is still, provably, running.
+    """
+
+    def __init__(self, response: str) -> None:
+        self._response = response
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def complete(self, _prompt: str) -> str:
+        self.started.set()
+        await self.release.wait()
+        return self._response
+
+
+class _Client(Protocol):
+    async def complete(self, prompt: str, /) -> str: ...
+
+
+def _serve[ClientT: _Client](monkeypatch: pytest.MonkeyPatch, client: ClientT) -> ClientT:
     monkeypatch.setattr(service, "default_model_client", lambda: client)
     return client
 
@@ -505,3 +528,37 @@ class TestConcurrentRedriveDoesNotDoubleGrant:
         job = await _reload(session, orphan.id)
         assert job.status == JobStatus.GRANTED
         assert await _skill_count(session, "player:race") == 1
+
+
+class TestRedriveRacingAGenuinelyInFlightWorker:
+    @pytest.mark.asyncio
+    async def test_a_redrive_landing_mid_flight_still_grants_only_once(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A redrive landing on a row that is genuinely still running must not double-grant.
+
+        Cycle 1 only closed the race between two redrives hitting an
+        *orphaned* ``running`` row (no live task left). It left this one
+        open: ``_work`` releases its claim's DB lock the moment it commits
+        ``running``, well before the pipeline finishes, so a redrive that
+        resets the row to ``queued`` while the original task is still
+        genuinely working (a rolling restart is the realistic trigger) lets a
+        second task claim and run the whole pipeline concurrently with the
+        first -- and both can independently reach ``_grant``. Red without the
+        compare-and-swap in ``_terminate``/``_grant``, green with it.
+        """
+        crossing = make_crossing(actor="player:live-race", motif_id=GRANTABLE_MOTIF, difficulty_tier=1)
+        client = _ParkedClient(valid_response())
+        _serve(monkeypatch, client)
+
+        job_id = await service.enqueue(session, crossing)
+        await client.started.wait()
+
+        assert await service.redrive_unfinished(session) == 1
+
+        client.release.set()
+        await service.drain_jobs()
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert await _skill_count(session, "player:live-race") == 1

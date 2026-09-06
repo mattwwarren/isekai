@@ -136,10 +136,16 @@ async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | 
     claim only ever accepts a ``queued`` row, so a job already picked up by a
     still-live task (this row genuinely ``running``, not orphaned) is simply
     reclaimed as queued and then re-raced for -- ``_work``'s ``FOR UPDATE``
-    claim is what decides which of the resulting tasks, if more than one, is
-    the one that actually runs the pipeline. Scheduling a duplicate task for a
-    job already claimed is harmless; two tasks quietly granting the same skill
-    is not, which is what made this necessary in the first place.
+    claim is what decides which of the resulting tasks, if more than one,
+    gets to run the pipeline. Scheduling a duplicate task for a genuinely
+    orphaned row (no live task left) is harmless by construction: nothing else
+    is racing it. A row that is still genuinely running is a real race, and it
+    is *not* this reset that makes it safe -- resetting the status is exactly
+    what lets the second task in. What makes it safe is that ``_terminate``
+    and ``_grant`` write their terminal status as a compare-and-swap
+    (``WHERE status = 'running'``), so whichever of the two tasks commits its
+    terminal write first wins the row, and the loser's write affects zero rows
+    instead of granting a second, un-traceable skill.
     """
     result = await session.execute(
         update(InventionJob)
@@ -190,46 +196,76 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     same row, the second to acquire it always re-reads ``running`` and bails
     here. Accepting ``running`` too (as if it might still be unclaimed) is
     exactly the gap that let two tasks both run the pipeline and both grant.
+
+    Everything from here on works off local variables, not the ORM object:
+    the row's claim can be reset out from under this task by a redrive that
+    lands while it is genuinely still working (a rolling restart is the
+    realistic trigger), so re-reading ``job`` after the claim commit would
+    silently pick up someone else's state. ``_terminate``/``_grant`` are the
+    only writes left, and both are a compare-and-swap on ``status='running'``
+    -- if this task's claim was stolen, that update affects zero rows and
+    nothing is written.
+
+    The prompt-hash commit below also ends this task's transaction *before*
+    the model-call retry loop, rather than after: holding a checked-out DB
+    connection for the several minutes a live model retry can take is how a
+    burst of jobs (a redrive after a crash, say) exhausts the pool.
     """
     job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
     if job is None or job.status != JobStatus.QUEUED:
         return
 
+    actor = job.actor
+    motif_id = job.motif_id
+    crossing = crossing_from_json(job.crossing_json)
+
     job.status = JobStatus.RUNNING
     await session.commit()
 
-    crossing = crossing_from_json(job.crossing_json)
     prompt = build_prompt(await _prompt_input_for(session, crossing))
-    job.prompt_hash = compute_prompt_hash(prompt)
+    prompt_hash = compute_prompt_hash(prompt)
+    await session.execute(update(InventionJob).where(col(InventionJob.id) == job_id).values(prompt_hash=prompt_hash))
+    await session.commit()
 
     client = model_client or default_model_client()
     raw, attempts, transport_error = await _complete_with_retry(client, prompt)
-    job.attempts = attempts
+    context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:
-        await _terminate(session, job, JobStatus.FAILED, error=str(transport_error))
-        LOGGER.info(
-            "invention_job_failed",
-            extra=_job_context(job) | {"error": job.error},
-        )
+        judged = _JudgedJob(job_id=job_id, attempts=attempts)
+        claimed = await _terminate(session, judged, JobStatus.FAILED, error=str(transport_error))
+        if claimed:
+            LOGGER.info("invention_job_failed", extra=context | {"error": str(transport_error)})
+        else:
+            LOGGER.warning("invention_job_claim_lost", extra=context)
         return
 
-    outcome = await asyncio.to_thread(_judge, raw, crossing, job.prompt_hash)
-    job.response_json = {"raw": raw, "document": outcome.document}
-    job.balance_code = outcome.balance_code
-    job.balance_delta = outcome.balance_delta
+    outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash)
+    judged = _JudgedJob(
+        job_id=job_id,
+        attempts=attempts,
+        response_json={"raw": raw, "document": outcome.document},
+        balance_code=outcome.balance_code,
+        balance_delta=outcome.balance_delta,
+    )
 
     if outcome.skill is None:
-        await _terminate(session, job, JobStatus.REJECTED, error=outcome.message)
-        LOGGER.info("invention_job_rejected", extra=_job_context(job) | {"reason": outcome.message})
+        claimed = await _terminate(session, judged, JobStatus.REJECTED, error=outcome.message)
+        if claimed:
+            LOGGER.info("invention_job_rejected", extra=context | {"reason": outcome.message})
+        else:
+            LOGGER.warning("invention_job_claim_lost", extra=context)
         return
 
-    await _grant(session, job, crossing, outcome.skill)
-    LOGGER.info(
-        "skill_granted",
-        extra=_job_context(job)
-        | {"skill_id": outcome.skill.id, "skill_name": outcome.skill.name, "power_total": outcome.power_total},
-    )
+    granted = await _grant(session, judged, crossing, outcome.skill, prompt_hash=prompt_hash)
+    if granted:
+        LOGGER.info(
+            "skill_granted",
+            extra=context
+            | {"skill_id": outcome.skill.id, "skill_name": outcome.skill.name, "power_total": outcome.power_total},
+        )
+    else:
+        LOGGER.warning("invention_job_claim_lost", extra=context)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -302,19 +338,74 @@ async def _complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | 
     return None, MAX_ATTEMPTS, last_error
 
 
-async def _terminate(session: AsyncSession, job: InventionJob, status: JobStatus, *, error: str | None) -> None:
-    job.status = status
-    job.error = error
-    await session.commit()
+@dataclasses.dataclass(frozen=True)
+class _JudgedJob:
+    """The fields a terminal write sets, gathered so the CAS calls below take one argument, not five."""
+
+    job_id: UUID
+    attempts: int
+    response_json: dict[str, Any] | None = None
+    balance_code: str | None = None
+    balance_delta: float | None = None
 
 
-async def _grant(session: AsyncSession, job: InventionJob, crossing: MotifCrossing, skill: Skill) -> None:
-    """Write the skill row and the job's ``granted`` status in one transaction.
+async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatus, *, error: str | None) -> bool:
+    """Move ``judged.job_id`` from ``running`` to a terminal status, if this task still owns the claim.
 
-    One commit, not two: a skill nobody can trace back to a granted job, or a
-    job claiming a grant with no skill behind it, are both worse than the whole
-    thing failing and being re-driven.
+    A compare-and-swap, not a blind write: the ``WHERE status = 'running'``
+    is what makes a claim a redrive stole out from under this task safe --
+    the row has already moved on (to someone else's terminal write, or back
+    through ``queued`` and into a fresh ``running``), so this affects zero
+    rows and the caller must not treat its own terminal status as having
+    landed. Returns whether it did.
     """
+    result = await session.execute(
+        update(InventionJob)
+        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == JobStatus.RUNNING)
+        .values(
+            status=status,
+            error=error,
+            attempts=judged.attempts,
+            response_json=judged.response_json,
+            balance_code=judged.balance_code,
+            balance_delta=judged.balance_delta,
+        )
+    )
+    await session.commit()
+    return bool(result.rowcount == 1)
+
+
+async def _grant(
+    session: AsyncSession, judged: _JudgedJob, crossing: MotifCrossing, skill: Skill, *, prompt_hash: str
+) -> bool:
+    """Write the skill row and the job's ``granted`` status in one transaction, if the claim still holds.
+
+    The job update is the same compare-and-swap ``_terminate`` uses: it lands
+    only ``WHERE status = 'running'``. Checking that *before* adding the
+    ``GrantedSkill`` row -- and rolling back instead of committing when it
+    affects zero rows -- is what makes a stolen claim safe here. A skill
+    nobody can trace back to a granted job, or a job claiming a grant with no
+    skill behind it, are both worse than the whole thing failing and being
+    re-driven; a lost race granting nothing is neither. Returns whether this
+    call is the one that granted.
+    """
+    result = await session.execute(
+        update(InventionJob)
+        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == JobStatus.RUNNING)
+        .values(
+            status=JobStatus.GRANTED,
+            skill_id=skill.id,
+            error=None,
+            attempts=judged.attempts,
+            response_json=judged.response_json,
+            balance_code=judged.balance_code,
+            balance_delta=judged.balance_delta,
+        )
+    )
+    if result.rowcount != 1:
+        await session.rollback()
+        return False
+
     session.add(
         GrantedSkill(
             id=skill.id,
@@ -322,13 +413,11 @@ async def _grant(session: AsyncSession, job: InventionJob, crossing: MotifCrossi
             skill_json=skill.model_dump(mode="json", by_alias=True),
             motif_id=crossing.motif_id,
             crossing_json=crossing_to_json(crossing),
-            prompt_hash=job.prompt_hash or "",
+            prompt_hash=prompt_hash,
         )
     )
-    job.status = JobStatus.GRANTED
-    job.skill_id = skill.id
-    job.error = None
     await session.commit()
+    return True
 
 
 async def _prompt_input_for(session: AsyncSession, crossing: MotifCrossing) -> PromptInput:
@@ -355,11 +444,11 @@ async def _existing_skills(session: AsyncSession, actor: str) -> list[Skill]:
     return [Skill.model_validate(row.skill_json) for row in result.scalars().all()]
 
 
-def _job_context(job: InventionJob) -> dict[str, Any]:
+def _job_context(job_id: UUID, actor: str, motif_id: str, attempts: int) -> dict[str, Any]:
     return {
         **get_logging_context(),
-        "job_id": str(job.id),
-        "actor": job.actor,
-        "motif_id": job.motif_id,
-        "attempts": job.attempts,
+        "job_id": str(job_id),
+        "actor": actor,
+        "motif_id": motif_id,
+        "attempts": attempts,
     }

@@ -69,6 +69,13 @@ class Settings(BaseSettings):
     oracle_model_timeout_s: float = Field(default=60.0, gt=0, alias="ORACLE_MODEL_TIMEOUT_S")
     oracle_model_temperature: float = Field(default=0.7, ge=0, alias="ORACLE_MODEL_TEMPERATURE")
 
+    shutdown_drain_timeout_s: float = Field(
+        default=5.0,
+        gt=0,
+        alias="SHUTDOWN_DRAIN_TIMEOUT_S",
+        description="How long shutdown waits for in-flight invention jobs before abandoning them",
+    )
+
     oracle_token: str = Field(
         default="",
         alias="ORACLE_TOKEN",
