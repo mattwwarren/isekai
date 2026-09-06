@@ -316,10 +316,7 @@ func spawn_enemy(at: Vector2, tier: int = 0, actor_id: String = "") -> Actor:
 	if not is_multiplayer_authority():
 		return null
 	var enemy: EnemySquare = load(ENEMY_SCENE).instantiate()
-	if actor_id.is_empty():
-		enemy.actor_id = "enemy:hollow-%d" % actors.get_child_count()
-	else:
-		enemy.actor_id = actor_id
+	enemy.actor_id = _resolve_actor_id("enemy:hollow", actor_id)
 	enemy.disposition = -1.0
 	enemy.tier = tier
 	enemy.position = at
@@ -335,14 +332,20 @@ func spawn_npc(at: Vector2, persona: Dictionary = {}, actor_id: String = "") -> 
 	if not is_multiplayer_authority():
 		return null
 	var npc: NPCSquare = load(NPC_SCENE).instantiate()
-	if actor_id.is_empty():
-		npc.actor_id = "npc:anonymous-%d" % actors.get_child_count()
-	else:
-		npc.actor_id = actor_id
+	npc.actor_id = _resolve_actor_id("npc:anonymous", actor_id)
 	npc.position = at
 	actors.add_child(npc, true)
 	npc.apply_persona(persona)
 	return npc
+
+
+## A caller's own id, or one numbered off the arena's current population. The
+## count is read at spawn time and never re-derived, so two bodies of a kind
+## added back to back cannot land on the same name.
+func _resolve_actor_id(default_prefix: String, actor_id: String) -> String:
+	if not actor_id.is_empty():
+		return actor_id
+	return "%s-%d" % [default_prefix, actors.get_child_count()]
 
 
 ## The floor's own ending: an `EnemySquare` a tier above the hollows around it,
