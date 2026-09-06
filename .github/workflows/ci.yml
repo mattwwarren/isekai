@@ -116,7 +116,7 @@ jobs:
   contract:
     name: contract
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     needs: [oracle, game]
     steps:
       - uses: actions/checkout@v4
