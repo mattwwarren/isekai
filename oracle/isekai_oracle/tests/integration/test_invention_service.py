@@ -28,13 +28,15 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL, BalanceVerdict
 from isekai_oracle.contract.effect import Effect
+from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill_doc
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, make_crossing
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 MALFORMED_MOTIF = "parry_then_strike"
@@ -65,7 +67,7 @@ class StubClient:
         self._script = list(script)
         self.calls = 0
 
-    async def complete(self, prompt: str) -> str:  # noqa: ARG002
+    async def complete(self, _prompt: str) -> str:
         self.calls += 1
         step = self._script[min(self.calls - 1, len(self._script) - 1)]
         if isinstance(step, Exception):
@@ -83,7 +85,7 @@ def valid_response(**overrides: object) -> str:
 
 async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
     session.expire_all()
-    job = await session.get(InventionJob, job_id)
+    job: InventionJob | None = await session.get(InventionJob, job_id)
     assert job is not None
     return job
 
@@ -106,7 +108,7 @@ def accept_both_tiers(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     """Record the tier of every ``check_balance`` call, accepting all of them."""
     tiers: list[int] = []
 
-    def fake(_skill: Any, crossing: Any, **_kwargs: Any) -> BalanceVerdict:
+    def fake(_skill: Skill, crossing: MotifCrossing, **_kwargs: object) -> BalanceVerdict:
         tiers.append(crossing.difficulty_tier)
         return verdict(ACCEPTED, 0.01)
 
@@ -359,10 +361,10 @@ class TestTerminalTransitionLogging:
 
         assert "invention_job_rejected" in logged_events(records)
         rejected = next(r for r in records if r.getMessage() == "invention_job_rejected")
-        assert "forbidden_op" in rejected.reason
-        assert rejected.motif_id == GRANTABLE_MOTIF
-        assert rejected.actor == "player:1"
-        assert rejected.attempts == 1
+        assert "forbidden_op" in logged_text(rejected, "reason")
+        assert logged_text(rejected, "motif_id") == GRANTABLE_MOTIF
+        assert logged_text(rejected, "actor") == "player:1"
+        assert logged_number(rejected, "attempts") == 1
 
     @pytest.mark.asyncio
     async def test_a_balance_rejection_logs_the_code_and_delta(
@@ -375,8 +377,8 @@ class TestTerminalTransitionLogging:
             await _run_one(session)
 
         rejected = next(r for r in records if r.getMessage() == "invention_job_rejected")
-        assert DOMINANT in rejected.reason
-        assert "0.42" in rejected.reason
+        assert DOMINANT in logged_text(rejected, "reason")
+        assert "0.42" in logged_text(rejected, "reason")
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("no_backoff")
@@ -389,8 +391,8 @@ class TestTerminalTransitionLogging:
             await _run_one(session)
 
         failed = next(r for r in records if r.getMessage() == "invention_job_failed")
-        assert "connection reset" in failed.error
-        assert failed.attempts == 3
+        assert "connection reset" in logged_text(failed, "error")
+        assert logged_number(failed, "attempts") == 3
 
     @pytest.mark.asyncio
     async def test_a_grant_logs_the_skill_it_granted(
@@ -403,9 +405,9 @@ class TestTerminalTransitionLogging:
             await _run_one(session)
 
         granted = next(r for r in records if r.getMessage() == "skill_granted")
-        assert granted.skill_name == "Answering Step"
-        assert granted.actor == "player:1"
-        assert granted.power_total > 0
+        assert logged_text(granted, "skill_name") == "Answering Step"
+        assert logged_text(granted, "actor") == "player:1"
+        assert logged_number(granted, "power_total") > 0
 
 
 class TestEnqueue:
@@ -442,9 +444,7 @@ class TestEnqueue:
 
 class TestRedriveAfterRestart:
     @pytest.mark.asyncio
-    async def test_a_job_left_running_by_a_dead_process_reaches_a_terminal_status(
-        self, session: AsyncSession
-    ) -> None:
+    async def test_a_job_left_running_by_a_dead_process_reaches_a_terminal_status(self, session: AsyncSession) -> None:
         crossing = make_crossing(actor="player:redrive", motif_id=GRANTABLE_MOTIF, difficulty_tier=1)
         orphan = InventionJob(
             actor=crossing.actor,

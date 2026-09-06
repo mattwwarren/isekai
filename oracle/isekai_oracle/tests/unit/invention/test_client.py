@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 from isekai_oracle.core.config import Settings
-from isekai_oracle.invention.client import FixtureMissing, LiveModelClient, RecordedModelClient
+from isekai_oracle.invention.client import FixtureMissingError, LiveModelClient, RecordedModelClient
 
 PROMPT = "invent one skill for a player who dodges into the swing"
 
@@ -38,7 +38,7 @@ class TestRecordedModelClient:
     async def test_a_missing_capture_names_the_hash_it_looked_for(self, tmp_path: Path) -> None:
         expected = hashlib.sha256(PROMPT.encode()).hexdigest()[:16]
 
-        with pytest.raises(FixtureMissing, match=expected):
+        with pytest.raises(FixtureMissingError, match=expected):
             await RecordedModelClient(tmp_path).complete(PROMPT)
 
     @pytest.mark.asyncio
@@ -78,7 +78,7 @@ class TestLiveModelClient:
     ) -> None:
         captured: dict[str, Any] = {}
 
-        async def fake_post(_self: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:
+        async def fake_post(_self: httpx.AsyncClient, url: str, **kwargs: object) -> httpx.Response:
             captured["url"] = url
             captured["json"] = kwargs["json"]
             return httpx.Response(
@@ -97,7 +97,7 @@ class TestLiveModelClient:
 
     @pytest.mark.asyncio
     async def test_a_non_2xx_response_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        async def fake_post(_self: httpx.AsyncClient, url: str, **_kwargs: Any) -> httpx.Response:
+        async def fake_post(_self: httpx.AsyncClient, url: str, **_kwargs: object) -> httpx.Response:
             return httpx.Response(503, text="model unloaded", request=httpx.Request("POST", url))
 
         monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)

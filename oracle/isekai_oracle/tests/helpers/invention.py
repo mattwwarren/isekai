@@ -40,7 +40,7 @@ def shipped_motif(motif_id: str) -> AnyMotif:
 
 
 def make_crossing(**overrides: object) -> MotifCrossing:
-    return MotifCrossing(**{**CROSSING_DEFAULTS, **overrides})  # type: ignore[arg-type]
+    return MotifCrossing(**{**CROSSING_DEFAULTS, **overrides})
 
 
 def make_prompt_input(

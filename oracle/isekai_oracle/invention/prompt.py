@@ -58,9 +58,7 @@ def effect_grammar_excerpt() -> dict[str, Any]:
             },
             "targets": {
                 target: (
-                    {"add": list(clamp.add)}
-                    if clamp.mul is None
-                    else {"add": list(clamp.add), "mul": list(clamp.mul)}
+                    {"add": list(clamp.add)} if clamp.mul is None else {"add": list(clamp.add), "mul": list(clamp.mul)}
                 )
                 for target, clamp in sorted(clamps.CLAMPS.items())
             },
@@ -108,7 +106,7 @@ def _section(heading: str, body: str) -> str:
     return f"## {heading}\n{body}"
 
 
-def _as_json(document: Any) -> str:  # noqa: ANN401 - any JSON-able document, by design
+def _as_json(document: dict[str, Any]) -> str:
     return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False)
 
 

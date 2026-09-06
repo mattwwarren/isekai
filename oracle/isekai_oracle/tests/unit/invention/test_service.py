@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL, BalanceVerdict
-from isekai_oracle.core.config import Settings
+from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import service
 from isekai_oracle.invention.client import LiveModelClient, RecordedModelClient
 from isekai_oracle.tests.helpers.invention import make_crossing
@@ -37,7 +37,7 @@ class StubClient:
         self._script = list(script)
         self.calls = 0
 
-    async def complete(self, prompt: str) -> str:  # noqa: ARG002
+    async def complete(self, _prompt: str) -> str:
         self.calls += 1
         step = self._script[min(self.calls - 1, len(self._script) - 1)]
         if isinstance(step, Exception):
@@ -132,13 +132,13 @@ class TestCrossingSerialization:
 
 class TestDefaultModelClient:
     def test_recorded_mode_never_builds_a_live_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(service.settings, "oracle_model_mode", "recorded")
+        monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
 
         assert isinstance(service.default_model_client(), RecordedModelClient)
 
     def test_live_mode_builds_the_live_client_from_settings(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(service.settings, "oracle_model_mode", "live")
-        monkeypatch.setattr(service.settings, "oracle_model_base_url", "http://192.0.2.10:1234/v1")
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+        monkeypatch.setattr(settings, "oracle_model_base_url", "http://192.0.2.10:1234/v1")
 
         client = service.default_model_client()
 

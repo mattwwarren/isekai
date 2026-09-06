@@ -20,7 +20,7 @@ FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "inve
 HASH_LENGTH = 16
 
 
-class FixtureMissing(LookupError):
+class FixtureMissingError(LookupError):
     """No recorded capture answers this prompt; the message names the hash looked for."""
 
 
@@ -45,7 +45,7 @@ class RecordedModelClient:
         path = self._directory / f"{key}.json"
         if not path.is_file():
             msg = f"no recorded invention capture for prompt hash {key} in {self._directory}"
-            raise FixtureMissing(msg)
+            raise FixtureMissingError(msg)
         document: dict[str, Any] = json.loads(path.read_text())
         return str(document["response"])
 

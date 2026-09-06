@@ -171,7 +171,7 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
 
 
 async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None) -> None:
-    job = await session.get(InventionJob, job_id, with_for_update=True)
+    job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
     if job is None or job.status not in UNFINISHED_STATUSES:
         return
 
@@ -194,18 +194,17 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         )
         return
 
-    job.response_json = {"raw": raw}
     outcome = _judge(raw, crossing, job.prompt_hash)
-    if outcome.reason is not None:
-        job.response_json = {"raw": raw, "document": outcome.document}
-        job.balance_code = outcome.balance_code
-        job.balance_delta = outcome.balance_delta
+    job.response_json = {"raw": raw, "document": outcome.document}
+    job.balance_code = outcome.balance_code
+    job.balance_delta = outcome.balance_delta
+
+    if outcome.skill is None:
         await _terminate(session, job, JobStatus.REJECTED, error=outcome.error)
         LOGGER.info("invention_job_rejected", extra=_job_context(job) | {"reason": outcome.reason})
         return
 
-    assert outcome.skill is not None  # noqa: S101 - reason is None only when a skill was accepted
-    await _grant(session, job, crossing, outcome)
+    await _grant(session, job, crossing, outcome.skill)
     LOGGER.info(
         "skill_granted",
         extra=_job_context(job)
@@ -276,7 +275,10 @@ async def _complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             return await client.complete(prompt), attempt, None
-        except Exception as exc:  # noqa: BLE001 - any transport failure is retryable; a bad answer is not
+        # Broad on purpose: every way a transport can fail is retryable, and
+        # narrowing this to httpx's hierarchy would make the retry policy a
+        # property of whichever client happens to be installed.
+        except Exception as exc:
             last_error = exc
             if attempt < MAX_ATTEMPTS:
                 await SLEEP(BACKOFF_SECONDS[attempt - 1])
@@ -289,15 +291,13 @@ async def _terminate(session: AsyncSession, job: InventionJob, status: JobStatus
     await session.commit()
 
 
-async def _grant(session: AsyncSession, job: InventionJob, crossing: MotifCrossing, outcome: _Outcome) -> None:
+async def _grant(session: AsyncSession, job: InventionJob, crossing: MotifCrossing, skill: Skill) -> None:
     """Write the skill row and the job's ``granted`` status in one transaction.
 
     One commit, not two: a skill nobody can trace back to a granted job, or a
     job claiming a grant with no skill behind it, are both worse than the whole
     thing failing and being re-driven.
     """
-    assert outcome.skill is not None  # noqa: S101 - only reached on the grant path
-    skill = outcome.skill
     session.add(
         GrantedSkill(
             id=skill.id,
@@ -310,8 +310,6 @@ async def _grant(session: AsyncSession, job: InventionJob, crossing: MotifCrossi
     )
     job.status = JobStatus.GRANTED
     job.skill_id = skill.id
-    job.balance_code = outcome.balance_code
-    job.balance_delta = outcome.balance_delta
     job.error = None
     await session.commit()
 
