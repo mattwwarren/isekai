@@ -144,7 +144,6 @@ async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: S
         .values(evolved_at=func.now())
     )
     if claimed.rowcount != 1:
-        await session.rollback()
         return None
 
     parent_crossing = crossing_from_json(parent.crossing_json)
