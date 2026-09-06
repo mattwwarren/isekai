@@ -506,17 +506,41 @@ class TestApplyDecay:
         assert decayed.dormant is False
 
     @pytest.mark.asyncio
-    async def test_proficiency_never_goes_negative(
+    async def test_a_distribution_that_overdraws_the_only_skill_is_refused(
         self, session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
+        """The sum can equal the debt while still asking one skill for more than
+        it has; that is the same silent normalisation the docstring refuses,
+        just wearing a single-skill costume."""
         skill = await grant_skill("player:overdrawn", proficiency=2.0, use_count=use_count_from_proficiency(2.0))
         debt = await skill_service.record_death(session, "player:overdrawn", floor=0)
 
-        await skill_service.apply_decay(
-            session, DecayDistribution(actor="player:overdrawn", distribution={skill.id: debt.pending_decay})
-        )
+        with pytest.raises(ValueError, match="cannot absorb"):
+            await skill_service.apply_decay(
+                session, DecayDistribution(actor="player:overdrawn", distribution={skill.id: debt.pending_decay})
+            )
 
-        assert (await _reload(session, skill)).proficiency == pytest.approx(0.0)
+        assert (await _reload(session, skill)).proficiency == pytest.approx(2.0)
+
+    @pytest.mark.asyncio
+    async def test_a_distribution_overallocating_one_skill_is_refused_even_if_the_total_matches(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """The sum-must-equal-debt check alone would wave this through: the two
+        amounts add up to the debt, but the first skill cannot cover its share."""
+        low = await grant_skill("player:overallocated", id="skill:low", proficiency=5.0)
+        high = await grant_skill("player:overallocated", id="skill:high", proficiency=50.0)
+        debt = await skill_service.record_death(session, "player:overallocated", floor=0)
+        assert debt.pending_decay == pytest.approx(10.0)
+
+        with pytest.raises(ValueError, match="cannot absorb"):
+            await skill_service.apply_decay(
+                session,
+                DecayDistribution(actor="player:overallocated", distribution={low.id: 8.0, high.id: 2.0}),
+            )
+
+        assert (await _reload(session, low)).proficiency == pytest.approx(5.0)
+        assert (await _reload(session, high)).proficiency == pytest.approx(50.0)
 
 
 class TestResetDecay:

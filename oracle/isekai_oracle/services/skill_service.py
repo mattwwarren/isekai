@@ -310,6 +310,13 @@ async def apply_decay(session: AsyncSession, distribution: DecayDistribution) ->
             await session.rollback()
             msg = f"{skill_id!r} is not a skill granted to {distribution.actor!r}"
             raise ValueError(msg)
+        if amount > row.proficiency + DISTRIBUTION_TOLERANCE:
+            msg = f"{skill_id!r} cannot absorb {amount}, only {row.proficiency} proficiency remains"
+            await session.rollback()
+            raise ValueError(msg)
+
+    for skill_id, amount in distribution.distribution.items():
+        row = by_id[skill_id]
         row.proficiency = max(row.proficiency - amount, 0.0)
         # The inverse curve, not a matching subtraction from use_count: the two
         # fields are one point, and only this keeps them one point.
