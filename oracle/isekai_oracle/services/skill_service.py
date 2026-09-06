@@ -42,6 +42,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain.skill_progress import (
+    DECAY_CAP,
     DORMANCY_FLOOR,
     EVOLUTION_THRESHOLD,
     decay_debt,
@@ -262,7 +263,8 @@ async def record_death(session: AsyncSession, actor: str, floor: int) -> DecayDe
     rows = await _lock_skills(session, {actor})
 
     owed = decay_debt(floor)
-    progress.pending_decay = owed
+    prior_pending = progress.pending_decay
+    progress.pending_decay = min(DECAY_CAP, prior_pending + owed)
     snapshots = [
         SkillProficiencySnapshot(
             skill_id=row.id,
@@ -275,9 +277,15 @@ async def record_death(session: AsyncSession, actor: str, floor: int) -> DecayDe
 
     LOGGER.info(
         "skill_decay_recorded",
-        extra={**get_logging_context(), "actor": actor, "floor": floor, "pending_decay": owed},
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "floor": floor,
+            "pending_decay": progress.pending_decay,
+            **({"prior_pending_decay": prior_pending} if prior_pending else {}),
+        },
     )
-    return DecayDebt(actor=actor, floor=floor, pending_decay=owed, skills=snapshots)
+    return DecayDebt(actor=actor, floor=floor, pending_decay=progress.pending_decay, skills=snapshots)
 
 
 async def apply_decay(session: AsyncSession, distribution: DecayDistribution) -> None:

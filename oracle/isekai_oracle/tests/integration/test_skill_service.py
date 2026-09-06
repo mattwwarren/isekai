@@ -390,6 +390,29 @@ class TestRecordDeath:
         assert debt.skills == []
         assert debt.pending_decay > 0.0
 
+    @pytest.mark.asyncio
+    async def test_a_second_death_before_distribution_accumulates_the_debt(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:double_died")
+
+        first = await skill_service.record_death(session, "player:double_died", floor=1)
+        second = await skill_service.record_death(session, "player:double_died", floor=1)
+
+        expected = min(skill_progress.DECAY_CAP, first.pending_decay + skill_progress.decay_debt(1))
+        assert second.pending_decay == pytest.approx(expected)
+        assert await _pending_decay(session, "player:double_died") == pytest.approx(expected)
+
+    @pytest.mark.asyncio
+    async def test_accumulated_debt_is_capped(self, session: AsyncSession, grant_skill: GrantSkillFactory) -> None:
+        await grant_skill("player:overdrawn")
+
+        await skill_service.record_death(session, "player:overdrawn", floor=40)
+        debt = await skill_service.record_death(session, "player:overdrawn", floor=40)
+
+        assert debt.pending_decay == pytest.approx(skill_progress.DECAY_CAP)
+        assert await _pending_decay(session, "player:overdrawn") == pytest.approx(skill_progress.DECAY_CAP)
+
 
 class TestApplyDecay:
     @pytest.mark.asyncio
