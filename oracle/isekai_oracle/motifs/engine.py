@@ -144,7 +144,7 @@ class MotifEngine:
         written_windows = self.actor_windows(touched_actors)
         if hit_pairs:
             await motif_tracker_service.write_through(session, self._tracker, sorted(hit_pairs))
-        await actor_window_service.write_through(session, written_windows)
+        await actor_window_service.write_through(session, written_windows, self._max_window_ms)
 
         await session.commit()
         if hit_pairs:

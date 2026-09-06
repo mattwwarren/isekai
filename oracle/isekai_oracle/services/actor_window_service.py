@@ -6,6 +6,14 @@ lock and the writes, mirroring ``motif_tracker_service``'s discipline for
 canonical sort, so concurrent batches can never form the circular wait a
 Postgres deadlock needs.
 
+The lock alone only serializes write *order* -- it says nothing about the
+written *value*. Under this repo's documented multi-worker/replica topology
+(``docs/DEPLOYMENT.md``), each worker runs its own ``MotifEngine`` with its own
+in-memory view of an actor's window, so ``write_through`` merges the incoming
+window against whatever the lock reveals is already committed, rather than
+overwriting it (issue #44 cycle-3 fix for the lost-update race that shape
+otherwise causes).
+
 Neither ``write_through`` nor this module commits: ``MotifEngine.ingest_batch``
 stages both tables in one transaction and owns the single commit, which is why
 the log line lives in ``log_persisted`` rather than inside the write.
@@ -44,12 +52,21 @@ async def _lock_rows(session: AsyncSession, actors: list[str]) -> dict[str, Acto
     return {key[0]: row for key, row in locked.items()}
 
 
-async def write_through(session: AsyncSession, windows: dict[str, list[Event]]) -> None:
-    """Replace each actor's persisted window with the one the engine now holds.
+async def write_through(session: AsyncSession, windows: dict[str, list[Event]], max_window_ms: int) -> None:
+    """Merge each actor's persisted window with the one the engine now holds.
 
-    ``windows`` arrives already trimmed to the engine's ``max_window_ms``: the
-    row is a bounded window, not an event log, and the engine is the only thing
-    that knows how wide the widest loaded motif is.
+    ``_lock_rows`` locks first, so ``row.events`` reflects whatever is
+    currently committed -- including anything a racing writer already landed
+    for this actor. Overwriting it from ``windows`` alone would silently
+    discard that writer's events: the row lock only serializes write *order*,
+    it does not make the written value depend on the row's current state.
+    Merging by event id (content-addressed, so a same-id collision is
+    definitionally the same event) is what actually closes that race.
+
+    ``windows`` arrives already trimmed to the engine's own ``max_window_ms``,
+    but a merge can widen the result past either side's local view, so the
+    merged set is re-trimmed to ``max_window_ms`` before being written back:
+    the row is a bounded window, not an event log.
 
     Mutation only -- the caller commits, so both this table and
     ``motif_tracker_state`` land or roll back together.
@@ -59,7 +76,12 @@ async def write_through(session: AsyncSession, windows: dict[str, list[Event]]) 
 
     locked = await _lock_rows(session, list(windows))
     for actor, row in locked.items():
-        row.events = [event.model_dump(mode="json") for event in windows[actor]]
+        by_id = {doc.id: doc for doc in (Event.model_validate(existing) for existing in row.events)}
+        by_id.update({incoming.id: incoming for incoming in windows[actor]})
+        merged = sorted(by_id.values(), key=lambda item: (item.t_ms, item.id))
+        cutoff = merged[-1].t_ms - max_window_ms
+        trimmed = [item for item in merged if item.t_ms >= cutoff]
+        row.events = [item.model_dump(mode="json") for item in trimmed]
 
 
 def log_persisted(windows: dict[str, list[Event]]) -> None:

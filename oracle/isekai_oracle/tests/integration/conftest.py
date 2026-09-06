@@ -39,13 +39,13 @@ class ForUpdateCounter:
     count: int = 0
 
 
-@pytest.fixture
-def count_for_update_statements(engine: AsyncEngine) -> Generator[ForUpdateCounter]:
-    """Count row-lock statements issued on the test engine.
+def _for_update_counter(engine: AsyncEngine, table: str | None) -> Generator[ForUpdateCounter]:
+    """Shared listener body: count ``FOR UPDATE`` statements, optionally scoped to one table.
 
-    Deliberately generic (not scoped to one table) so any suite proving a
-    ``FOR UPDATE`` discipline -- one lock per distinct key per batch, no N+1 --
-    can assert on the count without inventing its own listener.
+    ``table=None`` counts every ``FOR UPDATE`` on the engine, regardless of
+    which table it locked; naming a table narrows the count to statements
+    that also mention it, for a suite that needs to tell two locked tables
+    apart in the same batch.
     """
     counter = ForUpdateCounter()
 
@@ -57,12 +57,35 @@ def count_for_update_statements(engine: AsyncEngine) -> Generator[ForUpdateCount
         _context: object,
         _executemany: bool,
     ) -> None:
-        if FOR_UPDATE_MARKER in statement.upper():
+        upper = statement.upper()
+        if FOR_UPDATE_MARKER in upper and (table is None or table.upper() in upper):
             counter.count += 1
 
     event.listen(engine.sync_engine, "before_cursor_execute", _on_execute)
     yield counter
     event.remove(engine.sync_engine, "before_cursor_execute", _on_execute)
+
+
+@pytest.fixture
+def count_for_update_statements(engine: AsyncEngine) -> Generator[ForUpdateCounter]:
+    """Count row-lock statements issued on the test engine.
+
+    Deliberately generic (not scoped to one table) so any suite proving a
+    ``FOR UPDATE`` discipline -- one lock per distinct key per batch, no N+1 --
+    can assert on the count without inventing its own listener.
+    """
+    yield from _for_update_counter(engine, table=None)
+
+
+@pytest.fixture
+def count_actor_event_window_locks(engine: AsyncEngine) -> Generator[ForUpdateCounter]:
+    """Table-scoped, unlike ``count_for_update_statements``.
+
+    The shared counter counts every ``FOR UPDATE`` on the engine, which in a
+    batch that also writes ``motif_tracker_state`` cannot tell the two tables
+    apart. "One write per actor per batch" is a claim about this table alone.
+    """
+    yield from _for_update_counter(engine, table="actor_event_window")
 
 
 @pytest.fixture

@@ -18,12 +18,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Generator
-from dataclasses import dataclass
+from collections.abc import Callable
 
 import pytest
-from sqlalchemy import event, func, select
-from sqlalchemy.engine import Connection
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
@@ -35,10 +33,9 @@ from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import actor_window_service, motif_tracker_service
+from isekai_oracle.tests.helpers.db_barriers import StatementGate
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-
-WINDOW_TABLE = "actor_event_window"
-FOR_UPDATE_MARKER = "FOR UPDATE"
+from isekai_oracle.tests.integration.conftest import ForUpdateCounter
 
 DODGE_STRIKE = "dodge_then_strike"
 DODGE_STRIKE_THRESHOLD = 12.0
@@ -51,40 +48,6 @@ GAP_MS = 300
 # Every shipped motif's window fits inside ``deceive_after_soothe``'s 12s, so an
 # event this far past the newest one is outside all of them.
 BEYOND_EVERY_WINDOW_MS = 20_000
-
-
-@dataclass(slots=True)
-class WindowLockCounter:
-    """How many row locks were taken against ``actor_event_window``."""
-
-    count: int = 0
-
-
-@pytest.fixture
-def count_window_locks(engine: AsyncEngine) -> Generator[WindowLockCounter]:
-    """Table-scoped, unlike ``count_for_update_statements``.
-
-    The shared counter counts every ``FOR UPDATE`` on the engine, which in a
-    batch that also writes ``motif_tracker_state`` cannot tell the two tables
-    apart. "One write per actor per batch" is a claim about this table alone.
-    """
-    counter = WindowLockCounter()
-
-    def _on_execute(
-        _conn: Connection,
-        _cursor: object,
-        statement: str,
-        _parameters: object,
-        _context: object,
-        _executemany: bool,
-    ) -> None:
-        upper = statement.upper()
-        if FOR_UPDATE_MARKER in upper and WINDOW_TABLE.upper() in upper:
-            counter.count += 1
-
-    event.listen(engine.sync_engine, "before_cursor_execute", _on_execute)
-    yield counter
-    event.remove(engine.sync_engine, "before_cursor_execute", _on_execute)
 
 
 def _dodge_strike_motifs() -> list[CompiledMotif]:
@@ -174,7 +137,7 @@ class TestOneWritePerActorPerBatch:
         self,
         session: AsyncSession,
         actor_factory: Callable[[], str],
-        count_window_locks: WindowLockCounter,
+        count_actor_event_window_locks: ForUpdateCounter,
     ) -> None:
         """The ticket's literal acceptance line: no more than one write per actor per batch."""
         actor = actor_factory()
@@ -183,7 +146,7 @@ class TestOneWritePerActorPerBatch:
 
         await engine.ingest_batch(session, events)
 
-        assert count_window_locks.count == 1
+        assert count_actor_event_window_locks.count == 1
         row = await _window_row(session, actor)
         assert row is not None
         assert len(row.events) == len(events)
@@ -193,7 +156,7 @@ class TestOneWritePerActorPerBatch:
         self,
         session: AsyncSession,
         actor_factory: Callable[[], str],
-        count_window_locks: WindowLockCounter,
+        count_actor_event_window_locks: ForUpdateCounter,
     ) -> None:
         actor, other = actor_factory(), actor_factory()
         engine = MotifEngine(load_shipped_motifs())
@@ -201,7 +164,7 @@ class TestOneWritePerActorPerBatch:
 
         await engine.ingest_batch(session, events)
 
-        assert count_window_locks.count == 2
+        assert count_actor_event_window_locks.count == 2
         assert await _row_count(session) == 2
 
 
@@ -242,7 +205,7 @@ class TestLoadAll:
 
     @pytest.mark.asyncio
     async def test_write_through_with_no_windows_is_a_no_op(self, session: AsyncSession) -> None:
-        await actor_window_service.write_through(session, {})
+        await actor_window_service.write_through(session, {}, max_window_ms=0)
 
         assert await _row_count(session) == 0
 
@@ -337,6 +300,69 @@ class TestLockDiscipline:
         async with session_maker() as verify_session:
             assert await _window_row(verify_session, actor_a) is not None
             assert await _window_row(verify_session, actor_b) is not None
+
+    @pytest.mark.asyncio
+    async def test_two_engines_racing_on_the_same_actor_merge_not_lose_events(
+        self,
+        engine: AsyncEngine,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+        actor_factory: Callable[[], str],
+    ) -> None:
+        """Data Safety + Product Manager Reviewer (issue #44 cycle-3 fix): the row lock
+        alone does not protect against a lost update -- write_through must merge
+        against the row's current state, not overwrite it, because each worker in
+        this repo's documented multi-worker/replica topology runs an independent
+        MotifEngine with its own in-memory view of an actor's window.
+
+        A warm-up write creates the row first, so neither session blocks on
+        INSERT ... ON CONFLICT and the only contention left is the lock under
+        test. The barrier holds session 1's write open until session 2's lock
+        SELECT is in flight, so the two genuinely overlap rather than merely
+        being launched together. Revert the merge in write_through and this test
+        reports only the later writer's single event instead of all three.
+        """
+        actor = actor_factory()
+        warmup_engine = MotifEngine(load_shipped_motifs())
+        async with session_maker() as warmup_session:
+            warmup_event = _crouch(actor, 0)
+            await warmup_engine.ingest_batch(warmup_session, [warmup_event])
+
+        engine_1 = MotifEngine(load_shipped_motifs())
+        engine_2 = MotifEngine(load_shipped_motifs())
+        event_1 = _crouch(actor, 100)
+        event_2 = _crouch(actor, 200)
+
+        gate = StatementGate(engine)
+        async with session_maker() as session_1, session_maker() as session_2:
+            fired = gate.event_for(await session_2.connection(), statement_contains="SELECT actor_event_window")
+            lock_rows = actor_window_service._lock_rows
+
+            async def _gated_lock_rows(
+                session: AsyncSession, actors: list[str]
+            ) -> dict[str, ActorEventWindow]:
+                rows = await lock_rows(session, actors)
+                if session is session_1:
+                    await fired.wait()
+                return rows
+
+            monkeypatch.setattr(actor_window_service, "_lock_rows", _gated_lock_rows)
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(
+                        engine_1.ingest_batch(session_1, [event_1]),
+                        engine_2.ingest_batch(session_2, [event_2]),
+                    ),
+                    timeout=10.0,
+                )
+            finally:
+                gate.remove_all()
+
+        async with session_maker() as verify_session:
+            row = await _window_row(verify_session, actor)
+
+        assert row is not None
+        assert {doc["id"] for doc in row.events} == {warmup_event.id, event_1.id, event_2.id}
 
 
 class TestFullRestartAcceptance:
