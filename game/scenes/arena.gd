@@ -4,6 +4,9 @@ extends Node2D
 ## Squares on a board. Spawning goes through MultiplayerSpawner so a client's
 ## copy is built by the same replication path a floor's contents will use.
 
+## Fires once, when nothing hostile is left standing (D-SOCIAL).
+signal floor_clear
+
 const PLAYER_SCENE := "res://scenes/player_actor.tscn"
 const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
 
@@ -23,6 +26,8 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 ## B3 wires real floors; every B1 Event reports the ground floor.
 @export var floor_index := 0
 
+var _floor_cleared := false
+
 @onready var actors: Node2D = $Actors
 @onready var spawner: MultiplayerSpawner = $ActorSpawner
 
@@ -37,6 +42,37 @@ func _ready() -> void:
 	## this reason; enemies keep the plain path since they never need
 	## authority off the server default.
 	spawner.spawn_function = _spawn_player_node
+
+
+## The floor's own state is the authority's to decide, the same as any verb's
+## outcome (D-AUTH) — a client that decided its own floor was clear would be
+## announcing an ending the server had not reached.
+func _physics_process(_delta: float) -> void:
+	if not is_multiplayer_authority():
+		return
+	evaluate_floor_clear()
+
+
+## "Every hostile dead or non-hostile" (D-SOCIAL) — which is what makes the
+## thirteen verbs beatable without a strike: a square talked round stops
+## counting just as surely as one killed. Public and delta-free so a suite can
+## decide when the check runs, the same split `EnemySquare.tick()` uses.
+func evaluate_floor_clear() -> bool:
+	if _floor_cleared:
+		return true
+	for child in actors.get_children():
+		if child is Actor and _is_standing_hostile(child as Actor):
+			return false
+	_floor_cleared = true
+	floor_clear.emit()
+	return true
+
+
+## Fleeing and betraying take a square out of *your* fight, not off the floor:
+## it is still hostile and still there. Only a disposition that actually moved
+## — yield's lift to neutral, or the goodwill behind follow — stops it counting.
+func _is_standing_hostile(actor: Actor) -> bool:
+	return actor.hp > 0.0 and actor.disposition_kind() == "hostile"
 
 
 ## Only the authority spawns. A client reaches the same node through
