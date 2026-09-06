@@ -61,11 +61,21 @@ func test_player_body_color_is_always_white_regardless_of_disposition() -> void:
 	assert_that(player.body_color()).is_equal(PlayerActor.COLOR_PLAYER)
 
 
+## All three height readings for this layer, asserted together: a 4px lift and
+## an unchanged fill were too quiet on their own, so the layer now also scales
+## the body. Kept in one case per layer rather than one case per reading —
+## "what does airborne look like" is a single question with three answers.
 func test_airborne_offsets_the_body_up_by_4px() -> void:
 	var actor: Actor = auto_free(TestSupport.make_enemy())
 	actor.height_layer = HeightLayer.AIRBORNE
 	assert_float(actor.height_offset()).is_equal_approx(Actor.AIRBORNE_OFFSET_PX, 0.001)
 	assert_float(actor.height_fill_multiplier()).is_equal_approx(1.0, 0.001)
+	(
+		assert_vector(actor.height_scale())
+		. override_failure_message("an airborne square has to read as nearer, not merely higher")
+		. is_equal_approx(Vector2.ONE * Actor.AIRBORNE_SCALE, Vector2.ONE * 0.001)
+	)
+	assert_float(Actor.AIRBORNE_SCALE).is_greater(1.0)
 
 
 func test_crouched_darkens_the_fill() -> void:
@@ -77,6 +87,12 @@ func test_crouched_darkens_the_fill() -> void:
 		. is_less(1.0)
 	)
 	assert_float(actor.height_offset()).is_equal_approx(0.0, 0.001)
+	(
+		assert_vector(actor.height_scale())
+		. override_failure_message("a crouched square has to read as smaller, not identical")
+		. is_equal_approx(Vector2.ONE * Actor.CROUCH_SCALE, Vector2.ONE * 0.001)
+	)
+	assert_float(Actor.CROUCH_SCALE).is_less(1.0)
 
 
 func test_ground_height_is_unmodified() -> void:
@@ -84,55 +100,7 @@ func test_ground_height_is_unmodified() -> void:
 	actor.height_layer = HeightLayer.GROUND
 	assert_float(actor.height_offset()).is_equal_approx(0.0, 0.001)
 	assert_float(actor.height_fill_multiplier()).is_equal_approx(1.0, 0.001)
-
-
-## A 4px lift and a dimmer fill were the whole of the third axis, and playtest
-## round 2 still could not tell an airborne square from a standing one at a
-## glance. Scale is the reading that survives being small: a body that grew is
-## closer to the camera, one that shrank is lower.
-func test_airborne_scales_the_body_up_to_1_2() -> void:
-	var actor: Actor = auto_free(TestSupport.make_enemy())
-	actor.height_layer = HeightLayer.AIRBORNE
-	(
-		assert_vector(actor.height_scale())
-		. override_failure_message("an airborne square has to read as nearer, not merely higher")
-		. is_equal_approx(Vector2.ONE * Actor.AIRBORNE_SCALE, Vector2.ONE * 0.001)
-	)
-
-
-func test_crouched_scales_the_body_down_to_0_8() -> void:
-	var actor: Actor = auto_free(TestSupport.make_enemy())
-	actor.height_layer = HeightLayer.CROUCHED
-	(
-		assert_vector(actor.height_scale())
-		. override_failure_message("a crouched square has to read as lower, not identical")
-		. is_equal_approx(Vector2.ONE * Actor.CROUCH_SCALE, Vector2.ONE * 0.001)
-	)
-
-
-func test_ground_height_scale_is_unmodified() -> void:
-	var actor: Actor = auto_free(TestSupport.make_enemy())
-	actor.height_layer = HeightLayer.GROUND
 	assert_vector(actor.height_scale()).is_equal_approx(Vector2.ONE, Vector2.ONE * 0.001)
-
-
-## The same gap `test_process_applies_body_visual_and_bars_on_a_real_frame`
-## exists for: a pure query nothing ever applies is a visual that silently
-## never ships, which is exactly what a green suite hid before that case landed.
-func test_process_applies_height_scale_on_a_real_frame() -> void:
-	var actor: Actor = auto_free(TestSupport.make_enemy())
-	add_child(actor)
-	actor.set_physics_process(false)
-	var body: ColorRect = actor.get_node("VisualOffset/Body")
-	actor.height_layer = HeightLayer.AIRBORNE
-
-	await get_tree().process_frame
-
-	(
-		assert_vector(body.scale)
-		. override_failure_message("_process never applied height_scale() to the Body node")
-		. is_equal_approx(actor.height_scale(), Vector2.ONE * 0.001)
-	)
 
 
 ## The case that would fail if `EnemySquare._update_body_visual()` clobbered the
@@ -193,6 +161,11 @@ func test_process_applies_body_visual_and_bars_on_a_real_frame() -> void:
 		assert_float(body.position.y)
 		. override_failure_message("_process never applied height_offset() to the Body node")
 		. is_equal_approx(rest_y + Actor.AIRBORNE_OFFSET_PX, 0.001)
+	)
+	(
+		assert_vector(body.scale)
+		. override_failure_message("_process never applied height_scale() to the Body node")
+		. is_equal_approx(actor.height_scale(), Vector2.ONE * 0.001)
 	)
 	var bar: ProgressBar = actor.get_node("StaminaBar")
 	(

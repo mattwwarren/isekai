@@ -43,7 +43,7 @@ func test_a_landed_strike_spawns_a_red_tinted_arc_for_the_window() -> void:
 		. is_less(before_hp)
 	)
 
-	await get_tree().process_frame
+	await _settle()
 
 	var arc := _telegraph().active_strike_arc()
 	(
@@ -78,7 +78,7 @@ func test_a_whiffed_strike_spawns_a_white_arc() -> void:
 		. is_equal_approx(before_hp, 0.001)
 	)
 
-	await get_tree().process_frame
+	await _settle()
 
 	var arc := _telegraph().active_strike_arc()
 	(
@@ -98,13 +98,16 @@ func test_a_whiffed_strike_spawns_a_white_arc() -> void:
 
 func test_the_arc_points_toward_the_target() -> void:
 	_enemy.global_position = _player.global_position + Vector2(0.0, 40.0)
+	# Measured at the swing, not after the settle: the arc reports where the
+	# strike reached at the moment it resolved, and both bodies keep being
+	# stepped by physics across the frames the component needs to notice it.
+	var toward := (_enemy.global_position - _player.global_position).normalized()
 	_strike()
 
-	await get_tree().process_frame
+	await _settle()
 
 	var arc := _telegraph().active_strike_arc()
 	assert_object(arc).is_not_null()
-	var toward := (_enemy.global_position - _player.global_position).normalized()
 	(
 		assert_vector(arc.direction)
 		. override_failure_message("the arc has to point where the swing actually reached")
@@ -121,7 +124,7 @@ func test_the_arc_radius_and_span_match_the_spec() -> void:
 	var params := _player.feedback_params
 	_strike()
 
-	await get_tree().process_frame
+	await _settle()
 
 	var arc := _telegraph().active_strike_arc()
 	assert_object(arc).is_not_null()
@@ -137,7 +140,7 @@ func test_a_target_less_strike_gate_failure_spawns_no_arc() -> void:
 	var event: Dictionary = _player.verb_controller.resolve("strike", {})
 	assert_str(event["outcome"]).is_equal("fail")
 
-	await get_tree().process_frame
+	await _settle()
 
 	(
 		assert_object(_telegraph().active_strike_arc())
@@ -148,11 +151,11 @@ func test_a_target_less_strike_gate_failure_spawns_no_arc() -> void:
 
 func test_a_second_strike_replaces_the_first_arc_rather_than_stacking() -> void:
 	_strike()
-	await get_tree().process_frame
+	await _settle()
 	assert_int(_live_arc_count()).is_equal(1)
 
 	_strike()
-	await get_tree().process_frame
+	await _settle()
 
 	(
 		assert_int(_live_arc_count())
@@ -187,6 +190,17 @@ func _live_arc_count() -> int:
 		if child is StrikeArc and not child.is_queued_for_deletion():
 			count += 1
 	return count
+
+
+## Three frames, the same wait `test_hit_feedback.gd` uses and for the same
+## reason: `VerbTelegraphComponent` diffs the breadcrumb in its own `_process`,
+## which runs after the actor's, so a verb resolved between frames is noticed on
+## the next tick and drawn on the one after it. A single frame is a race the
+## suite happens to win about half the time.
+func _settle() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
 
 
 func _wait_ms(milliseconds: int) -> void:

@@ -58,7 +58,7 @@ func test_persuade_intimidate_deceive_soothe_each_draw_their_own_ring_color() ->
 		_reset_target()
 		_player.verb_controller.resolve(verb, {"target": _enemy})
 
-		await get_tree().process_frame
+		await _settle()
 
 		var ring := _telegraph().active_social_ring()
 		(
@@ -73,7 +73,7 @@ func test_persuade_intimidate_deceive_soothe_each_draw_their_own_ring_color() ->
 func test_a_successful_social_verb_collapses_the_ring_onto_the_target() -> void:
 	_player.verb_controller.resolve("persuade", {"target": _enemy})
 
-	await get_tree().process_frame
+	await _settle()
 
 	var ring := _telegraph().active_social_ring()
 	assert_object(ring).is_not_null()
@@ -101,7 +101,7 @@ func test_a_gated_social_failure_draws_no_ring() -> void:
 	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": _enemy})
 	assert_str(event["outcome"]).is_equal("fail")
 
-	await get_tree().process_frame
+	await _settle()
 
 	(
 		assert_object(_telegraph().active_social_ring())
@@ -138,7 +138,7 @@ func test_a_stamina_gated_social_press_reports_stamina_and_keeps_the_fail_outcom
 		. is_equal("fail")
 	)
 
-	await get_tree().process_frame
+	await _settle()
 
 	assert_object(_telegraph().active_social_ring()).is_null()
 	assert_int(_enemy.last_social_at_ms).is_equal(0)
@@ -169,6 +169,11 @@ func test_dissipate_branch_is_reachable_only_by_a_post_gate_fail_today() -> void
 ## `test_hit_feedback.gd` already polices: a social verb draws a ring and
 ## flashes the will bar, and reaches neither the body flash nor the strike arc.
 func test_social_ring_channel_is_independent_of_the_strike_and_will_hit_channels() -> void:
+	# Persuade scales by `1.0 + disposition`, so against the fully hostile square
+	# `make_enemy()` builds it lands for exactly zero — and a will bar that never
+	# moved cannot flash. Neutral is the disposition where this case has a will
+	# hit to be independent *of*.
+	_enemy.disposition = 0.0
 	_player.verb_controller.resolve("persuade", {"target": _enemy})
 
 	await _settle()
@@ -204,7 +209,7 @@ func test_window_ms_used_for_each_rings_duration_matches_verb_params() -> void:
 		_reset_target()
 		_player.verb_controller.resolve(verb, {"target": _enemy})
 
-		await get_tree().process_frame
+		await _settle()
 
 		var ring := _telegraph().active_social_ring()
 		assert_object(ring).is_not_null()

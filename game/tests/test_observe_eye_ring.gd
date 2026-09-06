@@ -34,7 +34,7 @@ func test_a_fresh_observe_spawns_a_300ms_eye_ring_on_the_target() -> void:
 	var event: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})
 	assert_str(event["outcome"]).is_equal("success")
 
-	await get_tree().process_frame
+	await _settle()
 
 	var ring := _telegraph().active_eye_ring()
 	(
@@ -63,7 +63,7 @@ func test_the_eye_ring_expires_well_before_the_20s_reveal_line() -> void:
 	_player.verb_controller.resolve("observe", {"target": _enemy})
 	_enemy.attention_id = _watched.actor_id
 
-	await get_tree().process_frame
+	await _settle()
 
 	assert_object(_telegraph().active_eye_ring()).is_not_null()
 	assert_array(line.visible_segments()).has_size(1)
@@ -90,7 +90,7 @@ func test_the_eye_ring_expires_well_before_the_20s_reveal_line() -> void:
 func test_a_second_observe_mid_ring_re_arms_it() -> void:
 	_player.verb_controller.resolve("observe", {"target": _enemy})
 
-	await get_tree().process_frame
+	await _settle()
 
 	var first_until: int = _telegraph().active_eye_ring().until_ms
 
@@ -98,7 +98,7 @@ func test_a_second_observe_mid_ring_re_arms_it() -> void:
 	# value differs even if both marks land in the same millisecond.
 	_enemy.observed_by[_player.actor_id] = Time.get_ticks_msec() + 45000
 
-	await get_tree().process_frame
+	await _settle()
 
 	var ring := _telegraph().active_eye_ring()
 	(
@@ -116,7 +116,7 @@ func test_a_second_observe_mid_ring_re_arms_it() -> void:
 
 
 func test_no_eye_ring_when_nothing_has_been_observed() -> void:
-	await get_tree().process_frame
+	await _settle()
 
 	(
 		assert_object(_telegraph().active_eye_ring())
@@ -150,6 +150,16 @@ func _spawn_quiet_enemy(actor_id: String, offset: Vector2) -> EnemySquare:
 	enemy.set_physics_process(false)
 	enemy.global_position = _player.global_position + offset
 	return enemy
+
+
+## Three frames, the same wait `test_hit_feedback.gd` uses: the telegraph
+## component diffs `observed_by` in its own `_process`, which runs after the
+## actor's, so a mark landed between frames needs more than one tick to reach
+## the ring.
+func _settle() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
 
 
 func _wait_ms(milliseconds: int) -> void:
