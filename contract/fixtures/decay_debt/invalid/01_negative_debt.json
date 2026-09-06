@@ -1,0 +1,7 @@
+{
+  "_reason": "pending_decay is negative; a death cannot refund proficiency.",
+  "actor": "player:1",
+  "floor": 1,
+  "pending_decay": -4.0,
+  "skills": []
+}

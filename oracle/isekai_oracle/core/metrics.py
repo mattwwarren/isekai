@@ -146,4 +146,12 @@ verb_proficiency_updates_total = Counter(
     ["verb", "outcome"],
 )
 
+# Credited fires only, never decay: this counts proficiency earned by play, so
+# folding decay adjustments in would make the total unreadable as either one.
+skill_proficiency_updates_total = Counter(
+    "skill_proficiency_updates_total",
+    "Total number of granted-skill proficiency updates earned by motif fires",
+    ["motif_id", "dormant"],
+)
+
 metrics_app = make_asgi_app()

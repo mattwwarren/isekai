@@ -1,24 +1,33 @@
 """Shared fixtures for integration tests."""
 
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Awaitable, Callable, Generator, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import event, func, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlmodel import col
 
+from isekai_oracle.invention.service import crossing_to_json
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
+from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.user import User
+from isekai_oracle.motifs.engine import SkillFire
+from isekai_oracle.tests.helpers.effects import make_skill
+from isekai_oracle.tests.helpers.events import make_event
+from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, make_crossing
 
 DEFAULT_TEST_ORG_ID = "00000000-0000-0000-0000-000000000000"
 
 FOR_UPDATE_MARKER = "FOR UPDATE"
+
+PROMPT_HASH = "sha256:0000000000000000"
 
 
 @pytest.fixture
@@ -33,6 +42,51 @@ def actor_factory() -> Callable[[], str]:
         return f"player:{uuid4()}"
 
     return _make
+
+
+@pytest.fixture
+def grant_skill(session: AsyncSession) -> Callable[..., Awaitable[GrantedSkill]]:
+    """A factory for persisted ``GrantedSkill`` rows, mirroring ``actor_factory``'s callable shape.
+
+    Builds the row through the same helpers ``invention.service._grant`` uses,
+    so a fixture row and a real grant cannot drift apart in the shape of the
+    two JSON columns. Keyword overrides set columns directly, which is how a
+    test pins a proficiency, a lineage, or an ``evolved_at`` it wants to assert
+    against.
+    """
+
+    async def _make(actor: str, **overrides: object) -> GrantedSkill:
+        skill_id = str(overrides.pop("id", "") or f"skill:{uuid4()}")
+        lineage = [str(parent) for parent in cast("Sequence[object]", overrides.pop("lineage", ()))]
+        crossing = make_crossing(actor=actor)
+        skill = make_skill(
+            id=skill_id,
+            lineage=lineage,
+            trigger=crossing.motif_id,
+            provenance={
+                "motif_id": crossing.motif_id,
+                "event_ids": list(crossing.event_ids),
+                "prompt_hash": PROMPT_HASH,
+            },
+        )
+        row = GrantedSkill(
+            id=skill_id,
+            actor=actor,
+            skill_json=skill.model_dump(mode="json", by_alias=True),
+            motif_id=crossing.motif_id,
+            crossing_json=crossing_to_json(crossing),
+            prompt_hash=PROMPT_HASH,
+            **overrides,
+        )
+        session.add(row)
+        await session.commit()
+        await session.refresh(row)
+        return row
+
+    return _make
+
+
+GrantSkillFactory = Callable[..., Awaitable[GrantedSkill]]
 
 
 def _legacy_floor_document(world: str, floor: int, seed: int) -> dict[str, Any]:
@@ -97,6 +151,19 @@ async def _stored_document(session: AsyncSession, world: str, floor: int) -> dic
     await session.refresh(record)
     document: dict[str, Any] = record.document
     return document
+
+
+async def _job_count(session: AsyncSession, actor: str) -> int:
+    result = await session.execute(
+        select(func.count()).select_from(InventionJob).where(col(InventionJob.actor) == actor)
+    )
+    return int(result.scalar_one())
+
+
+def _fire(actor: str, motif_id: str = DODGE_THEN_STRIKE, **event_overrides: object) -> SkillFire:
+    """Build a ``SkillFire`` for ``actor``, with the triggering event's field pinned by override."""
+    ev = make_event(actor=actor, **event_overrides)
+    return SkillFire(actor=actor, motif_id=motif_id, event_ids=(ev.id,), t_ms=ev.t_ms, event=ev)
 
 
 @dataclass(slots=True)

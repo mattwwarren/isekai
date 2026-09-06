@@ -39,15 +39,22 @@ def parse_skill_document(
     motif_id: str,
     event_ids: Sequence[str],
     prompt_hash: str,
+    lineage: Sequence[str] = (),
 ) -> dict[str, JsonValue]:
-    """The model's document with the pipeline's own five fields written over the top."""
+    """The model's document with the pipeline's own five fields written over the top.
+
+    ``lineage`` is the caller's, not the model's: an evolution passes its
+    parent's ancestry plus the parent, and a first-generation grant passes
+    nothing. Either way it is overwritten, because a model that invents a
+    lineage is inventing a history the oracle already knows.
+    """
     # strip_wrapper returns a brace-delimited slice, so json.loads yields a
     # mapping or raises -- there is no third case to guard against here.
     parsed: dict[str, Any] = json.loads(strip_wrapper(raw))
     document: dict[str, JsonValue] = dict(parsed)
     document["id"] = f"skill:{uuid4()}"
     document["trigger"] = motif_id
-    document["lineage"] = []
+    document["lineage"] = list(lineage)
     document["provenance"] = {
         "motif_id": motif_id,
         "event_ids": list(event_ids),

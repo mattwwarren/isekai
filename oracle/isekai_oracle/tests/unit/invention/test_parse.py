@@ -95,3 +95,41 @@ class TestParseSkillDocument:
     def test_a_broken_object_is_refused(self) -> None:
         with pytest.raises(json.JSONDecodeError):
             parse_skill_document('{"name": }', motif_id=MOTIF_ID, event_ids=EVENT_IDS, prompt_hash=PROMPT_HASH)
+
+
+class TestLineage:
+    """A6 evolves a skill from a parent, so the lineage the parser writes is no longer always empty."""
+
+    def test_an_omitted_lineage_still_defaults_to_empty(self) -> None:
+        document = parse_skill_document(
+            _wrapped(make_skill_doc()),
+            motif_id=MOTIF_ID,
+            event_ids=EVENT_IDS,
+            prompt_hash=PROMPT_HASH,
+        )
+
+        assert document["lineage"] == []
+
+    def test_a_supplied_lineage_is_written_through(self) -> None:
+        document = parse_skill_document(
+            _wrapped(make_skill_doc()),
+            motif_id=MOTIF_ID,
+            event_ids=EVENT_IDS,
+            prompt_hash=PROMPT_HASH,
+            lineage=("skill:grandparent", "skill:parent"),
+        )
+
+        assert document["lineage"] == ["skill:grandparent", "skill:parent"]
+
+    def test_a_supplied_lineage_still_overwrites_the_models_own(self) -> None:
+        model_authored = make_skill_doc(lineage=["skill:invented-ancestor"])
+
+        document = parse_skill_document(
+            _wrapped(model_authored),
+            motif_id=MOTIF_ID,
+            event_ids=EVENT_IDS,
+            prompt_hash=PROMPT_HASH,
+            lineage=("skill:parent",),
+        )
+
+        assert document["lineage"] == ["skill:parent"]

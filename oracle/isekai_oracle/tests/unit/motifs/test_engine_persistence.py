@@ -194,3 +194,62 @@ def test_without_seed_windows_the_split_sequence_is_lost() -> None:
     result = engine.ingest(make_event(t_ms=300, verb=Verb.STRIKE))
 
     assert result.hits == []
+
+
+class TestSkillFires:
+    """A6 credits a skill on every hit, not only on the threshold crossings A5 acts on."""
+
+    def test_a_hit_that_did_not_cross_still_reports_a_fire(self) -> None:
+        engine = MotifEngine([_motif()])
+
+        result = engine.ingest(_matching_event())
+
+        assert result.crossings == []
+        assert len(result.fires) == 1
+        fire = result.fires[0]
+        assert (fire.actor, fire.motif_id) == ("player", MOTIF_ID)
+
+    def test_an_event_that_matches_nothing_reports_no_fire(self) -> None:
+        engine = MotifEngine([_motif()])
+
+        result = engine.ingest(_non_matching_event())
+
+        assert result.hits == []
+        assert result.fires == []
+
+    def test_the_fire_carries_the_triggering_event_itself(self) -> None:
+        """Difficulty weighting reads ``event.ctx``, so an id alone is not enough."""
+        engine = MotifEngine([_motif()])
+        event = _matching_event(t_ms=400)
+
+        fire = engine.ingest(event).fires[0]
+
+        assert fire.event is event
+        assert fire.t_ms == 400
+
+    def test_the_fire_carries_every_event_that_formed_the_match(self) -> None:
+        engine = MotifEngine([_sequence_motif()])
+        dodge = make_event(t_ms=0, verb=Verb.DODGE)
+        strike = make_event(t_ms=300, verb=Verb.STRIKE)
+
+        engine.ingest(dodge)
+        fire = engine.ingest(strike).fires[0]
+
+        assert fire.event_ids == (dodge.id, strike.id)
+        assert fire.event is strike
+
+    def test_fires_and_hits_stay_in_step(self) -> None:
+        engine = MotifEngine([_motif(), _sequence_motif()])
+
+        result = engine.ingest(_matching_event())
+
+        assert [(fire.actor, fire.motif_id) for fire in result.fires] == result.hits
+
+    def test_a_crossing_event_reports_its_fire_too(self) -> None:
+        engine = MotifEngine([_motif()])
+
+        engine.ingest(_matching_event(t_ms=0))
+        result = engine.ingest(_matching_event(t_ms=100))
+
+        assert len(result.crossings) == 1
+        assert len(result.fires) == 1
