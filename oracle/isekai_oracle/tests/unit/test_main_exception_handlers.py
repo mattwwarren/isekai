@@ -220,3 +220,43 @@ class TestLifespanEvents:
             with pytest.raises(RuntimeError, match="Failed to connect to database"):
                 async with lifespan(mock_app):
                     pass
+
+    @pytest.mark.asyncio
+    async def test_lifespan_startup_raises_on_motif_reload_failure(self) -> None:
+        """Should raise RuntimeError if reloading motif tracker state fails."""
+        mock_app = MagicMock()
+        mock_app.state = MagicMock()
+
+        mock_engine = AsyncMock()
+        mock_engine.begin = MagicMock()
+
+        mock_connection = AsyncMock()
+        mock_connection.execute = AsyncMock()
+
+        mock_context = AsyncMock()
+        mock_context.__aenter__ = AsyncMock(return_value=mock_connection)
+        mock_context.__aexit__ = AsyncMock(return_value=None)
+        mock_engine.begin.return_value = mock_context
+        mock_engine.dispose = AsyncMock()
+
+        # The session maker's context manager itself raises, mimicking a
+        # migration not yet applied or a transient DB blip during reload.
+        mock_session_maker = MagicMock(side_effect=Exception("relation does not exist"))
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+
+            with pytest.raises(RuntimeError, match="Failed to reload motif tracker state"):
+                async with lifespan(mock_app):
+                    pass

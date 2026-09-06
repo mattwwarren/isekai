@@ -113,11 +113,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # Reload motif tracker state: an oracle restart must not reset every
     # actor's progress toward a crossing (issue #33). Nothing reads this engine
     # yet -- the live event stream that will is C1's job, not this one's.
-    async with app.state.async_session_maker() as session:
-        persisted = await load_all(session)
-    app.state.motif_engine = MotifEngine(load_shipped_motifs())
-    app.state.motif_engine.seed(persisted)
-    logger.info("Motif tracker state reloaded: %d pairs", len(persisted))
+    try:
+        async with app.state.async_session_maker() as session:
+            persisted = await load_all(session)
+        app.state.motif_engine = MotifEngine(load_shipped_motifs())
+        app.state.motif_engine.seed(persisted)
+        logger.info("Motif tracker state reloaded: %d pairs", len(persisted))
+    except Exception as exc:
+        db_url = settings.database_url
+        error_msg = f"Failed to reload motif tracker state on startup: {exc}. Check DATABASE_URL={db_url}"
+        raise RuntimeError(error_msg) from exc
 
     yield
 
