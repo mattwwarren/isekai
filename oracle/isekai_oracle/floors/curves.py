@@ -12,6 +12,7 @@ uncapped telegraph tier eventually produces an enemy no player can read.
 from __future__ import annotations
 
 CHAMBER_BASE = 6
+CHAMBER_COUNT_MAX = 25
 TELEGRAPH_TIER_MAX = 5
 PERSONA_COUNT_MAX = 5
 EXTRA_EDGES_MAX = 4
@@ -19,8 +20,13 @@ RUMOR_COUNT_MAX = 6
 
 
 def chamber_count(floor: int) -> int:
-    """Rooms besides the entry. The boss and checkpoint relabel two of these."""
-    return CHAMBER_BASE + floor // 2
+    """Rooms besides the entry. The boss and checkpoint relabel two of these.
+
+    Capped like every other curve: uncapped, a room graph this large is the
+    O(n^2) candidate list ``layout._loop_edges`` builds, which an
+    unauthenticated caller could otherwise drive arbitrarily high.
+    """
+    return min(CHAMBER_BASE + floor // 2, CHAMBER_COUNT_MAX)
 
 
 def telegraph_tier(floor: int) -> int:

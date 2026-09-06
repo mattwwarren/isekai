@@ -22,6 +22,11 @@ def test_chamber_count_grows_every_second_floor(floor: int, expected: int) -> No
     assert curves.chamber_count(floor) == expected
 
 
+@pytest.mark.parametrize("floor", [38, 39, 100, 10_000])
+def test_chamber_count_caps_past_the_max(floor: int) -> None:
+    assert curves.chamber_count(floor) == curves.CHAMBER_COUNT_MAX
+
+
 @pytest.mark.parametrize(
     ("floor", "expected"),
     [(0, 0), (2, 0), (3, 1), (8, 2), (15, 5), (30, 5)],
