@@ -15,6 +15,10 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - Usage credit and proficiency (`domain/credit.py` pure math, `services/credit_service.py`) — D-CREDIT
 - Validation (`contract/validate.py`, `skills/validator.py`) — D-GEN
 - Power budget and clamps (`skills/budget.py`, `skills/clamps.py`) — D-BUDGET
+- Balance simulation (`balance/` — stats, policies, fight, check) — D-SIM. The
+  player stat block and telegraph table are a deliberate copy of
+  `game/resources/*.gd`; D-SPLIT keeps the runtimes independent, so retuning
+  either side means retuning both.
 - Invention — RFC-scoped (A5/A6), not yet implemented; `floors/persona_source.py`
   ships only `RecordedPersonaSource` today, no live model client exists in
   this tree yet
@@ -32,6 +36,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 ## Module map
 
 - `api/` — FastAPI routers (admin, documents, floors, health, memberships, organizations, ping, users)
+- `balance/` — stat-level Monte Carlo: stats, policies, fight, check — D-SIM
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry

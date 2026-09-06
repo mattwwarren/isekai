@@ -53,6 +53,7 @@ from isekai_oracle.core.pagination import configure_pagination
 from isekai_oracle.db.session import PoolConfig, create_db_engine, create_session_maker
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.services import actor_window_service
 from isekai_oracle.services.motif_tracker_service import load_all
 
 logger = logging.getLogger(__name__)
@@ -111,14 +112,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         raise RuntimeError(error_msg) from exc
 
     # Reload motif tracker state: an oracle restart must not reset every
-    # actor's progress toward a crossing (issue #33). Nothing reads this engine
+    # actor's progress toward a crossing (issue #33), nor drop the events a
+    # half-finished pattern still needs (issue #44). Nothing reads this engine
     # yet -- the live event stream that will is C1's job, not this one's.
     try:
         async with app.state.async_session_maker() as session:
             persisted = await load_all(session)
+            persisted_windows = await actor_window_service.load_all(session)
         app.state.motif_engine = MotifEngine(load_shipped_motifs())
         app.state.motif_engine.seed(persisted)
+        app.state.motif_engine.seed_windows(persisted_windows)
         logger.info("Motif tracker state reloaded: %d pairs", len(persisted))
+        logger.info("Actor window state reloaded: %d actors", len(persisted_windows))
     except Exception as exc:
         db_url = str(settings.database_url).split("@")[-1]
         error_msg = f"Failed to reload motif tracker state on startup: {exc}. Check DATABASE_URL={db_url}"
