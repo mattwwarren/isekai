@@ -42,9 +42,8 @@ func test_camera_smoothing_and_zoom_match_spec() -> void:
 		. override_failure_message("an unsmoothed camera snaps on every frame of input")
 		. is_true()
 	)
-	(
-		assert_float(camera.position_smoothing_speed)
-		. is_equal_approx(PlayerActor.CAMERA_SMOOTHING_SPEED, 0.001)
+	assert_float(camera.position_smoothing_speed).is_equal_approx(
+		PlayerActor.CAMERA_SMOOTHING_SPEED, 0.001
 	)
 	assert_vector(camera.zoom).is_equal(Vector2.ONE)
 
@@ -65,7 +64,9 @@ func test_facing_direction_replicates_to_a_remote_peers_mirror() -> void:
 	)
 	(
 		assert_vector(server_player.facing_direction)
-		. override_failure_message("a remote peer's mirror never received the updated facing_direction")
+		. override_failure_message(
+			"a remote peer's mirror never received the updated facing_direction"
+		)
 		. is_equal_approx(Vector2.RIGHT, Vector2(0.001, 0.001))
 	)
 
@@ -73,11 +74,7 @@ func test_facing_direction_replicates_to_a_remote_peers_mirror() -> void:
 ## The client's own copy of its own body, once the spawn has replicated.
 func _spawn_client_owned_player() -> Actor:
 	var port := await _net.connect_peers()
-	(
-		assert_int(port)
-		. override_failure_message("NetLoopback failed to connect peers")
-		. is_greater(0)
-	)
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)

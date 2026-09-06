@@ -35,11 +35,7 @@ func test_a_client_connects_over_enet_loopback() -> void:
 
 func test_the_server_spawns_an_actor_the_client_can_see() -> void:
 	var port := await _net.connect_peers()
-	(
-		assert_int(port)
-		. override_failure_message("NetLoopback failed to connect peers")
-		. is_greater(0)
-	)
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
@@ -56,11 +52,7 @@ func test_the_server_spawns_an_actor_the_client_can_see() -> void:
 ## server, and this asserts the replication direction that actually matches.
 func test_an_authoritative_move_replicates_from_the_owning_peer() -> void:
 	var port := await _net.connect_peers()
-	(
-		assert_int(port)
-		. override_failure_message("NetLoopback failed to connect peers")
-		. is_greater(0)
-	)
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
@@ -96,11 +88,7 @@ func test_an_authoritative_move_replicates_from_the_owning_peer() -> void:
 ## its own multiplayer authority.
 func test_a_non_host_peers_own_body_is_its_own_movement_authority() -> void:
 	var port := await _net.connect_peers()
-	(
-		assert_int(port)
-		. override_failure_message("NetLoopback failed to connect peers")
-		. is_greater(0)
-	)
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
@@ -146,11 +134,7 @@ func test_a_non_host_peers_own_body_is_its_own_movement_authority() -> void:
 ## change once silently stopped all four from replicating at all.
 func test_server_owned_state_replicates_to_the_client() -> void:
 	var port := await _net.connect_peers()
-	(
-		assert_int(port)
-		. override_failure_message("NetLoopback failed to connect peers")
-		. is_greater(0)
-	)
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
@@ -192,11 +176,7 @@ func test_server_owned_state_replicates_to_the_client() -> void:
 ## converges downward to match.
 func test_a_costed_verb_replicates_stamina_to_the_client() -> void:
 	var port := await _net.connect_peers()
-	(
-		assert_int(port)
-		. override_failure_message("NetLoopback failed to connect peers")
-		. is_greater(0)
-	)
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)

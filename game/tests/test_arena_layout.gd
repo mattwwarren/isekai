@@ -41,19 +41,15 @@ func test_floor_rects_match_arena_constants() -> void:
 	assert_float(fill.offset_top).is_equal_approx(-Arena.FLOOR_HALF_HEIGHT_PX, 0.001)
 	assert_float(fill.offset_right).is_equal_approx(Arena.FLOOR_HALF_WIDTH_PX, 0.001)
 	assert_float(fill.offset_bottom).is_equal_approx(Arena.FLOOR_HALF_HEIGHT_PX, 0.001)
-	(
-		assert_float(border.offset_left)
-		. is_equal_approx(-Arena.FLOOR_HALF_WIDTH_PX - Arena.TILE_PX, 0.001)
+	assert_float(border.offset_left).is_equal_approx(
+		-Arena.FLOOR_HALF_WIDTH_PX - Arena.TILE_PX, 0.001
 	)
-	(
-		assert_float(border.offset_top)
-		. is_equal_approx(-Arena.FLOOR_HALF_HEIGHT_PX - Arena.TILE_PX, 0.001)
+	assert_float(border.offset_top).is_equal_approx(
+		-Arena.FLOOR_HALF_HEIGHT_PX - Arena.TILE_PX, 0.001
 	)
-	(
-		assert_float(border.offset_right)
-		. is_equal_approx(Arena.FLOOR_HALF_WIDTH_PX + Arena.TILE_PX, 0.001)
+	assert_float(border.offset_right).is_equal_approx(
+		Arena.FLOOR_HALF_WIDTH_PX + Arena.TILE_PX, 0.001
 	)
-	(
-		assert_float(border.offset_bottom)
-		. is_equal_approx(Arena.FLOOR_HALF_HEIGHT_PX + Arena.TILE_PX, 0.001)
+	assert_float(border.offset_bottom).is_equal_approx(
+		Arena.FLOOR_HALF_HEIGHT_PX + Arena.TILE_PX, 0.001
 	)
