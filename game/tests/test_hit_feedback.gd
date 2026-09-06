@@ -12,9 +12,11 @@ extends GdUnitTestSuite
 # and shivers in place. Neither ever reaches into the other's channel.
 
 const _STRIKE_SHAPE := "sweep"
+const _POSITION_EPSILON := 0.5
 
 var _player: PlayerActor
 var _enemy: EnemySquare
+var _net: TestSupport.NetLoopback
 
 
 func before_test() -> void:
@@ -27,6 +29,9 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if _net != null:
+		_net.teardown()
+		_net = null
 	EventSink.clear()
 	HitStop.reset()
 	DamageNumbers.clear()
@@ -134,6 +139,7 @@ func test_a_landed_will_hit_shivers_in_place_and_spawns_a_blue_number() -> void:
 		. override_failure_message("the shiver's peak is the will profile's shiver_px")
 		. is_equal_approx(params.will.shiver_px, 0.001)
 	)
+	assert_int(DamageNumbers.live_count()).is_equal(1)
 	var label := DamageNumbers.live_labels()[0]
 	assert_str(label.text).is_equal("%d" % roundi(dealt))
 	TestSupport.assert_color(
@@ -197,6 +203,8 @@ func test_hit_stop_is_longer_on_a_parry_success() -> void:
 
 
 func test_hit_stop_never_arms_when_game_bootstrap_reports_headless_server() -> void:
+	# No explicit restore needed: `after_test` calls `HitStop.reset()` on every
+	# case, and `reset()` sets `headless_override` back to `AUTO`.
 	HitStop.headless_override = HitStop.HeadlessOverride.FORCE_SERVER
 	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
 	await _settle()
@@ -263,6 +271,11 @@ func test_a_spawned_number_draws_above_the_body_it_reports_on() -> void:
 		. is_true()
 	)
 	assert_float(label.modulate.a).is_greater(0.0)
+	(
+		assert_bool(label.is_inside_tree())
+		. override_failure_message("visible/z_index/alpha all pass on a label that was never added")
+		. is_true()
+	)
 
 
 ## P4 zooms the camera out, so the number carries its own size rather than
@@ -338,6 +351,119 @@ func test_two_hits_in_one_frame_each_flash_and_number_but_hit_stop_arms_once() -
 		assert_int(HitStop.arm_count)
 		. override_failure_message("two bodies struck in one frame share one viewport freeze")
 		. is_equal(1)
+	)
+
+
+## The regression this cycle's fix closes: `last_hit_from_position` was written
+## only on the authority, as a plain var never added to either scene's
+## `SceneReplicationConfig` — so a non-authority peer's copy never moved off
+## `Vector2.ZERO`, and its own `HitFeedbackComponent` lurched away from world
+## origin instead of away from the attacker. Moving the target off the origin
+## first is what makes the two directions actually diverge; at the origin the
+## bug and the fix would have pointed the same way by coincidence.
+func test_a_non_authority_peer_lurches_away_from_the_attacker_not_the_origin() -> void:
+	_net = TestSupport.NetLoopback.new(get_tree())
+	var client_actor := await _net.spawn_client_owned_player()
+	(
+		assert_object(client_actor)
+		. override_failure_message("NetLoopback failed to spawn a client-owned player")
+		. is_not_null()
+	)
+	var server_actor: Actor = _net.server_arena.actor_for_peer(client_actor.owner_peer_id)
+
+	var moved := Vector2(200.0, 40.0)
+	client_actor.position = moved
+	await _net.pump_until(
+		func() -> bool: return server_actor.global_position.distance_to(moved) < _POSITION_EPSILON
+	)
+
+	var attacker := TestSupport.add_enemy_to_arena(
+		_net.server_arena, "enemy:attacker", server_actor.global_position + Vector2(40.0, 0.0)
+	)
+	auto_free(attacker)
+	attacker.set_physics_process(false)
+
+	attacker.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": server_actor})
+	var expected_hp := server_actor.hp
+	var expected_from := attacker.global_position
+	(
+		assert_float(expected_hp)
+		. override_failure_message("the strike has to land on the server for anything to replicate")
+		. is_less(100.0)
+	)
+
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				is_equal_approx(client_actor.hp, expected_hp)
+				and (
+					client_actor.last_hit_from_position.distance_to(expected_from)
+					< _POSITION_EPSILON
+				)
+			)
+	)
+	(
+		assert_vector(client_actor.last_hit_from_position)
+		. override_failure_message("last_hit_from_position never replicated to the remote mirror")
+		. is_equal_approx(expected_from, Vector2(_POSITION_EPSILON, _POSITION_EPSILON))
+	)
+
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var component := client_actor.hit_feedback_component
+	(
+		assert_bool(component.is_offset_tween_running())
+		. override_failure_message(
+			"the remote peer's own feedback component must fire the lurch too"
+		)
+		. is_true()
+	)
+	var expected_direction := (client_actor.global_position - expected_from).normalized()
+	(
+		assert_vector(component.last_offset_target.normalized())
+		. override_failure_message(
+			"a remote peer's lurch must point away from the attacker, not away from world origin"
+		)
+		. is_equal_approx(expected_direction, Vector2(0.01, 0.01))
+	)
+
+
+## The duplicate finding's other half: `last_parry_at_ms` has the same gap, so a
+## remote peer never got the hit-stop hold for a parry it only observed.
+func test_a_non_authority_peer_observes_a_parry_the_same_moment_the_authority_does() -> void:
+	_net = TestSupport.NetLoopback.new(get_tree())
+	var client_actor := await _net.spawn_client_owned_player()
+	(
+		assert_object(client_actor)
+		. override_failure_message("NetLoopback failed to spawn a client-owned player")
+		. is_not_null()
+	)
+	var server_actor: Actor = _net.server_arena.actor_for_peer(client_actor.owner_peer_id)
+
+	server_actor.verb_controller.resolve_parry(null)
+	var expected_at := server_actor.last_parry_at_ms
+	(
+		assert_int(expected_at)
+		. override_failure_message(
+			"resolve_parry never landed on the server (insufficient stamina?)"
+		)
+		. is_greater(0)
+	)
+
+	await _net.pump_until(func() -> bool: return client_actor.last_parry_at_ms == expected_at)
+
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	(
+		assert_int(client_actor.hit_feedback_component._prev_parry_at_ms)
+		. override_failure_message(
+			"the remote peer's own feedback component never observed the replicated parry"
+		)
+		. is_equal(expected_at)
 	)
 
 

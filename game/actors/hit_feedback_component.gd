@@ -90,6 +90,8 @@ func _on_struck(amount: float) -> void:
 	HitStop.trigger(profile.hit_stop_ms)
 	_flash_color = profile.flash_color
 	_flash_until_ms = Time.get_ticks_msec() + profile.flash_ms
+	if HitStop.is_headless_server():
+		return
 	# Motion before the number: the lurch is the channel with a timing contract
 	# against the freeze, so it is the one that must not sit downstream of the
 	# pool. The two are independent readings of one hit and neither reads the
@@ -103,6 +105,8 @@ func _on_will_hit(amount: float) -> void:
 	HitStop.trigger(profile.hit_stop_ms)
 	_will_flash_color = profile.flash_color
 	_will_flash_until_ms = Time.get_ticks_msec() + profile.flash_ms
+	if HitStop.is_headless_server():
+		return
 	_play_shiver(profile)
 	DamageNumbers.request(_actor, amount, "will", profile.number_color)
 

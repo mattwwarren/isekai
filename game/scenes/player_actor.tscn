@@ -55,6 +55,12 @@ properties/7/replication_mode = 1
 properties/8/path = NodePath(".:observed_by")
 properties/8/spawn = true
 properties/8/replication_mode = 1
+properties/9/path = NodePath(".:last_hit_from_position")
+properties/9/spawn = true
+properties/9/replication_mode = 1
+properties/10/path = NodePath(".:last_parry_at_ms")
+properties/10/spawn = true
+properties/10/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

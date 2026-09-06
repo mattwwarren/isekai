@@ -303,7 +303,6 @@ func _social(verb: String, spec: VerbSpec, target: Actor) -> String:
 	if verb == "soothe":
 		_soothe(target)
 		return "success"
-	_stamp_attacker(target)
 	target.will = maxf(0.0, target.will - _social_will_damage(verb, spec, target))
 	if target.will <= 0.0:
 		_break_will(verb, target)

@@ -44,6 +44,12 @@ properties/9/replication_mode = 1
 properties/10/path = NodePath(".:observed_by")
 properties/10/spawn = true
 properties/10/replication_mode = 1
+properties/11/path = NodePath(".:last_hit_from_position")
+properties/11/spawn = true
+properties/11/replication_mode = 1
+properties/12/path = NodePath(".:last_parry_at_ms")
+properties/12/spawn = true
+properties/12/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")

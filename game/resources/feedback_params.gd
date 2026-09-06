@@ -31,6 +31,16 @@ class HitProfile:
 	@export var flash_color: Color = Color.WHITE
 	@export var number_color: Color = Color.WHITE
 
+	## Shared across every subclass's `make()` so the base fields are assigned
+	## in one place rather than copied into each.
+	func _apply_base(
+		p_hit_stop_ms: int, p_flash_ms: int, p_flash_color: Color, p_number_color: Color
+	) -> void:
+		hit_stop_ms = p_hit_stop_ms
+		flash_ms = p_flash_ms
+		flash_color = p_flash_color
+		number_color = p_number_color
+
 
 class StrikeProfile:
 	extends HitProfile
@@ -49,10 +59,7 @@ class StrikeProfile:
 		p_knockback_back_ms: int
 	) -> StrikeProfile:
 		var profile := StrikeProfile.new()
-		profile.hit_stop_ms = p_hit_stop_ms
-		profile.flash_ms = p_flash_ms
-		profile.flash_color = p_flash_color
-		profile.number_color = p_number_color
+		profile._apply_base(p_hit_stop_ms, p_flash_ms, p_flash_color, p_number_color)
 		profile.knockback_px = p_knockback_px
 		profile.knockback_out_ms = p_knockback_out_ms
 		profile.knockback_back_ms = p_knockback_back_ms
@@ -76,10 +83,7 @@ class WillProfile:
 		p_shiver_duration_ms: int
 	) -> WillProfile:
 		var profile := WillProfile.new()
-		profile.hit_stop_ms = p_hit_stop_ms
-		profile.flash_ms = p_flash_ms
-		profile.flash_color = p_flash_color
-		profile.number_color = p_number_color
+		profile._apply_base(p_hit_stop_ms, p_flash_ms, p_flash_color, p_number_color)
 		profile.shiver_px = p_shiver_px
 		profile.shiver_oscillations = p_shiver_oscillations
 		profile.shiver_duration_ms = p_shiver_duration_ms
