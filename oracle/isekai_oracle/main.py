@@ -27,6 +27,7 @@ Each middleware below is commented with configuration requirements.
 Uncomment sections as needed for your deployment.
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -58,6 +59,9 @@ from isekai_oracle.services import actor_window_service
 from isekai_oracle.services.motif_tracker_service import load_all
 
 logger = logging.getLogger(__name__)
+
+SHUTDOWN_DRAIN_TIMEOUT_SECONDS = 5.0
+"""How long shutdown waits for in-flight invention jobs before abandoning them."""
 
 
 @asynccontextmanager
@@ -145,6 +149,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     yield
 
     # Shutdown: Clean up resources
+    # Drain in-flight invention jobs before the engine goes away: not
+    # data-corrupting either way (each job commits incrementally, and
+    # redrive_unfinished picks an interrupted job back up on the next boot),
+    # but an undrained task mid-await on the soon-to-be-disposed engine logs
+    # an unawaited-task exception instead of shutting down cleanly.
+    logger.info("Shutting down: draining in-flight invention jobs")
+    try:
+        await asyncio.wait_for(invention_service.drain_jobs(), timeout=SHUTDOWN_DRAIN_TIMEOUT_SECONDS)
+    except TimeoutError:
+        logger.warning("Invention jobs did not drain before the shutdown timeout; abandoning them")
+
     logger.info("Shutting down: draining database connection pool")
     await app.state.engine.dispose()
     logger.info("Shutdown complete: all database connections closed")
