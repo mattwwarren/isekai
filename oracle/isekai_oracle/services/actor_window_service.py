@@ -16,49 +16,34 @@ from __future__ import annotations
 import logging
 
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.db.locking import lock_or_create_rows
 from isekai_oracle.models.actor_event_window import ActorEventWindow
 
 LOGGER = logging.getLogger(__name__)
 
 
-async def _lock_window_row(session: AsyncSession, actor: str) -> ActorEventWindow:
-    """Fetch the actor's row under ``SELECT ... FOR UPDATE``, creating it first.
-
-    The insert settles the first-write race so the following select is
-    guaranteed a row to lock, exactly as
-    ``motif_tracker_service._lock_tracker_row`` does for ``motif_tracker_state``.
-    """
-    await session.execute(
-        pg_insert(ActorEventWindow).values(actor=actor, events=[]).on_conflict_do_nothing(index_elements=["actor"])
-    )
-    result = await session.execute(
-        select(ActorEventWindow)
-        .where(col(ActorEventWindow.actor) == actor)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    row: ActorEventWindow = result.scalar_one()
-    return row
-
-
 async def _lock_rows(session: AsyncSession, actors: list[str]) -> dict[str, ActorEventWindow]:
-    """Lock every actor's window row, sorted internally.
+    """Lock every actor's window row via the shared insert-then-lock helper.
 
-    Sorting here rather than at the call site means any caller, present or
-    future, gets the deadlock-safety guarantee regardless of the order it
-    discovered the actors in. ``db/LOCK_ORDER.md`` ranks this table last, so a
-    batch that also writes ``motif_tracker_state`` takes that table first.
+    ``db.locking.lock_or_create_rows`` owns the sort and the per-actor
+    insert-then-``SELECT ... FOR UPDATE`` pair, the discipline this module
+    shares with ``motif_tracker_service``. ``db/LOCK_ORDER.md`` ranks this
+    table last, so a batch that also writes ``motif_tracker_state`` takes that
+    table first.
     """
-    locked: dict[str, ActorEventWindow] = {}
-    for actor in sorted(actors):
-        locked[actor] = await _lock_window_row(session, actor)
-    return locked
+    locked = await lock_or_create_rows(
+        session,
+        ActorEventWindow,
+        [col(ActorEventWindow.actor)],
+        ["actor"],
+        [{"actor": actor, "events": []} for actor in actors],
+    )
+    return {key[0]: row for key, row in locked.items()}
 
 
 async def write_through(session: AsyncSession, windows: dict[str, list[Event]]) -> None:

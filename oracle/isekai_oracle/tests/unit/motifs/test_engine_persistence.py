@@ -141,6 +141,9 @@ def test_seed_windows_repopulates_each_motifs_window_trimmed_to_its_own_window_m
 
     engine.seed_windows({"player": persisted})
 
+    # No public per-motif-window getter exists; the engine only exposes windows
+    # through ingest()'s hit/crossing results, which cannot show the trimmed
+    # contents directly.
     assert _window_times(engine, "player", MOTIF_ID) == [1500, 2000]
     assert _window_times(engine, "player", SEQUENCE_ID) == [0, 1500, 2000]
 
@@ -151,6 +154,8 @@ def test_seed_windows_does_not_touch_the_tracker() -> None:
 
     engine.seed_windows({"player": [_matching_event(t_ms=0)]})
 
+    # No public per-pair tracker-state getter exists; ingest()'s crossings
+    # below only proves the pair never crossed, not that it holds no state.
     assert engine._tracker.snapshot() == {}
     result = engine.ingest(_matching_event(t_ms=100))
     assert result.crossings == []
@@ -174,6 +179,12 @@ def test_seed_windows_with_an_empty_list_leaves_the_motif_windows_unopened() -> 
     engine.seed_windows({"player": []})
 
     assert ("player", MOTIF_ID) not in engine._windows
+
+    # Behavioral half: an empty-seeded engine must ingest exactly like one that
+    # was never seeded at all -- same discriminator as
+    # test_an_unseeded_engine_does_not_cross_on_the_same_single_event.
+    result = engine.ingest(_matching_event(t_ms=100))
+    assert result.crossings == []
 
 
 def test_without_seed_windows_the_split_sequence_is_lost() -> None:
