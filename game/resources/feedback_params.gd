@@ -11,13 +11,22 @@ extends Resource
 ## place to read the balance off and one place to change it.
 
 
-class StrikeProfile:
+## The four numbers every landed-hit profile carries regardless of channel: how
+## long the freeze holds, how long and what colour the flash is, and what
+## colour its damage number reads. `StrikeProfile`/`WillProfile` add only the
+## motion that is theirs alone.
+class HitProfile:
 	extends Resource
 
 	@export var hit_stop_ms: int = 0
 	@export var flash_ms: int = 0
 	@export var flash_color: Color = Color.WHITE
 	@export var number_color: Color = Color.WHITE
+
+
+class StrikeProfile:
+	extends HitProfile
+
 	@export var knockback_px: float = 0.0
 	@export var knockback_out_ms: int = 0
 	@export var knockback_back_ms: int = 0
@@ -43,12 +52,8 @@ class StrikeProfile:
 
 
 class WillProfile:
-	extends Resource
+	extends HitProfile
 
-	@export var hit_stop_ms: int = 0
-	@export var flash_ms: int = 0
-	@export var flash_color: Color = Color.WHITE
-	@export var number_color: Color = Color.WHITE
 	@export var shiver_px: float = 0.0
 	@export var shiver_oscillations: int = 0
 	@export var shiver_duration_ms: int = 0
