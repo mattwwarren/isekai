@@ -8,6 +8,11 @@ extends GdUnitTestSuite
 # request-shape helpers are pure exactly so that gap stays a harness gap rather
 # than an untested-code gap.
 
+# A local port nothing listens on, so the request is genuinely issued and
+# genuinely in flight without reaching anything. What is under test is the
+# in-flight guard, not an answer, so a refused address is the whole point.
+const UNREACHABLE_ORACLE := "http://127.0.0.1:1"
+
 var _loader: FloorLoader
 var _loaded: Array = []
 var _failed: Array = []
@@ -65,6 +70,23 @@ func test_a_failed_load_shows_an_error_label_on_the_arena() -> void:
 	if label != null:
 		assert_bool(label.visible).is_true()
 		assert_str(label.text).is_not_empty()
+
+
+## Two descents inside one frame, so no polling has run and the first request is
+## certainly still in flight when the second arrives. Reusing a busy
+## `HTTPRequest` returns `ERR_BUSY`, which the loader used to put on screen as a
+## floor it could not reach — a transport failure reported for a transport that
+## was never asked.
+func test_a_second_load_while_one_is_in_flight_does_not_report_a_failure() -> void:
+	_loader.configure(UNREACHABLE_ORACLE, GameBootstrap.DEFAULT_WORLD_ID, "")
+	_loader.load_floor(0)
+	_loader.load_floor(1)
+	(
+		assert_array(_failed)
+		. override_failure_message("a second in-flight load reported the oracle unreachable")
+		. is_empty()
+	)
+	assert_array(_loaded).is_empty()
 
 
 ## Matches `oracle/isekai_oracle/api/floors.py`'s own router prefix and route.

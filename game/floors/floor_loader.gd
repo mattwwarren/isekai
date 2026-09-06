@@ -31,6 +31,7 @@ var _world_id := ""
 var _oracle_token := ""
 var _http: HTTPRequest = null
 var _pending_floor := -1
+var _in_flight := false
 
 
 func _ready() -> void:
@@ -49,16 +50,27 @@ func configure(oracle_base_url: String, world_id: String, oracle_token: String) 
 	_oracle_token = oracle_token
 
 
+## The newest floor asked for is the one that gets loaded. A second call while a
+## request is still in flight cancels that one first: `_pending_floor` only ever
+## held the latest anyway, so the older answer is one nobody is waiting on — and
+## reusing a busy `HTTPRequest` without cancelling makes `request()` return
+## `ERR_BUSY`, which would be reported on screen as a floor that could not be
+## reached when nothing was ever wrong with the transport.
 func load_floor(floor: int) -> void:
 	if _oracle_base_url.is_empty():
 		_load_local(floor)
 		return
+	if _in_flight:
+		_http.cancel_request()
+		_in_flight = false
 	_pending_floor = floor
 	var error := _http.request(
 		floor_url(_oracle_base_url, _world_id, floor), build_headers(_oracle_token)
 	)
 	if error != OK:
 		_fail("cannot reach the oracle for floor %d (%d)" % [floor, error])
+		return
+	_in_flight = true
 
 
 ## `POST /worlds/{world}/floors/{floor}/entered` — the floor the player just
@@ -112,6 +124,7 @@ func _load_local(floor: int) -> void:
 func _on_request_completed(
 	result: int, code: int, _headers: PackedStringArray, body: PackedByteArray
 ) -> void:
+	_in_flight = false
 	var floor := _pending_floor
 	_pending_floor = -1
 	if result != HTTPRequest.RESULT_SUCCESS:
