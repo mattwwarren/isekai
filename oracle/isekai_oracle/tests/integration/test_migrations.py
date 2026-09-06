@@ -37,5 +37,5 @@ def test_model_definitions_match_ddl(alembic_runner: MigrationContext) -> None:
     alembic_config = alembic_runner.config.alembic_config
     assert alembic_config is not None
     alembic_config.attributes["process_revision_directives"] = check_revision
-    alembic_runner.generate_revision(autogenerate=True)  # type: ignore[no-untyped-call]  # pytest_alembic's generate_revision has no upstream type annotations
+    alembic_runner.generate_revision(autogenerate=True)
     assert not has_changes, "Schema drift detected. Generate a new Alembic migration."
