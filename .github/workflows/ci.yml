@@ -131,6 +131,11 @@ jobs:
           name: game-contract-results
           path: game-contract-results
 
+      # The detector gates every PR, so a broken detector must fail loudly
+      # rather than pass everything. Stdlib only: this job has no uv, no Godot.
+      - name: Unit test the drift detector
+        run: python3 -m unittest contract/scripts/test_diff_fixture_matrix.py
+
       # Drift between the two validators is a test failure, not a mystery.
       - name: Diff fixture matrices
         run: |
