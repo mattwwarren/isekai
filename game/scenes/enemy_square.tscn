@@ -4,7 +4,8 @@
 [ext_resource type="Script" path="res://actors/movement_component.gd" id="2_wpql2"]
 [ext_resource type="Script" path="res://actors/stamina_component.gd" id="3_pmw46"]
 [ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_on418"]
-[ext_resource type="Script" path="res://actors/windup_preview.gd" id="5_wnd57"]
+[ext_resource type="Script" path="res://actors/hit_feedback_component.gd" id="5_hfc02"]
+[ext_resource type="Script" path="res://actors/windup_preview.gd" id="6_wnd57"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_eyq0y"]
 size = Vector2(24, 24)
@@ -43,6 +44,12 @@ properties/9/replication_mode = 1
 properties/10/path = NodePath(".:observed_by")
 properties/10/spawn = true
 properties/10/replication_mode = 1
+properties/11/path = NodePath(".:last_hit_from_position")
+properties/11/spawn = true
+properties/11/replication_mode = 1
+properties/12/path = NodePath(".:last_parry_at_ms")
+properties/12/spawn = true
+properties/12/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")
@@ -50,10 +57,14 @@ script = ExtResource("1_lbo48")
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=305900500]
 shape = SubResource("RectangleShape2D_eyq0y")
 
+; What knockback and the will-hit shiver displace — see the same node in
+; `player_actor.tscn` for why the bars stay outside it.
+[node name="VisualOffset" type="Node2D" parent="." unique_id=1488938250]
+
 ; `pivot_offset` is the centre of the 24x24 rect, so the wind-up squash
 ; (`enemy_square.gd::squash_scale()`) widens and flattens the body around its
 ; own middle rather than dragging it off its top-left corner.
-[node name="Body" type="ColorRect" parent="." unique_id=1488938246]
+[node name="Body" type="ColorRect" parent="VisualOffset" unique_id=1488938246]
 offset_left = -12.0
 offset_top = -12.0
 offset_right = 12.0
@@ -65,7 +76,7 @@ color = Color(0.72, 0.24, 0.28, 1)
 ; Draws the wind-up outline and the incoming shape's preview above the body and
 ; below the bars. `enemy_square.gd::_ready()` hands it its owner.
 [node name="WindupPreview" type="Node2D" parent="." unique_id=1488938247]
-script = ExtResource("5_wnd57")
+script = ExtResource("6_wnd57")
 
 [node name="MovementComponent" type="Node" parent="." unique_id=1952581266]
 script = ExtResource("2_wpql2")
@@ -75,6 +86,9 @@ script = ExtResource("3_pmw46")
 
 [node name="VerbController" type="Node" parent="." unique_id=1422299403]
 script = ExtResource("4_on418")
+
+[node name="HitFeedbackComponent" type="Node" parent="." unique_id=1422299404]
+script = ExtResource("5_hfc02")
 
 [node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=2071584986]
 replication_config = SubResource("SceneReplicationConfig_4l6qd")

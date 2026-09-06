@@ -94,7 +94,9 @@ func test_ground_height_is_unmodified() -> void:
 func test_process_applies_body_visual_and_bars_on_a_real_frame() -> void:
 	var actor: Actor = auto_free(TestSupport.make_enemy())
 	add_child(actor)
-	var body: ColorRect = actor.get_node("Body")
+	# Body hangs under VisualOffset since #55 — knockback and the will-hit shiver
+	# displace that wrapper, leaving the bars above it fixed.
+	var body: ColorRect = actor.get_node("VisualOffset/Body")
 	var rest_y := body.position.y
 
 	actor.disposition = -1.0
@@ -225,7 +227,9 @@ func test_bars_have_a_1px_outline_in_the_spec_color() -> void:
 			assert_int(box.border_width_left).is_equal(_BAR_OUTLINE_WIDTH_PX)
 			assert_int(box.border_width_right).is_equal(_BAR_OUTLINE_WIDTH_PX)
 			assert_int(box.border_width_bottom).is_equal(_BAR_OUTLINE_WIDTH_PX)
-			_assert_color(box.border_color, _BAR_OUTLINE_COLOR, "%s outline is #101014" % where)
+			TestSupport.assert_color(
+				self, box.border_color, _BAR_OUTLINE_COLOR, "%s outline is #101014" % where
+			)
 
 
 ## Two opaque tracks stacked would hide the ghost segment entirely, which is the
@@ -260,12 +264,25 @@ func test_bar_base_colors_match_the_spec() -> void:
 
 	await get_tree().process_frame
 
-	_assert_color(_fill_color(actor, "HpBar"), _HP_BAR_FILL_COLOR, "HP fill is #C0392B")
+	TestSupport.assert_color(
+		self, TestSupport.fill_color(actor, "HpBar"), _HP_BAR_FILL_COLOR, "HP fill is #C0392B"
+	)
 	# The ghost owns the track now, so that is where the HP track colour lives.
-	_assert_color(_track_color(actor, "HpBarGhost"), _HP_BAR_TRACK_COLOR, "HP track is #3A1F1F")
-	_assert_color(_track_color(actor, "WillBar"), _WILL_BAR_TRACK_COLOR, "will track is #1F2A3A")
-	_assert_color(
-		_fill_color(actor, "WillBar"),
+	TestSupport.assert_color(
+		self,
+		TestSupport.track_color(actor, "HpBarGhost"),
+		_HP_BAR_TRACK_COLOR,
+		"HP track is #3A1F1F"
+	)
+	TestSupport.assert_color(
+		self,
+		TestSupport.track_color(actor, "WillBar"),
+		_WILL_BAR_TRACK_COLOR,
+		"will track is #1F2A3A"
+	)
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(actor, "WillBar"),
 		_WILL_BAR_FILL_COLOR,
 		"a neutral square's will bar is the untinted base blue"
 	)
@@ -280,16 +297,18 @@ func test_will_bar_tints_by_disposition_band() -> void:
 
 	actor.disposition = 1.0
 	await get_tree().process_frame
-	_assert_color(
-		_fill_color(actor, "WillBar"),
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(actor, "WillBar"),
 		_WILL_BAR_FRIENDLY_COLOR,
 		"a fully friendly square's will bar reads green"
 	)
 
 	actor.disposition = -1.0
 	await get_tree().process_frame
-	_assert_color(
-		_fill_color(actor, "WillBar"),
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(actor, "WillBar"),
 		_WILL_BAR_HOSTILE_COLOR,
 		"a fully hostile square's will bar reads red"
 	)
@@ -304,16 +323,18 @@ func test_will_tint_saturation_is_doubled() -> void:
 
 	actor.disposition = 0.5
 	await get_tree().process_frame
-	_assert_color(
-		_fill_color(actor, "WillBar"),
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(actor, "WillBar"),
 		_WILL_BAR_FRIENDLY_COLOR,
 		"half friendly should already read fully green"
 	)
 
 	actor.disposition = -0.5
 	await get_tree().process_frame
-	_assert_color(
-		_fill_color(actor, "WillBar"),
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(actor, "WillBar"),
 		_WILL_BAR_HOSTILE_COLOR,
 		"half hostile should already read fully red"
 	)
@@ -375,26 +396,7 @@ func _bar_top(actor: Actor, bar: String) -> float:
 	return (actor.get_node(bar) as Control).position.y
 
 
+## The whole stylebox rather than one colour off it, because the outline test
+## asserts on border widths too. Colour-only lookups go through `TestSupport`.
 func _background_box(actor: Actor, bar: String) -> StyleBoxFlat:
 	return (actor.get_node(bar) as ProgressBar).get_theme_stylebox("background") as StyleBoxFlat
-
-
-func _fill_color(actor: Actor, bar: String) -> Color:
-	return _stylebox_color(actor, bar, "fill")
-
-
-func _track_color(actor: Actor, bar: String) -> Color:
-	return _stylebox_color(actor, bar, "background")
-
-
-func _stylebox_color(actor: Actor, bar: String, box: String) -> Color:
-	var style := (actor.get_node(bar) as ProgressBar).get_theme_stylebox(box) as StyleBoxFlat
-	return Color.TRANSPARENT if style == null else style.bg_color
-
-
-## Component-wise rather than `is_equal`: the will fill is the result of a lerp,
-## so an exact-equality assertion would pin float arithmetic rather than colour.
-func _assert_color(actual: Color, expected: Color, message: String) -> void:
-	assert_float(actual.r).override_failure_message(message).is_equal_approx(expected.r, 0.002)
-	assert_float(actual.g).override_failure_message(message).is_equal_approx(expected.g, 0.002)
-	assert_float(actual.b).override_failure_message(message).is_equal_approx(expected.b, 0.002)

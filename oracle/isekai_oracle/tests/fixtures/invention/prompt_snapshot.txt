@@ -1,0 +1,841 @@
+You invent one skill for a player descending through 異世界. The skill must come out of the pattern below, which is something they actually did, repeatedly, without being told to.
+
+## The world
+The descent is a stack of stone floors under a city that has forgotten it. Light comes from lamps someone else lit. Nothing down here was built for you, and most of what lives here would rather be left alone than fought.
+
+## The pattern they played
+{
+  "decay_half_life_s": 120.0,
+  "id": "dodge_then_strike",
+  "kind": "sequence",
+  "pattern": {
+    "max_gap_ms": 500,
+    "steps": [
+      {
+        "outcome": null,
+        "verb": "dodge"
+      },
+      {
+        "outcome": null,
+        "verb": "strike"
+      }
+    ]
+  },
+  "threshold": 12.0,
+  "window_ms": 2000
+}
+
+## Their derived attributes
+dex: 1.7124
+str: 1.7124
+wis: 1.7124
+cha: 1.7124
+
+## Skills they already have
+- Answering Step: The roll is already a swing.
+- Second Wind: Breath returns before the guard does.
+
+## The effect grammar you may speak
+{
+  "aura": {
+    "disposition_delta": [
+      -0.5,
+      0.5
+    ],
+    "radius": [
+      64.0,
+      320.0
+    ],
+    "shape": {
+      "disposition_delta": "float",
+      "form": "aura",
+      "radius": "float",
+      "when": "a condition object, or null"
+    }
+  },
+  "chain": {
+    "refused": [
+      "a chain may not link a verb to itself",
+      "a chain may not open into dodge"
+    ],
+    "shape": {
+      "form": "chain",
+      "from": "a verb",
+      "to": "a different verb",
+      "window_ms": "int"
+    },
+    "window_ms": [
+      100,
+      1500
+    ]
+  },
+  "convert": {
+    "ratio": [
+      0.1,
+      0.75
+    ],
+    "shape": {
+      "form": "convert",
+      "from": "hp | will",
+      "ratio": "float",
+      "to": "the other pool"
+    }
+  },
+  "refused_everywhere": [
+    "op 'set' is refused on every target path"
+  ],
+  "simple": {
+    "shape": {
+      "duration": "\"instant\" | \"while\" | a whole number of milliseconds",
+      "op": "add | mul",
+      "target": "one of the target paths below",
+      "value": "a number inside that path's range for that op",
+      "when": "a condition object, or null"
+    },
+    "targets": {
+      "attr.cha": {
+        "add": [
+          -5.0,
+          10.0
+        ]
+      },
+      "attr.dex": {
+        "add": [
+          -5.0,
+          10.0
+        ]
+      },
+      "attr.str": {
+        "add": [
+          -5.0,
+          10.0
+        ]
+      },
+      "attr.wis": {
+        "add": [
+          -5.0,
+          10.0
+        ]
+      },
+      "resource.hp.max": {
+        "add": [
+          -20.0,
+          40.0
+        ],
+        "mul": [
+          0.8,
+          1.6
+        ]
+      },
+      "resource.hp.regen": {
+        "add": [
+          -5.0,
+          10.0
+        ],
+        "mul": [
+          0.5,
+          2.0
+        ]
+      },
+      "resource.stamina.max": {
+        "add": [
+          -20.0,
+          40.0
+        ],
+        "mul": [
+          0.8,
+          1.6
+        ]
+      },
+      "resource.stamina.regen": {
+        "add": [
+          -5.0,
+          10.0
+        ],
+        "mul": [
+          0.5,
+          2.0
+        ]
+      },
+      "resource.will.max": {
+        "add": [
+          -20.0,
+          40.0
+        ],
+        "mul": [
+          0.8,
+          1.6
+        ]
+      },
+      "resource.will.regen": {
+        "add": [
+          -5.0,
+          10.0
+        ],
+        "mul": [
+          0.5,
+          2.0
+        ]
+      },
+      "verb.block.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.block.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.block.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.block.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.block.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.crouch.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.crouch.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.crouch.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.crouch.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.crouch.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.deceive.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.deceive.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.deceive.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.deceive.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.deceive.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.dodge.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.dodge.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.dodge.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.dodge.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.dodge.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.intimidate.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.intimidate.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.intimidate.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.intimidate.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.intimidate.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.jump.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.jump.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.jump.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.jump.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.jump.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.observe.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.observe.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.observe.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.observe.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.observe.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.parry.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.parry.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.parry.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.parry.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.parry.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.persuade.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.persuade.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.persuade.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.persuade.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.persuade.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.sneak.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.sneak.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.sneak.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.sneak.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.sneak.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.soothe.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.soothe.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.soothe.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.soothe.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.soothe.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.sprint.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.sprint.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.sprint.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.sprint.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.sprint.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.strike.cooldown_ms": {
+        "add": [
+          -500.0,
+          500.0
+        ],
+        "mul": [
+          0.3,
+          1.5
+        ]
+      },
+      "verb.strike.cost": {
+        "add": [
+          -15.0,
+          15.0
+        ],
+        "mul": [
+          0.4,
+          1.5
+        ]
+      },
+      "verb.strike.power": {
+        "add": [
+          -8.0,
+          12.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      },
+      "verb.strike.range": {
+        "add": [
+          -40.0,
+          120.0
+        ],
+        "mul": [
+          0.6,
+          2.0
+        ]
+      },
+      "verb.strike.window_ms": {
+        "add": [
+          -100.0,
+          400.0
+        ],
+        "mul": [
+          0.5,
+          2.5
+        ]
+      }
+    }
+  }
+}
+
+## Your answer
+Reply with one JSON object and nothing else -- no prose, no code fence, no explanation.
+It carries exactly these keys: "name", "flavor", "effects", "costs", "decay_class".
+"name" is at most 40 characters and "flavor" at most 280.
+"effects" is a non-empty list drawn only from the grammar above.
+"costs" is an object, optionally carrying "stamina".
+"decay_class" is one of "fast", "normal", "slow" -- how fast the skill fades when unused.
+Do not invent "id", "trigger", "lineage", "provenance", "proficiency". Those describe the play that earned the skill, not the skill, and they are set for you.

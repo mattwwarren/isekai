@@ -13,7 +13,7 @@ from typing import Any
 
 import yaml
 
-from isekai_oracle.motifs.compiler import CompiledMotif, MotifCompileError, compile_motif
+from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif, MotifCompileError, compile_motif
 
 MOTIFS_PACKAGE = "isekai_oracle.motifs"
 
@@ -39,3 +39,12 @@ def load_shipped_motifs(directory: Traversable | None = None) -> list[CompiledMo
             raise MotifCompileError(msg)
         compiled.append(compile_motif(doc))
     return compiled
+
+
+def shipped_motif(motif_id: str) -> AnyMotif:
+    """Look up one shipped motif by id, the way ``invention.service`` and its tests both need to."""
+    for compiled in load_shipped_motifs():
+        if compiled.motif.id == motif_id:
+            return compiled.motif
+    msg = f"{motif_id!r} is not a shipped motif"
+    raise LookupError(msg)

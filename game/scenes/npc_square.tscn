@@ -4,6 +4,7 @@
 [ext_resource type="Script" path="res://actors/movement_component.gd" id="2_npc02"]
 [ext_resource type="Script" path="res://actors/stamina_component.gd" id="3_npc03"]
 [ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_npc04"]
+[ext_resource type="Script" path="res://actors/hit_feedback_component.gd" id="5_npc05"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_npc01"]
 size = Vector2(24, 24)
@@ -51,6 +52,12 @@ properties/10/replication_mode = 1
 properties/11/path = NodePath(".:persona_text")
 properties/11/spawn = true
 properties/11/replication_mode = 1
+properties/12/path = NodePath(".:last_hit_from_position")
+properties/12/spawn = true
+properties/12/replication_mode = 1
+properties/13/path = NodePath(".:last_parry_at_ms")
+properties/13/spawn = true
+properties/13/replication_mode = 1
 
 [node name="NPCSquare" type="CharacterBody2D" unique_id=465637882]
 script = ExtResource("1_npc01")
@@ -58,7 +65,11 @@ script = ExtResource("1_npc01")
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=305900501]
 shape = SubResource("RectangleShape2D_npc01")
 
-[node name="Body" type="ColorRect" parent="." unique_id=1488938250]
+; What knockback and the will-hit shiver displace — the same node
+; `enemy_square.tscn` and `player_actor.tscn` carry, for the same reason.
+[node name="VisualOffset" type="Node2D" parent="." unique_id=1488938260]
+
+[node name="Body" type="ColorRect" parent="VisualOffset" unique_id=1488938250]
 offset_left = -12.0
 offset_top = -12.0
 offset_right = 12.0
@@ -75,6 +86,9 @@ script = ExtResource("3_npc03")
 
 [node name="VerbController" type="Node" parent="." unique_id=1422299404]
 script = ExtResource("4_npc04")
+
+[node name="HitFeedbackComponent" type="Node" parent="." unique_id=1422299405]
+script = ExtResource("5_npc05")
 
 [node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=2071584987]
 replication_config = SubResource("SceneReplicationConfig_npc01")
