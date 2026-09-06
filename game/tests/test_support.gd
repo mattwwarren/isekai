@@ -115,15 +115,21 @@ class NetLoopback:
 		_tree.set_multiplayer(client_api, client_root.get_path())
 
 	## The bound port, so a caller can assert the OS actually handed one back.
+	## Returns -1 on failure rather than using `assert()`, which is a no-op in
+	## non-debug builds and would otherwise abort here with no reportable test
+	## failure — the caller is responsible for asserting the returned value.
 	func connect_peers() -> int:
 		server_peer = ENetMultiplayerPeer.new()
-		assert(server_peer.create_server(0, 4) == OK, "NetLoopback: server failed to bind")
+		if server_peer.create_server(0, 4) != OK:
+			push_error("NetLoopback: server failed to bind")
+			return -1
 		var port := server_peer.host.get_local_port()
 		server_api.multiplayer_peer = server_peer
 
 		client_peer = ENetMultiplayerPeer.new()
-		var client_connect_ok := client_peer.create_client("127.0.0.1", port) == OK
-		assert(client_connect_ok, "NetLoopback: client failed to connect")
+		if client_peer.create_client("127.0.0.1", port) != OK:
+			push_error("NetLoopback: client failed to connect")
+			return -1
 		client_api.multiplayer_peer = client_peer
 
 		await pump_until(

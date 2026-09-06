@@ -72,7 +72,12 @@ func test_facing_direction_replicates_to_a_remote_peers_mirror() -> void:
 
 ## The client's own copy of its own body, once the spawn has replicated.
 func _spawn_client_owned_player() -> Actor:
-	await _net.connect_peers()
+	var port := await _net.connect_peers()
+	(
+		assert_int(port)
+		. override_failure_message("NetLoopback failed to connect peers")
+		. is_greater(0)
+	)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)

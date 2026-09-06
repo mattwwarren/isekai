@@ -19,7 +19,12 @@ func after_test() -> void:
 
 
 func test_spawn_player_after_an_enemy_still_creates_a_player() -> void:
-	await _net.connect_peers()
+	var port := await _net.connect_peers()
+	(
+		assert_int(port)
+		. override_failure_message("NetLoopback failed to connect peers")
+		. is_greater(0)
+	)
 	var server_id := _net.server_api.get_unique_id()
 	_net.server_arena.spawn_enemy(GameBootstrap.ENEMY_START)
 
@@ -49,7 +54,12 @@ func test_spawn_player_after_an_enemy_still_creates_a_player() -> void:
 
 
 func test_despawn_player_never_frees_an_enemy_at_the_same_peer_id() -> void:
-	await _net.connect_peers()
+	var port := await _net.connect_peers()
+	(
+		assert_int(port)
+		. override_failure_message("NetLoopback failed to connect peers")
+		. is_greater(0)
+	)
 	var server_id := _net.server_api.get_unique_id()
 	var enemy := _net.server_arena.spawn_enemy(GameBootstrap.ENEMY_START)
 

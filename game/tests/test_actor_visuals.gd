@@ -59,3 +59,38 @@ func test_ground_height_is_unmodified() -> void:
 	actor.height_layer = HeightLayer.GROUND
 	assert_float(actor.height_offset()).is_equal_approx(0.0, 0.001)
 	assert_float(actor.height_fill_multiplier()).is_equal_approx(1.0, 0.001)
+
+
+## Every other test in this suite calls body_color()/height_offset()/
+## _update_bars() directly, so none of them would catch a broken or unwired
+## `_process()` itself — the exact failure mode (visuals silently not applied)
+## that shipped past a green suite before this ticket. This drives a real
+## engine frame and asserts the Body/StaminaBar nodes actually changed.
+func test_process_applies_body_visual_and_bars_on_a_real_frame() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	add_child(actor)
+	var body: ColorRect = actor.get_node("Body")
+	var rest_y := body.position.y
+
+	actor.disposition = -1.0
+	actor.height_layer = HeightLayer.AIRBORNE
+	actor.stamina_component.spend(30.0)
+
+	await get_tree().process_frame
+
+	(
+		assert_that(body.color)
+		. override_failure_message("_process never applied body_color() to the Body node")
+		. is_equal(actor.body_color())
+	)
+	(
+		assert_float(body.position.y)
+		. override_failure_message("_process never applied height_offset() to the Body node")
+		. is_equal_approx(rest_y + Actor.AIRBORNE_OFFSET_PX, 0.001)
+	)
+	var bar: ProgressBar = actor.get_node("StaminaBar")
+	(
+		assert_float(bar.value)
+		. override_failure_message("_process never applied stamina percent to the StaminaBar node")
+		. is_equal_approx(actor.stamina_component.percent() / 100.0, 0.001)
+	)
