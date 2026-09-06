@@ -120,7 +120,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.motif_engine.seed(persisted)
         logger.info("Motif tracker state reloaded: %d pairs", len(persisted))
     except Exception as exc:
-        db_url = settings.database_url
+        db_url = str(settings.database_url).split("@")[-1]
         error_msg = f"Failed to reload motif tracker state on startup: {exc}. Check DATABASE_URL={db_url}"
         raise RuntimeError(error_msg) from exc
 
