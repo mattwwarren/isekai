@@ -26,6 +26,17 @@ static func make_arena() -> Arena:
 	return load(ARENA_SCENE).instantiate()
 
 
+## Spawns an enemy into `arena` at `at`. `auto_free()` lives on
+## `GdUnitTestSuite`, which this class deliberately does not extend (see
+## `NetLoopback` above), so the caller is the one that wraps the return value
+## in `auto_free()`.
+static func add_enemy_to_arena(arena: Arena, actor_id: String, at: Vector2) -> EnemySquare:
+	var enemy: EnemySquare = make_enemy(actor_id)
+	arena.actors.add_child(enemy, true)
+	enemy.global_position = at
+	return enemy
+
+
 static func make_movement_component() -> MovementComponent:
 	var component := MovementComponent.new()
 	component.movement_params = MovementParams.new()

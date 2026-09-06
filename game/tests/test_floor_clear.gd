@@ -26,8 +26,12 @@ func after_test() -> void:
 
 
 func test_floor_clear_signal_fires_once_when_every_hostile_is_dead_or_non_hostile() -> void:
-	var dead := _add_enemy("enemy:dead", Vector2(200.0, 0.0))
-	var yielded := _add_enemy("enemy:yielded", Vector2(60.0, 0.0))
+	var dead: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:dead", Vector2(200.0, 0.0))
+	)
+	var yielded: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:yielded", Vector2(60.0, 0.0))
+	)
 	dead.hp = 0.0
 	yielded.disposition = 0.0
 	yielded.enter_break_state("yield", 30000)
@@ -44,7 +48,7 @@ func test_floor_clear_signal_fires_once_when_every_hostile_is_dead_or_non_hostil
 
 
 func test_floor_clear_does_not_fire_while_a_hostile_still_stands() -> void:
-	_add_enemy("enemy:alive", Vector2(200.0, 0.0))
+	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:alive", Vector2(200.0, 0.0)))
 	assert_bool(_arena.evaluate_floor_clear()).is_false()
 	assert_int(_fired).is_equal(0)
 
@@ -52,8 +56,12 @@ func test_floor_clear_does_not_fire_while_a_hostile_still_stands() -> void:
 ## Fleeing and betraying take a square out of *your* fight, not off the floor —
 ## it is still hostile and still there. Only yield and follow clear it.
 func test_floor_clear_does_not_fire_while_a_flee_or_betray_actor_remains_hostile() -> void:
-	var fleeing := _add_enemy("enemy:fleeing", Vector2(200.0, 0.0))
-	var betraying := _add_enemy("enemy:betraying", Vector2(240.0, 0.0))
+	var fleeing: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:fleeing", Vector2(200.0, 0.0))
+	)
+	var betraying: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:betraying", Vector2(240.0, 0.0))
+	)
 	fleeing.enter_break_state("flee", 12000)
 	betraying.enter_break_state("betray", 15000)
 
@@ -73,7 +81,9 @@ func test_floor_clear_does_not_fire_while_a_flee_or_betray_actor_remains_hostile
 ## The literal acceptance criterion: a floor cleared by talking, and a ring
 ## buffer with no strike anywhere in it.
 func test_clearing_a_floor_with_observe_then_persuade_only_emits_zero_strikes() -> void:
-	var enemy := _add_enemy("enemy:talkable", Vector2(60.0, 0.0))
+	var enemy: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:talkable", Vector2(60.0, 0.0))
+	)
 	enemy.disposition = -0.4
 
 	_player.verb_controller.resolve("observe", {"target": enemy})
@@ -97,10 +107,3 @@ func test_clearing_a_floor_with_observe_then_persuade_only_emits_zero_strikes() 
 
 func _on_floor_clear() -> void:
 	_fired += 1
-
-
-func _add_enemy(actor_id: String, at: Vector2) -> EnemySquare:
-	var enemy: EnemySquare = auto_free(TestSupport.make_enemy(actor_id))
-	_arena.actors.add_child(enemy, true)
-	enemy.global_position = at
-	return enemy

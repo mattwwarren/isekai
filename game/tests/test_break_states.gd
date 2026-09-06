@@ -141,8 +141,10 @@ func test_intimidate_breaks_a_players_will_via_the_base_set_attention() -> void:
 ## The betrayed square turns on whatever hostile is nearest *it* — not on the
 ## deceiver, who is precisely who it stops watching.
 func test_deceive_breaks_into_betray_against_the_nearest_other_hostile() -> void:
-	var near := _add_enemy("enemy:near", Vector2(90.0, 0.0))
-	_add_enemy("enemy:far", Vector2(400.0, 0.0))
+	var near: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:near", Vector2(90.0, 0.0))
+	)
+	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:far", Vector2(400.0, 0.0)))
 	_prime_break(-0.5)
 
 	var event: Dictionary = _player.verb_controller.resolve("deceive", {"target": _enemy})
@@ -199,7 +201,9 @@ func test_every_break_resets_will_to_full() -> void:
 ## incoming, and must open a fresh telegraph against the new target rather
 ## than springing an unwarned strike from the stale one.
 func test_a_stale_telegraph_does_not_survive_a_break_into_betray() -> void:
-	var near := _add_enemy("enemy:near", Vector2(90.0, 0.0))
+	var near: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:near", Vector2(90.0, 0.0))
+	)
 	_prime_break(-0.5)
 	_enemy.begin_telegraph(0, _player)
 	_enemy._telegraph_filled = true
@@ -236,13 +240,6 @@ func test_a_stale_telegraph_does_not_survive_a_break_into_betray() -> void:
 
 func _params() -> SocialParams:
 	return _player.verb_controller.social_params
-
-
-func _add_enemy(actor_id: String, at: Vector2) -> EnemySquare:
-	var enemy: EnemySquare = auto_free(TestSupport.make_enemy(actor_id))
-	_arena.actors.add_child(enemy, true)
-	enemy.global_position = at
-	return enemy
 
 
 ## Leaves the target one point of will short of breaking, so a single resolve is
