@@ -18,8 +18,10 @@ from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.user import User
+from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.tests.helpers.effects import make_skill
-from isekai_oracle.tests.helpers.invention import make_crossing
+from isekai_oracle.tests.helpers.events import make_event
+from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, make_crossing
 
 DEFAULT_TEST_ORG_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -156,6 +158,12 @@ async def _job_count(session: AsyncSession, actor: str) -> int:
         select(func.count()).select_from(InventionJob).where(col(InventionJob.actor) == actor)
     )
     return int(result.scalar_one())
+
+
+def _fire(actor: str, motif_id: str = DODGE_THEN_STRIKE, **event_overrides: object) -> SkillFire:
+    """Build a ``SkillFire`` for ``actor``, with the triggering event's field pinned by override."""
+    ev = make_event(actor=actor, **event_overrides)
+    return SkillFire(actor=actor, motif_id=motif_id, event_ids=(ev.id,), t_ms=ev.t_ms, event=ev)
 
 
 @dataclass(slots=True)

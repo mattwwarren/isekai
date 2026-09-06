@@ -24,14 +24,10 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.skill import GrantedSkill
-from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.skills import budget
 from isekai_oracle.tests.helpers.effects import make_skill_doc
-from isekai_oracle.tests.helpers.events import make_event
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, make_crossing, verdict
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _job_count
-
-GRANTABLE_MOTIF = "dodge_then_strike"
+from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire, _job_count
 
 
 @pytest.fixture(autouse=True)
@@ -61,11 +57,6 @@ def recorded_budgets(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
 
     monkeypatch.setattr(budget, "compute_budget", spy)
     return calls
-
-
-def _fire(actor: str, motif_id: str = GRANTABLE_MOTIF) -> SkillFire:
-    event = make_event(actor=actor)
-    return SkillFire(actor=actor, motif_id=motif_id, event_ids=(event.id,), t_ms=event.t_ms, event=event)
 
 
 async def _granted_for(session: AsyncSession, actor: str) -> list[GrantedSkill]:

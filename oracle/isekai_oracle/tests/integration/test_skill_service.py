@@ -33,13 +33,12 @@ from isekai_oracle.domain.skill_progress import (
 )
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.skill import GrantedSkill
-from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.services import skill_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
-from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.events import make_ctx
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _job_count
+from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire, _job_count
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 OTHER_MOTIF = "parry_then_strike"
@@ -62,11 +61,6 @@ def no_live_model(monkeypatch: pytest.MonkeyPatch) -> None:
         "isekai_oracle.invention.service.default_model_client",
         lambda: StubClient(json.dumps(make_skill_doc())),
     )
-
-
-def _fire(actor: str, motif_id: str = GRANTABLE_MOTIF, **event_overrides: object) -> SkillFire:
-    event = make_event(actor=actor, **event_overrides)
-    return SkillFire(actor=actor, motif_id=motif_id, event_ids=(event.id,), t_ms=event.t_ms, event=event)
 
 
 async def _reload(session: AsyncSession, skill: GrantedSkill) -> GrantedSkill:
