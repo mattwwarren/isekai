@@ -108,6 +108,52 @@ def _cached(record: FloorRecord, seed: int) -> Floor:
     return Floor.model_validate(record.document)
 
 
+def _fill_room(stored_room: dict[str, Any], seed: int, floor: int) -> tuple[dict[str, Any], bool]:
+    """Fill ``w``/``h`` independently -- a room stored with only one must not have it clobbered."""
+    missing_w = "w" not in stored_room
+    missing_h = "h" not in stored_room
+    if not missing_w and not missing_h:
+        return stored_room, False
+    room = dict(stored_room)
+    derived_w, derived_h = layout.room_size(seed, floor, room["id"], RoomKind(room["kind"]))
+    if missing_w:
+        room["w"] = derived_w
+    if missing_h:
+        room["h"] = derived_h
+    return room, True
+
+
+def _fill_persona(stored_persona: dict[str, Any], seed: int, floor: int) -> tuple[dict[str, Any], bool]:
+    """Fill disposition/will_max/hp_max independently, each from its own presence check."""
+    missing_disposition = "disposition" not in stored_persona
+    missing_will_max = "will_max" not in stored_persona
+    missing_hp_max = "hp_max" not in stored_persona
+    if not (missing_disposition or missing_will_max or missing_hp_max):
+        return stored_persona, False
+    persona = dict(stored_persona)
+    if missing_disposition:
+        persona["disposition"] = personas.persona_disposition(seed, floor, persona["id"], persona["archetype"])
+    if missing_will_max:
+        persona["will_max"] = curves.persona_will_max(floor)
+    if missing_hp_max:
+        persona["hp_max"] = curves.persona_hp_max(floor)
+    return persona, True
+
+
+def _fill_boss(stored_boss: dict[str, Any], floor: int) -> tuple[dict[str, Any], bool]:
+    """Fill hp_max/will_max independently, each from its own presence check."""
+    missing_hp = "hp_max" not in stored_boss
+    missing_will = "will_max" not in stored_boss
+    if not missing_hp and not missing_will:
+        return stored_boss, False
+    boss = dict(stored_boss)
+    if missing_hp:
+        boss["hp_max"] = curves.boss_hp_max(floor)
+    if missing_will:
+        boss["will_max"] = curves.boss_will_max(floor)
+    return boss, True
+
+
 def _fill_missing_fields(
     document: dict[str, Any], seed: int, floor: int
 ) -> tuple[dict[str, Any], bool, dict[str, Any]]:
@@ -128,57 +174,25 @@ def _fill_missing_fields(
     changed = False
     filled_room_ids: list[str] = []
     filled_persona_ids: list[str] = []
-    boss_filled = False
 
     rooms = []
     for stored_room in document["rooms"]:
-        missing_w = "w" not in stored_room
-        missing_h = "h" not in stored_room
-        if not missing_w and not missing_h:
-            rooms.append(stored_room)
-            continue
-        room = dict(stored_room)
-        derived_w, derived_h = layout.room_size(seed, floor, room["id"], RoomKind(room["kind"]))
-        if missing_w:
-            room["w"] = derived_w
-        if missing_h:
-            room["h"] = derived_h
-        changed = True
-        filled_room_ids.append(room["id"])
+        room, room_changed = _fill_room(stored_room, seed, floor)
+        if room_changed:
+            changed = True
+            filled_room_ids.append(room["id"])
         rooms.append(room)
 
     people = []
     for stored_persona in document["personas"]:
-        missing_disposition = "disposition" not in stored_persona
-        missing_will_max = "will_max" not in stored_persona
-        missing_hp_max = "hp_max" not in stored_persona
-        if not (missing_disposition or missing_will_max or missing_hp_max):
-            people.append(stored_persona)
-            continue
-        persona = dict(stored_persona)
-        if missing_disposition:
-            persona["disposition"] = personas.persona_disposition(seed, floor, persona["id"], persona["archetype"])
-        if missing_will_max:
-            persona["will_max"] = curves.persona_will_max(floor)
-        if missing_hp_max:
-            persona["hp_max"] = curves.persona_hp_max(floor)
-        changed = True
-        filled_persona_ids.append(persona["id"])
+        persona, persona_changed = _fill_persona(stored_persona, seed, floor)
+        if persona_changed:
+            changed = True
+            filled_persona_ids.append(persona["id"])
         people.append(persona)
 
-    stored_boss = document["boss"]
-    missing_boss_hp = "hp_max" not in stored_boss
-    missing_boss_will = "will_max" not in stored_boss
-    if missing_boss_hp or missing_boss_will:
-        boss = dict(stored_boss)
-        if missing_boss_hp:
-            boss["hp_max"] = curves.boss_hp_max(floor)
-        if missing_boss_will:
-            boss["will_max"] = curves.boss_will_max(floor)
-        changed = True
-        boss_filled = True
-    else:
-        boss = stored_boss
+    boss, boss_filled = _fill_boss(document["boss"], floor)
+    changed = changed or boss_filled
 
     if not changed:
         return document, False, {}
