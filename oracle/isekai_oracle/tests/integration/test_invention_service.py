@@ -14,6 +14,7 @@ transition is a row: ``tests/unit/conftest`` refuses a database session.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Sequence
@@ -30,49 +31,23 @@ from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL, BalanceVerd
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
+from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill_doc
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, make_crossing
+from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, make_crossing, verdict
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 MALFORMED_MOTIF = "parry_then_strike"
-NORMAL_BAND = (-0.02, 0.15)
 
 
 @pytest.fixture(autouse=True)
 def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
     """The recorded captures are keyed by prompt hash; a local ``.env`` must not move it."""
     monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
-
-
-def verdict(code: str, delta: float) -> BalanceVerdict:
-    return BalanceVerdict(
-        code=code,
-        baseline_win_rate=0.5,
-        skill_win_rate=0.5 + delta,
-        delta=delta,
-        band=NORMAL_BAND,
-        policy="dodge_strike",
-    )
-
-
-class StubClient:
-    """A model client that plays a scripted list of responses or exceptions."""
-
-    def __init__(self, *script: str | Exception) -> None:
-        self._script = list(script)
-        self.calls = 0
-
-    async def complete(self, _prompt: str) -> str:
-        self.calls += 1
-        step = self._script[min(self.calls - 1, len(self._script) - 1)]
-        if isinstance(step, Exception):
-            raise step
-        return step
 
 
 def response_for(effects: Sequence[Effect] | None = None, **overrides: object) -> str:
@@ -494,3 +469,39 @@ class TestRedriveAfterRestart:
         await service.drain_jobs()
 
         assert (await _reload(session, waiting.id)).status == JobStatus.REJECTED
+
+
+class TestConcurrentRedriveDoesNotDoubleGrant:
+    @pytest.mark.asyncio
+    async def test_two_concurrent_redrives_of_one_running_job_grant_only_once(self, session: AsyncSession) -> None:
+        """Two redrives racing the same orphaned ``running`` row must not both run the pipeline.
+
+        Regression test for the double-grant hole: before the fix, ``_work``
+        accepted a row it found already ``running`` as if it might still be
+        unclaimed, so the loser of the ``FOR UPDATE`` race ran the whole
+        pipeline anyway and granted a second, un-traceable ``GrantedSkill``.
+        """
+        crossing = make_crossing(actor="player:race", motif_id=GRANTABLE_MOTIF, difficulty_tier=1)
+        orphan = InventionJob(
+            actor=crossing.actor,
+            motif_id=crossing.motif_id,
+            crossing_json=service.crossing_to_json(crossing),
+            status=JobStatus.RUNNING,
+        )
+        session.add(orphan)
+        await session.commit()
+
+        async def redrive_in_its_own_session() -> int:
+            async with db_session.async_session_maker() as other_session:
+                return await service.redrive_unfinished(other_session)
+
+        redriven = await asyncio.gather(
+            redrive_in_its_own_session(),
+            redrive_in_its_own_session(),
+        )
+        await service.drain_jobs()
+
+        assert sum(redriven) >= 1
+        job = await _reload(session, orphan.id)
+        assert job.status == JobStatus.GRANTED
+        assert await _skill_count(session, "player:race") == 1

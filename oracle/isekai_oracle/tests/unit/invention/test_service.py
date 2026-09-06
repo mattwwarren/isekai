@@ -10,39 +10,11 @@ from __future__ import annotations
 
 import pytest
 
-from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL, BalanceVerdict
+from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import service
 from isekai_oracle.invention.client import LiveModelClient, RecordedModelClient
-from isekai_oracle.tests.helpers.invention import make_crossing
-
-NORMAL_BAND = (-0.02, 0.15)
-
-
-def verdict(code: str, delta: float) -> BalanceVerdict:
-    return BalanceVerdict(
-        code=code,
-        baseline_win_rate=0.5,
-        skill_win_rate=0.5 + delta,
-        delta=delta,
-        band=NORMAL_BAND,
-        policy="dodge_strike",
-    )
-
-
-class StubClient:
-    """A model client that plays a scripted list of responses or exceptions."""
-
-    def __init__(self, *script: str | Exception) -> None:
-        self._script = list(script)
-        self.calls = 0
-
-    async def complete(self, _prompt: str) -> str:
-        self.calls += 1
-        step = self._script[min(self.calls - 1, len(self._script) - 1)]
-        if isinstance(step, Exception):
-            raise step
-        return step
+from isekai_oracle.tests.helpers.invention import StubClient, make_crossing, verdict
 
 
 class TestBalanceTiers:
