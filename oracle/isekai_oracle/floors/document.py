@@ -1,0 +1,33 @@
+"""Assemble one floor document from its parts (RFC 0001 D-FLOOR)."""
+
+from __future__ import annotations
+
+from isekai_oracle.contract.floor import Floor
+from isekai_oracle.floors import layout, personas, roster, rumors
+from isekai_oracle.floors.persona_source import PersonaSource
+
+
+def build_floor_document(world: str, floor: int, seed: int, persona_source: PersonaSource) -> Floor:
+    """Build ``floor``'s document. Pure given a deterministic ``persona_source``.
+
+    The rumor pool is built before the personas because a persona holds rumor
+    ids drawn from its own floor's pool -- there is nothing else for it to hold.
+    """
+    graph = layout.generate_layout(floor, seed)
+    hostiles, boss = roster.generate_roster(floor, seed, graph)
+    pool = rumors.generate_rumor_pool(floor, seed, boss.archetype, graph.rooms)
+    people, persona_spawns = personas.generate_personas(floor, seed, graph.rooms, persona_source, pool)
+
+    return Floor(
+        id=f"floor:{world}:{floor}",
+        world=world,
+        floor=floor,
+        seed=seed,
+        rooms=list(graph.rooms),
+        edges=[list(edge) for edge in graph.edges],
+        spawns=hostiles + persona_spawns,
+        personas=people,
+        rumors=pool,
+        boss=boss,
+        checkpoint=graph.checkpoint_room,
+    )

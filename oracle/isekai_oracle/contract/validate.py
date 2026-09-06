@@ -7,7 +7,7 @@ the hand-written models have drifted from ``contract/schema/``.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -18,6 +18,7 @@ from referencing import Registry, Resource
 
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.floor import Floor
 from isekai_oracle.contract.motif import Motif
 from isekai_oracle.contract.skill import Skill
 
@@ -26,7 +27,7 @@ SCHEMA_DIR = CONTRACT_ROOT / "schema"
 FIXTURE_DIR = CONTRACT_ROOT / "fixtures"
 
 SCHEMA_BASE_URI = "https://isekai.invalid/contract/"
-DOC_TYPES = ("event", "motif", "effect", "skill")
+DOC_TYPES = ("event", "motif", "effect", "skill", "floor")
 FIXTURE_KINDS = ("valid", "invalid")
 SCHEMA_NAMES = ("common", *DOC_TYPES)
 
@@ -35,18 +36,25 @@ _ADAPTERS: dict[str, TypeAdapter[Any]] = {
     "motif": TypeAdapter(Motif),
     "effect": TypeAdapter(Effect),
     "skill": TypeAdapter(Skill),
+    "floor": TypeAdapter(Floor),
 }
 
 
 @dataclass(frozen=True)
 class FixtureCheck:
-    """One fixture's two verdicts, plus why it was refused."""
+    """One document's two verdicts, plus why it was refused.
 
-    path: Path
+    ``path`` is None for a document validated in memory rather than read off
+    disk -- a test asserts the generator's output through the same code path
+    the golden fixtures go through, so the two can never diverge in what a
+    test would catch. Nothing calls this at runtime.
+    """
+
     doc_type: str
     schema_valid: bool
     pydantic_valid: bool
     detail: str | None
+    path: Path | None = None
 
 
 @cache
@@ -83,9 +91,9 @@ def matrix_key(doc_type: str, kind: str, path: Path) -> str:
     return f"{doc_type}/{kind}/{path.name}"
 
 
-def check_fixture(doc_type: str, path: Path) -> FixtureCheck:
+def check_document(doc_type: str, document: JsonValue) -> FixtureCheck:
+    """Judge an in-memory document by both validators."""
     adapter = _ADAPTERS[doc_type]
-    document = strip_underscore_keys(json.loads(path.read_text()))
     details: list[str] = []
 
     schema_error = next(iter(_validator(doc_type).iter_errors(document)), None)
@@ -100,12 +108,17 @@ def check_fixture(doc_type: str, path: Path) -> FixtureCheck:
         details.append(f"pydantic: {exc.errors()[0]['msg']}")
 
     return FixtureCheck(
-        path=path,
         doc_type=doc_type,
         schema_valid=schema_error is None,
         pydantic_valid=pydantic_valid,
         detail="; ".join(details) or None,
     )
+
+
+def check_fixture(doc_type: str, path: Path) -> FixtureCheck:
+    document = strip_underscore_keys(json.loads(path.read_text()))
+    check = check_document(doc_type, document)
+    return replace(check, path=path)
 
 
 def build_matrix() -> dict[str, dict[str, bool]]:

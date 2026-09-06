@@ -20,6 +20,10 @@ func test_skill_fixtures() -> void:
 	_assert_fixture_verdicts("skill")
 
 
+func test_floor_fixtures() -> void:
+	_assert_fixture_verdicts("floor")
+
+
 func test_verb_enum_loaded_from_schema() -> void:
 	assert_array(ContractLoader.verbs()).has_size(13)
 
@@ -29,7 +33,7 @@ func test_target_path_enum_loaded_from_schema() -> void:
 
 
 func test_unknown_doc_type_is_rejected() -> void:
-	assert_array(ContractLoader.validate("floor", {})).is_not_empty()
+	assert_array(ContractLoader.validate("nonexistent", {})).is_not_empty()
 
 
 ## Game-side mirror of the oracle's MIRRORED_ENUMS parametrized test
@@ -54,6 +58,9 @@ func test_enums_mirror_the_schema() -> void:
 		["effect_op", ContractLoader.effect_ops()],
 		["condition_op", ContractLoader.condition_ops()],
 		["effect_form", ContractLoader.effect_forms()],
+		["room_kind", ContractLoader.room_kinds()],
+		["actor_kind", ContractLoader.actor_kinds()],
+		["rumor_about", ContractLoader.rumor_abouts()],
 	]
 	for case in cases:
 		var defs_key: String = case[0]

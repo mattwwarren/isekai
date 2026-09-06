@@ -1,0 +1,30 @@
+"""How deep each actor has been, so entering a floor can trigger the next one.
+
+Deliberately not a ``TimestampedTable``: the natural key ``actor`` is the only
+identity this row has, and a UUID surrogate beside it would let two rows exist
+for one actor -- exactly the state the "generate floor N+1 once" guarantee
+cannot survive. There is no ``created_at`` for the same reason: nothing reads
+when an actor first appeared, and an unread column still has to be maintained.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+import sqlalchemy as sa
+from sqlmodel import Field, SQLModel
+
+
+class ActorProgress(SQLModel, table=True):
+    __tablename__ = "actor_progress"
+
+    actor: str = Field(primary_key=True)
+    last_seen_floor: int = Field(default=0, nullable=False)
+    updated_at: datetime = Field(
+        sa_type=sa.DateTime(timezone=True),
+        sa_column_kwargs={
+            "server_default": sa.func.now(),
+            "onupdate": sa.func.now(),
+            "nullable": False,
+        },
+    )

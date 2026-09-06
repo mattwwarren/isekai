@@ -1,0 +1,25 @@
+{
+  "_reason": "room:1 is a \"vestibule\", which is not in common.json's room_kind enum; Godot has no scene to instantiate for a kind it does not know",
+  "id": "floor:world-1:2",
+  "world": "world-1",
+  "floor": 2,
+  "seed": 7,
+  "rooms": [
+    { "id": "room:0", "kind": "entry", "depth": 0 },
+    { "id": "room:1", "kind": "vestibule", "depth": 1 },
+    { "id": "room:2", "kind": "boss", "depth": 2 }
+  ],
+  "edges": [
+    ["room:0", "room:1"],
+    ["room:1", "room:2"]
+  ],
+  "spawns": [],
+  "personas": [],
+  "rumors": [],
+  "boss": {
+    "room": "room:2",
+    "archetype": "the-warden",
+    "telegraph_tier": 1
+  },
+  "checkpoint": "room:0"
+}
