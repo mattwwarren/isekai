@@ -86,6 +86,85 @@ func test_ground_height_is_unmodified() -> void:
 	assert_float(actor.height_fill_multiplier()).is_equal_approx(1.0, 0.001)
 
 
+## A 4px lift and a dimmer fill were the whole of the third axis, and playtest
+## round 2 still could not tell an airborne square from a standing one at a
+## glance. Scale is the reading that survives being small: a body that grew is
+## closer to the camera, one that shrank is lower.
+func test_airborne_scales_the_body_up_to_1_2() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	actor.height_layer = HeightLayer.AIRBORNE
+	(
+		assert_vector(actor.height_scale())
+		. override_failure_message("an airborne square has to read as nearer, not merely higher")
+		. is_equal_approx(Vector2.ONE * Actor.AIRBORNE_SCALE, Vector2.ONE * 0.001)
+	)
+
+
+func test_crouched_scales_the_body_down_to_0_8() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	actor.height_layer = HeightLayer.CROUCHED
+	(
+		assert_vector(actor.height_scale())
+		. override_failure_message("a crouched square has to read as lower, not identical")
+		. is_equal_approx(Vector2.ONE * Actor.CROUCH_SCALE, Vector2.ONE * 0.001)
+	)
+
+
+func test_ground_height_scale_is_unmodified() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	actor.height_layer = HeightLayer.GROUND
+	assert_vector(actor.height_scale()).is_equal_approx(Vector2.ONE, Vector2.ONE * 0.001)
+
+
+## The same gap `test_process_applies_body_visual_and_bars_on_a_real_frame`
+## exists for: a pure query nothing ever applies is a visual that silently
+## never ships, which is exactly what a green suite hid before that case landed.
+func test_process_applies_height_scale_on_a_real_frame() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	add_child(actor)
+	actor.set_physics_process(false)
+	var body: ColorRect = actor.get_node("VisualOffset/Body")
+	actor.height_layer = HeightLayer.AIRBORNE
+
+	await get_tree().process_frame
+
+	(
+		assert_vector(body.scale)
+		. override_failure_message("_process never applied height_scale() to the Body node")
+		. is_equal_approx(actor.height_scale(), Vector2.ONE * 0.001)
+	)
+
+
+## The case that would fail if `EnemySquare._update_body_visual()` clobbered the
+## base scale instead of composing it: a crouched square mid-tell owes the
+## viewer both readings at once, and either one written alone is a lie about the
+## other. `Vector2 * Vector2` is component-wise in Godot, which is what makes one
+## write carry both.
+func test_enemy_squash_and_height_scale_compose() -> void:
+	var enemy := auto_free(TestSupport.make_enemy()) as EnemySquare
+	add_child(enemy)
+	# The state machine is driven by `_physics_process`; switching it off holds
+	# the square mid-tell rather than letting the telegraph resolve out from
+	# under the assertion.
+	enemy.set_physics_process(false)
+	enemy.begin_telegraph(0, null)
+	enemy.height_layer = HeightLayer.CROUCHED
+	var body: ColorRect = enemy.get_node("VisualOffset/Body")
+
+	await get_tree().process_frame
+
+	(
+		assert_vector(enemy.squash_scale())
+		. override_failure_message("this case needs a square that is actually mid-tell")
+		. is_equal_approx(enemy.feedback_params.windup_squash_scale, Vector2.ONE * 0.001)
+	)
+	(
+		assert_vector(body.scale)
+		. override_failure_message("the wind-up squash and the crouch have to compose, not replace")
+		. is_equal_approx(enemy.squash_scale() * enemy.height_scale(), Vector2.ONE * 0.001)
+	)
+
+
 ## Every other test in this suite calls body_color()/height_offset()/
 ## _update_bars() directly, so none of them would catch a broken or unwired
 ## `_process()` itself — the exact failure mode (visuals silently not applied)

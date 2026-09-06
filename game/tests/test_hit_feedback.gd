@@ -13,6 +13,20 @@ extends GdUnitTestSuite
 
 const _STRIKE_SHAPE := "sweep"
 const _POSITION_EPSILON := 0.5
+## The four social verbs' ring colours, spelled out rather than read off
+## `FeedbackParams.social_ring_color()` — a suite that sources its expectations
+## from the resource under test would pass on any value that resource held.
+const _SOCIAL_RING_COLORS := {
+	"persuade": Color("2e86de"),
+	"intimidate": Color("c0392b"),
+	"deceive": Color("8e44ad"),
+	"soothe": Color("27ae60"),
+}
+## R7's silent half: every verb that stamina-gates but is not social. `block` is
+## in `STAMINA_EXEMPT` and never gates on the pool at all, and `resolve_parry()`
+## never reaches `_gate_fail_reason()`, so both are silent by construction
+## rather than by a case this table could drive.
+const _NON_SOCIAL_GATED_VERBS := ["dodge", "strike", "jump", "sprint"]
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -465,6 +479,99 @@ func test_a_non_authority_peer_observes_a_parry_the_same_moment_the_authority_do
 		)
 		. is_equal(expected_at)
 	)
+
+
+## The refusal a player is most likely to misread as a dropped input: a social
+## verb pressed on an empty pool does nothing visible at all today. The bar that
+## refused it flashes, in the colour of the verb that was refused, so the answer
+## to "why did nothing happen" is on the bar that has it.
+##
+## Read without awaiting a frame: `resolve()` arms the flash synchronously, and
+## the window is only 100ms — a frame's wait would be racing the deadline under
+## test rather than reading it.
+func test_a_stamina_gated_persuade_flashes_the_stamina_bar_in_persuades_colour() -> void:
+	for verb: String in _SOCIAL_RING_COLORS:
+		_starve_player()
+		var event: Dictionary = _player.verb_controller.resolve(verb, {"target": _enemy})
+		(
+			assert_str(event["outcome"])
+			. override_failure_message("%s on an empty pool has to be refused" % verb)
+			. is_equal("fail")
+		)
+		(
+			assert_bool(_player.hit_feedback_component.is_stamina_bar_flashing())
+			. override_failure_message("a refused %s owes the player a reason on the bar" % verb)
+			. is_true()
+		)
+		TestSupport.assert_color(
+			self,
+			_player.hit_feedback_component.stamina_bar_flash_color(),
+			_SOCIAL_RING_COLORS[verb],
+			"a refused %s flashes in %s's own colour" % [verb, verb]
+		)
+
+
+## R7: the flash is the social channel's, and only the social channel's. A
+## dodge or a strike refused on an empty pool already reads as a body that did
+## not move; adding a bar flash to it would make the one channel that needs the
+## explanation indistinguishable from the four that do not.
+func test_a_stamina_gated_dodge_strike_jump_sprint_never_flashes_the_stamina_bar() -> void:
+	for verb: String in _NON_SOCIAL_GATED_VERBS:
+		_starve_player()
+		var event: Dictionary = _player.verb_controller.resolve(verb, {"target": _enemy})
+		(
+			assert_str(event["outcome"])
+			. override_failure_message("%s on an empty pool has to be refused" % verb)
+			. is_equal("fail")
+		)
+		(
+			assert_bool(_player.hit_feedback_component.is_stamina_bar_flashing())
+			. override_failure_message(
+				"%s is not a social verb, so its refusal stays silent" % verb
+			)
+			. is_false()
+		)
+
+
+## The plumbing half of the flash, mirroring
+## `test_will_bar_tints_by_disposition_band`'s structure: the component owns the
+## deadline, and `Actor._style_bars()`/`_update_bars()` is what turns it into a
+## colour on screen. Without the fill override this installs, the flash would be
+## a field nothing ever drew.
+func test_actor_style_bars_reads_the_stamina_flash_the_same_way_it_reads_the_will_flash() -> void:
+	await get_tree().process_frame
+	var base := TestSupport.fill_color(_player, "StaminaBar")
+	var flash := Color("8e44ad")
+
+	_player.hit_feedback_component.flash_stamina_bar(flash)
+	await get_tree().process_frame
+
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(_player, "StaminaBar"),
+		flash,
+		"the flash outranks the bar's base fill for as long as it runs"
+	)
+
+	# Back-dated rather than waited out, the same idiom the hit-stop case uses:
+	# what is under test is "now >= deadline", not 100ms.
+	_player.hit_feedback_component._stamina_flash_until_ms = Time.get_ticks_msec() - 1
+	await get_tree().process_frame
+
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(_player, "StaminaBar"),
+		base,
+		"the bar has to go back to its own fill once the flash deadline passes"
+	)
+
+
+## An empty pool and a clear cooldown table: what these cases refuse on has to be
+## the stamina gate specifically, not a cooldown left behind by the previous
+## verb in the table.
+func _starve_player() -> void:
+	_player.cooldowns.clear()
+	_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
 
 
 ## Every case here awaits real frames, and an enemy left to its own devices will
