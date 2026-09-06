@@ -45,9 +45,14 @@ var actor_id := ""
 var height_layer := HeightLayer.GROUND
 var owner_peer_id := 1
 var cooldowns: Dictionary = {}
-## Observer actor id -> wall-clock expiry, the same deadline convention the
-## guard windows use. Replicated because the client that has to draw the reveal
-## is the observer's, not the server's.
+## Observer actor id -> wall-clock deadline, the same deadline convention the
+## guard windows use — but this one is meaningful only on the process that
+## wrote it (the authority). Replicated so a remote client can see *that* an
+## entry changed, not so it can compare the raw value against its own clock:
+## `Time.get_ticks_msec()` is per-process engine uptime, and two different
+## processes' uptimes agree only by accident. The observing client's own
+## reveal (`AttentionLine`) tracks its own local countdown instead of reading
+## this deadline directly — see `is_observed_by` below.
 var observed_by: Dictionary = {}
 ## "", or one of yield/flee/extract/betray/follow — which decision emptying this
 ## body's will turned into.
@@ -154,12 +159,24 @@ func edge_distance_to(other: Actor) -> float:
 	return maxf(0.0, origin_gap - half_extent() - other.half_extent())
 
 
+## Correct only when called on the process that wrote the deadline — the
+## authority reading back its own mark (e.g. deceive's observed check). A
+## cross-process reader must not call this; see `observed_by` above.
 func is_observed_by(id: String) -> bool:
 	return int(observed_by.get(id, 0)) > Time.get_ticks_msec()
 
 
+## Stamps a deadline in this process's (the authority's) own clock.
 func mark_observed_by(id: String, ttl_ms: int) -> void:
 	observed_by[id] = Time.get_ticks_msec() + ttl_ms
+
+
+## What "paying attention to" costs beyond the field itself — plain for most
+## bodies. A subtype whose attention also drives other state (EnemySquare's
+## `attack_target`) overrides this so `_focus()` never has to know which kind
+## of `Actor` it is aiming.
+func set_attention(on: Actor) -> void:
+	attention_id = "" if on == null else on.actor_id
 
 
 func is_will_broken() -> bool:

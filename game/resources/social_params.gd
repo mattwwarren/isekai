@@ -5,6 +5,16 @@ extends Resource
 ## VerbParams for the same reason EnemyParams is: `VerbSpec`'s five columns
 ## describe all thirteen verbs, and a break-state duration describes four.
 
+## The five `Actor.will_break_state` values a social verb can produce.
+## Named so a typo on either side of the wire (`VerbController.enter_break_state`
+## call sites vs. `EnemySquare._tick_break_state`'s match) is a compile-time name
+## error instead of a silent fall-through to the default do-nothing branch.
+const YIELD_STATE := "yield"
+const FLEE_STATE := "flee"
+const EXTRACT_STATE := "extract"
+const BETRAY_STATE := "betray"
+const FOLLOW_STATE := "follow"
+
 ## Soothe buys goodwill rather than spending will, at this much per success.
 @export var soothe_disposition_gain: float = 0.15
 @export var yield_duration_ms: int = 30000

@@ -69,7 +69,12 @@ func test_visible_segments_includes_a_target_inside_the_window_and_omits_it_once
 	)
 	assert_vector(segment["to"]).is_equal(_watched.global_position)
 
-	_watcher.observed_by[_player.actor_id] = Time.get_ticks_msec() - 1
+	# The line runs its own local countdown per peer rather than comparing the
+	# authority's raw deadline against this process's clock (see
+	# AttentionLine._is_revealed) — so what expires the reveal here is that
+	# local countdown running out, while the raw value left in `observed_by`
+	# still looks perfectly fresh.
+	_line._reveal_until_ms[_watcher.actor_id] = Time.get_ticks_msec() - 1
 	(
 		assert_array(_line.visible_segments())
 		. override_failure_message("the reveal is a 20s window, not a permanent unlock")

@@ -90,15 +90,22 @@ func aim_at(target: Actor) -> void:
 	attention_id = "" if target == null else target.actor_id
 
 
+## An enemy square's attention is also what it swings at, so setting one has to
+## keep both fields in sync rather than leaving `attack_target` stale — `aim_at`
+## already does exactly that.
+func set_attention(on: Actor) -> void:
+	aim_at(on)
+
+
 ## What a broken square does with the seconds the break gave it. Only betray
 ## keeps fighting, and only against the target the deceiver handed it.
 func _tick_break_state() -> void:
 	match will_break_state:
-		"flee", "extract":
+		SocialParams.FLEE_STATE, SocialParams.EXTRACT_STATE:
 			_flee_from(attack_target)
-		"betray":
+		SocialParams.BETRAY_STATE:
 			_tick_betrayal()
-		"follow":
+		SocialParams.FOLLOW_STATE:
 			_tick_following()
 		_:
 			_stop_moving()

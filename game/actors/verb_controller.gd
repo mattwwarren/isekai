@@ -310,7 +310,7 @@ func _soothe(target: Actor) -> void:
 		return
 	if target.disposition >= social_params.follow_disposition_threshold:
 		_focus(target, _actor)
-		target.enter_break_state("follow", social_params.follow_duration_ms)
+		target.enter_break_state(SocialParams.FOLLOW_STATE, social_params.follow_duration_ms)
 
 
 ## Power times how the target already feels about you: a hostile square is easy
@@ -344,12 +344,12 @@ func _break_will(verb: String, target: Actor) -> void:
 			target.disposition = maxf(target.disposition, 0.0)
 			target.dialogue_affordance_open = true
 			_focus(target, null)
-			target.enter_break_state("yield", social_params.yield_duration_ms)
+			target.enter_break_state(SocialParams.YIELD_STATE, social_params.yield_duration_ms)
 		"intimidate":
 			_break_into_flight(target)
 		"deceive":
 			_focus(target, _nearest_other_hostile(target))
-			target.enter_break_state("betray", social_params.betray_duration_ms)
+			target.enter_break_state(SocialParams.BETRAY_STATE, social_params.betray_duration_ms)
 
 
 ## Intimidate's two branches: a square already hurt just runs, and one that is
@@ -359,35 +359,28 @@ func _break_into_flight(target: Actor) -> void:
 	_focus(target, _actor)
 	if target.hp_percent() >= EXTRACT_HP_PCT and target.has_rumor():
 		_actor.rumors.append(target.take_rumor())
-		target.enter_break_state("extract", social_params.flee_duration_ms)
+		target.enter_break_state(SocialParams.EXTRACT_STATE, social_params.flee_duration_ms)
 		return
-	target.enter_break_state("flee", social_params.flee_duration_ms)
+	target.enter_break_state(SocialParams.FLEE_STATE, social_params.flee_duration_ms)
 
 
 ## A break state is a change of focus as much as a change of behaviour, and
 ## `attention_id` is what an observer's line reads — so the two move together.
+## `Actor.set_attention` (overridden on `EnemySquare` to also keep
+## `attack_target` in sync) owns what "focus" means for a given body, so this
+## has no reason to know which kind of `Actor` it is aiming.
 func _focus(target: Actor, on: Actor) -> void:
-	if target is EnemySquare:
-		(target as EnemySquare).aim_at(on)
-		return
-	target.attention_id = "" if on == null else on.actor_id
+	target.set_attention(on)
 
 
 ## Who a betrayed square turns on: the nearest hostile that is not the square
 ## itself, measured from the square rather than from the deceiver — it is the
-## one that has to walk there.
+## one that has to walk there. Same search `Actor.nearest_peer_in_range`
+## already generalizes for the player's aim and the enemy's own target search.
 func _nearest_other_hostile(exclude: Actor) -> Actor:
-	var nearest: Actor = null
-	var best := INF
-	for peer in _actor.peers():
-		var other: Actor = peer
-		if other == exclude or other.disposition_kind() != "hostile":
-			continue
-		var distance := exclude.edge_distance_to(other)
-		if distance < best:
-			best = distance
-			nearest = other
-	return nearest
+	return exclude.nearest_peer_in_range(
+		INF, func(other: Actor) -> bool: return other.disposition_kind() != "hostile"
+	)
 
 
 func _event(verb: String, outcome: String, target: Actor, ctx: Dictionary) -> Dictionary:
