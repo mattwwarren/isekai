@@ -23,7 +23,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlmodel import col
 
 from isekai_oracle.balance import check
@@ -563,3 +563,49 @@ class TestRedriveRacingAGenuinelyInFlightWorker:
         job = await _reload(session, job_id)
         assert job.status == JobStatus.GRANTED
         assert await _skill_count(session, "player:live-race") == 1
+
+
+class TestPromptHashCommitReleasesItsConnection:
+    @pytest.mark.asyncio
+    async def test_the_prompt_hash_write_frees_its_connection_before_the_model_is_called(
+        self, session: AsyncSession, database_url: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Regression for the pool-exhaustion fix in ``_work`` (cycle 2 of #13).
+
+        ``_work`` commits the prompt-hash write -- and so returns its
+        connection to the pool -- before starting the retry loop, rather than
+        holding the connection open for however long a live model retry
+        takes; see ``_work``'s own docstring for the "checked-out DB
+        connection" rationale this proves. A pool sized to exactly one
+        connection makes the hazard observable directly: if the fix ever
+        moved back, the job's own connection would still be checked out when
+        the model client is called, and a second, independent connection
+        request against the same pool would starve instead of succeeding
+        immediately.
+        """
+        probe_engine = create_async_engine(database_url, pool_size=1, max_overflow=0)
+        monkeypatch.setattr(
+            db_session,
+            "async_session_maker",
+            async_sessionmaker(probe_engine, expire_on_commit=False, class_=AsyncSession),
+        )
+
+        class _PoolProbeClient:
+            def __init__(self, response: str) -> None:
+                self._response = response
+                self.probed = False
+
+            async def complete(self, _prompt: str) -> str:
+                async with asyncio.timeout(1.0), probe_engine.connect() as probe_connection:
+                    await probe_connection.execute(select(1))
+                self.probed = True
+                return self._response
+
+        client = _serve(monkeypatch, _PoolProbeClient(valid_response()))
+
+        try:
+            await _run_one(session)
+        finally:
+            await probe_engine.dispose()
+
+        assert client.probed
