@@ -268,6 +268,13 @@ func _is_standing_hostile(actor: Actor) -> bool:
 	return actor.hp > 0.0 and actor.disposition_kind() == Actor.DISPOSITION_HOSTILE
 
 
+## Half-extents of the room the camera should be framing. The one seam the zoom
+## rule reads, so B3 has a single place to answer with a live room rect.
+func current_room_half_extents_px() -> Vector2:
+	# TODO(#69): rewire to the live room rect once B3 (FloorBuilder) merges.
+	return Vector2(FLOOR_HALF_WIDTH_PX, FLOOR_HALF_HEIGHT_PX)
+
+
 ## Only the authority spawns. A client reaches the same node through
 ## replication, which is why this returns null there rather than building one.
 func spawn_player(peer_id: int) -> Actor:

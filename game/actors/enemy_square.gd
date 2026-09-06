@@ -217,7 +217,11 @@ func windup_outline_width_px() -> float:
 ## from the drawn body's own rect, which carries the height offset with it.
 func windup_outline_rect() -> Rect2:
 	var size := _body.size * squash_scale()
-	var center := global_position + _body.position + _body.pivot_offset
+	# The body's own global position, not this square's plus the body's local
+	# one: `Body` hangs off `VisualOffset`, which the knockback and shiver tweens
+	# drive, and re-composing the transform by hand skips that displacement — so
+	# the outline would lag the pose it traces by the whole lurch.
+	var center := _body.global_position + _body.pivot_offset
 	return Rect2(center - size * 0.5, size)
 
 

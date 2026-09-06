@@ -467,6 +467,176 @@ func test_a_non_authority_peer_observes_a_parry_the_same_moment_the_authority_do
 	)
 
 
+func test_a_landed_strike_shakes_the_local_players_camera_by_the_hp_shake_px() -> void:
+	var client_actor := await _spawn_local_player()
+	var params := client_actor.feedback_params
+	var component := client_actor.hit_feedback_component
+	await _strike_the_local_player(client_actor)
+
+	(
+		assert_bool(component.is_camera_shaking())
+		. override_failure_message("a landed strike has to shake the camera it landed in front of")
+		. is_true()
+	)
+	(
+		assert_float(component.camera_shake_magnitude_px())
+		. override_failure_message("an hp hit shakes by the hp magnitude, not the will one")
+		. is_equal_approx(params.camera_shake_hp_px, 0.001)
+	)
+	# The shake waits the hit-stop freeze out before it starts, the same way the
+	# knockback lurch does, so its window covers both.
+	var window := params.strike.hit_stop_ms + params.camera_shake_ms
+	var remaining := component._camera_shake_until_ms - Time.get_ticks_msec()
+	(
+		assert_int(remaining)
+		. override_failure_message("the shake runs for the freeze plus the params' camera_shake_ms")
+		. is_between(window - 60, window)
+	)
+
+
+func test_a_landed_will_hit_shakes_the_local_players_camera_by_the_will_shake_px() -> void:
+	var client_actor := await _spawn_local_player()
+	var params := client_actor.feedback_params
+	var component := client_actor.hit_feedback_component
+	var server_actor: Actor = _net.server_arena.actor_for_peer(client_actor.owner_peer_id)
+	var talker := _spawn_server_attacker(server_actor)
+
+	talker.verb_controller.resolve("intimidate", {"target": server_actor})
+	var expected_will := server_actor.will
+	(
+		assert_float(expected_will)
+		. override_failure_message("intimidate has to land on the server for anything to replicate")
+		. is_less(server_actor.will_max)
+	)
+	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.will, expected_will))
+	await _settle()
+
+	(
+		assert_bool(component.is_camera_shaking())
+		. override_failure_message("a landed will hit shakes the camera too, more gently")
+		. is_true()
+	)
+	(
+		assert_float(component.camera_shake_magnitude_px())
+		. override_failure_message("a will hit shakes by the will magnitude, not the hp one")
+		. is_equal_approx(params.camera_shake_will_px, 0.001)
+	)
+	(
+		assert_float(params.camera_shake_will_px)
+		. override_failure_message("a social hit that shook as hard as a strike would read as one")
+		. is_less(params.camera_shake_hp_px)
+	)
+
+
+## The same bug the knockback lurch already has a case for, one channel over: the
+## freeze disables viewport updates, so a shake that started under it would spend
+## half its 120ms behind a picture that is not drawing. Stepped on the tween's own
+## clock rather than on real frames, for the same reason that case is.
+func test_the_camera_shake_waits_out_the_hit_stop_freeze() -> void:
+	var params := _feedback_params()
+	var camera := _player.get_node_or_null("Camera2D") as Camera2D
+	(
+		assert_object(camera)
+		. override_failure_message("this case needs a camera on the struck body to shake")
+		. is_not_null()
+	)
+	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
+	var component := _player.hit_feedback_component
+	component._process(0.0)
+	var tween := component.camera_shake_tween
+	assert_object(tween).is_not_null()
+	tween.pause()
+
+	tween.custom_step(params.strike.hit_stop_ms / 1000.0 * 0.9)
+	(
+		assert_float(camera.offset.length())
+		. override_failure_message("a shake spent behind a frozen viewport is a shake nobody sees")
+		. is_equal_approx(0.0, 0.001)
+	)
+
+	# Both boundary samples above stay at zero whether or not a shake ever
+	# fires — a silent no-op `_shake_camera` would pass them unchanged. This
+	# mid-window sample is the one that actually proves a shake is playing.
+	tween.custom_step(
+		params.strike.hit_stop_ms / 1000.0 * 0.1 + params.camera_shake_ms / 1000.0 * 0.4
+	)
+	(
+		assert_float(camera.offset.length())
+		. override_failure_message("the shake never displaced the camera while it was active")
+		. is_greater(0.0)
+	)
+
+	tween.custom_step(params.camera_shake_ms / 1000.0 * 0.6)
+	(
+		assert_float(camera.offset.length())
+		. override_failure_message("the shake has to hand the camera back where it found it")
+		. is_equal_approx(0.0, 0.001)
+	)
+
+
+## The same component runs on every body in the fight, and only the one this
+## peer controls carries a `Camera2D` — an enemy never does. So the shake has to
+## be a no-op there rather than a crash on a node that is not present.
+func test_camera_shake_never_arms_without_a_local_camera() -> void:
+	_player.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _enemy})
+	await _settle()
+
+	var component := _enemy.hit_feedback_component
+	(
+		assert_object(_enemy.get_node_or_null("Camera2D"))
+		. override_failure_message("an enemy carrying a camera would make this case vacuous")
+		. is_null()
+	)
+	(
+		assert_bool(component.is_body_flashing())
+		. override_failure_message("the strike has to land for the no-shake claim to mean anything")
+		. is_true()
+	)
+	(
+		assert_bool(component.is_camera_shaking())
+		. override_failure_message("a body with no camera on it must not arm a camera shake")
+		. is_false()
+	)
+	assert_float(component.camera_shake_magnitude_px()).is_equal_approx(0.0, 0.001)
+
+
+func _spawn_local_player() -> Actor:
+	_net = TestSupport.NetLoopback.new(get_tree())
+	var client_actor := await _net.spawn_client_owned_player()
+	(
+		assert_object(client_actor)
+		. override_failure_message("NetLoopback failed to spawn a client-owned player")
+		. is_not_null()
+	)
+	return client_actor
+
+
+## The authority is the only side that may write damage (D-AUTH), so every hit
+## in these cases lands on the server's mirror and reaches the local body the
+## way a real one would — through replication.
+func _strike_the_local_player(client_actor: Actor) -> void:
+	var server_actor: Actor = _net.server_arena.actor_for_peer(client_actor.owner_peer_id)
+	var attacker := _spawn_server_attacker(server_actor)
+	attacker.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": server_actor})
+	var expected_hp := server_actor.hp
+	(
+		assert_float(expected_hp)
+		. override_failure_message("the strike has to land on the server for anything to replicate")
+		. is_less(100.0)
+	)
+	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.hp, expected_hp))
+	await _settle()
+
+
+func _spawn_server_attacker(server_actor: Actor) -> EnemySquare:
+	var attacker := TestSupport.add_enemy_to_arena(
+		_net.server_arena, "enemy:attacker", server_actor.global_position + Vector2(40.0, 0.0)
+	)
+	auto_free(attacker)
+	attacker.set_physics_process(false)
+	return attacker
+
+
 ## Every case here awaits real frames, and an enemy left to its own devices will
 ## spend them attacking — which lands verbs this suite never asked for and adds
 ## flashes and numbers to the ones it is counting. `_physics_process` is the
