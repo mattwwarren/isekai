@@ -9,12 +9,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from isekai_oracle.balance.check import BalanceVerdict
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.domain.credit import attribute_means
 from isekai_oracle.invention.prompt import PromptInput
-from isekai_oracle.motifs.compiler import AnyMotif
-from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MotifCrossing
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
@@ -31,12 +31,33 @@ CROSSING_DEFAULTS: dict[str, Any] = {
 }
 
 
-def shipped_motif(motif_id: str) -> AnyMotif:
-    for compiled in load_shipped_motifs():
-        if compiled.motif.id == motif_id:
-            return compiled.motif
-    msg = f"{motif_id!r} is not a shipped motif"
-    raise LookupError(msg)
+NORMAL_BAND = (-0.02, 0.15)
+
+
+def verdict(code: str, delta: float) -> BalanceVerdict:
+    return BalanceVerdict(
+        code=code,
+        baseline_win_rate=0.5,
+        skill_win_rate=0.5 + delta,
+        delta=delta,
+        band=NORMAL_BAND,
+        policy="dodge_strike",
+    )
+
+
+class StubClient:
+    """A model client that plays a scripted list of responses or exceptions."""
+
+    def __init__(self, *script: str | Exception) -> None:
+        self._script = list(script)
+        self.calls = 0
+
+    async def complete(self, _prompt: str) -> str:
+        self.calls += 1
+        step = self._script[min(self.calls - 1, len(self._script) - 1)]
+        if isinstance(step, Exception):
+            raise step
+        return step
 
 
 def make_crossing(**overrides: object) -> MotifCrossing:
