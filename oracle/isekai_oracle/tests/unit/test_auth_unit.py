@@ -22,6 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from isekai_oracle.core.auth import (
+    WORLDS_FLOOR_ENTERED_PATH,
     AuthMiddleware,
     AuthProviderType,
     CurrentUser,
@@ -814,3 +815,30 @@ class TestGetCurrentUserOptional:
 
         result = get_current_user_optional(mock_request)
         assert result is None
+
+
+class TestWorldsFloorEnteredPath:
+    """Regression tests for the exact scope of the /worlds exemption regex."""
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/floors/3/entered",
+            "/worlds/abc-123/floors/0/entered",
+            "/worlds/w/floors/9999999/entered",
+        ],
+    )
+    def test_matches_exact_floor_entered_route(self, path: str) -> None:
+        assert WORLDS_FLOOR_ENTERED_PATH.match(path)
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/floors/3/entered/extra",
+            "/worlds/w/floors/abc/entered",
+            "/worlds/w/other",
+            "/worlds",
+        ],
+    )
+    def test_does_not_match_other_paths(self, path: str) -> None:
+        assert not WORLDS_FLOOR_ENTERED_PATH.match(path)
