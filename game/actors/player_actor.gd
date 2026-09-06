@@ -131,6 +131,12 @@ func _movement_input() -> Vector2:
 func _poll_verbs() -> void:
 	if Input.is_action_just_pressed("dodge"):
 		open_iframes(verb_controller.verb_params.dodge.window_ms)
+		# The same predicted dual-write as the i-frames beside it, for the same
+		# reason: waiting for the authority's stamp to replicate back would put
+		# the trail a round trip behind the roll it is drawing. The authoritative
+		# write lands moments later and may re-arm the trail once; that is the
+		# existing D-AUTH prediction exception, not new state to suppress it.
+		last_dodge_at_ms = Time.get_ticks_msec()
 		verb_controller.request_verb.rpc_id(1, "dodge", {})
 	if Input.is_action_just_pressed("jump"):
 		verb_controller.request_verb.rpc_id(1, "jump", {})

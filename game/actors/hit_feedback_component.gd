@@ -37,6 +37,12 @@ var _flash_until_ms := 0
 var _flash_color := Color.WHITE
 var _will_flash_until_ms := 0
 var _will_flash_color := Actor.WILL_BAR_FILL_COLOR
+## The third deadline, and the only one armed from outside this component.
+## Unlike hp and will, the stamina pool has no drop to diff against on a refused
+## verb — nothing was spent, which is the entire reason it was refused — so the
+## one call site that knows a stamina gate just failed arms it directly.
+var _stamina_flash_until_ms := 0
+var _stamina_flash_color := Color.WHITE
 
 @onready var _actor := get_parent() as Actor
 @onready var _visual_offset := _actor.get_node_or_null("VisualOffset") as Node2D
@@ -83,6 +89,22 @@ func is_will_bar_flashing() -> bool:
 
 func will_bar_flash_color() -> Color:
 	return _will_flash_color
+
+
+## Armed by `VerbController.resolve()` when a social verb is refused for want of
+## stamina, in that verb's own ring colour — so the bar that refused the press
+## is the thing that answers for it.
+func flash_stamina_bar(color: Color) -> void:
+	_stamina_flash_color = color
+	_stamina_flash_until_ms = Time.get_ticks_msec() + feedback_params.stamina_gate_flash_ms
+
+
+func is_stamina_bar_flashing() -> bool:
+	return Time.get_ticks_msec() < _stamina_flash_until_ms
+
+
+func stamina_bar_flash_color() -> Color:
+	return _stamina_flash_color
 
 
 func _on_struck(amount: float) -> void:

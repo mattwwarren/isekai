@@ -137,3 +137,58 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## would compete with the body's own pose for attention.
 @export var windup_preview_alpha: float = 0.3
 @export var windup_arc_degrees: float = 90.0
+
+## Three afterimages across the roll, far enough apart to read as separate
+## frames rather than as a smear, each fading on its own clock so the trail
+## thins out behind the body instead of vanishing all at once.
+@export var dodge_afterimage_count: int = 3
+@export var dodge_afterimage_interval_ms: int = 40
+@export var dodge_afterimage_fade_ms: int = 200
+
+## Where the swing reached. A separate span from `windup_arc_degrees` above on
+## purpose: that one previews an enemy's incoming attack and this one reports a
+## swing that already happened, so retuning either must not drag the other with
+## it. Alpha is shared by both tints — the arc is a trace over the fight, not a
+## shape in it.
+@export var strike_arc_radius_px: float = 48.0
+@export var strike_arc_degrees: float = 90.0
+@export var strike_arc_alpha: float = 0.6
+@export var strike_arc_color: Color = Color.WHITE
+@export var strike_arc_landed_color: Color = Color("c0392b")
+
+## One colour per social verb, so which of the four was pressed is legible from
+## the ring alone. Hex spelled out for the same reason the profiles above are:
+## a resource that reaches into a node class for a default buys an untested
+## load-order dependency to save one literal.
+@export var persuade_ring_color: Color = Color("2e86de")
+@export var intimidate_ring_color: Color = Color("c0392b")
+@export var deceive_ring_color: Color = Color("8e44ad")
+@export var soothe_ring_color: Color = Color("27ae60")
+
+## Observe's acknowledgement, deliberately far shorter than the 20s reveal it
+## announces — the ring says the mark landed, the line says what it bought. The
+## warm tone is `AttentionLine.LINE_COLOR`'s, spelled out here rather than
+## referenced, for visual cohesion with the line it precedes.
+@export var eye_ring_duration_ms: int = 300
+@export var eye_ring_radius_px: float = 14.0
+@export var eye_ring_color: Color = Color(0.9, 0.85, 0.3, 0.85)
+
+## Long enough to notice, short enough that a player mashing a refused verb sees
+## four flashes rather than one continuous glow.
+@export var stamina_gate_flash_ms: int = 100
+
+
+## White for anything else, which no caller should reach: `VerbController` only
+## asks for this on the four verbs in `SOCIAL_VERBS`.
+func social_ring_color(verb: String) -> Color:
+	match verb:
+		"persuade":
+			return persuade_ring_color
+		"intimidate":
+			return intimidate_ring_color
+		"deceive":
+			return deceive_ring_color
+		"soothe":
+			return soothe_ring_color
+		_:
+			return Color.WHITE

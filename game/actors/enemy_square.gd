@@ -377,9 +377,13 @@ func body_color() -> Color:
 ## The squash is on the drawn body alone. `half_extent()` reads the collision
 ## shape, so no range gate and no hitbox moves with the pose — the tell is
 ## bigger to look at, not to be hit by (D-AUTH).
+## Composed rather than assigned: `super()` has already written the height
+## scale, and a square that is both crouched and mid-tell owes the viewer both
+## readings. `Vector2 * Vector2` is component-wise in Godot, so one write
+## carries the squash and the height together.
 func _update_body_visual() -> void:
 	super()
-	_body.scale = squash_scale()
+	_body.scale = squash_scale() * height_scale()
 
 
 ## The tell has to be drawn from the same number `telegraph_progress()`
