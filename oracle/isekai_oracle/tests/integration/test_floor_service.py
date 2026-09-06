@@ -14,7 +14,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.floors import curves, service
+from isekai_oracle.contract.common import RoomKind
+from isekai_oracle.floors import curves, layout, service
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
 from isekai_oracle.floors.service import generate_floor, on_floor_entered, read_floor, seed_for_world
 from isekai_oracle.models.floor import FloorRecord
@@ -274,6 +275,25 @@ class TestReadFloor:
         assert read.boss.room == "room:2"
         assert read.boss.archetype == "the-choirmaster"
         assert read.boss.telegraph_tier == 2
+
+    @pytest.mark.asyncio
+    async def test_leaves_a_partially_present_room_size_byte_identical(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """A room with only ``w`` stored must not have it clobbered while ``h`` is derived."""
+        seed = seed_for_world(WORLD)
+        rooms = [
+            {"id": "room:0", "kind": "entry", "depth": 0},
+            {"id": "room:1", "kind": "boss", "depth": 1, "w": 777},
+        ]
+        await legacy_floor_record(WORLD, 3, seed, rooms=rooms)
+
+        read = await read_floor(session, WORLD, 3)
+
+        assert read is not None
+        _, expected_h = layout.room_size(seed, 3, "room:1", RoomKind.BOSS)
+        assert read.rooms[1].w == 777
+        assert read.rooms[1].h == expected_h
 
     @pytest.mark.asyncio
     async def test_generation_and_fill_derive_identical_values_for_the_same_key(

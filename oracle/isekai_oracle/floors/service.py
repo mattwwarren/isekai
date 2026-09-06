@@ -122,8 +122,14 @@ def _fill_missing_fields(document: dict[str, Any], seed: int, floor: int) -> tup
     rooms = []
     for stored_room in document["rooms"]:
         room = dict(stored_room)
-        if "w" not in room or "h" not in room:
-            room["w"], room["h"] = layout.room_size(seed, floor, room["id"], RoomKind(room["kind"]))
+        missing_w = "w" not in room
+        missing_h = "h" not in room
+        if missing_w or missing_h:
+            derived_w, derived_h = layout.room_size(seed, floor, room["id"], RoomKind(room["kind"]))
+            if missing_w:
+                room["w"] = derived_w
+            if missing_h:
+                room["h"] = derived_h
             changed = True
         rooms.append(room)
 
