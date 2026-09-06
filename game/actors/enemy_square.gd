@@ -23,6 +23,7 @@ var next_shape := Attack.SHAPE_SWEEP
 var _elapsed_ms := 0.0
 var _telegraph_target: Actor = null
 var _telegraph_filled := false
+var _has_intimidated := false
 
 @onready var _telegraph_bar: ProgressBar = $TelegraphBar
 
@@ -50,6 +51,7 @@ func tick(delta: float) -> void:
 	if not will_break_state.is_empty():
 		_leave_break_state()
 		return
+	_maybe_intimidate_on_first_aggro()
 	match state:
 		State.IDLE:
 			if _elapsed_ms >= IDLE_MS:
@@ -266,6 +268,21 @@ func _in_strike_range(target: Actor) -> bool:
 ## it can actually hit you from.
 func _nearest_opponent_in_aggro_range() -> Actor:
 	return _nearest_opponent_at(enemy_params.aggro_range)
+
+
+## B2's stub for NPC-initiated social verbs: the first thing noticed in aggro
+## range gets one intimidate, through the same `VerbController.resolve()` path
+## every verb in this file already goes through — not a hand-rolled will-damage
+## shortcut. `_has_intimidated` never resets once set, so this is once per this
+## instance's life; a fresh `EnemySquare` after death/respawn gets its own shot.
+func _maybe_intimidate_on_first_aggro() -> void:
+	if _has_intimidated:
+		return
+	var opponent := _nearest_opponent_in_aggro_range()
+	if opponent == null:
+		return
+	_has_intimidated = true
+	verb_controller.resolve("intimidate", {"target": opponent})
 
 
 func _nearest_opponent_at(reach: float) -> Actor:

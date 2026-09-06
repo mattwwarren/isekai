@@ -238,6 +238,36 @@ func test_a_stale_telegraph_does_not_survive_a_break_into_betray() -> void:
 	)
 
 
+## Cycle 5 MUST_FIX: B2's "NPC using a social verb on the player" stub had no
+## gameplay-reachable trigger, only a hand-called unit test. This drives it
+## through the arena's own `tick()` path — the same one `_physics_process`
+## calls on the authority — with the player positioned inside the fixture
+## enemy's aggro radius from `before_test()`, and checks the trigger fires
+## exactly once even as the player keeps standing in range.
+func test_enemy_intimidates_the_player_once_on_first_aggro_contact() -> void:
+	_enemy.tick(0.016)
+
+	var intimidates := _events_for_verb("intimidate")
+	assert_array(intimidates).has_size(1)
+	assert_str(intimidates[0]["actor"]).is_equal(_enemy.actor_id)
+	assert_str(intimidates[0]["target"]).is_equal(_player.actor_id)
+
+	_enemy.tick(0.016)
+	(
+		assert_array(_events_for_verb("intimidate"))
+		. override_failure_message("the one-shot must not re-fire while still in aggro range")
+		. has_size(1)
+	)
+
+
+func _events_for_verb(verb: String) -> Array:
+	var matches: Array = []
+	for event: Dictionary in EventSink.events():
+		if event["verb"] == verb:
+			matches.append(event)
+	return matches
+
+
 func _params() -> SocialParams:
 	return _player.verb_controller.social_params
 
