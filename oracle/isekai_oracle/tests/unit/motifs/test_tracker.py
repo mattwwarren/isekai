@@ -162,3 +162,70 @@ def test_a_crossing_carries_the_ids_of_the_events_that_formed_the_hit() -> None:
 
     assert crossing is not None
     assert crossing.event_ids == tuple(event.id for event in events)
+
+
+def test_snapshot_reports_current_state_for_every_tracked_pair() -> None:
+    tracker = MotifTracker()
+    motif = _motif(threshold=99.0)
+    other = _motif(threshold=99.0)
+
+    tracker.record_hit("player", motif, _hit(1), 0)
+    tracker.record_hit("player", motif, _hit(1), 10_000)
+    tracker.record_hit("rival", other, _hit(1), 5_000)
+
+    snapshot = tracker.snapshot()
+
+    assert set(snapshot) == {("player", "tracked"), ("rival", "tracked")}
+    player_score, player_last_hit_t, player_crossed = snapshot[("player", "tracked")]
+    assert player_score == pytest.approx(_decay(10_000) + 1.0)
+    assert player_last_hit_t == 10_000
+    assert player_crossed is False
+    assert snapshot[("rival", "tracked")] == (pytest.approx(1.0), 5_000, False)
+
+
+def test_snapshot_of_an_untouched_tracker_is_empty() -> None:
+    assert MotifTracker().snapshot() == {}
+
+
+def test_restore_seeds_a_pair_without_going_through_record_hit() -> None:
+    tracker = MotifTracker()
+    motif = _motif(threshold=99.0)
+
+    tracker.restore("player", "tracked", score=5.0, last_hit_t=1_000, crossed=True)
+
+    assert tracker.score("player", motif, 1_000) == pytest.approx(5.0)
+    assert tracker.snapshot() == {("player", "tracked"): (5.0, 1_000, True)}
+
+
+def test_restore_then_record_hit_decays_from_the_seeded_score() -> None:
+    tracker = MotifTracker()
+    motif = _motif(threshold=99.0)
+
+    tracker.restore("player", "tracked", score=5.0, last_hit_t=1_000, crossed=False)
+    tracker.record_hit("player", motif, _hit(1), 11_000)
+
+    assert tracker.score("player", motif, 11_000) == pytest.approx(5.0 * _decay(10_000) + 1.0)
+
+
+def test_restore_then_tick_can_rearm_a_crossed_pair() -> None:
+    tracker = MotifTracker()
+    motif = _motif()
+
+    tracker.restore("player", "tracked", score=2.0, last_hit_t=0, crossed=True)
+
+    # Still latched while the decayed score holds above half the threshold.
+    tracker.tick("player", motif, 1_000)
+    assert tracker.snapshot()[("player", "tracked")][2] is True
+
+    # Decay far enough and the existing re-arm math releases the latch.
+    tracker.tick("player", motif, 200_000)
+    assert tracker.snapshot()[("player", "tracked")][2] is False
+
+
+def test_restore_of_a_never_hit_pair_scores_zero() -> None:
+    tracker = MotifTracker()
+    motif = _motif()
+
+    tracker.restore("player", "tracked", score=3.0, last_hit_t=None, crossed=False)
+
+    assert tracker.score("player", motif, 1_000) == 0.0
