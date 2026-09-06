@@ -87,7 +87,7 @@ func test_the_telegraph_resolves_into_a_strike() -> void:
 func test_resolved_attacks_alternate_sweep_and_swing() -> void:
 	var shapes: Array = []
 	for _round in 4:
-		shapes.append(_run_one_attack_cycle())
+		shapes.append(TestSupport.run_one_attack_cycle(_enemy, _player))
 	(
 		assert_array(shapes)
 		. override_failure_message(
@@ -173,14 +173,6 @@ func test_the_enemy_returns_to_idle_when_the_target_leaves_aggro_range() -> void
 	assert_int(_enemy.state).is_equal(EnemySquare.State.IDLE)
 	assert_vector(_enemy.movement_component.input_direction).is_equal(Vector2.ZERO)
 	assert_float(_enemy.movement_component.speed_scale).is_equal_approx(1.0, 0.001)
-
-
-func _run_one_attack_cycle() -> String:
-	_enemy.begin_telegraph(0, _player)
-	var shape := _enemy.next_shape
-	_enemy.tick(_enemy.telegraph_params.ms_for_tier(0) / 1000.0)
-	_enemy.tick(STEP)
-	return shape
 
 
 func _strike_events() -> Array:

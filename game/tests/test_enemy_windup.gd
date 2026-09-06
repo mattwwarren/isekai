@@ -6,8 +6,6 @@ extends GdUnitTestSuite
 # flashes, and the shape the attack will take is previewed. All of it is a pure
 # function of the state machine, so the suite reads it without a viewport.
 
-const STEP := 1.0 / 60.0
-
 
 func before_test() -> void:
 	EventSink.clear()
@@ -51,7 +49,7 @@ func test_the_outline_width_tracks_telegraph_progress() -> void:
 func test_telegraph_end_restores_the_squash_and_the_outline() -> void:
 	var fixture := _fixture()
 	var enemy: EnemySquare = fixture["enemy"]
-	_run_one_attack_cycle(enemy, fixture["player"])
+	TestSupport.run_one_attack_cycle(enemy, fixture["player"])
 
 	assert_int(enemy.state).is_equal(EnemySquare.State.COOLDOWN)
 	(
@@ -119,7 +117,7 @@ func test_there_is_no_preview_outside_a_telegraph() -> void:
 	var preview: WindupPreview = enemy.get_node("WindupPreview")
 
 	assert_str(preview.preview_kind()).is_equal(WindupPreview.KIND_NONE)
-	_run_one_attack_cycle(enemy, fixture["player"])
+	TestSupport.run_one_attack_cycle(enemy, fixture["player"])
 	(
 		assert_str(preview.preview_kind())
 		. override_failure_message("the preview outlived the tell it was previewing")
@@ -213,9 +211,3 @@ func _fixture() -> Dictionary:
 	enemy.global_position = player.global_position - Vector2(20.0, 0.0)
 	enemy.aim_at(player)
 	return {"player": player, "enemy": enemy}
-
-
-func _run_one_attack_cycle(enemy: EnemySquare, player: PlayerActor) -> void:
-	enemy.begin_telegraph(0, player)
-	enemy.tick(enemy.telegraph_params.ms_for_tier(0) / 1000.0)
-	enemy.tick(STEP)
