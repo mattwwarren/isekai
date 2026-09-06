@@ -19,8 +19,6 @@ const RECONCILE_EPSILON := 24.0
 ## an identity rather than a disposition reading like every other body's.
 const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
 const CAMERA_SMOOTHING_SPEED := 8.0
-## Half the 24x24 body, so the tick sits on the edge it points at.
-const FACING_TICK_RADIUS_PX := 12.0
 
 var social_menu_open := false
 ## Movement input zeroes the instant a key is released, but a standing player
@@ -78,7 +76,10 @@ func _attach_local_camera() -> void:
 
 func _update_body_visual() -> void:
 	super()
-	_facing_tick.position = _body_rest_position_center() + facing_direction * FACING_TICK_RADIUS_PX
+	# Half the body's own size, so the tick sits on the edge it points at even
+	# if the body's dimensions ever change — no separate constant to drift.
+	var facing_tick_radius_px := _body.size.x * 0.5
+	_facing_tick.position = _body_rest_position_center() + facing_direction * facing_tick_radius_px
 
 
 ## `_body_rest_position` is the ColorRect's top-left corner; the tick orbits
