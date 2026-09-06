@@ -1,19 +1,15 @@
 class_name FeedbackParams
 extends Resource
 
-## The numbers behind what a fight *looks* like — bar geometry, how hard a will
-## reading is tinted, how long a lost hit-point takes to drain, and the enemy's
-## wind-up pose. Playtest round 1 could read none of it, and every one of these
-## is a value that wants retuning against a person rather than a test, so they
-## live in a resource an operator can edit instead of as constants in four
-## different scripts.
+## The numbers behind what a fight *looks* like — bar outline and tint, how
+## hard a will reading is tinted, how long a lost hit-point takes to drain, and
+## the enemy's wind-up pose. Playtest round 1 could read none of it, and every
+## one of these is a value that wants retuning against a person rather than a
+## test, so they live in a resource an operator can edit instead of as
+## constants in four different scripts. Bar geometry itself (26x4px, 2px gap)
+## is scene data on `enemy_square.tscn`/`player_actor.tscn`, not a tunable
+## here, matching every other geometry value in this repo.
 
-## 26x4px with 2px of clear air between them. The bars sit over a 24px body, so
-## they are deliberately a little wider than the square they belong to — at 3px
-## tall they read as one smeared line rather than three readings.
-@export var bar_width_px: float = 26.0
-@export var bar_height_px: float = 4.0
-@export var bar_gap_px: float = 2.0
 ## Near-black rather than black: the outline is what separates a bar from the
 ## arena floor behind it, and a pure black reads as a hole at this size.
 @export var bar_outline_width_px: float = 1.0
