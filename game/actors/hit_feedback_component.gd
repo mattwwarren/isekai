@@ -120,7 +120,7 @@ func _on_struck(amount: float) -> void:
 	# pool. The two are independent readings of one hit and neither reads the
 	# other's state.
 	_play_knockback(profile)
-	_shake_camera(feedback_params.camera_shake_hp_px)
+	_shake_camera(feedback_params.camera_shake_hp_px, profile.hit_stop_ms)
 	DamageNumbers.request(_actor, amount, "hp", profile.number_color)
 
 
@@ -132,7 +132,7 @@ func _on_will_hit(amount: float) -> void:
 	if HitStop.is_headless_server():
 		return
 	_play_shiver(profile)
-	_shake_camera(feedback_params.camera_shake_will_px)
+	_shake_camera(feedback_params.camera_shake_will_px, profile.hit_stop_ms)
 	DamageNumbers.request(_actor, amount, "will", profile.number_color)
 
 
@@ -198,16 +198,22 @@ func _play_shiver(profile: FeedbackParams.WillProfile) -> void:
 ##
 ## Drives `offset` rather than `position`, which is where the camera lead lives —
 ## the two readings of one frame never write the same property.
-func _shake_camera(magnitude_px: float) -> void:
+##
+## Waits the freeze out first, for the reason `_restart_tween` spells out below:
+## `HitStop` holds the same hit by disabling viewport updates, and a shake played
+## behind a viewport that is not drawing is a shake nobody sees. At a 60ms freeze
+## against a 120ms shake that would be half of it spent invisible.
+func _shake_camera(magnitude_px: float, freeze_ms: int) -> void:
 	var camera := _actor.get_node_or_null("Camera2D") as Camera2D
 	if camera == null:
 		return
 	_camera_shake_px = magnitude_px
-	_camera_shake_until_ms = Time.get_ticks_msec() + feedback_params.camera_shake_ms
+	_camera_shake_until_ms = (Time.get_ticks_msec() + freeze_ms + feedback_params.camera_shake_ms)
 	if camera_shake_tween != null and camera_shake_tween.is_valid():
 		camera_shake_tween.kill()
 	camera.offset = Vector2.ZERO
 	camera_shake_tween = create_tween()
+	camera_shake_tween.tween_interval(_ms(freeze_ms))
 	var leg_seconds := _ms(feedback_params.camera_shake_ms) / float(CAMERA_SHAKE_STEPS)
 	for step in CAMERA_SHAKE_STEPS:
 		# The last leg lands on zero, so the shake always hands the camera back

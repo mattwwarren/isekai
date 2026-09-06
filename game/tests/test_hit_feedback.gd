@@ -483,11 +483,14 @@ func test_a_landed_strike_shakes_the_local_players_camera_by_the_hp_shake_px() -
 		. override_failure_message("an hp hit shakes by the hp magnitude, not the will one")
 		. is_equal_approx(params.camera_shake_hp_px, 0.001)
 	)
+	# The shake waits the hit-stop freeze out before it starts, the same way the
+	# knockback lurch does, so its window covers both.
+	var window := params.strike.hit_stop_ms + params.camera_shake_ms
 	var remaining := component._camera_shake_until_ms - Time.get_ticks_msec()
 	(
 		assert_int(remaining)
-		. override_failure_message("the shake runs for the params' camera_shake_ms")
-		. is_between(params.camera_shake_ms - 60, params.camera_shake_ms)
+		. override_failure_message("the shake runs for the freeze plus the params' camera_shake_ms")
+		. is_between(window - 60, window)
 	)
 
 
@@ -522,6 +525,40 @@ func test_a_landed_will_hit_shakes_the_local_players_camera_by_the_will_shake_px
 		assert_float(params.camera_shake_will_px)
 		. override_failure_message("a social hit that shook as hard as a strike would read as one")
 		. is_less(params.camera_shake_hp_px)
+	)
+
+
+## The same bug the knockback lurch already has a case for, one channel over: the
+## freeze disables viewport updates, so a shake that started under it would spend
+## half its 120ms behind a picture that is not drawing. Stepped on the tween's own
+## clock rather than on real frames, for the same reason that case is.
+func test_the_camera_shake_waits_out_the_hit_stop_freeze() -> void:
+	var params := _feedback_params()
+	var camera := _player.get_node_or_null("Camera2D") as Camera2D
+	(
+		assert_object(camera)
+		. override_failure_message("this case needs a camera on the struck body to shake")
+		. is_not_null()
+	)
+	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
+	var component := _player.hit_feedback_component
+	component._process(0.0)
+	var tween := component.camera_shake_tween
+	assert_object(tween).is_not_null()
+	tween.pause()
+
+	tween.custom_step(params.strike.hit_stop_ms / 1000.0 * 0.9)
+	(
+		assert_float(camera.offset.length())
+		. override_failure_message("a shake spent behind a frozen viewport is a shake nobody sees")
+		. is_equal_approx(0.0, 0.001)
+	)
+
+	tween.custom_step(params.strike.hit_stop_ms / 1000.0 * 0.1 + params.camera_shake_ms / 1000.0)
+	(
+		assert_float(camera.offset.length())
+		. override_failure_message("the shake has to hand the camera back where it found it")
+		. is_equal_approx(0.0, 0.001)
 	)
 
 
