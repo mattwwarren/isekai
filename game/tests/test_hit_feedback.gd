@@ -44,7 +44,7 @@ func test_a_landed_strike_flashes_knocks_back_and_spawns_one_number() -> void:
 	)
 	await _settle()
 
-	var remaining := _player._flash_until_ms - Time.get_ticks_msec()
+	var remaining := _player.hit_feedback_component._flash_until_ms - Time.get_ticks_msec()
 	(
 		assert_int(remaining)
 		. override_failure_message("a struck body flashes for the strike profile's flash_ms")
@@ -54,7 +54,7 @@ func test_a_landed_strike_flashes_knocks_back_and_spawns_one_number() -> void:
 		self, _body_of(_player).color, params.strike.flash_color, "a struck body flashes white"
 	)
 	(
-		assert_int(_player._will_flash_until_ms)
+		assert_int(_player.hit_feedback_component._will_flash_until_ms)
 		. override_failure_message("a strike must never touch the will bar's flash (R4)")
 		. is_equal(0)
 	)
@@ -111,11 +111,11 @@ func test_a_landed_will_hit_shivers_in_place_and_spawns_a_blue_number() -> void:
 	await _settle()
 
 	(
-		assert_int(_enemy._flash_until_ms)
+		assert_int(_enemy.hit_feedback_component._flash_until_ms)
 		. override_failure_message("a social verb must never whiten the body (R4)")
 		. is_equal(0)
 	)
-	var remaining := _enemy._will_flash_until_ms - Time.get_ticks_msec()
+	var remaining := _enemy.hit_feedback_component._will_flash_until_ms - Time.get_ticks_msec()
 	(
 		assert_int(remaining)
 		. override_failure_message("a will hit flashes the bar for the will profile's flash_ms")
@@ -192,7 +192,7 @@ func test_hit_stop_is_longer_on_a_parry_success() -> void:
 	)
 	# A parry is a defensive success, not damage taken: nothing lands, so none of
 	# the struck-body channels may fire.
-	assert_int(_player._flash_until_ms).is_equal(0)
+	assert_int(_player.hit_feedback_component._flash_until_ms).is_equal(0)
 	assert_int(DamageNumbers.live_count()).is_equal(0)
 
 
@@ -245,12 +245,12 @@ func test_two_hits_in_one_frame_each_flash_and_number_but_hit_stop_arms_once() -
 	await _settle()
 
 	(
-		assert_int(_player._flash_until_ms)
+		assert_int(_player.hit_feedback_component._flash_until_ms)
 		. override_failure_message("the struck player still gets its own flash")
 		. is_greater(0)
 	)
 	(
-		assert_int(_enemy._flash_until_ms)
+		assert_int(_enemy.hit_feedback_component._flash_until_ms)
 		. override_failure_message("the struck enemy still gets its own flash")
 		. is_greater(0)
 	)

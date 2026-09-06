@@ -77,14 +77,6 @@ var last_hit_from_position := Vector2.ZERO
 var last_parry_at_ms := 0
 
 var _will_bar_fill: StyleBoxFlat = null
-## Wall-clock deadlines, the same convention the guard windows use. Kept as two
-## independent pairs because R4 keeps the two channels apart: a strike whitens
-## the body and never touches the will bar, a social verb flashes the will bar
-## and never touches the body.
-var _flash_until_ms := 0
-var _flash_color := Color.WHITE
-var _will_flash_until_ms := 0
-var _will_flash_color := WILL_BAR_FILL_COLOR
 
 @onready var movement_component: MovementComponent = $MovementComponent
 @onready var stamina_component: StaminaComponent = $StaminaComponent
@@ -264,21 +256,6 @@ func take_damage(amount: float) -> void:
 	hp = maxf(0.0, hp - amount)
 
 
-## The struck-body flash's write path. Kept on `Actor` rather than left to a
-## sibling component reaching into `_flash_color`/`_flash_until_ms` directly —
-## those stay this body's own implementation detail, the same as every other
-## private field here.
-func flash_body(color: Color, until_ms: int) -> void:
-	_flash_color = color
-	_flash_until_ms = until_ms
-
-
-## Same idea as `flash_body`, for the will bar's flash instead of the body.
-func flash_will_bar(color: Color, until_ms: int) -> void:
-	_will_flash_color = color
-	_will_flash_until_ms = until_ms
-
-
 ## Sibling bodies. B1's arena is one flat container, so an actor's neighbours
 ## are exactly the other Actors under the same parent.
 func peers() -> Array:
@@ -321,8 +298,8 @@ func _update_body_visual() -> void:
 	# still flashes at full strength. Overriding here rather than in
 	# `body_color()` is what lets the player flash at all — its own override
 	# returns an identity colour that ignores everything else about the body.
-	if Time.get_ticks_msec() < _flash_until_ms:
-		_body.color = _flash_color
+	if hit_feedback_component.is_body_flashing():
+		_body.color = hit_feedback_component.body_flash_color()
 	_body.position = _body_rest_position + Vector2(0.0, height_offset())
 
 
@@ -349,8 +326,8 @@ func _style_bars() -> void:
 func _will_bar_fill_color() -> Color:
 	# The flash outranks the disposition tint for as long as it runs: what a
 	# social verb just did to this bar is more urgent than how the square feels.
-	if Time.get_ticks_msec() < _will_flash_until_ms:
-		return _will_flash_color
+	if hit_feedback_component.is_will_bar_flashing():
+		return hit_feedback_component.will_bar_flash_color()
 	if disposition >= 0.0:
 		return WILL_BAR_FILL_COLOR.lerp(WILL_BAR_FRIENDLY_COLOR, minf(disposition, 1.0))
 	return WILL_BAR_FILL_COLOR.lerp(WILL_BAR_HOSTILE_COLOR, minf(-disposition, 1.0))

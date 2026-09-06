@@ -28,6 +28,16 @@ var _prev_hp := 0.0
 var _prev_will := 0.0
 var _prev_parry_at_ms := 0
 
+## Wall-clock deadlines, the same convention the guard windows use. Kept as two
+## independent pairs because R4 keeps the two channels apart: a strike whitens
+## the body and never touches the will bar, a social verb flashes the will bar
+## and never touches the body. Owned here rather than on `Actor` — this
+## component is the sole writer, `Actor` only ever needs the read.
+var _flash_until_ms := 0
+var _flash_color := Color.WHITE
+var _will_flash_until_ms := 0
+var _will_flash_color := Actor.WILL_BAR_FILL_COLOR
+
 @onready var _actor := get_parent() as Actor
 @onready var _visual_offset := _actor.get_node_or_null("VisualOffset") as Node2D
 
@@ -59,10 +69,27 @@ func is_offset_tween_running() -> bool:
 	return offset_tween != null and offset_tween.is_valid() and offset_tween.is_running()
 
 
+func is_body_flashing() -> bool:
+	return Time.get_ticks_msec() < _flash_until_ms
+
+
+func body_flash_color() -> Color:
+	return _flash_color
+
+
+func is_will_bar_flashing() -> bool:
+	return Time.get_ticks_msec() < _will_flash_until_ms
+
+
+func will_bar_flash_color() -> Color:
+	return _will_flash_color
+
+
 func _on_struck(amount: float) -> void:
 	var profile := feedback_params.strike
 	HitStop.trigger(profile.hit_stop_ms)
-	_actor.flash_body(profile.flash_color, Time.get_ticks_msec() + profile.flash_ms)
+	_flash_color = profile.flash_color
+	_flash_until_ms = Time.get_ticks_msec() + profile.flash_ms
 	DamageNumbers.request(_actor, amount, "hp", profile.number_color)
 	_play_knockback(profile)
 
@@ -70,7 +97,8 @@ func _on_struck(amount: float) -> void:
 func _on_will_hit(amount: float) -> void:
 	var profile := feedback_params.will
 	HitStop.trigger(profile.hit_stop_ms)
-	_actor.flash_will_bar(profile.flash_color, Time.get_ticks_msec() + profile.flash_ms)
+	_will_flash_color = profile.flash_color
+	_will_flash_until_ms = Time.get_ticks_msec() + profile.flash_ms
 	DamageNumbers.request(_actor, amount, "will", profile.number_color)
 	_play_shiver(profile)
 
