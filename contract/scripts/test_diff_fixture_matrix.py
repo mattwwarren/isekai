@@ -29,24 +29,24 @@ OTHER_KEY = "motif/invalid/missing_kind.json"
 
 class DiffTests(unittest.TestCase):
     def test_diff_reports_verdict_mismatch(self) -> None:
-        problems = diff_fixture_matrix.diff({KEY: True}, {KEY: False})
+        problems = diff_fixture_matrix.diff(oracle={KEY: True}, game={KEY: False})
 
         self.assertEqual(problems, [f"{KEY}: oracle=True game=False"])
 
     def test_diff_reports_oracle_only_key(self) -> None:
-        problems = diff_fixture_matrix.diff({KEY: True, OTHER_KEY: False}, {KEY: True})
+        problems = diff_fixture_matrix.diff(oracle={KEY: True, OTHER_KEY: False}, game={KEY: True})
 
         self.assertEqual(problems, [f"only the oracle judged {OTHER_KEY}"])
 
     def test_diff_reports_game_only_key(self) -> None:
-        problems = diff_fixture_matrix.diff({KEY: True}, {KEY: True, OTHER_KEY: False})
+        problems = diff_fixture_matrix.diff(oracle={KEY: True}, game={KEY: True, OTHER_KEY: False})
 
         self.assertEqual(problems, [f"only the game judged {OTHER_KEY}"])
 
     def test_diff_agrees_on_matching_matrices(self) -> None:
         matrix = {KEY: True, OTHER_KEY: False}
 
-        self.assertEqual(diff_fixture_matrix.diff(dict(matrix), dict(matrix)), [])
+        self.assertEqual(diff_fixture_matrix.diff(oracle=dict(matrix), game=dict(matrix)), [])
 
 
 class MatrixFileTestCase(unittest.TestCase):
@@ -74,7 +74,9 @@ class MatrixFileTestCase(unittest.TestCase):
 
 class LoadTests(MatrixFileTestCase):
     def test_load_reads_field_and_casts_bool(self) -> None:
-        oracle_path, game_path = self.write_pair({KEY: True, OTHER_KEY: False}, {KEY: True, OTHER_KEY: False})
+        oracle_path, game_path = self.write_pair(
+            oracle={KEY: True, OTHER_KEY: False}, game={KEY: True, OTHER_KEY: False}
+        )
 
         oracle = diff_fixture_matrix._load(oracle_path, diff_fixture_matrix.ORACLE_FIELD)
         game = diff_fixture_matrix._load(game_path, diff_fixture_matrix.GAME_FIELD)
@@ -93,7 +95,7 @@ class LoadTests(MatrixFileTestCase):
 
     def test_load_rejects_the_same_matrix_handed_to_both_sides(self) -> None:
         """The differing field names are the anti-footgun; prove they bite."""
-        oracle_path, _ = self.write_pair({KEY: True}, {KEY: True})
+        oracle_path, _ = self.write_pair(oracle={KEY: True}, game={KEY: True})
 
         with self.assertRaises(SystemExit):
             diff_fixture_matrix._load(oracle_path, diff_fixture_matrix.GAME_FIELD)
@@ -107,7 +109,9 @@ class MainTests(MatrixFileTestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_main_returns_zero_and_prints_agreement(self) -> None:
-        oracle_path, game_path = self.write_pair({KEY: True, OTHER_KEY: False}, {KEY: True, OTHER_KEY: False})
+        oracle_path, game_path = self.write_pair(
+            oracle={KEY: True, OTHER_KEY: False}, game={KEY: True, OTHER_KEY: False}
+        )
 
         code, stdout, _ = self.run_main(oracle_path, game_path)
 
@@ -115,7 +119,7 @@ class MainTests(MatrixFileTestCase):
         self.assertIn("2 fixtures, both sides agree", stdout)
 
     def test_main_returns_one_on_mismatch(self) -> None:
-        oracle_path, game_path = self.write_pair({KEY: True}, {KEY: False})
+        oracle_path, game_path = self.write_pair(oracle={KEY: True}, game={KEY: False})
 
         code, _, stderr = self.run_main(oracle_path, game_path)
 
@@ -124,7 +128,7 @@ class MainTests(MatrixFileTestCase):
         self.assertIn(f"{KEY}: oracle=True game=False", stderr)
 
     def test_main_returns_one_on_empty_oracle_matrix(self) -> None:
-        oracle_path, game_path = self.write_pair({}, {KEY: True})
+        oracle_path, game_path = self.write_pair(oracle={}, game={KEY: True})
 
         code, _, stderr = self.run_main(oracle_path, game_path)
 
