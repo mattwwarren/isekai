@@ -140,6 +140,41 @@ def count_actor_event_window_locks(engine: AsyncEngine) -> Generator[ForUpdateCo
     yield from _for_update_counter(engine, table="actor_event_window")
 
 
+def _update_statement_counter(engine: AsyncEngine, table: str) -> Generator[ForUpdateCounter]:
+    """Same listener shape as ``_for_update_counter``, but for plain ``UPDATE`` statements.
+
+    Scoped to one table for the same reason ``count_actor_event_window_locks``
+    is: a batch that touches more than one table needs to tell them apart.
+    """
+    counter = ForUpdateCounter()
+
+    def _on_execute(
+        _conn: Connection,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        upper = statement.upper()
+        if upper.startswith("UPDATE") and table.upper() in upper:
+            counter.count += 1
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _on_execute)
+    yield counter
+    event.remove(engine.sync_engine, "before_cursor_execute", _on_execute)
+
+
+@pytest.fixture
+def count_floor_record_updates(engine: AsyncEngine) -> Generator[ForUpdateCounter]:
+    """Count ``UPDATE floor_record`` statements issued on the test engine.
+
+    Independent of any log assertion: proves the fill-on-read write itself
+    happens once across repeated reads, not just that the log line does.
+    """
+    yield from _update_statement_counter(engine, table="floor_record")
+
+
 @pytest.fixture
 async def org_a_with_user_a(session: AsyncSession) -> tuple[Organization, User, Membership]:
     """Organization A with User A as a member.

@@ -20,6 +20,7 @@ from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSo
 from isekai_oracle.floors.service import generate_floor, on_floor_entered, read_floor, seed_for_world
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.helpers import capture_logs, logged_events
+from isekai_oracle.tests.integration.conftest import ForUpdateCounter
 
 WORLD = "world-1"
 OTHER_WORLD = "world-2"
@@ -335,7 +336,10 @@ class TestReadFloor:
 
     @pytest.mark.asyncio
     async def test_a_repeat_read_of_a_filled_document_does_not_log_or_write_again(
-        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+        self,
+        session: AsyncSession,
+        legacy_floor_record: LegacyFloorFactory,
+        count_floor_record_updates: ForUpdateCounter,
     ) -> None:
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
 
@@ -345,3 +349,4 @@ class TestReadFloor:
 
         assert first == second
         assert sum(1 for record in records if record.getMessage() == "floor_document_filled") == 1
+        assert count_floor_record_updates.count == 1
