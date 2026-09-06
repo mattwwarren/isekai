@@ -9,12 +9,13 @@ extends Actor
 ## The radial's four wedges while `social_menu` is held, as the angle each one
 ## is drawn at — the menu *is* the movement stick, redirected, so up is
 ## persuade, right intimidate, and so round. Godot's +y runs down the screen, so
-## up is the negative quarter-turn.
+## up is the negative quarter-turn. Keyed off `SocialVerbs` rather than spelled
+## out here — see that file for why.
 const WEDGE_ANGLES := {
-	"persuade": -PI * 0.5,
-	"intimidate": 0.0,
-	"deceive": PI * 0.5,
-	"soothe": PI,
+	SocialVerbs.PERSUADE: -PI * 0.5,
+	SocialVerbs.INTIMIDATE: 0.0,
+	SocialVerbs.DECEIVE: PI * 0.5,
+	SocialVerbs.SOOTHE: PI,
 }
 ## How far the stick has to leave centre before it counts as an aim. Below it
 ## the menu is open with nothing selected, which is what makes releasing on
@@ -103,8 +104,8 @@ static func wedge_for_input(vector: Vector2) -> String:
 	if vector.length() < SOCIAL_AIM_DEAD_ZONE:
 		return ""
 	if absf(vector.x) > absf(vector.y):
-		return "intimidate" if vector.x > 0.0 else "soothe"
-	return "deceive" if vector.y > 0.0 else "persuade"
+		return SocialVerbs.INTIMIDATE if vector.x > 0.0 else SocialVerbs.SOOTHE
+	return SocialVerbs.DECEIVE if vector.y > 0.0 else SocialVerbs.PERSUADE
 
 
 func is_local_player() -> bool:

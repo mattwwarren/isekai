@@ -163,16 +163,17 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 
 
 ## The colour for one of the four wedge verbs, so the drawn menu asks for a verb
-## rather than carrying its own map from verb name to field.
+## rather than carrying its own map from verb name to field. Matched against
+## `SocialVerbs` rather than re-spelled here — see that file for why.
 func social_wedge_color(verb: String) -> Color:
 	match verb:
-		"persuade":
+		SocialVerbs.PERSUADE:
 			return social_wedge_persuade_color
-		"intimidate":
+		SocialVerbs.INTIMIDATE:
 			return social_wedge_intimidate_color
-		"deceive":
+		SocialVerbs.DECEIVE:
 			return social_wedge_deceive_color
-		"soothe":
+		SocialVerbs.SOOTHE:
 			return social_wedge_soothe_color
 		_:
 			return Color.WHITE
