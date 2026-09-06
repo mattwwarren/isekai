@@ -212,6 +212,45 @@ class TestDormancy:
         assert reloaded.proficiency < DORMANCY_FLOOR
         assert reloaded.dormant is True
 
+    @pytest.mark.asyncio
+    async def test_a_dormant_skill_reaches_the_floor_no_slower_than_an_awake_one(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """The comparative claim behind the multiplier: dormant recovery outpaces
+        a skill starting from the same proficiency that was never dormant --
+        not just "double credit" checked in isolation, as the test above does."""
+        just_below = DORMANCY_FLOOR - 1.0
+        dormant = await grant_skill(
+            "player:race-dormant",
+            dormant=True,
+            proficiency=just_below,
+            use_count=use_count_from_proficiency(just_below),
+        )
+        awake = await grant_skill(
+            "player:race-awake",
+            dormant=False,
+            proficiency=just_below,
+            use_count=use_count_from_proficiency(just_below),
+        )
+
+        dormant_fires_to_recover: int | None = None
+        awake_fires_to_recover: int | None = None
+        for fire_number in range(1, 21):
+            if dormant_fires_to_recover is None:
+                await skill_service.credit_fires(session, [_fire("player:race-dormant")])
+                if (await _reload(session, dormant)).proficiency >= DORMANCY_FLOOR:
+                    dormant_fires_to_recover = fire_number
+            if awake_fires_to_recover is None:
+                await skill_service.credit_fires(session, [_fire("player:race-awake")])
+                if (await _reload(session, awake)).proficiency >= DORMANCY_FLOOR:
+                    awake_fires_to_recover = fire_number
+            if dormant_fires_to_recover is not None and awake_fires_to_recover is not None:
+                break
+
+        assert dormant_fires_to_recover is not None
+        assert awake_fires_to_recover is not None
+        assert dormant_fires_to_recover <= awake_fires_to_recover
+
 
 class TestEvolutionThreshold:
     @pytest.mark.asyncio
