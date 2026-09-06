@@ -25,7 +25,7 @@ from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.motifs.compiler import CompiledMotif
-from isekai_oracle.motifs.engine import MotifEngine
+from isekai_oracle.motifs.engine import MotifEngine, replay
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker
 from isekai_oracle.services.motif_tracker_service import load_all, write_through
@@ -39,11 +39,23 @@ STEP_MS = 1000
 LONG_GAP_MS = 400_000
 
 REPLAY_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "motif_replay"
-# The recorded stream's first eighteen events are a parry/strike run; the rest
-# are the intimidate run that crosses ``crowd_intimidate``. Splitting inside
-# that second run is what makes the reload load-bearing: the score carried
-# across the restart is the only reason the crossing still fires.
-REPLAY_SPLIT = 21
+# The recorded stream's first eighteen events are nine parry/strike pairs for
+# ``parry_then_strike`` (a sequence motif); the rest are the intimidate run
+# that crosses ``crowd_intimidate``. The split lands between the fourth and
+# fifth pair (after ``a-strike-3``, before ``a-parry-4``) -- inside the
+# sequence run, but between two of its completed hits rather than inside one.
+#
+# The window gap: only the tracker's score is persisted across a restart, not
+# the engine's sliding window. A split landing *inside* a pair -- after a
+# parry but before its matching strike -- drops that pending step for good,
+# since the fresh engine's window comes back empty; the persisted score has
+# no way to recover a step that was never completed. Verified empirically:
+# every split that falls inside one of this fixture's nine pairs loses that
+# pair's hit and the run never reaches ``parry_then_strike``'s threshold.
+# Splitting between two already-completed pairs carries no pending step, so
+# the persisted score alone is sufficient -- that is the case this split
+# exercises.
+REPLAY_SPLIT = 8
 
 
 def _crowd_motifs() -> list[CompiledMotif]:
@@ -337,18 +349,27 @@ class TestReloadMatchesAnUninterruptedRun:
 
     @pytest.mark.asyncio
     async def test_the_recorded_stream_replays_identically_across_a_restart(
-        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+        self, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         """The ticket's acceptance criterion, against the pinned replay fixture.
 
-        Only tracker state is persisted, not the engine's sliding windows, so
-        the split lands inside the context-motif run whose evaluator reads only
-        the newest event (``evaluate_context``) -- the restart there is
-        answerable by the persisted score alone.
+        The restart falls between hits of the ``parry_then_strike`` sequence
+        run (see ``REPLAY_SPLIT``), not inside the later context-motif run --
+        this proves the persisted score is enough to carry a sequence motif's
+        progress across a restart, for the case a restart can actually land in
+        without losing an in-flight step (the window gap documented above).
+
+        ``uninterrupted`` is the ground truth and must stay DB-free: the
+        fixture's events all carry the literal actor ``"player"``, so an
+        ``ingest_batch`` here would write through to the exact
+        ``(player, motif_id)`` rows the restart scenario below also reads via
+        ``load_all`` -- a fresh row for one, contamination for the other.
+        ``replay`` folds the stream through a plain in-memory engine, which is
+        all the ground truth needs.
         """
         events = _replay_events()
 
-        uninterrupted = await MotifEngine(load_shipped_motifs()).ingest_batch(session, events)
+        uninterrupted = replay(events)
 
         async with session_maker() as restart_session:
             first_engine = MotifEngine(load_shipped_motifs())
