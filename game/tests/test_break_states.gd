@@ -4,6 +4,14 @@ extends GdUnitTestSuite
 # the bar picks which decision. Each case here tips a primed target with one
 # verb and asserts the state, its duration, and that will came back full.
 
+## The ticket's binding break-duration values, kept apart from `SocialParams`
+## so a wrong default in the resource fails this suite instead of grading
+## itself against its own mistake.
+const _EXPECTED_YIELD_DURATION_MS := 30000
+const _EXPECTED_FLEE_DURATION_MS := 12000
+const _EXPECTED_BETRAY_DURATION_MS := 15000
+const _EXPECTED_FOLLOW_DURATION_MS := 60000
+
 var _player: PlayerActor
 var _enemy: EnemySquare
 var _arena: Arena
@@ -31,7 +39,7 @@ func test_persuade_breaks_into_yield() -> void:
 
 	assert_array(ContractLoader.validate("event", event)).is_empty()
 	assert_str(_enemy.will_break_state).is_equal("yield")
-	_assert_break_lasts(_params().yield_duration_ms)
+	_assert_break_lasts(_EXPECTED_YIELD_DURATION_MS)
 	(
 		assert_float(_enemy.disposition)
 		. override_failure_message("a yield lifts a hostile disposition to at worst neutral")
@@ -71,7 +79,7 @@ func test_intimidate_below_half_hp_breaks_into_flee() -> void:
 
 	assert_array(ContractLoader.validate("event", event)).is_empty()
 	assert_str(_enemy.will_break_state).is_equal("flee")
-	_assert_break_lasts(_params().flee_duration_ms)
+	_assert_break_lasts(_EXPECTED_FLEE_DURATION_MS)
 
 
 ## Extract is the interrogation branch, so it needs something to extract. An
@@ -141,7 +149,7 @@ func test_deceive_breaks_into_betray_against_the_nearest_other_hostile() -> void
 
 	assert_array(ContractLoader.validate("event", event)).is_empty()
 	assert_str(_enemy.will_break_state).is_equal("betray")
-	_assert_break_lasts(_params().betray_duration_ms)
+	_assert_break_lasts(_EXPECTED_BETRAY_DURATION_MS)
 	assert_object(_enemy.attack_target).is_same(near)
 	(
 		assert_str(_enemy.attention_id)
@@ -165,7 +173,7 @@ func test_soothe_enters_follow_once_disposition_crosses_the_threshold() -> void:
 		attempts += 1
 
 	assert_str(_enemy.will_break_state).is_equal("follow")
-	_assert_break_lasts(params.follow_duration_ms)
+	_assert_break_lasts(_EXPECTED_FOLLOW_DURATION_MS)
 	(
 		assert_float(_enemy.will)
 		. override_failure_message("soothe never spends will, so following cannot have cost any")
@@ -183,6 +191,47 @@ func test_every_break_resets_will_to_full() -> void:
 			. override_failure_message("%s left the target broken *and* empty" % verb)
 			. is_equal_approx(_enemy.will_max, 0.001)
 		)
+
+
+## A break must reset the combat FSM, not just the will/break-state fields:
+## a square already mid-telegraph against one target that then gets deceived
+## into betraying a different one must not keep reporting the old windup as
+## incoming, and must open a fresh telegraph against the new target rather
+## than springing an unwarned strike from the stale one.
+func test_a_stale_telegraph_does_not_survive_a_break_into_betray() -> void:
+	var near := _add_enemy("enemy:near", Vector2(90.0, 0.0))
+	_prime_break(-0.5)
+	_enemy.begin_telegraph(0, _player)
+	_enemy._telegraph_filled = true
+
+	_player.verb_controller.resolve("deceive", {"target": _enemy})
+
+	assert_str(_enemy.will_break_state).is_equal("betray")
+	(
+		assert_float(_enemy.telegraph_progress())
+		. override_failure_message("the stale windup must not keep reading as a filled bar")
+		. is_equal_approx(0.0, 0.001)
+	)
+	(
+		assert_bool(_enemy.is_telegraphing_at(_player))
+		. override_failure_message(
+			"the break's new target is not the square it was telegraphing at"
+		)
+		. is_false()
+	)
+
+	_enemy.tick(0.016)
+
+	(
+		assert_bool(_enemy.is_telegraphing_at(near))
+		. override_failure_message("betrayal should open a fresh telegraph against the new target")
+		. is_true()
+	)
+	(
+		assert_float(_enemy.telegraph_progress())
+		. override_failure_message("a freshly opened telegraph should not read as already filled")
+		. is_less(1.0)
+	)
 
 
 func _params() -> SocialParams:

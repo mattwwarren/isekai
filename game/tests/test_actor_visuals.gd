@@ -148,6 +148,45 @@ func test_bar_stack_order_is_hp_above_will_above_stamina() -> void:
 		)
 
 
+## Relative ordering alone would still pass a bar shrunk to 2px or a gap closed
+## to 1px. `WillBar`/`HpBar` are the two the operator's bar-geometry comment
+## binds to a literal 24x3px, 4px-gapped-above-its-neighbor size — `StaminaBar`
+## predates this ticket and is not one of them, so only its gap to `WillBar` is
+## asserted, not its own size.
+func test_will_and_hp_bars_are_24x3px_with_a_4px_gap_above_their_neighbor() -> void:
+	for body: Actor in [TestSupport.make_player(), TestSupport.make_enemy()]:
+		var actor: Actor = auto_free(body)
+		add_child(actor)
+		var stamina := actor.get_node("StaminaBar") as Control
+		var will := actor.get_node("WillBar") as Control
+		var hp := actor.get_node("HpBar") as Control
+		_assert_bar_is_24x3(will, actor.name)
+		_assert_bar_is_24x3(hp, actor.name)
+		(
+			assert_float(stamina.offset_top - will.offset_bottom)
+			. override_failure_message("%s: will should sit 4px above stamina" % actor.name)
+			. is_equal_approx(4.0, 0.001)
+		)
+		(
+			assert_float(will.offset_top - hp.offset_bottom)
+			. override_failure_message("%s: hp should sit 4px above will" % actor.name)
+			. is_equal_approx(4.0, 0.001)
+		)
+
+
+func _assert_bar_is_24x3(bar: Control, actor_name: String) -> void:
+	(
+		assert_float(bar.offset_right - bar.offset_left)
+		. override_failure_message("%s: %s should be 24px wide" % [actor_name, bar.name])
+		. is_equal_approx(24.0, 0.001)
+	)
+	(
+		assert_float(bar.offset_bottom - bar.offset_top)
+		. override_failure_message("%s: %s should be 3px tall" % [actor_name, bar.name])
+		. is_equal_approx(3.0, 0.001)
+	)
+
+
 func test_bar_base_colors_match_the_spec() -> void:
 	var actor: Actor = auto_free(TestSupport.make_enemy())
 	add_child(actor)

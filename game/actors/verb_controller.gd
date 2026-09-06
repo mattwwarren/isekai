@@ -22,9 +22,6 @@ const DEFAULT_PERCEPTION_RANGE := 320.0
 ## The four verbs that spend will rather than hp. Soothe is in the list because
 ## it is aimed and costed like the rest, not because it damages anything.
 const SOCIAL_VERBS := ["persuade", "intimidate", "deceive", "soothe"]
-## An intimidated square that is still in reasonable shape gives up what it
-## knows instead of running; one already below this is past negotiating.
-const EXTRACT_HP_PCT := 50.0
 
 @export var verb_params: VerbParams = preload("res://resources/defaults/verb_params.tres")
 @export var social_params: SocialParams = preload("res://resources/defaults/social_params.tres")
@@ -357,7 +354,7 @@ func _break_will(verb: String, target: Actor) -> void:
 ## which case it runs too.
 func _break_into_flight(target: Actor) -> void:
 	_focus(target, _actor)
-	if target.hp_percent() >= EXTRACT_HP_PCT and target.has_rumor():
+	if target.hp_percent() >= social_params.extract_hp_pct and target.has_rumor():
 		_actor.rumors.append(target.take_rumor())
 		target.enter_break_state(SocialParams.EXTRACT_STATE, social_params.flee_duration_ms)
 		return

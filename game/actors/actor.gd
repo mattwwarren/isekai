@@ -195,6 +195,15 @@ func enter_break_state(state: String, duration_ms: int) -> void:
 	will_break_state = state
 	will_break_until_ms = Time.get_ticks_msec() + duration_ms
 	will = will_max
+	_on_break_entered()
+
+
+## Extension point for a subtype whose own state machine must not survive into
+## a break — plain on `Actor`, which has no such machine. `EnemySquare`
+## overrides it to reset a stale combat FSM state that would otherwise keep
+## computing progress against a target the break just walked away from.
+func _on_break_entered() -> void:
+	pass
 
 
 func has_rumor() -> bool:

@@ -9,10 +9,6 @@ enum State { IDLE, APPROACH, TELEGRAPH, RESOLVE, COOLDOWN }
 
 const IDLE_MS := 700
 const COOLDOWN_MS := 900
-## A follower stops short rather than pressing into the body it is following —
-## a square that walks into you reads as an attack, which is the opposite of
-## what soothing it just bought.
-const FOLLOW_DISTANCE_PX := 48.0
 
 @export
 var telegraph_params: TelegraphParams = preload("res://resources/defaults/telegraph_params.tres")
@@ -88,10 +84,11 @@ func begin_telegraph(telegraph_tier: int, target: Actor) -> void:
 
 ## `attention_id` is what an observer's attention line reads, so it has to move
 ## with the target rather than being written at only some of the places a
-## target gets assigned.
+## target gets assigned — delegated to the parent so the two definitions can
+## never drift apart.
 func aim_at(target: Actor) -> void:
 	attack_target = target
-	attention_id = "" if target == null else target.actor_id
+	super.set_attention(target)
 
 
 ## An enemy square's attention is also what it swings at, so setting one has to
@@ -113,6 +110,21 @@ func _tick_break_state() -> void:
 			_tick_following()
 		_:
 			_stop_moving()
+
+
+## `Actor.enter_break_state()`'s hook. The combat FSM is written in exactly one
+## place, `_enter()` — everywhere else, per that function's own comment, is
+## meant to only ever have gotten there through it. A break bypasses `_enter()`
+## entirely, so without this a stale `TELEGRAPH`/`COOLDOWN` would survive the
+## whole break: `telegraph_progress()` would keep reporting a filled bar and
+## `is_telegraphing_at()` would keep claiming an incoming attack that will
+## never resolve. Resetting to `IDLE` here — not through `_enter()`, which also
+## calls `_stop_moving()` — lets each break-state tick branch keep driving its
+## own movement while still making a fresh in-range decision next tick.
+func _on_break_entered() -> void:
+	state = State.IDLE
+	_elapsed_ms = 0.0
+	_telegraph_filled = false
 
 
 ## Back to a plain hostile square with nothing carried over: the affordance
@@ -138,7 +150,8 @@ func _flee_from(pursuer: Actor) -> void:
 
 
 func _tick_following() -> void:
-	if attack_target == null or edge_distance_to(attack_target) <= FOLLOW_DISTANCE_PX:
+	var follow_distance := verb_controller.social_params.follow_distance_px
+	if attack_target == null or edge_distance_to(attack_target) <= follow_distance:
 		_stop_moving()
 		return
 	_approach(attack_target)

@@ -31,3 +31,10 @@ const FOLLOW_STATE := "follow"
 @export var observed_by_ttl_ms: int = 20000
 ## WIS defends the player against a social verb as a flat (1 - WIS/divisor).
 @export var wis_divisor: float = 200.0
+## An intimidated square that is still in reasonable shape gives up what it
+## knows instead of running; one already below this is past negotiating.
+@export var extract_hp_pct: float = 50.0
+## A follower stops short rather than pressing into the body it is following —
+## a square that walks into you reads as an attack, which is the opposite of
+## what soothing it just bought.
+@export var follow_distance_px: float = 48.0

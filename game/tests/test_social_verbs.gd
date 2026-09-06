@@ -5,6 +5,14 @@ extends GdUnitTestSuite
 # already feels about you — soothe is the odd one out and moves disposition
 # instead of ever touching will.
 
+## The ticket's binding formula values, kept apart from `SocialParams` so a
+## wrong default in the resource fails this suite instead of grading itself
+## against its own mistake.
+const _EXPECTED_SOOTHE_GAIN := 0.15
+const _EXPECTED_DECEIVE_MULTIPLIER := 0.5
+const _EXPECTED_WIS_DIVISOR := 200.0
+const _EXPECTED_OBSERVED_TTL_MS := 20000
+
 var _player: PlayerActor
 var _enemy: EnemySquare
 var _arena: Arena
@@ -68,7 +76,7 @@ func test_deceive_is_halved_when_the_target_has_the_deceiver_observed() -> void:
 	(
 		assert_float(_enemy.will_max - _enemy.will)
 		. override_failure_message("a deceiver the target is already watching lands at half power")
-		. is_equal_approx(spec.power * params.deceive_observed_multiplier, 0.001)
+		. is_equal_approx(spec.power * _EXPECTED_DECEIVE_MULTIPLIER, 0.001)
 	)
 
 
@@ -83,7 +91,7 @@ func test_soothe_never_damages_will_but_raises_disposition_by_the_configured_gai
 	(
 		assert_float(_enemy.disposition)
 		. override_failure_message("soothe moves disposition by the configured gain")
-		. is_equal_approx(-0.5 + _params().soothe_disposition_gain, 0.001)
+		. is_equal_approx(-0.5 + _EXPECTED_SOOTHE_GAIN, 0.001)
 	)
 
 
@@ -97,7 +105,7 @@ func test_soothe_cannot_push_disposition_past_the_contract_range() -> void:
 
 func test_observe_marks_observed_by_with_a_20s_expiry_and_costs_no_will() -> void:
 	_reset_target(-1.0)
-	var ttl := _params().observed_by_ttl_ms
+	var ttl := _EXPECTED_OBSERVED_TTL_MS
 	var at_ms := Time.get_ticks_msec()
 	_player.verb_controller.resolve("observe", {"target": _enemy})
 
@@ -130,7 +138,7 @@ func test_an_expired_observation_no_longer_counts() -> void:
 ## with one, which is C4's job.
 func test_wis_defense_reduces_social_damage_to_the_player() -> void:
 	var spec := _spec("intimidate")
-	var divisor := _params().wis_divisor
+	var divisor := _EXPECTED_WIS_DIVISOR
 	for wis: float in [0.0, 100.0, 200.0]:
 		_enemy.stamina_component.reset()
 		_enemy.cooldowns.clear()
