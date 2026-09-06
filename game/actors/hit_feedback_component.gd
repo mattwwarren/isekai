@@ -15,14 +15,28 @@ extends Node
 ## number), a will drop is a social hit (blue bar flash, shiver in place, blue
 ## number). One tick produces at most one of them.
 
-@export
-var feedback_params: FeedbackParams = preload("res://resources/defaults/feedback_params.tres")
+## How many legs the shake is cut into before it settles. Enough that the jitter
+## reads as a rattle rather than as one shove, few enough that a 120ms shake
+## does not spend its whole budget on tween bookkeeping.
+const CAMERA_SHAKE_STEPS := 5
+
+## Read off the actor rather than exported again here. `Actor` already owns a
+## per-instance copy (it duplicates the default resource in its own `_ready`),
+## and a second export meant two independently-duplicated copies of the same
+## numbers on one body — so an operator retuning one of them changed half the
+## feedback.
+var feedback_params: FeedbackParams:
+	get:
+		return _actor.feedback_params
 
 ## The peak displacement the current offset tween is aiming for. Kept because a
 ## tween's intermediate values are not a stable thing to assert on, but the
 ## shape it was asked for is.
 var last_offset_target := Vector2.ZERO
 var offset_tween: Tween = null
+## Its own tween instance rather than a leg on `offset_tween`: the shake drives
+## the camera and the lurch drives the body, and one hit plays both at once.
+var camera_shake_tween: Tween = null
 
 var _prev_hp := 0.0
 var _prev_will := 0.0
@@ -37,13 +51,14 @@ var _flash_until_ms := 0
 var _flash_color := Color.WHITE
 var _will_flash_until_ms := 0
 var _will_flash_color := Actor.WILL_BAR_FILL_COLOR
+var _camera_shake_until_ms := 0
+var _camera_shake_px := 0.0
 
 @onready var _actor := get_parent() as Actor
 @onready var _visual_offset := _actor.get_node_or_null("VisualOffset") as Node2D
 
 
 func _ready() -> void:
-	feedback_params = feedback_params.duplicate(true)
 	_prev_hp = _actor.hp
 	_prev_will = _actor.will
 	_prev_parry_at_ms = _actor.last_parry_at_ms
@@ -85,6 +100,14 @@ func will_bar_flash_color() -> Color:
 	return _will_flash_color
 
 
+func is_camera_shaking() -> bool:
+	return Time.get_ticks_msec() < _camera_shake_until_ms
+
+
+func camera_shake_magnitude_px() -> float:
+	return _camera_shake_px
+
+
 func _on_struck(amount: float) -> void:
 	var profile := feedback_params.strike
 	HitStop.trigger(profile.hit_stop_ms)
@@ -97,6 +120,7 @@ func _on_struck(amount: float) -> void:
 	# pool. The two are independent readings of one hit and neither reads the
 	# other's state.
 	_play_knockback(profile)
+	_shake_camera(feedback_params.camera_shake_hp_px)
 	DamageNumbers.request(_actor, amount, "hp", profile.number_color)
 
 
@@ -108,6 +132,7 @@ func _on_will_hit(amount: float) -> void:
 	if HitStop.is_headless_server():
 		return
 	_play_shiver(profile)
+	_shake_camera(feedback_params.camera_shake_will_px)
 	DamageNumbers.request(_actor, amount, "will", profile.number_color)
 
 
@@ -159,6 +184,40 @@ func _play_shiver(profile: FeedbackParams.WillProfile) -> void:
 			. set_trans(Tween.TRANS_SINE)
 			. set_ease(Tween.EASE_IN_OUT)
 		)
+
+
+## The view itself flinching. Only the body this peer actually controls carries a
+## `Camera2D` (see `PlayerActor._attach_local_camera`), so that lookup is both
+## "is this the local player" and "here's the camera to shake" — and every other
+## body this component runs on, remote mirrors and enemies alike, falls straight
+## back out.
+##
+## Looked up fresh rather than cached `@onready`: a node's children run `_ready`
+## before it does, so at the moment this component was readied `PlayerActor`
+## had not reached its own `_ready` yet and the camera did not exist.
+##
+## Drives `offset` rather than `position`, which is where the camera lead lives —
+## the two readings of one frame never write the same property.
+func _shake_camera(magnitude_px: float) -> void:
+	var camera := _actor.get_node_or_null("Camera2D") as Camera2D
+	if camera == null:
+		return
+	_camera_shake_px = magnitude_px
+	_camera_shake_until_ms = Time.get_ticks_msec() + feedback_params.camera_shake_ms
+	if camera_shake_tween != null and camera_shake_tween.is_valid():
+		camera_shake_tween.kill()
+	camera.offset = Vector2.ZERO
+	camera_shake_tween = create_tween()
+	var leg_seconds := _ms(feedback_params.camera_shake_ms) / float(CAMERA_SHAKE_STEPS)
+	for step in CAMERA_SHAKE_STEPS:
+		# The last leg lands on zero, so the shake always hands the camera back
+		# where it found it rather than leaving the view nudged off the body.
+		var to := Vector2.ZERO
+		if step < CAMERA_SHAKE_STEPS - 1:
+			to = Vector2(
+				randf_range(-magnitude_px, magnitude_px), randf_range(-magnitude_px, magnitude_px)
+			)
+		camera_shake_tween.tween_property(camera, "offset", to, leg_seconds)
 
 
 ## One offset tween per actor at a time: a strike landing mid-shiver takes the

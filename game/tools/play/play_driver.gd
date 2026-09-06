@@ -26,14 +26,16 @@ const _SCHEDULE := {
 	127: ["dodge", false],
 	155: ["observe", true],
 	157: ["observe", false],
+	# The radial fires on the menu's *release*, so the aim key has to still be
+	# down at that frame — releasing it first is how a player cancels.
 	175: ["social_menu", true],
 	180: ["move_up", true],
-	190: ["move_up", false],
 	195: ["social_menu", false],
+	200: ["move_up", false],
 	215: ["social_menu", true],
 	220: ["move_right", true],
-	230: ["move_right", false],
 	235: ["social_menu", false],
+	240: ["move_right", false],
 	255: ["dodge", true],
 	257: ["dodge", false],
 	275: ["strike", true],

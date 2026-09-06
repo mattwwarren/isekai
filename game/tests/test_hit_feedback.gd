@@ -525,13 +525,19 @@ func test_a_landed_will_hit_shakes_the_local_players_camera_by_the_will_shake_px
 	)
 
 
-## Only the body this peer actually owns carries a `Camera2D`, so the shake has
-## to be a no-op — not a crash — on every other body the same component runs on.
+## The same component runs on every body in the fight, and only the one this
+## peer controls carries a `Camera2D` — an enemy never does. So the shake has to
+## be a no-op there rather than a crash on a node that is not present.
 func test_camera_shake_never_arms_without_a_local_camera() -> void:
-	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
+	_player.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _enemy})
 	await _settle()
 
-	var component := _player.hit_feedback_component
+	var component := _enemy.hit_feedback_component
+	(
+		assert_object(_enemy.get_node_or_null("Camera2D"))
+		. override_failure_message("an enemy carrying a camera would make this case vacuous")
+		. is_null()
+	)
 	(
 		assert_bool(component.is_body_flashing())
 		. override_failure_message("the strike has to land for the no-shake claim to mean anything")

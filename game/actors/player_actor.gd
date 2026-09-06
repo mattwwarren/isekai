@@ -6,19 +6,30 @@ extends Actor
 ## verb actually *decides* is the authority's, arriving back through the
 ## synchronizer.
 
-## The radial's four quadrants while `social_menu` is held. They reuse the
-## movement actions because the menu *is* the movement stick, redirected.
-const SOCIAL_RADIAL := {
-	"move_up": "persuade",
-	"move_right": "intimidate",
-	"move_down": "deceive",
-	"move_left": "soothe",
+## The radial's four wedges while `social_menu` is held, as the angle each one
+## is drawn at — the menu *is* the movement stick, redirected, so up is
+## persuade, right intimidate, and so round. Godot's +y runs down the screen, so
+## up is the negative quarter-turn.
+const WEDGE_ANGLES := {
+	"persuade": -PI * 0.5,
+	"intimidate": 0.0,
+	"deceive": PI * 0.5,
+	"soothe": PI,
 }
+## How far the stick has to leave centre before it counts as an aim. Below it
+## the menu is open with nothing selected, which is what makes releasing on
+## nothing a cancel rather than a coin flip between two wedges.
+const SOCIAL_AIM_DEAD_ZONE := 0.2
 const RECONCILE_EPSILON := 24.0
 ## Whose square this is has to be legible at a glance, so the player's fill is
 ## an identity rather than a disposition reading like every other body's.
 const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
 const CAMERA_SMOOTHING_SPEED := 8.0
+## How much of the viewport's width the current room is framed to cover.
+const ROOM_FILL_FRACTION := 0.8
+## How far ahead of the body the view sits, as a share of the viewport — so what
+## the player is walking into is on screen before they reach it.
+const CAMERA_LEAD_FACTOR := 0.2
 
 ## A1's wisdom attribute, and the player's only defence against a social verb —
 ## a flat (1 - WIS/divisor) reduction on incoming will damage. A placeholder
@@ -33,6 +44,7 @@ var social_menu_open := false
 var facing_direction := Vector2.DOWN
 
 var _predicted_position := Vector2.ZERO
+var _social_wedge := ""
 
 @onready var _facing_tick: ColorRect = $VisualOffset/FacingTick
 
@@ -43,6 +55,7 @@ func _ready() -> void:
 	if is_local_player():
 		_attach_local_camera()
 		_attach_attention_line()
+		_attach_social_radial()
 
 
 func _physics_process(_delta: float) -> void:
@@ -54,8 +67,43 @@ func _physics_process(_delta: float) -> void:
 	movement_component.input_direction = direction
 	if not direction.is_zero_approx():
 		facing_direction = direction.normalized()
+	_update_camera_lead()
 	_poll_verbs()
 	_predicted_position = position
+
+
+## The zoom that frames a room `room_width_px` across so it covers
+## `fill_fraction` of the viewport's width. Godot 4's `Camera2D.zoom` magnifies —
+## a world span of W draws W * zoom pixels wide — so a larger room resolves to a
+## *smaller* zoom, which is what makes "the current room fills the view" hold
+## across floor sizes rather than only at B1's.
+static func zoom_for_room_width(
+	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
+) -> float:
+	return fill_fraction * viewport_width_px / room_width_px
+
+
+## How far off centre the view sits, in world units. The lead is stated as a
+## share of the *viewport*, which is a screen measurement, so it divides by the
+## zoom on the way into world space — otherwise the same constant would read as a
+## different fraction of the screen on every floor size. Per-axis rather than one
+## scalar, so a body facing south leads by a share of the viewport's height.
+static func camera_lead_offset(
+	facing: Vector2, viewport_size: Vector2, zoom: Vector2, lead_factor := CAMERA_LEAD_FACTOR
+) -> Vector2:
+	return facing * viewport_size * lead_factor / zoom
+
+
+## Which wedge an aim vector selects, or "" for none. Dominant axis wins, and a
+## dead heat between them resolves vertical — so a perfect diagonal still lands
+## on exactly one wedge rather than on whichever comparison happened to run
+## first.
+static func wedge_for_input(vector: Vector2) -> String:
+	if vector.length() < SOCIAL_AIM_DEAD_ZONE:
+		return ""
+	if absf(vector.x) > absf(vector.y):
+		return "intimidate" if vector.x > 0.0 else "soothe"
+	return "deceive" if vector.y > 0.0 else "persuade"
 
 
 func is_local_player() -> bool:
@@ -74,7 +122,10 @@ func _attach_local_camera() -> void:
 	camera.name = "Camera2D"
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = CAMERA_SMOOTHING_SPEED
-	camera.zoom = Vector2.ONE
+	camera.zoom = (
+		Vector2.ONE
+		* zoom_for_room_width(_room_half_extents_px().x * 2.0, get_viewport_rect().size.x)
+	)
 	add_child(camera)
 	# Only ever after the camera is in the tree — a Camera2D cannot make itself
 	# current before it has a viewport to be current in.
@@ -90,6 +141,39 @@ func _attach_attention_line() -> void:
 	line.owner_actor = self
 	line.ttl_ms = verb_controller.social_params.observed_by_ttl_ms
 	add_child(line)
+
+
+## And again for the radial: the menu is this player's own selection, so drawing
+## it on every replicated copy would show the whole table what one player is
+## about to say.
+func _attach_social_radial() -> void:
+	var menu := SocialRadialMenu.new()
+	menu.name = "SocialRadialMenu"
+	menu.owner_player = self
+	add_child(menu)
+
+
+## The room the camera is framing. Walks up for the `Arena` rather than taking a
+## reference: a body is spawned under `Actors` by the spawner, which hands it no
+## arena of its own. A player standing outside any arena — every bare unit-test
+## fixture — falls back to B1's floor, which is what the constants describe.
+func _room_half_extents_px() -> Vector2:
+	var node := get_parent()
+	while node != null:
+		if node is Arena:
+			return (node as Arena).current_room_half_extents_px()
+		node = node.get_parent()
+	return Vector2(Arena.FLOOR_HALF_WIDTH_PX, Arena.FLOOR_HALF_HEIGHT_PX)
+
+
+## Written into the camera's own `position` rather than eased by hand: the camera
+## already runs `position_smoothing`, which interpolates exactly that property,
+## so the lead arrives as a drift rather than a snap for free.
+func _update_camera_lead() -> void:
+	var camera := get_node_or_null("Camera2D") as Camera2D
+	if camera == null:
+		return
+	camera.position = camera_lead_offset(facing_direction, get_viewport_rect().size, camera.zoom)
 
 
 func _update_body_visual() -> void:
@@ -150,12 +234,37 @@ func _poll_stance_verb(verb: String) -> void:
 
 
 func _poll_social() -> void:
-	if not social_menu_open:
+	var fired := update_social_aim(_movement_input())
+	if fired.is_empty():
 		return
-	for action in SOCIAL_RADIAL:
-		if Input.is_action_just_pressed(action):
-			var aim := {"target_path": _aimed_target_path()}
-			verb_controller.request_verb.rpc_id(1, SOCIAL_RADIAL[action], aim)
+	verb_controller.request_verb.rpc_id(1, fired, {"target_path": _aimed_target_path()})
+
+
+## The radial as one step: while the menu is held the aim only moves the
+## selection, and the verb fires on release — so a mis-tap can be aimed off
+## before letting go, and releasing on nothing cancels. Returns the verb to
+## fire, or "".
+##
+## Kept apart from `Input` and from the RPC that carries the verb, the same split
+## `EnemySquare.tick()` uses, so a headless suite can drive the mechanic without
+## a multiplayer peer to make `_physics_process` run.
+func update_social_aim(aim: Vector2) -> String:
+	if social_menu_open:
+		_social_wedge = wedge_for_input(aim)
+		return ""
+	var fired := _social_wedge
+	_social_wedge = ""
+	return fired
+
+
+## What the drawn menu reads, and the only two things about it a headless run can
+## see.
+func aimed_wedge() -> String:
+	return _social_wedge
+
+
+func is_social_menu_visible() -> bool:
+	return social_menu_open
 
 
 ## The nearest body inside strike range, by path so the authority resolves the
