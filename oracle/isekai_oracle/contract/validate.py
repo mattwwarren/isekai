@@ -45,8 +45,9 @@ class FixtureCheck:
     """One document's two verdicts, plus why it was refused.
 
     ``path`` is None for a document validated in memory rather than read off
-    disk -- the generator checks its own output through the same code path the
-    golden fixtures go through, so the two can never diverge.
+    disk -- a test asserts the generator's output through the same code path
+    the golden fixtures go through, so the two can never diverge in what a
+    test would catch. Nothing calls this at runtime.
     """
 
     doc_type: str
