@@ -105,6 +105,9 @@ MIRRORED_ENUMS = [
     (common.EffectForm, "effect_form"),
     (common.MotifKind, "motif_kind"),
     (common.ConditionOp, "condition_op"),
+    (common.RoomKind, "room_kind"),
+    (common.ActorKind, "actor_kind"),
+    (common.RumorAbout, "rumor_about"),
 ]
 
 
@@ -118,7 +121,7 @@ def test_enum_mirrors_the_schema_enum(case: tuple[type[enum.StrEnum], str]) -> N
 
 def test_unknown_doc_type_is_rejected() -> None:
     with pytest.raises(KeyError):
-        validate.check_fixture("floor", Path("nope.json"))
+        validate.check_document("nonexistent", {})
 
 
 def test_matrix_covers_every_fixture() -> None:

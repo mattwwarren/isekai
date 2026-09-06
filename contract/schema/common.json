@@ -50,6 +50,21 @@
       "type": "string",
       "enum": ["lt", "le", "gt", "ge", "eq", "ne", "in"]
     },
+    "room_kind": {
+      "description": "A floor's rooms. The boss and checkpoint rooms are relabelled chambers, not extra rooms.",
+      "type": "string",
+      "enum": ["entry", "chamber", "checkpoint", "boss"]
+    },
+    "actor_kind": {
+      "description": "What a spawn is to the player before any social verb lands (D-SOCIAL).",
+      "type": "string",
+      "enum": ["hostile", "neutral", "friendly"]
+    },
+    "rumor_about": {
+      "description": "What a rumor is about. `player` is reserved for C4; A7 never mints one (D-SCOPE).",
+      "type": "string",
+      "enum": ["floor", "persona", "player"]
+    },
     "condition": {
       "description": "Predicate tree over a context snapshot. Reused by Motif pattern `where` and Effect `when`.",
       "oneOf": [

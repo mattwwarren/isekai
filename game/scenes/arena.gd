@@ -7,6 +7,19 @@ extends Node2D
 const PLAYER_SCENE := "res://scenes/player_actor.tscn"
 const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
 
+## The placeholder ground: 40x24 tiles centred on the origin, which is also
+## where `spawn_player` leaves a body. B3's real floors (D-FLOOR) replace the
+## drawn rectangle entirely; these constants exist so distances in the arena
+## are expressed in tiles rather than round pixel numbers, and they back the
+## `FloorFill`/`FloorBorder` offsets in `arena.tscn` by hand — the same
+## convention `Body`'s 24x24 offsets already follow in the actor scenes.
+const TILE_PX := 32.0
+## Half-extents keep the border (one tile wider on each side, see `arena.tscn`)
+## inside the 1152x648 viewport's visible half-extents at the camera's fixed
+## zoom of 1.0 (576px / 324px) — 640/384 put the border off-screen entirely.
+const FLOOR_HALF_WIDTH_PX := 480.0
+const FLOOR_HALF_HEIGHT_PX := 256.0
+
 ## B3 wires real floors; every B1 Event reports the ground floor.
 @export var floor_index := 0
 
@@ -93,8 +106,8 @@ func despawn_player(peer_id: int) -> void:
 		player.queue_free()
 
 
-func actor_for_peer(peer_id: int) -> Actor:
+func actor_for_peer(peer_id: int) -> PlayerActor:
 	for child in actors.get_children():
-		if child is Actor and (child as Actor).owner_peer_id == peer_id:
+		if child is PlayerActor and (child as PlayerActor).owner_peer_id == peer_id:
 			return child
 	return null

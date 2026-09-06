@@ -1,0 +1,132 @@
+"""Generate a floor once, and decide when to generate the next one (D-FLOOR).
+
+Two things trigger generation, deliberately: the ingest path, when an actor's
+recorded depth increases, and the floor-entered endpoint. They key on
+different facts -- progress increasing versus the floor's row existing -- so a
+generation the ingest path drops is still recoverable through the endpoint.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+from functools import cache
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
+
+from isekai_oracle.contract.floor import Floor
+from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
+from isekai_oracle.models.floor import FloorRecord
+
+LOGGER = logging.getLogger(__name__)
+
+# floor_record.seed is a 32-bit signed column, so the derived seed is masked
+# into that range rather than widened -- a world seed has no need of 64 bits.
+SEED_MASK = 0x7FFFFFFF
+
+
+@cache
+def default_persona_source() -> PersonaSource:
+    """The only source A7 ships. Cached so the fixture is read once, not per floor."""
+    return RecordedPersonaSource()
+
+
+def seed_for_world(world: str) -> int:
+    """Derive a world's base seed from its id.
+
+    A derived seed rather than a stored one: the world id is already the thing
+    that identifies a run, so a second stored field could only ever disagree
+    with it.
+    """
+    digest = hashlib.blake2b(world.encode(), digest_size=4).digest()
+    return int.from_bytes(digest, "big") & SEED_MASK
+
+
+async def _read_record(session: AsyncSession, world: str, floor: int) -> FloorRecord | None:
+    result = await session.execute(
+        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
+    )
+    record: FloorRecord | None = result.scalar_one_or_none()
+    return record
+
+
+async def generate_floor(
+    session: AsyncSession,
+    world: str,
+    floor: int,
+    seed: int,
+    persona_source: PersonaSource | None = None,
+) -> Floor:
+    """Return ``(world, floor)``'s document, generating it only if it does not exist.
+
+    ``ON CONFLICT DO NOTHING`` followed by a read makes the check and the claim
+    one statement: two concurrent triggers both build a candidate, one insert
+    wins, and both callers return the winner's document. Returning two
+    different floors under one id is the outcome that must be impossible --
+    building one document twice is merely wasted work.
+    """
+    existing = await _read_record(session, world, floor)
+    if existing is not None:
+        return _cached(existing, seed)
+
+    document = build_floor_document(world, floor, seed, persona_source or default_persona_source())
+    await session.execute(
+        pg_insert(FloorRecord)
+        .values(world=world, floor=floor, seed=seed, document=document.model_dump(mode="json"))
+        .on_conflict_do_nothing(index_elements=["world", "floor"])
+    )
+    await session.commit()
+
+    stored = await _read_record(session, world, floor)
+    if stored is None:  # pragma: no cover - the insert above guarantees a row
+        return document
+    return _cached(stored, seed)
+
+
+def _cached(record: FloorRecord, seed: int) -> Floor:
+    if record.seed != seed:
+        # Not an error: the stored floor wins. Regenerating under a new seed
+        # would move rooms the player may already be standing in.
+        LOGGER.warning(
+            "floor_seed_mismatch",
+            extra={
+                **get_logging_context(),
+                "world": record.world,
+                "floor": record.floor,
+                "stored_seed": record.seed,
+                "requested_seed": seed,
+            },
+        )
+    return Floor.model_validate(record.document)
+
+
+async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> None:
+    """Entering floor N generates floor N+1, at most once, never raising.
+
+    A floor the oracle cannot build must not take the fight down with it: the
+    game is mid-descent and has nothing useful to do with the exception, so it
+    is logged here and swallowed. The player only meets the failure on arrival,
+    by which time the endpoint trigger has had another chance to fix it.
+    """
+    next_floor = floor + 1
+    stage = "read"
+    try:
+        if await _read_record(session, world, next_floor) is not None:
+            return
+        stage = "generate"
+        await generate_floor(session, world, next_floor, seed_for_world(world))
+    except Exception:
+        # Rolled back before logging: swallowing the exception without also
+        # clearing the failed transaction would hand the caller a session that
+        # rejects every subsequent statement.
+        await session.rollback()
+        LOGGER.warning(
+            "floor_generation_failed",
+            extra={**get_logging_context(), "world": world, "floor": next_floor, "stage": stage},
+            exc_info=True,
+        )

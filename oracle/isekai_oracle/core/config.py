@@ -38,6 +38,11 @@ class Settings(BaseSettings):
         alias="DATABASE_URL",
     )
     sqlalchemy_echo: bool = Field(default=False, alias="SQLALCHEMY_ECHO")
+    world_id: str = Field(
+        default="world-1",
+        alias="ISEKAI_WORLD_ID",
+        description="The single game world this oracle instance serves (v0.1.0: exactly one)",
+    )
     enable_metrics: bool = Field(default=True, alias="ENABLE_METRICS")
 
     # Database pool configuration

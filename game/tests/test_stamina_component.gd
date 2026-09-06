@@ -171,6 +171,20 @@ func test_an_emptied_pool_ends_a_held_sprint() -> void:
 	)
 
 
+## An exhausted player who cannot read their own bar is being asked to guess.
+func test_the_stamina_bar_tracks_percent() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	player.stamina_component.spend(30.0)
+	player._update_bars()
+	var bar: ProgressBar = player.get_node("StaminaBar")
+	(
+		assert_float(bar.value)
+		. override_failure_message("the drawn bar drifted from the pool it reports")
+		. is_equal_approx(player.stamina_component.percent() / 100.0, 0.001)
+	)
+
+
 ## Drives the controller's own `_physics_process`, since that is where a held
 ## stance's per-second cost is taken.
 func _hold_sprint(player: PlayerActor, frames: int) -> float:

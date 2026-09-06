@@ -8,6 +8,10 @@ APP_NAME=isekai_oracle
 ENVIRONMENT=local
 LOG_LEVEL=debug
 
+# The single game world this oracle instance serves. v0.1.0 serves exactly
+# one, and the floor-entered endpoint 404s on any other world id.
+ISEKAI_WORLD_ID=world-1
+
 # =============================================================================
 # Database
 # =============================================================================

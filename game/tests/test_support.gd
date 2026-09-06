@@ -73,3 +73,90 @@ static func make_event(overrides: Dictionary = {}) -> Dictionary:
 	for key in overrides:
 		event[key] = overrides[key]
 	return event
+
+
+## A real ENet loopback, not a mock: two independent SceneMultiplayer instances
+## on disjoint roots of one SceneTree, so CI exercises the same replication path
+## a second Godot instance would (D-AUTH). The port is whatever the OS hands
+## back, never a literal, so a parallel run cannot collide with the game's 7777.
+class NetLoopback:
+	extends RefCounted
+
+	const MAX_POLL_FRAMES := 600
+
+	var server_root: Node
+	var client_root: Node
+	var server_peer: ENetMultiplayerPeer
+	var client_peer: ENetMultiplayerPeer
+	var server_api: SceneMultiplayer
+	var client_api: SceneMultiplayer
+	var server_arena: Arena
+	var client_arena: Arena
+
+	var _tree: SceneTree
+
+	func _init(tree: SceneTree) -> void:
+		_tree = tree
+		server_root = Node.new()
+		server_root.name = "NetServerRoot"
+		_tree.root.add_child(server_root)
+		client_root = Node.new()
+		client_root.name = "NetClientRoot"
+		_tree.root.add_child(client_root)
+
+		server_arena = TestSupport.make_arena()
+		server_root.add_child(server_arena)
+		client_arena = TestSupport.make_arena()
+		client_root.add_child(client_arena)
+
+		server_api = SceneMultiplayer.new()
+		_tree.set_multiplayer(server_api, server_root.get_path())
+		client_api = SceneMultiplayer.new()
+		_tree.set_multiplayer(client_api, client_root.get_path())
+
+	## The bound port, so a caller can assert the OS actually handed one back.
+	## Returns -1 on failure rather than using `assert()`, which is a no-op in
+	## non-debug builds and would otherwise abort here with no reportable test
+	## failure — the caller is responsible for asserting the returned value.
+	func connect_peers() -> int:
+		server_peer = ENetMultiplayerPeer.new()
+		if server_peer.create_server(0, 4) != OK:
+			push_error("NetLoopback: server failed to bind")
+			return -1
+		var port := server_peer.host.get_local_port()
+		server_api.multiplayer_peer = server_peer
+
+		client_peer = ENetMultiplayerPeer.new()
+		if client_peer.create_client("127.0.0.1", port) != OK:
+			push_error("NetLoopback: client failed to connect")
+			return -1
+		client_api.multiplayer_peer = client_peer
+
+		await pump_until(
+			func() -> bool:
+				return client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+		)
+		return port
+
+	func pump_until(predicate: Callable) -> void:
+		for _frame in MAX_POLL_FRAMES:
+			if predicate.call():
+				return
+			await _tree.process_frame
+
+	## Order matters: the replicated actors have to leave the tree while their
+	## multiplayer API is still attached, or the interface tries to build despawn
+	## packets for nodes that are already gone.
+	func teardown() -> void:
+		server_arena.free()
+		client_arena.free()
+		server_api.multiplayer_peer = null
+		client_api.multiplayer_peer = null
+		if server_peer != null:
+			server_peer.close()
+		if client_peer != null:
+			client_peer.close()
+		_tree.set_multiplayer(null, server_root.get_path())
+		_tree.set_multiplayer(null, client_root.get_path())
+		server_root.free()
+		client_root.free()
