@@ -167,7 +167,7 @@ func _spawn_social_ring() -> void:
 		_social_ring.queue_free()
 	var ring := SocialRing.new()
 	ring.verb = _actor.last_social_verb
-	ring.color = params.social_ring_color(ring.verb)
+	ring.color = params.social_color(ring.verb)
 	ring.collapsing = _actor.last_social_outcome == "success"
 	ring.from = _actor.last_social_from_position
 	ring.owner_actor = _actor

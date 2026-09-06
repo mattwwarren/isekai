@@ -164,13 +164,20 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 @export var strike_arc_landed_color: Color = Color("c0392b")
 
 ## One colour per social verb, so which of the four was pressed is legible from
-## the ring alone. Hex spelled out for the same reason the profiles above are:
+## the shape alone. Hex spelled out for the same reason the profiles above are:
 ## a resource that reaches into a node class for a default buys an untested
 ## load-order dependency to save one literal.
-@export var persuade_ring_color: Color = Color("2e86de")
-@export var intimidate_ring_color: Color = Color("c0392b")
-@export var deceive_ring_color: Color = Color("8e44ad")
-@export var soothe_ring_color: Color = Color("27ae60")
+##
+## Named for the verb rather than for either shape that draws it: the ring, the
+## radial wedge and the stamina-gate flash are three readings of the same press,
+## and a player who has learned that purple means deceive has learned it once.
+## They landed as two identical sets — `*_ring_color` from the ring pass and
+## `social_wedge_*_color` from the wedge pass — which is one retune away from a
+## ring and a wedge disagreeing about what deceive looks like.
+@export var social_persuade_color: Color = Color("2e86de")
+@export var social_intimidate_color: Color = Color("c0392b")
+@export var social_deceive_color: Color = Color("8e44ad")
+@export var social_soothe_color: Color = Color("27ae60")
 
 ## Observe's acknowledgement, deliberately far shorter than the 20s reveal it
 ## announces — the ring says the mark landed, the line says what it bought. The
@@ -184,15 +191,8 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## four flashes rather than one continuous glow.
 @export var stamina_gate_flash_ms: int = 100
 
-## The social radial's four wedges. Named `social_wedge_*` rather than after the
-## ring P2 draws, so the two can land in either order without colliding. Colours
-## are P2's, spelled out here for the same reason the profile colours above are
-## — a resource that reaches into another script for a default buys a load-order
-## dependency to save a literal.
-@export var social_wedge_persuade_color: Color = Color("2e86de")
-@export var social_wedge_intimidate_color: Color = Color("c0392b")
-@export var social_wedge_deceive_color: Color = Color("8e44ad")
-@export var social_wedge_soothe_color: Color = Color("27ae60")
+## The social radial's four wedges. Geometry only — the wedge draws its verb in
+## the shared `social_*_color` above rather than in a set of its own.
 ## Close enough to the body that the menu reads as belonging to it rather than
 ## as an overlay parked on the floor.
 @export var social_wedge_radius_px: float = 40.0
@@ -201,34 +201,22 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 @export var social_wedge_dim_alpha: float = 0.55
 
 
-## White for anything else, which no caller should reach: `VerbController` only
-## asks for this on the four verbs in `SOCIAL_VERBS`.
-func social_ring_color(verb: String) -> Color:
-	match verb:
-		"persuade":
-			return persuade_ring_color
-		"intimidate":
-			return intimidate_ring_color
-		"deceive":
-			return deceive_ring_color
-		"soothe":
-			return soothe_ring_color
-		_:
-			return Color.WHITE
-
-
-## The colour for one of the four wedge verbs, so the drawn menu asks for a verb
-## rather than carrying its own map from verb name to field. Matched against
+## The colour for one of the four social verbs, so every shape that draws one —
+## the ring, the radial wedge, the stamina-gate flash — asks for a verb rather
+## than carrying its own map from verb name to field. Matched against
 ## `SocialVerbs` rather than re-spelled here — see that file for why.
-func social_wedge_color(verb: String) -> Color:
+##
+## White for anything else, which no caller should reach: all three ask only for
+## the four verbs in `VerbController.SOCIAL_VERBS`.
+func social_color(verb: String) -> Color:
 	match verb:
 		SocialVerbs.PERSUADE:
-			return social_wedge_persuade_color
+			return social_persuade_color
 		SocialVerbs.INTIMIDATE:
-			return social_wedge_intimidate_color
+			return social_intimidate_color
 		SocialVerbs.DECEIVE:
-			return social_wedge_deceive_color
+			return social_deceive_color
 		SocialVerbs.SOOTHE:
-			return social_wedge_soothe_color
+			return social_soothe_color
 		_:
 			return Color.WHITE

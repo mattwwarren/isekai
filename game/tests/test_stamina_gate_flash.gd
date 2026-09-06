@@ -6,7 +6,7 @@ extends GdUnitTestSuite
 # every case driving `VerbController.resolve()` and reading the visual back.
 
 ## The four social verbs' ring colours, spelled out rather than read off
-## `FeedbackParams.social_ring_color()` — a suite that sources its expectations
+## `FeedbackParams.social_color()` — a suite that sources its expectations
 ## from the resource under test would pass on any value that resource held.
 const _SOCIAL_RING_COLORS := {
 	"persuade": Color("2e86de"),

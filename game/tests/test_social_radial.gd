@@ -132,15 +132,15 @@ func test_every_wedge_names_a_real_social_verb() -> void:
 
 
 ## Every wedge the radial draws has to carry its own P2 colour — the default
-## branch of `social_wedge_color()` swallows an unmatched verb by drawing it
+## branch of `social_color()` swallows an unmatched verb by drawing it
 ## white, so a typo or rename anywhere in the trio (`WEDGE_ANGLES`,
-## `wedge_for_input()`, `social_wedge_color()`) would otherwise compile clean
+## `wedge_for_input()`, `social_color()`) would otherwise compile clean
 ## and read as a silent white wedge instead of a failing test.
 func test_every_wedge_verb_has_its_own_colour() -> void:
 	var params := _player.feedback_params
 	for verb: String in PlayerActor.WEDGE_ANGLES:
 		(
-			assert_that(params.social_wedge_color(verb))
+			assert_that(params.social_color(verb))
 			. override_failure_message(
 				"%s has no P2 colour of its own — it would draw white" % verb
 			)

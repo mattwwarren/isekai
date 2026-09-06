@@ -84,7 +84,7 @@ func _process(_delta: float) -> void:
 		HitStop.trigger(feedback_params.parry_hit_stop_ms)
 	if _actor.last_stamina_gate_fail_at_ms != _prev_stamina_gate_fail_at_ms:
 		_prev_stamina_gate_fail_at_ms = _actor.last_stamina_gate_fail_at_ms
-		flash_stamina_bar(feedback_params.social_ring_color(_actor.last_stamina_gate_fail_verb))
+		flash_stamina_bar(feedback_params.social_color(_actor.last_stamina_gate_fail_verb))
 	if hp_drop > 0.0:
 		_on_struck(hp_drop)
 	elif will_drop > 0.0:
@@ -112,7 +112,7 @@ func will_bar_flash_color() -> Color:
 
 
 ## Armed off `Actor.last_stamina_gate_fail_at_ms` above when a social verb is
-## refused for want of stamina, in that verb's own ring colour — so the bar that
+## refused for want of stamina, in that verb's own social colour — so the bar that
 ## refused the press is the thing that answers for it. Public because the
 ## plumbing case drives it directly rather than through a gate failure.
 func flash_stamina_bar(color: Color) -> void:

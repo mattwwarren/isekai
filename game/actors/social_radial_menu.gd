@@ -55,7 +55,7 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	for verb: String in PlayerActor.WEDGE_ANGLES:
 		var angle: float = PlayerActor.WEDGE_ANGLES[verb]
-		var color := params.social_wedge_color(verb)
+		var color := params.social_color(verb)
 		# The gap between opaque and dimmed *is* the selection reading, so it is
 		# the alpha that carries it rather than a second highlight colour.
 		color.a = 1.0 if verb == aimed else params.social_wedge_dim_alpha
