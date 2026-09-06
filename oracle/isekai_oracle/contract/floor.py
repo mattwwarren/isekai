@@ -20,6 +20,8 @@ class Room(ContractModel):
     id: NonEmptyStr
     kind: RoomKind
     depth: Annotated[int, Field(ge=0)]
+    w: Annotated[int, Field(ge=1)]
+    h: Annotated[int, Field(ge=1)]
 
 
 class Spawn(ContractModel):
@@ -38,6 +40,9 @@ class Persona(ContractModel):
     archetype: NonEmptyStr
     text: Annotated[str, Field(min_length=1, max_length=PERSONA_TEXT_MAX_LEN)]
     rumors: list[NonEmptyStr]
+    disposition: Annotated[float, Field(ge=-1, le=1)]
+    will_max: Annotated[int, Field(ge=0)]
+    hp_max: Annotated[int, Field(ge=0)]
 
 
 class Rumor(ContractModel):
@@ -51,6 +56,8 @@ class Boss(ContractModel):
     room: NonEmptyStr
     archetype: NonEmptyStr
     telegraph_tier: Annotated[int, Field(ge=0)]
+    hp_max: Annotated[int, Field(ge=0)]
+    will_max: Annotated[int, Field(ge=0)]
 
 
 class Floor(ContractModel):

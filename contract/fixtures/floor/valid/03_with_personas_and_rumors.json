@@ -5,10 +5,10 @@
   "floor": 4,
   "seed": 991,
   "rooms": [
-    { "id": "room:0", "kind": "entry", "depth": 0 },
-    { "id": "room:1", "kind": "chamber", "depth": 1 },
-    { "id": "room:2", "kind": "checkpoint", "depth": 1 },
-    { "id": "room:3", "kind": "boss", "depth": 2 }
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "chamber", "depth": 1, "w": 7, "h": 8 },
+    { "id": "room:2", "kind": "checkpoint", "depth": 1, "w": 5, "h": 5 },
+    { "id": "room:3", "kind": "boss", "depth": 2, "w": 12, "h": 10 }
   ],
   "edges": [
     ["room:0", "room:1"],
@@ -48,7 +48,10 @@
       "room": "room:1",
       "archetype": "lamplighter",
       "text": "Keeps the last lamp on this floor burning and will not say who taught them to.",
-      "rumors": ["rumor:world-1:4:0", "rumor:world-1:4:1"]
+      "rumors": ["rumor:world-1:4:0", "rumor:world-1:4:1"],
+      "disposition": 0.1,
+      "will_max": 80,
+      "hp_max": 50
     },
     {
       "id": "persona:world-1:4:1",
@@ -56,7 +59,10 @@
       "room": "room:2",
       "archetype": "ledger-keeper",
       "text": "Counts everyone who walks past the checkpoint and never writes the number down.",
-      "rumors": []
+      "rumors": [],
+      "disposition": -0.05,
+      "will_max": 80,
+      "hp_max": 50
     }
   ],
   "rumors": [
@@ -76,7 +82,9 @@
   "boss": {
     "room": "room:3",
     "archetype": "the-warden",
-    "telegraph_tier": 2
+    "telegraph_tier": 2,
+    "hp_max": 280,
+    "will_max": 180
   },
   "checkpoint": "room:2"
 }

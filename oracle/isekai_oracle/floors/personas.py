@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Persona, Room, Rumor, Spawn
 from isekai_oracle.floors import curves, rumors
+from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaFlavor, PersonaSource
 
 PERSONA_SALT = 0x4A9
@@ -24,6 +25,33 @@ PERSONA_ARCHETYPES = (
     "bell-carrier",
     "wall-listener",
 )
+
+# Archetypes whose disposition is a fixed authored value rather than a draw.
+# Deliberately not restricted to PERSONA_ARCHETYPES: the anchors are a contract
+# about what these names mean wherever an archetype comes from, including a
+# document stored before the generator drew any of them.
+DISPOSITION_BY_ARCHETYPE = {
+    "warden": -0.4,
+    "hermit": 0.0,
+    "pilgrim": 0.3,
+}
+DISPOSITION_VARIANCE = 0.2
+
+
+def persona_disposition(seed: int, floor: int, persona_id: str, archetype: str) -> float:
+    """How one persona leans toward the player before any social verb lands (D-SOCIAL).
+
+    Drawn from the persona's own key, never from ``generate_personas``'s shared
+    stream: a persona's disposition must not move when the floor gains or loses
+    a neighbour, which is also what lets a stored floor be filled in on read
+    (``floors.service.read_floor``) rather than regenerated.
+    """
+    anchored = DISPOSITION_BY_ARCHETYPE.get(archetype)
+    if anchored is not None:
+        return anchored
+
+    rng = keyed_random(seed, floor, "persona", persona_id)
+    return rng.uniform(-DISPOSITION_VARIANCE, DISPOSITION_VARIANCE)
 
 
 def generate_personas(
@@ -62,6 +90,9 @@ def generate_personas(
                 archetype=archetype,
                 text=persona_source.personas(seed=seed ^ index, count=1, flavor=flavor)[0],
                 rumors=held[persona_id],
+                disposition=persona_disposition(seed, floor, persona_id, archetype),
+                will_max=curves.persona_will_max(floor),
+                hp_max=curves.persona_hp_max(floor),
             )
         )
 
