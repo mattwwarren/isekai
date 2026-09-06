@@ -108,7 +108,9 @@ def _cached(record: FloorRecord, seed: int) -> Floor:
     return Floor.model_validate(record.document)
 
 
-def _fill_missing_fields(document: dict[str, Any], seed: int, floor: int) -> tuple[dict[str, Any], bool]:
+def _fill_missing_fields(
+    document: dict[str, Any], seed: int, floor: int
+) -> tuple[dict[str, Any], bool, dict[str, Any]]:
     """Add only the contract fields a stored document predates, deriving each from its own key.
 
     Keys already present are copied through untouched: a stored floor wins, the
@@ -118,8 +120,15 @@ def _fill_missing_fields(document: dict[str, Any], seed: int, floor: int) -> tup
     silently "repaired". An entity needing no fill is appended by reference,
     not copied, so the steady-state (already-filled) case -- the common one on
     this GET hot path -- does no extra per-request allocation.
+
+    The third return value names which entities were actually filled, for the
+    caller's audit log -- a bare "something changed" boolean can't tell a
+    future reader which rooms or personas gained values.
     """
     changed = False
+    filled_room_ids: list[str] = []
+    filled_persona_ids: list[str] = []
+    boss_filled = False
 
     rooms = []
     for stored_room in document["rooms"]:
@@ -135,6 +144,7 @@ def _fill_missing_fields(document: dict[str, Any], seed: int, floor: int) -> tup
         if missing_h:
             room["h"] = derived_h
         changed = True
+        filled_room_ids.append(room["id"])
         rooms.append(room)
 
     people = []
@@ -153,6 +163,7 @@ def _fill_missing_fields(document: dict[str, Any], seed: int, floor: int) -> tup
         if missing_hp_max:
             persona["hp_max"] = curves.persona_hp_max(floor)
         changed = True
+        filled_persona_ids.append(persona["id"])
         people.append(persona)
 
     stored_boss = document["boss"]
@@ -165,12 +176,19 @@ def _fill_missing_fields(document: dict[str, Any], seed: int, floor: int) -> tup
         if missing_boss_will:
             boss["will_max"] = curves.boss_will_max(floor)
         changed = True
+        boss_filled = True
     else:
         boss = stored_boss
 
     if not changed:
-        return document, False
-    return {**document, "rooms": rooms, "personas": people, "boss": boss}, True
+        return document, False, {}
+
+    delta = {
+        "filled_room_ids": filled_room_ids,
+        "filled_persona_ids": filled_persona_ids,
+        "boss_filled": boss_filled,
+    }
+    return {**document, "rooms": rooms, "personas": people, "boss": boss}, True, delta
 
 
 async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:
@@ -188,15 +206,15 @@ async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | N
     if record is None:
         return None
 
-    filled, changed = _fill_missing_fields(record.document, record.seed, floor)
+    filled, changed, delta = _fill_missing_fields(record.document, record.seed, floor)
     if changed:
-        LOGGER.warning(
-            "floor_document_filled",
-            extra={**get_logging_context(), "world": world, "floor": floor, "seed": record.seed},
-        )
         record.document = filled
         session.add(record)
         await session.commit()
+        LOGGER.warning(
+            "floor_document_filled",
+            extra={**get_logging_context(), "world": world, "floor": floor, "seed": record.seed, **delta},
+        )
     return Floor.model_validate(filled)
 
 
