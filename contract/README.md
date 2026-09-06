@@ -9,3 +9,70 @@ compositional effect parameters) are enforced by the oracle's
 forbidden outright for every target path, not range-limited — not by the JSON
 Schema or Pydantic contract models. A schema-valid document can still be
 clamp-illegal.
+
+## The CI fixture matrix
+
+Both sides judge every golden fixture and write a verdict matrix. CI's
+`contract` job downloads the two matrices and fails the build if they disagree
+— drift between the two validators is a test failure, not a mystery.
+
+### Shape
+
+Each matrix is a flat JSON object keyed by `<type>/<valid|invalid>/<filename>`.
+Keys match exactly on both sides; only the verdict field name differs.
+
+Oracle — `oracle/contract-results.json`, written by
+`isekai_oracle.contract.dump_matrix`:
+
+```json
+{
+  "event/valid/01_strike_hit.json": { "schema_valid": true },
+  "motif/invalid/01_sequence_missing_steps.json": { "schema_valid": false }
+}
+```
+
+Game — `game/reports/contract-results.json`, written by
+`game/contract_matrix_dump.gd`:
+
+```json
+{
+  "event/valid/01_strike_hit.json": { "valid": true },
+  "motif/invalid/01_sequence_missing_steps.json": { "valid": false }
+}
+```
+
+### Why the field names differ
+
+Deliberately. From `contract/scripts/diff_fixture_matrix.py`:
+
+> The field names differ on purpose -- the oracle reports `schema_valid` and
+> the game reports `valid` -- so a copy-paste that hands the same file to both
+> arguments cannot silently compare a matrix to itself.
+
+`contract_matrix_dump.gd` states the same contract from the game's side. Do not
+"tidy" these into one name: the mismatch is the only thing standing between a
+fat-fingered CI argument and a drift check that passes by comparing a file to
+itself. `_load()` raises on a missing field, so the wrong file is a hard error
+rather than a green build.
+
+### No `errors` array
+
+Neither side emits the validation errors behind a verdict, only the boolean.
+That is sufficient here because the diff names the offending fixture by key —
+`event/valid/01_strike_hit.json: oracle=True game=False` — which is enough to
+reproduce locally against either validator. Adding error text would couple the
+matrix to two different error vocabularies without improving the failure's
+actionability.
+
+### Proving CI actually catches drift
+
+The drift check is itself covered by `contract/scripts/test_diff_fixture_matrix.py`,
+which the `contract` job runs before the diff. To confirm the end-to-end wiring
+on a real PR:
+
+1. On a scratch commit, flip one verdict — e.g. move a fixture between
+   `valid/` and `invalid/` without renaming it, so exactly one side changes its
+   mind.
+2. Push and confirm the `contract` job fails, naming that fixture in its
+   `oracle=... game=...` line.
+3. Revert the scratch commit before merge.
