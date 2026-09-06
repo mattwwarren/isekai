@@ -29,13 +29,15 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 ## What this never does
 
 - Never runs on the frame hot path (D-SPLIT) — Godot owns real-time state.
-- Never talks to Godot over the network except the one raw WebSocket added in
-  C1 of RFC 0001; the template's existing Socket.IO server stays as-is, for
-  the browser tree viewer only (D-LINK).
+- Never talks to Godot over the network except the one raw WebSocket at
+  `GET /worlds/{world}/link` (`api/link.py`, C1 of RFC 0001) and the two HTTP
+  floor routes; no Socket.IO server exists in this tree, and D-LINK's "keep
+  Socket.IO for browsers" is satisfied by adding none until the tree viewer
+  needs one.
 
 ## Module map
 
-- `api/` — FastAPI routers (admin, documents, floors, health, memberships, organizations, ping, users)
+- `api/` — FastAPI routers (admin, documents, floors, health, link, memberships, organizations, ping, users)
 - `balance/` — stat-level Monte Carlo: stats, policies, fight, check — D-SIM
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
@@ -44,7 +46,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF
-- `services/` — membership, motif tracker, organization, user, credit services
+- `services/` — membership, motif tracker, organization, user, credit, link services
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
