@@ -554,10 +554,11 @@ class TestRedriveRacingAGenuinelyInFlightWorker:
         job_id = await service.enqueue(session, crossing)
         await client.started.wait()
 
-        assert await service.redrive_unfinished(session) == 1
-
-        client.release.set()
-        await service.drain_jobs()
+        try:
+            assert await service.redrive_unfinished(session) == 1
+        finally:
+            client.release.set()
+            await service.drain_jobs()
 
         job = await _reload(session, job_id)
         assert job.status == JobStatus.GRANTED
