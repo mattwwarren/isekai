@@ -144,21 +144,36 @@ func test_the_camera_lead_is_eased_rather_than_snapped() -> void:
 	var camera: Camera2D = client_player.get_node("Camera2D")
 	client_player.facing_direction = Vector2.RIGHT
 
-	await get_tree().physics_frame
-	await get_tree().process_frame
+	# One process_frame per physics_frame: `position` is written every physics
+	# tick, but `position_smoothing` only advances the rendered
+	# `get_screen_center_position()` toward it on the idle/process side, so a
+	# sample needs both legs to see the ease actually progress.
+	var distances_to_target: Array[float] = []
+	for _step in 3:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		var target := client_player.global_position + camera.position
+		distances_to_target.append(camera.get_screen_center_position().distance_to(target))
 
-	var travelled := camera.get_screen_center_position().distance_to(client_player.global_position)
-	var target := camera.position.length()
 	(
-		assert_float(travelled)
+		assert_float(distances_to_target[0])
 		. override_failure_message("the camera never started moving toward the lead at all")
 		. is_greater(0.0)
 	)
-	(
-		assert_float(travelled)
-		. override_failure_message("the lead snapped to its target instead of easing toward it")
-		. is_less(target)
-	)
+	for i in range(1, distances_to_target.size()):
+		(
+			assert_float(distances_to_target[i])
+			. override_failure_message(
+				(
+					(
+						"frame %d should ease closer to the lead than frame %d did — a snap "
+						+ "would clear the whole distance on one frame, a stall would repeat it"
+					)
+					% [i, i - 1]
+				)
+			)
+			. is_less(distances_to_target[i - 1])
+		)
 
 
 ## facing_direction is only ever written on the owning peer's own copy, inside
