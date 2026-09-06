@@ -18,6 +18,8 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 
 ContractLoader="*res://autoload/contract_loader.gd"
 EventSink="*res://net/event_sink.gd"
+HitStop="*res://autoload/hit_stop.gd"
+DamageNumbers="*res://autoload/damage_numbers.gd"
 
 [input]
 

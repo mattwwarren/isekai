@@ -34,7 +34,7 @@ var facing_direction := Vector2.DOWN
 
 var _predicted_position := Vector2.ZERO
 
-@onready var _facing_tick: ColorRect = $FacingTick
+@onready var _facing_tick: ColorRect = $VisualOffset/FacingTick
 
 
 func _ready() -> void:
