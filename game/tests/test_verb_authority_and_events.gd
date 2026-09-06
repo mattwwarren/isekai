@@ -77,31 +77,55 @@ func test_out_of_range_still_emits_a_failure() -> void:
 	assert_float(_enemy.hp).is_equal_approx(_enemy.hp_max, 0.001)
 
 
-func test_social_verbs_mutate_nothing_in_b1() -> void:
-	for verb in ["persuade", "intimidate", "deceive", "soothe", "observe"]:
+## B1 pinned these four as no-ops; B2 is the ticket whose whole job is to
+## invalidate that premise. The formulas themselves live in
+## `test_social_verbs.gd` — this only asserts the numbers now move at all.
+func test_social_verbs_now_mutate_will_and_disposition_in_b2() -> void:
+	for verb: String in ["persuade", "intimidate", "deceive"]:
 		_player.stamina_component.reset()
+		_player.cooldowns.clear()
 		_enemy.hp = 80.0
 		_enemy.will = 55.0
-		_enemy.disposition = -1.0
+		_enemy.disposition = 0.0
 		var event: Dictionary = _player.verb_controller.resolve(verb, {"target": _enemy})
-		(
-			assert_str(event["outcome"])
-			. override_failure_message("%s should still resolve in B1" % verb)
-			. is_equal("success")
+		assert_str(event["outcome"]).override_failure_message("%s should resolve" % verb).is_equal(
+			"success"
 		)
-		assert_float(_enemy.hp).override_failure_message("%s changed hp" % verb).is_equal_approx(
-			80.0, 0.001
+		(
+			assert_float(_enemy.hp)
+			. override_failure_message("%s is not a strike" % verb)
+			. is_equal_approx(80.0, 0.001)
 		)
 		(
 			assert_float(_enemy.will)
-			. override_failure_message("%s changed will" % verb)
-			. is_equal_approx(55.0, 0.001)
+			. override_failure_message("%s should damage will in B2" % verb)
+			. is_less(55.0)
 		)
-		(
-			assert_float(_enemy.disposition)
-			. override_failure_message("%s changed disposition" % verb)
-			. is_equal_approx(-1.0, 0.001)
-		)
+
+
+func test_soothe_moves_disposition_and_leaves_will_alone() -> void:
+	_enemy.will = 55.0
+	_enemy.disposition = 0.0
+	_player.verb_controller.resolve("soothe", {"target": _enemy})
+	(
+		assert_float(_enemy.will)
+		. override_failure_message("soothe is the one social verb that never spends will")
+		. is_equal_approx(55.0, 0.001)
+	)
+	assert_float(_enemy.disposition).is_greater(0.0)
+
+
+## Observe stays out of it: it marks and reveals, but moves no number the way
+## the other four do.
+func test_observe_reveals_without_moving_any_number() -> void:
+	_enemy.hp = 80.0
+	_enemy.will = 55.0
+	_enemy.disposition = -1.0
+	_player.verb_controller.resolve("observe", {"target": _enemy})
+	assert_float(_enemy.hp).is_equal_approx(80.0, 0.001)
+	assert_float(_enemy.will).is_equal_approx(55.0, 0.001)
+	assert_float(_enemy.disposition).is_equal_approx(-1.0, 0.001)
+	assert_bool(_enemy.is_observed_by(_player.actor_id)).is_true()
 
 
 func test_every_ctx_field_reports_its_named_source() -> void:
@@ -132,8 +156,8 @@ func test_every_ctx_field_reports_its_named_source() -> void:
 	assert_float(ctx["target_will_pct"]).is_equal_approx(50.0, 0.001)
 	(
 		assert_float(ctx["distance"])
-		. override_failure_message("distance is measured in pixels")
-		. is_equal_approx(40.0, 0.001)
+		. override_failure_message("distance is the gap between two edges, in pixels")
+		. is_equal_approx(40.0 - _player.half_extent() - _enemy.half_extent(), 0.001)
 	)
 	(
 		assert_int(ctx["enemies_in_range"])

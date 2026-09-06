@@ -23,6 +23,7 @@ var next_shape := Attack.SHAPE_SWEEP
 var _elapsed_ms := 0.0
 var _telegraph_target: Actor = null
 var _telegraph_filled := false
+var _has_intimidated := false
 
 @onready var _telegraph_bar: ProgressBar = $TelegraphBar
 
@@ -44,6 +45,13 @@ func _physics_process(delta: float) -> void:
 ## tick *after* the bar fills, so a full bar is always observable.
 func tick(delta: float) -> void:
 	_elapsed_ms += delta * 1000.0
+	if is_will_broken():
+		_tick_break_state()
+		return
+	if not will_break_state.is_empty():
+		_leave_break_state()
+		return
+	_maybe_intimidate_on_first_aggro()
 	match state:
 		State.IDLE:
 			if _elapsed_ms >= IDLE_MS:
@@ -53,8 +61,12 @@ func tick(delta: float) -> void:
 		State.TELEGRAPH:
 			_tick_telegraph()
 		State.COOLDOWN:
-			if _elapsed_ms >= COOLDOWN_MS:
-				_enter(State.IDLE)
+			_tick_cooldown()
+
+
+func _tick_cooldown() -> void:
+	if _elapsed_ms >= COOLDOWN_MS:
+		_enter(State.IDLE)
 
 
 func _tick_telegraph() -> void:
@@ -68,8 +80,102 @@ func _tick_telegraph() -> void:
 func begin_telegraph(telegraph_tier: int, target: Actor) -> void:
 	current_tier = telegraph_tier
 	_telegraph_target = target
-	attack_target = target
+	aim_at(target)
 	_enter(State.TELEGRAPH)
+
+
+## `attention_id` is what an observer's attention line reads, so it has to move
+## with the target rather than being written at only some of the places a
+## target gets assigned — delegated to the parent so the two definitions can
+## never drift apart.
+func aim_at(target: Actor) -> void:
+	attack_target = target
+	super.set_attention(target)
+
+
+## An enemy square's attention is also what it swings at, so setting one has to
+## keep both fields in sync rather than leaving `attack_target` stale — `aim_at`
+## already does exactly that.
+func set_attention(on: Actor) -> void:
+	aim_at(on)
+
+
+## What a broken square does with the seconds the break gave it. Only betray
+## keeps fighting, and only against the target the deceiver handed it.
+func _tick_break_state() -> void:
+	match will_break_state:
+		SocialParams.FLEE_STATE, SocialParams.EXTRACT_STATE:
+			_flee_from(attack_target)
+		SocialParams.BETRAY_STATE:
+			_tick_betrayal()
+		SocialParams.FOLLOW_STATE:
+			_tick_following()
+		_:
+			_stop_moving()
+
+
+## `Actor.enter_break_state()`'s hook. The combat FSM is written in exactly one
+## place, `_enter()` — everywhere else, per that function's own comment, is
+## meant to only ever have gotten there through it. A break bypasses `_enter()`
+## entirely, so without this a stale `TELEGRAPH`/`COOLDOWN` would survive the
+## whole break: `telegraph_progress()` would keep reporting a filled bar and
+## `is_telegraphing_at()` would keep claiming an incoming attack that will
+## never resolve. Resetting to `IDLE` here — not through `_enter()`, which also
+## calls `_stop_moving()` — lets each break-state tick branch keep driving its
+## own movement while still making a fresh in-range decision next tick.
+func _on_break_entered() -> void:
+	state = State.IDLE
+	_elapsed_ms = 0.0
+	_telegraph_filled = false
+
+
+## Back to a plain hostile square with nothing carried over: the affordance
+## belongs to the yield, and every break state's target was the break's rather
+## than the square's own.
+func _leave_break_state() -> void:
+	will_break_state = ""
+	will_break_until_ms = 0
+	dialogue_affordance_open = false
+	aim_at(null)
+	_enter(State.IDLE)
+
+
+func _flee_from(pursuer: Actor) -> void:
+	if pursuer == null:
+		_stop_moving()
+		return
+	var away := global_position - pursuer.global_position
+	if away.is_zero_approx():
+		return
+	movement_component.input_direction = away.normalized()
+	movement_component.speed_scale = 1.0
+
+
+func _tick_following() -> void:
+	var follow_distance := verb_controller.social_params.follow_distance_px
+	if attack_target == null or edge_distance_to(attack_target) <= follow_distance:
+		_stop_moving()
+		return
+	_approach(attack_target)
+
+
+## Betrayal runs the ordinary approach/telegraph/cooldown cycle against a target
+## that was assigned rather than searched for — the whole point of a betrayal is
+## that the square is aimed somewhere it would never have chosen.
+func _tick_betrayal() -> void:
+	if attack_target == null:
+		_stop_moving()
+		return
+	match state:
+		State.TELEGRAPH:
+			_tick_telegraph()
+		State.COOLDOWN:
+			_tick_cooldown()
+		_:
+			if _in_strike_range(attack_target):
+				begin_telegraph(tier, attack_target)
+			else:
+				_approach(attack_target)
 
 
 ## Filled bar, 0 to 1. The bar is the whole point: an attack you cannot read is
@@ -107,7 +213,7 @@ func _consider_attacking() -> void:
 	if distant == null:
 		_elapsed_ms = 0.0
 		return
-	attack_target = distant
+	aim_at(distant)
 	_enter(State.APPROACH)
 
 
@@ -122,8 +228,15 @@ func _tick_approach() -> void:
 	if opponent == null:
 		_enter(State.IDLE)
 		return
-	attack_target = opponent
-	var toward := opponent.global_position - global_position
+	aim_at(opponent)
+	_approach(opponent)
+
+
+## Closing the gap, at a fraction of a walk so the approach itself is readable.
+## Shared with the betrayal cycle, which needs the same movement against a
+## target it was handed rather than one it searched for.
+func _approach(target: Actor) -> void:
+	var toward := target.global_position - global_position
 	if toward.is_zero_approx():
 		return
 	movement_component.input_direction = toward.normalized()
@@ -145,10 +258,39 @@ func _nearest_opponent() -> Actor:
 	return _nearest_opponent_at(verb_controller.verb_params.strike.range)
 
 
+## The same reach `_nearest_opponent()` searches with, asked about one specific
+## body — a betrayal already knows who it is going for.
+func _in_strike_range(target: Actor) -> bool:
+	return edge_distance_to(target) <= verb_controller.verb_params.strike.range
+
+
 ## The wider radius the square notices you from, as opposed to the melee reach
 ## it can actually hit you from.
 func _nearest_opponent_in_aggro_range() -> Actor:
 	return _nearest_opponent_at(enemy_params.aggro_range)
+
+
+## B2's stub for NPC-initiated social verbs: the first opponent inside
+## intimidate's own reach gets one intimidate, through the same
+## `VerbController.resolve()` path every verb in this file already goes
+## through — not a hand-rolled will-damage shortcut. Gating on intimidate's
+## range rather than the wider aggro radius keeps this in step with
+## `resolve()`'s own `_gate()` range check, which would otherwise fail silently
+## while the shot was already spent. `_has_intimidated` only latches once
+## `resolve()` actually landed (`success` or `partial`); a `fail` leaves the
+## shot armed to retry once the opponent is truly in range. It never resets
+## once set, so a landed shot is once per this instance's life — a fresh
+## `EnemySquare` after death/respawn gets its own.
+func _maybe_intimidate_on_first_aggro() -> void:
+	if _has_intimidated:
+		return
+	var opponent := _nearest_opponent_at(verb_controller.verb_params.intimidate.range)
+	if opponent == null:
+		return
+	var event := verb_controller.resolve("intimidate", {"target": opponent})
+	var outcome := str(event.get("outcome", ""))
+	if outcome == "success" or outcome == "partial":
+		_has_intimidated = true
 
 
 func _nearest_opponent_at(reach: float) -> Actor:

@@ -1,0 +1,40 @@
+class_name SocialParams
+extends Resource
+
+## What a broken will costs and for how long (D-SOCIAL). Kept apart from
+## VerbParams for the same reason EnemyParams is: `VerbSpec`'s five columns
+## describe all thirteen verbs, and a break-state duration describes four.
+
+## The five `Actor.will_break_state` values a social verb can produce.
+## Named so a typo on either side of the wire (`VerbController.enter_break_state`
+## call sites vs. `EnemySquare._tick_break_state`'s match) is a compile-time name
+## error instead of a silent fall-through to the default do-nothing branch.
+const YIELD_STATE := "yield"
+const FLEE_STATE := "flee"
+const EXTRACT_STATE := "extract"
+const BETRAY_STATE := "betray"
+const FOLLOW_STATE := "follow"
+
+## Soothe buys goodwill rather than spending will, at this much per success.
+@export var soothe_disposition_gain: float = 0.15
+@export var yield_duration_ms: int = 30000
+## Extract runs for the same span as flee — it is the same exit, taken by a
+## square that had something to give up on the way out.
+@export var flee_duration_ms: int = 12000
+@export var betray_duration_ms: int = 15000
+@export var follow_duration_ms: int = 60000
+## How friendly a square has to be before soothing it makes it come along.
+@export var follow_disposition_threshold: float = 0.6
+## A mark already watching you sees the lie coming, so deceive lands for less.
+@export var deceive_observed_multiplier: float = 0.5
+## How long one `observe` keeps revealing its target.
+@export var observed_by_ttl_ms: int = 20000
+## WIS defends the player against a social verb as a flat (1 - WIS/divisor).
+@export var wis_divisor: float = 200.0
+## An intimidated square that is still in reasonable shape gives up what it
+## knows instead of running; one already below this is past negotiating.
+@export var extract_hp_pct: float = 50.0
+## A follower stops short rather than pressing into the body it is following —
+## a square that walks into you reads as an attack, which is the opposite of
+## what soothing it just bought.
+@export var follow_distance_px: float = 48.0

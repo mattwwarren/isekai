@@ -19,7 +19,12 @@ const STAMINA_EXEMPT := ["block"]
 const DRAINED_WHILE_HELD := ["block", "sprint"]
 const DEFAULT_PERCEPTION_RANGE := 320.0
 
+## The four verbs that spend will rather than hp. Soothe is in the list because
+## it is aimed and costed like the rest, not because it damages anything.
+const SOCIAL_VERBS := ["persuade", "intimidate", "deceive", "soothe"]
+
 @export var verb_params: VerbParams = preload("res://resources/defaults/verb_params.tres")
+@export var social_params: SocialParams = preload("res://resources/defaults/social_params.tres")
 
 var last_verb_at_ms := 0
 
@@ -31,6 +36,7 @@ var _sequence := 0
 
 func _ready() -> void:
 	verb_params = verb_params.duplicate(true)
+	social_params = social_params.duplicate(true)
 
 
 ## Where a held stance's cost is actually taken: block and sprint drain per
@@ -157,8 +163,7 @@ func build_ctx(target: Actor) -> Dictionary:
 		"stamina_pct": _actor.stamina_component.percent(),
 		"target_kind": "none" if target == null else target.disposition_kind(),
 		"target_will_pct": null if target == null else target.will_percent(),
-		"distance":
-		0.0 if target == null else _actor.global_position.distance_to(target.global_position),
+		"distance": 0.0 if target == null else _actor.edge_distance_to(target),
 		"enemies_in_range": _hostiles_in_range(),
 		"ms_since_last_verb": _gap_ms(),
 		"last_verbs": _history.duplicate(),
@@ -203,26 +208,33 @@ func _can_start(verb: String, spec: VerbSpec) -> bool:
 	return _actor.stamina_component.can_spend(spec.cost)
 
 
+## Edge to edge, not origin to origin: B1's 48px strike range measured between
+## two centres meant a hit needed the two squares pressed together, because a
+## depenetrated pair already sits ~47.7px apart. Every reach in the table now
+## means reach beyond touching.
 func _in_range(spec: VerbSpec, target: Actor) -> bool:
 	if target == null:
 		return false
-	return _actor.global_position.distance_to(target.global_position) <= spec.range
+	return _actor.edge_distance_to(target) <= spec.range
 
 
-## One exit so the branch table stays readable; social verbs and observe pay
-## their cost, emit, and change nothing until B2. Block and sprint are exempt
+## One exit so the branch table stays readable. Block and sprint are exempt
 ## from the flat charge: their cost drains per second while the stance is held
 ## (see `_physics_process`) rather than being spent on press.
 func _apply(verb: String, spec: VerbSpec, target: Actor, aim: Dictionary) -> String:
 	if not verb in DRAINED_WHILE_HELD:
 		_actor.stamina_component.spend(spec.cost)
 	_actor.cooldowns[verb] = Time.get_ticks_msec() + spec.cooldown_ms
+	if verb in SOCIAL_VERBS:
+		return _social(verb, spec, target)
 	var outcome := "success"
 	match verb:
 		"dodge":
 			_actor.open_iframes(spec.window_ms)
 		"strike":
 			outcome = _swing(spec, target, str(aim.get("shape", "")))
+		"observe":
+			outcome = _observe(target)
 		"block":
 			_actor.blocking = true
 			_actor.block_press_time_ms = Time.get_ticks_msec()
@@ -258,6 +270,116 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 		multiplier = guard.verb_params.block.power
 	target.take_damage(attack.power * multiplier)
 	return "success"
+
+
+## Observe is the cheap verb, and the only state it writes is the window that
+## makes the reveal visible — everything else it "reveals" (will, disposition,
+## attention) is state the Event and the observer's client can already read.
+func _observe(target: Actor) -> String:
+	if target == null:
+		return "fail"
+	target.mark_observed_by(_actor.actor_id, social_params.observed_by_ttl_ms)
+	return "success"
+
+
+## D-SOCIAL: a social verb spends the same power column a strike reads for hp,
+## against will instead — except soothe, which buys disposition and never
+## empties anything. Will at zero is a decision, not a death.
+func _social(verb: String, spec: VerbSpec, target: Actor) -> String:
+	if target == null:
+		return "fail"
+	if verb == "soothe":
+		_soothe(target)
+		return "success"
+	target.will = maxf(0.0, target.will - _social_will_damage(verb, spec, target))
+	if target.will <= 0.0:
+		_break_will(verb, target)
+	return "success"
+
+
+## The only social verb that cannot break a will. Enough accumulated goodwill
+## makes the square come along instead — which is not a break, but runs on the
+## same clock as one.
+func _soothe(target: Actor) -> void:
+	var gain := social_params.soothe_disposition_gain
+	target.disposition = clampf(target.disposition + gain, -1.0, 1.0)
+	if target.is_will_broken():
+		return
+	if target.disposition >= social_params.follow_disposition_threshold:
+		_focus(target, _actor)
+		target.enter_break_state(SocialParams.FOLLOW_STATE, social_params.follow_duration_ms)
+
+
+## Power times how the target already feels about you: a hostile square is easy
+## to threaten and hard to talk round, and a friendly one is the reverse.
+## Deceive reads the target's own attention instead of its disposition, and the
+## player's WIS defends against all three.
+func _social_will_damage(verb: String, spec: VerbSpec, target: Actor) -> float:
+	var factor := 1.0
+	match verb:
+		"persuade":
+			factor = 1.0 + target.disposition
+		"intimidate":
+			factor = 1.0 - target.disposition
+		"deceive":
+			if target.is_observed_by(_actor.actor_id):
+				factor = social_params.deceive_observed_multiplier
+	var damage := maxf(0.0, spec.power * factor)
+	if target is PlayerActor:
+		var defence := 1.0 - (target as PlayerActor).wis / social_params.wis_divisor
+		damage *= maxf(0.0, defence)
+	return damage
+
+
+## Which verb emptied the bar picks what the square does next (D-SOCIAL). Will
+## comes back full in every branch — `enter_break_state` is what restores it.
+func _break_will(verb: String, target: Actor) -> void:
+	match verb:
+		"persuade":
+			# A yield is the one break that changes what the square *is* rather
+			# than only what it is doing, which is why it clears a floor.
+			target.disposition = maxf(target.disposition, 0.0)
+			target.dialogue_affordance_open = true
+			_focus(target, null)
+			target.enter_break_state(SocialParams.YIELD_STATE, social_params.yield_duration_ms)
+		"intimidate":
+			_break_into_flight(target)
+		"deceive":
+			_focus(target, _nearest_other_hostile(target))
+			target.enter_break_state(SocialParams.BETRAY_STATE, social_params.betray_duration_ms)
+
+
+## Intimidate's two branches: a square already hurt just runs, and one that is
+## not gives up what it knows on the way out — unless it knows nothing, in
+## which case it runs too.
+func _break_into_flight(target: Actor) -> void:
+	_focus(target, _actor)
+	if target.hp_percent() >= social_params.extract_hp_pct and target.has_rumor():
+		_actor.rumors.append(target.take_rumor())
+		target.enter_break_state(SocialParams.EXTRACT_STATE, social_params.flee_duration_ms)
+		return
+	target.enter_break_state(SocialParams.FLEE_STATE, social_params.flee_duration_ms)
+
+
+## A break state is a change of focus as much as a change of behaviour, and
+## `attention_id` is what an observer's line reads — so the two move together.
+## `Actor.set_attention` (overridden on `EnemySquare` to also keep
+## `attack_target` in sync) owns what "focus" means for a given body, so this
+## has no reason to know which kind of `Actor` it is aiming.
+func _focus(target: Actor, on: Actor) -> void:
+	target.set_attention(on)
+
+
+## Who a betrayed square turns on: the nearest hostile that is not the square
+## itself, measured from the square rather than from the deceiver — it is the
+## one that has to walk there. Same search `Actor.nearest_peer_in_range`
+## already generalizes for the player's aim and the enemy's own target search.
+func _nearest_other_hostile(exclude: Actor) -> Actor:
+	return exclude.nearest_peer_in_range(
+		INF,
+		func(other: Actor) -> bool:
+			return other == _actor or other.disposition_kind() != Actor.DISPOSITION_HOSTILE
+	)
 
 
 func _event(verb: String, outcome: String, target: Actor, ctx: Dictionary) -> Dictionary:
@@ -303,7 +425,7 @@ func _hostiles_in_range() -> int:
 	for peer in _actor.peers():
 		var other: Actor = peer
 		if (
-			other.disposition_kind() == "hostile"
+			other.disposition_kind() == Actor.DISPOSITION_HOSTILE
 			and (
 				_actor.global_position.distance_to(other.global_position)
 				<= _perception_range(other)

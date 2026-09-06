@@ -26,6 +26,17 @@ static func make_arena() -> Arena:
 	return load(ARENA_SCENE).instantiate()
 
 
+## Spawns an enemy into `arena` at `at`. `auto_free()` lives on
+## `GdUnitTestSuite`, which this class deliberately does not extend (see
+## `NetLoopback` above), so the caller is the one that wraps the return value
+## in `auto_free()`.
+static func add_enemy_to_arena(arena: Arena, actor_id: String, at: Vector2) -> EnemySquare:
+	var enemy: EnemySquare = make_enemy(actor_id)
+	arena.actors.add_child(enemy, true)
+	enemy.global_position = at
+	return enemy
+
+
 static func make_movement_component() -> MovementComponent:
 	var component := MovementComponent.new()
 	component.movement_params = MovementParams.new()
@@ -137,6 +148,22 @@ class NetLoopback:
 				return client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 		)
 		return port
+
+	## The client's own copy of its own body, once the spawn has replicated.
+	## Shared rather than kept private to one suite: every test of a node that
+	## exists only on the owning peer needs this same connect-spawn-poll
+	## sequence. Returns null if `connect_peers()` never bound, for the same
+	## reason that method returns -1 — the assertion methods live on
+	## `GdUnitTestSuite`, which this class deliberately does not extend, so the
+	## caller is the one that asserts.
+	func spawn_client_owned_player() -> Actor:
+		var port := await connect_peers()
+		if port <= 0:
+			return null
+		var peer_id := client_api.get_unique_id()
+		server_arena.spawn_player(peer_id)
+		await pump_until(func() -> bool: return client_arena.actor_for_peer(peer_id) != null)
+		return client_arena.actor_for_peer(peer_id)
 
 	func pump_until(predicate: Callable) -> void:
 		for _frame in MAX_POLL_FRAMES:

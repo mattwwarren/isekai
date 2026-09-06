@@ -20,6 +20,12 @@ const RECONCILE_EPSILON := 24.0
 const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
 const CAMERA_SMOOTHING_SPEED := 8.0
 
+## A1's wisdom attribute, and the player's only defence against a social verb —
+## a flat (1 - WIS/divisor) reduction on incoming will damage. A placeholder
+## until the attribute system lands; no acceptance criterion turns on the exact
+## number, only on the formula reading it.
+@export var wis := 50.0
+
 var social_menu_open := false
 ## Movement input zeroes the instant a key is released, but a standing player
 ## still faces somewhere — so the tick tracks the last direction actually
@@ -36,6 +42,7 @@ func _ready() -> void:
 	_predicted_position = position
 	if is_local_player():
 		_attach_local_camera()
+		_attach_attention_line()
 
 
 func _physics_process(_delta: float) -> void:
@@ -72,6 +79,17 @@ func _attach_local_camera() -> void:
 	# Only ever after the camera is in the tree — a Camera2D cannot make itself
 	# current before it has a viewport to be current in.
 	camera.make_current()
+
+
+## Same reasoning as the camera above, for the same reason: a reveal that rode
+## every replicated copy would show every player what every *other* player has
+## observed, which is exactly what observe is supposed to be spent on.
+func _attach_attention_line() -> void:
+	var line := AttentionLine.new()
+	line.name = "AttentionLine"
+	line.owner_actor = self
+	line.ttl_ms = verb_controller.social_params.observed_by_ttl_ms
+	add_child(line)
 
 
 func _update_body_visual() -> void:
