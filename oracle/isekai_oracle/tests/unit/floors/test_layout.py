@@ -109,3 +109,66 @@ def test_the_entry_is_the_only_room_at_depth_zero(floor: int) -> None:
     at_surface = [room for room in graph.rooms if room.depth == 0]
     assert len(at_surface) == 1
     assert at_surface[0].kind is RoomKind.ENTRY
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        (RoomKind.ENTRY, layout.ENTRY_SIZE),
+        (RoomKind.CHECKPOINT, layout.CHECKPOINT_SIZE),
+        (RoomKind.BOSS, layout.BOSS_SIZE),
+    ],
+)
+@pytest.mark.parametrize("floor", FLOORS)
+def test_a_fixed_kind_room_is_always_its_documented_size(floor: int, kind: RoomKind, expected: tuple[int, int]) -> None:
+    """Entry, checkpoint and boss rooms are authored spaces, not seeded ones."""
+    graph = layout.generate_layout(floor, SEED)
+    room = next(room for room in graph.rooms if room.kind is kind)
+
+    assert (room.w, room.h) == expected
+    assert layout.room_size(SEED, floor, room.id, kind) == expected
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_chamber_sizes_stay_within_the_seeded_range(floor: int) -> None:
+    graph = layout.generate_layout(floor, SEED)
+    chambers = [room for room in graph.rooms if room.kind is RoomKind.CHAMBER]
+
+    assert chambers
+    for room in chambers:
+        assert layout.CHAMBER_WIDTH_MIN <= room.w <= layout.CHAMBER_WIDTH_MAX
+        assert layout.CHAMBER_HEIGHT_MIN <= room.h <= layout.CHAMBER_HEIGHT_MAX
+
+
+def test_room_size_is_deterministic_for_the_same_seed_floor_and_room_id() -> None:
+    first = layout.room_size(SEED, 5, "room:3", RoomKind.CHAMBER)
+    second = layout.room_size(SEED, 5, "room:3", RoomKind.CHAMBER)
+
+    assert first == second
+
+
+def test_two_chambers_on_one_floor_are_not_forced_to_the_same_size() -> None:
+    """Otherwise the field would be a floor-level constant wearing a per-room name."""
+    sizes = {layout.room_size(SEED, 5, f"room:{index}", RoomKind.CHAMBER) for index in range(6)}
+
+    assert len(sizes) > 1
+
+
+@pytest.mark.parametrize("chambers", [6, 9, 14])
+def test_a_rooms_size_does_not_depend_on_how_many_other_rooms_the_floor_has(
+    monkeypatch: pytest.MonkeyPatch, chambers: int
+) -> None:
+    """The direct regression test for drawing sizes from the shared stream.
+
+    Widening the floor moves every draw in ``generate_layout``'s shared
+    ``rng``, so which room ends up the boss or the checkpoint legitimately
+    changes. A room's size must not: it has to stay exactly what the public
+    keyed function returns for that room's own id and kind, which is only true
+    if the draw never touched the shared stream.
+    """
+    monkeypatch.setattr(curves, "chamber_count", lambda _floor: chambers)
+    graph = layout.generate_layout(5, SEED)
+
+    assert len(graph.rooms) == chambers + 1
+    for room in graph.rooms:
+        assert (room.w, room.h) == layout.room_size(SEED, 5, room.id, room.kind)

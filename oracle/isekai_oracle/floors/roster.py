@@ -53,5 +53,7 @@ def generate_roster(floor: int, seed: int, graph: Layout) -> tuple[list[Spawn], 
         room=graph.boss_room,
         archetype=rng.choice(BOSS_ARCHETYPES),
         telegraph_tier=curves.boss_telegraph_tier(floor),
+        hp_max=curves.boss_hp_max(floor),
+        will_max=curves.boss_will_max(floor),
     )
     return spawns, boss
