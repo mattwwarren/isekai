@@ -336,8 +336,6 @@ class Settings(BaseSettings):
         if self.oracle_model_mode == "live" and not self.oracle_model_base_url:
             errors.append("ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live")
 
-    def _validate_production_config(self, warnings: list[str]) -> None:
-
     def _validate_oracle_token_config(self, warnings: list[str]) -> None:
         """Warn when the floor routes are open.
 
@@ -397,7 +395,6 @@ class Settings(BaseSettings):
         self._validate_auth_config(errors, warnings)
         self._validate_storage_config(errors)
         self._validate_model_config(errors)
-        self._validate_production_config(warnings)
 
         self._validate_oracle_token_config(warnings)
         self._validate_production_config(errors, warnings)
