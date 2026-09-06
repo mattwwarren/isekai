@@ -57,7 +57,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
-from isekai_oracle.core.auth import CurrentUser
+from isekai_oracle.core.auth import WORLDS_FLOOR_ENTERED_PATH, CurrentUser
 from isekai_oracle.core.config import settings
 from isekai_oracle.models.membership import Membership, MembershipRole
 
@@ -72,9 +72,6 @@ PUBLIC_ENDPOINTS = [
     "/openapi.json",
     "/redoc",
     "/metrics",
-    # The game client is a world, not an organization: it holds no tenant
-    # identity to isolate on (RFC 0001 D-FLOOR).
-    "/worlds",
 ]
 
 
@@ -357,7 +354,9 @@ class TenantIsolationMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # Public endpoints don't require tenant isolation
-        if any(request.url.path.startswith(path) for path in PUBLIC_ENDPOINTS):
+        if any(request.url.path.startswith(path) for path in PUBLIC_ENDPOINTS) or WORLDS_FLOOR_ENTERED_PATH.match(
+            request.url.path
+        ):
             request.state.tenant = None
             return await call_next(request)
 

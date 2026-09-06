@@ -30,6 +30,7 @@ Usage:
 """
 
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -62,6 +63,12 @@ BEARER_PREFIX = "Bearer "
 TOKEN_EXPIRY_LEEWAY_SECONDS = 10
 SUCCESSFUL_HTTP_STATUS = 200
 JWKS_CACHE_TTL_SECONDS = 3600  # 1 hour cache for JWKS
+
+# The game client holds no tenant identity, so this one route is exempt from
+# auth and tenant isolation (RFC 0001 D-FLOOR) -- scoped to the exact route,
+# not the bare "/worlds" prefix, so a future route under /worlds/** does not
+# silently inherit the exemption. Shared with core/tenants.py's PUBLIC_ENDPOINTS.
+WORLDS_FLOOR_ENTERED_PATH = re.compile(r"^/worlds/[^/]+/floors/\d+/entered$")
 
 # JWKS cache for providers that use JSON Web Key Sets (Cognito, Auth0, etc.)
 # This avoids fetching JWKS on every request, significantly improving performance.
@@ -778,8 +785,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # Public endpoints don't require authentication
         # Customize this list based on your needs
-        public_paths = ["/health", "/ping", "/docs", "/openapi.json", "/metrics", "/worlds"]
-        if any(request.url.path.startswith(path) for path in public_paths):
+        public_paths = ["/health", "/ping", "/docs", "/openapi.json", "/metrics"]
+        if any(request.url.path.startswith(path) for path in public_paths) or WORLDS_FLOOR_ENTERED_PATH.match(
+            request.url.path
+        ):
             request.state.user = None
             return await call_next(request)
 
