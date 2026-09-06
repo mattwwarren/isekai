@@ -12,6 +12,11 @@ const MENU_WIDTH_PX := 220.0
 const MENU_MARGIN_PX := 16.0
 
 var arena: Arena = null
+## Whose menu this is. Set at attach time rather than walked to through
+## `get_parent()`: `warp_to` runs on the server, where every connected body is
+## in reach, so the one player a warp is allowed to move has to travel with the
+## request instead of being inferred at the far end.
+var player: PlayerActor = null
 
 var _rows: VBoxContainer = null
 var _keys: Array[String] = []
@@ -63,9 +68,9 @@ func entries() -> Array[String]:
 
 
 func select(key: String) -> bool:
-	if arena == null:
+	if arena == null or player == null:
 		return false
-	var warped := arena.warp_to(key)
+	var warped := arena.warp_to(key, player)
 	if warped:
 		visible = false
 	return warped

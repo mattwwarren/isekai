@@ -62,10 +62,7 @@ func test_touching_a_checkpoint_records_the_room_as_visited() -> void:
 ## Warping to somewhere you have never stood is how a checkpoint stops being a
 ## checkpoint, so the menu lists only what has actually been touched.
 func test_the_warp_menu_lists_only_visited_checkpoints() -> void:
-	var menu: WarpMenu = auto_free(WarpMenu.new())
-	add_child(menu)
-	menu.arena = _arena
-	menu.refresh()
+	var menu := _menu_for(_player)
 	assert_array(menu.entries()).is_empty()
 
 	var checkpoint := _checkpoint()
@@ -79,12 +76,33 @@ func test_selecting_a_visited_checkpoint_teleports_the_player_to_it() -> void:
 	checkpoint.touch(_player)
 	_player.global_position = Vector2(-400.0, -200.0)
 
-	var menu: WarpMenu = auto_free(WarpMenu.new())
-	add_child(menu)
-	menu.arena = _arena
-	menu.refresh()
+	var menu := _menu_for(_player)
 	assert_bool(menu.select(Arena.checkpoint_key(0, checkpoint.room_id))).is_true()
 	assert_vector(_player.global_position).is_equal_approx(checkpoint.global_position, Vector2.ONE)
+
+
+## One player's warp is one player's move. The menu only ever exists on the
+## local player's own client, but `warp_to` runs on the server, where every
+## connected body is in reach — so the destination has to be told *whose* warp
+## it is rather than sweeping `Actors` for anything player-shaped.
+func test_warping_moves_only_the_player_who_chose_it() -> void:
+	var checkpoint := _checkpoint()
+	checkpoint.touch(_player)
+	_player.global_position = Vector2(-400.0, -200.0)
+
+	var other: PlayerActor = auto_free(TestSupport.make_player("player:other"))
+	_arena.actors.add_child(other, true)
+	var stayed_put := Vector2(360.0, 180.0)
+	other.global_position = stayed_put
+
+	var menu := _menu_for(_player)
+	assert_bool(menu.select(Arena.checkpoint_key(0, checkpoint.room_id))).is_true()
+	assert_vector(_player.global_position).is_equal_approx(checkpoint.global_position, Vector2.ONE)
+	(
+		assert_vector(other.global_position)
+		. override_failure_message("a second player was dragged along by someone else's warp")
+		. is_equal_approx(stayed_put, Vector2.ONE)
+	)
 
 
 func _clear_the_floor() -> void:
@@ -92,6 +110,18 @@ func _clear_the_floor() -> void:
 		if child is EnemySquare:
 			(child as EnemySquare).hp = 0.0
 	_arena.evaluate_floor_clear()
+
+
+## The same two fields `PlayerActor._attach_warp_menu` sets. Built here rather
+## than by attaching a real menu under the body, so the suite drives `select()`
+## without a local peer for `is_local_player()` to agree with.
+func _menu_for(player: PlayerActor) -> WarpMenu:
+	var menu: WarpMenu = auto_free(WarpMenu.new())
+	add_child(menu)
+	menu.arena = _arena
+	menu.player = player
+	menu.refresh()
+	return menu
 
 
 func _stairs() -> Stairs:

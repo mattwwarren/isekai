@@ -193,18 +193,24 @@ func record_checkpoint(room_id: String) -> void:
 	visited_checkpoints[checkpoint_key(floor_index, room_id)] = true
 
 
-## Teleports to a visited checkpoint on the floor currently built. A key from
-## another floor is refused rather than silently ignored: warping across floors
-## means generating one, which v0.1.0's offline sandbox does not do (D-SCOPE).
-func warp_to(key: String) -> bool:
-	if not visited_checkpoints.has(key) or _floor_root == null:
+## Teleports one player to a visited checkpoint on the floor currently built. A
+## key from another floor is refused rather than silently ignored: warping across
+## floors means generating one, which v0.1.0's offline sandbox does not do
+## (D-SCOPE).
+##
+## The mover is named rather than swept for. `WarpMenu` only ever exists on the
+## local player's own client, but this runs on the authority (D-AUTH, like every
+## other floor-state mutator here), where every connected body is in reach — so
+## a sweep over `Actors` would make one player's warp drag the whole session.
+func warp_to(key: String, player: PlayerActor) -> bool:
+	if not is_multiplayer_authority():
+		return false
+	if player == null or not visited_checkpoints.has(key) or _floor_root == null:
 		return false
 	var checkpoint := _floor_root.get_node_or_null("Checkpoint") as Checkpoint
 	if checkpoint == null or checkpoint_key(floor_index, checkpoint.room_id) != key:
 		return false
-	for child in actors.get_children():
-		if child is PlayerActor:
-			(child as PlayerActor).global_position = checkpoint.global_position
+	player.global_position = checkpoint.global_position
 	return true
 
 

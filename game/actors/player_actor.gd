@@ -100,6 +100,7 @@ func _attach_warp_menu() -> void:
 	var menu := WarpMenu.new()
 	menu.name = "WarpMenu"
 	menu.arena = Arena.containing(self)
+	menu.player = self
 	add_child(menu)
 
 
