@@ -247,6 +247,19 @@ class TestLoadAll:
         assert await _row_count(session) == 0
 
     @pytest.mark.asyncio
+    async def test_an_empty_batch_writes_nothing_and_logs_nothing(
+        self, session: AsyncSession, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """No actor appeared, so there is no window to write and nothing to announce."""
+        engine = MotifEngine(load_shipped_motifs())
+
+        with caplog.at_level(logging.INFO, logger="isekai_oracle.services.actor_window_service"):
+            assert await engine.ingest_batch(session, []) == []
+
+        assert [record for record in caplog.records if record.message == "actor_window_persisted"] == []
+        assert await _row_count(session) == 0
+
+    @pytest.mark.asyncio
     async def test_write_through_logs_once_per_batch(
         self,
         session: AsyncSession,

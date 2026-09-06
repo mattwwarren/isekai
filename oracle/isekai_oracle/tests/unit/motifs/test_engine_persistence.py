@@ -167,6 +167,15 @@ def test_seed_windows_then_ingest_completes_a_sequence_pattern_split_across_rest
     assert result.hits == [("player", SEQUENCE_ID)]
 
 
+def test_seed_windows_with_an_empty_list_leaves_the_motif_windows_unopened() -> None:
+    """An actor with nothing in the window has no newest event to trim against."""
+    engine = MotifEngine([_motif()])
+
+    engine.seed_windows({"player": []})
+
+    assert ("player", MOTIF_ID) not in engine._windows
+
+
 def test_without_seed_windows_the_split_sequence_is_lost() -> None:
     """Negative control: the same strike against an empty window finds no earlier step."""
     engine = MotifEngine([_sequence_motif()])
