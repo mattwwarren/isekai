@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import pytest
@@ -40,12 +39,10 @@ from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import _job_count
+from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _job_count
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 OTHER_MOTIF = "parry_then_strike"
-
-GrantSkillFactory = Callable[..., Awaitable[GrantedSkill]]
 
 CREDIT_LOG = "skill_proficiency_credited"
 DECAY_LOG = "skill_decay_applied"

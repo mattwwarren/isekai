@@ -13,7 +13,6 @@ a player who earned a skill keeps it.
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable
 
 import pytest
 from sqlalchemy import select
@@ -30,11 +29,9 @@ from isekai_oracle.skills import budget
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_event
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, make_crossing, verdict
-from isekai_oracle.tests.integration.conftest import _job_count
+from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _job_count
 
 GRANTABLE_MOTIF = "dodge_then_strike"
-
-GrantSkillFactory = Callable[..., Awaitable[GrantedSkill]]
 
 
 @pytest.fixture(autouse=True)
