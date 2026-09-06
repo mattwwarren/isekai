@@ -44,6 +44,7 @@ GRANTABLE_MOTIF = "dodge_then_strike"
 OTHER_MOTIF = "parry_then_strike"
 
 CREDIT_LOG = "skill_proficiency_credited"
+DEATH_LOG = "skill_decay_recorded"
 DECAY_LOG = "skill_decay_applied"
 RESET_LOG = "skill_decay_reset"
 EVOLVE_LOG = "skill_evolution_enqueued"
@@ -586,6 +587,20 @@ class TestObservability:
         await skill_service.credit_fires(session, [_fire("player:metric")])
 
         assert labels._value.get() == pytest.approx(before + 1)
+
+    @pytest.mark.asyncio
+    async def test_recording_a_death_logs_the_debt(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:log-death", proficiency=90.0)
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            debt = await skill_service.record_death(session, "player:log-death", floor=2)
+
+        recorded = next(record for record in records if record.getMessage() == DEATH_LOG)
+        assert logged_text(recorded, "actor") == "player:log-death"
+        assert logged_number(recorded, "floor") == 2
+        assert logged_number(recorded, "pending_decay") == pytest.approx(debt.pending_decay)
 
     @pytest.mark.asyncio
     async def test_applying_decay_logs_the_debt_it_spent(
