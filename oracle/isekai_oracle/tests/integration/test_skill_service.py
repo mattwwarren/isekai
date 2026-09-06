@@ -1,0 +1,615 @@
+"""Skill proficiency, dormancy, evolution and selective decay against real Postgres (A6).
+
+The math lives in ``domain/skill_progress`` and is pinned by
+``tests/unit/domain/test_skill_progress``; what is asserted here is everything
+that math cannot decide on its own -- which rows a fire reaches, what order the
+locks are taken in, when the evolution job is enqueued, and that ``use_count``
+and ``proficiency`` stay a consistent pair across a decay.
+
+That last one is the subtle guarantee. Decay subtracts from ``proficiency``, but
+the next credited fire is computed from ``use_count``; leaving the pair
+inconsistent would let one fire silently undo a whole floor's decay debt.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
+
+from isekai_oracle.contract.decay import DecayDistribution
+from isekai_oracle.core.config import settings
+from isekai_oracle.core.metrics import skill_proficiency_updates_total
+from isekai_oracle.domain import skill_progress
+from isekai_oracle.domain.skill_progress import (
+    DORMANCY_FLOOR,
+    DORMANT_CREDIT_MULTIPLIER,
+    EVOLUTION_THRESHOLD,
+    skill_proficiency_from_use_count,
+    use_count_from_proficiency,
+)
+from isekai_oracle.models.actor_progress import ActorProgress
+from isekai_oracle.models.invention_job import InventionJob
+from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.motifs.engine import SkillFire
+from isekai_oracle.services import skill_service
+from isekai_oracle.tests.helpers.effects import make_skill_doc
+from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
+
+GRANTABLE_MOTIF = "dodge_then_strike"
+OTHER_MOTIF = "parry_then_strike"
+
+GrantSkillFactory = Callable[..., Awaitable[GrantedSkill]]
+
+CREDIT_LOG = "skill_proficiency_credited"
+DECAY_LOG = "skill_decay_applied"
+RESET_LOG = "skill_decay_reset"
+EVOLVE_LOG = "skill_evolution_enqueued"
+
+
+@pytest.fixture(autouse=True)
+def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
+
+
+@pytest.fixture(autouse=True)
+def no_live_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Evolution enqueues a real job; nothing here asserts on what the model answers."""
+    monkeypatch.setattr(
+        "isekai_oracle.invention.service.default_model_client",
+        lambda: StubClient(json.dumps(make_skill_doc())),
+    )
+
+
+def _fire(actor: str, motif_id: str = GRANTABLE_MOTIF, **event_overrides: object) -> SkillFire:
+    event = make_event(actor=actor, **event_overrides)
+    return SkillFire(actor=actor, motif_id=motif_id, event_ids=(event.id,), t_ms=event.t_ms, event=event)
+
+
+async def _reload(session: AsyncSession, skill: GrantedSkill) -> GrantedSkill:
+    session.expire_all()
+    row = await session.get(GrantedSkill, skill.id)
+    assert row is not None
+    return row
+
+
+async def _job_count(session: AsyncSession, actor: str) -> int:
+    session.expire_all()
+    result = await session.execute(
+        select(func.count()).select_from(InventionJob).where(col(InventionJob.actor) == actor)
+    )
+    return int(result.scalar_one())
+
+
+async def _pending_decay(session: AsyncSession, actor: str) -> float:
+    session.expire_all()
+    row = await session.get(ActorProgress, actor)
+    assert row is not None
+    return row.pending_decay
+
+
+class TestCreditFires:
+    @pytest.mark.asyncio
+    async def test_a_fire_credits_the_skill_its_motif_triggers(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:credit")
+
+        deltas = await skill_service.credit_fires(session, [_fire("player:credit")])
+
+        assert [delta.skill_id for delta in deltas] == [skill.id]
+        reloaded = await _reload(session, skill)
+        assert reloaded.use_count > 0.0
+        assert reloaded.proficiency == pytest.approx(skill_proficiency_from_use_count(reloaded.use_count))
+
+    @pytest.mark.asyncio
+    async def test_a_fire_on_another_motif_credits_nothing(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:other-motif")
+
+        deltas = await skill_service.credit_fires(session, [_fire("player:other-motif", motif_id=OTHER_MOTIF)])
+
+        assert deltas == []
+        assert (await _reload(session, skill)).use_count == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_a_fire_credits_only_its_own_actor(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        mine = await grant_skill("player:mine")
+        theirs = await grant_skill("player:theirs")
+
+        await skill_service.credit_fires(session, [_fire("player:mine")])
+
+        assert (await _reload(session, mine)).use_count > 0.0
+        assert (await _reload(session, theirs)).use_count == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_an_empty_batch_credits_nothing(self, session: AsyncSession) -> None:
+        assert await skill_service.credit_fires(session, []) == []
+
+    @pytest.mark.asyncio
+    async def test_credit_is_difficulty_weighted(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """Two fires differing only in context must not credit the same amount."""
+        hard_skill = await grant_skill("player:hard")
+        easy_skill = await grant_skill("player:easy")
+
+        await skill_service.credit_fires(
+            session, [_fire("player:hard", ctx=make_ctx(hp_pct=5.0, enemies_in_range=4, telegraph_tier=3))]
+        )
+        await skill_service.credit_fires(
+            session, [_fire("player:easy", target=None, ctx=make_ctx(enemies_in_range=0))]
+        )
+
+        assert (await _reload(session, hard_skill)).use_count > (await _reload(session, easy_skill)).use_count
+
+    @pytest.mark.asyncio
+    async def test_repeated_fires_converge_on_the_logistic_curve(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:converge")
+
+        for _ in range(40):
+            await skill_service.credit_fires(session, [_fire("player:converge")])
+
+        reloaded = await _reload(session, skill)
+        assert reloaded.proficiency == pytest.approx(skill_proficiency_from_use_count(reloaded.use_count))
+        assert 0.0 < reloaded.proficiency < 100.0
+
+    @pytest.mark.asyncio
+    async def test_a_batch_credits_each_fire_in_it(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        one_fire = await grant_skill("player:batch-one")
+        three_fires = await grant_skill("player:batch-three")
+
+        singles = await skill_service.credit_fires(session, [_fire("player:batch-one")])
+        triples = await skill_service.credit_fires(session, [_fire("player:batch-three") for _ in range(3)])
+
+        assert len(singles) == 1
+        assert len(triples) == 3
+        assert (await _reload(session, three_fires)).use_count > (await _reload(session, one_fire)).use_count
+
+
+class TestDormancy:
+    @pytest.mark.asyncio
+    async def test_a_dormant_skill_credits_double(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        dormant = await grant_skill("player:dormant", dormant=True)
+        awake = await grant_skill("player:awake", dormant=False)
+
+        await skill_service.credit_fires(session, [_fire("player:dormant")])
+        await skill_service.credit_fires(session, [_fire("player:awake")])
+
+        assert (await _reload(session, dormant)).use_count == pytest.approx(
+            DORMANT_CREDIT_MULTIPLIER * (await _reload(session, awake)).use_count
+        )
+
+    @pytest.mark.asyncio
+    async def test_crossing_the_dormancy_floor_wakes_the_skill(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        just_below = DORMANCY_FLOOR - 1.0
+        skill = await grant_skill(
+            "player:wake",
+            dormant=True,
+            proficiency=just_below,
+            use_count=use_count_from_proficiency(just_below),
+        )
+
+        for _ in range(20):
+            await skill_service.credit_fires(session, [_fire("player:wake")])
+
+        reloaded = await _reload(session, skill)
+        assert reloaded.proficiency >= DORMANCY_FLOOR
+        assert reloaded.dormant is False
+
+    @pytest.mark.asyncio
+    async def test_a_skill_still_below_the_floor_stays_dormant(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """The discriminator for the test above: waking is the floor, not the fire."""
+        skill = await grant_skill("player:still-asleep", dormant=True, proficiency=0.0, use_count=0.0)
+
+        await skill_service.credit_fires(session, [_fire("player:still-asleep")])
+
+        reloaded = await _reload(session, skill)
+        assert reloaded.proficiency < DORMANCY_FLOOR
+        assert reloaded.dormant is True
+
+
+class TestEvolutionThreshold:
+    @pytest.mark.asyncio
+    async def test_crossing_the_threshold_enqueues_exactly_one_evolution(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        just_below = EVOLUTION_THRESHOLD - 1.0
+        skill = await grant_skill(
+            "player:evolve-once",
+            proficiency=just_below,
+            use_count=use_count_from_proficiency(just_below),
+        )
+
+        await skill_service.credit_fires(session, [_fire("player:evolve-once")])
+
+        assert (await _reload(session, skill)).proficiency >= EVOLUTION_THRESHOLD
+        assert await _job_count(session, "player:evolve-once") == 1
+
+    @pytest.mark.asyncio
+    async def test_staying_above_the_threshold_does_not_enqueue_a_second(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        just_below = EVOLUTION_THRESHOLD - 1.0
+        await grant_skill(
+            "player:evolve-band",
+            proficiency=just_below,
+            use_count=use_count_from_proficiency(just_below),
+        )
+
+        for _ in range(5):
+            await skill_service.credit_fires(session, [_fire("player:evolve-band")])
+
+        assert await _job_count(session, "player:evolve-band") == 1
+
+    @pytest.mark.asyncio
+    async def test_a_skill_below_the_threshold_enqueues_nothing(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:not-yet", proficiency=0.0, use_count=0.0)
+
+        await skill_service.credit_fires(session, [_fire("player:not-yet")])
+
+        assert await _job_count(session, "player:not-yet") == 0
+
+    @pytest.mark.asyncio
+    async def test_an_already_evolved_skill_is_not_enqueued_again(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        above = EVOLUTION_THRESHOLD + 5.0
+        await grant_skill(
+            "player:already",
+            proficiency=above,
+            use_count=use_count_from_proficiency(above),
+            evolved_at=datetime.now(UTC),
+        )
+
+        await skill_service.credit_fires(session, [_fire("player:already")])
+
+        assert await _job_count(session, "player:already") == 0
+
+
+class TestSkillsForAndLineageTree:
+    @pytest.mark.asyncio
+    async def test_skills_for_returns_only_that_actors_rows(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        mine = await grant_skill("player:list")
+        await grant_skill("player:not-list")
+
+        rows = await skill_service.skills_for(session, "player:list")
+
+        assert [row.id for row in rows] == [mine.id]
+
+    @pytest.mark.asyncio
+    async def test_skills_for_an_unknown_actor_is_empty(self, session: AsyncSession) -> None:
+        assert await skill_service.skills_for(session, "player:nobody") == []
+
+    @pytest.mark.asyncio
+    async def test_lineage_tree_maps_each_parent_to_its_children(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        root = await grant_skill("player:tree", id="skill:root")
+        child = await grant_skill("player:tree", id="skill:child", lineage=("skill:root",))
+        grandchild = await grant_skill("player:tree", id="skill:grandchild", lineage=("skill:root", "skill:child"))
+
+        tree = await skill_service.lineage_tree(session, "player:tree")
+
+        assert tree == {root.id: [child.id], child.id: [grandchild.id]}
+
+    @pytest.mark.asyncio
+    async def test_a_flat_actor_has_an_empty_tree(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:flat")
+
+        assert await skill_service.lineage_tree(session, "player:flat") == {}
+
+
+class TestRecordDeath:
+    @pytest.mark.asyncio
+    async def test_it_stores_the_floors_debt(self, session: AsyncSession, grant_skill: GrantSkillFactory) -> None:
+        await grant_skill("player:died")
+
+        debt = await skill_service.record_death(session, "player:died", floor=3)
+
+        assert debt.actor == "player:died"
+        assert debt.floor == 3
+        assert debt.pending_decay == pytest.approx(skill_progress.decay_debt(3))
+        assert await _pending_decay(session, "player:died") == pytest.approx(debt.pending_decay)
+
+    @pytest.mark.asyncio
+    async def test_it_lists_every_granted_skills_current_proficiency(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        first = await grant_skill("player:snapshot", id="skill:a", proficiency=40.0)
+        second = await grant_skill("player:snapshot", id="skill:b", proficiency=10.0)
+
+        debt = await skill_service.record_death(session, "player:snapshot", floor=1)
+
+        assert {snapshot.skill_id: snapshot.proficiency for snapshot in debt.skills} == {
+            first.id: pytest.approx(40.0),
+            second.id: pytest.approx(10.0),
+        }
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_skills_still_owes_a_debt(self, session: AsyncSession) -> None:
+        debt = await skill_service.record_death(session, "player:naked", floor=2)
+
+        assert debt.skills == []
+        assert debt.pending_decay > 0.0
+
+
+class TestApplyDecay:
+    @pytest.mark.asyncio
+    async def test_it_subtracts_the_distributed_amounts(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        first = await grant_skill("player:spend", id="skill:x", proficiency=40.0)
+        second = await grant_skill("player:spend", id="skill:y", proficiency=30.0)
+        debt = await skill_service.record_death(session, "player:spend", floor=0)
+
+        await skill_service.apply_decay(
+            session,
+            DecayDistribution(actor="player:spend", distribution={first.id: 6.0, second.id: debt.pending_decay - 6.0}),
+        )
+
+        assert (await _reload(session, first)).proficiency == pytest.approx(34.0)
+        assert (await _reload(session, second)).proficiency == pytest.approx(30.0 - (debt.pending_decay - 6.0))
+
+    @pytest.mark.asyncio
+    async def test_it_clears_the_pending_debt(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:cleared", proficiency=50.0)
+        debt = await skill_service.record_death(session, "player:cleared", floor=0)
+
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor="player:cleared", distribution={skill.id: debt.pending_decay})
+        )
+
+        assert await _pending_decay(session, "player:cleared") == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_a_distribution_that_does_not_sum_to_the_debt_is_refused(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:short", proficiency=50.0)
+        await skill_service.record_death(session, "player:short", floor=0)
+
+        with pytest.raises(ValueError, match="pending_decay"):
+            await skill_service.apply_decay(
+                session, DecayDistribution(actor="player:short", distribution={skill.id: 1.0})
+            )
+
+        assert (await _reload(session, skill)).proficiency == pytest.approx(50.0)
+
+    @pytest.mark.asyncio
+    async def test_use_count_is_recomputed_so_the_pair_stays_consistent(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """The bug this guards: subtracting from ``proficiency`` alone leaves
+        ``use_count`` at its pre-decay value, so the next credited fire snaps the
+        proficiency straight back and the whole debt evaporates."""
+        skill = await grant_skill(
+            "player:pair", proficiency=60.0, use_count=use_count_from_proficiency(60.0)
+        )
+        debt = await skill_service.record_death(session, "player:pair", floor=0)
+
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor="player:pair", distribution={skill.id: debt.pending_decay})
+        )
+
+        decayed = await _reload(session, skill)
+        assert decayed.use_count == pytest.approx(use_count_from_proficiency(decayed.proficiency))
+        assert decayed.proficiency == pytest.approx(60.0 - debt.pending_decay)
+
+    @pytest.mark.asyncio
+    async def test_one_fire_after_a_decay_does_not_undo_it(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill(
+            "player:no-snapback", proficiency=60.0, use_count=use_count_from_proficiency(60.0)
+        )
+        debt = await skill_service.record_death(session, "player:no-snapback", floor=0)
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor="player:no-snapback", distribution={skill.id: debt.pending_decay})
+        )
+
+        await skill_service.credit_fires(session, [_fire("player:no-snapback")])
+
+        assert (await _reload(session, skill)).proficiency < 60.0
+
+    @pytest.mark.asyncio
+    async def test_decaying_below_the_floor_marks_the_skill_dormant(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill(
+            "player:sleeps", proficiency=20.0, use_count=use_count_from_proficiency(20.0)
+        )
+        debt = await skill_service.record_death(session, "player:sleeps", floor=0)
+
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor="player:sleeps", distribution={skill.id: debt.pending_decay})
+        )
+
+        decayed = await _reload(session, skill)
+        assert decayed.proficiency < DORMANCY_FLOOR
+        assert decayed.dormant is True
+
+    @pytest.mark.asyncio
+    async def test_a_skill_left_above_the_floor_stays_awake(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """Discriminator for the test above: dormancy is the floor, not the decay."""
+        skill = await grant_skill(
+            "player:stays-awake", proficiency=80.0, use_count=use_count_from_proficiency(80.0)
+        )
+        debt = await skill_service.record_death(session, "player:stays-awake", floor=0)
+
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor="player:stays-awake", distribution={skill.id: debt.pending_decay})
+        )
+
+        decayed = await _reload(session, skill)
+        assert decayed.proficiency > DORMANCY_FLOOR
+        assert decayed.dormant is False
+
+    @pytest.mark.asyncio
+    async def test_proficiency_never_goes_negative(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:overdrawn", proficiency=2.0, use_count=use_count_from_proficiency(2.0))
+        debt = await skill_service.record_death(session, "player:overdrawn", floor=0)
+
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor="player:overdrawn", distribution={skill.id: debt.pending_decay})
+        )
+
+        assert (await _reload(session, skill)).proficiency == pytest.approx(0.0)
+
+
+class TestResetDecay:
+    @pytest.mark.asyncio
+    async def test_it_zeroes_every_skill(self, session: AsyncSession, grant_skill: GrantSkillFactory) -> None:
+        first = await grant_skill(
+            "player:reset", id="skill:r1", proficiency=80.0, use_count=use_count_from_proficiency(80.0)
+        )
+        second = await grant_skill(
+            "player:reset", id="skill:r2", proficiency=30.0, use_count=use_count_from_proficiency(30.0)
+        )
+        await skill_service.record_death(session, "player:reset", floor=4)
+
+        await skill_service.reset_decay(session, "player:reset")
+
+        for skill in (first, second):
+            reloaded = await _reload(session, skill)
+            assert reloaded.proficiency == pytest.approx(0.0)
+            assert reloaded.use_count == pytest.approx(0.0)
+            assert reloaded.dormant is True
+
+    @pytest.mark.asyncio
+    async def test_it_clears_the_pending_debt(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:reset-debt", proficiency=50.0)
+        await skill_service.record_death(session, "player:reset-debt", floor=4)
+
+        await skill_service.reset_decay(session, "player:reset-debt")
+
+        assert await _pending_decay(session, "player:reset-debt") == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_a_reset_distribution_routes_through_the_same_path(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill(
+            "player:reset-doc", proficiency=90.0, use_count=use_count_from_proficiency(90.0)
+        )
+        await skill_service.record_death(session, "player:reset-doc", floor=4)
+
+        await skill_service.apply_decay(session, DecayDistribution(actor="player:reset-doc", reset=True))
+
+        reloaded = await _reload(session, skill)
+        assert reloaded.proficiency == pytest.approx(0.0)
+        assert reloaded.dormant is True
+
+
+class TestObservability:
+    @pytest.mark.asyncio
+    async def test_crediting_logs_what_it_credited(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:log-credit")
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.credit_fires(session, [_fire("player:log-credit"), _fire("player:log-credit")])
+
+        credited = next(record for record in records if record.getMessage() == CREDIT_LOG)
+        assert logged_number(credited, "fires") == 2
+        assert logged_number(credited, "updated_rows") == 2
+        assert credited.__dict__["actor"] == ["player:log-credit"]
+
+    @pytest.mark.asyncio
+    async def test_the_counter_records_each_credited_row(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:metric")
+        labels = skill_proficiency_updates_total.labels(motif_id=GRANTABLE_MOTIF, dormant="false")
+        before = labels._value.get()
+
+        await skill_service.credit_fires(session, [_fire("player:metric")])
+
+        assert labels._value.get() == pytest.approx(before + 1)
+
+    @pytest.mark.asyncio
+    async def test_applying_decay_logs_the_debt_it_spent(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:log-decay", proficiency=90.0)
+        debt = await skill_service.record_death(session, "player:log-decay", floor=0)
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.apply_decay(
+                session, DecayDistribution(actor="player:log-decay", distribution={skill.id: debt.pending_decay})
+            )
+
+        applied = next(record for record in records if record.getMessage() == DECAY_LOG)
+        assert logged_text(applied, "actor") == "player:log-decay"
+        assert logged_number(applied, "pending_decay") == pytest.approx(debt.pending_decay)
+        assert logged_number(applied, "skills_affected") == 1
+
+    @pytest.mark.asyncio
+    async def test_resetting_logs_how_many_it_zeroed(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:log-reset", id="skill:lr1", proficiency=50.0)
+        await grant_skill("player:log-reset", id="skill:lr2", proficiency=50.0)
+        await skill_service.record_death(session, "player:log-reset", floor=0)
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.reset_decay(session, "player:log-reset")
+
+        reset = next(record for record in records if record.getMessage() == RESET_LOG)
+        assert logged_text(reset, "actor") == "player:log-reset"
+        assert logged_number(reset, "skills_reset") == 2
+
+    @pytest.mark.asyncio
+    async def test_an_evolution_enqueue_logs_its_parent(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        just_below = EVOLUTION_THRESHOLD - 1.0
+        skill = await grant_skill(
+            "player:log-evolve",
+            proficiency=just_below,
+            use_count=use_count_from_proficiency(just_below),
+        )
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.credit_fires(session, [_fire("player:log-evolve")])
+
+        assert EVOLVE_LOG in logged_events(records)
+        enqueued = next(record for record in records if record.getMessage() == EVOLVE_LOG)
+        assert logged_text(enqueued, "parent_skill_id") == skill.id
+        assert logged_text(enqueued, "motif_id") == GRANTABLE_MOTIF

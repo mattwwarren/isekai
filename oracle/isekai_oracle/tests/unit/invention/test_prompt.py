@@ -79,3 +79,57 @@ class TestBuildPrompt:
 
         assert '"id": "dodge_then_strike"' in prompt
         assert '"kind": "sequence"' in prompt
+
+
+PARENT = make_skill(id="skill:parent", name="Answering Step", flavor="The roll is already a swing.")
+
+HEADINGS_WITHOUT_PARENT = [
+    "The world",
+    "The pattern they played",
+    "Their derived attributes",
+    "Skills they already have",
+    "The effect grammar you may speak",
+    "Your answer",
+]
+
+EVOLUTION_HEADING = "The skill you are evolving"
+
+
+def _headings(prompt: str) -> list[str]:
+    """Section titles in order, split on the separator ``build_prompt`` joins with."""
+    return [chunk.split("\n", 1)[0] for chunk in prompt.split("\n\n## ")[1:]]
+
+
+class TestEvolutionSection:
+    """A6 evolves an existing skill, so the prompt gains a parent -- but only then."""
+
+    def test_no_parent_is_byte_identical_to_the_pinned_snapshot(self) -> None:
+        """The recorded captures are keyed by prompt hash; a grant prompt must not move."""
+        prompt = build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS))
+
+        assert prompt == SNAPSHOT_PATH.read_text()
+
+    def test_no_parent_renders_no_evolution_section(self) -> None:
+        prompt = build_prompt(make_prompt_input())
+
+        assert _headings(prompt) == HEADINGS_WITHOUT_PARENT
+
+    def test_a_parent_inserts_the_section_after_the_existing_skills(self) -> None:
+        prompt = build_prompt(make_prompt_input(parent=PARENT))
+
+        headings = _headings(prompt)
+        assert EVOLUTION_HEADING in headings
+        assert headings.index(EVOLUTION_HEADING) == headings.index("Skills they already have") + 1
+        assert headings.index(EVOLUTION_HEADING) == headings.index("The effect grammar you may speak") - 1
+
+    def test_the_parents_document_is_carried_into_the_section(self) -> None:
+        prompt = build_prompt(make_prompt_input(parent=PARENT))
+
+        section = prompt.split(f"## {EVOLUTION_HEADING}\n", 1)[1].split("\n\n## ", 1)[0]
+        assert '"id": "skill:parent"' in section
+        assert '"name": "Answering Step"' in section
+
+    def test_it_is_deterministic(self) -> None:
+        prompt_input = make_prompt_input(parent=PARENT)
+
+        assert build_prompt(prompt_input) == build_prompt(prompt_input)

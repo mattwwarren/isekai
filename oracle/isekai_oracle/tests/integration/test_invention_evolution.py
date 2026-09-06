@@ -1,0 +1,268 @@
+"""Evolving a skill into a child of itself (RFC 0001 A6).
+
+The grant path (A5) and the evolution path share one state machine and one job
+table; the only difference is the ``parent_skill_id`` on the row, which is what
+supplies the lineage A5 hardcoded to empty. Depth is not decoration: it feeds
+``compute_budget``, so a third-generation skill is allowed to be stronger than
+a first-generation one.
+
+The parent is never deactivated. An evolution is a branch, not a replacement --
+a player who earned a skill keeps it.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
+
+from isekai_oracle.balance import check
+from isekai_oracle.core.config import settings
+from isekai_oracle.invention import service
+from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.motifs.engine import SkillFire
+from isekai_oracle.skills import budget
+from isekai_oracle.tests.helpers.effects import make_skill_doc
+from isekai_oracle.tests.helpers.events import make_event
+from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, make_crossing, verdict
+
+GRANTABLE_MOTIF = "dodge_then_strike"
+
+GrantSkillFactory = Callable[..., Awaitable[GrantedSkill]]
+
+
+@pytest.fixture(autouse=True)
+def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
+
+
+@pytest.fixture
+def accept_everything(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(check.ACCEPTED, 0.01))
+
+
+@pytest.fixture
+def serve_a_valid_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "default_model_client", lambda: StubClient(json.dumps(make_skill_doc())))
+
+
+@pytest.fixture
+def recorded_budgets(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
+    """Every ``(difficulty_tier, lineage_depth)`` pair the budget was computed for."""
+    calls: list[tuple[int, int]] = []
+    real = budget.compute_budget
+
+    def spy(difficulty_tier: int, lineage_depth: int) -> float:
+        calls.append((difficulty_tier, lineage_depth))
+        return real(difficulty_tier, lineage_depth)
+
+    monkeypatch.setattr(budget, "compute_budget", spy)
+    return calls
+
+
+def _fire(actor: str, motif_id: str = GRANTABLE_MOTIF) -> SkillFire:
+    event = make_event(actor=actor)
+    return SkillFire(actor=actor, motif_id=motif_id, event_ids=(event.id,), t_ms=event.t_ms, event=event)
+
+
+async def _granted_for(session: AsyncSession, actor: str) -> list[GrantedSkill]:
+    session.expire_all()
+    result = await session.execute(
+        select(GrantedSkill).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.granted_at))
+    )
+    return list(result.scalars().all())
+
+
+async def _job_count(session: AsyncSession, actor: str) -> int:
+    result = await session.execute(
+        select(func.count()).select_from(InventionJob).where(col(InventionJob.actor) == actor)
+    )
+    return int(result.scalar_one())
+
+
+@pytest.mark.usefixtures("accept_everything", "serve_a_valid_response")
+class TestEnqueueEvolution:
+    @pytest.mark.asyncio
+    async def test_it_writes_a_job_carrying_the_parent(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        parent = await grant_skill("player:evolve")
+
+        job_id = await service.enqueue_evolution(session, parent, _fire("player:evolve"))
+        await service.drain_jobs()
+
+        session.expire_all()
+        job = await session.get(InventionJob, job_id)
+        assert job is not None
+        assert job.parent_skill_id == parent.id
+        assert job.actor == "player:evolve"
+
+    @pytest.mark.asyncio
+    async def test_the_child_carries_the_parent_in_its_lineage(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        parent = await grant_skill("player:lineage")
+
+        await service.enqueue_evolution(session, parent, _fire("player:lineage"))
+        await service.drain_jobs()
+
+        children = [row for row in await _granted_for(session, "player:lineage") if row.id != parent.id]
+        assert len(children) == 1
+        assert children[0].skill_json["lineage"] == [parent.id]
+
+    @pytest.mark.asyncio
+    async def test_the_parent_stays_active(self, session: AsyncSession, grant_skill: GrantSkillFactory) -> None:
+        """An evolution branches; it does not consume the skill it came from."""
+        parent = await grant_skill("player:keep", proficiency=80.0)
+
+        await service.enqueue_evolution(session, parent, _fire("player:keep"))
+        await service.drain_jobs()
+
+        session.expire_all()
+        reloaded = await session.get(GrantedSkill, parent.id)
+        assert reloaded is not None
+        assert reloaded.dormant is False
+        assert reloaded.proficiency == pytest.approx(80.0)
+
+    @pytest.mark.asyncio
+    async def test_lineage_chains_across_three_generations(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        first = await grant_skill("player:three")
+
+        await service.enqueue_evolution(session, first, _fire("player:three"))
+        await service.drain_jobs()
+        second = next(row for row in await _granted_for(session, "player:three") if row.id != first.id)
+
+        await service.enqueue_evolution(session, second, _fire("player:three"))
+        await service.drain_jobs()
+        third = next(
+            row for row in await _granted_for(session, "player:three") if row.id not in {first.id, second.id}
+        )
+
+        assert second.skill_json["lineage"] == [first.id]
+        assert third.skill_json["lineage"] == [first.id, second.id]
+
+    @pytest.mark.asyncio
+    async def test_a_plain_grant_still_records_no_parent(self, session: AsyncSession) -> None:
+        job_id = await service.enqueue(session, make_crossing(actor="player:plain"))
+        await service.drain_jobs()
+
+        session.expire_all()
+        job = await session.get(InventionJob, job_id)
+        assert job is not None
+        assert job.parent_skill_id is None
+
+
+@pytest.mark.usefixtures("accept_everything", "serve_a_valid_response")
+class TestLineageDepthReachesTheBudget:
+    @pytest.mark.asyncio
+    async def test_a_first_generation_grant_is_judged_at_depth_zero(
+        self, session: AsyncSession, recorded_budgets: list[tuple[int, int]]
+    ) -> None:
+        await service.enqueue(session, make_crossing(actor="player:depth0", difficulty_tier=1))
+        await service.drain_jobs()
+
+        assert recorded_budgets == [(1, 0)]
+
+    @pytest.mark.asyncio
+    async def test_a_child_is_judged_at_depth_one(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory, recorded_budgets: list[tuple[int, int]]
+    ) -> None:
+        parent = await grant_skill("player:depth1")
+
+        await service.enqueue_evolution(session, parent, _fire("player:depth1"))
+        await service.drain_jobs()
+
+        assert [depth for _tier, depth in recorded_budgets] == [1]
+
+    @pytest.mark.asyncio
+    async def test_a_grandchild_is_judged_at_depth_two(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory, recorded_budgets: list[tuple[int, int]]
+    ) -> None:
+        parent = await grant_skill("player:depth2", lineage=("skill:ancestor",))
+
+        await service.enqueue_evolution(session, parent, _fire("player:depth2"))
+        await service.drain_jobs()
+
+        assert [depth for _tier, depth in recorded_budgets] == [2]
+
+    @pytest.mark.asyncio
+    async def test_depth_buys_a_larger_budget(self) -> None:
+        """The discriminator: depth is not bookkeeping, it changes what the validator allows."""
+        assert budget.compute_budget(1, 2) > budget.compute_budget(1, 0)
+
+
+@pytest.mark.usefixtures("accept_everything", "serve_a_valid_response")
+class TestEvolutionIsEnqueuedAtMostOnce:
+    @pytest.mark.asyncio
+    async def test_the_first_enqueue_stamps_evolved_at(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        parent = await grant_skill("player:once")
+        assert parent.evolved_at is None
+
+        await service.enqueue_evolution(session, parent, _fire("player:once"))
+        await service.drain_jobs()
+
+        session.expire_all()
+        reloaded = await session.get(GrantedSkill, parent.id)
+        assert reloaded is not None
+        assert reloaded.evolved_at is not None
+
+    @pytest.mark.asyncio
+    async def test_a_second_enqueue_on_an_already_evolved_parent_is_refused(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        parent = await grant_skill("player:twice")
+
+        first = await service.enqueue_evolution(session, parent, _fire("player:twice"))
+        second = await service.enqueue_evolution(session, parent, _fire("player:twice"))
+        await service.drain_jobs()
+
+        assert first is not None
+        assert second is None
+        assert await _job_count(session, "player:twice") == 1
+
+    @pytest.mark.asyncio
+    async def test_a_refused_enqueue_grants_nothing(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        parent = await grant_skill("player:refused")
+
+        await service.enqueue_evolution(session, parent, _fire("player:refused"))
+        await service.drain_jobs()
+        after_first = len(await _granted_for(session, "player:refused"))
+
+        await service.enqueue_evolution(session, parent, _fire("player:refused"))
+        await service.drain_jobs()
+
+        assert len(await _granted_for(session, "player:refused")) == after_first
+
+    @pytest.mark.asyncio
+    async def test_a_failed_job_still_leaves_the_parent_stamped(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Stamping at enqueue, not at grant, is what closes the double-enqueue race.
+
+        The cost is that a rejected evolution does not re-open the door. That
+        is the deliberate trade: a skill that already spent its one evolution
+        on a refused answer is safer than one that can queue a second job
+        while the first is still in flight.
+        """
+        monkeypatch.setattr(service, "default_model_client", lambda: StubClient("I would rather not."))
+        parent = await grant_skill("player:failed")
+
+        await service.enqueue_evolution(session, parent, _fire("player:failed"))
+        await service.drain_jobs()
+
+        session.expire_all()
+        reloaded = await session.get(GrantedSkill, parent.id)
+        assert reloaded is not None
+        assert reloaded.evolved_at is not None
+        assert await service.enqueue_evolution(session, reloaded, _fire("player:failed")) is None

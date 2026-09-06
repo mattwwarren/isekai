@@ -70,10 +70,12 @@ def make_prompt_input(
     existing_skills: list[Skill] | None = None,
     attribute_profile: dict[str, float] | None = None,
     world_flavor: str | None = None,
+    parent: Skill | None = None,
 ) -> PromptInput:
     return PromptInput(
         motif=shipped_motif(motif_id),
         existing_skills=existing_skills if existing_skills is not None else [],
         attribute_profile=attribute_profile if attribute_profile is not None else attribute_means({}),
         world_flavor=world_flavor if world_flavor is not None else settings.world_flavor,
+        parent=parent,
     )
