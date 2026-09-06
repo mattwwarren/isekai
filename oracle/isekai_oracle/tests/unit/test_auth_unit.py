@@ -10,6 +10,7 @@ Tests the individual functions and edge cases not covered by integration tests:
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -23,6 +24,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from isekai_oracle.core.auth import (
     WORLDS_FLOOR_ENTERED_PATH,
+    WORLDS_FLOOR_PATH,
     AuthMiddleware,
     AuthProviderType,
     CurrentUser,
@@ -41,6 +43,8 @@ from isekai_oracle.core.auth import (
     get_current_user,
     get_current_user_optional,
     get_jwks_cached,
+    is_exempt_path,
+    require_isekai_token,
     verify_token,
 )
 from isekai_oracle.tests.conftest import without_auth_middleware
@@ -842,3 +846,80 @@ class TestWorldsFloorEnteredPath:
     )
     def test_does_not_match_other_paths(self, path: str) -> None:
         assert not WORLDS_FLOOR_ENTERED_PATH.match(path)
+
+
+class TestWorldsFloorPath:
+    """The GET route's sibling exemption, scoped just as narrowly as the POST's."""
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/floors/3",
+            "/worlds/abc-123/floors/0",
+            "/worlds/w/floors/9999999",
+        ],
+    )
+    def test_matches_exact_floor_route(self, path: str) -> None:
+        assert WORLDS_FLOOR_PATH.match(path)
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/floors/3/entered",
+            "/worlds/w/floors/3/extra",
+            "/worlds/w/floors/abc",
+            "/worlds/w/floors",
+            "/worlds/w/other",
+            "/worlds",
+        ],
+    )
+    def test_does_not_match_other_paths(self, path: str) -> None:
+        assert not WORLDS_FLOOR_PATH.match(path)
+
+    def test_the_two_floor_regexes_do_not_cross_match(self) -> None:
+        """Each route keeps its own exemption, so neither can widen the other's."""
+        assert not WORLDS_FLOOR_PATH.match("/worlds/w/floors/3/entered")
+        assert not WORLDS_FLOOR_ENTERED_PATH.match("/worlds/w/floors/3")
+
+    @pytest.mark.parametrize("path", ["/worlds/w/floors/3", "/worlds/w/floors/3/entered"])
+    def test_both_floor_routes_are_exempt(self, path: str) -> None:
+        assert is_exempt_path(path, ["/health", "/ping"])
+
+    def test_an_unrelated_worlds_route_is_not_exempt(self) -> None:
+        assert not is_exempt_path("/worlds/w/skills/3", ["/health", "/ping"])
+
+
+class TestRequireIsekaiToken:
+    """The shared secret both floor routes require (the game client holds no identity)."""
+
+    def test_matching_header_passes(self) -> None:
+        with patch("isekai_oracle.core.auth.settings") as mock_settings:
+            mock_settings.oracle_token = "a-shared-secret"
+
+            assert require_isekai_token("a-shared-secret") is None
+
+    def test_mismatched_header_raises_401(self) -> None:
+        with patch("isekai_oracle.core.auth.settings") as mock_settings:
+            mock_settings.oracle_token = "a-shared-secret"
+
+            with pytest.raises(HTTPException) as exc_info:
+                require_isekai_token("the-wrong-secret")
+
+        assert exc_info.value.status_code == HTTPStatus.UNAUTHORIZED
+
+    def test_absent_header_raises_401(self) -> None:
+        """Not a 422: a missing header must not be distinguishable from a wrong one."""
+        with patch("isekai_oracle.core.auth.settings") as mock_settings:
+            mock_settings.oracle_token = "a-shared-secret"
+
+            with pytest.raises(HTTPException) as exc_info:
+                require_isekai_token(None)
+
+        assert exc_info.value.status_code == HTTPStatus.UNAUTHORIZED
+
+    @pytest.mark.parametrize("header", [None, "", "anything-at-all"])
+    def test_empty_oracle_token_disables_the_check(self, header: str | None) -> None:
+        with patch("isekai_oracle.core.auth.settings") as mock_settings:
+            mock_settings.oracle_token = ""
+
+            assert require_isekai_token(header) is None

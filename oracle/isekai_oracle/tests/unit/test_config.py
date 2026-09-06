@@ -177,6 +177,27 @@ class TestValidateConfig:
         assert isinstance(warnings, list)
         assert len(warnings) == 0
 
+    def test_empty_oracle_token_warns(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        """An open floor API is a local-dev convenience that must announce itself."""
+        settings = test_settings_factory(oracle_token="")
+
+        warnings = settings.validate_config()
+
+        assert any("ORACLE_TOKEN" in warning for warning in warnings)
+
+    def test_nonempty_oracle_token_does_not_warn(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        settings = test_settings_factory(oracle_token="a-shared-secret")
+
+        warnings = settings.validate_config()
+
+        assert not any("ORACLE_TOKEN" in warning for warning in warnings)
+
     def test_missing_database_url_raises(
         self,
         test_settings_factory: Callable[..., Settings],

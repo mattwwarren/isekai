@@ -44,6 +44,14 @@ class Settings(BaseSettings):
         description="The single game world this oracle instance serves (v0.1.0: exactly one)",
     )
     enable_metrics: bool = Field(default=True, alias="ENABLE_METRICS")
+    oracle_token: str = Field(
+        default="",
+        alias="ORACLE_TOKEN",
+        description=(
+            "Shared secret both floor routes require via the X-Isekai-Token header; "
+            "empty disables the check for local development"
+        ),
+    )
 
     # Database pool configuration
     db_pool_size: int = Field(
@@ -298,6 +306,16 @@ class Settings(BaseSettings):
             if not self.storage_gcs_project_id:
                 errors.append("STORAGE_GCS_PROJECT_ID required for GCS storage")
 
+    def _validate_oracle_token_config(self, warnings: list[str]) -> None:
+        """Warn when the floor routes are open.
+
+        The game client carries no tenant identity, so those routes are exempt
+        from AuthMiddleware entirely; this shared secret is the only thing
+        standing in front of them.
+        """
+        if not self.oracle_token:
+            warnings.append("ORACLE_TOKEN not set - X-Isekai-Token check disabled for both floor routes")
+
     def _validate_production_config(self, warnings: list[str]) -> None:
         """Validate production environment configuration."""
         if self.environment != "production":
@@ -340,6 +358,7 @@ class Settings(BaseSettings):
 
         self._validate_auth_config(errors, warnings)
         self._validate_storage_config(errors)
+        self._validate_oracle_token_config(warnings)
         self._validate_production_config(warnings)
 
         if errors:
