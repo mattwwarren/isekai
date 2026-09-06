@@ -11,10 +11,14 @@ const STEP := 1.0 / 60.0
 
 func before_test() -> void:
 	EventSink.clear()
+	HitStop.reset()
+	DamageNumbers.clear()
 
 
 func after_test() -> void:
 	EventSink.clear()
+	HitStop.reset()
+	DamageNumbers.clear()
 
 
 func test_telegraph_start_sets_the_squash_and_grows_the_outline_from_zero() -> void:
@@ -139,6 +143,43 @@ func test_the_outline_traces_the_squashed_silhouette() -> void:
 		assert_vector(squashed.get_center())
 		. override_failure_message("the squash has to stay centred on the body it belongs to")
 		. is_equal_approx(rest.get_center(), Vector2.ONE * 0.001)
+	)
+
+
+## R1's regression proof. `Body` hangs off `VisualOffset`, which the knockback
+## tween drives — so an outline built by adding the *enemy's* own
+## `global_position` to the body's local one skips that displacement entirely and
+## the outline is left behind by up to the whole lurch. Stepped on the tween's
+## own clock rather than on real frames, the same idiom the hit-feedback suite
+## uses, so the lurch is caught at its peak instead of wherever a scheduler left it.
+func test_the_outline_tracks_the_body_through_a_knockback_lurch() -> void:
+	var fixture := _fixture()
+	var enemy: EnemySquare = fixture["enemy"]
+	var player: PlayerActor = fixture["player"]
+	enemy.begin_telegraph(0, player)
+	var at_rest := enemy.windup_outline_rect().get_center()
+
+	player.verb_controller.resolve("strike", {"shape": Attack.SHAPE_SWEEP, "target": enemy})
+	var component := enemy.hit_feedback_component
+	component._process(0.0)
+	var tween := component.offset_tween
+	assert_object(tween).is_not_null()
+	tween.pause()
+
+	var params := enemy.feedback_params
+	tween.custom_step((params.strike.hit_stop_ms + params.strike.knockback_out_ms) / 1000.0)
+	var visual_offset := enemy.get_node("VisualOffset") as Node2D
+	(
+		assert_float(visual_offset.position.length())
+		. override_failure_message(
+			"the lurch has to have moved for the outline to be able to lag it"
+		)
+		. is_greater(0.0)
+	)
+	(
+		assert_vector(enemy.windup_outline_rect().get_center() - at_rest)
+		. override_failure_message("the outline stayed put while the body it traces lurched away")
+		. is_equal_approx(visual_offset.position, Vector2.ONE * 0.001)
 	)
 
 
