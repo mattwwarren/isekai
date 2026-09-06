@@ -49,11 +49,11 @@ PROBABILITY_CEIL = 0.95
 ENEMY_DISPOSITION = -0.5
 """Hostile by default, which is what makes intimidate land and persuade struggle."""
 
-ENEMY_SOCIAL_RESIST = 0.4
-"""The enemy's composure, standing in for the WIS defence the game applies to the player."""
-
 SOCIAL_FACTORS: Mapping[Verb, float] = {
-    # Ported from game/actors/verb_controller.gd::_social_will_damage.
+    # Ported from game/actors/verb_controller.gd::_social_will_damage. That function
+    # only applies a WIS-defence multiplier when the target `is PlayerActor`; the
+    # player always attacks the enemy here, never the reverse, so no defence
+    # multiplier applies -- the disposition factor is the whole formula.
     Verb.PERSUADE: 1.0 + ENEMY_DISPOSITION,
     Verb.INTIMIDATE: 1.0 - ENEMY_DISPOSITION,
 }
@@ -118,7 +118,7 @@ def social_will_damage(verb: Verb, power: float) -> float:
     factor = SOCIAL_FACTORS.get(verb)
     if factor is None:
         return 0.0
-    return max(0.0, power * factor) * ENEMY_SOCIAL_RESIST
+    return max(0.0, power * factor)
 
 
 def initial_state(arena: stats.Arena) -> RoundState:

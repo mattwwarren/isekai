@@ -76,8 +76,8 @@ def test_dodge_avoid_chance_rises_with_the_window_and_falls_with_the_tier() -> N
     ("verb", "power", "expected"),
     [
         # ENEMY_DISPOSITION is -0.5: a hostile square is hard to talk round and easy to lean on.
-        (Verb.PERSUADE, 10.0, 10.0 * 0.5 * fight.ENEMY_SOCIAL_RESIST),
-        (Verb.INTIMIDATE, 14.0, 14.0 * 1.5 * fight.ENEMY_SOCIAL_RESIST),
+        (Verb.PERSUADE, 10.0, 10.0 * 0.5),
+        (Verb.INTIMIDATE, 14.0, 14.0 * 1.5),
         (Verb.OBSERVE, 10.0, 0.0),
     ],
 )
