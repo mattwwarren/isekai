@@ -281,7 +281,6 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 ## lurch reads it, and only for its direction — this is not a relationship the
 ## game models, it is one frame's worth of "that way".
 func _stamp_attacker(target: Actor) -> void:
-	target.last_attacker_id = _actor.actor_id
 	target.last_hit_from_position = _actor.global_position
 
 

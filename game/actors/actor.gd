@@ -68,12 +68,11 @@ var will_break_until_ms := 0
 ## it yet beyond the tests pinning that it opens on yield and closes with it.
 var dialogue_affordance_open := false
 
-## Who last landed something on this body, and from where. A breadcrumb rather
-## than a replicated relationship: the only thing that reads it is the knockback
-## lurch, which needs a direction and nothing else. `last_parry_at_ms` is the
-## same idea for the one feedback trigger that leaves no mark on hp or will —
-## a parry takes no damage, so there is no drop for the component to diff.
-var last_attacker_id := ""
+## Where the last landed blow came from. A breadcrumb rather than a replicated
+## relationship: the only thing that reads it is the knockback lurch, which
+## needs a direction and nothing else. `last_parry_at_ms` is the same idea for
+## the one feedback trigger that leaves no mark on hp or will — a parry takes
+## no damage, so there is no drop for the component to diff.
 var last_hit_from_position := Vector2.ZERO
 var last_parry_at_ms := 0
 
