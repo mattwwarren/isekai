@@ -4,9 +4,9 @@ Runs the same bot, the same tier and the same seed twice -- once on the bare sta
 block and once with the candidate's effects applied -- so the two runs share
 their random draws and the difference between them is the skill, not the noise.
 
-The band is per decay class rather than global: a fast-decaying skill is allowed
-a wider swing because it fades, while a slow one is close to permanent and has
-to earn its place with a smaller one.
+The band is per decay class rather than global: fast decay is the narrowest
+band, normal the middle, and slow -- the closest to permanent -- the widest.
+See ``BANDS`` for the ticket's literal thresholds.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from functools import cache
 from typing import Literal
 
 from isekai_oracle.balance import fight
+from isekai_oracle.balance.policies import DODGE_STRIKE, TALKER
 from isekai_oracle.contract.common import DecayClass, Verb
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif
 from isekai_oracle.contract.skill import Skill
@@ -31,9 +32,9 @@ DOMINANT = "balance_dominant"
 HARMFUL = "balance_harmful"
 
 BANDS: dict[DecayClass, tuple[float, float]] = {
-    DecayClass.FAST: (-0.10, 0.20),
-    DecayClass.NORMAL: (-0.08, 0.15),
-    DecayClass.SLOW: (-0.05, 0.10),
+    DecayClass.FAST: (-0.02, 0.10),
+    DecayClass.NORMAL: (-0.02, 0.15),
+    DecayClass.SLOW: (-0.02, 0.20),
 }
 
 CHECK_SEED = 20260906
@@ -42,12 +43,17 @@ CHECK_SEED = 20260906
 MotifFamily = Literal["dodge", "social", "other"]
 
 SOCIAL_VERBS = frozenset({Verb.PERSUADE, Verb.INTIMIDATE, Verb.DECEIVE, Verb.SOOTHE})
+"""DECEIVE and SOOTHE route here, but neither ``stats.PLAYER_STATS`` nor
+``policies.talker`` represents or invokes them -- a skill targeting a
+``verb.deceive.*``/``verb.soothe.*`` path is inert in this sim. Undocumented
+until now; mirrors the ChainEffect/ConvertEffect/AuraEffect no-op documented
+in ``stats.py``."""
 
 FAMILY_POLICIES: dict[MotifFamily, str] = {
-    "dodge": "dodge_strike",
-    "social": "talker",
+    "dodge": DODGE_STRIKE,
+    "social": TALKER,
     # A motif about footwork or stealth still has to survive something swinging at it.
-    "other": "dodge_strike",
+    "other": DODGE_STRIKE,
 }
 
 

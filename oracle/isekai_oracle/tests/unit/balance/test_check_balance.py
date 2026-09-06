@@ -32,12 +32,22 @@ def test_every_decay_class_has_a_band(decay_class: DecayClass) -> None:
     assert low < 0.0 < high
 
 
-def test_a_faster_decay_is_allowed_a_wider_swing() -> None:
+def test_a_slower_decay_is_allowed_a_wider_swing() -> None:
     fast_low, fast_high = check.BANDS[DecayClass.FAST]
+    normal_low, normal_high = check.BANDS[DecayClass.NORMAL]
     slow_low, slow_high = check.BANDS[DecayClass.SLOW]
 
-    assert fast_high > check.BANDS[DecayClass.NORMAL][1] > slow_high
-    assert fast_low < check.BANDS[DecayClass.NORMAL][0] < slow_low
+    assert slow_high > normal_high > fast_high
+    # All three share the same harmful floor -- only the dominant ceiling widens by class.
+    assert fast_low == normal_low == slow_low
+
+
+def test_bands_pin_the_tickets_literal_accept_thresholds() -> None:
+    assert check.BANDS == {
+        DecayClass.FAST: (-0.02, 0.10),
+        DecayClass.NORMAL: (-0.02, 0.15),
+        DecayClass.SLOW: (-0.02, 0.20),
+    }
 
 
 @pytest.mark.parametrize("decay_class", list(DecayClass))

@@ -29,6 +29,10 @@ class FightObservation:
 
 PolicyFn = Callable[[FightObservation], Verb]
 
+DODGE_STRIKE = "dodge_strike"
+RECKLESS = "reckless"
+TALKER = "talker"
+
 
 def dodge_strike(obs: FightObservation) -> Verb:
     """The motif the whole game is named after: punish the opening a dodge buys."""
@@ -55,7 +59,7 @@ def talker(obs: FightObservation) -> Verb:
 
 
 POLICIES: dict[str, PolicyFn] = {
-    "dodge_strike": dodge_strike,
-    "reckless": reckless,
-    "talker": talker,
+    DODGE_STRIKE: dodge_strike,
+    RECKLESS: reckless,
+    TALKER: talker,
 }
