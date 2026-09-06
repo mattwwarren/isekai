@@ -38,11 +38,15 @@ from isekai_oracle.services.credit import (
 )
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
 from isekai_oracle.tests.helpers import StatementGate, capture_logs, logged_events, make_ctx, make_event
-from isekai_oracle.tests.integration.conftest import FOR_UPDATE_MARKER
 
 GATE_TIMEOUT_SECONDS = 10.0
 LEDGER_STATEMENT_MARKER = "ingested_event"
 PROFICIENCY_STATEMENT_MARKER = "verb_proficiency"
+# The lock select, not the insert or the write that follows it. Matching on
+# "FOR UPDATE" would tie the barrier to the very clause these tests exist to
+# hold the code to: drop the lock and the gate would stop firing, turning a
+# lost update into a hang instead of a wrong total.
+PROFICIENCY_SELECT_MARKER = "SELECT verb_proficiency"
 
 BATCH_ACTORS = 8
 BATCH_VERBS = (Verb.DODGE, Verb.STRIKE, Verb.PARRY, Verb.OBSERVE, Verb.SNEAK)
@@ -388,7 +392,7 @@ class TestIngestConcurrentCredit:
 
         gate = StatementGate(engine)
         async with session_maker() as session_1, session_maker() as session_2:
-            fired = gate.event_for(await session_2.connection(), statement_contains=FOR_UPDATE_MARKER)
+            fired = gate.event_for(await session_2.connection(), statement_contains=PROFICIENCY_SELECT_MARKER)
             lock_rows = credit_service._lock_rows
 
             async def _gated_lock_rows(
@@ -506,7 +510,7 @@ class TestIngestLockOrdering:
 
         gate = StatementGate(engine)
         async with session_maker() as session_1, session_maker() as session_2:
-            fired = gate.event_for(await session_2.connection(), statement_contains=FOR_UPDATE_MARKER)
+            fired = gate.event_for(await session_2.connection(), statement_contains=PROFICIENCY_SELECT_MARKER)
             lock_rows = credit_service._lock_rows
 
             async def _gated_lock_rows(
