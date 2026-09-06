@@ -18,6 +18,9 @@ RE_ARM_FACTOR = 0.5
 MAX_DIFFICULTY_TIER = 3
 MS_PER_SECOND = 1000.0
 
+TrackedState = tuple[float, int | None, bool]
+"""One pair's ``(score, last_hit_t, crossed)``, the unit both persistence directions speak."""
+
 
 @dataclass(frozen=True, slots=True)
 class MotifCrossing:
@@ -75,6 +78,19 @@ class MotifTracker:
             difficulty_tier=difficulty_tier(hit),
             event_ids=tuple(event.id for event in hit.events),
         )
+
+    def snapshot(self) -> dict[tuple[str, str], TrackedState]:
+        """Every tracked pair's current ``(score, last_hit_t, crossed)``, for write-through."""
+        return {key: (state.score, state.last_hit_t, state.crossed) for key, state in self._states.items()}
+
+    def restore(self, actor: str, motif_id: str, *, score: float, last_hit_t: int | None, crossed: bool) -> None:
+        """Seed one pair's state directly, bypassing ``record_hit``'s decay math.
+
+        Reload-on-start only: the persisted row is already a decayed score as of
+        ``last_hit_t``, so replaying it through ``record_hit`` would credit it a
+        second time. Everything after the seed goes through the normal path.
+        """
+        self._states[(actor, motif_id)] = _State(score=score, last_hit_t=last_hit_t, crossed=crossed)
 
 
 def difficulty_tier(hit: Hit) -> int:
