@@ -64,20 +64,20 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 	root.add_child(wall_layer)
 
 	var rects: Dictionary = {}
-	var gaps: Dictionary = {}
-	var doors: Dictionary = {}
+	var wall_openings: Dictionary = {}
+	var door_gaps: Dictionary = {}
 	if not rooms.is_empty():
 		rects[rooms[0]["id"]] = _rect_at(Vector2.ZERO, sizes[rooms[0]["id"]])
 
-	var loop_edges := _place_tree_edges(edges, sizes, rects, corridors, gaps, doors)
-	_route_loop_edges(loop_edges, rects, corridors, gaps, doors)
+	var loop_edges := _place_tree_edges(edges, sizes, rects, corridors, wall_openings, door_gaps)
+	_route_loop_edges(loop_edges, rects, corridors, wall_openings, door_gaps)
 	_draw_rooms(rooms, rects, room_layer)
-	_draw_walls(rooms, rects, gaps, wall_layer)
+	_draw_walls(rooms, rects, wall_openings, wall_layer)
 
 	var centers: Dictionary = {}
 	for room_id: String in rects:
 		centers[room_id] = (rects[room_id] as Rect2).get_center()
-	return {"root": root, "room_centers": centers, "room_rects": rects, "door_gaps": doors}
+	return {"root": root, "room_centers": centers, "room_rects": rects, "door_gaps": door_gaps}
 
 
 ## Node names cannot carry `:`, and every room id does. The plan's
@@ -99,8 +99,8 @@ static func _place_tree_edges(
 	sizes: Dictionary,
 	rects: Dictionary,
 	corridors: Node2D,
-	gaps: Dictionary,
-	doors: Dictionary
+	wall_openings: Dictionary,
+	door_gaps: Dictionary
 ) -> Array:
 	var loop_edges: Array = []
 	for edge: Array in edges:
@@ -117,8 +117,8 @@ static func _place_tree_edges(
 		rects[fresh] = placement["rect"]
 		var group := _new_group(corridors, corridor_group_name(a, b))
 		_add_segment(group, placement["corridor"])
-		_open_door(gaps, doors, group.name, anchor, placement["anchor_side"])
-		_open_door(gaps, doors, group.name, fresh, _opposite(placement["anchor_side"]))
+		_open_door(wall_openings, door_gaps, group.name, anchor, placement["anchor_side"])
+		_open_door(wall_openings, door_gaps, group.name, fresh, _opposite(placement["anchor_side"]))
 	return loop_edges
 
 
@@ -157,7 +157,11 @@ static func _place_beside(anchor: Rect2, size: Vector2, rects: Dictionary) -> Di
 ## are built and the one crossing fewer third-party rooms wins; a tie goes
 ## horizontal-first, so the choice is a function of the graph alone.
 static func _route_loop_edges(
-	loop_edges: Array, rects: Dictionary, corridors: Node2D, gaps: Dictionary, doors: Dictionary
+	loop_edges: Array,
+	rects: Dictionary,
+	corridors: Node2D,
+	wall_openings: Dictionary,
+	door_gaps: Dictionary
 ) -> void:
 	for edge: Array in loop_edges:
 		var a := String(edge[0])
@@ -180,8 +184,8 @@ static func _route_loop_edges(
 		var group := _new_group(corridors, corridor_group_name(a, b))
 		_add_segment(group, _trim(chosen[0], blockers, first_is_horizontal))
 		_add_segment(group, _trim(chosen[1], blockers, not first_is_horizontal))
-		_open_door(gaps, doors, group.name, a, _side_facing(a_rect, chosen[0]))
-		_open_door(gaps, doors, group.name, b, _side_facing(b_rect, chosen[1]))
+		_open_door(wall_openings, door_gaps, group.name, a, _side_facing(a_rect, chosen[0]))
+		_open_door(wall_openings, door_gaps, group.name, b, _side_facing(b_rect, chosen[1]))
 
 
 ## Two axis-aligned runs meeting at a corner. Horizontal-first turns at
@@ -337,14 +341,18 @@ static func _add_segment(group: Node2D, rect: Rect2) -> void:
 ## cut it — the layout suite asserts the loop edge opened one on both of its
 ## endpoint rooms, and `_draw_walls` reads the same record to leave the hole.
 static func _open_door(
-	gaps: Dictionary, doors: Dictionary, group_name: String, room_id: String, side: String
+	wall_openings: Dictionary,
+	door_gaps: Dictionary,
+	group_name: String,
+	room_id: String,
+	side: String
 ) -> void:
 	var key := "%s:%s" % [room_id, side]
-	if not gaps.has(key):
-		gaps[key] = true
-	if not doors.has(group_name):
-		doors[group_name] = []
-	var opened: Array = doors[group_name]
+	if not wall_openings.has(key):
+		wall_openings[key] = true
+	if not door_gaps.has(group_name):
+		door_gaps[group_name] = []
+	var opened: Array = door_gaps[group_name]
 	if not opened.has(room_id):
 		opened.append(room_id)
 
@@ -364,7 +372,7 @@ static func _draw_rooms(rooms: Array, rects: Dictionary, room_layer: Node2D) -> 
 ## door leaves two pieces — which is also how a suite tells a walled side from a
 ## doored one without re-deriving the geometry.
 static func _draw_walls(
-	rooms: Array, rects: Dictionary, gaps: Dictionary, wall_layer: Node2D
+	rooms: Array, rects: Dictionary, wall_openings: Dictionary, wall_layer: Node2D
 ) -> void:
 	var thickness := Arena.TILE_PX
 	var door := CORRIDOR_TILES * Arena.TILE_PX
@@ -378,7 +386,7 @@ static func _draw_walls(
 			var group := Node2D.new()
 			group.name = "Wall:%s:%s" % [safe_id, side]
 			wall_layer.add_child(group)
-			var has_door: bool = gaps.has("%s:%s" % [room_id, side])
+			var has_door: bool = wall_openings.has("%s:%s" % [room_id, side])
 			for piece: Rect2 in _wall_pieces(rect, side, thickness, door if has_door else 0.0):
 				group.add_child(_wall_body(piece, "Piece%d" % group.get_child_count()))
 
