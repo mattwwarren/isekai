@@ -201,6 +201,11 @@ class TestReadFloor:
         assert read.boss.will_max == curves.boss_will_max(3)
         assert "floor_document_filled" in logged_events(records)
 
+        fill_record = next(r for r in records if r.getMessage() == "floor_document_filled")
+        assert getattr(fill_record, "filled_room_ids", None) == [room.id for room in read.rooms]
+        assert getattr(fill_record, "filled_persona_ids", None) == []
+        assert getattr(fill_record, "boss_filled", None) is True
+
     @pytest.mark.asyncio
     async def test_the_fill_is_persisted_not_merely_returned(
         self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
