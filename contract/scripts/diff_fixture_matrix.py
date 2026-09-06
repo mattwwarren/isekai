@@ -6,7 +6,8 @@ field names differ on purpose -- the oracle reports ``schema_valid`` and the
 game reports ``valid`` -- so a copy-paste that hands the same file to both
 arguments cannot silently compare a matrix to itself.
 
-Stdlib only: the CI job that runs this needs neither uv nor Godot.
+The detector and its tests stay stdlib only -- bare python3, no dependency
+sync, no Godot.
 """
 
 from __future__ import annotations

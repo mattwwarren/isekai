@@ -9,7 +9,7 @@ const DEFAULT_VERB_PARAMS := "res://resources/defaults/verb_params.tres"
 # verb -> [cost, window_ms, range, cooldown_ms, power]. An unused column is 0.
 const EXPECTED := {
 	"dodge": [22.0, 260, 140.0, 350, 0.0],
-	"strike": [15.0, 120, 48.0, 420, 12.0],
+	"strike": [15.0, 120, 64.0, 420, 12.0],
 	"block": [6.0, 0, 0.0, 0, 0.7],
 	"parry": [10.0, 140, 0.0, 600, 0.0],
 	"sprint": [4.0, 0, 0.0, 0, 0.0],

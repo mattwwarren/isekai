@@ -45,6 +45,15 @@ properties/4/replication_mode = 1
 properties/5/path = NodePath("StaminaComponent:current")
 properties/5/spawn = true
 properties/5/replication_mode = 1
+properties/6/path = NodePath(".:will_break_state")
+properties/6/spawn = true
+properties/6/replication_mode = 1
+properties/7/path = NodePath(".:attention_id")
+properties/7/spawn = true
+properties/7/replication_mode = 1
+properties/8/path = NodePath(".:observed_by")
+properties/8/spawn = true
+properties/8/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
@@ -76,6 +85,28 @@ offset_left = -16.0
 offset_top = -24.0
 offset_right = 16.0
 offset_bottom = -19.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
+; Bottom to top: stamina, will, HP — the pool you spend nearest the body, and
+; above it the two numbers that decide whether the square is still in the
+; fight. 24x3px each, centred on the 24px body, 4px of clear air between them.
+; `actor.gd::_style_bars()` supplies the colours; nothing here overrides them.
+[node name="WillBar" type="ProgressBar" parent="." unique_id=545439443]
+offset_left = -12.0
+offset_top = -31.0
+offset_right = 12.0
+offset_bottom = -28.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
+[node name="HpBar" type="ProgressBar" parent="." unique_id=545439444]
+offset_left = -12.0
+offset_top = -38.0
+offset_right = 12.0
+offset_bottom = -35.0
 mouse_filter = 2
 max_value = 1.0
 show_percentage = false

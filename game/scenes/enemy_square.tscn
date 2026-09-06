@@ -33,6 +33,15 @@ properties/6/replication_mode = 1
 properties/7/path = NodePath("StaminaComponent:current")
 properties/7/spawn = true
 properties/7/replication_mode = 1
+properties/8/path = NodePath(".:will_break_state")
+properties/8/spawn = true
+properties/8/replication_mode = 1
+properties/9/path = NodePath(".:attention_id")
+properties/9/spawn = true
+properties/9/replication_mode = 1
+properties/10/path = NodePath(".:observed_by")
+properties/10/spawn = true
+properties/10/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")
@@ -76,6 +85,29 @@ offset_left = -16.0
 offset_top = -24.0
 offset_right = 16.0
 offset_bottom = -19.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
+; Will and HP stack above the existing pair, so the order bottom to top is
+; telegraph, stamina, will, HP — the tell stays closest to the body, then the
+; pool, then the two numbers that decide whether the square is still in the
+; fight. 24x3px each, centred on the 24px body, 4px of clear air between them.
+; `actor.gd::_style_bars()` supplies the colours; nothing here overrides them.
+[node name="WillBar" type="ProgressBar" parent="." unique_id=1663949442]
+offset_left = -12.0
+offset_top = -39.0
+offset_right = 12.0
+offset_bottom = -36.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
+[node name="HpBar" type="ProgressBar" parent="." unique_id=1663949443]
+offset_left = -12.0
+offset_top = -46.0
+offset_right = 12.0
+offset_bottom = -43.0
 mouse_filter = 2
 max_value = 1.0
 show_percentage = false
