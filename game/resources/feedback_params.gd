@@ -77,7 +77,7 @@ class WillProfile:
 ## resource that reaches into a node class for a default buys an untested
 ## load-order dependency to save one literal.
 @export
-var strike: StrikeProfile = StrikeProfile.make(60, 80, Color.WHITE, Color("c0392b"), 6.0, 80, 160)
+var strike: StrikeProfile = StrikeProfile.make(60, 100, Color.WHITE, Color("c0392b"), 6.0, 80, 160)
 @export
 var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"), 4.0, 2, 120)
 ## A parry is the read the whole fight turns on, so its freeze is the longest
