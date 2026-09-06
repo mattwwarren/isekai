@@ -278,9 +278,7 @@ class TestLockDiscipline:
 
 class TestLoadAll:
     @pytest.mark.asyncio
-    async def test_returns_every_persisted_pair(
-        self, session: AsyncSession, actor_factory: Callable[[], str]
-    ) -> None:
+    async def test_returns_every_persisted_pair(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
         actor = actor_factory()
         other = actor_factory()
         engine = MotifEngine(_crowd_motifs())

@@ -180,7 +180,10 @@ def test_snapshot_reports_current_state_for_every_tracked_pair() -> None:
     assert player_score == pytest.approx(_decay(10_000) + 1.0)
     assert player_last_hit_t == 10_000
     assert player_crossed is False
-    assert snapshot[("rival", "tracked")] == (pytest.approx(1.0), 5_000, False)
+    rival_score, rival_last_hit_t, rival_crossed = snapshot[("rival", "tracked")]
+    assert rival_score == pytest.approx(1.0)
+    assert rival_last_hit_t == 5_000
+    assert rival_crossed is False
 
 
 def test_snapshot_of_an_untouched_tracker_is_empty() -> None:

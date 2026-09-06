@@ -148,10 +148,21 @@ class TestLifespanEvents:
         mock_engine.begin.return_value = mock_context
         mock_engine.dispose = AsyncMock()
 
+        # Startup reloads persisted motif tracker state (issue #33), so the
+        # mocked session maker has to answer one SELECT with an empty result.
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_session = AsyncMock()
+        mock_session.execute = AsyncMock(return_value=mock_result)
+        mock_session_context = AsyncMock()
+        mock_session_context.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session_context.__aexit__ = AsyncMock(return_value=None)
+        mock_session_maker = MagicMock(return_value=mock_session_context)
+
         with (
             patch("isekai_oracle.main.settings") as mock_settings,
             patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
-            patch("isekai_oracle.main.create_session_maker"),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
         ):
             mock_settings.validate_config.return_value = ["Warning 1", "Warning 2"]
             mock_settings.db_pool_size = 5
