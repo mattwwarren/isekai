@@ -270,19 +270,27 @@ func _nearest_opponent_in_aggro_range() -> Actor:
 	return _nearest_opponent_at(enemy_params.aggro_range)
 
 
-## B2's stub for NPC-initiated social verbs: the first thing noticed in aggro
-## range gets one intimidate, through the same `VerbController.resolve()` path
-## every verb in this file already goes through — not a hand-rolled will-damage
-## shortcut. `_has_intimidated` never resets once set, so this is once per this
-## instance's life; a fresh `EnemySquare` after death/respawn gets its own shot.
+## B2's stub for NPC-initiated social verbs: the first opponent inside
+## intimidate's own reach gets one intimidate, through the same
+## `VerbController.resolve()` path every verb in this file already goes
+## through — not a hand-rolled will-damage shortcut. Gating on intimidate's
+## range rather than the wider aggro radius keeps this in step with
+## `resolve()`'s own `_gate()` range check, which would otherwise fail silently
+## while the shot was already spent. `_has_intimidated` only latches once
+## `resolve()` actually landed (`success` or `partial`); a `fail` leaves the
+## shot armed to retry once the opponent is truly in range. It never resets
+## once set, so a landed shot is once per this instance's life — a fresh
+## `EnemySquare` after death/respawn gets its own.
 func _maybe_intimidate_on_first_aggro() -> void:
 	if _has_intimidated:
 		return
-	var opponent := _nearest_opponent_in_aggro_range()
+	var opponent := _nearest_opponent_at(verb_controller.verb_params.intimidate.range)
 	if opponent == null:
 		return
-	_has_intimidated = true
-	verb_controller.resolve("intimidate", {"target": opponent})
+	var event := verb_controller.resolve("intimidate", {"target": opponent})
+	var outcome := str(event.get("outcome", ""))
+	if outcome == "success" or outcome == "partial":
+		_has_intimidated = true
 
 
 func _nearest_opponent_at(reach: float) -> Actor:

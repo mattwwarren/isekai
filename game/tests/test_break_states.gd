@@ -260,6 +260,49 @@ func test_enemy_intimidates_the_player_once_on_first_aggro_contact() -> void:
 	)
 
 
+## Cycle 6 fix: round-6 review found the trigger gated on the 320px aggro
+## radius instead of intimidate's own 220px `VerbSpec.range`, so a `resolve()`
+## call between those two would fail its internal range gate while the one-shot
+## was already spent — the NPC-initiated intimidate then never landed for that
+## enemy's whole life in the common approach case. 300px sits inside the old
+## aggro radius but outside intimidate's reach; 200px is inside it.
+func test_enemy_intimidate_one_shot_only_consumes_once_in_intimidates_own_range() -> void:
+	_enemy.global_position = Vector2.ZERO
+	_player.global_position = Vector2(324.0, 0.0)  # edge distance 300px
+
+	_enemy.tick(0.016)
+
+	(
+		assert_array(_events_for_verb("intimidate"))
+		. override_failure_message(
+			(
+				"300px is inside the aggro radius but outside intimidate's own range, so the"
+				+ " one-shot must not consume yet"
+			)
+		)
+		. is_empty()
+	)
+	(
+		assert_bool(_enemy._has_intimidated)
+		. override_failure_message("an out-of-range attempt must leave the shot armed")
+		. is_false()
+	)
+
+	_player.global_position = Vector2(224.0, 0.0)  # edge distance 200px
+	_enemy.tick(0.016)
+
+	var intimidates := _events_for_verb("intimidate")
+	assert_array(intimidates).has_size(1)
+	assert_str(intimidates[0]["actor"]).is_equal(_enemy.actor_id)
+	assert_str(intimidates[0]["target"]).is_equal(_player.actor_id)
+	(
+		assert_str(intimidates[0]["outcome"])
+		. override_failure_message("once in range the intimidate must actually land")
+		. is_equal("success")
+	)
+	assert_bool(_enemy._has_intimidated).is_true()
+
+
 func _events_for_verb(verb: String) -> Array:
 	var matches: Array = []
 	for event: Dictionary in EventSink.events():
