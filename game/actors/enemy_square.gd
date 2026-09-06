@@ -228,6 +228,13 @@ func is_in_attack_flash() -> bool:
 	return _telegraph_remaining_ms() <= feedback_params.windup_flash_window_ms
 
 
+## Edge-to-edge strike range, off the verb table. A single owned query, like
+## `squash_scale()`/`windup_outline_width_px()` above, so a caller outside this
+## class never has to chain through `verb_controller` to read it.
+func strike_reach_px() -> float:
+	return verb_controller.verb_params.strike.range
+
+
 func _resolve_attack() -> void:
 	var shape := next_shape
 	_enter(State.RESOLVE)

@@ -67,8 +67,7 @@ func facing_direction() -> Vector2:
 func preview_radius_px() -> float:
 	if owner_enemy == null:
 		return 0.0
-	var reach: float = owner_enemy.verb_controller.verb_params.strike.range
-	return reach + owner_enemy.half_extent()
+	return owner_enemy.strike_reach_px() + owner_enemy.half_extent()
 
 
 func _draw() -> void:
