@@ -94,3 +94,113 @@ func test_process_applies_body_visual_and_bars_on_a_real_frame() -> void:
 		. override_failure_message("_process never applied stamina percent to the StaminaBar node")
 		. is_equal_approx(actor.stamina_component.percent() / 100.0, 0.001)
 	)
+
+
+func test_process_applies_hp_and_will_bars_on_a_real_frame() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	add_child(actor)
+	actor.hp = 40.0
+	actor.will = 25.0
+
+	await get_tree().process_frame
+
+	(
+		assert_float((actor.get_node("HpBar") as ProgressBar).value)
+		. override_failure_message("_process never applied hp percent to the HpBar node")
+		. is_equal_approx(actor.hp_percent() / 100.0, 0.001)
+	)
+	(
+		assert_float((actor.get_node("WillBar") as ProgressBar).value)
+		. override_failure_message("_process never applied will percent to the WillBar node")
+		. is_equal_approx(actor.will_percent() / 100.0, 0.001)
+	)
+
+
+## Bottom to top: stamina, will, HP. The pool you spend sits nearest the body;
+## the two numbers that decide whether the square is still in the fight sit
+## above it. The enemy's telegraph bar keeps its own place under all three.
+func test_bar_stack_order_is_hp_above_will_above_stamina() -> void:
+	for body: Actor in [TestSupport.make_player(), TestSupport.make_enemy()]:
+		var actor: Actor = auto_free(body)
+		add_child(actor)
+		var hp_y := _bar_top(actor, "HpBar")
+		var will_y := _bar_top(actor, "WillBar")
+		var stamina_y := _bar_top(actor, "StaminaBar")
+		(
+			assert_float(hp_y)
+			. override_failure_message("%s: HP has to sit above will" % actor.name)
+			. is_less(will_y)
+		)
+		(
+			assert_float(will_y)
+			. override_failure_message("%s: will has to sit above stamina" % actor.name)
+			. is_less(stamina_y)
+		)
+
+
+func test_bar_base_colors_match_the_spec() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	add_child(actor)
+	actor.disposition = 0.0
+
+	await get_tree().process_frame
+
+	_assert_color(_fill_color(actor, "HpBar"), Actor.HP_BAR_FILL_COLOR, "HP fill is #C0392B")
+	_assert_color(_track_color(actor, "HpBar"), Actor.HP_BAR_TRACK_COLOR, "HP track is #3A1F1F")
+	_assert_color(
+		_track_color(actor, "WillBar"), Actor.WILL_BAR_TRACK_COLOR, "will track is #1F2A3A"
+	)
+	_assert_color(
+		_fill_color(actor, "WillBar"),
+		Actor.WILL_BAR_FILL_COLOR,
+		"a neutral square's will bar is the untinted base blue"
+	)
+
+
+## Disposition already reads as a colour on the body; on the will bar it is the
+## same reading again, so a square you have half talked round looks half talked
+## round while you are still working on its will.
+func test_will_bar_tints_by_disposition_band() -> void:
+	var actor: Actor = auto_free(TestSupport.make_enemy())
+	add_child(actor)
+
+	actor.disposition = 1.0
+	await get_tree().process_frame
+	_assert_color(
+		_fill_color(actor, "WillBar"),
+		Actor.WILL_BAR_FRIENDLY_COLOR,
+		"a fully friendly square's will bar reads green"
+	)
+
+	actor.disposition = -1.0
+	await get_tree().process_frame
+	_assert_color(
+		_fill_color(actor, "WillBar"),
+		Actor.WILL_BAR_HOSTILE_COLOR,
+		"a fully hostile square's will bar reads red"
+	)
+
+
+func _bar_top(actor: Actor, bar: String) -> float:
+	return (actor.get_node(bar) as Control).position.y
+
+
+func _fill_color(actor: Actor, bar: String) -> Color:
+	return _stylebox_color(actor, bar, "fill")
+
+
+func _track_color(actor: Actor, bar: String) -> Color:
+	return _stylebox_color(actor, bar, "background")
+
+
+func _stylebox_color(actor: Actor, bar: String, box: String) -> Color:
+	var style := (actor.get_node(bar) as ProgressBar).get_theme_stylebox(box) as StyleBoxFlat
+	return Color.TRANSPARENT if style == null else style.bg_color
+
+
+## Component-wise rather than `is_equal`: the will fill is the result of a lerp,
+## so an exact-equality assertion would pin float arithmetic rather than colour.
+func _assert_color(actual: Color, expected: Color, message: String) -> void:
+	assert_float(actual.r).override_failure_message(message).is_equal_approx(expected.r, 0.002)
+	assert_float(actual.g).override_failure_message(message).is_equal_approx(expected.g, 0.002)
+	assert_float(actual.b).override_failure_message(message).is_equal_approx(expected.b, 0.002)

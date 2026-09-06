@@ -1,0 +1,196 @@
+extends GdUnitTestSuite
+
+# D-SOCIAL: will at zero is not death, it is a decision — and which verb emptied
+# the bar picks which decision. Each case here tips a primed target with one
+# verb and asserts the state, its duration, and that will came back full.
+
+var _player: PlayerActor
+var _enemy: EnemySquare
+var _arena: Arena
+
+
+func before_test() -> void:
+	EventSink.clear()
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	_player = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(_player, true)
+	_enemy = auto_free(TestSupport.make_enemy())
+	_arena.actors.add_child(_enemy, true)
+	_player.global_position = Vector2.ZERO
+	_enemy.global_position = Vector2(60.0, 0.0)
+
+
+func after_test() -> void:
+	EventSink.clear()
+
+
+func test_persuade_breaks_into_yield() -> void:
+	_prime_break(-0.5)
+	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": _enemy})
+
+	assert_array(ContractLoader.validate("event", event)).is_empty()
+	assert_str(_enemy.will_break_state).is_equal("yield")
+	_assert_break_lasts(_params().yield_duration_ms)
+	(
+		assert_float(_enemy.disposition)
+		. override_failure_message("a yield lifts a hostile disposition to at worst neutral")
+		. is_equal_approx(0.0, 0.001)
+	)
+	(
+		assert_str(_enemy.disposition_kind())
+		. override_failure_message("a yielded square no longer counts against a floor clear")
+		. is_not_equal("hostile")
+	)
+	(
+		assert_bool(_enemy.dialogue_affordance_open)
+		. override_failure_message("yielding is what opens the dialogue affordance (a B2 stub)")
+		. is_true()
+	)
+
+
+func test_the_dialogue_affordance_closes_when_the_yield_expires() -> void:
+	_prime_break(-0.5)
+	_player.verb_controller.resolve("persuade", {"target": _enemy})
+	_enemy.will_break_until_ms = Time.get_ticks_msec() - 1
+	_enemy.tick(0.016)
+
+	assert_bool(_enemy.is_will_broken()).is_false()
+	assert_str(_enemy.will_break_state).is_empty()
+	(
+		assert_bool(_enemy.dialogue_affordance_open)
+		. override_failure_message("the affordance belongs to the yield and does not outlive it")
+		. is_false()
+	)
+
+
+func test_intimidate_below_half_hp_breaks_into_flee() -> void:
+	_prime_break(-0.5)
+	_enemy.hp = _enemy.hp_max * 0.4
+	var event: Dictionary = _player.verb_controller.resolve("intimidate", {"target": _enemy})
+
+	assert_array(ContractLoader.validate("event", event)).is_empty()
+	assert_str(_enemy.will_break_state).is_equal("flee")
+	_assert_break_lasts(_params().flee_duration_ms)
+
+
+## Extract is the interrogation branch, so it needs something to extract. An
+## empty pocket falls back to the same run for the door.
+func test_intimidate_above_half_hp_without_a_rumor_falls_back_to_flee() -> void:
+	_prime_break(-0.5)
+	_enemy.hp = _enemy.hp_max
+	_enemy.rumors.clear()
+	_player.verb_controller.resolve("intimidate", {"target": _enemy})
+
+	assert_str(_enemy.will_break_state).is_equal("flee")
+
+
+func test_intimidate_above_half_hp_with_a_rumor_extracts_it() -> void:
+	_prime_break(-0.5)
+	_enemy.hp = _enemy.hp_max
+	_enemy.rumors.clear()
+	_enemy.rumors.append("the warden keeps the third key")
+	assert_bool(_enemy.has_rumor()).is_true()
+
+	var event: Dictionary = _player.verb_controller.resolve("intimidate", {"target": _enemy})
+
+	assert_array(ContractLoader.validate("event", event)).is_empty()
+	assert_str(_enemy.will_break_state).is_equal("extract")
+	(
+		assert_bool(_enemy.has_rumor())
+		. override_failure_message("an extracted rumor is spent, not copied")
+		. is_false()
+	)
+	(
+		assert_array(_player.rumors)
+		. override_failure_message("the point of extract is that the interrogator learns it")
+		. contains(["the warden keeps the third key"])
+	)
+
+
+## The betrayed square turns on whatever hostile is nearest *it* — not on the
+## deceiver, who is precisely who it stops watching.
+func test_deceive_breaks_into_betray_against_the_nearest_other_hostile() -> void:
+	var near := _add_enemy("enemy:near", Vector2(90.0, 0.0))
+	_add_enemy("enemy:far", Vector2(400.0, 0.0))
+	_prime_break(-0.5)
+
+	var event: Dictionary = _player.verb_controller.resolve("deceive", {"target": _enemy})
+
+	assert_array(ContractLoader.validate("event", event)).is_empty()
+	assert_str(_enemy.will_break_state).is_equal("betray")
+	_assert_break_lasts(_params().betray_duration_ms)
+	assert_object(_enemy.attack_target).is_same(near)
+	(
+		assert_str(_enemy.attention_id)
+		. override_failure_message("a betrayal is a change of attention, and observe reveals it")
+		. is_equal(near.actor_id)
+	)
+
+
+## Soothe cannot break will at all, so `follow` is not a break in the same sense
+## — it is what enough accumulated goodwill eventually turns into.
+func test_soothe_enters_follow_once_disposition_crosses_the_threshold() -> void:
+	var params := _params()
+	_enemy.will = _enemy.will_max
+	_enemy.disposition = 0.0
+
+	var attempts := 0
+	while _enemy.disposition < params.follow_disposition_threshold and attempts < 40:
+		_player.stamina_component.reset()
+		_player.cooldowns.clear()
+		_player.verb_controller.resolve("soothe", {"target": _enemy})
+		attempts += 1
+
+	assert_str(_enemy.will_break_state).is_equal("follow")
+	_assert_break_lasts(params.follow_duration_ms)
+	(
+		assert_float(_enemy.will)
+		. override_failure_message("soothe never spends will, so following cannot have cost any")
+		. is_equal_approx(_enemy.will_max, 0.001)
+	)
+	assert_str(_enemy.disposition_kind()).is_equal("friendly")
+
+
+func test_every_break_resets_will_to_full() -> void:
+	for verb: String in ["persuade", "intimidate", "deceive"]:
+		_prime_break(-0.5)
+		_player.verb_controller.resolve(verb, {"target": _enemy})
+		(
+			assert_float(_enemy.will)
+			. override_failure_message("%s left the target broken *and* empty" % verb)
+			. is_equal_approx(_enemy.will_max, 0.001)
+		)
+
+
+func _params() -> SocialParams:
+	return _player.verb_controller.social_params
+
+
+func _add_enemy(actor_id: String, at: Vector2) -> EnemySquare:
+	var enemy: EnemySquare = auto_free(TestSupport.make_enemy(actor_id))
+	_arena.actors.add_child(enemy, true)
+	enemy.global_position = at
+	return enemy
+
+
+## Leaves the target one point of will short of breaking, so a single resolve is
+## what tips it — the break path is what these cases are about, not the grind
+## down to it.
+func _prime_break(disposition: float) -> void:
+	_player.stamina_component.reset()
+	_player.cooldowns.clear()
+	_enemy.disposition = disposition
+	_enemy.will = 1.0
+	_enemy.will_break_state = ""
+	_enemy.will_break_until_ms = 0
+	_enemy.dialogue_affordance_open = false
+
+
+func _assert_break_lasts(duration_ms: int) -> void:
+	assert_bool(_enemy.is_will_broken()).is_true()
+	(
+		assert_int(_enemy.will_break_until_ms - Time.get_ticks_msec())
+		. override_failure_message("the break should run for about %dms" % duration_ms)
+		. is_between(duration_ms - 1000, duration_ms)
+	)

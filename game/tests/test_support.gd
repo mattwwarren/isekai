@@ -138,6 +138,22 @@ class NetLoopback:
 		)
 		return port
 
+	## The client's own copy of its own body, once the spawn has replicated.
+	## Shared rather than kept private to one suite: every test of a node that
+	## exists only on the owning peer needs this same connect-spawn-poll
+	## sequence. Returns null if `connect_peers()` never bound, for the same
+	## reason that method returns -1 — the assertion methods live on
+	## `GdUnitTestSuite`, which this class deliberately does not extend, so the
+	## caller is the one that asserts.
+	func spawn_client_owned_player() -> Actor:
+		var port := await connect_peers()
+		if port <= 0:
+			return null
+		var peer_id := client_api.get_unique_id()
+		server_arena.spawn_player(peer_id)
+		await pump_until(func() -> bool: return client_arena.actor_for_peer(peer_id) != null)
+		return client_arena.actor_for_peer(peer_id)
+
 	func pump_until(predicate: Callable) -> void:
 		for _frame in MAX_POLL_FRAMES:
 			if predicate.call():
