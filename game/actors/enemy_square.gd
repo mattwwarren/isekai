@@ -26,12 +26,14 @@ var _telegraph_filled := false
 var _has_intimidated := false
 
 @onready var _telegraph_bar: ProgressBar = $TelegraphBar
+@onready var _windup_preview: WindupPreview = $WindupPreview
 
 
 func _ready() -> void:
 	super()
 	telegraph_params = telegraph_params.duplicate(true)
 	enemy_params = enemy_params.duplicate(true)
+	_windup_preview.owner_enemy = self
 
 
 func _physics_process(delta: float) -> void:
@@ -193,6 +195,39 @@ func is_telegraphing_at(observer: Actor) -> bool:
 	return state == State.TELEGRAPH and _telegraph_target == observer
 
 
+## The wind-up pose, and like `telegraph_progress()` a pure function of the
+## state machine rather than an animation somebody has to remember to stop. That
+## matters because there are two ways out of a tell — a resolved attack, and a
+## will break, which bypasses `_enter()` entirely (see `_on_break_entered`) —
+## and neither can strand the square mid-pose when the pose is derived.
+func squash_scale() -> Vector2:
+	if state != State.TELEGRAPH:
+		return Vector2.ONE
+	return feedback_params.windup_squash_scale
+
+
+## Grows from nothing to `windup_outline_max_px` across the whole tell, off the
+## same number the bar reads — which already reports 0 outside a telegraph.
+func windup_outline_width_px() -> float:
+	return telegraph_progress() * feedback_params.windup_outline_max_px
+
+
+## The squashed silhouette, in world space, so the outline traces the pose
+## rather than the body's resting bounds and the two read as one shape. Built
+## from the drawn body's own rect, which carries the height offset with it.
+func windup_outline_rect() -> Rect2:
+	var size := _body.size * squash_scale()
+	var center := global_position + _body.position + _body.pivot_offset
+	return Rect2(center - size * 0.5, size)
+
+
+## The last moment a dodge still beats the swing.
+func is_in_attack_flash() -> bool:
+	if state != State.TELEGRAPH:
+		return false
+	return _telegraph_remaining_ms() <= feedback_params.windup_flash_window_ms
+
+
 func _resolve_attack() -> void:
 	var shape := next_shape
 	_enter(State.RESOLVE)
@@ -295,6 +330,26 @@ func _maybe_intimidate_on_first_aggro() -> void:
 
 func _nearest_opponent_at(reach: float) -> Actor:
 	return nearest_peer_in_range(reach, func(other: Actor) -> bool: return other is EnemySquare)
+
+
+func _telegraph_remaining_ms() -> float:
+	return maxf(0.0, telegraph_params.ms_for_tier(current_tier) - _elapsed_ms)
+
+
+## The pose replaced the bar as the read, so the flash overrides the disposition
+## colour the body would otherwise be drawing.
+func body_color() -> Color:
+	if is_in_attack_flash():
+		return feedback_params.windup_flash_color
+	return super()
+
+
+## The squash is on the drawn body alone. `half_extent()` reads the collision
+## shape, so no range gate and no hitbox moves with the pose — the tell is
+## bigger to look at, not to be hit by (D-AUTH).
+func _update_body_visual() -> void:
+	super()
+	_body.scale = squash_scale()
 
 
 ## The tell has to be drawn from the same number `telegraph_progress()`
