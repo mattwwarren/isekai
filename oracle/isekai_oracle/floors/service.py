@@ -115,45 +115,58 @@ def _fill_missing_fields(document: dict[str, Any], seed: int, floor: int) -> tup
     same rule ``_cached`` applies to the seed. Presence is checked key by key
     rather than by catching a ``ValidationError``, so a document that is
     invalid for some unrelated reason surfaces as an error instead of being
-    silently "repaired".
+    silently "repaired". An entity needing no fill is appended by reference,
+    not copied, so the steady-state (already-filled) case -- the common one on
+    this GET hot path -- does no extra per-request allocation.
     """
     changed = False
 
     rooms = []
     for stored_room in document["rooms"]:
+        missing_w = "w" not in stored_room
+        missing_h = "h" not in stored_room
+        if not missing_w and not missing_h:
+            rooms.append(stored_room)
+            continue
         room = dict(stored_room)
-        missing_w = "w" not in room
-        missing_h = "h" not in room
-        if missing_w or missing_h:
-            derived_w, derived_h = layout.room_size(seed, floor, room["id"], RoomKind(room["kind"]))
-            if missing_w:
-                room["w"] = derived_w
-            if missing_h:
-                room["h"] = derived_h
-            changed = True
+        derived_w, derived_h = layout.room_size(seed, floor, room["id"], RoomKind(room["kind"]))
+        if missing_w:
+            room["w"] = derived_w
+        if missing_h:
+            room["h"] = derived_h
+        changed = True
         rooms.append(room)
 
     people = []
     for stored_persona in document["personas"]:
+        missing_disposition = "disposition" not in stored_persona
+        missing_will_max = "will_max" not in stored_persona
+        missing_hp_max = "hp_max" not in stored_persona
+        if not (missing_disposition or missing_will_max or missing_hp_max):
+            people.append(stored_persona)
+            continue
         persona = dict(stored_persona)
-        if "disposition" not in persona:
+        if missing_disposition:
             persona["disposition"] = personas.persona_disposition(seed, floor, persona["id"], persona["archetype"])
-            changed = True
-        if "will_max" not in persona:
+        if missing_will_max:
             persona["will_max"] = curves.persona_will_max(floor)
-            changed = True
-        if "hp_max" not in persona:
+        if missing_hp_max:
             persona["hp_max"] = curves.persona_hp_max(floor)
-            changed = True
+        changed = True
         people.append(persona)
 
-    boss = dict(document["boss"])
-    if "hp_max" not in boss:
-        boss["hp_max"] = curves.boss_hp_max(floor)
+    stored_boss = document["boss"]
+    missing_boss_hp = "hp_max" not in stored_boss
+    missing_boss_will = "will_max" not in stored_boss
+    if missing_boss_hp or missing_boss_will:
+        boss = dict(stored_boss)
+        if missing_boss_hp:
+            boss["hp_max"] = curves.boss_hp_max(floor)
+        if missing_boss_will:
+            boss["will_max"] = curves.boss_will_max(floor)
         changed = True
-    if "will_max" not in boss:
-        boss["will_max"] = curves.boss_will_max(floor)
-        changed = True
+    else:
+        boss = stored_boss
 
     if not changed:
         return document, False
