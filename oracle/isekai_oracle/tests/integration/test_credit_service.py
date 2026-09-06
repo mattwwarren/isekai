@@ -413,8 +413,10 @@ async def _progress(session: AsyncSession, actor: str) -> ActorProgress | None:
 
 class TestIngestAdvancesActorProgress:
     @pytest.mark.asyncio
-    async def test_the_deepest_floor_in_the_batch_becomes_the_actors_progress(self, session: AsyncSession) -> None:
-        actor = _actor()
+    async def test_the_deepest_floor_in_the_batch_becomes_the_actors_progress(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
 
         await ingest(
             session,
@@ -430,9 +432,11 @@ class TestIngestAdvancesActorProgress:
         assert row.last_seen_floor == 5
 
     @pytest.mark.asyncio
-    async def test_progress_never_moves_backwards(self, session: AsyncSession) -> None:
+    async def test_progress_never_moves_backwards(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
         """A late-arriving event from a shallower floor is not a retreat."""
-        actor = _actor()
+        actor = actor_factory()
 
         await ingest(session, [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=5))])
         await ingest(session, [make_event(actor=actor, t_ms=2000, ctx=make_ctx(floor=2))])
@@ -442,8 +446,10 @@ class TestIngestAdvancesActorProgress:
         assert row.last_seen_floor == 5
 
     @pytest.mark.asyncio
-    async def test_entering_a_deeper_floor_generates_the_next_one(self, session: AsyncSession) -> None:
-        actor = _actor()
+    async def test_entering_a_deeper_floor_generates_the_next_one(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
 
         await ingest(session, [make_event(actor=actor, ctx=make_ctx(floor=6))])
 
@@ -456,6 +462,7 @@ class TestIngestFloorGenerationFailure:
         self,
         session: AsyncSession,
         monkeypatch: pytest.MonkeyPatch,
+        actor_factory: Callable[[], str],
     ) -> None:
         """The fan-out runs after ingest's own commit, so it cannot undo it.
 
@@ -468,7 +475,7 @@ class TestIngestFloorGenerationFailure:
             raise RuntimeError(msg)
 
         monkeypatch.setattr("isekai_oracle.floors.service.generate_floor", explode)
-        actor = _actor()
+        actor = actor_factory()
         event = make_event(actor=actor, verb=Verb.DODGE, ctx=make_ctx(floor=6))
 
         with capture_logs(floor_service.LOGGER) as records:
@@ -484,7 +491,10 @@ class TestIngestFloorGenerationFailure:
 
     @pytest.mark.asyncio
     async def test_the_endpoint_trigger_still_recovers_the_missed_floor(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        actor_factory: Callable[[], str],
     ) -> None:
         """Why both triggers exist: the endpoint keys on the row, not on progress.
 
@@ -498,7 +508,7 @@ class TestIngestFloorGenerationFailure:
             raise RuntimeError(msg)
 
         monkeypatch.setattr("isekai_oracle.floors.service.generate_floor", explode)
-        actor = _actor()
+        actor = actor_factory()
         await ingest(session, [make_event(actor=actor, ctx=make_ctx(floor=6))])
         assert await _floor_records(session, 7) == 0
 
