@@ -31,12 +31,12 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 
 ## Module map
 
-- `api/` — FastAPI routers (admin, documents, floors, health, memberships, organizations, ping)
+- `api/` — FastAPI routers (admin, documents, floors, health, memberships, organizations, ping, users)
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT
-- `floors/` — floor generation, personas, rumors — D-FLOOR, D-NPC
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF
 - `services/` — membership, motif tracker, organization, user, credit services
