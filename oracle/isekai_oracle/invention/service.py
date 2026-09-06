@@ -104,24 +104,29 @@ def _band_margin(verdict: BalanceVerdict) -> float:
     return min(high - verdict.delta, verdict.delta - low)
 
 
-async def enqueue(session: AsyncSession, crossing: MotifCrossing) -> UUID:
-    """Record the crossing as a queued job and start working it, returning the job id.
+async def _enqueue_and_schedule(session: AsyncSession, job: InventionJob) -> UUID:
+    """Persist ``job``, commit so the task's own session can see it, then schedule it.
 
     Commits before scheduling: the task opens its own session, so a job row
     that is not yet visible to it is a job that runs against nothing.
     """
-    job = InventionJob(
-        actor=crossing.actor,
-        motif_id=crossing.motif_id,
-        crossing_json=crossing_to_json(crossing),
-        status=JobStatus.QUEUED,
-    )
     session.add(job)
     await session.commit()
     await session.refresh(job)
 
     _schedule(job.id)
     return job.id
+
+
+async def enqueue(session: AsyncSession, crossing: MotifCrossing) -> UUID:
+    """Record the crossing as a queued job and start working it, returning the job id."""
+    job = InventionJob(
+        actor=crossing.actor,
+        motif_id=crossing.motif_id,
+        crossing_json=crossing_to_json(crossing),
+        status=JobStatus.QUEUED,
+    )
+    return await _enqueue_and_schedule(session, job)
 
 
 async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: SkillFire) -> UUID | None:
@@ -159,12 +164,7 @@ async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: S
         status=JobStatus.QUEUED,
         parent_skill_id=parent.id,
     )
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
-
-    _schedule(job.id)
-    return job.id
+    return await _enqueue_and_schedule(session, job)
 
 
 async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | None = None) -> int:
