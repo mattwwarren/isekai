@@ -116,10 +116,15 @@ jobs:
   contract:
     name: contract
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     needs: [oracle, game]
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
 
       - uses: actions/download-artifact@v4
         with:
@@ -131,8 +136,20 @@ jobs:
           name: game-contract-results
           path: game-contract-results
 
+      # Style and type failures are cheaper to read than functional ones, so
+      # they run first. `uv tool run` fetches the tools ephemerally: contract/
+      # declares no dependencies to sync against.
+      - name: ruff check contract/scripts
+        run: uv tool run ruff check contract/scripts
+
+      # mypy resolves its config from the CWD, not from the target path, so
+      # --config-file is required here where ruff needs no such flag.
+      - name: mypy --strict contract/scripts
+        run: uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts
+
       # The detector gates every PR, so a broken detector must fail loudly
-      # rather than pass everything. Stdlib only: this job has no uv, no Godot.
+      # rather than pass everything. The detector and its tests stay stdlib
+      # only -- bare python3, no dependency sync, no Godot.
       - name: Unit test the drift detector
         run: python3 -m unittest contract/scripts/test_diff_fixture_matrix.py
 

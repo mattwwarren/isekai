@@ -41,6 +41,8 @@ cross-cutting config.
   editor. Lint: `gdlint`, `gdformat` (uv tool). Tests: gdUnit4, headless.
 - Oracle: `uv`, `ruff check`, `mypy --strict`, `pytest`. Postgres in a local
   docker container per the template's quickstart.
+- Contract lint/type gate: `uv tool run ruff check contract/scripts`,
+  `uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts`.
 - Local model: LM Studio, OpenAI-compatible, on the home LAN. The host is on
   DHCP and moves; confirm the address before a live run, never trust a
   hardcoded one.
