@@ -1,0 +1,72 @@
+"""One crossing's trip through the invention pipeline, persisted so a restart can finish it.
+
+The row is the durable half of a call that has no other record: a process that
+dies between "the model answered" and "the skill was granted" leaves a
+``running`` row, and ``invention.service.redrive_unfinished`` is what turns
+that back into a terminal status (D-TEMPLATE).
+
+Not in ``db/LOCK_ORDER.md``: every touch is a single ``SELECT ... FOR UPDATE``
+by primary key, never part of a sorted multi-key batch, so a job row cannot be
+half of a circular wait.
+"""
+
+from __future__ import annotations
+
+import enum
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlmodel import Field, SQLModel
+
+from isekai_oracle.models.base import TimestampedTable
+
+
+class JobStatus(enum.StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    GRANTED = "granted"
+    REJECTED = "rejected"
+    FAILED = "failed"
+
+
+TERMINAL_STATUSES = frozenset({JobStatus.GRANTED, JobStatus.REJECTED, JobStatus.FAILED})
+UNFINISHED_STATUSES = frozenset({JobStatus.QUEUED, JobStatus.RUNNING})
+
+
+class InventionJobBase(SQLModel):
+    actor: str = Field(nullable=False)
+    motif_id: str = Field(nullable=False)
+    crossing_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=sa.Column(JSONB, nullable=False, server_default="{}"),
+    )
+    status: JobStatus = Field(
+        sa_column=sa.Column(
+            # values_callable, as in VerbProficiencyBase.verb: a row read raw
+            # out of Postgres should say "queued", not "QUEUED".
+            sa.Enum(
+                JobStatus,
+                name="invention_job_status",
+                native_enum=False,
+                values_callable=lambda enum_cls: [member.value for member in enum_cls],
+            ),
+            nullable=False,
+        )
+    )
+    attempts: int = Field(default=0, nullable=False)
+    prompt_hash: str | None = Field(default=None, nullable=True)
+    response_json: dict[str, Any] | None = Field(default=None, sa_column=sa.Column(JSONB, nullable=True))
+    error: str | None = Field(default=None, nullable=True)
+    balance_delta: float | None = Field(default=None, nullable=True)
+    balance_code: str | None = Field(default=None, nullable=True)
+    skill_id: str | None = Field(default=None, nullable=True)
+
+
+class InventionJob(TimestampedTable, InventionJobBase, table=True):
+    __tablename__ = "invention_job"
+
+    __table_args__ = (
+        sa.Index("ix_invention_job_status", "status"),
+        sa.Index("ix_invention_job_actor", "actor"),
+    )

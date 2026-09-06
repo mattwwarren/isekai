@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field, PrivateAttr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -44,6 +46,36 @@ class Settings(BaseSettings):
         description="The single game world this oracle instance serves (v0.1.0: exactly one)",
     )
     enable_metrics: bool = Field(default=True, alias="ENABLE_METRICS")
+    world_flavor: str = Field(
+        default=(
+            "The descent is a stack of stone floors under a city that has forgotten it. "
+            "Light comes from lamps someone else lit. Nothing down here was built for you, "
+            "and most of what lives here would rather be left alone than fought."
+        ),
+        alias="ISEKAI_WORLD_FLAVOR",
+        description="Setting text the invention prompt conditions on, so skills sound like this world",
+    )
+
+    # Model client configuration (D-LLM)
+    oracle_model_mode: Literal["recorded", "live"] = Field(
+        default="recorded",
+        alias="ORACLE_MODEL_MODE",
+        description="Where invention gets its completions: a recorded capture, or a live endpoint",
+    )
+    # No default: the LM Studio host is on DHCP and moves, so a hardcoded
+    # address is a wrong answer that looks like a working one.
+    oracle_model_base_url: str | None = Field(default=None, alias="ORACLE_MODEL_BASE_URL")
+    oracle_model_name: str = Field(default="qwen3.8-27b", alias="ORACLE_MODEL_NAME")
+    oracle_model_timeout_s: float = Field(default=60.0, gt=0, alias="ORACLE_MODEL_TIMEOUT_S")
+    oracle_model_temperature: float = Field(default=0.7, ge=0, alias="ORACLE_MODEL_TEMPERATURE")
+
+    shutdown_drain_timeout_s: float = Field(
+        default=5.0,
+        gt=0,
+        alias="SHUTDOWN_DRAIN_TIMEOUT_S",
+        description="How long shutdown waits for in-flight invention jobs before abandoning them",
+    )
+
     oracle_token: str = Field(
         default="",
         alias="ORACLE_TOKEN",
@@ -306,6 +338,11 @@ class Settings(BaseSettings):
             if not self.storage_gcs_project_id:
                 errors.append("STORAGE_GCS_PROJECT_ID required for GCS storage")
 
+    def _validate_model_config(self, errors: list[str]) -> None:
+        """Live mode needs an address; recorded mode must never be given one to drift from."""
+        if self.oracle_model_mode == "live" and not self.oracle_model_base_url:
+            errors.append("ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live")
+
     def _validate_oracle_token_config(self, warnings: list[str]) -> None:
         """Warn when the floor routes are open.
 
@@ -364,6 +401,8 @@ class Settings(BaseSettings):
 
         self._validate_auth_config(errors, warnings)
         self._validate_storage_config(errors)
+        self._validate_model_config(errors)
+
         self._validate_oracle_token_config(warnings)
         self._validate_production_config(errors, warnings)
 

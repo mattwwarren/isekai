@@ -6,6 +6,7 @@ error responses across the API.
 
 from __future__ import annotations
 
+import asyncio
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -172,6 +173,7 @@ class TestLifespanEvents:
             mock_settings.db_pool_pre_ping = True
             mock_settings.database_url = "postgresql://user:pass@host/db"
             mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 5.0
 
             async with lifespan(mock_app):
                 pass
@@ -260,3 +262,106 @@ class TestLifespanEvents:
             with pytest.raises(RuntimeError, match="Failed to reload motif tracker state"):
                 async with lifespan(mock_app):
                     pass
+
+    @pytest.mark.asyncio
+    async def test_lifespan_swallows_a_redrive_failure_and_keeps_booting(self) -> None:
+        """One undriveable invention job is a job, not a broken oracle -- boot must not stop for it."""
+        mock_app = MagicMock()
+        mock_app.state = MagicMock()
+
+        mock_engine = AsyncMock()
+        mock_engine.begin = MagicMock()
+
+        mock_connection = AsyncMock()
+        mock_connection.execute = AsyncMock()
+
+        mock_context = AsyncMock()
+        mock_context.__aenter__ = AsyncMock(return_value=mock_connection)
+        mock_context.__aexit__ = AsyncMock(return_value=None)
+        mock_engine.begin.return_value = mock_context
+        mock_engine.dispose = AsyncMock()
+
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_session = AsyncMock()
+        mock_session.execute = AsyncMock(return_value=mock_result)
+        mock_session_context = AsyncMock()
+        mock_session_context.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session_context.__aexit__ = AsyncMock(return_value=None)
+        mock_session_maker = MagicMock(return_value=mock_session_context)
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+            patch(
+                "isekai_oracle.main.invention_service.redrive_unfinished",
+                AsyncMock(side_effect=RuntimeError("db blip")),
+            ),
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 5.0
+
+            async with lifespan(mock_app):
+                pass
+
+            mock_engine.dispose.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_lifespan_shutdown_swallows_a_drain_timeout_and_still_disposes_the_engine(self) -> None:
+        """A drain that outlives the shutdown timeout must not stop the engine from being disposed."""
+        mock_app = MagicMock()
+        mock_app.state = MagicMock()
+
+        mock_engine = AsyncMock()
+        mock_engine.begin = MagicMock()
+
+        mock_connection = AsyncMock()
+        mock_connection.execute = AsyncMock()
+
+        mock_context = AsyncMock()
+        mock_context.__aenter__ = AsyncMock(return_value=mock_connection)
+        mock_context.__aexit__ = AsyncMock(return_value=None)
+        mock_engine.begin.return_value = mock_context
+        mock_engine.dispose = AsyncMock()
+
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_session = AsyncMock()
+        mock_session.execute = AsyncMock(return_value=mock_result)
+        mock_session_context = AsyncMock()
+        mock_session_context.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session_context.__aexit__ = AsyncMock(return_value=None)
+        mock_session_maker = MagicMock(return_value=mock_session_context)
+
+        async def hang_past_the_timeout() -> None:
+            await asyncio.sleep(10)
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+            patch("isekai_oracle.main.invention_service.redrive_unfinished", AsyncMock(return_value=0)),
+            patch("isekai_oracle.main.invention_service.drain_jobs", hang_past_the_timeout),
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 0.05
+
+            async with lifespan(mock_app):
+                pass
+
+            mock_engine.dispose.assert_called_once()

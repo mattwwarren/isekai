@@ -1,0 +1,57 @@
+"""Read a skill document out of whatever the model wrapped it in.
+
+Instruction-following is not a guarantee, so the parser assumes prose and a
+code fence and works anyway. What it does not assume is that the model got the
+provenance right: five fields are overwritten from the crossing that fired,
+unconditionally, because a wrong id or a wrong event list is a lie the
+validator has no way to catch.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from typing import Any
+from uuid import uuid4
+
+from pydantic import JsonValue
+
+_FENCE = re.compile(r"```(?:json)?\s*(?P<body>.*?)\s*```", re.DOTALL | re.IGNORECASE)
+
+
+def strip_wrapper(text: str) -> str:
+    """The JSON object inside ``text``, with any fence or surrounding prose removed."""
+    fenced = _FENCE.search(text)
+    candidate = fenced.group("body") if fenced else text
+
+    start = candidate.find("{")
+    end = candidate.rfind("}")
+    if start == -1 or end <= start:
+        msg = f"no JSON object found in the model's reply: {text[:120]!r}"
+        raise ValueError(msg)
+    return candidate[start : end + 1]
+
+
+def parse_skill_document(
+    raw: str,
+    *,
+    motif_id: str,
+    event_ids: Sequence[str],
+    prompt_hash: str,
+) -> dict[str, JsonValue]:
+    """The model's document with the pipeline's own five fields written over the top."""
+    # strip_wrapper returns a brace-delimited slice, so json.loads yields a
+    # mapping or raises -- there is no third case to guard against here.
+    parsed: dict[str, Any] = json.loads(strip_wrapper(raw))
+    document: dict[str, JsonValue] = dict(parsed)
+    document["id"] = f"skill:{uuid4()}"
+    document["trigger"] = motif_id
+    document["lineage"] = []
+    document["provenance"] = {
+        "motif_id": motif_id,
+        "event_ids": list(event_ids),
+        "prompt_hash": prompt_hash,
+    }
+    document["proficiency"] = 0.0
+    return document

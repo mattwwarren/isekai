@@ -38,3 +38,22 @@ def capture_logs(logger: logging.Logger, level: int = logging.WARNING) -> Iterat
 
 def logged_events(records: list[logging.LogRecord]) -> set[str]:
     return {record.getMessage() for record in records}
+
+
+def logged_text(record: logging.LogRecord, field: str) -> str:
+    """One string ``extra`` field off a record.
+
+    ``LogRecord`` carries ``extra`` as untyped instance attributes, so these
+    two accessors are the single place that dynamism is admitted -- and each
+    one checks the type it promises rather than asserting on ``Any``.
+    """
+    value = record.__dict__[field]
+    assert isinstance(value, str), f"log field {field!r} is {type(value).__name__}, not a string"
+    return value
+
+
+def logged_number(record: logging.LogRecord, field: str) -> float:
+    """One numeric ``extra`` field off a record."""
+    value = record.__dict__[field]
+    assert isinstance(value, int | float), f"log field {field!r} is {type(value).__name__}, not a number"
+    return float(value)
