@@ -11,14 +11,17 @@ from __future__ import annotations
 import hashlib
 import logging
 from functools import cache
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
+from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.floors import curves, layout, personas
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
 from isekai_oracle.models.floor import FloorRecord
@@ -103,6 +106,130 @@ def _cached(record: FloorRecord, seed: int) -> Floor:
             },
         )
     return Floor.model_validate(record.document)
+
+
+def _fill_room(stored_room: dict[str, Any], seed: int, floor: int) -> tuple[dict[str, Any], bool]:
+    """Fill ``w``/``h`` independently -- a room stored with only one must not have it clobbered."""
+    missing_w = "w" not in stored_room
+    missing_h = "h" not in stored_room
+    if not missing_w and not missing_h:
+        return stored_room, False
+    room = dict(stored_room)
+    derived_w, derived_h = layout.room_size(seed, floor, room["id"], RoomKind(room["kind"]))
+    if missing_w:
+        room["w"] = derived_w
+    if missing_h:
+        room["h"] = derived_h
+    return room, True
+
+
+def _fill_persona(stored_persona: dict[str, Any], seed: int, floor: int) -> tuple[dict[str, Any], bool]:
+    """Fill disposition/will_max/hp_max independently, each from its own presence check."""
+    missing_disposition = "disposition" not in stored_persona
+    missing_will_max = "will_max" not in stored_persona
+    missing_hp_max = "hp_max" not in stored_persona
+    if not (missing_disposition or missing_will_max or missing_hp_max):
+        return stored_persona, False
+    persona = dict(stored_persona)
+    if missing_disposition:
+        persona["disposition"] = personas.persona_disposition(seed, floor, persona["id"], persona["archetype"])
+    if missing_will_max:
+        persona["will_max"] = curves.persona_will_max(floor)
+    if missing_hp_max:
+        persona["hp_max"] = curves.persona_hp_max(floor)
+    return persona, True
+
+
+def _fill_boss(stored_boss: dict[str, Any], floor: int) -> tuple[dict[str, Any], bool]:
+    """Fill hp_max/will_max independently, each from its own presence check."""
+    missing_hp = "hp_max" not in stored_boss
+    missing_will = "will_max" not in stored_boss
+    if not missing_hp and not missing_will:
+        return stored_boss, False
+    boss = dict(stored_boss)
+    if missing_hp:
+        boss["hp_max"] = curves.boss_hp_max(floor)
+    if missing_will:
+        boss["will_max"] = curves.boss_will_max(floor)
+    return boss, True
+
+
+def _fill_missing_fields(
+    document: dict[str, Any], seed: int, floor: int
+) -> tuple[dict[str, Any], bool, dict[str, Any]]:
+    """Add only the contract fields a stored document predates, deriving each from its own key.
+
+    Keys already present are copied through untouched: a stored floor wins, the
+    same rule ``_cached`` applies to the seed. Presence is checked key by key
+    rather than by catching a ``ValidationError``, so a document that is
+    invalid for some unrelated reason surfaces as an error instead of being
+    silently "repaired". An entity needing no fill is appended by reference,
+    not copied, so the steady-state (already-filled) case -- the common one on
+    this GET hot path -- does no extra per-request allocation.
+
+    The third return value names which entities were actually filled, for the
+    caller's audit log -- a bare "something changed" boolean can't tell a
+    future reader which rooms or personas gained values.
+    """
+    changed = False
+    filled_room_ids: list[str] = []
+    filled_persona_ids: list[str] = []
+
+    rooms = []
+    for stored_room in document["rooms"]:
+        room, room_changed = _fill_room(stored_room, seed, floor)
+        if room_changed:
+            changed = True
+            filled_room_ids.append(room["id"])
+        rooms.append(room)
+
+    people = []
+    for stored_persona in document["personas"]:
+        persona, persona_changed = _fill_persona(stored_persona, seed, floor)
+        if persona_changed:
+            changed = True
+            filled_persona_ids.append(persona["id"])
+        people.append(persona)
+
+    boss, boss_filled = _fill_boss(document["boss"], floor)
+    changed = changed or boss_filled
+
+    if not changed:
+        return document, False, {}
+
+    delta = {
+        "filled_room_ids": filled_room_ids,
+        "filled_persona_ids": filled_persona_ids,
+        "boss_filled": boss_filled,
+    }
+    return {**document, "rooms": rooms, "personas": people, "boss": boss}, True, delta
+
+
+async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:
+    """Return ``(world, floor)``'s stored document, or ``None`` if it does not exist.
+
+    Never generates and never regenerates. A document written before the
+    contract grew a field is filled in here and persisted once, from the same
+    keyed functions generation would have used -- so the filled values are the
+    ones generation would have produced, and every field already present stays
+    exactly as stored. Rooms and personas a player is standing among therefore
+    never move or reroll, which is the same guarantee ``_cached`` gives against
+    a changed seed.
+    """
+    record = await _read_record(session, world, floor)
+    if record is None:
+        return None
+
+    filled, changed, delta = _fill_missing_fields(record.document, record.seed, floor)
+    if changed:
+        record.document = filled
+        session.add(record)
+        await session.commit()
+        LOGGER.warning(
+            "floor_document_filled",
+            extra={**get_logging_context(), "world": world, "floor": floor, "seed": record.seed, **delta},
+        )
+    return Floor.model_validate(filled)
 
 
 async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> None:

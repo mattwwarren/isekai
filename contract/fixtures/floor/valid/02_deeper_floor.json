@@ -5,12 +5,12 @@
   "floor": 9,
   "seed": 20260905,
   "rooms": [
-    { "id": "room:0", "kind": "entry", "depth": 0 },
-    { "id": "room:1", "kind": "chamber", "depth": 1 },
-    { "id": "room:2", "kind": "chamber", "depth": 1 },
-    { "id": "room:3", "kind": "checkpoint", "depth": 2 },
-    { "id": "room:4", "kind": "chamber", "depth": 2 },
-    { "id": "room:5", "kind": "boss", "depth": 3 }
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "chamber", "depth": 1, "w": 9, "h": 7 },
+    { "id": "room:2", "kind": "chamber", "depth": 1, "w": 11, "h": 5 },
+    { "id": "room:3", "kind": "checkpoint", "depth": 2, "w": 5, "h": 5 },
+    { "id": "room:4", "kind": "chamber", "depth": 2, "w": 6, "h": 9 },
+    { "id": "room:5", "kind": "boss", "depth": 3, "w": 12, "h": 10 }
   ],
   "edges": [
     ["room:0", "room:1"],
@@ -58,7 +58,9 @@
   "boss": {
     "room": "room:5",
     "archetype": "the-choirmaster",
-    "telegraph_tier": 4
+    "telegraph_tier": 4,
+    "hp_max": 480,
+    "will_max": 280
   },
   "checkpoint": "room:3"
 }

@@ -12,7 +12,7 @@ import pytest
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Floor
-from isekai_oracle.floors import curves
+from isekai_oracle.floors import curves, layout, personas
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 
@@ -124,6 +124,37 @@ def test_personas_hold_only_rumors_from_this_floors_pool(floor: int, source: Rec
     assert len(document.rumors) == curves.rumor_count(floor)
     for persona in document.personas:
         assert set(persona.rumors) <= pool_ids
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_every_room_carries_the_size_its_own_key_derives(floor: int, source: RecordedPersonaSource) -> None:
+    """Assembly must not be a second place a size can come from (see floors.keyed_rng)."""
+    document = _build(floor, source)
+
+    for room in document.rooms:
+        assert (room.w, room.h) == layout.room_size(SEED, floor, room.id, room.kind)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_every_persona_carries_its_keyed_disposition_and_the_floors_stat_curves(
+    floor: int, source: RecordedPersonaSource
+) -> None:
+    document = _build(floor, source)
+
+    assert document.personas
+    for persona in document.personas:
+        assert -1 <= persona.disposition <= 1
+        assert persona.disposition == personas.persona_disposition(SEED, floor, persona.id, persona.archetype)
+        assert persona.will_max == curves.persona_will_max(floor)
+        assert persona.hp_max == curves.persona_hp_max(floor)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_the_boss_carries_the_floors_stat_curves(floor: int, source: RecordedPersonaSource) -> None:
+    document = _build(floor, source)
+
+    assert document.boss.hp_max == curves.boss_hp_max(floor)
+    assert document.boss.will_max == curves.boss_will_max(floor)
 
 
 def test_at_least_one_persona_ends_up_holding_a_rumor(source: RecordedPersonaSource) -> None:

@@ -529,11 +529,15 @@ func _validate_rooms(doc: Dictionary, where: String, errors: Array) -> void:
 		return
 	for index in rooms.size():
 		var room_where := "%s.rooms[%d]" % [where, index]
-		if not _check_shape(rooms[index], ["id", "kind", "depth"], [], room_where, errors):
+		if not _check_shape(
+			rooms[index], ["id", "kind", "depth", "w", "h"], [], room_where, errors
+		):
 			continue
 		_check_non_empty_string(rooms[index], "id", room_where, errors)
 		_check_enum(rooms[index], "kind", _room_kinds, room_where, errors)
 		_check_integer(rooms[index], "depth", 0.0, room_where, errors)
+		_check_integer(rooms[index], "w", 1.0, room_where, errors)
+		_check_integer(rooms[index], "h", 1.0, room_where, errors)
 
 
 func _validate_edges(doc: Dictionary, where: String, errors: Array) -> void:
@@ -585,7 +589,17 @@ func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
 	if typeof(personas) != TYPE_ARRAY:
 		errors.append("%s.personas: expected an array" % where)
 		return
-	var required := ["id", "name", "room", "archetype", "text", "rumors"]
+	var required := [
+		"id",
+		"name",
+		"room",
+		"archetype",
+		"text",
+		"rumors",
+		"disposition",
+		"will_max",
+		"hp_max",
+	]
 	for index in personas.size():
 		var persona_where := "%s.personas[%d]" % [where, index]
 		var persona: Variant = personas[index]
@@ -599,6 +613,9 @@ func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
 		_check_non_empty_string(persona, "text", persona_where, errors)
 		_check_bounded_string(persona, "text", PERSONA_TEXT_MAX_LEN, persona_where, errors)
 		_check_string_array(persona, "rumors", persona_where, errors)
+		_check_number(persona, "disposition", -1.0, 1.0, persona_where, errors)
+		_check_integer(persona, "will_max", 0.0, persona_where, errors)
+		_check_integer(persona, "hp_max", 0.0, persona_where, errors)
 
 
 func _validate_rumors(doc: Dictionary, where: String, errors: Array) -> void:
@@ -621,11 +638,14 @@ func _validate_rumors(doc: Dictionary, where: String, errors: Array) -> void:
 
 
 func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(boss, ["room", "archetype", "telegraph_tier"], [], where, errors):
+	var required := ["room", "archetype", "telegraph_tier", "hp_max", "will_max"]
+	if not _check_shape(boss, required, [], where, errors):
 		return
 	_check_non_empty_string(boss, "room", where, errors)
 	_check_non_empty_string(boss, "archetype", where, errors)
 	_check_integer(boss, "telegraph_tier", 0.0, where, errors)
+	_check_integer(boss, "hp_max", 0.0, where, errors)
+	_check_integer(boss, "will_max", 0.0, where, errors)
 
 
 ## Returns true whenever doc is a Dictionary, even if required-key errors were

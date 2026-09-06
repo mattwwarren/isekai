@@ -18,6 +18,18 @@ PERSONA_COUNT_MAX = 5
 EXTRA_EDGES_MAX = 4
 RUMOR_COUNT_MAX = 6
 
+PERSONA_WILL_MAX_BASE = 40
+PERSONA_WILL_MAX_PER_FLOOR = 10
+PERSONA_WILL_MAX_CAP = 120
+PERSONA_HP_MAX_BASE = 30
+PERSONA_HP_MAX_PER_FLOOR = 5
+PERSONA_HP_MAX_CAP = 80
+
+BOSS_HP_MAX_BASE = 120
+BOSS_HP_MAX_PER_FLOOR = 40
+BOSS_WILL_MAX_BASE = 100
+BOSS_WILL_MAX_PER_FLOOR = 20
+
 
 def chamber_count(floor: int) -> int:
     """Rooms besides the entry. The boss and checkpoint relabel two of these.
@@ -55,3 +67,27 @@ def extra_edges(floor: int) -> int:
 
 def rumor_count(floor: int) -> int:
     return min(2 + floor // 3, RUMOR_COUNT_MAX)
+
+
+def persona_will_max(floor: int) -> int:
+    """Social health: the pool a social verb depletes (D-SOCIAL).
+
+    Capped, unlike the boss curves below: a persona a player cannot talk down
+    inside one descent is a locked door wearing a face.
+    """
+    return min(PERSONA_WILL_MAX_BASE + PERSONA_WILL_MAX_PER_FLOOR * floor, PERSONA_WILL_MAX_CAP)
+
+
+def persona_hp_max(floor: int) -> int:
+    """A persona is a target for every verb, not only social ones."""
+    return min(PERSONA_HP_MAX_BASE + PERSONA_HP_MAX_PER_FLOOR * floor, PERSONA_HP_MAX_CAP)
+
+
+def boss_hp_max(floor: int) -> int:
+    """Deliberately uncapped, like ``boss_telegraph_tier``: the boss out-scales its floor."""
+    return BOSS_HP_MAX_BASE + BOSS_HP_MAX_PER_FLOOR * floor
+
+
+def boss_will_max(floor: int) -> int:
+    """Uncapped for the same reason as ``boss_hp_max``: a boss is beatable socially, not cheaply."""
+    return BOSS_WILL_MAX_BASE + BOSS_WILL_MAX_PER_FLOOR * floor
