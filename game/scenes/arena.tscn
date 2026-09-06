@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
+[ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
 
 [node name="Arena" type="Node2D" unique_id=955626646]
 script = ExtResource("1_e05a3")
@@ -27,5 +28,12 @@ color = Color(0.19, 0.2, 0.23, 1)
 [node name="Actors" type="Node2D" parent="." unique_id=2019632361]
 
 [node name="ActorSpawner" type="MultiplayerSpawner" parent="." unique_id=1327581436]
-_spawnable_scenes = PackedStringArray("res://scenes/player_actor.tscn", "res://scenes/enemy_square.tscn")
+_spawnable_scenes = PackedStringArray("res://scenes/player_actor.tscn", "res://scenes/enemy_square.tscn", "res://scenes/npc_square.tscn")
 spawn_path = NodePath("../Actors")
+
+; Declared in the scene rather than made an autoload, the same shape
+; `ActorSpawner` above already has and for the same reason `GameBootstrap` gives
+; for not being one: reaching the oracle is a side effect of playing, and CI's
+; other headless `-s` scripts must not pay for it.
+[node name="FloorLoader" type="Node" parent="." unique_id=1327581437]
+script = ExtResource("2_flr01")

@@ -451,11 +451,7 @@ func _incoming_telegraph_tier() -> int:
 	return 0
 
 
-## B3 wires real floors; until then every Event reports the ground floor.
+## B3 wires real floors, so this is the floor the player is actually standing on.
 func _floor_index() -> int:
-	var node := _actor.get_parent()
-	while node != null:
-		if node is Arena:
-			return (node as Arena).floor_index
-		node = node.get_parent()
-	return 0
+	var arena := Arena.containing(_actor)
+	return 0 if arena == null else arena.floor_index
