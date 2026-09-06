@@ -86,7 +86,9 @@ async def skills_for(session: AsyncSession, actor: str) -> list[Skill]:
     result = await session.execute(
         select(GrantedSkill).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
     )
-    return [Skill.model_validate(row.skill_json) for row in result.scalars().all()]
+    skills = [Skill.model_validate(row.skill_json) for row in result.scalars().all()]
+    LOGGER.info("skills_for_listed", extra={**get_logging_context(), "actor": actor, "skills": len(skills)})
+    return skills
 
 
 async def lineage_tree(session: AsyncSession, actor: str) -> dict[str, list[str]]:
@@ -103,7 +105,12 @@ async def lineage_tree(session: AsyncSession, actor: str) -> dict[str, list[str]
     for skill in await skills_for(session, actor):
         if skill.lineage:
             tree[skill.lineage[-1]].append(skill.id)
-    return dict(tree)
+    result = dict(tree)
+    LOGGER.info(
+        "lineage_tree_built",
+        extra={**get_logging_context(), "actor": actor, "parents": len(result)},
+    )
+    return result
 
 
 async def _lock_skills(session: AsyncSession, actors: set[str]) -> list[GrantedSkill]:
