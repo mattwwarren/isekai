@@ -1,34 +1,63 @@
-"""The engine's persistence seams: seeding a tracker, and reporting which pairs were hit.
+"""The engine's persistence seams: seeding a tracker and its windows, and reporting hits.
 
 ``ingest`` reports ``hits`` separately from ``crossings`` because a hit that
 does not cross still moved the score, and the persisted copy has to move with
-it. Nothing here touches Postgres -- the write-through itself is covered in
-``tests/integration/test_motif_tracker_service.py``.
+it. Seeding the sliding windows (issue #44) is the second seam: a restart that
+lands mid-pattern has to come back holding the earlier steps, or the pattern is
+lost for good. Nothing here touches Postgres -- the write-throughs themselves
+are covered in ``tests/integration/test_motif_tracker_service.py`` and
+``tests/integration/test_actor_window_service.py``.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 
 MOTIF_ID = "low-hp-dodge"
+MOTIF_WINDOW_MS = 1000
 THRESHOLD = 1.5
+
+SEQUENCE_ID = "dodge-then-strike"
+SEQUENCE_WINDOW_MS = 2000
+SEQUENCE_GAP_MS = 500
 
 
 def _motif() -> CompiledMotif:
     doc: dict[str, Any] = {
         "id": MOTIF_ID,
         "kind": "context",
-        "window_ms": 1000,
+        "window_ms": MOTIF_WINDOW_MS,
         "threshold": THRESHOLD,
         "decay_half_life_s": 60.0,
         "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
     }
     return compile_motif(doc)
+
+
+def _sequence_motif() -> CompiledMotif:
+    """The ticket's literal scenario, shaped like the shipped ``dodge_then_strike``."""
+    doc: dict[str, Any] = {
+        "id": SEQUENCE_ID,
+        "kind": "sequence",
+        "window_ms": SEQUENCE_WINDOW_MS,
+        "threshold": THRESHOLD,
+        "decay_half_life_s": 120.0,
+        "pattern": {
+            "steps": [{"verb": "dodge"}, {"verb": "strike"}],
+            "max_gap_ms": SEQUENCE_GAP_MS,
+        },
+    }
+    return compile_motif(doc)
+
+
+def _window_times(engine: MotifEngine, actor: str, motif_id: str) -> list[int]:
+    return [event.t_ms for event in engine._windows[(actor, motif_id)]]
 
 
 def _matching_event(actor: str = "player", t_ms: int = 0) -> Event:
@@ -96,3 +125,52 @@ def test_seed_is_scoped_to_the_pair_it_names() -> None:
 
     assert result.hits == [("rival", MOTIF_ID)]
     assert result.crossings == []
+
+
+def test_max_window_ms_is_the_largest_across_loaded_motifs() -> None:
+    """The persisted per-actor window is a superset of every motif's own window."""
+    engine = MotifEngine([_motif(), _sequence_motif()])
+
+    assert engine.max_window_ms == SEQUENCE_WINDOW_MS
+
+
+def test_seed_windows_repopulates_each_motifs_window_trimmed_to_its_own_window_ms() -> None:
+    """One persisted list per actor, but each motif gets only the slice its own window covers."""
+    engine = MotifEngine([_motif(), _sequence_motif()])
+    persisted = [_matching_event(t_ms=0), _matching_event(t_ms=1500), _matching_event(t_ms=2000)]
+
+    engine.seed_windows({"player": persisted})
+
+    assert _window_times(engine, "player", MOTIF_ID) == [1500, 2000]
+    assert _window_times(engine, "player", SEQUENCE_ID) == [0, 1500, 2000]
+
+
+def test_seed_windows_does_not_touch_the_tracker() -> None:
+    """Windows and scores are two separate reloads; seeding one must not credit the other."""
+    engine = MotifEngine([_motif()])
+
+    engine.seed_windows({"player": [_matching_event(t_ms=0)]})
+
+    assert engine._tracker.snapshot() == {}
+    result = engine.ingest(_matching_event(t_ms=100))
+    assert result.crossings == []
+
+
+def test_seed_windows_then_ingest_completes_a_sequence_pattern_split_across_restart() -> None:
+    """The ticket's bug at engine level: the dodge comes back, so the strike can match backwards."""
+    engine = MotifEngine([_sequence_motif()])
+    dodge = make_event(t_ms=0, verb=Verb.DODGE)
+
+    engine.seed_windows({"player": [dodge]})
+    result = engine.ingest(make_event(t_ms=300, verb=Verb.STRIKE))
+
+    assert result.hits == [("player", SEQUENCE_ID)]
+
+
+def test_without_seed_windows_the_split_sequence_is_lost() -> None:
+    """Negative control: the same strike against an empty window finds no earlier step."""
+    engine = MotifEngine([_sequence_motif()])
+
+    result = engine.ingest(make_event(t_ms=300, verb=Verb.STRIKE))
+
+    assert result.hits == []

@@ -28,6 +28,7 @@ from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine, replay
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker
+from isekai_oracle.services import actor_window_service
 from isekai_oracle.services.motif_tracker_service import load_all, write_through
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.integration.conftest import ForUpdateCounter
@@ -45,17 +46,16 @@ REPLAY_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "motif_r
 # fifth pair (after ``a-strike-3``, before ``a-parry-4``) -- inside the
 # sequence run, but between two of its completed hits rather than inside one.
 #
-# The window gap: only the tracker's score is persisted across a restart, not
-# the engine's sliding window. A split landing *inside* a pair -- after a
-# parry but before its matching strike -- drops that pending step for good,
-# since the fresh engine's window comes back empty; the persisted score has
-# no way to recover a step that was never completed. Verified empirically:
-# every split that falls inside one of this fixture's nine pairs loses that
-# pair's hit and the run never reaches ``parry_then_strike``'s threshold.
-# Splitting between two already-completed pairs carries no pending step, so
-# the persisted score alone is sufficient -- that is the case this split
-# exercises.
+# Historical: this index was chosen because a split carrying no pending step
+# was the only kind the tracker's score alone could survive. Issue #44 closed
+# that gap by persisting the sliding window too, so a split *inside* a pair is
+# now recoverable as well -- ``REPLAY_SPLIT_INSIDE_PAIR`` below exercises it.
+# This split is kept as the narrower case: it still proves the persisted score
+# is sufficient on its own when no step is in flight.
 REPLAY_SPLIT = 8
+# After ``a-parry-4``, before its matching ``a-strike-4``: a step is in flight
+# across the restart, so only the reloaded window can complete the pair.
+REPLAY_SPLIT_INSIDE_PAIR = 9
 
 
 def _crowd_motifs() -> list[CompiledMotif]:
@@ -207,7 +207,13 @@ class TestNoWriteOnNonHitEvents:
         actor_factory: Callable[[], str],
         count_for_update_statements: ForUpdateCounter,
     ) -> None:
-        """Ticking every event through the shipped motifs must not touch Postgres."""
+        """Ticking every event through the shipped motifs must not touch ``motif_tracker_state``.
+
+        The one lock counted here is the actor's ``actor_event_window`` row:
+        since #44 the window is written on every ingested event, hit or not,
+        and ``count_for_update_statements`` is table-agnostic. The tracker
+        table stays empty, which is the claim this test makes.
+        """
         actor = actor_factory()
         engine = MotifEngine(load_shipped_motifs())
         before = count_for_update_statements.count
@@ -215,7 +221,7 @@ class TestNoWriteOnNonHitEvents:
         crossings = await engine.ingest_batch(session, [make_event(actor=actor, verb=Verb.CROUCH, t_ms=0)])
 
         assert crossings == []
-        assert count_for_update_statements.count - before == 0
+        assert count_for_update_statements.count - before == 1
         assert await _row_count(session) == 0
 
     @pytest.mark.asyncio
@@ -225,7 +231,12 @@ class TestNoWriteOnNonHitEvents:
         actor_factory: Callable[[], str],
         count_for_update_statements: ForUpdateCounter,
     ) -> None:
-        """``tick`` decays the score on every event; only a hit earns a write."""
+        """``tick`` decays the score on every event; only a hit earns a tracker write.
+
+        The single lock is the actor's ``actor_event_window`` row (see the test
+        above): the non-hit event still belongs in the window, just not in the
+        tracker.
+        """
         actor = actor_factory()
         engine = MotifEngine(load_shipped_motifs())
         await engine.ingest_batch(session, [_intimidate(actor, 0)])
@@ -233,7 +244,7 @@ class TestNoWriteOnNonHitEvents:
         before = count_for_update_statements.count
         await engine.ingest_batch(session, [make_event(actor=actor, verb=Verb.CROUCH, t_ms=STEP_MS)])
 
-        assert count_for_update_statements.count - before == 0
+        assert count_for_update_statements.count - before == 1
 
 
 class TestLockDiscipline:
@@ -244,7 +255,14 @@ class TestLockDiscipline:
         actor_factory: Callable[[], str],
         count_for_update_statements: ForUpdateCounter,
     ) -> None:
-        """Repeat hits on one pair collapse into a single lock -- no N+1 on a batch."""
+        """Repeat hits on one pair collapse into a single lock -- no N+1 on a batch.
+
+        Four locks across two tables in one shared transaction, not four
+        batches' worth: one ``motif_tracker_state`` row per distinct
+        ``(actor, motif_id)`` pair, plus one ``actor_event_window`` row per
+        distinct actor. ``count_for_update_statements`` is table-agnostic, so
+        the total is the number the no-N+1 claim is made against.
+        """
         actor = actor_factory()
         other = actor_factory()
         engine = MotifEngine(_crowd_motifs())
@@ -256,7 +274,7 @@ class TestLockDiscipline:
         before = count_for_update_statements.count
         await engine.ingest_batch(session, events)
 
-        assert count_for_update_statements.count - before == 2
+        assert count_for_update_statements.count - before == 4
 
     @pytest.mark.asyncio
     async def test_reversed_pair_order_batches_do_not_deadlock(
@@ -355,9 +373,9 @@ class TestReloadMatchesAnUninterruptedRun:
 
         The restart falls between hits of the ``parry_then_strike`` sequence
         run (see ``REPLAY_SPLIT``), not inside the later context-motif run --
-        this proves the persisted score is enough to carry a sequence motif's
-        progress across a restart, for the case a restart can actually land in
-        without losing an in-flight step (the window gap documented above).
+        this proves the persisted score alone is enough to carry a sequence
+        motif's progress across a restart when no step is in flight. The
+        harder case, a split inside a pair, is the test below.
 
         ``uninterrupted`` is the ground truth and must stay DB-free: the
         fixture's events all carry the literal actor ``"player"``, so an
@@ -383,6 +401,53 @@ class TestReloadMatchesAnUninterruptedRun:
             second_half = await second_engine.ingest_batch(restart_session, events[REPLAY_SPLIT:])
 
         assert _shape(first_half + second_half) == _shape(uninterrupted)
+
+    @pytest.mark.asyncio
+    async def test_a_split_inside_a_pair_now_reproduces_the_uninterrupted_run(
+        self, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """Issue #44: the restart lands mid-pair and the run still replays identically.
+
+        ``REPLAY_SPLIT_INSIDE_PAIR`` cuts after ``a-parry-4`` and before its
+        matching ``a-strike-4``. Before #44 the fresh engine's window came back
+        empty, the strike had no earlier step to match backwards to, and the
+        run lost a hit it never recovered. Seeding the window alongside the
+        tracker restores that step, so the crossing list matches ``replay``
+        exactly. The negative control is the test below.
+        """
+        events = _replay_events()
+
+        uninterrupted = replay(events)
+
+        async with session_maker() as restart_session:
+            first_engine = MotifEngine(load_shipped_motifs())
+            first_half = await first_engine.ingest_batch(restart_session, events[:REPLAY_SPLIT_INSIDE_PAIR])
+
+            second_engine = MotifEngine(load_shipped_motifs())
+            second_engine.seed(await load_all(restart_session))
+            second_engine.seed_windows(await actor_window_service.load_all(restart_session))
+            second_half = await second_engine.ingest_batch(restart_session, events[REPLAY_SPLIT_INSIDE_PAIR:])
+
+        assert _shape(first_half + second_half) == _shape(uninterrupted)
+
+    @pytest.mark.asyncio
+    async def test_a_split_inside_a_pair_without_the_window_seed_loses_the_hit(
+        self, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """Negative control for the test above: tracker-only reload is not enough."""
+        events = _replay_events()
+
+        uninterrupted = replay(events)
+
+        async with session_maker() as restart_session:
+            first_engine = MotifEngine(load_shipped_motifs())
+            first_half = await first_engine.ingest_batch(restart_session, events[:REPLAY_SPLIT_INSIDE_PAIR])
+
+            second_engine = MotifEngine(load_shipped_motifs())
+            second_engine.seed(await load_all(restart_session))
+            second_half = await second_engine.ingest_batch(restart_session, events[REPLAY_SPLIT_INSIDE_PAIR:])
+
+        assert _shape(first_half + second_half) != _shape(uninterrupted)
 
 
 def _shape(crossings: list[MotifCrossing]) -> list[tuple[str, str, int, tuple[str, ...]]]:
