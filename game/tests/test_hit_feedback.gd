@@ -79,7 +79,9 @@ func test_a_landed_strike_flashes_knocks_back_and_spawns_one_number() -> void:
 	await component.offset_tween.finished
 	(
 		assert_float(_visual_offset_of(_player).position.x)
-		. override_failure_message("the knockback has to settle back to zero once its return leg finishes")
+		. override_failure_message(
+			"the knockback has to settle back to zero once its return leg finishes"
+		)
 		. is_equal_approx(0.0, 0.001)
 	)
 
@@ -275,8 +277,12 @@ func _spawn_quiet_enemy(actor_id: String, offset: Vector2) -> EnemySquare:
 
 ## The component diffs hp/will in its own `_process`, which runs after the parent
 ## Actor's — so a hit landed between frames is detected on the next tick and
-## drawn on the one after it.
+## drawn on the one after it. A third frame is slack, not signal: the strike
+## case now awaits a real knockback tween to completion before the suite
+## reaches the will-hit case, and that real wait left the will profile's 60ms
+## flash margin too thin to survive on exactly two frames.
 func _settle() -> void:
+	await get_tree().process_frame
 	await get_tree().process_frame
 	await get_tree().process_frame
 
