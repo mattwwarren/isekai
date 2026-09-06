@@ -6,9 +6,6 @@ without a real database.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from typing import Any
-
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,12 +17,10 @@ from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSo
 from isekai_oracle.floors.service import generate_floor, on_floor_entered, read_floor, seed_for_world
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.helpers import capture_logs, logged_events
-from isekai_oracle.tests.integration.conftest import ForUpdateCounter
+from isekai_oracle.tests.integration.conftest import ForUpdateCounter, LegacyFloorFactory, _stored_document
 
 WORLD = "world-1"
 OTHER_WORLD = "world-2"
-
-LegacyFloorFactory = Callable[..., Awaitable[FloorRecord]]
 
 
 class CountingPersonaSource:
@@ -47,17 +42,6 @@ async def _record_count(session: AsyncSession, world: str, floor: int) -> int:
         .where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
     )
     return int(result.scalar_one())
-
-
-async def _stored_document(session: AsyncSession, world: str, floor: int) -> dict[str, Any]:
-    """Re-read the row itself, so a fill can be told apart from a filled response."""
-    result = await session.execute(
-        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
-    )
-    record: FloorRecord = result.scalar_one()
-    await session.refresh(record)
-    document: dict[str, Any] = record.document
-    return document
 
 
 class TestGenerateFloor:

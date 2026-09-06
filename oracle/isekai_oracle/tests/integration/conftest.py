@@ -6,9 +6,10 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlmodel import col
 
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.membership import Membership
@@ -82,6 +83,20 @@ def legacy_floor_record(
         return record
 
     return _make
+
+
+LegacyFloorFactory = Callable[..., Awaitable[FloorRecord]]
+
+
+async def _stored_document(session: AsyncSession, world: str, floor: int) -> dict[str, Any]:
+    """Read the row itself, so a persisted fill can be told apart from a filled response."""
+    result = await session.execute(
+        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
+    )
+    record: FloorRecord = result.scalar_one()
+    await session.refresh(record)
+    document: dict[str, Any] = record.document
+    return document
 
 
 @dataclass(slots=True)

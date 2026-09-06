@@ -7,9 +7,7 @@ tenant isolation, alongside /health and /ping.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from http import HTTPStatus
-from typing import Any
 
 import pytest
 from httpx import AsyncClient
@@ -21,6 +19,7 @@ from isekai_oracle.contract import validate
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors.service import seed_for_world
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.tests.integration.conftest import LegacyFloorFactory, _stored_document
 
 
 async def _record_count(session: AsyncSession, world: str, floor: int) -> int:
@@ -30,17 +29,6 @@ async def _record_count(session: AsyncSession, world: str, floor: int) -> int:
         .where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
     )
     return int(result.scalar_one())
-
-
-async def _stored_document(session: AsyncSession, world: str, floor: int) -> dict[str, Any]:
-    """Read the row itself, so a persisted fill can be told apart from a filled response."""
-    result = await session.execute(
-        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
-    )
-    record: FloorRecord = result.scalar_one()
-    await session.refresh(record)
-    document: dict[str, Any] = record.document
-    return document
 
 
 @pytest.mark.asyncio
@@ -106,7 +94,7 @@ async def test_get_an_unknown_world_is_not_found(client: AsyncClient) -> None:
 
 @pytest.mark.asyncio
 async def test_get_fills_in_a_legacy_document_missing_new_fields(
-    client: AsyncClient, session: AsyncSession, legacy_floor_record: Callable[..., Awaitable[FloorRecord]]
+    client: AsyncClient, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
 ) -> None:
     """A floor stored before the contract grew these fields is served whole, not rebuilt."""
     world = settings.world_id
@@ -125,7 +113,7 @@ async def test_get_fills_in_a_legacy_document_missing_new_fields(
 
 @pytest.mark.asyncio
 async def test_a_repeat_get_of_a_filled_document_does_not_rewrite_it(
-    client: AsyncClient, legacy_floor_record: Callable[..., Awaitable[FloorRecord]]
+    client: AsyncClient, legacy_floor_record: LegacyFloorFactory
 ) -> None:
     world = settings.world_id
     await legacy_floor_record(world, 6, seed_for_world(world))
