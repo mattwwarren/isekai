@@ -11,9 +11,9 @@ Integration rather than unit because every step of that sequence is a write:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +23,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.models.verb_proficiency import ProficiencyDelta
 from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
@@ -40,9 +41,7 @@ SKILL_DOCUMENT: dict[str, Any] = {
     "flavor": "The roll that outlasts the swing.",
     "lineage": [],
     "trigger": CROWD,
-    "effects": [
-        {"target": "verb.dodge.window_ms", "op": "add", "value": 30, "when": None, "duration": "instant"}
-    ],
+    "effects": [{"target": "verb.dodge.window_ms", "op": "add", "value": 30, "when": None, "duration": "instant"}],
     "costs": {},
     "decay_class": "normal",
     "provenance": {"motif_id": CROWD, "event_ids": ["event:1"], "prompt_hash": "sha256:8f1c0b2d4e6a7931"},
@@ -104,15 +103,15 @@ class TestPipelineOrder:
         real_credit = credit_service.ingest
         real_batch = crowd_engine.ingest_batch
 
-        async def record_credit(db: AsyncSession, events: list[Event]) -> Any:
+        async def record_credit(db: AsyncSession, events: list[Event]) -> list[ProficiencyDelta]:
             calls.append("credit")
             return await real_credit(db, events)
 
-        async def record_batch(db: AsyncSession, events: Any) -> list[MotifCrossing]:
+        async def record_batch(db: AsyncSession, events: Sequence[Event]) -> list[MotifCrossing]:
             calls.append("motifs")
             return await real_batch(db, events)
 
-        async def record_enqueue(_db: AsyncSession, _crossing: MotifCrossing) -> Any:
+        async def record_enqueue(_db: AsyncSession, _crossing: MotifCrossing) -> UUID:
             calls.append("invention")
             return uuid4()
 
@@ -130,7 +129,7 @@ class TestPipelineOrder:
         assert crowd_engine is not None
         enqueued: list[MotifCrossing] = []
 
-        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> Any:
+        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
             enqueued.append(crossing)
             return uuid4()
 
@@ -173,7 +172,10 @@ class TestGrantsReturned:
         assert second == []
 
     async def test_another_actors_grant_is_not_offered_on_this_actors_batch(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor_factory: Callable[[], str],
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor_factory: Callable[[], str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         assert crowd_engine is not None
@@ -226,6 +228,6 @@ class TestAckCoverageGatesDelivery:
         assert first >= 1
 
 
-async def _no_enqueue(_session: AsyncSession, _crossing: MotifCrossing) -> Any:
+async def _no_enqueue(_session: AsyncSession, _crossing: MotifCrossing) -> UUID:
     """Stand in for the invention job runner: A5's pipeline is not what these tests pin."""
     return uuid4()

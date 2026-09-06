@@ -51,6 +51,18 @@ BACKOFF_SECONDS = (0.5, 1.0)
 """Waits *between* attempts, so three attempts wait twice. Literal rather than
 configurable: C2 owns a real retry policy once live mode has one to tune."""
 
+MAX_INVENTION_JOBS_IN_FLIGHT = 2
+"""How many jobs may be inside a model call at once, process-wide.
+
+A reconnect replays a whole fight in one batch, and a batch that crosses five
+motifs enqueues five jobs at once. Without a cap all five reach the model
+together, which for a live local model is a stampede rather than a queue. The
+cap sits at the call, not at scheduling: every job still claims its row and
+moves to ``running`` immediately, so a crash still leaves a redriveable trail
+for each. ``core/config.py`` pins one world per oracle process at v0.1.0, so
+process-global and per-world are the same cap today.
+"""
+
 MIN_BALANCE_TIER = 1
 LINEAGE_DEPTH = 0
 """A5 only ever grants a first-generation skill; A6's evolution is what supplies depth."""
@@ -58,6 +70,25 @@ LINEAGE_DEPTH = 0
 SLEEP: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 _BACKGROUND_JOBS: set[asyncio.Task[None]] = set()
+
+_MODEL_CALL_SEMAPHORES: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
+
+
+def _model_call_semaphore() -> asyncio.Semaphore:
+    """The cap, rebuilt whenever the running loop changes.
+
+    An ``asyncio.Semaphore`` binds to the first loop that contends it and
+    refuses every other one afterwards, so a single module-level instance would
+    work in the process and fail across the test suite's per-case loops. Only
+    one loop is ever live at a time, so the map holds one entry.
+    """
+    loop = asyncio.get_running_loop()
+    semaphore = _MODEL_CALL_SEMAPHORES.get(loop)
+    if semaphore is None:
+        _MODEL_CALL_SEMAPHORES.clear()
+        semaphore = asyncio.Semaphore(MAX_INVENTION_JOBS_IN_FLIGHT)
+        _MODEL_CALL_SEMAPHORES[loop] = semaphore
+    return semaphore
 
 
 def compute_prompt_hash(prompt: str) -> str:
@@ -228,7 +259,8 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     await session.commit()
 
     client = model_client or default_model_client()
-    raw, attempts, transport_error = await _complete_with_retry(client, prompt)
+    async with _model_call_semaphore():
+        raw, attempts, transport_error = await _complete_with_retry(client, prompt)
     context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:

@@ -146,4 +146,17 @@ verb_proficiency_updates_total = Counter(
     ["verb", "outcome"],
 )
 
+link_events_total = Counter(
+    "link_events_total",
+    "Total number of event envelopes ingested over the link",
+    ["world"],
+)
+
+link_event_roundtrip_ms = Histogram(
+    "link_event_roundtrip_ms",
+    "Milliseconds from an event envelope's receipt to its ack being sent",
+    ["world"],
+    buckets=[5, 10, 25, 50, 100, 250, 500, 1000],
+)
+
 metrics_app = make_asgi_app()

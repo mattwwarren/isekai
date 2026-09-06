@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, MutableMapping
 from http import HTTPStatus
 from types import TracebackType
 from typing import Any
@@ -40,9 +40,7 @@ SKILL_DOCUMENT: dict[str, Any] = {
     "flavor": "The roll that outlasts the swing.",
     "lineage": [],
     "trigger": "crowd_intimidate",
-    "effects": [
-        {"target": "verb.dodge.window_ms", "op": "add", "value": 30, "when": None, "duration": "instant"}
-    ],
+    "effects": [{"target": "verb.dodge.window_ms", "op": "add", "value": 30, "when": None, "duration": "instant"}],
     "costs": {},
     "decay_class": "normal",
     "provenance": {
@@ -74,8 +72,10 @@ class LinkSocket:
             "subprotocols": [],
             "state": {},
         }
-        self._inbound: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        self._outbound: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        # Typed as the ASGI callable's own message type, not dict, so the two
+        # queue methods can be handed straight to it as receive and send.
+        self._inbound: asyncio.Queue[MutableMapping[str, Any]] = asyncio.Queue()
+        self._outbound: asyncio.Queue[MutableMapping[str, Any]] = asyncio.Queue()
         self._task: asyncio.Task[None] | None = None
 
     async def __aenter__(self) -> LinkSocket:
@@ -91,12 +91,12 @@ class LinkSocket:
             with contextlib.suppress(TimeoutError, asyncio.CancelledError):
                 await asyncio.wait_for(self._task, RECEIVE_TIMEOUT_S)
 
-    async def receive(self) -> dict[str, Any]:
+    async def receive(self) -> MutableMapping[str, Any]:
         async with asyncio.timeout(RECEIVE_TIMEOUT_S):
             return await self._outbound.get()
 
     async def accepted(self) -> bool:
-        return (await self.receive())["type"] == "websocket.accept"
+        return bool((await self.receive())["type"] == "websocket.accept")
 
     async def send(self, document: dict[str, Any]) -> None:
         await self._inbound.put({"type": "websocket.receive", "text": json.dumps(document)})
@@ -112,9 +112,7 @@ class LinkSocket:
 
 
 @pytest.fixture
-async def link_app(
-    engine: AsyncEngine, session_maker: async_sessionmaker[AsyncSession]
-) -> AsyncGenerator[FastAPI]:
+async def link_app(engine: AsyncEngine, session_maker: async_sessionmaker[AsyncSession]) -> AsyncGenerator[FastAPI]:
     """The real app, wired to this worker's database, with the motif engine loaded.
 
     Mirrors the ``client`` fixture's app.state/dependency plumbing; the HTTP
@@ -201,9 +199,7 @@ class TestHandshake:
 
         assert messages[-1]["type"] == "websocket.close"
 
-    async def test_a_hello_is_answered_with_the_oracles_own_hello(
-        self, open_link: Callable[..., LinkSocket]
-    ) -> None:
+    async def test_a_hello_is_answered_with_the_oracles_own_hello(self, open_link: Callable[..., LinkSocket]) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
             await socket.send(_hello_frame(1))
@@ -211,14 +207,14 @@ class TestHandshake:
 
         assert reply["type"] == "hello"
         assert reply["payload"]["world"] == settings.world_id
-        assert reply["payload"]["last_ack"] == 0
+        # The watermark names how far the oracle has read this direction, and
+        # the hello it is answering is itself the first frame it read.
+        assert reply["payload"]["last_ack"] == 1
         assert reply["seq"] >= 1
 
 
 class TestMalformedFrames:
-    async def test_unparseable_text_closes_with_a_policy_violation(
-        self, open_link: Callable[..., LinkSocket]
-    ) -> None:
+    async def test_unparseable_text_closes_with_a_policy_violation(self, open_link: Callable[..., LinkSocket]) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
             await socket.send_text("this is not an envelope")

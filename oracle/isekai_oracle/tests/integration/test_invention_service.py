@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -587,7 +587,7 @@ class _ConcurrencyProbe:
         return self._response
 
 
-async def _wait_until(predicate: Any, timeout: float = 10.0) -> None:
+async def _wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
     async with asyncio.timeout(timeout):
         while not predicate():
             await asyncio.sleep(0.01)
