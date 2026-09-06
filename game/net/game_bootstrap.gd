@@ -10,9 +10,9 @@ enum LaunchMode { HEADLESS_SERVER, LISTEN_SERVER_WITH_LOCAL_CLIENT, REMOTE_CLIEN
 const DEFAULT_PORT := 7777
 const MAX_CLIENTS := 8
 const ARENA_SCENE := "res://scenes/arena.tscn"
-## Eight tiles down the arena's long axis — far enough that the opening is an
-## approach rather than an ambush, close enough to stay on screen.
-const ENEMY_START := Vector2(256.0, 0.0)
+## Matches the oracle's own `world_id` default, so the offline sandbox and a
+## locally-run oracle agree about which world they are talking about.
+const DEFAULT_WORLD_ID := "world-1"
 
 var arena: Arena = null
 
@@ -21,12 +21,19 @@ var _mode := LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
 
 ## Pure so the three modes can be asserted without binding a socket.
 ## `--server` is headless; `--connect=<host>[:<port>]` joins an existing one;
-## nothing at all is a listen server that also plays.
+## nothing at all is a listen server that also plays. `--oracle=<url>` points
+## floor loading at a running oracle — with no oracle, floors come from the
+## bundled offline sandbox instead — and `--oracle-token=<token>` carries the
+## `X-Isekai-Token` both floor routes require. An empty token is the oracle's
+## own "the check is disabled" value, which is its default locally.
 static func parse_launch_mode(args: PackedStringArray) -> Dictionary:
 	var parsed := {
 		"mode": LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT,
 		"host": "127.0.0.1",
 		"port": DEFAULT_PORT,
+		"oracle": "",
+		"world": DEFAULT_WORLD_ID,
+		"oracle_token": "",
 	}
 	for arg in args:
 		if arg == "--server":
@@ -36,6 +43,14 @@ static func parse_launch_mode(args: PackedStringArray) -> Dictionary:
 			_parse_endpoint(arg.trim_prefix("--connect="), parsed)
 		elif arg.begins_with("--port="):
 			parsed["port"] = int(arg.trim_prefix("--port="))
+		# Tested before `--oracle=`, which is its own prefix: matching the
+		# shorter one first would swallow the token into the base URL.
+		elif arg.begins_with("--oracle-token="):
+			parsed["oracle_token"] = arg.trim_prefix("--oracle-token=")
+		elif arg.begins_with("--oracle="):
+			parsed["oracle"] = arg.trim_prefix("--oracle=")
+		elif arg.begins_with("--world="):
+			parsed["world"] = arg.trim_prefix("--world=")
 	return parsed
 
 
@@ -53,10 +68,14 @@ func _ready() -> void:
 	_mode = parsed["mode"]
 	arena = load(ARENA_SCENE).instantiate()
 	add_child(arena)
+	arena.floor_loader.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
 	if _mode == LaunchMode.REMOTE_CLIENT:
 		_start_client(parsed["host"], parsed["port"])
 		return
 	_start_server(parsed["port"])
+	# The floor the server builds is the floor every peer receives by
+	# replication, so only the authority asks for one.
+	arena.floor_loader.load_floor(arena.floor_index)
 
 
 func is_headless_server() -> bool:
@@ -72,7 +91,6 @@ func _start_server(port: int) -> void:
 	multiplayer.multiplayer_peer = peer
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	arena.spawn_enemy(ENEMY_START)
 	if _mode == LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT:
 		arena.spawn_player(multiplayer.get_unique_id())
 

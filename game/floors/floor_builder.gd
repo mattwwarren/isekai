@@ -1,0 +1,460 @@
+class_name FloorBuilder
+extends RefCounted
+
+## Turns a floor document's room *graph* into a room *layout*. The graph is the
+## oracle's — seeded, BFS-depth, loop edges and all (D-FLOOR) — and this file
+## never second-guesses it: no RNG, no seed parameter, no derived room size.
+## Every room's `w`/`h` is read straight from the document, so the embedding is
+## a pure function of `rooms`/`edges`/`w`/`h` and two peers of one listen server
+## walk the same floor without exchanging a byte of geometry.
+
+## Corridors and the door gaps they cut are the same width, so a corridor never
+## arrives at a wall the player cannot walk through.
+const CORRIDOR_TILES := 3
+## Clear tiles between two rooms joined by a tree edge — the corridor's length.
+const CORRIDOR_LENGTH_TILES := 3
+## Breathing room enforced between any two rooms, so a "free side" is genuinely
+## free rather than flush against a neighbour.
+const ROOM_PADDING_TILES := 1
+## How far a room may be pushed out along a side when every side is blocked at
+## the nominal corridor length. Bounded because a document that cannot be
+## embedded at all should fail loudly rather than loop.
+const MAX_PUSH_STEPS := 24
+
+const SIDE_RIGHT := "right"
+const SIDE_DOWN := "down"
+const SIDE_LEFT := "left"
+const SIDE_UP := "up"
+## The order a tree edge tries: the first side whose padded bounds are clear
+## wins. Fixed rather than searched, because "deterministic" is the whole
+## contract this file owes its two callers.
+const SIDE_ORDER: Array[String] = [SIDE_RIGHT, SIDE_DOWN, SIDE_LEFT, SIDE_UP]
+
+const ROOM_FILL_COLOR := Color(0.19, 0.2, 0.23, 1)
+const CORRIDOR_FILL_COLOR := Color(0.16, 0.17, 0.2, 1)
+const WALL_COLOR := Color(0.11, 0.11, 0.13, 1)
+
+
+## `{"root": Node2D, "room_centers": {id: Vector2}, "room_rects": {id: Rect2},
+## "door_gaps": {corridor group name: [room id]}}`.
+##
+## `room_centers` is returned rather than re-derived by the caller because
+## `Arena` needs a room id -> world position lookup to place spawns, and this
+## pass is the one place that position is known — a second embedding in
+## `arena.gd` would be a second source of truth for the same geometry.
+## `room_rects` and `door_gaps` fall out of the same pass and are what the
+## layout suite asserts on, for the same reason.
+static func build(floor_doc: Dictionary) -> Dictionary:
+	var rooms: Array = floor_doc.get("rooms", [])
+	var edges: Array = floor_doc.get("edges", [])
+	var sizes := _room_sizes(rooms)
+
+	var root := Node2D.new()
+	root.name = "Floor"
+	var corridors := Node2D.new()
+	corridors.name = "Corridors"
+	var room_layer := Node2D.new()
+	room_layer.name = "Rooms"
+	var wall_layer := Node2D.new()
+	wall_layer.name = "Walls"
+	# Corridors first so the room fills draw over them: where a corridor runs
+	# through a third room it has no business in, the room wins.
+	root.add_child(corridors)
+	root.add_child(room_layer)
+	root.add_child(wall_layer)
+
+	var rects: Dictionary = {}
+	var wall_openings: Dictionary = {}
+	var door_gaps: Dictionary = {}
+	if not rooms.is_empty():
+		rects[rooms[0]["id"]] = _rect_at(Vector2.ZERO, sizes[rooms[0]["id"]])
+
+	var loop_edges := _place_tree_edges(edges, sizes, rects, corridors, wall_openings, door_gaps)
+	_route_loop_edges(loop_edges, rects, corridors, wall_openings, door_gaps)
+	_draw_rooms(rooms, rects, room_layer)
+	_draw_walls(rooms, rects, wall_openings, wall_layer)
+
+	var centers: Dictionary = {}
+	for room_id: String in rects:
+		centers[room_id] = (rects[room_id] as Rect2).get_center()
+	return {"root": root, "room_centers": centers, "room_rects": rects, "door_gaps": door_gaps}
+
+
+## Node names cannot carry `:`, and every room id does. The plan's
+## `"Corridor:%s:%s"` shape survives with `-` in place of the separator, and
+## both the builder and the suite that asserts on it spell it through here so
+## the two cannot drift.
+static func corridor_group_name(a_id: String, b_id: String) -> String:
+	return ("Corridor:%s:%s" % [a_id, b_id]).replace(":", "-")
+
+
+## Walks `edges` in array order, index 0 upward, exactly once — no queue, no
+## adjacency list. The oracle builds `edges` as `tree_edges + loop_edges`, and
+## each tree edge as `(already_placed_room, newly_introduced_room)`, so this
+## single pass reproduces its spanning tree exactly: an edge with one placed
+## endpoint introduces the other, and an edge with two placed endpoints can only
+## be a loop edge. Returns the loop edges for the second pass.
+static func _place_tree_edges(
+	edges: Array,
+	sizes: Dictionary,
+	rects: Dictionary,
+	corridors: Node2D,
+	wall_openings: Dictionary,
+	door_gaps: Dictionary
+) -> Array:
+	var loop_edges: Array = []
+	for edge: Array in edges:
+		var a := String(edge[0])
+		var b := String(edge[1])
+		if rects.has(a) and rects.has(b):
+			loop_edges.append(edge)
+			continue
+		var anchor := a if rects.has(a) else b
+		var fresh := b if rects.has(a) else a
+		if not rects.has(anchor) or not sizes.has(fresh):
+			continue
+		var placement := _place_beside(rects[anchor], sizes[fresh], rects)
+		rects[fresh] = placement["rect"]
+		var group := _new_group(corridors, corridor_group_name(a, b))
+		_add_segment(group, placement["corridor"])
+		_open_door(wall_openings, door_gaps, group.name, anchor, placement["anchor_side"])
+		_open_door(wall_openings, door_gaps, group.name, fresh, _opposite(placement["anchor_side"]))
+	return loop_edges
+
+
+## The first side of right/down/left/up whose padded bounds clear every placed
+## room. When no side is free at the nominal corridor length the room is pushed
+## one tile further out and the four sides are tried again, so a dense graph
+## still embeds instead of stacking rooms on top of each other.
+static func _place_beside(anchor: Rect2, size: Vector2, rects: Dictionary) -> Dictionary:
+	var pad := ROOM_PADDING_TILES * Arena.TILE_PX
+	for step in MAX_PUSH_STEPS:
+		var gap_px := (CORRIDOR_LENGTH_TILES + step) * Arena.TILE_PX
+		for side: String in SIDE_ORDER:
+			var center := _center_beside(anchor, size, side, gap_px)
+			var candidate := _rect_at(center, size)
+			if _is_clear(candidate.grow(pad), rects):
+				return {
+					"rect": candidate,
+					"anchor_side": side,
+					"corridor": _straight_corridor(anchor, candidate, side),
+				}
+	# Every side blocked at every distance is a document no embedding satisfies;
+	# stacking it far out beats dropping the room and silently losing its spawns.
+	var fallback_center := _center_beside(
+		anchor, size, SIDE_RIGHT, (CORRIDOR_LENGTH_TILES + MAX_PUSH_STEPS) * Arena.TILE_PX
+	)
+	var fallback := _rect_at(fallback_center, size)
+	return {
+		"rect": fallback,
+		"anchor_side": SIDE_RIGHT,
+		"corridor": _straight_corridor(anchor, fallback, SIDE_RIGHT),
+	}
+
+
+## An edge whose endpoints are both already placed cannot be a straight run, so
+## it routes as an L: one horizontal segment and one vertical. Both elbow orders
+## are built and the one crossing fewer third-party rooms wins; a tie goes
+## horizontal-first, so the choice is a function of the graph alone.
+static func _route_loop_edges(
+	loop_edges: Array,
+	rects: Dictionary,
+	corridors: Node2D,
+	wall_openings: Dictionary,
+	door_gaps: Dictionary
+) -> void:
+	for edge: Array in loop_edges:
+		var a := String(edge[0])
+		var b := String(edge[1])
+		var a_rect: Rect2 = rects[a]
+		var b_rect: Rect2 = rects[b]
+		var horizontal_first := _elbow(a_rect.get_center(), b_rect.get_center(), true)
+		var vertical_first := _elbow(a_rect.get_center(), b_rect.get_center(), false)
+		var chosen := horizontal_first
+		var first_is_horizontal := true
+		if _crossings(vertical_first, rects, a, b) < _crossings(horizontal_first, rects, a, b):
+			chosen = vertical_first
+			first_is_horizontal = false
+
+		# Every placed room, not just this edge's own two: the elbow that crosses
+		# fewest third-party rooms can still arrive inside one — its corner sits at
+		# a room centre whenever the graph is dense enough — and rooms win there
+		# for exactly the reason they win at the endpoints.
+		var blockers := _placed_rects(rects)
+		var group := _new_group(corridors, corridor_group_name(a, b))
+		_add_segment(group, _trim(chosen[0], blockers, first_is_horizontal))
+		_add_segment(group, _trim(chosen[1], blockers, not first_is_horizontal))
+		_open_door(wall_openings, door_gaps, group.name, a, _side_facing(a_rect, chosen[0]))
+		_open_door(wall_openings, door_gaps, group.name, b, _side_facing(b_rect, chosen[1]))
+
+
+## Two axis-aligned runs meeting at a corner. Horizontal-first turns at
+## `(b.x, a.y)`; vertical-first turns at `(a.x, b.y)`.
+static func _elbow(a: Vector2, b: Vector2, horizontal_first: bool) -> Array[Rect2]:
+	var width := CORRIDOR_TILES * Arena.TILE_PX
+	var half := width * 0.5
+	if horizontal_first:
+		return [
+			Rect2(minf(a.x, b.x), a.y - half, absf(b.x - a.x), width),
+			Rect2(b.x - half, minf(a.y, b.y), width, absf(b.y - a.y)),
+		]
+	return [
+		Rect2(a.x - half, minf(a.y, b.y), width, absf(b.y - a.y)),
+		Rect2(minf(a.x, b.x), b.y - half, absf(b.x - a.x), width),
+	]
+
+
+static func _crossings(segments: Array[Rect2], rects: Dictionary, a: String, b: String) -> int:
+	var count := 0
+	for room_id: String in rects:
+		if room_id == a or room_id == b:
+			continue
+		for segment: Rect2 in segments:
+			if (rects[room_id] as Rect2).intersects(segment):
+				count += 1
+				break
+	return count
+
+
+## Shortens a run at whichever end sits inside a room — rooms win, and a corridor
+## drawn under a room fill it never leaves is just a smear. Never splits a run in
+## two: an L is two segments by construction, and a suite counting them is
+## counting edges, not obstacles.
+static func _trim(segment: Rect2, rooms: Array[Rect2], horizontal: bool) -> Rect2:
+	var trimmed := segment
+	for room: Rect2 in rooms:
+		if not room.intersects(trimmed):
+			continue
+		trimmed = _trim_axis(trimmed, room.intersection(trimmed), horizontal)
+	return trimmed
+
+
+static func _trim_axis(segment: Rect2, overlap: Rect2, horizontal: bool) -> Rect2:
+	var start := segment.position.x if horizontal else segment.position.y
+	var end := segment.end.x if horizontal else segment.end.y
+	var cut_start := overlap.position.x if horizontal else overlap.position.y
+	var cut_end := overlap.end.x if horizontal else overlap.end.y
+	# Only the ends are trimmed; an overlap strictly inside the run is left
+	# alone, since removing it would split one segment into two.
+	if cut_start <= start and cut_end < end:
+		start = cut_end
+	elif cut_end >= end and cut_start > start:
+		end = cut_start
+	elif cut_start <= start and cut_end >= end:
+		return Rect2(segment.position, Vector2.ZERO)
+	if horizontal:
+		return Rect2(start, segment.position.y, maxf(0.0, end - start), segment.size.y)
+	return Rect2(segment.position.x, start, segment.size.x, maxf(0.0, end - start))
+
+
+## Which of a room's four walls a run arrives at. Read off the run's own
+## midpoint against the room's centre, so a segment that starts inside the room
+## and one that stops short of it name the same wall.
+static func _side_facing(room: Rect2, segment: Rect2) -> String:
+	var offset := segment.get_center() - room.get_center()
+	if absf(offset.x) >= absf(offset.y):
+		return SIDE_RIGHT if offset.x >= 0.0 else SIDE_LEFT
+	return SIDE_DOWN if offset.y >= 0.0 else SIDE_UP
+
+
+static func _center_beside(anchor: Rect2, size: Vector2, side: String, gap_px: float) -> Vector2:
+	var center := anchor.get_center()
+	match side:
+		SIDE_RIGHT:
+			return Vector2(anchor.end.x + gap_px + size.x * 0.5, center.y)
+		SIDE_LEFT:
+			return Vector2(anchor.position.x - gap_px - size.x * 0.5, center.y)
+		SIDE_DOWN:
+			return Vector2(center.x, anchor.end.y + gap_px + size.y * 0.5)
+		_:
+			return Vector2(center.x, anchor.position.y - gap_px - size.y * 0.5)
+
+
+static func _straight_corridor(anchor: Rect2, fresh: Rect2, side: String) -> Rect2:
+	var width := CORRIDOR_TILES * Arena.TILE_PX
+	var half := width * 0.5
+	var center := anchor.get_center()
+	match side:
+		SIDE_RIGHT:
+			return Rect2(anchor.end.x, center.y - half, fresh.position.x - anchor.end.x, width)
+		SIDE_LEFT:
+			return Rect2(fresh.end.x, center.y - half, anchor.position.x - fresh.end.x, width)
+		SIDE_DOWN:
+			return Rect2(center.x - half, anchor.end.y, width, fresh.position.y - anchor.end.y)
+		_:
+			return Rect2(center.x - half, fresh.end.y, width, anchor.position.y - fresh.end.y)
+
+
+static func _opposite(side: String) -> String:
+	match side:
+		SIDE_RIGHT:
+			return SIDE_LEFT
+		SIDE_LEFT:
+			return SIDE_RIGHT
+		SIDE_DOWN:
+			return SIDE_UP
+		_:
+			return SIDE_DOWN
+
+
+## Insertion order, which is the ordered edge walk's own order — so what a run
+## gets trimmed against is a function of the graph, like everything else here.
+static func _placed_rects(rects: Dictionary) -> Array[Rect2]:
+	var placed: Array[Rect2] = []
+	for room_id: String in rects:
+		placed.append(rects[room_id])
+	return placed
+
+
+static func _is_clear(candidate: Rect2, rects: Dictionary) -> bool:
+	for room_id: String in rects:
+		if (rects[room_id] as Rect2).intersects(candidate):
+			return false
+	return true
+
+
+static func _rect_at(center: Vector2, size: Vector2) -> Rect2:
+	return Rect2(center - size * 0.5, size)
+
+
+static func _room_sizes(rooms: Array) -> Dictionary:
+	var sizes: Dictionary = {}
+	for room: Dictionary in rooms:
+		sizes[room["id"]] = Vector2(
+			float(room["w"]) * Arena.TILE_PX, float(room["h"]) * Arena.TILE_PX
+		)
+	return sizes
+
+
+static func _new_group(corridors: Node2D, group_name: String) -> Node2D:
+	var group := Node2D.new()
+	group.name = group_name
+	corridors.add_child(group)
+	return group
+
+
+static func _add_segment(group: Node2D, rect: Rect2) -> void:
+	group.add_child(_fill(rect, CORRIDOR_FILL_COLOR, "Segment%d" % group.get_child_count()))
+
+
+## `wall_openings` composite key for `room_id`'s `side` wall — the one place
+## both `_open_door` and `_draw_walls` build it, so the two sides of the
+## dictionary contract can't drift apart.
+static func _wall_opening_key(room_id: String, side: String) -> String:
+	return "%s:%s" % [room_id, side]
+
+
+## Records that `room_id`'s `side` wall carries a door, and which corridor group
+## cut it — the layout suite asserts the loop edge opened one on both of its
+## endpoint rooms, and `_draw_walls` reads the same record to leave the hole.
+static func _open_door(
+	wall_openings: Dictionary,
+	door_gaps: Dictionary,
+	group_name: String,
+	room_id: String,
+	side: String
+) -> void:
+	var key := _wall_opening_key(room_id, side)
+	if not wall_openings.has(key):
+		wall_openings[key] = true
+	if not door_gaps.has(group_name):
+		door_gaps[group_name] = []
+	var opened: Array = door_gaps[group_name]
+	if not opened.has(room_id):
+		opened.append(room_id)
+
+
+static func _draw_rooms(rooms: Array, rects: Dictionary, room_layer: Node2D) -> void:
+	for room: Dictionary in rooms:
+		var room_id := String(room["id"])
+		if not rects.has(room_id):
+			continue
+		room_layer.add_child(
+			_fill(rects[room_id], ROOM_FILL_COLOR, "Room:%s" % room_id.replace(":", "-"))
+		)
+
+
+## One tile of `StaticBody2D` around each room, split around whatever doors the
+## two corridor passes cut. A corridor arrives at the middle of a wall, so a
+## door leaves two pieces — which is also how a suite tells a walled side from a
+## doored one without re-deriving the geometry.
+static func _draw_walls(
+	rooms: Array, rects: Dictionary, wall_openings: Dictionary, wall_layer: Node2D
+) -> void:
+	var thickness := Arena.TILE_PX
+	var door := CORRIDOR_TILES * Arena.TILE_PX
+	for room: Dictionary in rooms:
+		var room_id := String(room["id"])
+		if not rects.has(room_id):
+			continue
+		var rect: Rect2 = rects[room_id]
+		var safe_id := room_id.replace(":", "-")
+		for side: String in SIDE_ORDER:
+			var group := Node2D.new()
+			group.name = "Wall:%s:%s" % [safe_id, side]
+			wall_layer.add_child(group)
+			var has_door: bool = wall_openings.has(_wall_opening_key(room_id, side))
+			for piece: Rect2 in _wall_pieces(rect, side, thickness, door if has_door else 0.0):
+				group.add_child(_wall_body(piece, "Piece%d" % group.get_child_count()))
+
+
+## A wall side as up to two rectangles: the full span when there is no door, and
+## the two halves either side of a centred gap when there is.
+static func _wall_pieces(rect: Rect2, side: String, thickness: float, door: float) -> Array[Rect2]:
+	var horizontal := side == SIDE_UP or side == SIDE_DOWN
+	var span_start := rect.position.x - thickness if horizontal else rect.position.y
+	var span_end := rect.end.x + thickness if horizontal else rect.end.y
+	var fixed := 0.0
+	match side:
+		SIDE_UP:
+			fixed = rect.position.y - thickness
+		SIDE_DOWN:
+			fixed = rect.end.y
+		SIDE_LEFT:
+			fixed = rect.position.x - thickness
+		_:
+			fixed = rect.end.x
+	var pieces: Array[Rect2] = []
+	if door <= 0.0:
+		pieces.append(_wall_rect(span_start, span_end, fixed, thickness, horizontal))
+		return pieces
+	var middle := (span_start + span_end) * 0.5
+	var gap_start := middle - door * 0.5
+	var gap_end := middle + door * 0.5
+	if gap_start > span_start:
+		pieces.append(_wall_rect(span_start, gap_start, fixed, thickness, horizontal))
+	if gap_end < span_end:
+		pieces.append(_wall_rect(gap_end, span_end, fixed, thickness, horizontal))
+	return pieces
+
+
+static func _wall_rect(
+	span_start: float, span_end: float, fixed: float, thickness: float, horizontal: bool
+) -> Rect2:
+	if horizontal:
+		return Rect2(span_start, fixed, span_end - span_start, thickness)
+	return Rect2(fixed, span_start, thickness, span_end - span_start)
+
+
+static func _wall_body(rect: Rect2, node_name: String) -> StaticBody2D:
+	var body := StaticBody2D.new()
+	body.name = node_name
+	body.position = rect.get_center()
+	var shape := CollisionShape2D.new()
+	var box := RectangleShape2D.new()
+	box.size = rect.size
+	shape.shape = box
+	body.add_child(shape)
+	var fill := _fill(Rect2(-rect.size * 0.5, rect.size), WALL_COLOR, "Fill")
+	body.add_child(fill)
+	return body
+
+
+static func _fill(rect: Rect2, color: Color, node_name: String) -> ColorRect:
+	var node := ColorRect.new()
+	node.name = node_name
+	node.position = rect.position
+	node.size = rect.size
+	node.color = color
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return node

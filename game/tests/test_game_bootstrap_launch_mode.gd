@@ -40,3 +40,32 @@ func test_server_flag_carries_an_explicit_port() -> void:
 func test_unrecognised_arguments_are_ignored() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--verbose", "nonsense"]))
 	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT)
+
+
+## No oracle configured is the offline sandbox: an empty base URL, an empty
+## token (which is also the oracle's own "the check is disabled" value), and the
+## oracle's own default world id.
+func test_oracle_arguments_default_to_the_offline_sandbox() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]))
+	assert_str(parsed["oracle"]).is_equal("")
+	assert_str(parsed["world"]).is_equal(GameBootstrap.DEFAULT_WORLD_ID)
+	assert_str(parsed["oracle_token"]).is_equal("")
+
+
+func test_oracle_arguments_are_parsed() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(
+			["--oracle=http://10.0.0.9:8000", "--world=world-7", "--oracle-token=secret"]
+		)
+	)
+	assert_str(parsed["oracle"]).is_equal("http://10.0.0.9:8000")
+	assert_str(parsed["world"]).is_equal("world-7")
+	assert_str(parsed["oracle_token"]).is_equal("secret")
+
+
+## `--oracle-token=` begins with `--oracle`, so a prefix test written in the
+## wrong order would swallow it into the base URL.
+func test_oracle_token_is_not_swallowed_by_the_oracle_url_prefix() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--oracle-token=secret"]))
+	assert_str(parsed["oracle"]).is_equal("")
+	assert_str(parsed["oracle_token"]).is_equal("secret")

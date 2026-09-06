@@ -232,6 +232,29 @@ func is_in_attack_flash() -> bool:
 	return _telegraph_remaining_ms() <= feedback_params.windup_flash_window_ms
 
 
+## A boss has to read as a different kind of fight before it swings, and the
+## only thing separating it from a hollow otherwise is a tier. Resizes the drawn
+## body and its collision shape together — `half_extent()` reads the shape, so
+## every range gate follows the new size rather than drifting behind the visual.
+## The shape is duplicated first: sub-resources are shared across instances of
+## one scene, so resizing in place would grow every square on the floor.
+func resize_body(px: float) -> void:
+	var half := px * 0.5
+	_body.size = Vector2(px, px)
+	_body.position = Vector2(-half, -half)
+	_body.pivot_offset = Vector2(half, half)
+	_body_rest_position = _body.position
+	var shape_node := get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if shape_node == null:
+		return
+	var box := shape_node.shape as RectangleShape2D
+	if box == null:
+		return
+	var resized := box.duplicate() as RectangleShape2D
+	resized.size = Vector2(px, px)
+	shape_node.shape = resized
+
+
 ## Edge-to-edge strike range, off the verb table. A single owned query, like
 ## `squash_scale()`/`windup_outline_width_px()` above, so a caller outside this
 ## class never has to chain through `verb_controller` to read it.

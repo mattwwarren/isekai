@@ -56,6 +56,7 @@ func _ready() -> void:
 		_attach_local_camera()
 		_attach_attention_line()
 		_attach_social_radial()
+		_attach_warp_menu()
 
 
 func _physics_process(_delta: float) -> void:
@@ -174,6 +175,17 @@ func _update_camera_lead() -> void:
 	if camera == null:
 		return
 	camera.position = camera_lead_offset(facing_direction, get_viewport_rect().size, camera.zoom)
+
+
+## Third of the same kind: where the local player has been is the local
+## player's screen's business, so the menu is attached here rather than baked
+## into the replicated scene every peer receives.
+func _attach_warp_menu() -> void:
+	var menu := WarpMenu.new()
+	menu.name = "WarpMenu"
+	menu.arena = Arena.containing(self)
+	menu.player = self
+	add_child(menu)
 
 
 func _update_body_visual() -> void:
