@@ -1,0 +1,28 @@
+"""Pins the deliberate joint calibration of ENEMY_BASE_POWER, DODGE_WINDOW_REFERENCE_MS,
+and strike_hit_chance (operator-adjudicated on issue #12, not a port of any game/ constant).
+
+If a future change to the fight model shifts these measured win rates outside the
+tolerance below, that is a real calibration drift -- re-measure and re-adjudicate
+before touching the tolerance or the expected values.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from isekai_oracle.balance import fight
+
+SEED = 20260906
+TRIALS = 1000
+TOLERANCE = 0.03
+
+EXPECTED_WIN_RATES = (0.971, 0.711, 0.412, 0.171)
+"""Measured with SEED/TRIALS below; dodge_strike vs. a tier-0..3 enemy."""
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("tier", "expected"), list(enumerate(EXPECTED_WIN_RATES)))
+def test_dodge_strike_win_rate_is_calibrated(tier: int, expected: float) -> None:
+    result = fight.simulate(None, "dodge_strike", tier=tier, seed=SEED, n=TRIALS)
+
+    assert result.win_rate == pytest.approx(expected, abs=TOLERANCE)

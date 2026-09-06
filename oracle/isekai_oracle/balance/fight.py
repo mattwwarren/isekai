@@ -33,7 +33,13 @@ DEFAULT_TRIALS = 1000
 ENEMY_ATTACK_PERIOD_ROUNDS = 3
 
 DODGE_WINDOW_REFERENCE_MS = 550.0
-"""The i-frame window that would make a tier-0 dodge a certainty, if the ceiling allowed it."""
+"""The i-frame window that would make a tier-0 dodge a certainty, if the ceiling allowed it.
+
+Deliberate joint calibration with ``stats.ENEMY_BASE_POWER`` and
+``strike_hit_chance``'s cooldown formula below -- not ported from ``game/``.
+See ``stats.ENEMY_BASE_POWER`` for the full rationale and the measured
+``dodge_strike`` win rates this tuning produces.
+"""
 
 TELEGRAPH_REFERENCE_MS = 900.0
 """Tier 0's tell. A dodge's chance is expressed relative to the most readable enemy."""
@@ -108,6 +114,10 @@ def strike_hit_chance(cooldown_ms: float) -> float:
     Keeping the tier out of this is deliberate. When the telegraph drove both the
     dodge and the strike, the two compounded and the whole check collapsed into a
     tier reading -- every skill looked dominant at tier 3 and inert at tier 0.
+
+    Part of the same joint calibration as ``stats.ENEMY_BASE_POWER`` and
+    ``DODGE_WINDOW_REFERENCE_MS`` above -- see that constant's docstring for
+    the measured win rates and seed this formula was tuned against.
     """
     if cooldown_ms <= 0.0:
         return PROBABILITY_CEIL

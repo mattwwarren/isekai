@@ -51,6 +51,17 @@ TELEGRAPH_TIER_MS: tuple[int, ...] = (900, 650, 450)
 """How long the enemy shows its intent per difficulty tier -- higher tier, faster tell."""
 
 ENEMY_BASE_POWER = 14.0
+"""Deliberate joint calibration, not a port of any ``game/`` constant.
+
+The ticket's starting formula for enemy power (together with the starting
+dodge-avoid and strike-hit formulas) saturated the ``dodge_strike`` policy's
+win rate to ~1.0 at tier 0 and ~0.02 at tier 3. This value was tuned jointly
+with ``fight.DODGE_WINDOW_REFERENCE_MS`` and ``fight.strike_hit_chance``'s
+cooldown formula until ``dodge_strike`` produced win rates of 0.971, 0.711,
+0.412, 0.171 across tiers 0-3 (measured: ``fight.simulate(None,
+"dodge_strike", tier=<0..3>, seed=20260906, n=1000)``, pinned in
+``tests/unit/balance/test_calibration.py``).
+"""
 ENEMY_POWER_PER_TIER = 4.0
 ENEMY_POOL = 100.0
 """The enemy's hp and will both start here; neither is a stat a player skill can move."""
