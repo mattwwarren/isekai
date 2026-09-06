@@ -383,7 +383,7 @@ func body_color() -> Color:
 ## carries the squash and the height together.
 func _update_body_visual() -> void:
 	super()
-	_body.scale = squash_scale() * height_scale()
+	_body.scale = squash_scale() * HeightLayer.scale(height_layer)
 
 
 ## The tell has to be drawn from the same number `telegraph_progress()`

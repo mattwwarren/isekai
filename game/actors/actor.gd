@@ -13,18 +13,6 @@ extends GuardedBody
 const COLOR_HOSTILE := Color(0.72, 0.24, 0.28, 1)
 const COLOR_NEUTRAL := Color(0.55, 0.55, 0.58, 1)
 const COLOR_FRIENDLY := Color(0.3, 0.65, 0.35, 1)
-## The top-down view has no perspective to spend on height, so the third axis
-## reads as a small lift for airborne and a darker fill for crouched — enough
-## to tell which layer an attack can reach (D-VERBS).
-const AIRBORNE_OFFSET_PX := -4.0
-const CROUCH_FILL_MULTIPLIER := 0.6
-## A 4px lift and a dimmer fill were too quiet to read at speed, so height also
-## changes the body's size: nearer reads bigger, lower reads smaller. Consts
-## beside their two siblings above rather than `FeedbackParams` fields — height
-## is a continuous reading of state, not one of the transient telegraphy
-## visuals that resource owns.
-const AIRBORNE_SCALE := 1.2
-const CROUCH_SCALE := 0.8
 ## Nothing overrode a bar's colours before B2, so all of them drew in the
 ## default theme and three different readings looked like the same bar three
 ## times. HP is a fixed pair; the will bar's fill is recomputed every frame
@@ -172,32 +160,6 @@ func body_color() -> Color:
 			return COLOR_FRIENDLY
 		_:
 			return COLOR_NEUTRAL
-
-
-func height_offset() -> float:
-	if height_layer == HeightLayer.AIRBORNE:
-		return AIRBORNE_OFFSET_PX
-	return 0.0
-
-
-func height_fill_multiplier() -> float:
-	if height_layer == HeightLayer.CROUCHED:
-		return CROUCH_FILL_MULTIPLIER
-	return 1.0
-
-
-## The third query of the same family as the two above — a pure function of
-## `height_layer`, applied once per frame in `_update_body_visual()`. Returned
-## as a `Vector2` rather than a float so a subtype can compose it with a pose of
-## its own component-wise (see `EnemySquare._update_body_visual`).
-func height_scale() -> Vector2:
-	match height_layer:
-		HeightLayer.AIRBORNE:
-			return Vector2.ONE * AIRBORNE_SCALE
-		HeightLayer.CROUCHED:
-			return Vector2.ONE * CROUCH_SCALE
-		_:
-			return Vector2.ONE
 
 
 func hp_percent() -> float:
@@ -360,7 +322,7 @@ func nearest_peer_in_range(reach: float, exclude: Callable = Callable()) -> Acto
 ## out.
 func _update_body_visual() -> void:
 	var tint := body_color()
-	var fill := height_fill_multiplier()
+	var fill := HeightLayer.fill_multiplier(height_layer)
 	_body.color = Color(tint.r * fill, tint.g * fill, tint.b * fill, tint.a)
 	# Applied after the height dimming rather than through it: the flash is an
 	# overlay saying "this landed", not a reading of state, so a crouched square
@@ -369,12 +331,12 @@ func _update_body_visual() -> void:
 	# returns an identity colour that ignores everything else about the body.
 	if hit_feedback_component.is_body_flashing():
 		_body.color = hit_feedback_component.body_flash_color()
-	_body.position = _body_rest_position + Vector2(0.0, height_offset())
+	_body.position = _body_rest_position + Vector2(0.0, HeightLayer.offset(height_layer))
 	# Independent of the colour and position writes above, so the order among the
 	# three does not matter. Scaled about `Body.pivot_offset`, which both scenes
 	# set to the rect's own centre — without that the body would grow toward its
 	# bottom-right corner instead of about its middle.
-	_body.scale = height_scale()
+	_body.scale = HeightLayer.scale(height_layer)
 
 
 func _update_bars() -> void:
