@@ -172,9 +172,14 @@ static func _route_loop_edges(
 			chosen = vertical_first
 			first_is_horizontal = false
 
+		# Every placed room, not just this edge's own two: the elbow that crosses
+		# fewest third-party rooms can still arrive inside one — its corner sits at
+		# a room centre whenever the graph is dense enough — and rooms win there
+		# for exactly the reason they win at the endpoints.
+		var blockers := _placed_rects(rects)
 		var group := _new_group(corridors, corridor_group_name(a, b))
-		_add_segment(group, _trim(chosen[0], [a_rect, b_rect], first_is_horizontal))
-		_add_segment(group, _trim(chosen[1], [a_rect, b_rect], not first_is_horizontal))
+		_add_segment(group, _trim(chosen[0], blockers, first_is_horizontal))
+		_add_segment(group, _trim(chosen[1], blockers, not first_is_horizontal))
 		_open_door(gaps, doors, group.name, a, _side_facing(a_rect, chosen[0]))
 		_open_door(gaps, doors, group.name, b, _side_facing(b_rect, chosen[1]))
 
@@ -207,10 +212,10 @@ static func _crossings(segments: Array[Rect2], rects: Dictionary, a: String, b: 
 	return count
 
 
-## Shortens a run at whichever end sits inside one of its own endpoint rooms —
-## rooms win, and a corridor drawn under a room fill it never leaves is just a
-## smear. Never splits a run in two: an L is two segments by construction, and a
-## suite counting them is counting edges, not obstacles.
+## Shortens a run at whichever end sits inside a room — rooms win, and a corridor
+## drawn under a room fill it never leaves is just a smear. Never splits a run in
+## two: an L is two segments by construction, and a suite counting them is
+## counting edges, not obstacles.
 static func _trim(segment: Rect2, rooms: Array[Rect2], horizontal: bool) -> Rect2:
 	var trimmed := segment
 	for room: Rect2 in rooms:
@@ -286,6 +291,15 @@ static func _opposite(side: String) -> String:
 			return SIDE_UP
 		_:
 			return SIDE_DOWN
+
+
+## Insertion order, which is the ordered edge walk's own order — so what a run
+## gets trimmed against is a function of the graph, like everything else here.
+static func _placed_rects(rects: Dictionary) -> Array[Rect2]:
+	var placed: Array[Rect2] = []
+	for room_id: String in rects:
+		placed.append(rects[room_id])
+	return placed
 
 
 static func _is_clear(candidate: Rect2, rects: Dictionary) -> bool:

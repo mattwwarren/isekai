@@ -13,6 +13,12 @@ const LOOP_FIXTURE := "02_deeper_floor.json"
 const LOOP_EDGE_A := "room:1"
 const LOOP_EDGE_B := "room:4"
 
+# `_square_of_rooms()`'s own three rooms: the loop edge runs across the square's
+# diagonal, from `DIAGONAL_A` to `DIAGONAL_B`, and turns inside `CORNER_ROOM`.
+const CORNER_ROOM := "room:0"
+const DIAGONAL_A := "room:1"
+const DIAGONAL_B := "room:2"
+
 
 func test_the_same_document_always_embeds_to_the_same_room_positions() -> void:
 	for path: String in TestSupport.floor_fixture_paths():
@@ -101,6 +107,52 @@ func test_tree_edges_stay_single_segment_runs() -> void:
 			. override_failure_message("%s is a tree edge and must be one run" % group.name)
 			. is_equal(1)
 		)
+
+
+## The fixtures' graphs are sparse enough that a loop edge's chosen elbow never
+## lands in a room it does not belong to, so this doc is built here rather than
+## added to `contract/fixtures/`: four rooms in a square, and the loop edge
+## across the diagonal turns at whichever corner of it is another room's centre.
+## Both elbow orders cross a third room, so `_crossings` cannot dodge it and the
+## trim is the only thing that can keep the corridor out.
+func test_a_loop_edge_is_trimmed_out_of_a_third_room_it_turns_inside_of() -> void:
+	var built := _build(_square_of_rooms())
+	var corner_rect: Rect2 = (built["room_rects"] as Dictionary)[CORNER_ROOM]
+	var group_name := FloorBuilder.corridor_group_name(DIAGONAL_A, DIAGONAL_B)
+	var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
+	var group: Node = corridors.get_node_or_null(group_name)
+	(
+		assert_bool(group != null)
+		. override_failure_message("no corridor group %s" % group_name)
+		. is_true()
+	)
+	if group == null:
+		return
+	for segment in group.get_children():
+		var rect := Rect2((segment as Control).position, (segment as Control).size)
+		(
+			assert_bool(corner_rect.intersects(rect))
+			. override_failure_message("%s runs under %s at %s" % [segment.name, CORNER_ROOM, rect])
+			. is_false()
+		)
+
+
+## Rooms placed right, down, and right-of-down by the ordered walk, so the fourth
+## edge is a loop edge across the square's diagonal.
+func _square_of_rooms() -> Dictionary:
+	var rooms: Array = []
+	for index in 4:
+		rooms.append({"id": "room:%d" % index, "w": 4, "h": 4})
+	return {
+		"rooms": rooms,
+		"edges":
+		[
+			["room:0", "room:1"],
+			["room:0", "room:2"],
+			["room:2", "room:3"],
+			["room:1", "room:2"],
+		],
+	}
 
 
 func _fixture_path(file_name: String) -> String:
