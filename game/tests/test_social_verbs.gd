@@ -141,7 +141,9 @@ func test_wis_defense_reduces_social_damage_to_the_player() -> void:
 		var expected := spec.power * maxf(0.0, 1.0 - wis / divisor)
 		(
 			assert_float(_player.will_max - _player.will)
-			. override_failure_message("WIS %f should scale social damage by (1 - WIS/%f)" % [wis, divisor])
+			. override_failure_message(
+				"WIS %f should scale social damage by (1 - WIS/%f)" % [wis, divisor]
+			)
 			. is_equal_approx(expected, 0.001)
 		)
 

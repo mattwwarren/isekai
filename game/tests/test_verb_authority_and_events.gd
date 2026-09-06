@@ -88,13 +88,13 @@ func test_social_verbs_now_mutate_will_and_disposition_in_b2() -> void:
 		_enemy.will = 55.0
 		_enemy.disposition = 0.0
 		var event: Dictionary = _player.verb_controller.resolve(verb, {"target": _enemy})
-		(
-			assert_str(event["outcome"])
-			. override_failure_message("%s should resolve" % verb)
-			. is_equal("success")
+		assert_str(event["outcome"]).override_failure_message("%s should resolve" % verb).is_equal(
+			"success"
 		)
-		assert_float(_enemy.hp).override_failure_message("%s is not a strike" % verb).is_equal_approx(
-			80.0, 0.001
+		(
+			assert_float(_enemy.hp)
+			. override_failure_message("%s is not a strike" % verb)
+			. is_equal_approx(80.0, 0.001)
 		)
 		(
 			assert_float(_enemy.will)
