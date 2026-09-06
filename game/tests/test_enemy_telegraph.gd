@@ -5,8 +5,6 @@ extends GdUnitTestSuite
 # TelegraphParams, and the tier is what the Event reports.
 
 const STEP := 1.0 / 60.0
-## The opening distance `game_bootstrap.gd` actually spawns at: 8 tiles.
-const APPROACH_START_PX := 256.0
 ## Three seconds at the project's 60Hz physics tick.
 const APPROACH_BUDGET_FRAMES := 180
 ## Well outside the widest aggro radius, so the parked square stays idle.
@@ -143,7 +141,7 @@ func test_the_enemy_approaches_and_reaches_strike_range_within_three_seconds() -
 	_enemy.global_position = _player.global_position + Vector2(0.0, -FIXTURE_PARK_PX)
 	var enemy: EnemySquare = auto_free(TestSupport.make_enemy())
 	add_child(enemy)
-	enemy.global_position = _player.global_position + Vector2(APPROACH_START_PX, 0.0)
+	enemy.global_position = _player.global_position + GameBootstrap.ENEMY_START
 	var reached := false
 	for _frame in APPROACH_BUDGET_FRAMES:
 		if enemy.state == EnemySquare.State.TELEGRAPH:
