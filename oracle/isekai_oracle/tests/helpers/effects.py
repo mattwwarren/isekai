@@ -1,0 +1,90 @@
+"""Builders for contract ``Effect``/``Skill`` documents in tests.
+
+Every required field carries a valid default so a test names only the fields it
+cares about. Overrides are merged as raw values and validated by Pydantic, so a
+bad override fails the same way a bad wire document would.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from isekai_oracle.contract.common import EffectForm, EffectOp
+from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
+from isekai_oracle.contract.skill import Skill
+
+SIMPLE_DEFAULTS: dict[str, Any] = {
+    "target": "verb.strike.power",
+    "op": EffectOp.MUL,
+    "value": 1.2,
+    "when": None,
+    "duration": "instant",
+}
+
+CHAIN_DEFAULTS: dict[str, Any] = {
+    "form": EffectForm.CHAIN,
+    "from": "dodge",
+    "to": "strike",
+    "window_ms": 600,
+}
+
+CONVERT_DEFAULTS: dict[str, Any] = {
+    "form": EffectForm.CONVERT,
+    "from": "will",
+    "to": "hp",
+    "ratio": 0.35,
+}
+
+AURA_DEFAULTS: dict[str, Any] = {
+    "form": EffectForm.AURA,
+    "radius": 120.0,
+    "disposition_delta": 0.2,
+    "when": None,
+}
+
+SKILL_DEFAULTS: dict[str, Any] = {
+    "id": "skill:test",
+    "name": "Test Skill",
+    "flavor": "A skill built for a test.",
+    "lineage": [],
+    "trigger": "motif:dodge-then-strike",
+    "costs": {},
+    "decay_class": "normal",
+    "provenance": {
+        "motif_id": "motif:dodge-then-strike",
+        "event_ids": ["event:1"],
+        "prompt_hash": "sha256:0000000000000000",
+    },
+    "proficiency": 0.0,
+}
+
+
+def make_simple(**overrides: object) -> SimpleEffect:
+    return SimpleEffect.model_validate(SIMPLE_DEFAULTS | overrides)
+
+
+def make_chain(**overrides: object) -> ChainEffect:
+    return ChainEffect.model_validate(CHAIN_DEFAULTS | overrides)
+
+
+def make_convert(**overrides: object) -> ConvertEffect:
+    return ConvertEffect.model_validate(CONVERT_DEFAULTS | overrides)
+
+
+def make_aura(**overrides: object) -> AuraEffect:
+    return AuraEffect.model_validate(AURA_DEFAULTS | overrides)
+
+
+def make_skill_doc(effects: Sequence[Effect] | None = None, **overrides: object) -> dict[str, Any]:
+    """A raw skill document, shaped as it arrives off the wire."""
+    chosen = list(effects) if effects is not None else [make_simple()]
+    document: dict[str, Any] = {
+        **SKILL_DEFAULTS,
+        "effects": [effect.model_dump(by_alias=True, mode="json") for effect in chosen],
+    }
+    return document | overrides
+
+
+def make_skill(effects: Sequence[Effect] | None = None, **overrides: object) -> Skill:
+    return Skill.model_validate(make_skill_doc(effects, **overrides))

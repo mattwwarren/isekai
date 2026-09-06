@@ -14,7 +14,9 @@ from sqlmodel import SQLModel
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Default is disable_existing_loggers=True, which silences every application
+    # logger already created -- permanently, for any process that migrates in-process.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 if config.get_main_option("sqlalchemy.url") in {
     "",

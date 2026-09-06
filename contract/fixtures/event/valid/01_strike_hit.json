@@ -11,7 +11,7 @@
     "stamina_pct": 61.0,
     "target_kind": "hostile",
     "target_will_pct": 100.0,
-    "distance": 1.4,
+    "distance": 56.0,
     "enemies_in_range": 2,
     "ms_since_last_verb": 410,
     "last_verbs": ["dodge", "observe", null],

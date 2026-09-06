@@ -1,0 +1,248 @@
+"""The validator's verdict on a whole skill document (D-BUDGET, D-GEN)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+from typing import Any
+
+import pytest
+
+from isekai_oracle.contract import validate as contract_validate
+from isekai_oracle.contract.effect import SimpleEffect
+from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN
+from isekai_oracle.skills import validator
+from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple, make_skill_doc
+
+VALIDATOR_LOGGER = "isekai_oracle.skills.validator"
+
+# tier 3 / depth 4 buys 3.5 power, enough that these cases are judged by clamp, not by budget.
+HIGH_TIER = 3
+HIGH_DEPTH = 4
+
+
+def _fixture(doc_type: str, kind: str, name: str) -> dict[str, Any]:
+    path = contract_validate.FIXTURE_DIR / doc_type / kind / name
+    document = contract_validate.strip_underscore_keys(json.loads(path.read_text()))
+    assert isinstance(document, dict)
+    return document
+
+
+def test_schema_violation_rejects() -> None:
+    document = _fixture("skill", "invalid", "01_missing_trigger.json")
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is None
+    assert result.errors
+    assert {error.code for error in result.errors} == {"schema"}
+    assert result.scaled_by == 1.0
+
+
+def test_unknown_target_path_rejects() -> None:
+    bad_effect = _fixture("effect", "invalid", "01_bad_target_path.json")
+    document = make_skill_doc()
+    document["effects"] = [bad_effect]
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is None
+    assert {error.code for error in result.errors} == {"schema"}
+
+
+def test_set_op_rejects() -> None:
+    document = make_skill_doc([make_simple(target="resource.stamina.regen", op="set", value=12.5)])
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is None
+    assert [error.code for error in result.errors] == ["forbidden_op"]
+
+
+def test_clamp_violation_after_scaling_rejects() -> None:
+    """``mul`` is forbidden on an attribute, and this one is far too cheap for the budget to catch it."""
+    document = make_skill_doc([make_simple(target="attr.dex", op="mul", value=1.02)])
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is None
+    assert [error.code for error in result.errors] == ["clamp"]
+    assert result.scaled_by == 1.0
+
+
+def test_clamp_checked_before_scaling_catches_a_raw_violation_scaling_would_hide() -> None:
+    """A combined scale factor can carry an individually clamp-illegal raw value back into range.
+
+    ``mul=2.0`` on a ``(0.4, 1.5)``-clamped path plus ``mul=20.0`` on a
+    ``(0.5, 2.5)``-clamped path, at ``budget=1.0``, bisects to a shared scale
+    factor small enough to legalize the first effect (~1.08) -- so the clamp
+    check must run on the raw submission, before budget resolution, or this
+    slips through.
+    """
+    document = make_skill_doc(
+        [
+            make_simple(target="verb.dodge.cost", op="mul", value=2.0),
+            make_simple(target="verb.strike.power", op="mul", value=20.0),
+        ]
+    )
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is None
+    assert "clamp" in {error.code for error in result.errors}
+
+
+def test_budget_overrun_scales_not_rejects() -> None:
+    document = make_skill_doc(
+        [
+            make_simple(target="verb.strike.power", op="mul", value=2.4),
+            make_simple(target="verb.block.cost", op="add", value=10.0),
+        ]
+    )
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    assert result.errors == []
+    assert 0.0 < result.scaled_by < 1.0
+    assert result.power_total <= 1.0
+
+
+def test_budget_unreachable_rejects() -> None:
+    effects = [
+        make_chain(**{"from": "dodge", "to": "strike"}, window_ms=1500),
+        make_chain(**{"from": "strike", "to": "block"}, window_ms=1500),
+        make_chain(**{"from": "block", "to": "parry"}, window_ms=1500),
+    ]
+    document = make_skill_doc(effects)
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is None
+    assert [error.code for error in result.errors] == ["budget_unreachable"]
+    assert result.scaled_by == 0.0
+    assert result.power_total == pytest.approx(3 * (0.4 + 0.8 * (100 / 1500)))
+
+
+def test_name_and_flavor_truncated_not_rejected() -> None:
+    document = make_skill_doc(name="N" * 60, flavor="F" * 300)
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    assert len(result.accepted.name) == SKILL_NAME_MAX_LEN
+    assert len(result.accepted.flavor) == SKILL_FLAVOR_MAX_LEN
+    assert result.errors == []
+
+
+def test_chain_effect_normalization_and_clamp() -> None:
+    legal = validator.validate(
+        make_skill_doc([make_chain(window_ms=600)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+    )
+    illegal = validator.validate(
+        make_skill_doc([make_chain(window_ms=2000)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+    )
+
+    assert legal.accepted is not None
+    assert legal.power_total == pytest.approx(0.4 + 0.8 * (600 / 1500))
+    assert illegal.accepted is None
+    assert [error.code for error in illegal.errors] == ["clamp"]
+
+
+def test_convert_effect_normalization_and_clamp() -> None:
+    legal = validator.validate(
+        make_skill_doc([make_convert(ratio=0.35)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+    )
+    illegal = validator.validate(
+        make_skill_doc([make_convert(ratio=0.9)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+    )
+
+    assert legal.accepted is not None
+    assert legal.power_total == pytest.approx(0.7)
+    assert illegal.accepted is None
+    assert [error.code for error in illegal.errors] == ["clamp"]
+
+
+def test_aura_effect_normalization_and_clamp() -> None:
+    legal = validator.validate(
+        make_skill_doc([make_aura(radius=120.0, disposition_delta=0.2)]),
+        difficulty_tier=HIGH_TIER,
+        lineage_depth=HIGH_DEPTH,
+    )
+    illegal = validator.validate(
+        make_skill_doc([make_aura(radius=350.0, disposition_delta=0.0)]),
+        difficulty_tier=HIGH_TIER,
+        lineage_depth=HIGH_DEPTH,
+    )
+
+    assert legal.accepted is not None
+    assert legal.power_total == pytest.approx(120 / 100 + 0.2 / 10)
+    assert illegal.accepted is None
+    assert [error.code for error in illegal.errors] == ["clamp"]
+
+
+def test_aura_below_clamp_floor_rejects_as_raw_clamp_violation() -> None:
+    """Below-floor values are raw clamp violations; the pre-scale clamp check must reject them, not the
+    budget's below-floor pinning silently rescue them into a legal-looking accepted skill."""
+    document = make_skill_doc([make_aura(radius=20.0, disposition_delta=-12.0)])
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is None
+    assert [error.code for error in result.errors] == ["clamp"]
+
+
+def test_accepted_skill_carries_the_scaled_effects() -> None:
+    document = make_skill_doc([make_simple(target="verb.strike.power", op="mul", value=2.4)])
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    effect = result.accepted.effects[0]
+    assert isinstance(effect, SimpleEffect)
+    assert effect.value == pytest.approx(2.4)
+    assert result.power_total == pytest.approx(abs(math.log(2.4)))
+
+
+REJECTION_CASES: list[tuple[str, dict[str, Any]]] = [
+    ("schema", _fixture("skill", "invalid", "01_missing_trigger.json")),
+    ("forbidden_op", make_skill_doc([make_simple(target="resource.stamina.regen", op="set", value=12.5)])),
+    (
+        "budget_unreachable",
+        make_skill_doc(
+            [
+                make_chain(**{"from": "dodge", "to": "strike"}, window_ms=1500),
+                make_chain(**{"from": "strike", "to": "block"}, window_ms=1500),
+                make_chain(**{"from": "block", "to": "parry"}, window_ms=1500),
+            ]
+        ),
+    ),
+    ("clamp", make_skill_doc([make_simple(target="attr.dex", op="mul", value=1.02)])),
+]
+
+
+@pytest.mark.parametrize("case", REJECTION_CASES, ids=lambda case: case[0])
+def test_rejection_is_logged_with_skill_doc(
+    case: tuple[str, dict[str, Any]], caplog: pytest.LogCaptureFixture
+) -> None:
+    expected_code, document = case
+
+    with caplog.at_level(logging.WARNING, logger=VALIDATOR_LOGGER):
+        result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is None
+    assert {error.code for error in result.errors} == {expected_code}
+
+    records = [record for record in caplog.records if record.name == VALIDATOR_LOGGER]
+    assert len(records) == 1
+    assert records[0].__dict__["skill_doc"] == document
+    assert len(records[0].__dict__["errors"]) == len(result.errors)
+
+
+def test_acceptance_is_not_logged(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING, logger=VALIDATOR_LOGGER):
+        result = validator.validate(make_skill_doc(), difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    assert [record for record in caplog.records if record.name == VALIDATOR_LOGGER] == []
