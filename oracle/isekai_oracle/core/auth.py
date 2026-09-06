@@ -80,6 +80,7 @@ def is_exempt_path(path: str, known_prefixes: list[str]) -> bool:
     """
     return any(path.startswith(prefix) for prefix in known_prefixes) or bool(WORLDS_FLOOR_ENTERED_PATH.match(path))
 
+
 # JWKS cache for providers that use JSON Web Key Sets (Cognito, Auth0, etc.)
 # This avoids fetching JWKS on every request, significantly improving performance.
 _jwks_cache: dict[str, Any] | None = None
