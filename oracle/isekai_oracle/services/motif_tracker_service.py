@@ -18,7 +18,6 @@ import logging
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import col
 
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db.locking import lock_or_create_rows
@@ -43,7 +42,6 @@ async def _lock_rows(session: AsyncSession, pairs: list[tuple[str, str]]) -> dic
     return await lock_or_create_rows(
         session,
         MotifTrackerState,
-        [col(MotifTrackerState.actor), col(MotifTrackerState.motif_id)],
         ["actor", "motif_id"],
         rows,
     )

@@ -17,7 +17,6 @@ import logging
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
 from isekai_oracle.core.logging import get_logging_context
@@ -39,7 +38,6 @@ async def _lock_rows(session: AsyncSession, actors: list[str]) -> dict[str, Acto
     locked = await lock_or_create_rows(
         session,
         ActorEventWindow,
-        [col(ActorEventWindow.actor)],
         ["actor"],
         [{"actor": actor, "events": []} for actor in actors],
     )

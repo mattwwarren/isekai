@@ -21,14 +21,12 @@ from typing import Any
 from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped
 from sqlmodel import SQLModel
 
 
 async def lock_or_create_rows[ModelT: SQLModel](
     session: AsyncSession,
     model: type[ModelT],
-    key_columns: Sequence[Mapped[Any]],
     key_fields: Sequence[str],
     rows: list[dict[str, Any]],
 ) -> dict[tuple[Any, ...], ModelT]:
@@ -36,13 +34,16 @@ async def lock_or_create_rows[ModelT: SQLModel](
 
     Each entry in ``rows`` carries the full insert values, key fields
     included, so the insert settles the first-write race before its matching
-    select locks it. ``key_fields`` names those same columns, in the same
-    order as ``key_columns``, both for pulling the key back out of each row
-    dict and as the conflict target -- both call sites' key is exactly their
-    row's unique index. Sorting here rather than at the call site means any
-    caller, present or future, gets the deadlock-safety guarantee regardless
-    of the order it discovered its keys in.
+    select locks it. ``key_fields`` names those same columns, both for
+    pulling the key back out of each row dict and as the conflict target --
+    both call sites' key is exactly their row's unique index. The matching
+    model columns are derived from ``key_fields`` here rather than passed in
+    separately, so there is exactly one source of truth for key order.
+    Sorting here rather than at the call site means any caller, present or
+    future, gets the deadlock-safety guarantee regardless of the order it
+    discovered its keys in.
     """
+    key_columns = [getattr(model, field) for field in key_fields]
     ordered = sorted(rows, key=lambda row: tuple(row[field] for field in key_fields))
     locked: dict[tuple[Any, ...], ModelT] = {}
     for row in ordered:
