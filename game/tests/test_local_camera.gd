@@ -35,7 +35,7 @@ func test_camera_is_a_child_of_the_locally_controlled_player_only() -> void:
 	)
 
 
-func test_camera_smoothing_and_zoom_match_spec() -> void:
+func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
 	var client_actor := await _net.spawn_client_owned_player()
 	_assert_spawned(client_actor)
 	var camera: Camera2D = client_actor.get_node("Camera2D")
@@ -47,7 +47,133 @@ func test_camera_smoothing_and_zoom_match_spec() -> void:
 	assert_float(camera.position_smoothing_speed).is_equal_approx(
 		PlayerActor.CAMERA_SMOOTHING_SPEED, 0.001
 	)
-	assert_vector(camera.zoom).is_equal(Vector2.ONE)
+	# Read off the live viewport rather than the project's 1152x648 default, so
+	# the assertion tracks what the engine actually reports.
+	var viewport_width := camera.get_viewport().get_visible_rect().size.x
+	var expected := PlayerActor.zoom_for_room_width(Arena.FLOOR_HALF_WIDTH_PX * 2.0, viewport_width)
+	(
+		assert_vector(camera.zoom)
+		. override_failure_message("the camera should be zoomed to fit the room, not pinned at 1.0")
+		. is_equal_approx(Vector2.ONE * expected, Vector2.ONE * 0.001)
+	)
+
+
+## The rule is "the current room fills the view", so a wider room has to be seen
+## through a *wider* lens — a smaller zoom, since Godot 4's `Camera2D.zoom`
+## magnifies. A rule that zoomed in on a bigger room would show less of it, which
+## is the failure this case exists to catch.
+func test_zoom_for_room_width_scales_with_room_size() -> void:
+	var viewport_width := 1152.0
+	var fill := PlayerActor.ROOM_FILL_FRACTION
+	var default_room := PlayerActor.zoom_for_room_width(960.0, viewport_width)
+	var large_room := PlayerActor.zoom_for_room_width(1600.0, viewport_width)
+
+	(
+		assert_float(960.0 * default_room)
+		. override_failure_message("B1's floor should cover its share of the viewport width")
+		. is_equal_approx(fill * viewport_width, 0.001)
+	)
+	(
+		assert_float(1600.0 * large_room)
+		. override_failure_message("a B3-shaped room should cover the same share of the viewport")
+		. is_equal_approx(fill * viewport_width, 0.001)
+	)
+	(
+		assert_float(large_room)
+		. override_failure_message("a larger room has to zoom out, not in")
+		. is_less(default_room)
+	)
+
+
+## 20% of the *viewport*, which is a screen measurement — so the world-space
+## offset it becomes has to divide by the zoom, or the lead would read as a
+## different fraction of the screen on every floor size.
+func test_camera_lead_offsets_toward_facing_direction() -> void:
+	var viewport := Vector2(1152.0, 648.0)
+	var lead := PlayerActor.CAMERA_LEAD_FACTOR
+	var east := PlayerActor.camera_lead_offset(Vector2.RIGHT, viewport, Vector2.ONE)
+	(
+		assert_vector(east)
+		. override_failure_message("facing east should lead east by a share of the viewport width")
+		. is_equal_approx(Vector2(viewport.x * lead, 0.0), Vector2.ONE * 0.001)
+	)
+	var south := PlayerActor.camera_lead_offset(Vector2.DOWN, viewport, Vector2.ONE)
+	(
+		assert_vector(south)
+		. override_failure_message("the lead is per-axis, so facing south reads off the height")
+		. is_equal_approx(Vector2(0.0, viewport.y * lead), Vector2.ONE * 0.001)
+	)
+	var zoomed := PlayerActor.camera_lead_offset(Vector2.RIGHT, viewport, Vector2.ONE * 2.0)
+	(
+		assert_vector(zoomed)
+		. override_failure_message(
+			"at twice the magnification the same screen share is half the world"
+		)
+		. is_equal_approx(east * 0.5, Vector2.ONE * 0.001)
+	)
+
+
+func test_a_local_players_camera_leads_toward_facing_direction_on_a_real_frame() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var client_player: PlayerActor = client_actor as PlayerActor
+	var camera: Camera2D = client_player.get_node("Camera2D")
+	client_player.facing_direction = Vector2.RIGHT
+
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+
+	var expected := PlayerActor.camera_lead_offset(
+		Vector2.RIGHT, camera.get_viewport().get_visible_rect().size, camera.zoom
+	)
+	(
+		assert_vector(camera.position)
+		. override_failure_message("an inert camera sits on the body instead of leading it")
+		. is_equal_approx(expected, Vector2.ONE * 0.001)
+	)
+
+
+## The lead is written straight into `Camera2D.position` on the strength of
+## `position_smoothing_enabled` easing it. If smoothing ever stopped applying to
+## `position`, the lead would snap the whole way on the first frame and the
+## camera would read as a jump cut rather than a drift.
+func test_the_camera_lead_is_eased_rather_than_snapped() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var client_player: PlayerActor = client_actor as PlayerActor
+	var camera: Camera2D = client_player.get_node("Camera2D")
+	client_player.facing_direction = Vector2.RIGHT
+
+	# One process_frame per physics_frame: `position` is written every physics
+	# tick, but `position_smoothing` only advances the rendered
+	# `get_screen_center_position()` toward it on the idle/process side, so a
+	# sample needs both legs to see the ease actually progress.
+	var distances_to_target: Array[float] = []
+	for _step in 3:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		var target := client_player.global_position + camera.position
+		distances_to_target.append(camera.get_screen_center_position().distance_to(target))
+
+	(
+		assert_float(distances_to_target[0])
+		. override_failure_message("the camera never started moving toward the lead at all")
+		. is_greater(0.0)
+	)
+	for i in range(1, distances_to_target.size()):
+		(
+			assert_float(distances_to_target[i])
+			. override_failure_message(
+				(
+					(
+						"frame %d should ease closer to the lead than frame %d did — a snap "
+						+ "would clear the whole distance on one frame, a stall would repeat it"
+					)
+					% [i, i - 1]
+				)
+			)
+			. is_less(distances_to_target[i - 1])
+		)
 
 
 ## facing_direction is only ever written on the owning peer's own copy, inside
