@@ -263,5 +263,5 @@ func _assert_break_lasts(duration_ms: int) -> void:
 	(
 		assert_int(_enemy.will_break_until_ms - Time.get_ticks_msec())
 		. override_failure_message("the break should run for about %dms" % duration_ms)
-		. is_between(duration_ms - 1000, duration_ms)
+		. is_between(duration_ms - 100, duration_ms)
 	)

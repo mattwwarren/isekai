@@ -127,7 +127,10 @@ func test_visible_segments_clips_to_four_tiles() -> void:
 	_watched.global_position = Vector2(60.0, 400.0)
 	_observe(_watcher, _watched)
 
-	var reach := Arena.TILE_PX * 4.0
+	# 4 tiles * 32px/tile. Literal, not Arena.TILE_PX, so a regression in the
+	# tile size can't move both sides of the assertion together. Track by hand
+	# if TILE_PX ever changes.
+	var reach := 128.0
 	var segment: Dictionary = _line.visible_segments()[0]
 	(
 		assert_float(_watcher.global_position.distance_to(segment["to"]))
