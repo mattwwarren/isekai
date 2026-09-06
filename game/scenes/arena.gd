@@ -72,7 +72,7 @@ func evaluate_floor_clear() -> bool:
 ## it is still hostile and still there. Only a disposition that actually moved
 ## — yield's lift to neutral, or the goodwill behind follow — stops it counting.
 func _is_standing_hostile(actor: Actor) -> bool:
-	return actor.hp > 0.0 and actor.disposition_kind() == "hostile"
+	return actor.hp > 0.0 and actor.disposition_kind() == Actor.DISPOSITION_HOSTILE
 
 
 ## Only the authority spawns. A client reaches the same node through

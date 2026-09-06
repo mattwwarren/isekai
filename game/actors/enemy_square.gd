@@ -63,8 +63,12 @@ func tick(delta: float) -> void:
 		State.TELEGRAPH:
 			_tick_telegraph()
 		State.COOLDOWN:
-			if _elapsed_ms >= COOLDOWN_MS:
-				_enter(State.IDLE)
+			_tick_cooldown()
+
+
+func _tick_cooldown() -> void:
+	if _elapsed_ms >= COOLDOWN_MS:
+		_enter(State.IDLE)
 
 
 func _tick_telegraph() -> void:
@@ -151,8 +155,7 @@ func _tick_betrayal() -> void:
 		State.TELEGRAPH:
 			_tick_telegraph()
 		State.COOLDOWN:
-			if _elapsed_ms >= COOLDOWN_MS:
-				_enter(State.IDLE)
+			_tick_cooldown()
 		_:
 			if _in_strike_range(attack_target):
 				begin_telegraph(tier, attack_target)

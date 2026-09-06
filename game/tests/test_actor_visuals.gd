@@ -5,6 +5,16 @@ extends GdUnitTestSuite
 # was indistinguishable from a standing one. These are the pure functions the
 # per-frame redraw reads, so the mapping is asserted without a viewport.
 
+## The operator's bar-geometry-and-colors resolution comment's literal hex
+## values, kept apart from `Actor.*_COLOR` so a typo in the production constant
+## fails this suite instead of grading itself against its own mistake.
+const _HP_BAR_FILL_COLOR := Color("c0392b")
+const _HP_BAR_TRACK_COLOR := Color("3a1f1f")
+const _WILL_BAR_FILL_COLOR := Color("2e86de")
+const _WILL_BAR_TRACK_COLOR := Color("1f2a3a")
+const _WILL_BAR_FRIENDLY_COLOR := Color("27ae60")
+const _WILL_BAR_HOSTILE_COLOR := Color("c0392b")
+
 
 func test_hostile_disposition_is_red() -> void:
 	var actor: Actor = auto_free(TestSupport.make_enemy())
@@ -145,14 +155,12 @@ func test_bar_base_colors_match_the_spec() -> void:
 
 	await get_tree().process_frame
 
-	_assert_color(_fill_color(actor, "HpBar"), Actor.HP_BAR_FILL_COLOR, "HP fill is #C0392B")
-	_assert_color(_track_color(actor, "HpBar"), Actor.HP_BAR_TRACK_COLOR, "HP track is #3A1F1F")
-	_assert_color(
-		_track_color(actor, "WillBar"), Actor.WILL_BAR_TRACK_COLOR, "will track is #1F2A3A"
-	)
+	_assert_color(_fill_color(actor, "HpBar"), _HP_BAR_FILL_COLOR, "HP fill is #C0392B")
+	_assert_color(_track_color(actor, "HpBar"), _HP_BAR_TRACK_COLOR, "HP track is #3A1F1F")
+	_assert_color(_track_color(actor, "WillBar"), _WILL_BAR_TRACK_COLOR, "will track is #1F2A3A")
 	_assert_color(
 		_fill_color(actor, "WillBar"),
-		Actor.WILL_BAR_FILL_COLOR,
+		_WILL_BAR_FILL_COLOR,
 		"a neutral square's will bar is the untinted base blue"
 	)
 
@@ -168,7 +176,7 @@ func test_will_bar_tints_by_disposition_band() -> void:
 	await get_tree().process_frame
 	_assert_color(
 		_fill_color(actor, "WillBar"),
-		Actor.WILL_BAR_FRIENDLY_COLOR,
+		_WILL_BAR_FRIENDLY_COLOR,
 		"a fully friendly square's will bar reads green"
 	)
 
@@ -176,7 +184,7 @@ func test_will_bar_tints_by_disposition_band() -> void:
 	await get_tree().process_frame
 	_assert_color(
 		_fill_color(actor, "WillBar"),
-		Actor.WILL_BAR_HOSTILE_COLOR,
+		_WILL_BAR_HOSTILE_COLOR,
 		"a fully hostile square's will bar reads red"
 	)
 

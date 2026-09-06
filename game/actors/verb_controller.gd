@@ -379,7 +379,9 @@ func _focus(target: Actor, on: Actor) -> void:
 ## already generalizes for the player's aim and the enemy's own target search.
 func _nearest_other_hostile(exclude: Actor) -> Actor:
 	return exclude.nearest_peer_in_range(
-		INF, func(other: Actor) -> bool: return other.disposition_kind() != "hostile"
+		INF,
+		func(other: Actor) -> bool:
+			return other == _actor or other.disposition_kind() != Actor.DISPOSITION_HOSTILE
 	)
 
 
@@ -426,7 +428,7 @@ func _hostiles_in_range() -> int:
 	for peer in _actor.peers():
 		var other: Actor = peer
 		if (
-			other.disposition_kind() == "hostile"
+			other.disposition_kind() == Actor.DISPOSITION_HOSTILE
 			and (
 				_actor.global_position.distance_to(other.global_position)
 				<= _perception_range(other)

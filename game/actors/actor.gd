@@ -28,6 +28,12 @@ const WILL_BAR_FILL_COLOR := Color("2e86de")
 const WILL_BAR_TRACK_COLOR := Color("1f2a3a")
 const WILL_BAR_FRIENDLY_COLOR := Color("27ae60")
 const WILL_BAR_HOSTILE_COLOR := Color("c0392b")
+## The contract's `target_kind` band names — the sole values `disposition_kind()`
+## returns, so every comparison against it spells the same constant rather than
+## its own copy of the literal.
+const DISPOSITION_HOSTILE := "hostile"
+const DISPOSITION_NEUTRAL := "neutral"
+const DISPOSITION_FRIENDLY := "friendly"
 
 @export var hp := 100.0
 @export var hp_max := 100.0
@@ -96,9 +102,9 @@ func _process(_delta: float) -> void:
 ## is an identity rather than a reading.
 func body_color() -> Color:
 	match disposition_kind():
-		"hostile":
+		DISPOSITION_HOSTILE:
 			return COLOR_HOSTILE
-		"friendly":
+		DISPOSITION_FRIENDLY:
 			return COLOR_FRIENDLY
 		_:
 			return COLOR_NEUTRAL
@@ -132,10 +138,10 @@ func will_percent() -> float:
 ## answer for a verb with no target, not a disposition band.
 func disposition_kind() -> String:
 	if disposition < -0.3:
-		return "hostile"
+		return DISPOSITION_HOSTILE
 	if disposition > 0.3:
-		return "friendly"
-	return "neutral"
+		return DISPOSITION_FRIENDLY
+	return DISPOSITION_NEUTRAL
 
 
 ## Half the body's width, read off the collision shape rather than a literal, so

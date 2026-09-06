@@ -108,6 +108,28 @@ func test_intimidate_above_half_hp_with_a_rumor_extracts_it() -> void:
 	)
 
 
+## Every other break-state test here targets an `EnemySquare`, whose overridden
+## `set_attention()` keeps `attack_target` in sync — so none of them exercises
+## the base `Actor.set_attention()` that `_focus()` actually depends on for a
+## `PlayerActor`, which has no such field to sync. B2's "one scripted
+## intimidate from the test enemy" wisdom-defense stub (ticket Comment 1).
+func test_intimidate_breaks_a_players_will_via_the_base_set_attention() -> void:
+	_player.will = 1.0
+	_player.disposition = 0.0
+	_player.wis = 0.0
+	_enemy.stamina_component.reset()
+	_enemy.cooldowns.clear()
+	var event: Dictionary = _enemy.verb_controller.resolve("intimidate", {"target": _player})
+
+	assert_array(ContractLoader.validate("event", event)).is_empty()
+	assert_str(_player.will_break_state).is_equal("flee")
+	(
+		assert_str(_player.attention_id)
+		. override_failure_message("the base Actor.set_attention() should just set attention_id")
+		. is_equal(_enemy.actor_id)
+	)
+
+
 ## The betrayed square turns on whatever hostile is nearest *it* — not on the
 ## deceiver, who is precisely who it stops watching.
 func test_deceive_breaks_into_betray_against_the_nearest_other_hostile() -> void:

@@ -85,7 +85,7 @@ func _is_revealed(other: Actor, observer_id: String) -> bool:
 		return false
 	if _reveal_raw_seen.get(other.actor_id) != raw:
 		_reveal_raw_seen[other.actor_id] = raw
-		var ttl_ms := other.verb_controller.social_params.observed_by_ttl_ms
+		var ttl_ms := owner_actor.verb_controller.social_params.observed_by_ttl_ms
 		_reveal_until_ms[other.actor_id] = Time.get_ticks_msec() + ttl_ms
 	return Time.get_ticks_msec() < int(_reveal_until_ms.get(other.actor_id, 0))
 
