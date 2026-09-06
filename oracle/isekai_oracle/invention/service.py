@@ -23,7 +23,7 @@ from dataclasses import asdict
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -39,8 +39,7 @@ from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
 from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
-from isekai_oracle.motifs.compiler import AnyMotif
-from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
 from isekai_oracle.services import credit_service
 from isekai_oracle.skills import validator
@@ -132,11 +131,24 @@ async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | 
     Called from the lifespan. A job stuck in ``running`` is the whole reason
     the table exists: the process that owned it died between the model
     answering and the skill landing, and nothing else remembers the call.
+
+    Resets every matched row to ``queued`` before scheduling it: ``_work``'s
+    claim only ever accepts a ``queued`` row, so a job already picked up by a
+    still-live task (this row genuinely ``running``, not orphaned) is simply
+    reclaimed as queued and then re-raced for -- ``_work``'s ``FOR UPDATE``
+    claim is what decides which of the resulting tasks, if more than one, is
+    the one that actually runs the pipeline. Scheduling a duplicate task for a
+    job already claimed is harmless; two tasks quietly granting the same skill
+    is not, which is what made this necessary in the first place.
     """
     result = await session.execute(
-        select(InventionJob.id).where(col(InventionJob.status).in_(sorted(UNFINISHED_STATUSES)))
+        update(InventionJob)
+        .where(col(InventionJob.status).in_(sorted(UNFINISHED_STATUSES)))
+        .values(status=JobStatus.QUEUED)
+        .returning(InventionJob.id)
     )
     job_ids = list(result.scalars().all())
+    await session.commit()
     for job_id in job_ids:
         _schedule(job_id, model_client)
     return len(job_ids)
@@ -171,8 +183,16 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
 
 
 async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None) -> None:
+    """Claim one job and drive it to a terminal status.
+
+    The claim only ever accepts a ``queued`` row: ``queued -> running`` is a
+    real transition, so of two tasks racing the ``FOR UPDATE`` lock on the
+    same row, the second to acquire it always re-reads ``running`` and bails
+    here. Accepting ``running`` too (as if it might still be unclaimed) is
+    exactly the gap that let two tasks both run the pipeline and both grant.
+    """
     job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
-    if job is None or job.status not in UNFINISHED_STATUSES:
+    if job is None or job.status != JobStatus.QUEUED:
         return
 
     job.status = JobStatus.RUNNING
@@ -194,14 +214,14 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         )
         return
 
-    outcome = _judge(raw, crossing, job.prompt_hash)
+    outcome = await asyncio.to_thread(_judge, raw, crossing, job.prompt_hash)
     job.response_json = {"raw": raw, "document": outcome.document}
     job.balance_code = outcome.balance_code
     job.balance_delta = outcome.balance_delta
 
     if outcome.skill is None:
-        await _terminate(session, job, JobStatus.REJECTED, error=outcome.error)
-        LOGGER.info("invention_job_rejected", extra=_job_context(job) | {"reason": outcome.reason})
+        await _terminate(session, job, JobStatus.REJECTED, error=outcome.message)
+        LOGGER.info("invention_job_rejected", extra=_job_context(job) | {"reason": outcome.message})
         return
 
     await _grant(session, job, crossing, outcome.skill)
@@ -214,15 +234,14 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
 
 @dataclasses.dataclass(frozen=True)
 class _Outcome:
-    """What judging one response decided. ``reason`` is ``None`` only on a grant."""
+    """What judging one response decided. ``message`` is ``None`` only on a grant."""
 
     document: dict[str, Any] | None = None
     skill: Skill | None = None
     power_total: float = 0.0
     balance_code: str | None = None
     balance_delta: float | None = None
-    error: str | None = None
-    reason: str | None = None
+    message: str | None = None
 
 
 def _judge(raw: str, crossing: MotifCrossing, prompt_hash: str) -> _Outcome:
@@ -235,13 +254,13 @@ def _judge(raw: str, crossing: MotifCrossing, prompt_hash: str) -> _Outcome:
             prompt_hash=prompt_hash,
         )
     except ValueError as exc:  # JSONDecodeError is one of these
-        return _Outcome(error=f"unparseable: {exc}", reason=f"unparseable: {exc}")
+        return _Outcome(message=f"unparseable: {exc}")
 
     result = validator.validate(document, difficulty_tier=crossing.difficulty_tier, lineage_depth=LINEAGE_DEPTH)
     if result.accepted is None:
         # Already logged once inside the validator; this only carries it onto the row.
         errors = "; ".join(f"{error.code} at {error.path}: {error.message}" for error in result.errors)
-        return _Outcome(document=document, error=errors, reason=errors)
+        return _Outcome(document=document, message=errors)
 
     low_tier, high_tier = balance_tiers(crossing)
     verdicts = [
@@ -251,13 +270,11 @@ def _judge(raw: str, crossing: MotifCrossing, prompt_hash: str) -> _Outcome:
     recorded = harsher_verdict(*verdicts)
 
     if not all(verdict.accepted for verdict in verdicts):
-        reason = f"{recorded.code}/{recorded.delta:.4f}"
         return _Outcome(
             document=document,
             balance_code=recorded.code,
             balance_delta=recorded.delta,
-            error=reason,
-            reason=reason,
+            message=f"{recorded.code}/{recorded.delta:.4f}",
         )
 
     return _Outcome(
@@ -324,7 +341,7 @@ async def _prompt_input_for(session: AsyncSession, crossing: MotifCrossing) -> P
     """
     proficiencies = await credit_service.get_verb_proficiencies(session, crossing.actor)
     return PromptInput(
-        motif=_shipped_motif(crossing.motif_id),
+        motif=shipped_motif(crossing.motif_id),
         existing_skills=await _existing_skills(session, crossing.actor),
         attribute_profile=attribute_means(proficiencies),
         world_flavor=settings.world_flavor,
@@ -336,14 +353,6 @@ async def _existing_skills(session: AsyncSession, actor: str) -> list[Skill]:
         select(GrantedSkill).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
     )
     return [Skill.model_validate(row.skill_json) for row in result.scalars().all()]
-
-
-def _shipped_motif(motif_id: str) -> AnyMotif:
-    for compiled in load_shipped_motifs():
-        if compiled.motif.id == motif_id:
-            return compiled.motif
-    msg = f"{motif_id!r} is not a shipped motif"
-    raise LookupError(msg)
 
 
 def _job_context(job: InventionJob) -> dict[str, Any]:
