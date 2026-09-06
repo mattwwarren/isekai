@@ -1,0 +1,5 @@
+{
+  "_reason": "every envelope carries a payload, even a hello; an absent one is a truncated frame, not an empty one",
+  "type": "hello",
+  "seq": 1
+}

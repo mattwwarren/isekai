@@ -1,0 +1,322 @@
+"""The one raw WebSocket the oracle serves (RFC 0001 C1, D-LINK).
+
+The route is driven over its ASGI interface directly rather than through
+Starlette's ``TestClient``: that client runs the app on a portal thread with an
+event loop of its own, and this suite's engine is bound to the loop the test
+itself runs on. Everything below therefore stays on one loop, and no test opens
+a real socket (D-LLM's sibling rule for the link: R9).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+from collections.abc import AsyncGenerator, Callable
+from http import HTTPStatus
+from types import TracebackType
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
+from isekai_oracle.contract.common import Verb
+from isekai_oracle.core.config import settings
+from isekai_oracle.db.session import get_session
+from isekai_oracle.main import app
+from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.motifs.engine import MotifEngine
+from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.services import credit_service, link_service
+from isekai_oracle.tests.helpers.events import make_event
+
+RECEIVE_TIMEOUT_S = 5.0
+
+SKILL_DOCUMENT: dict[str, Any] = {
+    "id": "skill:tide-step",
+    "name": "Tide Step",
+    "flavor": "The roll that outlasts the swing.",
+    "lineage": [],
+    "trigger": "crowd_intimidate",
+    "effects": [
+        {"target": "verb.dodge.window_ms", "op": "add", "value": 30, "when": None, "duration": "instant"}
+    ],
+    "costs": {},
+    "decay_class": "normal",
+    "provenance": {
+        "motif_id": "crowd_intimidate",
+        "event_ids": ["event:1"],
+        "prompt_hash": "sha256:8f1c0b2d4e6a7931",
+    },
+    "proficiency": 0,
+}
+
+
+class LinkSocket:
+    """A websocket client for one link connection, spoken over raw ASGI."""
+
+    def __init__(self, application: FastAPI, path: str, headers: dict[str, str]) -> None:
+        self._app = application
+        self._scope: dict[str, Any] = {
+            "type": "websocket",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "scheme": "ws",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": b"",
+            "root_path": "",
+            "headers": [(name.lower().encode(), value.encode()) for name, value in headers.items()],
+            "client": ("linktest", 50000),
+            "server": ("testserver", 80),
+            "subprotocols": [],
+            "state": {},
+        }
+        self._inbound: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._outbound: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._task: asyncio.Task[None] | None = None
+
+    async def __aenter__(self) -> LinkSocket:
+        await self._inbound.put({"type": "websocket.connect"})
+        self._task = asyncio.create_task(self._app(self._scope, self._inbound.get, self._outbound.put))
+        return self
+
+    async def __aexit__(
+        self, _exc_type: type[BaseException] | None, _exc: BaseException | None, _tb: TracebackType | None
+    ) -> None:
+        await self._inbound.put({"type": "websocket.disconnect", "code": 1000})
+        if self._task is not None:
+            with contextlib.suppress(TimeoutError, asyncio.CancelledError):
+                await asyncio.wait_for(self._task, RECEIVE_TIMEOUT_S)
+
+    async def receive(self) -> dict[str, Any]:
+        async with asyncio.timeout(RECEIVE_TIMEOUT_S):
+            return await self._outbound.get()
+
+    async def accepted(self) -> bool:
+        return (await self.receive())["type"] == "websocket.accept"
+
+    async def send(self, document: dict[str, Any]) -> None:
+        await self._inbound.put({"type": "websocket.receive", "text": json.dumps(document)})
+
+    async def send_text(self, text: str) -> None:
+        await self._inbound.put({"type": "websocket.receive", "text": text})
+
+    async def receive_json(self) -> dict[str, Any]:
+        message = await self.receive()
+        assert message["type"] == "websocket.send", message
+        document: dict[str, Any] = json.loads(message["text"])
+        return document
+
+
+@pytest.fixture
+async def link_app(
+    engine: AsyncEngine, session_maker: async_sessionmaker[AsyncSession]
+) -> AsyncGenerator[FastAPI]:
+    """The real app, wired to this worker's database, with the motif engine loaded.
+
+    Mirrors the ``client`` fixture's app.state/dependency plumbing; the HTTP
+    middleware it also installs is irrelevant here because every one of them is
+    a ``BaseHTTPMiddleware``, which passes a non-http scope straight through.
+    """
+
+    async def get_session_override() -> AsyncGenerator[AsyncSession]:
+        async with session_maker() as db:
+            yield db
+
+    app.state.engine = engine
+    app.state.async_session_maker = session_maker
+    app.dependency_overrides[get_session] = get_session_override
+    link_service.configure(MotifEngine(load_shipped_motifs()))
+    link_service.reset()
+    yield app
+    link_service.reset()
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def open_link(link_app: FastAPI) -> Callable[..., LinkSocket]:
+    def _open(*, world: str | None = None, token: str | None = None) -> LinkSocket:
+        headers = {} if token is None else {"X-Isekai-Token": token}
+        return LinkSocket(link_app, f"/worlds/{world or settings.world_id}/link", headers)
+
+    return _open
+
+
+@pytest.fixture
+def actor(actor_factory: Callable[[], str]) -> str:
+    return actor_factory()
+
+
+async def _grant_row(session: AsyncSession, actor: str, skill_id: str) -> None:
+    session.add(
+        GrantedSkill(
+            id=skill_id,
+            actor=actor,
+            skill_json={**SKILL_DOCUMENT, "id": skill_id},
+            motif_id="crowd_intimidate",
+            crossing_json={},
+            prompt_hash="sha256:8f1c0b2d4e6a7931",
+        )
+    )
+    await session.commit()
+
+
+def _event_frame(seq: int, actor: str, t_ms: int = 0) -> dict[str, Any]:
+    event = make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=t_ms)
+    return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
+
+
+def _hello_frame(seq: int, last_ack: int = 0) -> dict[str, Any]:
+    return {"type": "hello", "seq": seq, "payload": {"world": settings.world_id, "last_ack": last_ack}}
+
+
+class TestHandshake:
+    async def test_a_rejected_token_never_upgrades_the_socket(
+        self, open_link: Callable[..., LinkSocket], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_token", "a-shared-secret")
+
+        async with open_link(token="nope") as socket:
+            first = await socket.receive()
+
+        assert first["type"] != "websocket.accept"
+        assert first.get("status") == HTTPStatus.UNAUTHORIZED
+
+    async def test_a_matching_token_is_accepted(
+        self, open_link: Callable[..., LinkSocket], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_token", "a-shared-secret")
+
+        async with open_link(token="a-shared-secret") as socket:
+            assert await socket.accepted()
+
+    async def test_an_unknown_world_closes_the_socket(self, open_link: Callable[..., LinkSocket]) -> None:
+        async with open_link(world="some-other-world") as socket:
+            messages = [await socket.receive()]
+            if messages[0]["type"] == "websocket.accept":
+                messages.append(await socket.receive())
+
+        assert messages[-1]["type"] == "websocket.close"
+
+    async def test_a_hello_is_answered_with_the_oracles_own_hello(
+        self, open_link: Callable[..., LinkSocket]
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1))
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "hello"
+        assert reply["payload"]["world"] == settings.world_id
+        assert reply["payload"]["last_ack"] == 0
+        assert reply["seq"] >= 1
+
+
+class TestMalformedFrames:
+    async def test_unparseable_text_closes_with_a_policy_violation(
+        self, open_link: Callable[..., LinkSocket]
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send_text("this is not an envelope")
+            closed = await socket.receive()
+
+        assert closed["type"] == "websocket.close"
+        assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
+
+    async def test_an_envelope_outside_the_grammar_closes_with_a_policy_violation(
+        self, open_link: Callable[..., LinkSocket]
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send({"type": "ping", "seq": 1, "payload": {}})
+            closed = await socket.receive()
+
+        assert closed["type"] == "websocket.close"
+        assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
+
+
+class TestEventRoundTrip:
+    async def test_an_event_is_acknowledged_cumulatively(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor, t_ms=0))
+            first = await socket.receive_json()
+            await socket.send(_event_frame(2, actor, t_ms=1000))
+            second = await socket.receive_json()
+
+        assert first["type"] == "ack"
+        assert first["payload"]["seq"] == 1
+        assert second["payload"]["seq"] == 2
+
+    async def test_the_ingested_event_reaches_proficiency(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            await socket.receive_json()
+
+        assert await credit_service.get_verb_proficiencies(session, actor) != {}
+
+
+class TestGrantDelivery:
+    async def test_a_hello_resends_every_grant_no_ack_has_covered(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        await _grant_row(session, actor, "skill:tide-step")
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            await socket.receive_json()
+            first_grant = await socket.receive_json()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1))
+            await socket.receive_json()
+            resent = await socket.receive_json()
+
+        assert first_grant["type"] == "grant"
+        assert first_grant["payload"]["actor"] == actor
+        assert first_grant["payload"]["skill"]["id"] == "skill:tide-step"
+        assert resent["type"] == "grant"
+        assert resent["payload"]["skill"]["id"] == "skill:tide-step"
+        assert resent["seq"] > first_grant["seq"]
+
+    async def test_an_ack_covering_the_grants_seq_stops_the_resend(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        await _grant_row(session, actor, "skill:tide-step")
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            await socket.receive_json()
+            grant = await socket.receive_json()
+            await socket.send({"type": "ack", "seq": 2, "payload": {"seq": grant["seq"]}})
+            await socket.send(_hello_frame(3))
+            reply = await socket.receive_json()
+            with pytest.raises(TimeoutError):
+                await socket.receive_json()
+
+        assert reply["type"] == "hello"
+
+    async def test_a_grant_is_not_marked_delivered_at_dispatch(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        await _grant_row(session, actor, "skill:tide-step")
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            await socket.receive_json()
+            await socket.receive_json()
+
+        assert await link_service.undelivered_grants(session, [actor]) != []

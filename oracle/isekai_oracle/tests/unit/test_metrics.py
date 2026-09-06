@@ -12,6 +12,8 @@ from isekai_oracle.core.metrics import (
     activity_log_entries_created,
     database_query_duration_seconds,
     document_upload_size_bytes,
+    link_event_roundtrip_ms,
+    link_events_total,
     memberships_created_total,
     metrics_app,
     organizations_created_total,
@@ -80,6 +82,15 @@ class TestCounterMetrics:
         # Only the create counter should increment
         assert counter_create._value.get() == before_create + 1
         assert counter_delete._value.get() == before_delete
+
+    def test_link_events_total_increments(self) -> None:
+        counter = link_events_total.labels(world="test_link_world")
+        before = counter._value.get()
+
+        counter.inc()
+
+        after = counter._value.get()
+        assert after == before + 1
 
     def test_counter_inc_by_value(self) -> None:
         counter = users_created_total.labels(environment="test_inc_value")
@@ -161,6 +172,13 @@ class TestHistogramMetrics:
         database_query_duration_seconds.labels(query_type="insert").observe(0.02)
         database_query_duration_seconds.labels(query_type="update").observe(0.03)
         database_query_duration_seconds.labels(query_type="delete").observe(0.04)
+
+    def test_link_event_roundtrip_ms_observes(self) -> None:
+        histogram = link_event_roundtrip_ms.labels(world="test_link_world")
+
+        # Should not raise an error for any bucket, in or out of range
+        for milliseconds in (0.5, 5, 25, 250, 5000):
+            histogram.observe(milliseconds)
 
     def test_database_query_duration_various_durations(self) -> None:
         histogram = database_query_duration_seconds.labels(query_type="test_durations")
