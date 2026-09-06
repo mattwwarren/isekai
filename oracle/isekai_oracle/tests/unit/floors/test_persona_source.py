@@ -10,6 +10,7 @@ import json
 
 import pytest
 
+from isekai_oracle.floors import persona_source as persona_source_module
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
 
 FLAVOR = PersonaFlavor(floor=3, room_kind="chamber", archetype="lamplighter", rumor_hints=())
@@ -57,6 +58,25 @@ def test_the_fixture_declares_its_provenance_and_never_leaks_it(source: Recorded
     assert isinstance(raw["_provenance"], str)
     assert raw["_provenance"].strip()
     assert raw["_provenance"] not in source.personas(seed=1, count=5, flavor=FLAVOR)
+
+
+def test_never_calls_the_process_randomized_builtin_hash(
+    source: RecordedPersonaSource, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``hash(str)`` is salted per-process (``PYTHONHASHSEED``); the fixture's
+    selection must be stable across runs, so it uses ``zlib.crc32`` instead.
+    Neither existing determinism test can tell the two apart within a single
+    pytest process, where ``hash(str)`` happens to be stable for the run --
+    this one makes the dependency unmistakable by breaking ``hash`` itself.
+    """
+
+    def _raise(_: object) -> int:
+        msg = "hash() must not be called by RecordedPersonaSource.personas"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(persona_source_module, "hash", _raise, raising=False)
+
+    assert source.personas(seed=7, count=3, flavor=FLAVOR)
 
 
 def test_more_personas_than_the_fixture_holds_are_served_by_cycling(source: RecordedPersonaSource) -> None:
