@@ -3,27 +3,23 @@
 ``ingest_batch``'s return type is load-bearing across the motif-persistence
 suites, so fire-level detail is exposed through an optional sink instead of by
 widening it. The sink is synchronous and in-memory -- it makes no durability
-claim of its own, which is why the log line it feeds is emitted after the
-batch's own commit, alongside the two ``log_persisted`` calls.
+claim of its own, and ``ingest_batch`` logs nothing on its behalf: the real
+persistence event is ``skill_service.credit_fires``'s own
+``skill_proficiency_credited`` log, logged from whichever transaction actually
+credits a fire.
 """
 
 from __future__ import annotations
 
-import logging
-
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.motifs import engine as engine_module
 from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number
 
 MOTIF_ID = "low-hp-dodge"
-FIRES_LOG = "skill_fires_ingested"
 
 
 def _motif() -> CompiledMotif:
@@ -105,48 +101,3 @@ class TestOnFireSink:
         )
 
         assert [fire.t_ms for fire in collected] == [100, 200, 300]
-
-
-class TestFireLogging:
-    @pytest.mark.asyncio
-    async def test_a_batch_with_fires_logs_once(self, session: AsyncSession) -> None:
-        engine = MotifEngine([_motif()])
-
-        with capture_logs(engine_module.LOGGER, level=logging.INFO) as records:
-            await engine.ingest_batch(session, [_matching("player:log", 0), _matching("player:log", 100)])
-
-        logged = [record for record in records if record.getMessage() == FIRES_LOG]
-        assert len(logged) == 1
-        assert logged_number(logged[0], "fires") == 2
-
-    @pytest.mark.asyncio
-    async def test_a_batch_with_no_fires_logs_nothing(self, session: AsyncSession) -> None:
-        engine = MotifEngine([_motif()])
-
-        with capture_logs(engine_module.LOGGER, level=logging.INFO) as records:
-            await engine.ingest_batch(session, [_non_matching("player:silent", 0)])
-
-        assert FIRES_LOG not in logged_events(records)
-
-    @pytest.mark.asyncio
-    async def test_an_empty_batch_logs_nothing(self, session: AsyncSession) -> None:
-        engine = MotifEngine([_motif()])
-
-        with capture_logs(engine_module.LOGGER, level=logging.INFO) as records:
-            await engine.ingest_batch(session, [])
-
-        assert FIRES_LOG not in logged_events(records)
-
-    @pytest.mark.asyncio
-    async def test_the_log_line_names_the_actors_and_motifs(self, session: AsyncSession) -> None:
-        engine = MotifEngine([_motif()])
-
-        with capture_logs(engine_module.LOGGER, level=logging.INFO) as records:
-            await engine.ingest_batch(
-                session,
-                [_matching("player:a", 0), _matching("player:b", 100), make_event(actor="player:a", verb=Verb.STRIKE)],
-            )
-
-        logged = next(record for record in records if record.getMessage() == FIRES_LOG)
-        assert logged.__dict__["actor"] == ["player:a", "player:b"]
-        assert logged.__dict__["motifs"] == [MOTIF_ID]

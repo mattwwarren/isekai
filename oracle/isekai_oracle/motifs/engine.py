@@ -21,7 +21,6 @@ from dataclasses import dataclass, field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.event import Event
-from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker, TrackedState
@@ -205,16 +204,6 @@ class MotifEngine:
         if hit_pairs:
             motif_tracker_service.log_persisted(sorted(hit_pairs))
         actor_window_service.log_persisted(written_windows)
-        if fires:
-            LOGGER.info(
-                "skill_fires_ingested",
-                extra={
-                    **get_logging_context(),
-                    "actor": sorted({fire.actor for fire in fires}),
-                    "motifs": sorted({fire.motif_id for fire in fires}),
-                    "fires": len(fires),
-                },
-            )
         return crossings
 
 
