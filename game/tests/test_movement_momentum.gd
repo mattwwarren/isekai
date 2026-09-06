@@ -32,6 +32,21 @@ func test_walking_caps_below_sprinting() -> void:
 	assert_bool(sneak < walk).is_true()
 
 
+## speed_scale is what EnemySquare's approach state uses to move at a fraction
+## of a walk without inventing a fourth Mode; the multiplier itself has no
+## other direct coverage.
+func test_speed_scale_multiplies_the_mode_ceiling() -> void:
+	var component: MovementComponent = auto_free(TestSupport.make_movement_component())
+	var params := component.movement_params
+	component.mode = MovementComponent.Mode.WALK
+	component.speed_scale = 0.5
+	(
+		assert_float(component.max_speed())
+		. override_failure_message("speed_scale should scale the mode ceiling directly")
+		. is_equal_approx(params.walk_max_speed * 0.5, 0.001)
+	)
+
+
 func test_velocity_decays_at_the_configured_friction() -> void:
 	var component: MovementComponent = auto_free(TestSupport.make_movement_component())
 	var params := component.movement_params
