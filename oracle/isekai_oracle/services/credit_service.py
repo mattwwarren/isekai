@@ -1,6 +1,6 @@
 """Event ingest and proficiency persistence (RFC 0001 D-CREDIT, R9).
 
-The math lives in :mod:`isekai_oracle.services.credit`; this module owns only
+The math lives in :mod:`isekai_oracle.domain.credit`; this module owns only
 the ordering, the idempotency ledger, the row locks, and the writes.
 
 Ingest also advances each actor's recorded depth, which is what tells the
@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
@@ -26,11 +26,11 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import verb_proficiency_updates_total
 from isekai_oracle.db import session as db_session
+from isekai_oracle.domain.credit import proficiency_from_use_count, use_count_delta
 from isekai_oracle.floors.service import on_floor_entered
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta, VerbProficiency
-from isekai_oracle.services.credit import proficiency_from_use_count, use_count_delta
 
 LOGGER = logging.getLogger(__name__)
 
@@ -48,59 +48,47 @@ def _group_by_actor(events: list[Event]) -> dict[str, list[Event]]:
     return {actor: sorted(actor_events, key=lambda event: event.t_ms) for actor, actor_events in grouped.items()}
 
 
-async def _claim_event(session: AsyncSession, event_id: str) -> bool:
-    """Record ``event_id`` in the ledger, returning False if already present.
-
-    ``ON CONFLICT DO NOTHING ... RETURNING`` makes the check and the claim one
-    statement, so two concurrent ingest calls carrying the same event cannot
-    both decide they are the first.
-    """
-    statement = (
-        pg_insert(IngestedEvent)
-        .values(event_id=event_id)
-        .on_conflict_do_nothing(index_elements=["event_id"])
-        .returning(col(IngestedEvent.event_id))
-    )
-    result = await session.execute(statement)
-    return result.scalar_one_or_none() is not None
-
-
-async def _lock_proficiency_row(session: AsyncSession, actor: str, verb: Verb) -> VerbProficiency:
-    """Fetch the ``(actor, verb)`` row under ``SELECT ... FOR UPDATE``, creating it first.
+async def _lock_rows(session: AsyncSession, pairs: list[tuple[str, Verb]]) -> dict[tuple[str, Verb], VerbProficiency]:
+    """Lock every ``(actor, verb)`` row in ``pairs``, sorted internally, in two statements.
 
     The insert is the same claim idiom as the ledger: it settles the first-write
-    race so the following select is guaranteed a row to lock. Holding that lock
-    for the read-modify-write is what keeps two ingest paths (a live stream and
-    a backfill, say) from losing one another's ``use_count`` increment.
-    """
-    await session.execute(
-        pg_insert(VerbProficiency)
-        .values(actor=actor, verb=verb, use_count=0.0, proficiency=proficiency_from_use_count(0.0))
-        .on_conflict_do_nothing(index_elements=["actor", "verb"])
-    )
-    result = await session.execute(
-        select(VerbProficiency)
-        .where(col(VerbProficiency.actor) == actor, col(VerbProficiency.verb) == verb)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    row: VerbProficiency = result.scalar_one()
-    return row
-
-
-async def _lock_rows(session: AsyncSession, pairs: list[tuple[str, Verb]]) -> dict[tuple[str, Verb], VerbProficiency]:
-    """Lock every ``(actor, verb)`` row in ``pairs``, sorted internally.
+    race so the following select is guaranteed a row to lock. Holding those
+    locks for the read-modify-write is what keeps two ingest paths (a live
+    stream and a backfill, say) from losing one another's ``use_count``
+    increment.
 
     Sorting inside the function (mirroring ``_claim_events``) means any
     caller, present or future, gets the deadlock-safety guarantee regardless
     of what order it passes ``pairs`` in: two concurrent ``ingest`` batches
     that both lock through this function can never form the circular wait a
-    Postgres deadlock needs.
+    Postgres deadlock needs. The order is now the select's ``ORDER BY``, which
+    Postgres locks rows in, rather than a Python loop -- so the guarantee
+    survives the batching that removed the per-pair round trip.
     """
-    locked: dict[tuple[str, Verb], VerbProficiency] = {}
-    for actor, verb in sorted(pairs, key=lambda pair: (pair[0], pair[1].value)):
-        locked[(actor, verb)] = await _lock_proficiency_row(session, actor, verb)
-    return locked
+    if not pairs:
+        # values([]) compiles to INSERT ... DEFAULT VALUES, a real one-row
+        # insert of column defaults, so an empty batch cannot be left to the
+        # statement to no-op.
+        return {}
+    sorted_pairs = sorted(pairs, key=lambda pair: (pair[0], pair[1].value))
+    await session.execute(
+        pg_insert(VerbProficiency)
+        .values(
+            [
+                {"actor": actor, "verb": verb, "use_count": 0.0, "proficiency": proficiency_from_use_count(0.0)}
+                for actor, verb in sorted_pairs
+            ]
+        )
+        .on_conflict_do_nothing(index_elements=["actor", "verb"])
+    )
+    result = await session.execute(
+        select(VerbProficiency)
+        .where(tuple_(col(VerbProficiency.actor), col(VerbProficiency.verb)).in_(sorted_pairs))
+        .order_by(col(VerbProficiency.actor), col(VerbProficiency.verb))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return {(row.actor, row.verb): row for row in result.scalars().all()}
 
 
 async def _lock_actor_progress_rows(session: AsyncSession, actors: set[str]) -> dict[str, ActorProgress]:
@@ -165,7 +153,12 @@ async def _generate_floors_below(floors: list[int]) -> None:
 
 
 async def _claim_events(session: AsyncSession, event_ids: set[str]) -> dict[str, bool]:
-    """Claim every event id in ``event_ids``, in canonical sorted order.
+    """Claim every event id in ``event_ids`` in one statement, in canonical sorted order.
+
+    ``ON CONFLICT DO NOTHING ... RETURNING`` makes the check and the claim
+    atomic, so two concurrent ingest calls carrying the same event cannot both
+    decide they are the first. Postgres inserts the rows in the order they are
+    given, so sorting the values is what fixes the claim order.
 
     Callers are responsible for passing the full id set (not pre-sorted): this
     function sorts internally, so two concurrent ``ingest`` calls sharing
@@ -173,22 +166,34 @@ async def _claim_events(session: AsyncSession, event_ids: set[str]) -> dict[str,
     the circular wait a Postgres deadlock needs — the same reasoning
     ``_lock_rows`` applies to ``verb_proficiency``.
     """
-    claimed: dict[str, bool] = {}
-    for event_id in sorted(event_ids):
-        claimed[event_id] = await _claim_event(session, event_id)
-    return claimed
+    if not event_ids:
+        # See _lock_rows: values([]) is an insert, not a no-op.
+        return {}
+    sorted_ids = sorted(event_ids)
+    result = await session.execute(
+        pg_insert(IngestedEvent)
+        .values([{"event_id": event_id} for event_id in sorted_ids])
+        .on_conflict_do_nothing(index_elements=["event_id"])
+        .returning(col(IngestedEvent.event_id))
+    )
+    won = set(result.scalars().all())
+    return {event_id: event_id in won for event_id in sorted_ids}
 
 
-async def _credit_event(event: Event, row: VerbProficiency) -> ProficiencyDelta:
-    """Apply one event's credit to its already-locked row and snapshot the result."""
+def _credit_event(event: Event, use_count: float) -> ProficiencyDelta:
+    """Snapshot one event's credit against the running total it applies to.
+
+    Pure: the row's new value is carried in the returned delta and written by
+    ``ingest``'s single bulk upsert, rather than mutated on an ORM instance for
+    the unit of work to flush one statement per row.
+    """
     credit = use_count_delta(event)
-    row.use_count += credit
-    row.proficiency = proficiency_from_use_count(row.use_count)
+    total = use_count + credit
     return ProficiencyDelta(
-        actor=row.actor,
-        verb=row.verb,
-        use_count=row.use_count,
-        proficiency=row.proficiency,
+        actor=event.actor,
+        verb=event.verb,
+        use_count=total,
+        proficiency=proficiency_from_use_count(total),
         credit=credit,
     )
 
@@ -238,11 +243,39 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
     pairs = list({(event.actor, event.verb) for event in surviving})
     locked_rows = await _lock_rows(session, pairs)
 
+    running = {key: row.use_count for key, row in locked_rows.items()}
     for event in surviving:
-        row = locked_rows[(event.actor, event.verb)]
-        deltas.append(await _credit_event(event, row))
+        key = (event.actor, event.verb)
+        delta = _credit_event(event, running[key])
+        running[key] = delta.use_count
+        deltas.append(delta)
 
     reached = _advance_progress(progress_rows, surviving)
+
+    if pairs:
+        upsert = pg_insert(VerbProficiency).values(
+            [
+                {
+                    "actor": actor,
+                    "verb": verb,
+                    "use_count": running[(actor, verb)],
+                    "proficiency": proficiency_from_use_count(running[(actor, verb)]),
+                }
+                for actor, verb in pairs
+            ]
+        )
+        await session.execute(
+            upsert.on_conflict_do_update(
+                index_elements=["actor", "verb"],
+                set_={"use_count": upsert.excluded.use_count, "proficiency": upsert.excluded.proficiency},
+            )
+        )
+        # Only the rows this statement wrote. expire_all() would also expire the
+        # ActorProgress instances in progress_rows, and a later same-session
+        # touch of one of those would need a lazy refresh AsyncSession cannot
+        # service synchronously.
+        for row in locked_rows.values():
+            session.expire(row)
 
     await session.commit()
 

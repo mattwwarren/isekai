@@ -9,30 +9,108 @@ can live in ``tests/unit``.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import event, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import Connection
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract.common import Outcome, Verb
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import verb_proficiency_updates_total
+from isekai_oracle.domain.credit import (
+    difficulty_weight,
+    proficiency_from_use_count,
+    use_count_delta,
+)
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.service import on_floor_entered
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import VerbProficiency
-from isekai_oracle.services.credit import (
-    difficulty_weight,
-    proficiency_from_use_count,
-    use_count_delta,
-)
+from isekai_oracle.services import credit_service
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
-from isekai_oracle.tests.helpers import capture_logs, logged_events, make_ctx, make_event
+from isekai_oracle.tests.helpers import StatementGate, capture_logs, logged_events, make_ctx, make_event
+
+GATE_TIMEOUT_SECONDS = 10.0
+LEDGER_STATEMENT_MARKER = "ingested_event"
+PROFICIENCY_STATEMENT_MARKER = "verb_proficiency"
+# The lock select, not the insert or the write that follows it. Matching on
+# "FOR UPDATE" would tie the barrier to the very clause these tests exist to
+# hold the code to: drop the lock and the gate would stop firing, turning a
+# lost update into a hang instead of a wrong total.
+PROFICIENCY_SELECT_MARKER = "SELECT verb_proficiency"
+
+BATCH_ACTORS = 8
+BATCH_VERBS = (Verb.DODGE, Verb.STRIKE, Verb.PARRY, Verb.OBSERVE, Verb.SNEAK)
+BATCH_REPEATS = 5
+# One bulk ledger claim, one bulk actor_progress insert and lock, one bulk
+# verb_proficiency insert, lock, and upsert -- six, plus slack. Fixed: it is a
+# function of ingest's shape, not of how many pairs or events the batch holds.
+INGEST_STATEMENT_CEILING = 10
+
+
+@dataclass(slots=True)
+class _StatementLog:
+    """Every statement issued on the test engine while the capture was live."""
+
+    statements: list[str] = field(default_factory=list)
+
+    def matching(self, marker: str) -> list[str]:
+        return [statement for statement in self.statements if marker in statement]
+
+
+@contextmanager
+def _capture_statements(engine: AsyncEngine) -> Iterator[_StatementLog]:
+    """Record statement text, where ``count_for_update_statements`` records only lock counts.
+
+    An N+1 in the ledger claim is an ordinary ``INSERT``, so counting
+    ``FOR UPDATE`` alone cannot see it.
+    """
+    log = _StatementLog()
+
+    def _on_execute(
+        _conn: Connection,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        log.statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _on_execute)
+    try:
+        yield log
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", _on_execute)
+
+
+async def _unlocked_progress_rows(session: AsyncSession, actors: set[str]) -> dict[str, ActorProgress]:
+    """``_lock_actor_progress_rows`` minus the row lock, for tests isolating verb_proficiency.
+
+    ``actor_progress`` is locked first and held to commit, so two same-actor
+    ingest calls are already fully serialized before either reaches
+    ``verb_proficiency``. Dropping that one lock is what lets a test observe
+    ``verb_proficiency`` contention at all; everything else stays real.
+    """
+    if not actors:
+        return {}
+    sorted_actors = sorted(actors)
+    await session.execute(
+        pg_insert(ActorProgress)
+        .values([{"actor": actor} for actor in sorted_actors])
+        .on_conflict_do_nothing(index_elements=["actor"])
+    )
+    result = await session.execute(select(ActorProgress).where(col(ActorProgress.actor).in_(sorted_actors)))
+    return {row.actor: row for row in result.scalars().all()}
 
 
 async def _row(session: AsyncSession, actor: str, verb: Verb) -> VerbProficiency | None:
@@ -247,11 +325,145 @@ class TestIngestOrdering:
         assert deltas[1].use_count == pytest.approx(use_count_delta(earlier_fail) + use_count_delta(later_success))
 
 
+class TestIngestBatching:
+    @pytest.mark.asyncio
+    async def test_statement_count_is_bounded_independent_of_pair_count(
+        self,
+        session: AsyncSession,
+        engine: AsyncEngine,
+        actor_factory: Callable[[], str],
+    ) -> None:
+        """Performance Reviewer (issue #7 Stage 3, deferred): no per-event or per-pair round trips.
+
+        ``floor=0`` holds every actor at their starting depth, so the
+        post-commit floor fan-out contributes no statements of its own and the
+        count is ingest's alone.
+        """
+        actors = [actor_factory() for _ in range(BATCH_ACTORS)]
+        ctx = make_ctx(floor=0)
+        events = [
+            make_event(actor=actor, verb=verb, t_ms=1000 * repeat, ctx=ctx)
+            for repeat in range(BATCH_REPEATS)
+            for actor in actors
+            for verb in BATCH_VERBS
+        ]
+
+        assert len(events) == BATCH_ACTORS * len(BATCH_VERBS) * BATCH_REPEATS
+        assert len({(one.actor, one.verb) for one in events}) == BATCH_ACTORS * len(BATCH_VERBS)
+
+        with _capture_statements(engine) as log:
+            deltas = await ingest(session, events)
+
+        assert len(deltas) == len(events)
+        assert len(log.statements) <= INGEST_STATEMENT_CEILING, log.statements
+
+
+class TestIngestConcurrentCredit:
+    @pytest.mark.asyncio
+    async def test_concurrent_batches_on_one_pair_do_not_lose_an_update(
+        self,
+        engine: AsyncEngine,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+        actor_factory: Callable[[], str],
+    ) -> None:
+        """Data Safety Reviewer (issue #7 Stage 3, deferred): the row lock, not luck,
+        serializes the read-modify-write on one ``(actor, verb)`` pair.
+
+        A committed warm-up ingest creates the row first, so neither concurrent
+        session blocks on the other's ``INSERT ... ON CONFLICT DO NOTHING`` and
+        the only contention left is the lock under test. The barrier holds
+        session 1's commit open until session 2's lock statement is in flight,
+        so the two genuinely overlap rather than merely being launched
+        together. Drop ``with_for_update`` from ``_lock_rows`` and this test
+        reports the later writer's total instead of the sum.
+        """
+        actor = actor_factory()
+        async with session_maker() as warmup_session:
+            warmup_deltas = await ingest(warmup_session, [make_event(actor=actor, verb=Verb.DODGE, t_ms=100)])
+        baseline = warmup_deltas[0].use_count
+
+        monkeypatch.setattr(credit_service, "_lock_actor_progress_rows", _unlocked_progress_rows)
+
+        event_1 = make_event(actor=actor, verb=Verb.DODGE, t_ms=1000)
+        event_2 = make_event(
+            actor=actor, verb=Verb.DODGE, t_ms=2000, ctx=make_ctx(hp_pct=20.0, telegraph_tier=2, enemies_in_range=3)
+        )
+
+        gate = StatementGate(engine)
+        async with session_maker() as session_1, session_maker() as session_2:
+            fired = gate.event_for(await session_2.connection(), statement_contains=PROFICIENCY_SELECT_MARKER)
+            lock_rows = credit_service._lock_rows
+
+            async def _gated_lock_rows(
+                session: AsyncSession, pairs: list[tuple[str, Verb]]
+            ) -> dict[tuple[str, Verb], VerbProficiency]:
+                rows = await lock_rows(session, pairs)
+                if session is session_1:
+                    await fired.wait()
+                return rows
+
+            monkeypatch.setattr(credit_service, "_lock_rows", _gated_lock_rows)
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(ingest(session_1, [event_1]), ingest(session_2, [event_2])),
+                    timeout=GATE_TIMEOUT_SECONDS,
+                )
+            finally:
+                gate.remove_all()
+
+        async with session_maker() as verify_session:
+            row = await _row(verify_session, actor, Verb.DODGE)
+
+        assert row is not None
+        expected = baseline + use_count_delta(event_1) + use_count_delta(event_2)
+        assert row.use_count == pytest.approx(expected)
+        assert row.proficiency == pytest.approx(proficiency_from_use_count(expected))
+
+
+class TestIngestDuplicateBatchTakesNoLock:
+    @pytest.mark.asyncio
+    async def test_an_all_duplicate_batch_neither_locks_nor_blocks(
+        self,
+        engine: AsyncEngine,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: Callable[[], str],
+    ) -> None:
+        """Reviewers (issue #7 Stage 3 round 3, deferred): duplicate detection runs before
+        locking, so a pure backfill replay takes no ``verb_proficiency`` lock at all.
+
+        Proven both ways: the replay issues no ``verb_proficiency`` statement,
+        and it completes while another session holds a real lock on the very
+        pair it would otherwise have wanted -- a replay that still locked would
+        block there until the timeout.
+        """
+        actor = actor_factory()
+        replayed = make_event(actor=actor, verb=Verb.DODGE)
+        async with session_maker() as first_session:
+            await ingest(first_session, [replayed])
+
+        async with session_maker() as holder_session, session_maker() as replay_session:
+            await credit_service._lock_rows(holder_session, [(actor, Verb.DODGE)])
+
+            with _capture_statements(engine) as log:
+                deltas = await asyncio.wait_for(
+                    ingest(replay_session, [replayed]),
+                    timeout=GATE_TIMEOUT_SECONDS,
+                )
+
+            await holder_session.rollback()
+
+        assert deltas == []
+        assert log.matching(PROFICIENCY_STATEMENT_MARKER) == []
+
+
 class TestIngestLockOrdering:
     @pytest.mark.asyncio
     async def test_reversed_pair_order_batches_do_not_deadlock(
         self,
+        engine: AsyncEngine,
         session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
         actor_factory: Callable[[], str],
     ) -> None:
         """MUST_FIX (issue #7 Stage 3, Comment 6): concurrent batches touching the
@@ -263,8 +475,28 @@ class TestIngestLockOrdering:
         ``ingest`` now locks every distinct pair in the batch in one sorted
         order up front, so two concurrent batches always agree on lock order
         regardless of their own event order, ruling the cycle out.
+
+        The barrier is what makes that claim testable: launching both batches
+        with ``asyncio.gather`` alone leaves it to the event loop whether they
+        ever overlap, so the test passed just as happily when they did not.
+        Session 1 now holds its locks until session 2's own lock statement is
+        in flight, so the two provably contend.
         """
         actor = actor_factory()
+        # Both rows are created and committed first, so the contention observed
+        # below is the row lock rather than a first-writer INSERT race.
+        async with session_maker() as warmup_session:
+            warmup_deltas = await ingest(
+                warmup_session,
+                [
+                    make_event(actor=actor, verb=Verb.DODGE, t_ms=100),
+                    make_event(actor=actor, verb=Verb.STRIKE, t_ms=200),
+                ],
+            )
+        baseline = {delta.verb: delta.use_count for delta in warmup_deltas}
+
+        monkeypatch.setattr(credit_service, "_lock_actor_progress_rows", _unlocked_progress_rows)
+
         # Batch 1 sees DODGE before STRIKE (by t_ms); batch 2 sees STRIKE
         # before DODGE - the reversed relative pair order Comment 6 names.
         batch_1 = [
@@ -276,11 +508,27 @@ class TestIngestLockOrdering:
             make_event(actor=actor, verb=Verb.DODGE, t_ms=2000),
         ]
 
+        gate = StatementGate(engine)
         async with session_maker() as session_1, session_maker() as session_2:
-            deltas_1, deltas_2 = await asyncio.gather(
-                ingest(session_1, batch_1),
-                ingest(session_2, batch_2),
-            )
+            fired = gate.event_for(await session_2.connection(), statement_contains=PROFICIENCY_SELECT_MARKER)
+            lock_rows = credit_service._lock_rows
+
+            async def _gated_lock_rows(
+                session: AsyncSession, pairs: list[tuple[str, Verb]]
+            ) -> dict[tuple[str, Verb], VerbProficiency]:
+                rows = await lock_rows(session, pairs)
+                if session is session_1:
+                    await fired.wait()
+                return rows
+
+            monkeypatch.setattr(credit_service, "_lock_rows", _gated_lock_rows)
+            try:
+                deltas_1, deltas_2 = await asyncio.wait_for(
+                    asyncio.gather(ingest(session_1, batch_1), ingest(session_2, batch_2)),
+                    timeout=GATE_TIMEOUT_SECONDS,
+                )
+            finally:
+                gate.remove_all()
 
         assert len(deltas_1) == 2
         assert len(deltas_2) == 2
@@ -291,8 +539,8 @@ class TestIngestLockOrdering:
 
         assert row_dodge is not None
         assert row_strike is not None
-        expected_dodge = use_count_delta(batch_1[0]) + use_count_delta(batch_2[1])
-        expected_strike = use_count_delta(batch_1[1]) + use_count_delta(batch_2[0])
+        expected_dodge = baseline[Verb.DODGE] + use_count_delta(batch_1[0]) + use_count_delta(batch_2[1])
+        expected_strike = baseline[Verb.STRIKE] + use_count_delta(batch_1[1]) + use_count_delta(batch_2[0])
         assert row_dodge.use_count == pytest.approx(expected_dodge)
         assert row_strike.use_count == pytest.approx(expected_strike)
 
@@ -301,7 +549,9 @@ class TestIngestLedgerClaimOrdering:
     @pytest.mark.asyncio
     async def test_reversed_ledger_claim_order_batches_do_not_deadlock(
         self,
+        engine: AsyncEngine,
         session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
         actor_factory: Callable[[], str],
     ) -> None:
         """Architecture/Performance Reviewers (issue #7 Stage 3 round 3): concurrent
@@ -320,6 +570,11 @@ class TestIngestLedgerClaimOrdering:
         Distinct actors per batch keep the ``(actor, verb)`` pairs disjoint,
         isolating the ledger-claim mechanism from the row-lock mechanism
         already covered by ``TestIngestLockOrdering``.
+
+        As with the pair-order sibling, the barrier is what makes the claim
+        testable: session 1 holds its claims open until session 2's own ledger
+        statement is in flight, so the two provably contend instead of merely
+        being launched together.
         """
         actor_1 = actor_factory()
         actor_2 = actor_factory()
@@ -337,11 +592,25 @@ class TestIngestLedgerClaimOrdering:
             make_event(id=id_a, actor=actor_2, verb=Verb.SNEAK, t_ms=2000),
         ]
 
+        gate = StatementGate(engine)
         async with session_maker() as session_1, session_maker() as session_2:
-            deltas_1, deltas_2 = await asyncio.gather(
-                ingest(session_1, batch_1),
-                ingest(session_2, batch_2),
-            )
+            fired = gate.event_for(await session_2.connection(), statement_contains=LEDGER_STATEMENT_MARKER)
+            claim_events = credit_service._claim_events
+
+            async def _gated_claim_events(session: AsyncSession, event_ids: set[str]) -> dict[str, bool]:
+                claimed = await claim_events(session, event_ids)
+                if session is session_1:
+                    await fired.wait()
+                return claimed
+
+            monkeypatch.setattr(credit_service, "_claim_events", _gated_claim_events)
+            try:
+                deltas_1, deltas_2 = await asyncio.wait_for(
+                    asyncio.gather(ingest(session_1, batch_1), ingest(session_2, batch_2)),
+                    timeout=GATE_TIMEOUT_SECONDS,
+                )
+            finally:
+                gate.remove_all()
 
         total_credited = len(deltas_1) + len(deltas_2)
         assert total_credited == 2

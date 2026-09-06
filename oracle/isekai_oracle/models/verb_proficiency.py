@@ -11,8 +11,8 @@ import sqlalchemy as sa
 from sqlmodel import Field, SQLModel
 
 from isekai_oracle.contract.common import Verb
+from isekai_oracle.domain.credit import proficiency_from_use_count
 from isekai_oracle.models.base import TimestampedTable
-from isekai_oracle.services.credit import proficiency_from_use_count
 
 
 class VerbProficiencyBase(SQLModel):
