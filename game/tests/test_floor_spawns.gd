@@ -1,0 +1,143 @@
+extends GdUnitTestSuite
+
+# What a floor document says stands on a floor, and what actually ends up
+# standing there. Persona numbers are copied, never derived: since the contract
+# carries `disposition`/`will_max`/`hp_max` outright, any band or scaling on
+# this side would be a second, drifting opinion about a body the oracle already
+# described.
+
+const BOSS_BODY_HALF_EXTENT_PX := 18.0
+
+var _arena: Arena
+
+
+func before_test() -> void:
+	EventSink.clear()
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+
+
+func after_test() -> void:
+	EventSink.clear()
+
+
+func test_a_hostile_spawn_becomes_an_enemy_square_at_the_documents_telegraph_tier() -> void:
+	var doc := _fixture("01_basic.json")
+	_arena.build_floor(doc)
+	var spawn: Dictionary = doc["spawns"][0]
+	var hostiles := _enemies_in_room(doc, spawn["room"])
+	assert_int(hostiles.size()).is_equal(1)
+	assert_int(hostiles[0].tier).is_equal(int(spawn["telegraph_tier"]))
+	assert_float(hostiles[0].disposition).is_equal_approx(-1.0, 0.001)
+
+
+## Six hostiles from three entries, not three: `count` is per entry.
+func test_a_count_of_two_spawns_two_bodies_on_a_fixed_offset_row() -> void:
+	var doc := _fixture("02_deeper_floor.json")
+	var built := FloorBuilder.build(doc)
+	auto_free(built["root"])
+	var centers: Dictionary = built["room_centers"]
+	_arena.build_floor(doc)
+
+	var spawn: Dictionary = doc["spawns"][0]
+	assert_int(int(spawn["count"])).is_equal(2)
+	var hostiles := _enemies_in_room(doc, spawn["room"])
+	assert_int(hostiles.size()).is_equal(2)
+
+	var center: Vector2 = centers[spawn["room"]]
+	var half_tile := Arena.TILE_PX * 0.5
+	var seen := [hostiles[0].position.x, hostiles[1].position.x]
+	seen.sort()
+	assert_float(seen[0]).is_equal_approx(center.x - half_tile, 0.001)
+	assert_float(seen[1]).is_equal_approx(center.x + half_tile, 0.001)
+	assert_float(hostiles[0].position.y).is_equal_approx(center.y, 0.001)
+
+
+func test_a_persona_spawn_copies_the_personas_own_numbers_and_text() -> void:
+	var doc := _fixture("03_with_personas_and_rumors.json")
+	_arena.build_floor(doc)
+	var persona: Dictionary = doc["personas"][0]
+	var npc := _npc_with_text(persona["text"])
+	assert_bool(npc != null).override_failure_message("no NPC carried the persona text").is_true()
+	if npc == null:
+		return
+	assert_float(npc.disposition).is_equal_approx(float(persona["disposition"]), 0.001)
+	assert_float(npc.will_max).is_equal_approx(float(persona["will_max"]), 0.001)
+	assert_float(npc.hp_max).is_equal_approx(float(persona["hp_max"]), 0.001)
+	assert_array(npc.rumors).is_equal(persona["rumors"])
+
+
+## The schema lets `actor_kind` and `persona_id` vary independently, so a
+## neutral body with no persona is legal. It gets `Actor`'s own defaults rather
+## than being skipped — a dropped spawn would silently under-populate a floor a
+## future fixture legitimately describes.
+func test_a_null_persona_neutral_spawn_keeps_the_actor_defaults() -> void:
+	var doc := _fixture("03_with_personas_and_rumors.json")
+	doc["personas"] = []
+	for spawn: Dictionary in doc["spawns"]:
+		spawn["persona_id"] = null
+	_arena.build_floor(doc)
+	var npc := _first_npc()
+	assert_bool(npc != null).override_failure_message("the neutral spawn was dropped").is_true()
+	if npc == null:
+		return
+	assert_float(npc.disposition).is_equal_approx(0.0, 0.001)
+	assert_float(npc.hp_max).is_equal_approx(100.0, 0.001)
+	assert_float(npc.will_max).is_equal_approx(100.0, 0.001)
+	assert_str(npc.persona_text).is_empty()
+
+
+## One tier above the floor's own hostiles, and a visibly bigger body — the
+## boss has to read as a different kind of fight before it swings.
+func test_the_boss_spawns_a_tier_above_with_a_larger_body() -> void:
+	var doc := _fixture("01_basic.json")
+	_arena.build_floor(doc)
+	var boss_doc: Dictionary = doc["boss"]
+	var boss := _enemy_with_id("enemy:boss")
+	assert_bool(boss != null).override_failure_message("no boss was spawned").is_true()
+	if boss == null:
+		return
+	assert_int(boss.tier).is_equal(int(boss_doc["telegraph_tier"]) + 1)
+	assert_float(boss.hp_max).is_equal_approx(float(boss_doc["hp_max"]), 0.001)
+	assert_float(boss.will_max).is_equal_approx(float(boss_doc["will_max"]), 0.001)
+	assert_float(boss.hp).is_equal_approx(float(boss_doc["hp_max"]), 0.001)
+	assert_float(boss.half_extent()).is_equal_approx(BOSS_BODY_HALF_EXTENT_PX, 0.001)
+
+
+func _fixture(file_name: String) -> Dictionary:
+	var path := "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
+	var doc := TestSupport.make_floor_doc(path)
+	assert_bool(doc.is_empty()).override_failure_message("cannot read %s" % path).is_false()
+	return doc
+
+
+## A floor's spawns carry their room in their actor id, so a suite can ask for
+## one room's bodies without re-deriving the embedding to find them by position.
+func _enemies_in_room(_doc: Dictionary, room_id: String) -> Array:
+	var prefix := "enemy:%s:" % room_id
+	var found: Array = []
+	for child in _arena.actors.get_children():
+		if child is EnemySquare and String(child.actor_id).begins_with(prefix):
+			found.append(child)
+	return found
+
+
+func _enemy_with_id(actor_id: String) -> EnemySquare:
+	for child in _arena.actors.get_children():
+		if child is EnemySquare and String(child.actor_id) == actor_id:
+			return child
+	return null
+
+
+func _first_npc() -> NPCSquare:
+	for child in _arena.actors.get_children():
+		if child is NPCSquare:
+			return child
+	return null
+
+
+func _npc_with_text(text: String) -> NPCSquare:
+	for child in _arena.actors.get_children():
+		if child is NPCSquare and String(child.persona_text) == text:
+			return child
+	return null

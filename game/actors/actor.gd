@@ -46,6 +46,9 @@ const DISPOSITION_FRIENDLY := "friendly"
 @export var attention_id := ""
 ## What intimidate can extract. Empty is the common case — a floor stocks these.
 @export var rumors: Array[String] = []
+## The line this body has to say for itself, copied verbatim off the floor's
+## persona (D-FLOOR). Empty for every anonymous body, which is most of them.
+@export var persona_text := ""
 @export
 var feedback_params: FeedbackParams = preload("res://resources/defaults/feedback_params.tres")
 

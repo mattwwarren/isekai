@@ -6,7 +6,14 @@ extends RefCounted
 
 const PLAYER_SCENE := "res://scenes/player_actor.tscn"
 const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
+const NPC_SCENE := "res://scenes/npc_square.tscn"
 const ARENA_SCENE := "res://scenes/arena.tscn"
+## Eight tiles down the arena's long axis — far enough that an opening is an
+## approach rather than an ambush, close enough to stay on screen. Lived on
+## `GameBootstrap` until B3 gave floor 0 its own `spawns`; the three suites that
+## measure from it (layout bounds, spawn-order regression, approach budget) need
+## the calibration value, not the bootstrap wiring that used to carry it.
+const ENEMY_START_OFFSET := Vector2(256.0, 0.0)
 
 
 static func make_player(actor_id: String = "player:test") -> PlayerActor:
@@ -35,6 +42,57 @@ static func add_enemy_to_arena(arena: Arena, actor_id: String, at: Vector2) -> E
 	arena.actors.add_child(enemy, true)
 	enemy.global_position = at
 	return enemy
+
+
+static func make_npc(actor_id: String = "npc:test") -> NPCSquare:
+	var npc: NPCSquare = load(NPC_SCENE).instantiate()
+	npc.actor_id = actor_id
+	return npc
+
+
+## Mirrors `add_enemy_to_arena` — same three positional arguments, same
+## `arena.actors.add_child` shape — with the optional persona applied through
+## the same field copy `Arena.spawn_npc` performs, so a suite asserting persona
+## carry-through and one asserting the spawn path cannot drift apart.
+static func add_npc_to_arena(
+	arena: Arena, actor_id: String, at: Vector2, persona: Dictionary = {}
+) -> NPCSquare:
+	var npc: NPCSquare = make_npc(actor_id)
+	arena.actors.add_child(npc, true)
+	npc.global_position = at
+	if not persona.is_empty():
+		npc.apply_persona(persona)
+	return npc
+
+
+## The read+parse `test_contract_loader.gd` already does for its own fixtures,
+## promoted here so the three floor suites do not each hand-roll fixture I/O.
+## Returns an empty dictionary when the path is unreadable or not an object —
+## the caller asserts, since `GdUnitTestSuite`'s assertions are deliberately not
+## available to this class.
+static func make_floor_doc(path: String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if not parsed is Dictionary:
+		return {}
+	return parsed
+
+
+## Every `contract/fixtures/floor/valid/*.json` path, sorted so a suite that
+## iterates them reports failures in a stable order.
+static func floor_fixture_paths() -> Array:
+	var dir_path := "%s/fixtures/floor/valid" % ContractLoader.contract_dir()
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return []
+	var paths: Array = []
+	for file_name in dir.get_files():
+		if file_name.ends_with(".json"):
+			paths.append("%s/%s" % [dir_path, file_name])
+	paths.sort()
+	return paths
 
 
 ## A bar's fill/track colour, read back off the theme override `_style_bars()`
