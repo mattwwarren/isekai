@@ -136,3 +136,24 @@ class TestOnFloorEntered:
 
         assert "floor_generation_failed" in logged_events(records)
         assert await _record_count(session, WORLD, 4) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_read_failure_is_logged_and_never_reaches_the_caller(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A DB read failure must not surface differently than a hard crash."""
+
+        async def explode(*_args: object, **_kwargs: object) -> None:
+            msg = "the database is having a day"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr("isekai_oracle.floors.service._read_record", explode)
+
+        with capture_logs(service.LOGGER) as records:
+            await on_floor_entered(session, WORLD, 3)
+
+        assert "floor_generation_failed" in logged_events(records)
+        failure_record = next(r for r in records if r.getMessage() == "floor_generation_failed")
+        assert getattr(failure_record, "stage", None) == "read"

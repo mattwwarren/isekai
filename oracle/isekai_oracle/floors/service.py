@@ -114,9 +114,11 @@ async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> Non
     by which time the endpoint trigger has had another chance to fix it.
     """
     next_floor = floor + 1
+    stage = "read"
     try:
         if await _read_record(session, world, next_floor) is not None:
             return
+        stage = "generate"
         await generate_floor(session, world, next_floor, seed_for_world(world))
     except Exception:
         # Rolled back before logging: swallowing the exception without also
@@ -125,6 +127,6 @@ async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> Non
         await session.rollback()
         LOGGER.warning(
             "floor_generation_failed",
-            extra={**get_logging_context(), "world": world, "floor": next_floor},
+            extra={**get_logging_context(), "world": world, "floor": next_floor, "stage": stage},
             exc_info=True,
         )
