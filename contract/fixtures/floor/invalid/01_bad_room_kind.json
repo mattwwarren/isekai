@@ -5,9 +5,9 @@
   "floor": 2,
   "seed": 7,
   "rooms": [
-    { "id": "room:0", "kind": "entry", "depth": 0 },
-    { "id": "room:1", "kind": "vestibule", "depth": 1 },
-    { "id": "room:2", "kind": "boss", "depth": 2 }
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "vestibule", "depth": 1, "w": 8, "h": 6 },
+    { "id": "room:2", "kind": "boss", "depth": 2, "w": 12, "h": 10 }
   ],
   "edges": [
     ["room:0", "room:1"],
@@ -19,7 +19,9 @@
   "boss": {
     "room": "room:2",
     "archetype": "the-warden",
-    "telegraph_tier": 1
+    "telegraph_tier": 1,
+    "hp_max": 200,
+    "will_max": 140
   },
   "checkpoint": "room:0"
 }

@@ -72,6 +72,47 @@ def test_rumor_count_grows_every_third_floor_then_caps(floor: int, expected: int
     assert curves.rumor_count(floor) == expected
 
 
+@pytest.mark.parametrize(
+    ("floor", "expected"),
+    [(0, 40), (1, 50), (4, 80), (7, 110), (8, 120), (30, 120)],
+)
+def test_persona_will_max_grows_ten_a_floor_then_caps(floor: int, expected: int) -> None:
+    assert curves.persona_will_max(floor) == expected
+
+
+@pytest.mark.parametrize(
+    ("floor", "expected"),
+    [(0, 30), (1, 35), (4, 50), (9, 75), (10, 80), (30, 80)],
+)
+def test_persona_hp_max_grows_five_a_floor_then_caps(floor: int, expected: int) -> None:
+    assert curves.persona_hp_max(floor) == expected
+
+
+@pytest.mark.parametrize(
+    ("floor", "expected"),
+    [(0, 120), (1, 160), (4, 280), (9, 480), (30, 1320)],
+)
+def test_boss_hp_max_grows_forty_a_floor_uncapped(floor: int, expected: int) -> None:
+    assert curves.boss_hp_max(floor) == expected
+
+
+@pytest.mark.parametrize(
+    ("floor", "expected"),
+    [(0, 100), (1, 120), (4, 180), (9, 280), (30, 700)],
+)
+def test_boss_will_max_grows_twenty_a_floor_uncapped(floor: int, expected: int) -> None:
+    assert curves.boss_will_max(floor) == expected
+
+
+@pytest.mark.parametrize("floor", [50, 100, 10_000])
+def test_the_boss_curves_never_cap(floor: int) -> None:
+    """Deliberate, like ``boss_telegraph_tier``: the boss always out-scales its floor."""
+    assert curves.boss_hp_max(floor + 1) > curves.boss_hp_max(floor)
+    assert curves.boss_will_max(floor + 1) > curves.boss_will_max(floor)
+    assert curves.boss_hp_max(floor) > curves.persona_hp_max(floor)
+    assert curves.boss_will_max(floor) > curves.persona_will_max(floor)
+
+
 @pytest.mark.parametrize("floor", FLOORS)
 def test_every_curve_is_monotonic_and_positive(floor: int) -> None:
     """A deeper floor is never smaller, easier, or emptier than a shallower one."""
@@ -81,5 +122,13 @@ def test_every_curve_is_monotonic_and_positive(floor: int) -> None:
     assert curves.persona_count(floor + 1) >= curves.persona_count(floor)
     assert curves.extra_edges(floor + 1) >= curves.extra_edges(floor)
     assert curves.rumor_count(floor + 1) >= curves.rumor_count(floor)
+    assert curves.persona_will_max(floor + 1) >= curves.persona_will_max(floor)
+    assert curves.persona_hp_max(floor + 1) >= curves.persona_hp_max(floor)
+    assert curves.boss_hp_max(floor + 1) >= curves.boss_hp_max(floor)
+    assert curves.boss_will_max(floor + 1) >= curves.boss_will_max(floor)
     assert curves.hostiles_per_room(floor) >= 1
     assert curves.persona_count(floor) >= 1
+    assert curves.persona_will_max(floor) >= 1
+    assert curves.persona_hp_max(floor) >= 1
+    assert curves.boss_hp_max(floor) >= 1
+    assert curves.boss_will_max(floor) >= 1

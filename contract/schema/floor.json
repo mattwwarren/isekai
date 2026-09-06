@@ -62,9 +62,19 @@
           "description": "Edge distance from the entry room.",
           "type": "integer",
           "minimum": 0
+        },
+        "w": {
+          "description": "Room width in tiles. Fixed per kind for entry, checkpoint and boss rooms; seeded per room for chambers.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "h": {
+          "description": "Room height in tiles.",
+          "type": "integer",
+          "minimum": 1
         }
       },
-      "required": ["id", "kind", "depth"],
+      "required": ["id", "kind", "depth", "w", "h"],
       "additionalProperties": false
     },
     "edge": {
@@ -102,9 +112,21 @@
           "description": "Rumor ids this persona holds, drawn from the floor's own pool.",
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
-        }
+        },
+        "disposition": {
+          "description": "How this persona leans toward the player before any social verb lands: -1 hostile, +1 warm (D-SOCIAL).",
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "will_max": {
+          "description": "Social health: the pool a social verb depletes.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "hp_max": { "type": "integer", "minimum": 0 }
       },
-      "required": ["id", "name", "room", "archetype", "text", "rumors"],
+      "required": ["id", "name", "room", "archetype", "text", "rumors", "disposition", "will_max", "hp_max"],
       "additionalProperties": false
     },
     "rumor": {
@@ -124,9 +146,11 @@
       "properties": {
         "room": { "type": "string", "minLength": 1 },
         "archetype": { "type": "string", "minLength": 1 },
-        "telegraph_tier": { "type": "integer", "minimum": 0 }
+        "telegraph_tier": { "type": "integer", "minimum": 0 },
+        "hp_max": { "type": "integer", "minimum": 0 },
+        "will_max": { "type": "integer", "minimum": 0 }
       },
-      "required": ["room", "archetype", "telegraph_tier"],
+      "required": ["room", "archetype", "telegraph_tier", "hp_max", "will_max"],
       "additionalProperties": false
     }
   }

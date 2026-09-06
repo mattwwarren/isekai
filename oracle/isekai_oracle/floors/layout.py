@@ -15,10 +15,29 @@ from dataclasses import dataclass
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Room
 from isekai_oracle.floors import curves
+from isekai_oracle.floors.keyed_rng import keyed_random
 
 # Mixed into the seed so the layout, roster, persona and rumor streams of one
 # floor are independent: without it, two of them would draw the same numbers.
 LAYOUT_SALT = 0x10F
+
+# Entry, checkpoint and boss rooms are authored spaces, not seeded ones: the
+# player is warped into two of them and fights in the third, so their
+# dimensions are a design decision rather than a draw.
+ENTRY_SIZE = (6, 6)
+CHECKPOINT_SIZE = (5, 5)
+BOSS_SIZE = (12, 10)
+
+CHAMBER_WIDTH_MIN = 6
+CHAMBER_WIDTH_MAX = 12
+CHAMBER_HEIGHT_MIN = 5
+CHAMBER_HEIGHT_MAX = 9
+
+_FIXED_SIZES = {
+    RoomKind.ENTRY: ENTRY_SIZE,
+    RoomKind.CHECKPOINT: CHECKPOINT_SIZE,
+    RoomKind.BOSS: BOSS_SIZE,
+}
 
 
 @dataclass(frozen=True)
@@ -65,6 +84,25 @@ def _loop_edges(
     return rng.sample(candidates, min(wanted, len(candidates)))
 
 
+def room_size(seed: int, floor: int, room_id: str, kind: RoomKind) -> tuple[int, int]:
+    """Return ``(w, h)`` for one room, from that room's own key alone.
+
+    Deliberately not a draw from ``generate_layout``'s shared ``rng``: a room's
+    size must not change when the floor around it gains or loses rooms. That
+    independence is what lets a floor stored before this field existed be
+    filled in on read (``floors.service.read_floor``) rather than regenerated.
+    """
+    fixed = _FIXED_SIZES.get(kind)
+    if fixed is not None:
+        return fixed
+
+    rng = keyed_random(seed, floor, "room", room_id)
+    return (
+        rng.randint(CHAMBER_WIDTH_MIN, CHAMBER_WIDTH_MAX),
+        rng.randint(CHAMBER_HEIGHT_MIN, CHAMBER_HEIGHT_MAX),
+    )
+
+
 def generate_layout(floor: int, seed: int) -> Layout:
     """Build ``floor``'s room graph. Pure: equal ``(floor, seed)`` give an equal graph."""
     rng = random.Random(seed ^ floor ^ LAYOUT_SALT)
@@ -85,8 +123,19 @@ def generate_layout(floor: int, seed: int) -> Layout:
     kinds[boss_room] = RoomKind.BOSS
     kinds[checkpoint_room] = RoomKind.CHECKPOINT
 
+    sizes = {room_id: room_size(seed, floor, room_id, kinds[room_id]) for room_id in room_ids}
+
     return Layout(
-        rooms=tuple(Room(id=room_id, kind=kinds[room_id], depth=depths[room_id]) for room_id in room_ids),
+        rooms=tuple(
+            Room(
+                id=room_id,
+                kind=kinds[room_id],
+                depth=depths[room_id],
+                w=sizes[room_id][0],
+                h=sizes[room_id][1],
+            )
+            for room_id in room_ids
+        ),
         edges=tuple(edges),
         boss_room=boss_room,
         checkpoint_room=checkpoint_room,

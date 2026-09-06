@@ -1,14 +1,17 @@
 """Shared fixtures for integration tests."""
 
-from collections.abc import Callable, Generator
+from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass
+from typing import Any
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlmodel import col
 
+from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.user import User
@@ -30,6 +33,70 @@ def actor_factory() -> Callable[[], str]:
         return f"player:{uuid4()}"
 
     return _make
+
+
+def _legacy_floor_document(world: str, floor: int, seed: int) -> dict[str, Any]:
+    """A floor document in the shape stored before this contract grew room sizes and stats.
+
+    Deliberately hand-built rather than derived by stripping a generated one:
+    the point of the fixture is a row that predates the new fields, and a
+    stripped document would silently start carrying them the moment the
+    generator changed.
+    """
+    return {
+        "id": f"floor:{world}:{floor}",
+        "world": world,
+        "floor": floor,
+        "seed": seed,
+        "rooms": [
+            {"id": "room:0", "kind": "entry", "depth": 0},
+            {"id": "room:1", "kind": "boss", "depth": 1},
+        ],
+        "edges": [["room:0", "room:1"]],
+        "spawns": [],
+        "personas": [],
+        "rumors": [],
+        "boss": {"room": "room:1", "archetype": "the-warden", "telegraph_tier": 1},
+        "checkpoint": "room:0",
+    }
+
+
+@pytest.fixture
+def legacy_floor_record(
+    session: AsyncSession,
+) -> Callable[..., Awaitable[FloorRecord]]:
+    """Persist a floor row whose document predates this contract's newer fields.
+
+    Returns a callable rather than a row, like ``actor_factory``: a test that
+    needs two floors, or one with pinned personas, cannot express that through
+    a fixed-value fixture. Keyword overrides replace top-level document keys,
+    so a caller can pin exactly the rooms, personas or boss it wants to assert
+    survived the fill untouched.
+    """
+
+    async def _make(world: str, floor: int, seed: int, **overrides: object) -> FloorRecord:
+        document: dict[str, Any] = {**_legacy_floor_document(world, floor, seed), **overrides}
+        record = FloorRecord(world=world, floor=floor, seed=seed, document=document)
+        session.add(record)
+        await session.commit()
+        await session.refresh(record)
+        return record
+
+    return _make
+
+
+LegacyFloorFactory = Callable[..., Awaitable[FloorRecord]]
+
+
+async def _stored_document(session: AsyncSession, world: str, floor: int) -> dict[str, Any]:
+    """Read the row itself, so a persisted fill can be told apart from a filled response."""
+    result = await session.execute(
+        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
+    )
+    record: FloorRecord = result.scalar_one()
+    await session.refresh(record)
+    document: dict[str, Any] = record.document
+    return document
 
 
 @dataclass(slots=True)
@@ -86,6 +153,41 @@ def count_actor_event_window_locks(engine: AsyncEngine) -> Generator[ForUpdateCo
     apart. "One write per actor per batch" is a claim about this table alone.
     """
     yield from _for_update_counter(engine, table="actor_event_window")
+
+
+def _update_statement_counter(engine: AsyncEngine, table: str) -> Generator[ForUpdateCounter]:
+    """Same listener shape as ``_for_update_counter``, but for plain ``UPDATE`` statements.
+
+    Scoped to one table for the same reason ``count_actor_event_window_locks``
+    is: a batch that touches more than one table needs to tell them apart.
+    """
+    counter = ForUpdateCounter()
+
+    def _on_execute(
+        _conn: Connection,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        upper = statement.upper()
+        if upper.startswith("UPDATE") and table.upper() in upper:
+            counter.count += 1
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _on_execute)
+    yield counter
+    event.remove(engine.sync_engine, "before_cursor_execute", _on_execute)
+
+
+@pytest.fixture
+def count_floor_record_updates(engine: AsyncEngine) -> Generator[ForUpdateCounter]:
+    """Count ``UPDATE floor_record`` statements issued on the test engine.
+
+    Independent of any log assertion: proves the fill-on-read write itself
+    happens once across repeated reads, not just that the log line does.
+    """
+    yield from _update_statement_counter(engine, table="floor_record")
 
 
 @pytest.fixture

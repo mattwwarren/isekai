@@ -177,6 +177,27 @@ class TestValidateConfig:
         assert isinstance(warnings, list)
         assert len(warnings) == 0
 
+    def test_empty_oracle_token_warns(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        """An open floor API is a local-dev convenience that must announce itself."""
+        settings = test_settings_factory(oracle_token="")
+
+        warnings = settings.validate_config()
+
+        assert any("ORACLE_TOKEN" in warning for warning in warnings)
+
+    def test_nonempty_oracle_token_does_not_warn(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        settings = test_settings_factory(oracle_token="a-shared-secret")
+
+        warnings = settings.validate_config()
+
+        assert not any("ORACLE_TOKEN" in warning for warning in warnings)
+
     def test_missing_database_url_raises(
         self,
         test_settings_factory: Callable[..., Settings],
@@ -358,6 +379,37 @@ class TestValidateConfig:
         warnings = settings.validate_config()
 
         assert any("SQLALCHEMY_ECHO" in w for w in warnings)
+
+    def test_production_without_oracle_token_raises(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        """An unset ORACLE_TOKEN in production means zero live access control, not a warning."""
+        settings = test_settings_factory(
+            environment="production",
+            cors_allowed_origins_raw="https://example.com",
+            oracle_token="",
+        )
+
+        with pytest.raises(ConfigurationError) as exc_info:
+            settings.validate_config()
+
+        assert "ORACLE_TOKEN" in str(exc_info.value)
+
+    def test_production_without_oracle_token_does_not_also_warn(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        """The dev/test warning and the production error are mutually exclusive."""
+        settings = test_settings_factory(
+            environment="production",
+            cors_allowed_origins_raw="https://example.com",
+            oracle_token="a-shared-secret",
+        )
+
+        warnings = settings.validate_config()
+
+        assert not any("ORACLE_TOKEN" in w for w in warnings)
 
     def test_auth_provider_warns_missing_jwt_public_key(
         self,

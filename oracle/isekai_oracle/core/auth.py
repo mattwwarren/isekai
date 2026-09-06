@@ -69,16 +69,25 @@ JWKS_CACHE_TTL_SECONDS = 3600  # 1 hour cache for JWKS
 # not the bare "/worlds" prefix, so a future route under /worlds/** does not
 # silently inherit the exemption. Shared with core/tenants.py's PUBLIC_ENDPOINTS.
 WORLDS_FLOOR_ENTERED_PATH = re.compile(r"^/worlds/[^/]+/floors/\d+/entered$")
+# Its own pattern rather than making /entered optional in the one above: two
+# exact routes are exempt, and a single loosened regex would quietly exempt a
+# third the day one is added under the same prefix.
+WORLDS_FLOOR_PATH = re.compile(r"^/worlds/[^/]+/floors/\d+$")
 
 
 def is_exempt_path(path: str, known_prefixes: list[str]) -> bool:
     """Check whether a request path is exempt from auth/tenant enforcement.
 
     Shared by AuthMiddleware and TenantIsolationMiddleware so the
-    prefix-list-or-floor-entered-regex check can't drift out of sync
-    between the two call sites.
+    prefix-list-or-floor-regex check can't drift out of sync between the two
+    call sites. Exempt from *tenant* auth only: both floor routes still require
+    a matching X-Isekai-Token via require_isekai_token.
     """
-    return any(path.startswith(prefix) for prefix in known_prefixes) or bool(WORLDS_FLOOR_ENTERED_PATH.match(path))
+    return (
+        any(path.startswith(prefix) for prefix in known_prefixes)
+        or bool(WORLDS_FLOOR_ENTERED_PATH.match(path))
+        or bool(WORLDS_FLOOR_PATH.match(path))
+    )
 
 
 # JWKS cache for providers that use JSON Web Key Sets (Cognito, Auth0, etc.)
@@ -1013,6 +1022,30 @@ async def get_user_from_headers(
     )
 
 
+def require_isekai_token(x_isekai_token: Annotated[str | None, Header()] = None) -> None:
+    """Reject a request whose X-Isekai-Token header does not match settings.oracle_token.
+
+    The floor routes are exempt from AuthMiddleware because the Godot client
+    holds no user or tenant identity (see is_exempt_path); this shared secret
+    is what stands in front of them instead. C1's socket handshake reuses it.
+
+    An empty settings.oracle_token disables the check entirely for local
+    development, and core/config.py warns about that at startup. The header is
+    optional so an absent one compares unequal to a set token and takes the
+    same 401 path as a wrong one, rather than surfacing FastAPI's 422 and
+    telling a caller which of the two mistakes they made.
+    """
+    if not settings.oracle_token:
+        return
+    if x_isekai_token != settings.oracle_token:
+        context = get_logging_context()
+        context["error"] = "isekai token mismatch"
+        LOGGER.warning("isekai_token_validation_failed", extra=context)
+        msg = "Invalid or missing X-Isekai-Token header"
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=msg)
+
+
 # Type alias for dependency injection
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
 CurrentUserFromHeaders = Annotated[CurrentUser, Depends(get_user_from_headers)]
+IsekaiTokenDep = Annotated[None, Depends(require_isekai_token)]

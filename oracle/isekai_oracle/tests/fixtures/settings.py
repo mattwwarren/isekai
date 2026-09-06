@@ -51,6 +51,9 @@ def test_settings_factory() -> Callable[..., Settings]:
             "app_name": "isekai_oracle",
             "sqlalchemy_echo": False,
             "enable_metrics": True,
+            # Non-empty by default: an unset ORACLE_TOKEN is a startup warning,
+            # which would otherwise show up in every validate_config() test.
+            "oracle_token": "test-oracle-token",
             "pagination_page_size": 50,
             "pagination_page_size_max": 200,
             "pagination_page_class": None,
