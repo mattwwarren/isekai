@@ -114,10 +114,9 @@ async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> Non
     by which time the endpoint trigger has had another chance to fix it.
     """
     next_floor = floor + 1
-    if await _read_record(session, world, next_floor) is not None:
-        return
-
     try:
+        if await _read_record(session, world, next_floor) is not None:
+            return
         await generate_floor(session, world, next_floor, seed_for_world(world))
     except Exception:
         # Rolled back before logging: swallowing the exception without also
