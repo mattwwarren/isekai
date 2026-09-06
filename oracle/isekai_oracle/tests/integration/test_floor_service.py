@@ -6,19 +6,24 @@ without a real database.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+from typing import Any
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.floors import service
+from isekai_oracle.floors import curves, service
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
-from isekai_oracle.floors.service import generate_floor, on_floor_entered, seed_for_world
+from isekai_oracle.floors.service import generate_floor, on_floor_entered, read_floor, seed_for_world
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.helpers import capture_logs, logged_events
 
 WORLD = "world-1"
 OTHER_WORLD = "world-2"
+
+LegacyFloorFactory = Callable[..., Awaitable[FloorRecord]]
 
 
 class CountingPersonaSource:
@@ -40,6 +45,17 @@ async def _record_count(session: AsyncSession, world: str, floor: int) -> int:
         .where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
     )
     return int(result.scalar_one())
+
+
+async def _stored_document(session: AsyncSession, world: str, floor: int) -> dict[str, Any]:
+    """Re-read the row itself, so a fill can be told apart from a filled response."""
+    result = await session.execute(
+        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
+    )
+    record: FloorRecord = result.scalar_one()
+    await session.refresh(record)
+    document: dict[str, Any] = record.document
+    return document
 
 
 class TestGenerateFloor:
@@ -157,3 +173,155 @@ class TestOnFloorEntered:
         assert "floor_generation_failed" in logged_events(records)
         failure_record = next(r for r in records if r.getMessage() == "floor_generation_failed")
         assert getattr(failure_record, "stage", None) == "read"
+
+
+class TestReadFloor:
+    """Fill-on-read: a stored floor grows new fields, but is never rebuilt.
+
+    A document written before the contract grew room sizes and stats is still
+    the floor the player is standing on. Regenerating it would move rooms and
+    reroll personas under their feet, so the missing keys are derived from the
+    same keyed functions generation would have used and merged in place.
+    """
+
+    @pytest.mark.asyncio
+    async def test_returns_none_when_never_generated(self, session: AsyncSession) -> None:
+        assert await read_floor(session, WORLD, 3) is None
+
+    @pytest.mark.asyncio
+    async def test_returns_a_freshly_generated_document_unchanged_and_logs_nothing(
+        self, session: AsyncSession
+    ) -> None:
+        generated = await generate_floor(session, WORLD, 3, seed_for_world(WORLD), CountingPersonaSource())
+
+        with capture_logs(service.LOGGER) as records:
+            read = await read_floor(session, WORLD, 3)
+
+        assert read == generated
+        assert "floor_document_filled" not in logged_events(records)
+
+    @pytest.mark.asyncio
+    async def test_fills_a_legacy_document_missing_new_fields_and_logs(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
+
+        with capture_logs(service.LOGGER) as records:
+            read = await read_floor(session, WORLD, 3)
+
+        assert read is not None
+        assert all(room.w >= 1 and room.h >= 1 for room in read.rooms)
+        assert read.boss.hp_max == curves.boss_hp_max(3)
+        assert read.boss.will_max == curves.boss_will_max(3)
+        assert "floor_document_filled" in logged_events(records)
+
+    @pytest.mark.asyncio
+    async def test_the_fill_is_persisted_not_merely_returned(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """A fill that lived only in the response would be recomputed on every read."""
+        await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
+
+        await read_floor(session, WORLD, 3)
+
+        stored = await _stored_document(session, WORLD, 3)
+        assert all("w" in room and "h" in room for room in stored["rooms"])
+        assert "hp_max" in stored["boss"]
+        assert "will_max" in stored["boss"]
+
+    @pytest.mark.asyncio
+    async def test_leaves_already_present_fields_byte_identical(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        rooms = [
+            {"id": "room:0", "kind": "entry", "depth": 0},
+            {"id": "room:1", "kind": "checkpoint", "depth": 1},
+            {"id": "room:2", "kind": "boss", "depth": 2},
+        ]
+        personas = [
+            {
+                "id": "persona:3:0",
+                "name": "Oreni",
+                "room": "room:1",
+                "archetype": "lamplighter",
+                "text": "Keeps the last lamp burning.",
+                "rumors": [],
+            }
+        ]
+        boss = {"room": "room:2", "archetype": "the-choirmaster", "telegraph_tier": 2}
+        await legacy_floor_record(
+            WORLD,
+            3,
+            seed_for_world(WORLD),
+            rooms=rooms,
+            personas=personas,
+            boss=boss,
+            edges=[["room:0", "room:1"], ["room:1", "room:2"]],
+            checkpoint="room:1",
+        )
+
+        read = await read_floor(session, WORLD, 3)
+
+        assert read is not None
+        assert [(room.id, room.kind.value, room.depth) for room in read.rooms] == [
+            (room["id"], room["kind"], room["depth"]) for room in rooms
+        ]
+        assert read.personas[0].name == "Oreni"
+        assert read.personas[0].room == "room:1"
+        assert read.personas[0].archetype == "lamplighter"
+        assert read.personas[0].text == "Keeps the last lamp burning."
+        assert read.personas[0].rumors == []
+        assert read.boss.room == "room:2"
+        assert read.boss.archetype == "the-choirmaster"
+        assert read.boss.telegraph_tier == 2
+
+    @pytest.mark.asyncio
+    async def test_generation_and_fill_derive_identical_values_for_the_same_key(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """R6's central claim: the fill is the generator's arithmetic, not a second one."""
+        seed = seed_for_world(WORLD)
+        generated = await generate_floor(session, WORLD, 3, seed, CountingPersonaSource())
+        stripped = generated.model_dump(mode="json")
+
+        await legacy_floor_record(
+            OTHER_WORLD,
+            3,
+            seed,
+            rooms=[{k: v for k, v in room.items() if k not in {"w", "h"}} for room in stripped["rooms"]],
+            personas=[
+                {k: v for k, v in persona.items() if k not in {"disposition", "will_max", "hp_max"}}
+                for persona in stripped["personas"]
+            ],
+            boss={k: v for k, v in stripped["boss"].items() if k not in {"hp_max", "will_max"}},
+            edges=stripped["edges"],
+            spawns=stripped["spawns"],
+            rumors=stripped["rumors"],
+            checkpoint=stripped["checkpoint"],
+        )
+
+        filled = await read_floor(session, OTHER_WORLD, 3)
+
+        assert filled is not None
+        assert [(room.w, room.h) for room in filled.rooms] == [(room.w, room.h) for room in generated.rooms]
+        assert [persona.disposition for persona in filled.personas] == [
+            persona.disposition for persona in generated.personas
+        ]
+        assert [persona.will_max for persona in filled.personas] == [
+            persona.will_max for persona in generated.personas
+        ]
+        assert [persona.hp_max for persona in filled.personas] == [persona.hp_max for persona in generated.personas]
+        assert (filled.boss.hp_max, filled.boss.will_max) == (generated.boss.hp_max, generated.boss.will_max)
+
+    @pytest.mark.asyncio
+    async def test_a_repeat_read_of_a_filled_document_does_not_log_or_write_again(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
+
+        with capture_logs(service.LOGGER) as records:
+            first = await read_floor(session, WORLD, 3)
+            second = await read_floor(session, WORLD, 3)
+
+        assert first == second
+        assert sum(1 for record in records if record.getMessage() == "floor_document_filled") == 1

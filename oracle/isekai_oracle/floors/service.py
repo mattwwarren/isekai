@@ -11,14 +11,17 @@ from __future__ import annotations
 import hashlib
 import logging
 from functools import cache
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
+from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.floors import curves, layout, personas
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
 from isekai_oracle.models.floor import FloorRecord
@@ -103,6 +106,80 @@ def _cached(record: FloorRecord, seed: int) -> Floor:
             },
         )
     return Floor.model_validate(record.document)
+
+
+def _fill_missing_fields(document: dict[str, Any], seed: int, floor: int) -> tuple[dict[str, Any], bool]:
+    """Add only the contract fields a stored document predates, deriving each from its own key.
+
+    Keys already present are copied through untouched: a stored floor wins, the
+    same rule ``_cached`` applies to the seed. Presence is checked key by key
+    rather than by catching a ``ValidationError``, so a document that is
+    invalid for some unrelated reason surfaces as an error instead of being
+    silently "repaired".
+    """
+    changed = False
+
+    rooms = []
+    for stored_room in document["rooms"]:
+        room = dict(stored_room)
+        if "w" not in room or "h" not in room:
+            room["w"], room["h"] = layout.room_size(seed, floor, room["id"], RoomKind(room["kind"]))
+            changed = True
+        rooms.append(room)
+
+    people = []
+    for stored_persona in document["personas"]:
+        persona = dict(stored_persona)
+        if "disposition" not in persona:
+            persona["disposition"] = personas.persona_disposition(seed, floor, persona["id"], persona["archetype"])
+            changed = True
+        if "will_max" not in persona:
+            persona["will_max"] = curves.persona_will_max(floor)
+            changed = True
+        if "hp_max" not in persona:
+            persona["hp_max"] = curves.persona_hp_max(floor)
+            changed = True
+        people.append(persona)
+
+    boss = dict(document["boss"])
+    if "hp_max" not in boss:
+        boss["hp_max"] = curves.boss_hp_max(floor)
+        changed = True
+    if "will_max" not in boss:
+        boss["will_max"] = curves.boss_will_max(floor)
+        changed = True
+
+    if not changed:
+        return document, False
+    return {**document, "rooms": rooms, "personas": people, "boss": boss}, True
+
+
+async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:
+    """Return ``(world, floor)``'s stored document, or ``None`` if it does not exist.
+
+    Never generates and never regenerates. A document written before the
+    contract grew a field is filled in here and persisted once, from the same
+    keyed functions generation would have used -- so the filled values are the
+    ones generation would have produced, and every field already present stays
+    exactly as stored. Rooms and personas a player is standing among therefore
+    never move or reroll, which is the same guarantee ``_cached`` gives against
+    a changed seed.
+    """
+    record = await _read_record(session, world, floor)
+    if record is None:
+        return None
+
+    filled, changed = _fill_missing_fields(record.document, record.seed, floor)
+    if changed:
+        LOGGER.warning(
+            "floor_document_filled",
+            extra={**get_logging_context(), "world": world, "floor": floor, "seed": record.seed},
+        )
+        record.document = filled
+        session.add(record)
+        await session.commit()
+        await session.refresh(record)
+    return Floor.model_validate(filled)
 
 
 async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> None:

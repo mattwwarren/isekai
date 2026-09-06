@@ -1,7 +1,8 @@
 """Shared fixtures for integration tests."""
 
-from collections.abc import Callable, Generator
+from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -9,6 +10,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.user import User
@@ -28,6 +30,56 @@ def actor_factory() -> Callable[[], str]:
 
     def _make() -> str:
         return f"player:{uuid4()}"
+
+    return _make
+
+
+def _legacy_floor_document(world: str, floor: int, seed: int) -> dict[str, Any]:
+    """A floor document in the shape stored before this contract grew room sizes and stats.
+
+    Deliberately hand-built rather than derived by stripping a generated one:
+    the point of the fixture is a row that predates the new fields, and a
+    stripped document would silently start carrying them the moment the
+    generator changed.
+    """
+    return {
+        "id": f"floor:{world}:{floor}",
+        "world": world,
+        "floor": floor,
+        "seed": seed,
+        "rooms": [
+            {"id": "room:0", "kind": "entry", "depth": 0},
+            {"id": "room:1", "kind": "boss", "depth": 1},
+        ],
+        "edges": [["room:0", "room:1"]],
+        "spawns": [],
+        "personas": [],
+        "rumors": [],
+        "boss": {"room": "room:1", "archetype": "the-warden", "telegraph_tier": 1},
+        "checkpoint": "room:0",
+    }
+
+
+@pytest.fixture
+def legacy_floor_record(
+    session: AsyncSession,
+) -> Callable[..., Awaitable[FloorRecord]]:
+    """Persist a floor row whose document predates this contract's newer fields.
+
+    Returns a callable rather than a row, like ``actor_factory``: a test that
+    needs two floors, or one with pinned personas, cannot express that through
+    a fixed-value fixture. Keyword overrides replace top-level document keys,
+    so a caller can pin exactly the rooms, personas or boss it wants to assert
+    survived the fill untouched.
+    """
+
+    async def _make(world: str, floor: int, seed: int, **overrides: Any) -> FloorRecord:
+        document = _legacy_floor_document(world, floor, seed) | overrides
+        record = FloorRecord(world=world, floor=floor, seed=seed, document=document)
+        session.add(record)
+        await session.commit()
+        await session.refresh(record)
+        return record
 
     return _make
 
