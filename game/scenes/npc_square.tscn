@@ -1,0 +1,118 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://actors/npc_square.gd" id="1_npc01"]
+[ext_resource type="Script" path="res://actors/movement_component.gd" id="2_npc02"]
+[ext_resource type="Script" path="res://actors/stamina_component.gd" id="3_npc03"]
+[ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_npc04"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_npc01"]
+size = Vector2(24, 24)
+
+; The same eleven properties `enemy_square.tscn` replicates, minus nothing —
+; an NPC is still a body a verb resolves against, so every field a verb reads or
+; writes has to reach an observing client. `persona_text` is the twelfth and the
+; only addition: it is what an observer's own screen has to be able to show
+; without asking the server for it again. `EnemySquare`'s own config is left
+; alone, since hostiles and bosses never carry persona text.
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_npc01"]
+properties/0/path = NodePath(".:position")
+properties/0/spawn = true
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:velocity")
+properties/1/spawn = true
+properties/1/replication_mode = 1
+properties/2/path = NodePath(".:hp")
+properties/2/spawn = true
+properties/2/replication_mode = 1
+properties/3/path = NodePath(".:will")
+properties/3/spawn = true
+properties/3/replication_mode = 1
+properties/4/path = NodePath(".:disposition")
+properties/4/spawn = true
+properties/4/replication_mode = 1
+properties/5/path = NodePath(".:owner_peer_id")
+properties/5/spawn = true
+properties/5/replication_mode = 1
+properties/6/path = NodePath(".:height_layer")
+properties/6/spawn = true
+properties/6/replication_mode = 1
+properties/7/path = NodePath("StaminaComponent:current")
+properties/7/spawn = true
+properties/7/replication_mode = 1
+properties/8/path = NodePath(".:will_break_state")
+properties/8/spawn = true
+properties/8/replication_mode = 1
+properties/9/path = NodePath(".:attention_id")
+properties/9/spawn = true
+properties/9/replication_mode = 1
+properties/10/path = NodePath(".:observed_by")
+properties/10/spawn = true
+properties/10/replication_mode = 1
+properties/11/path = NodePath(".:persona_text")
+properties/11/spawn = true
+properties/11/replication_mode = 1
+
+[node name="NPCSquare" type="CharacterBody2D" unique_id=465637882]
+script = ExtResource("1_npc01")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=305900501]
+shape = SubResource("RectangleShape2D_npc01")
+
+[node name="Body" type="ColorRect" parent="." unique_id=1488938250]
+offset_left = -12.0
+offset_top = -12.0
+offset_right = 12.0
+offset_bottom = 12.0
+pivot_offset = Vector2(12, 12)
+mouse_filter = 2
+color = Color(0.55, 0.55, 0.58, 1)
+
+[node name="MovementComponent" type="Node" parent="." unique_id=1952581267]
+script = ExtResource("2_npc02")
+
+[node name="StaminaComponent" type="Node" parent="." unique_id=1541751229]
+script = ExtResource("3_npc03")
+
+[node name="VerbController" type="Node" parent="." unique_id=1422299404]
+script = ExtResource("4_npc04")
+
+[node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=2071584987]
+replication_config = SubResource("SceneReplicationConfig_npc01")
+
+; Same stack and same offsets as `enemy_square.tscn`, minus the telegraph bar an
+; NPC has no state machine to fill: stamina, then will, then HP.
+[node name="StaminaBar" type="ProgressBar" parent="." unique_id=1663949450]
+offset_left = -13.0
+offset_top = -31.0
+offset_right = 13.0
+offset_bottom = -27.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
+[node name="WillBar" type="ProgressBar" parent="." unique_id=1663949451]
+offset_left = -13.0
+offset_top = -37.0
+offset_right = 13.0
+offset_bottom = -33.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
+[node name="HpBarGhost" type="ProgressBar" parent="." unique_id=1663949452]
+offset_left = -13.0
+offset_top = -43.0
+offset_right = 13.0
+offset_bottom = -39.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
+[node name="HpBar" type="ProgressBar" parent="." unique_id=1663949453]
+offset_left = -13.0
+offset_top = -43.0
+offset_right = 13.0
+offset_bottom = -39.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
