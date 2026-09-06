@@ -197,7 +197,6 @@ async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | N
         record.document = filled
         session.add(record)
         await session.commit()
-        await session.refresh(record)
     return Floor.model_validate(filled)
 
 
