@@ -893,10 +893,11 @@ class TestRequireIsekaiToken:
     """The shared secret both floor routes require (the game client holds no identity)."""
 
     def test_matching_header_passes(self) -> None:
+        """Passing is the absence of a raise: the dependency returns nothing."""
         with patch("isekai_oracle.core.auth.settings") as mock_settings:
             mock_settings.oracle_token = "a-shared-secret"
 
-            assert require_isekai_token("a-shared-secret") is None
+            require_isekai_token("a-shared-secret")
 
     def test_mismatched_header_raises_401(self) -> None:
         with patch("isekai_oracle.core.auth.settings") as mock_settings:
@@ -922,4 +923,4 @@ class TestRequireIsekaiToken:
         with patch("isekai_oracle.core.auth.settings") as mock_settings:
             mock_settings.oracle_token = ""
 
-            assert require_isekai_token(header) is None
+            require_isekai_token(header)

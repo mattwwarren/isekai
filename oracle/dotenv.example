@@ -12,6 +12,12 @@ LOG_LEVEL=debug
 # one, and the floor-entered endpoint 404s on any other world id.
 ISEKAI_WORLD_ID=world-1
 
+# Shared secret both floor routes require via the X-Isekai-Token header. Those
+# routes carry no tenant identity and are exempt from AuthMiddleware, so this
+# is the only thing in front of them. Empty disables the check for local
+# development, with a startup warning.
+ORACLE_TOKEN=
+
 # =============================================================================
 # Database
 # =============================================================================

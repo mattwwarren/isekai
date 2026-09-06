@@ -73,8 +73,8 @@ def legacy_floor_record(
     survived the fill untouched.
     """
 
-    async def _make(world: str, floor: int, seed: int, **overrides: Any) -> FloorRecord:
-        document = _legacy_floor_document(world, floor, seed) | overrides
+    async def _make(world: str, floor: int, seed: int, **overrides: object) -> FloorRecord:
+        document: dict[str, Any] = {**_legacy_floor_document(world, floor, seed), **overrides}
         record = FloorRecord(world=world, floor=floor, seed=seed, document=document)
         session.add(record)
         await session.commit()

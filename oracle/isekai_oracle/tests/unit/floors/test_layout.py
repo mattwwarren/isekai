@@ -120,7 +120,9 @@ def test_the_entry_is_the_only_room_at_depth_zero(floor: int) -> None:
     ],
 )
 @pytest.mark.parametrize("floor", FLOORS)
-def test_a_fixed_kind_room_is_always_its_documented_size(floor: int, kind: RoomKind, expected: tuple[int, int]) -> None:
+def test_a_fixed_kind_room_is_always_its_documented_size(
+    floor: int, kind: RoomKind, expected: tuple[int, int]
+) -> None:
     """Entry, checkpoint and boss rooms are authored spaces, not seeded ones."""
     graph = layout.generate_layout(floor, SEED)
     room = next(room for room in graph.rooms if room.kind is kind)

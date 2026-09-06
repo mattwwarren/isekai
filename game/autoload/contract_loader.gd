@@ -529,7 +529,9 @@ func _validate_rooms(doc: Dictionary, where: String, errors: Array) -> void:
 		return
 	for index in rooms.size():
 		var room_where := "%s.rooms[%d]" % [where, index]
-		if not _check_shape(rooms[index], ["id", "kind", "depth", "w", "h"], [], room_where, errors):
+		if not _check_shape(
+			rooms[index], ["id", "kind", "depth", "w", "h"], [], room_where, errors
+		):
 			continue
 		_check_non_empty_string(rooms[index], "id", room_where, errors)
 		_check_enum(rooms[index], "kind", _room_kinds, room_where, errors)

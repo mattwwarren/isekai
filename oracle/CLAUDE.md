@@ -63,6 +63,32 @@ uv run pytest
 `tests/docker-compose.yml` through `pytest-docker` — not SQLite, not mocks —
 and enforces a 90% coverage gate (`--cov-fail-under=90` in `pyproject.toml`).
 
+## Floors
+
+A stored floor document is immutable. `floors/service.py` never regenerates
+one: `generate_floor` returns the stored row when it exists (even under a
+different seed), and `read_floor` fills in only the contract fields a stored
+document predates, leaving every field already present byte-identical. The
+player may be standing in these rooms — regenerating would move them.
+
+That is only safe because a per-entity field is derived from that entity's own
+key, never from its module's shared per-floor `rng` stream. `floors/keyed_rng.py`'s
+`keyed_random(seed, floor, kind, entity_id)` is the one door: `layout.room_size`
+and `personas.persona_disposition` call it, and generation and fill-on-read
+call *those*, so the two paths cannot derive different values. Inserting a
+per-entity draw into a shared stream would shift every draw after it, which is
+the exact hazard this shape exists to rule out. A `Boss` has no id of its own —
+its entity key is its `room`. Fields that are pure functions of `floor`
+(`curves.persona_will_max`, `boss_hp_max`, and their siblings) need no stream
+at all.
+
+Both floor routes (`GET /worlds/{world}/floors/{floor}`, `POST .../entered`)
+are exempt from `AuthMiddleware` and `TenantIsolationMiddleware` — the Godot
+client holds no user or tenant identity — so a shared secret stands in front
+of them instead: `X-Isekai-Token`, checked against the `ORACLE_TOKEN` setting
+by `core/auth.py`'s `require_isekai_token`. Empty disables the check for local
+development and warns at startup. C1's socket handshake reuses the same token.
+
 ## D-LLM: recorded models only
 
 Live mode targets LM Studio's OpenAI-compatible endpoint with qwen3.8-27b
@@ -74,7 +100,8 @@ the event window that caused it, as provenance.
 
 Configuration is `pydantic_settings.BaseSettings` reading `.env`
 (`core/config.py`). Key vars: `DATABASE_URL`, `ISEKAI_WORLD_ID` (single world
-per instance in v0.1.0), `LOG_LEVEL`. Copy `dotenv.example` to `.env`.
+per instance in v0.1.0), `LOG_LEVEL`, `ORACLE_TOKEN` (see Floors above). Copy
+`dotenv.example` to `.env`.
 
 ## Migrations
 

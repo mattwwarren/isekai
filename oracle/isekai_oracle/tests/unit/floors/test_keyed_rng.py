@@ -29,15 +29,17 @@ def test_a_different_kind_produces_a_different_stream() -> None:
 
 
 def test_a_different_seed_produces_a_different_stream() -> None:
-    assert keyed_random(SEED, FLOOR, "room", "room:0").random() != keyed_random(
-        SEED + 1, FLOOR, "room", "room:0"
-    ).random()
+    assert (
+        keyed_random(SEED, FLOOR, "room", "room:0").random()
+        != keyed_random(SEED + 1, FLOOR, "room", "room:0").random()
+    )
 
 
 def test_a_different_floor_produces_a_different_stream() -> None:
-    assert keyed_random(SEED, FLOOR, "room", "room:0").random() != keyed_random(
-        SEED, FLOOR + 1, "room", "room:0"
-    ).random()
+    assert (
+        keyed_random(SEED, FLOOR, "room", "room:0").random()
+        != keyed_random(SEED, FLOOR + 1, "room", "room:0").random()
+    )
 
 
 def test_construction_order_does_not_matter() -> None:
