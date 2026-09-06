@@ -237,6 +237,51 @@ func test_damage_number_pool_caps_at_eight_live_and_recycles_the_oldest() -> voi
 	)
 
 
+## A number that exists in `_live` but draws behind the floor is not feedback,
+## and every presence-only assertion in this suite passes on exactly that bug —
+## so this case asserts the thing a pixel actually depends on. The pool is an
+## autoload, which means it enters the tree before any arena does; 2D siblings
+## resolve ties in tree order, so at a default `z_index` its labels sit under
+## every ColorRect the arena draws. Only an explicit `z_index` puts them back on
+## top, and it has to beat the struck body itself, not merely the ground.
+func test_a_spawned_number_draws_above_the_body_it_reports_on() -> void:
+	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
+	await _settle()
+
+	assert_int(DamageNumbers.live_count()).is_equal(1)
+	var label := DamageNumbers.live_labels()[0]
+	(
+		assert_int(label.z_index)
+		. override_failure_message(
+			"a pooled number spawns before the arena does, so tree order buries it"
+		)
+		. is_greater(_body_of(_player).z_index)
+	)
+	(
+		assert_bool(label.visible)
+		. override_failure_message("a number nobody can see is not a feedback channel")
+		. is_true()
+	)
+	assert_float(label.modulate.a).is_greater(0.0)
+
+
+## P4 zooms the camera out, so the number carries its own size rather than
+## inheriting whatever the project default happens to be by then, and it clears
+## the body by enough that it never covers the flash it is reporting.
+func test_a_spawned_number_carries_a_readable_size_and_clears_the_body() -> void:
+	# Read without awaiting a frame: the drift tween starts moving the label the
+	# moment it is live, so a settled label no longer sits where it spawned.
+	DamageNumbers.request(_player, 7.0, "hp", Color.RED)
+
+	var label := DamageNumbers.live_labels()[0]
+	assert_int(label.get_theme_font_size("font_size")).is_equal(DamageNumbers.NUMBER_FONT_SIZE)
+	(
+		assert_float(label.position.y - _player.global_position.y)
+		. override_failure_message("a number has to spawn clear of the body underneath it")
+		. is_equal_approx(-DamageNumbers.NUMBER_CLEARANCE_PX, 0.001)
+	)
+
+
 func test_two_hits_in_one_frame_each_flash_and_number_but_hit_stop_arms_once() -> void:
 	var west := _spawn_quiet_enemy("enemy:west", Vector2(-40.0, 0.0))
 

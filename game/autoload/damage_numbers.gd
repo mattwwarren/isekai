@@ -12,6 +12,23 @@ extends Node
 ## rebuilt underneath these, and a number should outlive the floor change that
 ## happens to land mid-flight.
 
+## Above everything the arena draws. An autoload enters the tree before the main
+## scene does, and 2D siblings at an equal `z_index` resolve in tree order — so
+## at the default zero these labels render *under* the floor they are supposed to
+## float over. The labels stay in the default canvas rather than moving to a
+## `CanvasLayer`, because a CanvasLayer ignores the camera transform and the
+## local player carries a `Camera2D`: world coordinates are what `request()` is
+## handed, so world coordinates are the space the label has to stay in.
+const DRAW_LAYER := RenderingServer.CANVAS_ITEM_Z_MAX
+
+## Carried explicitly rather than inherited from the project default, because P4
+## zooms the camera out and a number that shrinks with it stops being readable.
+const NUMBER_FONT_SIZE := 16
+
+## How far above the actor's origin a number spawns. Enough to clear the 24px
+## body underneath it, so the number never covers the flash it is reporting.
+const NUMBER_CLEARANCE_PX := 30.0
+
 @export
 var feedback_params: FeedbackParams = preload("res://resources/defaults/feedback_params.tres")
 
@@ -34,9 +51,7 @@ func request(actor: Actor, amount: float, pool: String, color: Color) -> void:
 	label.text = "%d" % roundi(amount)
 	label.set_meta("pool", pool)
 	label.add_theme_color_override("font_color", color)
-	# Above the body rather than on it, so the number never covers the flash it
-	# is reporting.
-	label.position = actor.global_position + Vector2(0.0, -20.0)
+	label.position = actor.global_position + Vector2(0.0, -NUMBER_CLEARANCE_PX)
 	label.modulate.a = 1.0
 	_animate(label)
 
@@ -67,6 +82,8 @@ func _claim() -> Label:
 	else:
 		label = Label.new()
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.z_index = DRAW_LAYER
+		label.add_theme_font_size_override("font_size", NUMBER_FONT_SIZE)
 		add_child(label)
 	_live.append(label)
 	return label
