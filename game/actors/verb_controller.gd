@@ -108,10 +108,28 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 	var outcome := _gate(verb, spec, target)
 	if outcome == "success":
 		outcome = _apply(verb, spec, target, aim)
+	elif verb in SOCIAL_VERBS:
+		_maybe_flash_stamina_on_gate_fail(verb, spec, target)
 	var event := _event(verb, outcome, target, ctx)
 	EventSink.submit(event)
 	_record(verb)
 	return event
+
+
+## A refused social verb is the one refusal a player cannot see: no body moves,
+## no bar drops, and the press reads as a dropped input rather than as an empty
+## pool. So the bar that refused it says so, in the colour of the verb that was
+## refused. Scoped to the four social verbs on purpose (R7) — a refused dodge or
+## strike already reads as a body that did not move, and flashing for those too
+## would bury the one case that needs the explanation.
+##
+## Only `"stamina"` arms it. A staggered or out-of-range refusal has its own
+## reading already on screen, and a cooldown is a rhythm the player is meant to
+## learn rather than be told about.
+func _maybe_flash_stamina_on_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
+	if _gate_fail_reason(verb, spec, target) != "stamina":
+		return
+	_actor.hit_feedback_component.flash_stamina_bar(_actor.feedback_params.social_ring_color(verb))
 
 
 ## A parry is not requested, it is what a well-timed block turns into when an
@@ -191,15 +209,49 @@ func _target_for(verb: String, aim: Dictionary) -> Actor:
 
 
 func _gate(verb: String, spec: VerbSpec, target: Actor) -> String:
-	if _actor.is_staggered():
-		return "fail"
-	if cooldown_remaining_ms(verb) > 0:
-		return "fail"
-	if not verb in STAMINA_EXEMPT and not _can_start(verb, spec):
-		return "fail"
-	if verb in TARGETED_VERBS and not _in_range(spec, target):
+	if (
+		_is_staggered()
+		or _on_cooldown(verb)
+		or _lacks_stamina(verb, spec)
+		or _out_of_range(verb, spec, target)
+	):
 		return "fail"
 	return "success"
+
+
+## Why the gate refused, for the one caller that needs to *say* so. Deliberately
+## a sibling query rather than a wider return from `_gate()`: `Event.outcome` is
+## a closed contract enum, and a refusal is a `fail` there no matter what caused
+## it. The two read the same four predicates in the same order, which is the
+## only reason a reason can be trusted to match the outcome it explains — see
+## `test_gate_fail_reason_matches_gate_outcome_for_every_gate_condition`.
+## Empty when nothing refused the verb.
+func _gate_fail_reason(verb: String, spec: VerbSpec, target: Actor) -> String:
+	if _is_staggered():
+		return "staggered"
+	if _on_cooldown(verb):
+		return "cooldown"
+	if _lacks_stamina(verb, spec):
+		return "stamina"
+	if _out_of_range(verb, spec, target):
+		return "range"
+	return ""
+
+
+func _is_staggered() -> bool:
+	return _actor.is_staggered()
+
+
+func _on_cooldown(verb: String) -> bool:
+	return cooldown_remaining_ms(verb) > 0
+
+
+func _lacks_stamina(verb: String, spec: VerbSpec) -> bool:
+	return not verb in STAMINA_EXEMPT and not _can_start(verb, spec)
+
+
+func _out_of_range(verb: String, spec: VerbSpec, target: Actor) -> bool:
+	return verb in TARGETED_VERBS and not _in_range(spec, target)
 
 
 ## A flat-cost verb needs its whole cost sitting in the pool. A drained stance's
@@ -230,11 +282,14 @@ func _apply(verb: String, spec: VerbSpec, target: Actor, aim: Dictionary) -> Str
 		_actor.stamina_component.spend(spec.cost)
 	_actor.cooldowns[verb] = Time.get_ticks_msec() + spec.cooldown_ms
 	if verb in SOCIAL_VERBS:
-		return _social(verb, spec, target)
+		var social_outcome := _social(verb, spec, target)
+		_stamp_social(verb, social_outcome, target)
+		return social_outcome
 	var outcome := "success"
 	match verb:
 		"dodge":
 			_actor.open_iframes(spec.window_ms)
+			_actor.last_dodge_at_ms = Time.get_ticks_msec()
 		"strike":
 			outcome = _swing(spec, target, str(aim.get("shape", "")))
 		"observe":
@@ -261,20 +316,40 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 		return "fail"
 	var attack := Attack.from_shape(shape, spec.power)
 	if target.is_iframe_active():
+		_stamp_strike(target, false)
 		return "fail"
 	if not attack.lands_on(target.height_layer):
+		_stamp_strike(target, false)
 		return "fail"
 	var guard: VerbController = target.verb_controller
 	if guard != null and guard.is_parrying() and guard.can_afford_parry():
 		guard.resolve_parry(_actor)
 		_actor.stagger(guard.verb_params.parry_stagger_ms)
+		_stamp_strike(target, false)
 		return "fail"
 	var multiplier := 1.0
 	if target.is_blocking() and guard != null:
 		multiplier = guard.verb_params.block.power
 	_stamp_attacker(target)
 	target.take_damage(attack.power * multiplier)
+	_stamp_strike(target, true)
 	return "success"
+
+
+## Where this body's swing reached, left on the body that swung — the mirror of
+## `_stamp_attacker`, which leaves where a blow came from on the body that took
+## it. Stamped at every reachable exit, whiffs included: an arc that only drew
+## on a hit would teach the player nothing about the swings that missed, which
+## are the ones worth learning from.
+##
+## The `target == null` guard at the top of `_swing()` stays un-stamped —
+## `_gate()`'s range check already requires a non-null target for a targeted
+## verb, so there is no swing there to report.
+func _stamp_strike(target: Actor, landed: bool) -> void:
+	_actor.last_strike_at_ms = Time.get_ticks_msec()
+	var toward := target.global_position - _actor.global_position
+	_actor.last_strike_direction = Vector2.RIGHT if toward.is_zero_approx() else toward.normalized()
+	_actor.last_strike_landed = landed
 
 
 ## Where the blow came from, left on the body that took it. Only the knockback
@@ -282,6 +357,21 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 ## game models, it is one frame's worth of "that way".
 func _stamp_attacker(target: Actor) -> void:
 	target.last_hit_from_position = _actor.global_position
+
+
+## What was said to this body, left on the body it was said to — the same
+## receiving-end convention `_stamp_attacker` follows, because the ring is drawn
+## by the target's own component on every peer rather than by the caster's.
+##
+## Reachable only from inside `_apply()`'s social branch, which `resolve()` never
+## enters on a gate failure. That is what makes "a refused verb draws nothing"
+## (R4) true by construction instead of by a conditional somewhere downstream.
+## `target` is non-null here for the same reason it is in `_swing()`.
+func _stamp_social(verb: String, outcome: String, target: Actor) -> void:
+	target.last_social_at_ms = Time.get_ticks_msec()
+	target.last_social_verb = verb
+	target.last_social_outcome = outcome
+	target.last_social_from_position = _actor.global_position
 
 
 ## Observe is the cheap verb, and the only state it writes is the window that
