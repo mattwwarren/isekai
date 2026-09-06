@@ -46,3 +46,17 @@ func test_spawn_player_after_an_enemy_still_creates_a_player() -> void:
 		. override_failure_message("actor_for_peer must resolve to the player, never the enemy")
 		. is_same(spawned)
 	)
+
+
+func test_despawn_player_never_frees_an_enemy_at_the_same_peer_id() -> void:
+	await _net.connect_peers()
+	var server_id := _net.server_api.get_unique_id()
+	var enemy := _net.server_arena.spawn_enemy(GameBootstrap.ENEMY_START)
+
+	_net.server_arena.despawn_player(server_id)
+
+	(
+		assert_bool(is_instance_valid(enemy))
+		. override_failure_message("despawn_player must not free an enemy that collides on peer id")
+		. is_true()
+	)

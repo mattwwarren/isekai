@@ -14,8 +14,11 @@ const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
 ## `FloorFill`/`FloorBorder` offsets in `arena.tscn` by hand — the same
 ## convention `Body`'s 24x24 offsets already follow in the actor scenes.
 const TILE_PX := 32.0
-const FLOOR_HALF_WIDTH_PX := 640.0
-const FLOOR_HALF_HEIGHT_PX := 384.0
+## Half-extents keep the border (one tile wider on each side, see `arena.tscn`)
+## inside the 1152x648 viewport's visible half-extents at the camera's fixed
+## zoom of 1.0 (576px / 324px) — 640/384 put the border off-screen entirely.
+const FLOOR_HALF_WIDTH_PX := 480.0
+const FLOOR_HALF_HEIGHT_PX := 256.0
 
 ## B3 wires real floors; every B1 Event reports the ground floor.
 @export var floor_index := 0

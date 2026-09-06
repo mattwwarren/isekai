@@ -9,18 +9,18 @@ script = ExtResource("1_e05a3")
 ; `arena.gd` FLOOR_HALF_* constants by hand; the border is one tile wider on
 ; every side so the playable edge is visible rather than implied.
 [node name="FloorBorder" type="ColorRect" parent="." unique_id=2019632359]
-offset_left = -672.0
-offset_top = -416.0
-offset_right = 672.0
-offset_bottom = 416.0
+offset_left = -512.0
+offset_top = -288.0
+offset_right = 512.0
+offset_bottom = 288.0
 mouse_filter = 2
 color = Color(0.11, 0.11, 0.13, 1)
 
 [node name="FloorFill" type="ColorRect" parent="." unique_id=2019632360]
-offset_left = -640.0
-offset_top = -384.0
-offset_right = 640.0
-offset_bottom = 384.0
+offset_left = -480.0
+offset_top = -256.0
+offset_right = 480.0
+offset_bottom = 256.0
 mouse_filter = 2
 color = Color(0.19, 0.2, 0.23, 1)
 
