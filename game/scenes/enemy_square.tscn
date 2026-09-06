@@ -75,6 +75,12 @@ properties/19/replication_mode = 1
 properties/20/path = NodePath(".:last_social_from_position")
 properties/20/spawn = true
 properties/20/replication_mode = 1
+properties/21/path = NodePath(".:last_stamina_gate_fail_at_ms")
+properties/21/spawn = true
+properties/21/replication_mode = 1
+properties/22/path = NodePath(".:last_stamina_gate_fail_verb")
+properties/22/spawn = true
+properties/22/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")

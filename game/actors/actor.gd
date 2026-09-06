@@ -94,6 +94,14 @@ var last_social_verb := ""
 var last_social_outcome := ""
 var last_social_from_position := Vector2.ZERO
 
+## The one breadcrumb a *refused* verb leaves. Stamped on the body that pressed
+## the verb rather than on a target, because a refusal never reaches one — and
+## replicated for the same reason the four above are: the stamina bar that has to
+## answer for the press is drawn on every peer, and the gate that refused it ran
+## on exactly one of them.
+var last_stamina_gate_fail_at_ms := 0
+var last_stamina_gate_fail_verb := ""
+
 var _will_bar_fill: StyleBoxFlat = null
 var _stamina_bar_fill: StyleBoxFlat = null
 ## The theme's own stamina fill, captured once so the flash has something to

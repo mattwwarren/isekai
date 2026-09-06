@@ -41,6 +41,7 @@ var camera_shake_tween: Tween = null
 var _prev_hp := 0.0
 var _prev_will := 0.0
 var _prev_parry_at_ms := 0
+var _prev_stamina_gate_fail_at_ms := 0
 
 ## Wall-clock deadlines, the same convention the guard windows use. Kept as two
 ## independent pairs because R4 keeps the two channels apart: a strike whitens
@@ -51,10 +52,10 @@ var _flash_until_ms := 0
 var _flash_color := Color.WHITE
 var _will_flash_until_ms := 0
 var _will_flash_color := Actor.WILL_BAR_FILL_COLOR
-## The third deadline, and the only one armed from outside this component.
-## Unlike hp and will, the stamina pool has no drop to diff against on a refused
-## verb — nothing was spent, which is the entire reason it was refused — so the
-## one call site that knows a stamina gate just failed arms it directly.
+## The third deadline. Unlike hp and will, the stamina pool has no drop to diff
+## against on a refused verb — nothing was spent, which is the entire reason it
+## was refused — so `VerbController` leaves a breadcrumb on the actor and this
+## component diffs that instead, exactly as it does for a parry.
 var _stamina_flash_until_ms := 0
 var _stamina_flash_color := Color.WHITE
 var _camera_shake_until_ms := 0
@@ -68,6 +69,7 @@ func _ready() -> void:
 	_prev_hp = _actor.hp
 	_prev_will = _actor.will
 	_prev_parry_at_ms = _actor.last_parry_at_ms
+	_prev_stamina_gate_fail_at_ms = _actor.last_stamina_gate_fail_at_ms
 
 
 func _process(_delta: float) -> void:
@@ -80,6 +82,9 @@ func _process(_delta: float) -> void:
 		# A parry takes no damage, so it reaches none of the struck-body
 		# channels — it buys the hold and nothing else.
 		HitStop.trigger(feedback_params.parry_hit_stop_ms)
+	if _actor.last_stamina_gate_fail_at_ms != _prev_stamina_gate_fail_at_ms:
+		_prev_stamina_gate_fail_at_ms = _actor.last_stamina_gate_fail_at_ms
+		flash_stamina_bar(feedback_params.social_ring_color(_actor.last_stamina_gate_fail_verb))
 	if hp_drop > 0.0:
 		_on_struck(hp_drop)
 	elif will_drop > 0.0:
@@ -106,9 +111,10 @@ func will_bar_flash_color() -> Color:
 	return _will_flash_color
 
 
-## Armed by `VerbController.resolve()` when a social verb is refused for want of
-## stamina, in that verb's own ring colour — so the bar that refused the press
-## is the thing that answers for it.
+## Armed off `Actor.last_stamina_gate_fail_at_ms` above when a social verb is
+## refused for want of stamina, in that verb's own ring colour — so the bar that
+## refused the press is the thing that answers for it. Public because the
+## plumbing case drives it directly rather than through a gate failure.
 func flash_stamina_bar(color: Color) -> void:
 	_stamina_flash_color = color
 	_stamina_flash_until_ms = Time.get_ticks_msec() + feedback_params.stamina_gate_flash_ms

@@ -86,6 +86,12 @@ properties/17/replication_mode = 1
 properties/18/path = NodePath(".:last_social_from_position")
 properties/18/spawn = true
 properties/18/replication_mode = 1
+properties/19/path = NodePath(".:last_stamina_gate_fail_at_ms")
+properties/19/spawn = true
+properties/19/replication_mode = 1
+properties/20/path = NodePath(".:last_stamina_gate_fail_verb")
+properties/20/spawn = true
+properties/20/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

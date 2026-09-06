@@ -109,7 +109,7 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 	if outcome == "success":
 		outcome = _apply(verb, spec, target, aim)
 	elif verb in SOCIAL_VERBS:
-		_maybe_flash_stamina_on_gate_fail(verb, spec, target)
+		_stamp_stamina_gate_fail(verb, spec, target)
 	var event := _event(verb, outcome, target, ctx)
 	EventSink.submit(event)
 	_record(verb)
@@ -126,10 +126,18 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 ## Only `"stamina"` arms it. A staggered or out-of-range refusal has its own
 ## reading already on screen, and a cooldown is a rhythm the player is meant to
 ## learn rather than be told about.
-func _maybe_flash_stamina_on_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
+##
+## Stamps a breadcrumb rather than arming the flash directly, the same shape
+## `_stamp_strike`/`_stamp_social` use and for the same reason: `resolve()` runs
+## on the authority and nowhere else, so a flash armed by a call from here is a
+## flash only the authority's own process ever draws.
+## `HitFeedbackComponent` diffs these two fields and arms the bar locally on
+## every peer.
+func _stamp_stamina_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
 	if _gate_fail_reason(verb, spec, target) != "stamina":
 		return
-	_actor.hit_feedback_component.flash_stamina_bar(_actor.feedback_params.social_ring_color(verb))
+	_actor.last_stamina_gate_fail_at_ms = Time.get_ticks_msec()
+	_actor.last_stamina_gate_fail_verb = verb
 
 
 ## A parry is not requested, it is what a well-timed block turns into when an

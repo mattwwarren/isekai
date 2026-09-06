@@ -19,6 +19,10 @@ const _SOCIAL_RING_COLORS := {
 ## never reaches `_gate_fail_reason()`, so both are silent by construction
 ## rather than by a case this table could drive.
 const _NON_SOCIAL_GATED_VERBS := ["dodge", "strike", "jump", "sprint"]
+## The ceiling on `_tick_past_last_press`'s spin, so a stopped clock fails the
+## case it is in rather than hanging the run. Generous by design — it is a bound,
+## not an expectation.
+const _MAX_CLOCK_POLL_FRAMES := 600
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -43,13 +47,16 @@ func after_test() -> void:
 ## refused it flashes, in the colour of the verb that was refused, so the answer
 ## to "why did nothing happen" is on the bar that has it.
 ##
-## Read without awaiting a frame: `resolve()` arms the flash synchronously, and
-## the window is only 100ms — a frame's wait would be racing the deadline under
-## test rather than reading it.
+## A settle between the press and the read: `resolve()` only stamps the
+## breadcrumb, and `HitFeedbackComponent._process` is what turns it into a
+## flash — see `_tick_past_last_press` for why the presses are also spaced on
+## the clock rather than only on frames.
 func test_a_stamina_gated_persuade_flashes_the_stamina_bar_in_persuades_colour() -> void:
 	for verb: String in _SOCIAL_RING_COLORS:
 		_starve_player()
+		await _tick_past_last_press()
 		var event: Dictionary = _player.verb_controller.resolve(verb, {"target": _enemy})
+		await _settle()
 		(
 			assert_str(event["outcome"])
 			. override_failure_message("%s on an empty pool has to be refused" % verb)
@@ -75,7 +82,9 @@ func test_a_stamina_gated_persuade_flashes_the_stamina_bar_in_persuades_colour()
 func test_a_stamina_gated_dodge_strike_jump_sprint_never_flashes_the_stamina_bar() -> void:
 	for verb: String in _NON_SOCIAL_GATED_VERBS:
 		_starve_player()
+		await _tick_past_last_press()
 		var event: Dictionary = _player.verb_controller.resolve(verb, {"target": _enemy})
+		await _settle()
 		(
 			assert_str(event["outcome"])
 			. override_failure_message("%s on an empty pool has to be refused" % verb)
@@ -123,11 +132,38 @@ func test_actor_style_bars_reads_the_stamina_flash_the_same_way_it_reads_the_wil
 	)
 
 
+## Three frames, the same wait `test_hit_feedback.gd` uses: the component diffs
+## the breadcrumb in its own `_process`, which runs after the controller stamped
+## it.
+func _settle() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+## The breadcrumb is a millisecond stamp, and a headless frame is far shorter
+## than a millisecond — so two presses a frame apart carry the same stamp and the
+## second one is not a change any peer can see. Waited out against the clock
+## itself rather than a fixed sleep: a sleep long enough for a loaded full-suite
+## run is a number nothing here can justify, and one that is too short fails only
+## under load.
+func _tick_past_last_press() -> void:
+	var mark := _player.last_stamina_gate_fail_at_ms
+	for _frame in _MAX_CLOCK_POLL_FRAMES:
+		if Time.get_ticks_msec() > mark:
+			return
+		await get_tree().process_frame
+
+
 ## An empty pool and a clear cooldown table: what these cases refuse on has to be
 ## the stamina gate specifically, not a cooldown left behind by the previous
-## verb in the table.
+## verb in the table. The flash is back-dated out of the way for the same reason
+## — the previous verb's 100ms window outlives the frames these loops step, so
+## without this an iteration could pass on the flash before it rather than its
+## own.
 func _starve_player() -> void:
 	_player.cooldowns.clear()
+	_player.hit_feedback_component._stamina_flash_until_ms = Time.get_ticks_msec() - 1
 	_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
 
 
