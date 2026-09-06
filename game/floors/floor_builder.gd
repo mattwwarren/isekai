@@ -337,6 +337,13 @@ static func _add_segment(group: Node2D, rect: Rect2) -> void:
 	group.add_child(_fill(rect, CORRIDOR_FILL_COLOR, "Segment%d" % group.get_child_count()))
 
 
+## `wall_openings` composite key for `room_id`'s `side` wall — the one place
+## both `_open_door` and `_draw_walls` build it, so the two sides of the
+## dictionary contract can't drift apart.
+static func _wall_opening_key(room_id: String, side: String) -> String:
+	return "%s:%s" % [room_id, side]
+
+
 ## Records that `room_id`'s `side` wall carries a door, and which corridor group
 ## cut it — the layout suite asserts the loop edge opened one on both of its
 ## endpoint rooms, and `_draw_walls` reads the same record to leave the hole.
@@ -347,7 +354,7 @@ static func _open_door(
 	room_id: String,
 	side: String
 ) -> void:
-	var key := "%s:%s" % [room_id, side]
+	var key := _wall_opening_key(room_id, side)
 	if not wall_openings.has(key):
 		wall_openings[key] = true
 	if not door_gaps.has(group_name):
@@ -386,7 +393,7 @@ static func _draw_walls(
 			var group := Node2D.new()
 			group.name = "Wall:%s:%s" % [safe_id, side]
 			wall_layer.add_child(group)
-			var has_door: bool = wall_openings.has("%s:%s" % [room_id, side])
+			var has_door: bool = wall_openings.has(_wall_opening_key(room_id, side))
 			for piece: Rect2 in _wall_pieces(rect, side, thickness, door if has_door else 0.0):
 				group.add_child(_wall_body(piece, "Piece%d" % group.get_child_count()))
 
