@@ -219,30 +219,39 @@ class TestDormancy:
     ) -> None:
         """The comparative claim behind the multiplier: dormant recovery outpaces
         a skill starting from the same proficiency that was never dormant --
-        not just "double credit" checked in isolation, as the test above does."""
-        just_below = DORMANCY_FLOOR - 1.0
+        not just "double credit" checked in isolation, as the test above does.
+
+        Starts far below the floor with a low-difficulty (weight-1.0) event so a
+        single fire cannot cross ``DORMANCY_FLOOR`` on its own for either skill --
+        the gap the vacuous version of this test missed, where one fire crossed
+        the floor regardless of the multiplier. Kill-checked by setting
+        ``DORMANT_CREDIT_MULTIPLIER`` to 1.0: with that change this test fails,
+        because dormant and awake then recover in the same number of fires.
+        """
+        start = 1.0
+        low_difficulty = make_ctx(hp_pct=100.0, telegraph_tier=0, enemies_in_range=0)
         dormant = await grant_skill(
             "player:race-dormant",
             dormant=True,
-            proficiency=just_below,
-            use_count=use_count_from_proficiency(just_below),
+            proficiency=start,
+            use_count=use_count_from_proficiency(start),
         )
         awake = await grant_skill(
             "player:race-awake",
             dormant=False,
-            proficiency=just_below,
-            use_count=use_count_from_proficiency(just_below),
+            proficiency=start,
+            use_count=use_count_from_proficiency(start),
         )
 
         dormant_fires_to_recover: int | None = None
         awake_fires_to_recover: int | None = None
-        for fire_number in range(1, 21):
+        for fire_number in range(1, 101):
             if dormant_fires_to_recover is None:
-                await skill_service.credit_fires(session, [_fire("player:race-dormant")])
+                await skill_service.credit_fires(session, [_fire("player:race-dormant", ctx=low_difficulty)])
                 if (await _reload(session, dormant)).proficiency >= DORMANCY_FLOOR:
                     dormant_fires_to_recover = fire_number
             if awake_fires_to_recover is None:
-                await skill_service.credit_fires(session, [_fire("player:race-awake")])
+                await skill_service.credit_fires(session, [_fire("player:race-awake", ctx=low_difficulty)])
                 if (await _reload(session, awake)).proficiency >= DORMANCY_FLOOR:
                     awake_fires_to_recover = fire_number
             if dormant_fires_to_recover is not None and awake_fires_to_recover is not None:
@@ -250,7 +259,7 @@ class TestDormancy:
 
         assert dormant_fires_to_recover is not None
         assert awake_fires_to_recover is not None
-        assert dormant_fires_to_recover <= awake_fires_to_recover
+        assert dormant_fires_to_recover < awake_fires_to_recover
 
 
 class TestEvolutionThreshold:
