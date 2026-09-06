@@ -21,6 +21,12 @@ const CLIP_TILES := 4.0
 
 var owner_actor: PlayerActor = null
 
+## Set once by `PlayerActor._attach_attention_line()`, from its own
+## `verb_controller.social_params.observed_by_ttl_ms` — read there rather than
+## here so this node never reaches three hops into `owner_actor`'s
+## composition just to learn a config value it could be handed directly.
+var ttl_ms := 0
+
 ## `Actor.observed_by`'s raw value is a deadline in the *authority's* clock,
 ## which this client cannot compare against its own `Time.get_ticks_msec()`
 ## and get a real 20s window out of — the two processes have been running for
@@ -85,7 +91,6 @@ func _is_revealed(other: Actor, observer_id: String) -> bool:
 		return false
 	if _reveal_raw_seen.get(other.actor_id) != raw:
 		_reveal_raw_seen[other.actor_id] = raw
-		var ttl_ms := owner_actor.verb_controller.social_params.observed_by_ttl_ms
 		_reveal_until_ms[other.actor_id] = Time.get_ticks_msec() + ttl_ms
 	return Time.get_ticks_msec() < int(_reveal_until_ms.get(other.actor_id, 0))
 

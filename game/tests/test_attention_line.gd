@@ -166,6 +166,7 @@ func _build_local_scene() -> void:
 	_watched.global_position = Vector2(120.0, 0.0)
 	_line = AttentionLine.new()
 	_line.owner_actor = _player
+	_line.ttl_ms = _player.verb_controller.social_params.observed_by_ttl_ms
 	_player.add_child(_line)
 
 
