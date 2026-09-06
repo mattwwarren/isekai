@@ -50,7 +50,7 @@
       "type": "object",
       "properties": {
         "form": { "const": "aura" },
-        "radius": { "type": "number", "minimum": 0 },
+        "radius": { "type": "number", "minimum": 0, "description": "pixels" },
         "disposition_delta": { "type": "number" },
         "when": {
           "oneOf": [{ "$ref": "common.json#/$defs/condition" }, { "type": "null" }]

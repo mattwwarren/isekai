@@ -27,7 +27,7 @@
         "stamina_pct": { "type": "number", "minimum": 0, "maximum": 100 },
         "target_kind": { "$ref": "common.json#/$defs/target_kind" },
         "target_will_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
-        "distance": { "type": "number", "minimum": 0 },
+        "distance": { "type": "number", "minimum": 0, "description": "pixels" },
         "enemies_in_range": { "type": "integer", "minimum": 0 },
         "ms_since_last_verb": { "type": "integer", "minimum": 0 },
         "last_verbs": {
