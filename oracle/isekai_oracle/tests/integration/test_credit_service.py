@@ -24,6 +24,11 @@ from sqlmodel import col
 from isekai_oracle.contract.common import Outcome, Verb
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import verb_proficiency_updates_total
+from isekai_oracle.domain.credit import (
+    difficulty_weight,
+    proficiency_from_use_count,
+    use_count_delta,
+)
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.service import on_floor_entered
 from isekai_oracle.models.actor_progress import ActorProgress
@@ -31,11 +36,6 @@ from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.services import credit_service
-from isekai_oracle.services.credit import (
-    difficulty_weight,
-    proficiency_from_use_count,
-    use_count_delta,
-)
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
 from isekai_oracle.tests.helpers import StatementGate, capture_logs, logged_events, make_ctx, make_event
 
