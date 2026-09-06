@@ -8,7 +8,7 @@ extends Resource
 ## multiplier, and parry's `window_ms` is how close to an incoming attack the
 ## block press must land.
 @export var dodge: VerbSpec = VerbSpec.make(22.0, 260, 140.0, 350, 0.0)
-@export var strike: VerbSpec = VerbSpec.make(15.0, 120, 48.0, 420, 12.0)
+@export var strike: VerbSpec = VerbSpec.make(15.0, 120, 64.0, 420, 12.0)
 @export var block: VerbSpec = VerbSpec.make(6.0, 0, 0.0, 0, 0.7)
 @export var parry: VerbSpec = VerbSpec.make(10.0, 140, 0.0, 600, 0.0)
 @export var sprint: VerbSpec = VerbSpec.make(4.0, 0, 0.0, 0, 0.0)
