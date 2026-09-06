@@ -51,6 +51,7 @@ from isekai_oracle.core.logging import LoggingMiddleware
 from isekai_oracle.core.metrics import metrics_app
 from isekai_oracle.core.pagination import configure_pagination
 from isekai_oracle.db.session import PoolConfig, create_db_engine, create_session_maker
+from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import actor_window_service
@@ -128,6 +129,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         db_url = str(settings.database_url).split("@")[-1]
         error_msg = f"Failed to reload motif tracker state on startup: {exc}. Check DATABASE_URL={db_url}"
         raise RuntimeError(error_msg) from exc
+
+    # Re-drive invention jobs a previous process left unfinished (RFC 0001 A5).
+    # Unlike the two reloads above, this logs and continues rather than
+    # re-raising: those guard database connectivity, where a failure means
+    # nothing else will work either, while one undriveable job is a job, not a
+    # broken oracle, and must not hold the service down.
+    try:
+        async with app.state.async_session_maker() as session:
+            redriven = await invention_service.redrive_unfinished(session)
+        logger.info("Invention jobs re-driven: %d", redriven)
+    except Exception:
+        logger.exception("Failed to re-drive unfinished invention jobs on startup")
 
     yield
 

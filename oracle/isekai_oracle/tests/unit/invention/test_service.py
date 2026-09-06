@@ -1,29 +1,20 @@
-"""The crossing-to-grant state machine: which tiers are checked, what is retried, what is logged.
+"""The service's decisions that need no database: which tiers, which verdict, how many attempts.
 
-The balance check is monkeypatched throughout: what these tests pin is the
-pipeline's own decisions -- both tiers checked, both verdicts required, the
-harsher one recorded -- not the Monte Carlo's numbers, which
-``tests/unit/balance`` already owns.
+The state machine itself writes rows, so it is tested in
+``tests/integration/test_invention_service.py`` -- this package's ``conftest``
+refuses a session on purpose. What is left here is the arithmetic those rows
+record.
 """
 
 from __future__ import annotations
 
-import json
-import logging
-from typing import Any
-
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL, BalanceVerdict
-from isekai_oracle.contract.common import DecayClass
+from isekai_oracle.core.config import Settings
 from isekai_oracle.invention import service
-from isekai_oracle.models.invention_job import InventionJob, JobStatus
-from isekai_oracle.models.skill import GrantedSkill
-from isekai_oracle.tests.helpers.effects import make_skill_doc
+from isekai_oracle.invention.client import LiveModelClient, RecordedModelClient
 from isekai_oracle.tests.helpers.invention import make_crossing
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
 
 NORMAL_BAND = (-0.02, 0.15)
 
@@ -54,41 +45,6 @@ class StubClient:
         return step
 
 
-async def _noop_sleep(_seconds: float) -> None:
-    return None
-
-
-def valid_response(**overrides: object) -> str:
-    return json.dumps(make_skill_doc(**overrides))
-
-
-async def _queue(session: AsyncSession, **crossing_overrides: object) -> Any:
-    crossing = make_crossing(**crossing_overrides)
-    job_id = await service.enqueue(session, crossing)
-    await service.drain_jobs()
-    return job_id
-
-
-async def _reload(session: AsyncSession, job_id: Any) -> InventionJob:
-    session.expire_all()
-    job = await session.get(InventionJob, job_id)
-    assert job is not None
-    return job
-
-
-@pytest.fixture
-def two_tier_recorder(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Record the tier of every ``check_balance`` call, accepting both."""
-    tiers: list[int] = []
-
-    def fake(_skill: Any, crossing: Any, **_kwargs: Any) -> BalanceVerdict:
-        tiers.append(crossing.difficulty_tier)
-        return verdict(ACCEPTED, 0.01)
-
-    monkeypatch.setattr(check, "check_balance", fake)
-    return tiers
-
-
 class TestBalanceTiers:
     @pytest.mark.parametrize(
         ("tier", "expected"),
@@ -111,294 +67,96 @@ class TestHarsherVerdict:
         assert service.harsher_verdict(comfortable, marginal) is marginal
         assert service.harsher_verdict(marginal, comfortable) is marginal
 
-    def test_an_exact_tie_goes_to_the_second_verdict(self) -> None:
+    def test_the_thin_margin_may_be_at_the_low_edge_too(self) -> None:
+        comfortable, nearly_harmful = verdict(ACCEPTED, 0.05), verdict(ACCEPTED, -0.019)
+
+        assert service.harsher_verdict(comfortable, nearly_harmful) is nearly_harmful
+
+    def test_an_exact_tie_goes_to_the_deeper_tiers_verdict(self) -> None:
         first, second = verdict(ACCEPTED, 0.05), verdict(ACCEPTED, 0.05)
 
         assert service.harsher_verdict(first, second) is second
 
+    def test_between_two_refusals_the_worse_one_still_wins(self) -> None:
+        dominant, harmful = verdict(DOMINANT, 0.30), verdict(HARMFUL, -0.90)
 
-class TestTwoTierBalanceCheck:
+        assert service.harsher_verdict(dominant, harmful) is harmful
+
+
+class TestCompleteWithRetry:
     @pytest.mark.asyncio
-    async def test_it_checks_the_crossing_tier_and_one_above(
-        self, session: AsyncSession, two_tier_recorder: list[int], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(valid_response()))
+    async def test_a_first_answer_is_one_attempt_and_no_backoff(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        waited = _record_sleeps(monkeypatch)
+        client = StubClient("answered")
 
-        await _queue(session, difficulty_tier=1)
-
-        assert two_tier_recorder == [1, 2]
-
-    @pytest.mark.asyncio
-    async def test_a_tier_zero_crossing_is_still_checked_at_tier_one(
-        self, session: AsyncSession, two_tier_recorder: list[int], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(valid_response()))
-
-        await _queue(session, difficulty_tier=0)
-
-        assert two_tier_recorder == [1, 1]
+        assert await service._complete_with_retry(client, "prompt") == ("answered", 1, None)
+        assert waited == []
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("first", "second", "expected_status"),
-        [
-            (verdict(ACCEPTED, 0.01), verdict(ACCEPTED, 0.02), JobStatus.GRANTED),
-            (verdict(ACCEPTED, 0.01), verdict(DOMINANT, 0.40), JobStatus.REJECTED),
-            (verdict(HARMFUL, -0.30), verdict(ACCEPTED, 0.01), JobStatus.REJECTED),
-        ],
-    )
-    async def test_a_grant_requires_both_tiers(
-        self,
-        session: AsyncSession,
-        monkeypatch: pytest.MonkeyPatch,
-        first: BalanceVerdict,
-        second: BalanceVerdict,
-        expected_status: JobStatus,
-    ) -> None:
-        verdicts = iter((first, second))
-        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: next(verdicts))
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(valid_response()))
+    async def test_two_failures_then_an_answer_is_three_attempts(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        waited = _record_sleeps(monkeypatch)
+        client = StubClient(TimeoutError("first"), TimeoutError("second"), "answered")
 
-        job_id = await _queue(session, difficulty_tier=1)
+        raw, attempts, error = await service._complete_with_retry(client, "prompt")
 
-        assert (await _reload(session, job_id)).status == expected_status
+        assert (raw, attempts, error) == ("answered", 3, None)
+        assert waited == list(service.BACKOFF_SECONDS)
 
     @pytest.mark.asyncio
-    async def test_the_harsher_verdict_is_the_one_recorded(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    async def test_it_gives_up_after_the_third_attempt_and_keeps_the_last_error(
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        verdicts = iter((verdict(ACCEPTED, 0.02), verdict(ACCEPTED, 0.14)))
-        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: next(verdicts))
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(valid_response()))
+        _record_sleeps(monkeypatch)
+        client = StubClient(TimeoutError("first"), TimeoutError("second"), TimeoutError("third"))
 
-        job_id = await _queue(session, difficulty_tier=1)
-        job = await _reload(session, job_id)
+        raw, attempts, error = await service._complete_with_retry(client, "prompt")
 
-        assert job.balance_code == ACCEPTED
-        assert job.balance_delta == pytest.approx(0.14)
-
-
-class TestTransportRetry:
-    @pytest.mark.asyncio
-    async def test_two_failures_then_a_success_still_grants(
-        self, session: AsyncSession, two_tier_recorder: list[int], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        client = StubClient(TimeoutError("first"), TimeoutError("second"), valid_response())
-        monkeypatch.setattr(service, "default_model_client", lambda: client)
-        monkeypatch.setattr(service, "SLEEP", _noop_sleep)
-
-        job_id = await _queue(session)
-        job = await _reload(session, job_id)
-
+        assert raw is None
+        assert attempts == service.MAX_ATTEMPTS == 3
         assert client.calls == 3
-        assert job.attempts == 3
-        assert job.status == JobStatus.GRANTED
-        assert two_tier_recorder == [1, 2]
+        assert str(error) == "third"
 
-    @pytest.mark.asyncio
-    async def test_three_failures_exhaust_the_attempts_and_fail_the_job(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        client = StubClient(TimeoutError("the model never answered"))
-        monkeypatch.setattr(service, "default_model_client", lambda: client)
-        monkeypatch.setattr(service, "SLEEP", _noop_sleep)
-
-        job_id = await _queue(session)
-        job = await _reload(session, job_id)
-
-        assert client.calls == service.MAX_ATTEMPTS == 3
-        assert job.attempts == 3
-        assert job.status == JobStatus.FAILED
-        assert "the model never answered" in (job.error or "")
-
-    @pytest.mark.asyncio
-    async def test_it_backs_off_between_attempts(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        waited: list[float] = []
-
-        async def recording_sleep(seconds: float) -> None:
-            waited.append(seconds)
-
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(TimeoutError("nope")))
-        monkeypatch.setattr(service, "SLEEP", recording_sleep)
-
-        await _queue(session)
-
-        assert waited == [0.5, 1.0]
+    def test_there_is_one_backoff_for_every_gap_between_attempts(self) -> None:
+        assert len(service.BACKOFF_SECONDS) == service.MAX_ATTEMPTS - 1
 
 
-class TestValidationRejection:
-    @pytest.mark.asyncio
-    async def test_a_clamp_violation_is_rejected_without_a_second_model_call(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        out_of_clamp = valid_response(
-            effects=[
-                {
-                    "target": "verb.dodge.window_ms",
-                    "op": "mul",
-                    "value": 50.0,
-                    "when": None,
-                    "duration": "instant",
-                }
-            ]
-        )
-        client = StubClient(out_of_clamp)
-        monkeypatch.setattr(service, "default_model_client", lambda: client)
+class TestCrossingSerialization:
+    def test_a_crossing_round_trips_through_the_job_row(self) -> None:
+        crossing = make_crossing(difficulty_tier=2, event_ids=("event:9",))
 
-        job_id = await _queue(session)
-        job = await _reload(session, job_id)
+        document = service.crossing_to_json(crossing)
 
-        assert client.calls == 1
-        assert job.attempts == 1
-        assert job.status == JobStatus.REJECTED
-        assert "clamp" in (job.error or "")
-        assert job.response_json is not None
-
-    @pytest.mark.asyncio
-    async def test_a_forbidden_op_is_rejected(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
-        forbidden = valid_response(
-            effects=[
-                {"target": "verb.strike.power", "op": "set", "value": 40.0, "when": None, "duration": "instant"}
-            ]
-        )
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(forbidden))
-
-        job_id = await _queue(session)
-        job = await _reload(session, job_id)
-
-        assert job.status == JobStatus.REJECTED
-        assert "forbidden_op" in (job.error or "")
-
-    @pytest.mark.asyncio
-    async def test_an_unreachable_budget_is_a_rejection_not_a_retry(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # Twelve maximal attribute nudges: legal individually, unaffordable together.
-        unreachable = valid_response(
-            decay_class=DecayClass.SLOW.value,
-            effects=[
-                {"target": f"attr.{attribute}", "op": "add", "value": 10.0, "when": None, "duration": "instant"}
-                for attribute in ("dex", "str", "wis", "cha")
-            ]
-            * 3,
-        )
-        client = StubClient(unreachable)
-        monkeypatch.setattr(service, "default_model_client", lambda: client)
-
-        job_id = await _queue(session)
-        job = await _reload(session, job_id)
-
-        assert client.calls == 1
-        assert job.status == JobStatus.REJECTED
-        assert "budget_unreachable" in (job.error or "")
-
-    @pytest.mark.asyncio
-    async def test_unparseable_prose_is_rejected(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
-        client = StubClient("I would rather not invent a skill today.")
-        monkeypatch.setattr(service, "default_model_client", lambda: client)
-
-        job_id = await _queue(session)
-        job = await _reload(session, job_id)
-
-        assert client.calls == 1
-        assert job.status == JobStatus.REJECTED
+        assert document["event_ids"] == ["event:9"]
+        assert service.crossing_from_json(document) == crossing
 
 
-class TestTerminalTransitionLogging:
-    @pytest.mark.asyncio
-    async def test_a_validator_rejection_logs_its_reason(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        forbidden = valid_response(
-            effects=[
-                {"target": "verb.strike.power", "op": "set", "value": 40.0, "when": None, "duration": "instant"}
-            ]
-        )
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(forbidden))
+class TestDefaultModelClient:
+    def test_recorded_mode_never_builds_a_live_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(service.settings, "oracle_model_mode", "recorded")
 
-        with capture_logs(service.LOGGER, level=logging.INFO) as records:
-            await _queue(session)
+        assert isinstance(service.default_model_client(), RecordedModelClient)
 
-        assert "invention_job_rejected" in logged_events(records)
-        rejected = next(r for r in records if r.getMessage() == "invention_job_rejected")
-        assert "forbidden_op" in rejected.reason  # type: ignore[attr-defined]
-        assert rejected.motif_id == "dodge_then_strike"  # type: ignore[attr-defined]
-        assert rejected.attempts == 1  # type: ignore[attr-defined]
+    def test_live_mode_builds_the_live_client_from_settings(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(service.settings, "oracle_model_mode", "live")
+        monkeypatch.setattr(service.settings, "oracle_model_base_url", "http://192.0.2.10:1234/v1")
 
-    @pytest.mark.asyncio
-    async def test_a_balance_rejection_logs_the_code_and_delta(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(DOMINANT, 0.42))
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(valid_response()))
+        client = service.default_model_client()
 
-        with capture_logs(service.LOGGER, level=logging.INFO) as records:
-            await _queue(session)
+        assert isinstance(client, LiveModelClient)
+        assert client.base_url == "http://192.0.2.10:1234/v1"
 
-        rejected = next(r for r in records if r.getMessage() == "invention_job_rejected")
-        assert DOMINANT in rejected.reason  # type: ignore[attr-defined]
-        assert "0.42" in rejected.reason  # type: ignore[attr-defined]
+    def test_live_mode_without_an_address_is_a_configuration_error(self) -> None:
+        errors: list[str] = []
+        Settings(ORACLE_MODEL_MODE="live", ORACLE_MODEL_BASE_URL=None)._validate_model_config(errors)
 
-    @pytest.mark.asyncio
-    async def test_an_exhausted_retry_logs_the_last_exception(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(TimeoutError("connection reset")))
-        monkeypatch.setattr(service, "SLEEP", _noop_sleep)
-
-        with capture_logs(service.LOGGER, level=logging.INFO) as records:
-            await _queue(session)
-
-        failed = next(r for r in records if r.getMessage() == "invention_job_failed")
-        assert "connection reset" in failed.error  # type: ignore[attr-defined]
-        assert failed.attempts == 3  # type: ignore[attr-defined]
-
-    @pytest.mark.asyncio
-    async def test_a_grant_logs_the_skill_it_granted(
-        self, session: AsyncSession, two_tier_recorder: list[int], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        assert two_tier_recorder is not None
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(valid_response(name="Answering Step")))
-
-        with capture_logs(service.LOGGER, level=logging.INFO) as records:
-            await _queue(session)
-
-        granted = next(r for r in records if r.getMessage() == "skill_granted")
-        assert granted.skill_name == "Answering Step"  # type: ignore[attr-defined]
-        assert granted.actor == "player:1"  # type: ignore[attr-defined]
+        assert errors == ["ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live"]
 
 
-class TestEnqueue:
-    @pytest.mark.asyncio
-    async def test_it_writes_a_job_row_carrying_the_crossing(
-        self, session: AsyncSession, two_tier_recorder: list[int], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        assert two_tier_recorder is not None
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(valid_response()))
+def _record_sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    waited: list[float] = []
 
-        job_id = await _queue(session)
-        job = await _reload(session, job_id)
+    async def recording_sleep(seconds: float) -> None:
+        waited.append(seconds)
 
-        assert job.actor == "player:1"
-        assert job.motif_id == "dodge_then_strike"
-        assert job.crossing_json["event_ids"] == ["event:1", "event:2"]
-        assert job.prompt_hash is not None
-
-    @pytest.mark.asyncio
-    async def test_a_grant_writes_the_skill_row_the_job_points_at(
-        self, session: AsyncSession, two_tier_recorder: list[int], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        assert two_tier_recorder is not None
-        monkeypatch.setattr(service, "default_model_client", lambda: StubClient(valid_response()))
-
-        job_id = await _queue(session)
-        job = await _reload(session, job_id)
-
-        assert job.skill_id is not None
-        granted = await session.get(GrantedSkill, job.skill_id)
-        assert granted is not None
-        assert granted.actor == "player:1"
-        assert granted.proficiency == 0.0
-        assert granted.dormant is False
+    monkeypatch.setattr(service, "SLEEP", recording_sleep)
+    return waited

@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from isekai_oracle.contract.skill import Skill
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.domain.credit import attribute_means
 from isekai_oracle.invention.prompt import PromptInput
 from isekai_oracle.motifs.compiler import AnyMotif
@@ -18,6 +18,9 @@ from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
+
+WORLD_FLAVOR = str(Settings.model_fields["world_flavor"].default)
+"""The shipped default, pinned so a developer's ``.env`` cannot restate every recorded capture."""
 
 CROSSING_DEFAULTS: dict[str, Any] = {
     "actor": "player:1",

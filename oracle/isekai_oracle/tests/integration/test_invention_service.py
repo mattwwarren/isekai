@@ -1,16 +1,22 @@
-"""The invention pipeline end to end against real Postgres and real recorded captures.
+"""The invention pipeline end to end against real Postgres (RFC 0001 A5).
 
-Nothing here is monkeypatched: the fixtures are read by prompt hash the way a
-live capture would be (D-LLM), the validator and the Monte Carlo balance check
-both run for real, and the grant lands as a row. What that buys over
-``tests/unit/invention`` is the two facts a stub cannot show -- that a job
-interrupted mid-flight is re-driven to a terminal status after a restart, and
-that the skill row and the job's ``granted`` status land in one transaction.
+Two halves. The fixture-flow and redrive tests monkeypatch nothing: the
+captures are read by prompt hash the way a live capture would be (D-LLM), and
+the validator and the Monte Carlo both run for real. The state-machine tests
+replace ``check_balance`` and the model client, because what they pin is the
+pipeline's own decisions -- both tiers checked, both verdicts required, what is
+retried and what is not -- and not the simulation's numbers, which
+``tests/unit/balance`` owns.
+
+All of it lives here rather than in ``tests/unit`` because every terminal
+transition is a row: ``tests/unit/conftest`` refuses a database session.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -19,15 +25,60 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.balance.check import ACCEPTED
+from isekai_oracle.balance import check
+from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL, BalanceVerdict
+from isekai_oracle.contract.effect import Effect
+from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
-from isekai_oracle.tests.helpers.invention import make_crossing
+from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill_doc
+from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, make_crossing
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 MALFORMED_MOTIF = "parry_then_strike"
+NORMAL_BAND = (-0.02, 0.15)
+
+
+@pytest.fixture(autouse=True)
+def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The recorded captures are keyed by prompt hash; a local ``.env`` must not move it."""
+    monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
+
+
+def verdict(code: str, delta: float) -> BalanceVerdict:
+    return BalanceVerdict(
+        code=code,
+        baseline_win_rate=0.5,
+        skill_win_rate=0.5 + delta,
+        delta=delta,
+        band=NORMAL_BAND,
+        policy="dodge_strike",
+    )
+
+
+class StubClient:
+    """A model client that plays a scripted list of responses or exceptions."""
+
+    def __init__(self, *script: str | Exception) -> None:
+        self._script = list(script)
+        self.calls = 0
+
+    async def complete(self, prompt: str) -> str:  # noqa: ARG002
+        self.calls += 1
+        step = self._script[min(self.calls - 1, len(self._script) - 1)]
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+
+def response_for(effects: Sequence[Effect] | None = None, **overrides: object) -> str:
+    return json.dumps(make_skill_doc(effects, **overrides))
+
+
+def valid_response(**overrides: object) -> str:
+    return response_for(None, **overrides)
 
 
 async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
@@ -37,11 +88,43 @@ async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
     return job
 
 
+async def _run_one(session: AsyncSession, **crossing_overrides: object) -> UUID:
+    job_id = await service.enqueue(session, make_crossing(**crossing_overrides))
+    await service.drain_jobs()
+    return job_id
+
+
 async def _skill_count(session: AsyncSession, actor: str) -> int:
     result = await session.execute(
         select(func.count()).select_from(GrantedSkill).where(col(GrantedSkill.actor) == actor)
     )
     return int(result.scalar_one())
+
+
+@pytest.fixture
+def accept_both_tiers(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Record the tier of every ``check_balance`` call, accepting all of them."""
+    tiers: list[int] = []
+
+    def fake(_skill: Any, crossing: Any, **_kwargs: Any) -> BalanceVerdict:
+        tiers.append(crossing.difficulty_tier)
+        return verdict(ACCEPTED, 0.01)
+
+    monkeypatch.setattr(check, "check_balance", fake)
+    return tiers
+
+
+@pytest.fixture
+def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def instant(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(service, "SLEEP", instant)
+
+
+def _serve(monkeypatch: pytest.MonkeyPatch, client: StubClient) -> StubClient:
+    monkeypatch.setattr(service, "default_model_client", lambda: client)
+    return client
 
 
 class TestFixtureFlowToGrant:
@@ -120,6 +203,243 @@ class TestMalformedFixtureIsRejected:
         assert "```" in str(job.response_json["raw"])
 
 
+class TestTwoTierBalanceCheck:
+    @pytest.mark.asyncio
+    async def test_it_checks_the_crossing_tier_and_one_above(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        await _run_one(session, difficulty_tier=1)
+
+        assert accept_both_tiers == [1, 2]
+
+    @pytest.mark.asyncio
+    async def test_a_tier_zero_crossing_is_still_checked_at_tier_one(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        await _run_one(session, difficulty_tier=0)
+
+        assert accept_both_tiers == [1, 1]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("first", "second", "expected_status"),
+        [
+            (verdict(ACCEPTED, 0.01), verdict(ACCEPTED, 0.02), JobStatus.GRANTED),
+            (verdict(ACCEPTED, 0.01), verdict(DOMINANT, 0.40), JobStatus.REJECTED),
+            (verdict(HARMFUL, -0.30), verdict(ACCEPTED, 0.01), JobStatus.REJECTED),
+        ],
+    )
+    async def test_a_grant_requires_both_tiers(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        first: BalanceVerdict,
+        second: BalanceVerdict,
+        expected_status: JobStatus,
+    ) -> None:
+        verdicts = iter((first, second))
+        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: next(verdicts))
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id = await _run_one(session, difficulty_tier=1)
+
+        assert (await _reload(session, job_id)).status == expected_status
+
+    @pytest.mark.asyncio
+    async def test_the_harsher_verdict_is_the_one_recorded(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        verdicts = iter((verdict(ACCEPTED, 0.02), verdict(ACCEPTED, 0.14)))
+        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: next(verdicts))
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job = await _reload(session, await _run_one(session, difficulty_tier=1))
+
+        assert job.balance_code == ACCEPTED
+        assert job.balance_delta == pytest.approx(0.14)
+
+
+class TestTransportRetry:
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("no_backoff")
+    async def test_two_failures_then_a_success_still_grants(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client = _serve(monkeypatch, StubClient(TimeoutError("first"), TimeoutError("second"), valid_response()))
+
+        job = await _reload(session, await _run_one(session))
+
+        assert client.calls == 3
+        assert job.attempts == 3
+        assert job.status == JobStatus.GRANTED
+        assert accept_both_tiers == [1, 2]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("no_backoff")
+    async def test_three_failures_exhaust_the_attempts_and_fail_the_job(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client = _serve(monkeypatch, StubClient(TimeoutError("the model never answered")))
+
+        job = await _reload(session, await _run_one(session))
+
+        assert client.calls == service.MAX_ATTEMPTS == 3
+        assert job.attempts == 3
+        assert job.status == JobStatus.FAILED
+        assert "the model never answered" in (job.error or "")
+        assert job.skill_id is None
+
+
+class TestValidationRejection:
+    @pytest.mark.asyncio
+    async def test_a_clamp_violation_is_rejected_without_a_second_model_call(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        out_of_clamp = make_simple(target="verb.dodge.window_ms", op="mul", value=50.0)
+        client = _serve(monkeypatch, StubClient(response_for([out_of_clamp])))
+
+        job = await _reload(session, await _run_one(session))
+
+        assert client.calls == 1
+        assert job.attempts == 1
+        assert job.status == JobStatus.REJECTED
+        assert "clamp" in (job.error or "")
+        assert job.response_json is not None
+
+    @pytest.mark.asyncio
+    async def test_a_forbidden_op_is_rejected(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+        forbidden = make_simple(target="verb.strike.power", op="set", value=40.0)
+        _serve(monkeypatch, StubClient(response_for([forbidden])))
+
+        job = await _reload(session, await _run_one(session))
+
+        assert job.status == JobStatus.REJECTED
+        assert "forbidden_op" in (job.error or "")
+
+    @pytest.mark.asyncio
+    async def test_an_unreachable_budget_is_a_rejection_not_a_retry(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Three auras at their smallest legal radius. Scaling toward neutral
+        # cannot rescue them, because an aura's neutral form still costs.
+        smallest = make_aura(radius=64.0, disposition_delta=0.0)
+        client = _serve(monkeypatch, StubClient(response_for([smallest, smallest, smallest])))
+
+        job = await _reload(session, await _run_one(session))
+
+        assert client.calls == 1
+        assert job.status == JobStatus.REJECTED
+        assert "budget_unreachable" in (job.error or "")
+
+    @pytest.mark.asyncio
+    async def test_unparseable_prose_is_rejected(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+        client = _serve(monkeypatch, StubClient("I would rather not invent a skill today."))
+
+        job = await _reload(session, await _run_one(session))
+
+        assert client.calls == 1
+        assert job.status == JobStatus.REJECTED
+        assert "unparseable" in (job.error or "")
+
+
+class TestTerminalTransitionLogging:
+    @pytest.mark.asyncio
+    async def test_a_validator_rejection_logs_its_reason(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        forbidden = make_simple(target="verb.strike.power", op="set", value=40.0)
+        _serve(monkeypatch, StubClient(response_for([forbidden])))
+
+        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+            await _run_one(session)
+
+        assert "invention_job_rejected" in logged_events(records)
+        rejected = next(r for r in records if r.getMessage() == "invention_job_rejected")
+        assert "forbidden_op" in rejected.reason
+        assert rejected.motif_id == GRANTABLE_MOTIF
+        assert rejected.actor == "player:1"
+        assert rejected.attempts == 1
+
+    @pytest.mark.asyncio
+    async def test_a_balance_rejection_logs_the_code_and_delta(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(DOMINANT, 0.42))
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+            await _run_one(session)
+
+        rejected = next(r for r in records if r.getMessage() == "invention_job_rejected")
+        assert DOMINANT in rejected.reason
+        assert "0.42" in rejected.reason
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("no_backoff")
+    async def test_an_exhausted_retry_logs_the_last_exception(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _serve(monkeypatch, StubClient(TimeoutError("connection reset")))
+
+        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+            await _run_one(session)
+
+        failed = next(r for r in records if r.getMessage() == "invention_job_failed")
+        assert "connection reset" in failed.error
+        assert failed.attempts == 3
+
+    @pytest.mark.asyncio
+    async def test_a_grant_logs_the_skill_it_granted(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert accept_both_tiers is not None
+        _serve(monkeypatch, StubClient(valid_response(name="Answering Step")))
+
+        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+            await _run_one(session)
+
+        granted = next(r for r in records if r.getMessage() == "skill_granted")
+        assert granted.skill_name == "Answering Step"
+        assert granted.actor == "player:1"
+        assert granted.power_total > 0
+
+
+class TestEnqueue:
+    @pytest.mark.asyncio
+    async def test_it_writes_a_job_row_carrying_the_crossing(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert accept_both_tiers is not None
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job = await _reload(session, await _run_one(session))
+
+        assert job.actor == "player:1"
+        assert job.motif_id == GRANTABLE_MOTIF
+        assert job.crossing_json["event_ids"] == ["event:1", "event:2"]
+        assert job.prompt_hash is not None
+
+    @pytest.mark.asyncio
+    async def test_a_grant_writes_the_skill_row_the_job_points_at(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert accept_both_tiers is not None
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job = await _reload(session, await _run_one(session))
+
+        assert job.skill_id is not None
+        granted = await session.get(GrantedSkill, job.skill_id)
+        assert granted is not None
+        assert granted.actor == "player:1"
+        assert granted.proficiency == 0.0
+        assert granted.dormant is False
+
+
 class TestRedriveAfterRestart:
     @pytest.mark.asyncio
     async def test_a_job_left_running_by_a_dead_process_reaches_a_terminal_status(
@@ -139,8 +459,7 @@ class TestRedriveAfterRestart:
         await service.drain_jobs()
 
         assert redriven == 1
-        job = await _reload(session, orphan.id)
-        assert job.status == JobStatus.GRANTED
+        assert (await _reload(session, orphan.id)).status == JobStatus.GRANTED
         assert await _skill_count(session, "player:redrive") == 1
 
     @pytest.mark.asyncio

@@ -7,6 +7,8 @@ overwrites them rather than trusting a model that has no way to know them.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from isekai_oracle.invention.parse import parse_skill_document, strip_wrapper
@@ -18,8 +20,6 @@ PROMPT_HASH = "abc123def4567890"
 
 
 def _wrapped(document: dict[str, object]) -> str:
-    import json
-
     return f"Sure, here you go:\n```json\n{json.dumps(document)}\n```\nHope that helps!"
 
 
@@ -88,6 +88,10 @@ class TestParseSkillDocument:
 
         assert first["id"] != second["id"]
 
-    def test_a_non_object_response_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="not a JSON object"):
+    def test_a_reply_with_no_object_in_it_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="no JSON object"):
             parse_skill_document("[1, 2, 3]", motif_id=MOTIF_ID, event_ids=EVENT_IDS, prompt_hash=PROMPT_HASH)
+
+    def test_a_broken_object_is_refused(self) -> None:
+        with pytest.raises(json.JSONDecodeError):
+            parse_skill_document('{"name": }', motif_id=MOTIF_ID, event_ids=EVENT_IDS, prompt_hash=PROMPT_HASH)

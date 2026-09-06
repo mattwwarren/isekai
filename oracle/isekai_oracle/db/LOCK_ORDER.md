@@ -26,6 +26,7 @@ has to be total across all four rather than a pair of local conventions.
 2. **`verb_proficiency`** — rows sorted by `(actor, verb)`, locked second.
 3. **`motif_tracker_state`** — rows sorted by `(actor, motif_id)`, locked third.
 4. **`actor_event_window`** — rows sorted by `actor`, locked fourth.
+5. **`skills`** — rows sorted by granted-skill id, locked fifth.
 
 Any transaction touching two or more of these takes them in this order; a
 transaction touching only one table is unaffected: a single-table transaction
@@ -49,6 +50,17 @@ That rank is load-bearing rather than future-proofing. Before #44 each
 held at the same time and the order between them could not have mattered. The
 single shared commit is what makes them concurrent, and concurrent locks
 without a fixed order are the circular wait.
+
+`skills` is the opposite case, and says so honestly: A5's grant is its only
+writer today and that transaction holds no other table's locks, so rank 5 is
+future-proofing rather than a live guarantee. It is written down now so the
+first caller that does hold `skills` alongside one of the four above does not
+have to invent an order under pressure.
+
+`invention_job` is deliberately absent from the list. Every touch of it is a
+single `SELECT ... FOR UPDATE` by primary key, never a sorted multi-key batch,
+so it cannot be half of a cycle — the same exemption a single-table
+transaction gets above.
 
 ## Adding another table
 
