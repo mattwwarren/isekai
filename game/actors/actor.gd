@@ -1,9 +1,10 @@
 class_name Actor
-extends CharacterBody2D
+extends GuardedBody
 
-## Everything a verb can read or write about a body. Will and disposition are
-## replicated from the first commit but inert in B1: social verbs validate and
-## emit their Event, and B2 is where they start moving these numbers.
+## Everything a verb can read or write about a body. Will and disposition were
+## replicated but inert through B1; B2 is where they start moving — will is the
+## bar a social verb empties, and disposition is both how hard that is and what
+## the square becomes once it breaks (D-SOCIAL).
 
 ## Placeholder fills until the art pass. Disposition is already replicated and
 ## already drives `target_kind`, so the square's colour is a reading of state
@@ -17,6 +18,16 @@ const COLOR_FRIENDLY := Color(0.3, 0.65, 0.35, 1)
 ## to tell which layer an attack can reach (D-VERBS).
 const AIRBORNE_OFFSET_PX := -4.0
 const CROUCH_FILL_MULTIPLIER := 0.6
+## Nothing overrode a bar's colours before B2, so all of them drew in the
+## default theme and three different readings looked like the same bar three
+## times. HP is a fixed pair; the will bar's fill is recomputed every frame
+## because disposition tints it.
+const HP_BAR_FILL_COLOR := Color("c0392b")
+const HP_BAR_TRACK_COLOR := Color("3a1f1f")
+const WILL_BAR_FILL_COLOR := Color("2e86de")
+const WILL_BAR_TRACK_COLOR := Color("1f2a3a")
+const WILL_BAR_FRIENDLY_COLOR := Color("27ae60")
+const WILL_BAR_HOSTILE_COLOR := Color("c0392b")
 
 @export var hp := 100.0
 @export var hp_max := 100.0
@@ -24,17 +35,29 @@ const CROUCH_FILL_MULTIPLIER := 0.6
 @export var will_max := 100.0
 ## Below -0.3 reads as hostile, above 0.3 as friendly, between as neutral.
 @export var disposition := 0.0
+## What this body is attending to, as an actor id. Replicated so an observer's
+## own client can draw the reveal without asking the server for it each frame.
+@export var attention_id := ""
+## What intimidate can extract. Empty is the common case — a floor stocks these.
+@export var rumors: Array[String] = []
 
 var actor_id := ""
 var height_layer := HeightLayer.GROUND
 var owner_peer_id := 1
 var cooldowns: Dictionary = {}
-## Wall-clock deadlines rather than counters, so a window is read at the moment
-## an attack resolves instead of being decremented every frame.
-var block_press_time_ms := -1
-var iframe_until_ms := 0
-var stagger_until_ms := 0
-var blocking := false
+## Observer actor id -> wall-clock expiry, the same deadline convention the
+## guard windows use. Replicated because the client that has to draw the reveal
+## is the observer's, not the server's.
+var observed_by: Dictionary = {}
+## "", or one of yield/flee/extract/betray/follow — which decision emptying this
+## body's will turned into.
+var will_break_state := ""
+var will_break_until_ms := 0
+## Open while a yielded square is willing to talk. A stub in B2: nothing reads
+## it yet beyond the tests pinning that it opens on yield and closes with it.
+var dialogue_affordance_open := false
+
+var _will_bar_fill: StyleBoxFlat = null
 
 @onready var movement_component: MovementComponent = $MovementComponent
 @onready var stamina_component: StaminaComponent = $StaminaComponent
@@ -42,6 +65,8 @@ var blocking := false
 
 @onready var _body: ColorRect = $Body
 @onready var _stamina_bar: ProgressBar = $StaminaBar
+@onready var _hp_bar: ProgressBar = $HpBar
+@onready var _will_bar: ProgressBar = $WillBar
 @onready var _body_rest_position: Vector2 = _body.position
 
 
@@ -50,6 +75,7 @@ var blocking := false
 func _ready() -> void:
 	if actor_id.is_empty():
 		actor_id = "actor:%d" % get_instance_id()
+	_style_bars()
 
 
 ## Deliberately `_process`, not `_physics_process`: what a square looks like is
@@ -85,19 +111,6 @@ func height_fill_multiplier() -> float:
 	return 1.0
 
 
-## Alpha survives the height dimming — a crouched square is darker, not fading
-## out.
-func _update_body_visual() -> void:
-	var tint := body_color()
-	var fill := height_fill_multiplier()
-	_body.color = Color(tint.r * fill, tint.g * fill, tint.b * fill, tint.a)
-	_body.position = _body_rest_position + Vector2(0.0, height_offset())
-
-
-func _update_bars() -> void:
-	_stamina_bar.value = stamina_component.percent() / 100.0
-
-
 func hp_percent() -> float:
 	if hp_max <= 0.0:
 		return 0.0
@@ -120,32 +133,71 @@ func disposition_kind() -> String:
 	return "neutral"
 
 
-func open_iframes(window_ms: int) -> void:
-	iframe_until_ms = Time.get_ticks_msec() + window_ms
+## Half the body's width, read off the collision shape rather than a literal, so
+## a change to the square's size carries every range gate with it.
+func half_extent() -> float:
+	var shape_node := get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if shape_node == null:
+		return 0.0
+	var rect := shape_node.shape as RectangleShape2D
+	return 0.0 if rect == null else rect.size.x * 0.5
 
 
-func iframe_remaining_ms() -> int:
-	return maxi(0, iframe_until_ms - Time.get_ticks_msec())
+## Reach beyond touching. B1 measured origin to origin, which meant a 48px
+## strike range only ever landed while two 24px squares were pressed together —
+## so every range in the verb table is now the gap between two edges, and
+## overlapping bodies read as touching rather than as a negative distance.
+func edge_distance_to(other: Actor) -> float:
+	if other == null:
+		return 0.0
+	var origin_gap := global_position.distance_to(other.global_position)
+	return maxf(0.0, origin_gap - half_extent() - other.half_extent())
 
 
-func is_iframe_active() -> bool:
-	return iframe_remaining_ms() > 0
+func is_observed_by(id: String) -> bool:
+	return int(observed_by.get(id, 0)) > Time.get_ticks_msec()
 
 
-func stagger(duration_ms: int) -> void:
-	stagger_until_ms = Time.get_ticks_msec() + duration_ms
+func mark_observed_by(id: String, ttl_ms: int) -> void:
+	observed_by[id] = Time.get_ticks_msec() + ttl_ms
 
 
-func stagger_remaining_ms() -> int:
-	return maxi(0, stagger_until_ms - Time.get_ticks_msec())
+func is_will_broken() -> bool:
+	return not will_break_state.is_empty() and Time.get_ticks_msec() < will_break_until_ms
 
 
-func is_staggered() -> bool:
-	return stagger_remaining_ms() > 0
+## A break is not a death: will comes back full and the square spends the
+## duration doing whatever the verb that emptied it decided.
+func enter_break_state(state: String, duration_ms: int) -> void:
+	will_break_state = state
+	will_break_until_ms = Time.get_ticks_msec() + duration_ms
+	will = will_max
 
 
-func is_blocking() -> bool:
-	return blocking
+func has_rumor() -> bool:
+	return not rumors.is_empty()
+
+
+## One rumor, spent. Empty when there is nothing left to give up, so a caller
+## can fall back without having to ask twice.
+func take_rumor() -> String:
+	if rumors.is_empty():
+		return ""
+	var rumor: String = rumors[0]
+	rumors.remove_at(0)
+	return rumor
+
+
+## The peer this body is attending to, or null. `attention_id` is what
+## replicates; this is where the string turns back into a body.
+func resolve_attention_target() -> Actor:
+	if attention_id.is_empty():
+		return null
+	for peer in peers():
+		var other: Actor = peer
+		if other.actor_id == attention_id:
+			return other
+	return null
 
 
 ## How far another actor's perception reaches to spot this one — sneak and
@@ -179,7 +231,7 @@ func peers() -> Array:
 ## The closest peer within `reach`, or null. `exclude` is called with a
 ## candidate peer and, if it returns true, that peer is skipped — the player's
 ## aim and the enemy's target search share this loop and differ only in who
-## they refuse to target.
+## they refuse to target. Measured edge to edge, like every other reach.
 func nearest_peer_in_range(reach: float, exclude: Callable = Callable()) -> Actor:
 	var nearest: Actor = null
 	var best := reach
@@ -187,8 +239,49 @@ func nearest_peer_in_range(reach: float, exclude: Callable = Callable()) -> Acto
 		var other: Actor = peer
 		if exclude.is_valid() and exclude.call(other):
 			continue
-		var distance := global_position.distance_to(other.global_position)
+		var distance := edge_distance_to(other)
 		if distance <= best:
 			best = distance
 			nearest = other
 	return nearest
+
+
+## Alpha survives the height dimming — a crouched square is darker, not fading
+## out.
+func _update_body_visual() -> void:
+	var tint := body_color()
+	var fill := height_fill_multiplier()
+	_body.color = Color(tint.r * fill, tint.g * fill, tint.b * fill, tint.a)
+	_body.position = _body_rest_position + Vector2(0.0, height_offset())
+
+
+func _update_bars() -> void:
+	_stamina_bar.value = stamina_component.percent() / 100.0
+	_hp_bar.value = hp_percent() / 100.0
+	_will_bar.value = will_percent() / 100.0
+	_will_bar_fill.bg_color = _will_bar_fill_color()
+
+
+## Only the will bar's *fill* is tinted. Modulating the whole bar would drag the
+## fixed track along with it, and the track is what makes the fill legible.
+func _style_bars() -> void:
+	_hp_bar.add_theme_stylebox_override("fill", _flat_box(HP_BAR_FILL_COLOR))
+	_hp_bar.add_theme_stylebox_override("background", _flat_box(HP_BAR_TRACK_COLOR))
+	_will_bar_fill = _flat_box(WILL_BAR_FILL_COLOR)
+	_will_bar.add_theme_stylebox_override("fill", _will_bar_fill)
+	_will_bar.add_theme_stylebox_override("background", _flat_box(WILL_BAR_TRACK_COLOR))
+
+
+## The same disposition reading the body already carries, on the will bar: a
+## square you are halfway to talking round should look it while you are still
+## working on its will.
+func _will_bar_fill_color() -> Color:
+	if disposition >= 0.0:
+		return WILL_BAR_FILL_COLOR.lerp(WILL_BAR_FRIENDLY_COLOR, minf(disposition, 1.0))
+	return WILL_BAR_FILL_COLOR.lerp(WILL_BAR_HOSTILE_COLOR, minf(-disposition, 1.0))
+
+
+func _flat_box(color: Color) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = color
+	return box
