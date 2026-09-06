@@ -103,8 +103,8 @@ func despawn_player(peer_id: int) -> void:
 		player.queue_free()
 
 
-func actor_for_peer(peer_id: int) -> Actor:
+func actor_for_peer(peer_id: int) -> PlayerActor:
 	for child in actors.get_children():
-		if child is Actor and (child as Actor).owner_peer_id == peer_id:
+		if child is PlayerActor and (child as PlayerActor).owner_peer_id == peer_id:
 			return child
 	return null
