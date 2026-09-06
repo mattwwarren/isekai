@@ -1,0 +1,76 @@
+extends Node
+
+## What the oracle has granted, held on every peer (RFC 0001 C1).
+##
+## Grants are idempotent by skill id, and that is a requirement rather than a
+## nicety: the oracle resends every grant no ack has covered on each hello, so a
+## reconnect re-delivers skills this ledger already holds. A duplicate is a
+## no-op, not a bug.
+##
+## Every grant is validated against the same contract the oracle validated it
+## against on the way out, for the reason `EventSink.submit` validates on the
+## way in — drift has to be loud where it happens, not at the CI matrix diff.
+##
+## The synchronizer is built in code rather than in a scene: an autoload has no
+## `.tscn` of its own, and the replicated list is one property.
+
+const SYNCHRONIZER_NAME := "SkillSynchronizer"
+
+var skills: Array = []
+
+
+func _ready() -> void:
+	_install_synchronizer()
+
+
+## Returns whether this call is the one that added the skill. False covers both
+## refusals — off-contract and already-known — because neither leaves the caller
+## anything to do.
+func apply_grant(actor: String, skill: Dictionary) -> bool:
+	var errors: Array = ContractLoader.validate("skill", skill)
+	if not errors.is_empty():
+		push_error("grant: %s rejected: %s" % [str(skill.get("id", "?")), str(errors)])
+		return false
+	var skill_id := str(skill["id"])
+	if has_skill(skill_id):
+		return false
+	# Reassigned rather than appended: a MultiplayerSynchronizer watching a
+	# property only notices a new value, never a mutation of the old one.
+	skills = skills + [{"actor": actor, "id": skill_id, "name": str(skill["name"])}]
+	print("grant: %s learned %s (%s)" % [actor, str(skill["name"]), skill_id])
+	return true
+
+
+func has_skill(skill_id: String) -> bool:
+	for entry in skills:
+		if entry["id"] == skill_id:
+			return true
+	return false
+
+
+func skills_for(actor: String) -> Array:
+	var out: Array = []
+	for entry in skills:
+		if entry["actor"] == actor:
+			out.append(entry)
+	return out
+
+
+func clear() -> void:
+	skills = []
+
+
+func _install_synchronizer() -> void:
+	var property := NodePath(".:skills")
+	var config := SceneReplicationConfig.new()
+	config.add_property(property)
+	config.property_set_spawn(property, true)
+	# ALWAYS, the same mode every property in `player_actor.tscn` uses: the
+	# ledger is small and changes rarely, so per-frame sync costs nothing and
+	# does not depend on change detection noticing a rebound Array.
+	config.property_set_replication_mode(property, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
+	var synchronizer := MultiplayerSynchronizer.new()
+	synchronizer.name = SYNCHRONIZER_NAME
+	synchronizer.root_path = NodePath("..")
+	synchronizer.replication_config = config
+	add_child(synchronizer)

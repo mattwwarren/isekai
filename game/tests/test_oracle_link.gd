@@ -66,9 +66,11 @@ func test_a_hello_is_sent_on_connect_carrying_the_current_last_ack() -> void:
 
 	var hello: Dictionary = _peer.sent[0]
 	assert_str(hello["type"]).is_equal("hello")
-	assert_int(hello["seq"]).is_equal(1)
+	# int(): the stub reads back what went over the wire, and JSON has one
+	# number type, so every seq comes home as a float.
+	assert_int(int(hello["seq"])).is_equal(1)
 	assert_str(hello["payload"]["world"]).is_equal(WORLD)
-	assert_int(hello["payload"]["last_ack"]).is_equal(0)
+	assert_int(int(hello["payload"]["last_ack"])).is_equal(0)
 
 
 func test_a_reconnect_sends_a_fresh_hello_carrying_what_it_has_applied() -> void:
@@ -85,12 +87,14 @@ func test_a_reconnect_sends_a_fresh_hello_carrying_what_it_has_applied() -> void
 	var hello: Dictionary = _peer.sent[0]
 	assert_str(hello["type"]).is_equal("hello")
 	(
-		assert_int(hello["payload"]["last_ack"])
-		. override_failure_message("the reconnect hello must report the inbound seq already applied")
+		assert_int(int(hello["payload"]["last_ack"]))
+		. override_failure_message(
+			"the reconnect hello must report the inbound seq already applied"
+		)
 		. is_equal(3)
 	)
 	(
-		assert_int(hello["seq"])
+		assert_int(int(hello["seq"]))
 		. override_failure_message("the outbound seq must not restart on reconnect")
 		. is_greater(1)
 	)
@@ -168,12 +172,15 @@ func test_a_grant_frame_reaches_the_skill_ledger() -> void:
 
 	# Delivered through the socket rather than handed straight to the handler,
 	# so the packet-read path is exercised too.
-	_peer.deliver(
-		{
-			"type": "grant",
-			"seq": 1,
-			"payload": {"actor": "player:1", "skill": TestSupport.make_skill()},
-		}
+	(
+		_peer
+		. deliver(
+			{
+				"type": "grant",
+				"seq": 1,
+				"payload": {"actor": "player:1", "skill": TestSupport.make_skill()},
+			}
+		)
 	)
 	OracleLink.poll(TICK)
 

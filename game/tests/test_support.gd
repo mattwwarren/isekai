@@ -362,17 +362,23 @@ class NodeLoopback:
 		client_root.name = "NodeClientRoot"
 		_tree.root.add_child(client_root)
 
+		# The API is installed on each root *before* the node under test enters
+		# it: a MultiplayerSynchronizer registers with whichever API is live
+		# when it enters the tree, and swapping the API afterwards leaves a
+		# statically-placed one registered with nothing. `NetLoopback` gets away
+		# with the other order only because its synchronizers arrive later, with
+		# the actors `spawn_player` spawns.
+		server_api = SceneMultiplayer.new()
+		_tree.set_multiplayer(server_api, server_root.get_path())
+		client_api = SceneMultiplayer.new()
+		_tree.set_multiplayer(client_api, client_root.get_path())
+
 		server_node = factory.call()
 		server_node.name = node_name
 		server_root.add_child(server_node)
 		client_node = factory.call()
 		client_node.name = node_name
 		client_root.add_child(client_node)
-
-		server_api = SceneMultiplayer.new()
-		_tree.set_multiplayer(server_api, server_root.get_path())
-		client_api = SceneMultiplayer.new()
-		_tree.set_multiplayer(client_api, client_root.get_path())
 
 	## The bound port, or -1 on failure — the caller asserts, for the same
 	## reason `NetLoopback.connect_peers` leaves that to it.
