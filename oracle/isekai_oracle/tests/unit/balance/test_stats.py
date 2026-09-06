@@ -28,7 +28,7 @@ def test_regen_is_prorated_to_the_round_slice() -> None:
 
 @pytest.mark.parametrize(
     ("tier", "expected"),
-    [(0, 8.0), (1, 12.0), (2, 16.0), (3, 20.0)],
+    [(0, 14.0), (1, 18.0), (2, 22.0), (3, 26.0)],
 )
 def test_enemy_power_grows_with_tier(tier: int, expected: float) -> None:
     assert stats.enemy_power(tier) == expected
@@ -105,5 +105,5 @@ def test_arena_for_bundles_the_stat_block_with_the_tier_enemy() -> None:
     arena = stats.arena_for([make_simple(target="verb.strike.power", op="set", value=20.0)], tier=1)
 
     assert arena.stats["verb.strike.power"] == 20.0
-    assert arena.enemy_power == 12.0
+    assert arena.enemy_power == 18.0
     assert arena.telegraph_ms == 650.0

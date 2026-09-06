@@ -62,7 +62,7 @@ def test_a_stronger_strike_changes_the_outcome() -> None:
 def test_mean_rounds_is_the_mean_of_the_underlying_fights() -> None:
     arena = stats.arena_for(None, tier=1)
     rng = random.Random(7)
-    expected = [fight.fight(arena, policies.dodge_strike, rng.random)[1] for _ in range(TRIALS)]
+    expected = [fight.play(arena, policies.dodge_strike, rng.random)[1] for _ in range(TRIALS)]
 
     result = fight.simulate(None, "dodge_strike", tier=1, seed=7, n=TRIALS)
 

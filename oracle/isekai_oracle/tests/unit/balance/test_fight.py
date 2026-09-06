@@ -40,10 +40,10 @@ def test_initial_state_reads_its_pools_off_the_stat_block() -> None:
 @pytest.mark.parametrize(
     ("window_ms", "telegraph_ms", "expected"),
     [
-        # 260 / 400 window factor, times the tier-0 telegraph over the 900ms reference.
-        (260.0, 900.0, 0.65),
-        (260.0, 650.0, 0.65 * 650.0 / 900.0),
-        (260.0, 450.0, 0.65 * 450.0 / 900.0),
+        # 260 / 550 window factor, times the tier's telegraph over the 900ms reference.
+        (260.0, 900.0, 260.0 / 550.0),
+        (260.0, 650.0, (260.0 / 550.0) * 650.0 / 900.0),
+        (260.0, 450.0, (260.0 / 550.0) * 450.0 / 900.0),
         # A skill that buys a five-second i-frame window still cannot exceed the ceiling.
         (5000.0, 900.0, fight.PROBABILITY_CEIL),
         (0.0, 900.0, fight.PROBABILITY_FLOOR),
@@ -54,17 +54,17 @@ def test_dodge_avoid_chance(window_ms: float, telegraph_ms: float, expected: flo
 
 
 @pytest.mark.parametrize(
-    ("telegraph_ms", "expected"),
+    ("cooldown_ms", "expected"),
     [
-        (900.0, 0.75),
-        (650.0, 0.75 * 650.0 / 900.0),
-        (450.0, 0.375),
-        (5000.0, fight.PROBABILITY_CEIL),
-        (0.0, fight.PROBABILITY_FLOOR),
+        (420.0, 0.75),
+        (840.0, 0.375),
+        (210.0, fight.PROBABILITY_CEIL),
+        (0.0, fight.PROBABILITY_CEIL),
+        (100_000.0, fight.PROBABILITY_FLOOR),
     ],
 )
-def test_strike_hit_chance_falls_with_a_faster_tell(telegraph_ms: float, expected: float) -> None:
-    assert fight.strike_hit_chance(telegraph_ms) == pytest.approx(expected)
+def test_strike_hit_chance_rises_as_recovery_shortens(cooldown_ms: float, expected: float) -> None:
+    assert fight.strike_hit_chance(cooldown_ms) == pytest.approx(expected)
 
 
 def test_dodge_avoid_chance_rises_with_the_window_and_falls_with_the_tier() -> None:
@@ -175,7 +175,7 @@ def test_enemy_hp_at_zero_is_a_win() -> None:
         player_hp=100.0, stamina=100.0, enemy_hp=1.0, enemy_will=100.0, social_uses=0, observed=False
     )
 
-    outcome, rounds = fight.fight(arena, policies.reckless, always(0.0), start=start)
+    outcome, rounds = fight.play(arena, policies.reckless, always(0.0), start=start)
 
     assert outcome is fight.FightOutcome.WIN
     assert rounds == 1
@@ -187,7 +187,7 @@ def test_enemy_will_at_zero_is_a_yield() -> None:
         player_hp=100.0, stamina=100.0, enemy_hp=100.0, enemy_will=1.0, social_uses=0, observed=True
     )
 
-    outcome, rounds = fight.fight(arena, policies.talker, always(0.0), start=start)
+    outcome, rounds = fight.play(arena, policies.talker, always(0.0), start=start)
 
     assert outcome is fight.FightOutcome.YIELD
     assert rounds == 1
@@ -199,7 +199,7 @@ def test_player_hp_at_zero_is_a_loss() -> None:
         player_hp=1.0, stamina=0.0, enemy_hp=100.0, enemy_will=100.0, social_uses=0, observed=False
     )
 
-    outcome, _ = fight.fight(arena, policies.reckless, always(0.999), start=start)
+    outcome, _ = fight.play(arena, policies.reckless, always(0.999), start=start)
 
     assert outcome is fight.FightOutcome.LOSS
 
@@ -211,7 +211,7 @@ def test_running_out_of_rounds_is_a_loss() -> None:
     def turtle(obs: policies.FightObservation) -> Verb:
         return Verb.DODGE if obs.telegraphed else Verb.OBSERVE
 
-    outcome, rounds = fight.fight(arena, turtle, always(0.0))
+    outcome, rounds = fight.play(arena, turtle, always(0.0))
 
     assert outcome is fight.FightOutcome.LOSS
     assert rounds == fight.MAX_ROUNDS

@@ -2,28 +2,33 @@
 
 from __future__ import annotations
 
-import dataclasses
-from typing import Any
-
 import pytest
 
 from isekai_oracle.balance import policies
 from isekai_oracle.contract.common import Verb
 
-BASE = policies.FightObservation(
-    round_index=0,
-    telegraphed=False,
-    stamina=100.0,
-    player_hp=100.0,
-    enemy_hp=100.0,
-    enemy_will=100.0,
-    observed=False,
-    social_uses=0,
-)
+FULL_POOL = 100.0
 
 
-def observation(**overrides: Any) -> policies.FightObservation:
-    return dataclasses.replace(BASE, **overrides)
+def observation(
+    *,
+    round_index: int = 0,
+    telegraphed: bool = False,
+    stamina: float = FULL_POOL,
+    observed: bool = False,
+    social_uses: int = 0,
+) -> policies.FightObservation:
+    """A policy only ever reads these five; the pools are along for the ride."""
+    return policies.FightObservation(
+        round_index=round_index,
+        telegraphed=telegraphed,
+        stamina=stamina,
+        player_hp=FULL_POOL,
+        enemy_hp=FULL_POOL,
+        enemy_will=FULL_POOL,
+        observed=observed,
+        social_uses=social_uses,
+    )
 
 
 def test_every_shipped_policy_is_registered_under_its_own_name() -> None:
