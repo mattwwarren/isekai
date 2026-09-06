@@ -101,9 +101,7 @@ func _resolve_attack() -> void:
 ## have connected, which is exactly the kind of noise the oracle would mine as
 ## a motif. B1's enemy waits until something is actually in reach.
 func _consider_attacking() -> void:
-	var opponent := _nearest_opponent()
-	if opponent != null:
-		begin_telegraph(tier, opponent)
+	if _try_begin_telegraph():
 		return
 	var distant := _nearest_opponent_in_aggro_range()
 	if distant == null:
@@ -118,11 +116,9 @@ func _consider_attacking() -> void:
 ## that gates the telegraph — so movement can never stop somewhere the attack
 ## decision disagrees with and leave the square stalled just out of reach.
 func _tick_approach() -> void:
-	var opponent := _nearest_opponent()
-	if opponent != null:
-		begin_telegraph(tier, opponent)
+	if _try_begin_telegraph():
 		return
-	opponent = _nearest_opponent_in_aggro_range()
+	var opponent := _nearest_opponent_in_aggro_range()
 	if opponent == null:
 		_enter(State.IDLE)
 		return
@@ -132,6 +128,17 @@ func _tick_approach() -> void:
 		return
 	movement_component.input_direction = toward.normalized()
 	movement_component.speed_scale = enemy_params.approach_speed_factor
+
+
+## Shared by `_consider_attacking()` and `_tick_approach()` — both need to
+## fire a telegraph the instant an opponent is in strike range, and stop
+## whatever they were doing when it does.
+func _try_begin_telegraph() -> bool:
+	var opponent := _nearest_opponent()
+	if opponent == null:
+		return false
+	begin_telegraph(tier, opponent)
+	return true
 
 
 func _nearest_opponent() -> Actor:
