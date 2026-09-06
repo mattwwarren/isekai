@@ -84,7 +84,7 @@ class MotifEngine:
         """
         crossings: list[MotifCrossing] = []
         hit_pairs: set[tuple[str, str]] = set()
-        for event in events:
+        for event in sorted(events, key=lambda item: (item.t_ms, item.id)):
             result = self.ingest(event)
             crossings.extend(result.crossings)
             hit_pairs.update(result.hits)
