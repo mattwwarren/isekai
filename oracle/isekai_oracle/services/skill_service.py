@@ -1,0 +1,352 @@
+"""Granted-skill proficiency, dormancy, evolution and selective decay (RFC 0001 A6).
+
+The math lives in :mod:`isekai_oracle.domain.skill_progress`; this module owns
+only the row locks, the ordering, the writes, and what happens after the commit.
+
+Two invariants run through all of it.
+
+The first is that ``use_count`` and ``proficiency`` are one point on one curve,
+never two independent numbers. Crediting moves ``use_count`` and reads the curve
+forward; decay moves ``proficiency`` and reads the curve *backward*. Decaying
+without the inverse would leave a stale ``use_count`` behind, and the next
+credited fire would snap the proficiency straight back -- a whole floor's decay
+debt undone by one motif match.
+
+The second is that a decay transaction touches two tables, so it takes them in
+``db/LOCK_ORDER.md``'s order: ``actor_progress`` (rank 1) before ``skills``
+(rank 5). This is the first caller to hold ``skills`` alongside another table,
+which is what turns that rank from documentation into a live guarantee.
+``credit_fires`` touches ``skills`` alone and is exempt, the way any
+single-table transaction is.
+
+Evolution is enqueued *after* the commit, in a session of its own, mirroring
+``credit_service._generate_floors_below``: a job that fails to queue must not
+roll back proficiency the player has already earned.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
+
+from isekai_oracle.contract.decay import DecayDebt, DecayDistribution, SkillProficiencySnapshot
+from isekai_oracle.contract.skill import Skill
+from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.core.metrics import skill_proficiency_updates_total
+from isekai_oracle.db import session as db_session
+from isekai_oracle.domain.skill_progress import (
+    DORMANCY_FLOOR,
+    EVOLUTION_THRESHOLD,
+    decay_debt,
+    fire_credit,
+    skill_proficiency_from_use_count,
+    use_count_from_proficiency,
+)
+from isekai_oracle.invention import service as invention_service
+from isekai_oracle.models.actor_progress import ActorProgress
+from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.motifs.engine import SkillFire
+
+LOGGER = logging.getLogger(__name__)
+
+DISTRIBUTION_TOLERANCE = 1e-6
+"""How far a distribution may miss the debt. Floats, not slack: the two sides
+compute the same sum from the same numbers, so anything wider would be a real
+disagreement waved through."""
+
+
+@dataclass(frozen=True)
+class SkillProficiencyDelta:
+    """One credited fire's effect on one granted skill.
+
+    ``use_count`` and ``proficiency`` are the row's values *after* the update --
+    a snapshot, not an increment -- matching ``ProficiencyDelta``'s convention.
+    ``credit`` is what this single fire contributed, and ``dormant`` is the row's
+    state at the moment it was credited, which is what set the multiplier.
+    """
+
+    skill_id: str
+    actor: str
+    motif_id: str
+    use_count: float
+    proficiency: float
+    credit: float
+    dormant: bool
+
+
+async def skills_for(session: AsyncSession, actor: str) -> list[GrantedSkill]:
+    """Every skill granted to ``actor``, in id order."""
+    result = await session.execute(
+        select(GrantedSkill).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
+    )
+    return list(result.scalars().all())
+
+
+async def lineage_tree(session: AsyncSession, actor: str) -> dict[str, list[str]]:
+    """The actor's skills as an adjacency map from each parent to its children.
+
+    Keyed by *immediate* parent (``lineage[-1]``), not by root: the tree is
+    walked one generation at a time, and a root-keyed map would flatten a
+    three-generation line into one bucket. A skill with no parent is simply
+    absent from every value list, which is what makes it a root -- there is no
+    sentinel key for "no parent", because a sentinel would be a skill id that
+    is not a skill.
+    """
+    tree: dict[str, list[str]] = defaultdict(list)
+    for row in await skills_for(session, actor):
+        lineage = Skill.model_validate(row.skill_json).lineage
+        if lineage:
+            tree[lineage[-1]].append(row.id)
+    return dict(tree)
+
+
+async def _lock_skills(session: AsyncSession, actors: set[str]) -> list[GrantedSkill]:
+    """Lock every granted skill belonging to ``actors``, sorted by id.
+
+    Sorted inside the function, mirroring ``credit_service._lock_rows``: a
+    guarantee a caller has to remember is a guarantee that will be forgotten.
+    The ``ORDER BY`` beneath ``FOR UPDATE`` is the order Postgres takes the
+    locks in, which is what stops two concurrent batches forming a cycle.
+    """
+    if not actors:
+        return []
+    result = await session.execute(
+        select(GrantedSkill)
+        .where(col(GrantedSkill.actor).in_(sorted(actors)))
+        .order_by(col(GrantedSkill.id))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return list(result.scalars().all())
+
+
+async def _lock_actor_progress(session: AsyncSession, actor: str) -> ActorProgress:
+    """Lock one actor's progress row, creating it first if a death beat any ingest to it."""
+    await session.execute(
+        pg_insert(ActorProgress).values([{"actor": actor}]).on_conflict_do_nothing(index_elements=["actor"])
+    )
+    result = await session.execute(
+        select(ActorProgress)
+        .where(col(ActorProgress.actor) == actor)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    row: ActorProgress = result.scalar_one()
+    return row
+
+
+async def credit_fires(session: AsyncSession, fires: Sequence[SkillFire]) -> list[SkillProficiencyDelta]:
+    """Credit a batch of motif fires to the granted skills those motifs trigger.
+
+    A fire credits every skill the actor owns whose ``motif_id`` matches -- a
+    skill's trigger is the motif that earned it, so the pattern that invented
+    the skill is the pattern that trains it.
+
+    Dormancy is read from the running row rather than the row as it was loaded,
+    so a skill that wakes partway through a batch stops earning the dormant
+    multiplier for the rest of it. That matters: the multiplier exists to bring
+    a buried skill back, not to keep paying out once it has come back.
+    """
+    if not fires:
+        return []
+
+    rows = await _lock_skills(session, {fire.actor for fire in fires})
+    by_trigger: dict[tuple[str, str], list[GrantedSkill]] = defaultdict(list)
+    for row in rows:
+        by_trigger[(row.actor, row.motif_id)].append(row)
+
+    deltas: list[SkillProficiencyDelta] = []
+    credited: list[tuple[SkillFire, GrantedSkill]] = []
+    for fire in fires:
+        for row in by_trigger[(fire.actor, fire.motif_id)]:
+            was_dormant = row.dormant
+            credit = fire_credit(fire.event, dormant=was_dormant)
+            row.use_count += credit
+            row.proficiency = skill_proficiency_from_use_count(row.use_count)
+            if was_dormant and row.proficiency >= DORMANCY_FLOOR:
+                row.dormant = False
+            deltas.append(
+                SkillProficiencyDelta(
+                    skill_id=row.id,
+                    actor=row.actor,
+                    motif_id=row.motif_id,
+                    use_count=row.use_count,
+                    proficiency=row.proficiency,
+                    credit=credit,
+                    dormant=was_dormant,
+                )
+            )
+            credited.append((fire, row))
+
+    # Read before the commit expires the instances, and keyed by id rather than
+    # by row: the fan-out below opens its own session, and an ORM object bound
+    # to this one has no business crossing into it. The ``SkillFire`` itself is
+    # safe to carry -- it is a frozen dataclass over a contract document, with
+    # nothing of this session in it. A skill credited twice in one batch is
+    # queued once, on the first fire that took it over the line.
+    ready_to_evolve: dict[str, SkillFire] = {}
+    for fire, row in credited:
+        if row.proficiency >= EVOLUTION_THRESHOLD and row.evolved_at is None:
+            ready_to_evolve.setdefault(row.id, fire)
+
+    await session.commit()
+
+    # Metrics after the commit succeeds, per core/metrics.py's usage guidelines:
+    # a counter incremented for a write that then rolls back is a lie.
+    for delta in deltas:
+        skill_proficiency_updates_total.labels(motif_id=delta.motif_id, dormant=str(delta.dormant).lower()).inc()
+
+    LOGGER.info(
+        "skill_proficiency_credited",
+        extra={
+            **get_logging_context(),
+            "actor": sorted({fire.actor for fire in fires}),
+            "fires": len(fires),
+            "updated_rows": len(deltas),
+        },
+    )
+
+    await _enqueue_evolutions(ready_to_evolve)
+    return deltas
+
+
+async def _enqueue_evolutions(candidates: dict[str, SkillFire]) -> None:
+    """Queue an evolution per skill that crossed the threshold, in a session of our own.
+
+    Opened after ``credit_fires``'s commit and never reusing its session, the
+    way ``credit_service._generate_floors_below`` is: a job that cannot be
+    queued must not undo proficiency the player has already earned.
+
+    ``enqueue_evolution`` returning ``None`` is not an error here -- it means
+    another path stamped ``evolved_at`` first, which is precisely the race that
+    gate exists to lose safely.
+    """
+    if not candidates:
+        return
+
+    async with db_session.async_session_maker() as fanout_session:
+        for skill_id, fire in sorted(candidates.items()):
+            parent = await fanout_session.get(GrantedSkill, skill_id)
+            if parent is None or await invention_service.enqueue_evolution(fanout_session, parent, fire) is None:
+                continue
+            LOGGER.info(
+                "skill_evolution_enqueued",
+                extra={
+                    **get_logging_context(),
+                    "actor": parent.actor,
+                    "parent_skill_id": parent.id,
+                    "motif_id": fire.motif_id,
+                },
+            )
+
+
+async def record_death(session: AsyncSession, actor: str, floor: int) -> DecayDebt:
+    """Record what a death on ``floor`` costs, and report what it may be taken from.
+
+    Stores the debt rather than applying it: which skills fade is the player's
+    call (D-DEATH), and until they answer, the debt sits on ``actor_progress``
+    where a reconnect can find it.
+    """
+    progress = await _lock_actor_progress(session, actor)
+    rows = await _lock_skills(session, {actor})
+
+    owed = decay_debt(floor)
+    progress.pending_decay = owed
+    snapshots = [
+        SkillProficiencySnapshot(
+            skill_id=row.id,
+            name=Skill.model_validate(row.skill_json).name,
+            proficiency=row.proficiency,
+        )
+        for row in rows
+    ]
+    await session.commit()
+
+    LOGGER.info(
+        "skill_decay_recorded",
+        extra={**get_logging_context(), "actor": actor, "floor": floor, "pending_decay": owed},
+    )
+    return DecayDebt(actor=actor, floor=floor, pending_decay=owed, skills=snapshots)
+
+
+async def apply_decay(session: AsyncSession, distribution: DecayDistribution) -> None:
+    """Spend the actor's pending debt exactly as ``distribution`` says.
+
+    A distribution that does not sum to the debt is refused rather than scaled
+    to fit: a mismatch means the two sides disagree about what was owed, and
+    silently normalising it would settle a debt neither side agreed to.
+    ``reset=True`` routes to :func:`reset_decay`, which is the document's other
+    branch and not a distribution at all.
+    """
+    if distribution.reset:
+        await reset_decay(session, distribution.actor)
+        return
+
+    progress = await _lock_actor_progress(session, distribution.actor)
+    rows = await _lock_skills(session, {distribution.actor})
+    owed = progress.pending_decay
+
+    offered = sum(distribution.distribution.values())
+    if abs(offered - owed) > DISTRIBUTION_TOLERANCE:
+        await session.rollback()
+        msg = f"distribution sums to {offered}, but pending_decay is {owed}"
+        raise ValueError(msg)
+
+    by_id = {row.id: row for row in rows}
+    for skill_id, amount in distribution.distribution.items():
+        row = by_id.get(skill_id)
+        if row is None:
+            await session.rollback()
+            msg = f"{skill_id!r} is not a skill granted to {distribution.actor!r}"
+            raise ValueError(msg)
+        row.proficiency = max(row.proficiency - amount, 0.0)
+        # The inverse curve, not a matching subtraction from use_count: the two
+        # fields are one point, and only this keeps them one point.
+        row.use_count = use_count_from_proficiency(row.proficiency)
+        if row.proficiency < DORMANCY_FLOOR:
+            row.dormant = True
+
+    progress.pending_decay = 0.0
+    await session.commit()
+
+    LOGGER.info(
+        "skill_decay_applied",
+        extra={
+            **get_logging_context(),
+            "actor": distribution.actor,
+            "pending_decay": owed,
+            "skills_affected": len(distribution.distribution),
+        },
+    )
+
+
+async def reset_decay(session: AsyncSession, actor: str) -> None:
+    """Zero every skill the actor holds, clearing the debt outright.
+
+    The other branch of a death: a player who would rather begin the tree again
+    than choose what to lose. Both fields go to zero together -- ``use_count``
+    directly rather than through the inverse curve, because zero fires is the
+    honest x-axis for a skill being started over, and the curve's own value at
+    zero is what a fresh grant already reads.
+    """
+    progress = await _lock_actor_progress(session, actor)
+    rows = await _lock_skills(session, {actor})
+
+    for row in rows:
+        row.proficiency = 0.0
+        row.use_count = 0.0
+        row.dormant = True
+    progress.pending_decay = 0.0
+    await session.commit()
+
+    LOGGER.info(
+        "skill_decay_reset",
+        extra={**get_logging_context(), "actor": actor, "skills_reset": len(rows)},
+    )

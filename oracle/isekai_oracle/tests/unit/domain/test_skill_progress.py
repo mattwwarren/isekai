@@ -85,11 +85,11 @@ class TestUseCountFromProficiency:
 class TestEffectScale:
     def test_an_untrained_skill_lands_at_the_floor(self) -> None:
         assert effect_scale_for_proficiency(0.0) == pytest.approx(EFFECT_SCALE_MIN)
-        assert EFFECT_SCALE_MIN == pytest.approx(0.6)
+        assert pytest.approx(0.6) == EFFECT_SCALE_MIN
 
     def test_a_mastered_skill_lands_at_full_strength(self) -> None:
         assert effect_scale_for_proficiency(PCT_SCALE) == pytest.approx(EFFECT_SCALE_MAX)
-        assert EFFECT_SCALE_MAX == pytest.approx(1.0)
+        assert pytest.approx(1.0) == EFFECT_SCALE_MAX
 
     def test_the_midpoint_is_linear_between_them(self) -> None:
         assert effect_scale_for_proficiency(50.0) == pytest.approx((EFFECT_SCALE_MIN + EFFECT_SCALE_MAX) / 2)
@@ -110,7 +110,7 @@ class TestDecayDebt:
     def test_it_caps(self) -> None:
         assert decay_debt(10) == pytest.approx(DECAY_CAP)
         assert decay_debt(50) == pytest.approx(DECAY_CAP)
-        assert DECAY_CAP == pytest.approx(60.0)
+        assert pytest.approx(60.0) == DECAY_CAP
 
     def test_it_is_never_above_the_cap(self) -> None:
         assert all(decay_debt(floor) <= DECAY_CAP for floor in range(0, 100))
@@ -123,7 +123,7 @@ class TestFireCredit:
         assert fire_credit(event, dormant=True) == pytest.approx(
             DORMANT_CREDIT_MULTIPLIER * fire_credit(event, dormant=False)
         )
-        assert DORMANT_CREDIT_MULTIPLIER == pytest.approx(2.0)
+        assert pytest.approx(2.0) == DORMANT_CREDIT_MULTIPLIER
 
     @pytest.mark.parametrize(
         "event_kwargs",

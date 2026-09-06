@@ -1,8 +1,8 @@
 """Shared fixtures for integration tests."""
 
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Awaitable, Callable, Generator, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -52,9 +52,9 @@ def grant_skill(session: AsyncSession) -> Callable[..., Awaitable[GrantedSkill]]
     against.
     """
 
-    async def _make(actor: str, **overrides: Any) -> GrantedSkill:
+    async def _make(actor: str, **overrides: object) -> GrantedSkill:
         skill_id = str(overrides.pop("id", "") or f"skill:{uuid4()}")
-        lineage = [str(parent) for parent in overrides.pop("lineage", ())]
+        lineage = [str(parent) for parent in cast("Sequence[object]", overrides.pop("lineage", ()))]
         crossing = make_crossing(actor=actor)
         skill = make_skill(
             id=skill_id,
@@ -78,6 +78,13 @@ def grant_skill(session: AsyncSession) -> Callable[..., Awaitable[GrantedSkill]]
         session.add(row)
         await session.commit()
         await session.refresh(row)
+        # Detached on purpose. A service under test commits, which expires every
+        # attached instance, and reading even ``.id`` off an expired one would
+        # fire a lazy refresh -- synchronous IO in an async test, which raises
+        # MissingGreenlet rather than reloading. Expunged, the returned row is a
+        # plain snapshot of what was written, and a test that wants the current
+        # state re-reads it by id.
+        session.expunge(row)
         return row
 
     return _make

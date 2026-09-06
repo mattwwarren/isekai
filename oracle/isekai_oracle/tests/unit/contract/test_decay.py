@@ -17,12 +17,13 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from isekai_oracle.contract import validate
+from isekai_oracle.contract.common import ContractModel
 from isekai_oracle.contract.decay import DECAY_DEBT_CAP, DecayDebt, DecayDistribution, SkillProficiencySnapshot
 from isekai_oracle.domain import skill_progress
 
 DOC_TYPES = ("decay_debt", "decay_distribution")
 
-_MODELS = {"decay_debt": DecayDebt, "decay_distribution": DecayDistribution}
+_MODELS: dict[str, type[ContractModel]] = {"decay_debt": DecayDebt, "decay_distribution": DecayDistribution}
 
 
 def _cases() -> list[tuple[str, str, Path]]:
@@ -80,7 +81,8 @@ def test_invalid_fixtures_name_their_violation(doc_type: str) -> None:
 
     for path in invalid:
         reason = json.loads(path.read_text()).get("_reason")
-        assert isinstance(reason, str) and reason.strip(), f"{path.name} carries no _reason"
+        assert isinstance(reason, str), f"{path.name} carries no _reason string"
+        assert reason.strip(), f"{path.name} carries an empty _reason"
 
 
 @pytest.mark.parametrize("doc_type", DOC_TYPES)
@@ -91,7 +93,7 @@ def test_each_type_has_a_valid_fixture(doc_type: str) -> None:
 class TestDecayDebt:
     def test_the_schema_cap_mirrors_the_domain_cap(self) -> None:
         """Restated by value rather than imported, following ``contract/skill.py``'s precedent."""
-        assert DECAY_DEBT_CAP == pytest.approx(skill_progress.DECAY_CAP)
+        assert pytest.approx(skill_progress.DECAY_CAP) == DECAY_DEBT_CAP
 
     def test_a_debt_above_the_cap_is_refused(self) -> None:
         with pytest.raises(ValidationError):

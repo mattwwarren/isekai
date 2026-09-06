@@ -5,6 +5,13 @@ identity on both sides of the wire, and a UUID surrogate beside it would let
 two rows claim one skill. ``granted_at`` stands in for ``created_at``; there is
 no ``updated_at`` because a granted skill's document is never rewritten --
 evolution (A6) grants a new skill with the old one in its lineage.
+
+``use_count`` and ``proficiency`` are a pair, mirroring ``verb_proficiency``:
+the first is the x-axis, the second is the curve read off it, and A6's decay
+recomputes the first from the second so the two never describe different points.
+``evolved_at`` is the at-most-once gate on evolution, stamped when the job is
+*enqueued* rather than when it grants -- a gate that opened only on success
+would let a second job queue while the first was still in flight.
 """
 
 from __future__ import annotations
@@ -39,7 +46,9 @@ class GrantedSkill(SQLModel, table=True):
             "nullable": False,
         },
     )
+    use_count: float = Field(default=0.0, nullable=False)
     proficiency: float = Field(default=0.0, nullable=False)
     dormant: bool = Field(default=False, nullable=False)
+    evolved_at: datetime | None = Field(default=None, sa_type=sa.DateTime(timezone=True), nullable=True)
 
     __table_args__ = (sa.Index("ix_skills_actor", "actor"),)

@@ -23,7 +23,7 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service
-from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.skills import budget
@@ -138,15 +138,17 @@ class TestEnqueueEvolution:
         await service.enqueue_evolution(session, first, _fire("player:three"))
         await service.drain_jobs()
         second = next(row for row in await _granted_for(session, "player:three") if row.id != first.id)
+        # Read off the live row now: the next _granted_for expires the session,
+        # and an expired attribute cannot be reloaded from inside an async test.
+        second_id = second.id
+        second_lineage = second.skill_json["lineage"]
 
         await service.enqueue_evolution(session, second, _fire("player:three"))
         await service.drain_jobs()
-        third = next(
-            row for row in await _granted_for(session, "player:three") if row.id not in {first.id, second.id}
-        )
+        third = next(row for row in await _granted_for(session, "player:three") if row.id not in {first.id, second_id})
 
-        assert second.skill_json["lineage"] == [first.id]
-        assert third.skill_json["lineage"] == [first.id, second.id]
+        assert second_lineage == [first.id]
+        assert third.skill_json["lineage"] == [first.id, second_id]
 
     @pytest.mark.asyncio
     async def test_a_plain_grant_still_records_no_parent(self, session: AsyncSession) -> None:
