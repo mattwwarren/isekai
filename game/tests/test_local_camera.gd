@@ -49,6 +49,27 @@ func test_camera_smoothing_and_zoom_match_spec() -> void:
 	assert_vector(camera.zoom).is_equal(Vector2.ONE)
 
 
+## facing_direction is only ever written on the owning peer's own copy, inside
+## its `is_local_player()` branch — so unless it replicates, every other
+## peer's mirror of that player keeps the `Vector2.DOWN` default forever,
+## regardless of which way that player is actually facing.
+func test_facing_direction_replicates_to_a_remote_peers_mirror() -> void:
+	var client_actor := await _spawn_client_owned_player()
+	var client_player: PlayerActor = client_actor as PlayerActor
+	client_player.facing_direction = Vector2.RIGHT
+
+	var server_actor: Actor = _net.server_arena.actor_for_peer(client_player.owner_peer_id)
+	var server_player: PlayerActor = server_actor as PlayerActor
+	await _net.pump_until(
+		func() -> bool: return server_player.facing_direction.is_equal_approx(Vector2.RIGHT)
+	)
+	(
+		assert_vector(server_player.facing_direction)
+		. override_failure_message("a remote peer's mirror never received the updated facing_direction")
+		. is_equal_approx(Vector2.RIGHT, Vector2(0.001, 0.001))
+	)
+
+
 ## The client's own copy of its own body, once the spawn has replicated.
 func _spawn_client_owned_player() -> Actor:
 	await _net.connect_peers()
