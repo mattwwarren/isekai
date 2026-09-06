@@ -81,12 +81,12 @@ class SkillProficiencyDelta:
     dormant: bool
 
 
-async def skills_for(session: AsyncSession, actor: str) -> list[GrantedSkill]:
+async def skills_for(session: AsyncSession, actor: str) -> list[Skill]:
     """Every skill granted to ``actor``, in id order."""
     result = await session.execute(
         select(GrantedSkill).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
     )
-    return list(result.scalars().all())
+    return [Skill.model_validate(row.skill_json) for row in result.scalars().all()]
 
 
 async def lineage_tree(session: AsyncSession, actor: str) -> dict[str, list[str]]:
@@ -100,10 +100,9 @@ async def lineage_tree(session: AsyncSession, actor: str) -> dict[str, list[str]
     is not a skill.
     """
     tree: dict[str, list[str]] = defaultdict(list)
-    for row in await skills_for(session, actor):
-        lineage = Skill.model_validate(row.skill_json).lineage
-        if lineage:
-            tree[lineage[-1]].append(row.id)
+    for skill in await skills_for(session, actor):
+        if skill.lineage:
+            tree[skill.lineage[-1]].append(skill.id)
     return dict(tree)
 
 
