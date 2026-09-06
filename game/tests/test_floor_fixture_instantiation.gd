@@ -24,6 +24,10 @@ func test_every_valid_fixture_instantiates_without_error() -> void:
 		var doc := TestSupport.make_floor_doc(path)
 		assert_bool(doc.is_empty()).override_failure_message("cannot read %s" % path).is_false()
 		_arena.build_floor(doc)
+		# Retiring the previous floor is a `queue_free`, which needs a frame to
+		# actually run — without one, every floor but the last would still be
+		# hanging off this suite as an orphan.
+		await get_tree().process_frame
 		(
 			assert_str(_arena.last_floor_error())
 			. override_failure_message("%s failed to build" % path)
@@ -44,6 +48,7 @@ func test_spawn_counts_are_honoured_per_entry() -> void:
 	for path: String in TestSupport.floor_fixture_paths():
 		var doc := TestSupport.make_floor_doc(path)
 		_arena.build_floor(doc)
+		await get_tree().process_frame
 		var expected := 0
 		for spawn: Dictionary in doc["spawns"]:
 			expected += int(spawn["count"])

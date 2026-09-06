@@ -45,6 +45,9 @@ func test_touching_the_stairs_on_a_cleared_floor_descends_one_floor() -> void:
 	assert_bool(_stairs().touch(_player)).is_true()
 	assert_int(_arena.floor_index).is_equal(1)
 	assert_str(_arena.last_floor_error()).is_empty()
+	# The floor left behind is retired with `queue_free`, so give the frame that
+	# actually runs it — otherwise it survives this suite as an orphan.
+	await get_tree().process_frame
 
 
 func test_touching_a_checkpoint_records_the_room_as_visited() -> void:

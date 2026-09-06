@@ -1,0 +1,71 @@
+class_name WarpMenu
+extends Control
+
+## Tab, and one button per checkpoint the player has actually stood on. Attached
+## at runtime under the local player only — never baked into a replicated scene
+## — the same way `Camera2D` and `AttentionLine` are, and for the same reason: a
+## menu that rode every replicated copy would show every player where every
+## *other* player had been.
+
+const ROW_HEIGHT_PX := 28.0
+const MENU_WIDTH_PX := 220.0
+const MENU_MARGIN_PX := 16.0
+
+var arena: Arena = null
+
+var _rows: VBoxContainer = null
+var _keys: Array[String] = []
+
+
+func _ready() -> void:
+	visible = false
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	position = Vector2(MENU_MARGIN_PX, MENU_MARGIN_PX)
+	size = Vector2(MENU_WIDTH_PX, ROW_HEIGHT_PX)
+	_rows = VBoxContainer.new()
+	_rows.name = "Rows"
+	add_child(_rows)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed("warp_menu"):
+		return
+	visible = not visible
+	if visible:
+		refresh()
+	get_viewport().set_input_as_handled()
+
+
+## Rebuilds the list off the arena's own record. Reading it rather than keeping
+## a copy means a checkpoint the server never watched the player reach can never
+## appear here, which is the whole point of recording it on the authority.
+func refresh() -> void:
+	_keys = []
+	for child in _rows.get_children():
+		_rows.remove_child(child)
+		child.queue_free()
+	if arena == null:
+		return
+	var keys: Array = arena.visited_checkpoints.keys()
+	keys.sort()
+	for key: String in keys:
+		_keys.append(key)
+		var button := Button.new()
+		button.text = key
+		button.pressed.connect(select.bind(key))
+		_rows.add_child(button)
+	size = Vector2(MENU_WIDTH_PX, ROW_HEIGHT_PX * maxf(1.0, float(_keys.size())))
+
+
+## What the menu is currently offering, in the order it draws them.
+func entries() -> Array[String]:
+	return _keys
+
+
+func select(key: String) -> bool:
+	if arena == null:
+		return false
+	var warped := arena.warp_to(key)
+	if warped:
+		visible = false
+	return warped
