@@ -51,3 +51,18 @@ async def test_main_reports_the_floor_it_readied(session: AsyncSession, capsys: 
 
     assert exit_code == 0
     assert f"floor:{settings.world_id}:{DEMO_FLOOR}" in capsys.readouterr().out
+
+
+async def test_it_builds_a_non_default_floor_when_asked(session: AsyncSession) -> None:
+    """A `--floor` other than 0 has to actually reach `seed`, not just parse.
+
+    `DEMO_FLOOR` (0) is also `parse_args`'s own default, so every other test in
+    this file would pass identically if `--floor` were silently ignored.
+    """
+    non_default_floor = 1
+
+    floor_id = await seed_floor.seed(settings.world_id, non_default_floor)
+
+    stored = await read_floor(session, settings.world_id, non_default_floor)
+    assert stored is not None
+    assert stored.id == floor_id
