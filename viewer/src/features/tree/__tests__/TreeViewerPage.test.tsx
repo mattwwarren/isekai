@@ -110,6 +110,44 @@ describe('TreeViewerPage', () => {
     expect(await screen.findByTestId('skill-node-skill:brand-new')).toBeInTheDocument()
   })
 
+  it('adds a node when an evolution event arrives', async () => {
+    renderPage()
+    await screen.findByTestId('dag-canvas')
+    await waitFor(() => expect(StubEventSource.last).not.toBeNull())
+
+    const [parent] = createActorSkills().skills
+    if (!parent) {
+      throw new Error('the fixture actor holds no skills')
+    }
+    StubEventSource.last?.emit('evolution', {
+      actor: FIXTURE_ACTOR,
+      skill: grantedSkill({ id: 'skill:evolved', name: 'Evolved Form', lineage: [parent.id] }),
+    })
+
+    expect(await screen.findByTestId('skill-node-skill:evolved')).toBeInTheDocument()
+  })
+
+  it('greys a node when a decay event drops it below the dormancy floor', async () => {
+    renderPage()
+    const document = createActorSkills()
+    const target = document.skills.find((skill) => !document.dormant.includes(skill.id))
+    if (!target) {
+      throw new Error('the fixture actor has no awake skill')
+    }
+    await screen.findByTestId(`skill-node-${target.id}`)
+    await waitFor(() => expect(StubEventSource.last).not.toBeNull())
+
+    StubEventSource.last?.emit('decay', {
+      actor: FIXTURE_ACTOR,
+      distribution: { [target.id]: target.proficiency },
+      reset: false,
+    })
+
+    await waitFor(() =>
+      expect(screen.getByTestId(`skill-node-${target.id}`)).toHaveAttribute('data-dormant', 'true')
+    )
+  })
+
   it('lists an arriving grant in the feed', async () => {
     renderPage()
     await screen.findByTestId('dag-canvas')
