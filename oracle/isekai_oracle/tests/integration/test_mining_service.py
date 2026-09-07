@@ -490,6 +490,27 @@ class TestRejection:
         assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
 
     @pytest.mark.asyncio
+    async def test_an_oversized_span_is_dropped(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """``span_ms`` lives on the frequency pattern, not on sequence's ``max_gap_ms`` -- its own kind."""
+        frequency_doc = {
+            "id": "mined:sprint_burst",
+            "kind": "frequency",
+            "window_ms": NOVEL_DOC["window_ms"],
+            "threshold": NOVEL_DOC["threshold"],
+            "decay_half_life_s": NOVEL_DOC["decay_half_life_s"],
+            "pattern": {"verb": "sprint", "count": 3, "span_ms": mining_service.MAX_MINED_WINDOW_MS + 1},
+        }
+        serve_motif(json.dumps(frequency_doc))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
+
+    @pytest.mark.asyncio
     async def test_a_dropped_candidate_activates_no_motif(
         self, session: AsyncSession, serve_motif: Callable[..., StubClient]
     ) -> None:
