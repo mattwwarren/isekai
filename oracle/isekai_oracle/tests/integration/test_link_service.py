@@ -44,10 +44,74 @@ CROWD = "crowd_intimidate"
 HITS_TO_CROSS = 7
 STEP_MS = 1000
 
+FREQUENCY_MOTIF = "dodge_burst"
+SEQUENCE_MOTIF = "dodge_then_strike"
+SOCIAL_MOTIF = "observe_then_intimidate"
+_REORDER_MOTIF_IDS = {FREQUENCY_MOTIF, SEQUENCE_MOTIF, SOCIAL_MOTIF}
+
+# The replay split (event count kept in the "older", second-delivered call) per run, not a
+# generic half: frequency's and social's own runs never diverge from an in-order stream at any
+# split (both are structurally insensitive to this reordering, verified empirically -- frequency's
+# time-filtered membership check is symmetric regardless of split, and social's paired steps
+# always resolve their own immediately-preceding partner first), so any split exercises them
+# purely as a consistency/regression guard. Sequence's split is tuned to actually reproduce the
+# bug (see `_sequence_run`'s docstring) -- splitting elsewhere in its run does not reliably diverge.
+_REPLAY_SPLIT = {FREQUENCY_MOTIF: 8, SEQUENCE_MOTIF: 28, SOCIAL_MOTIF: 8}
+
 
 def _crowd_motifs() -> list[CompiledMotif]:
     """Only ``crowd_intimidate``, so one batch produces exactly one crossing."""
     return [compiled for compiled in load_shipped_motifs() if compiled.motif.id == CROWD]
+
+
+def _reorder_motifs() -> list[CompiledMotif]:
+    """One shipped motif per kind, so a reordered replay is exercised against all three (#105)."""
+    return [compiled for compiled in load_shipped_motifs() if compiled.motif.id in _REORDER_MOTIF_IDS]
+
+
+@pytest.fixture
+def reorder_engine() -> MotifEngine:
+    engine = MotifEngine(_reorder_motifs())
+    link_service.configure(engine)
+    return engine
+
+
+def _frequency_run(actor: str) -> list[Event]:
+    """18 dodges 300ms apart: dodge_burst's span_ms==window_ms==2000 makes every event past the
+    3rd a hit, crossing threshold=10 with margin before the run ends."""
+    return [make_event(actor=actor, verb=Verb.DODGE, t_ms=index * 300) for index in range(18)]
+
+
+def _sequence_run(actor: str) -> list[Event]:
+    """20 dodge-then-strike pairs, 1500ms apart with a 200ms internal gap: dodge_then_strike's
+    max_gap_ms=500 matches every pair, crossing threshold=12 with margin.
+
+    The dodges alone (1500ms apart) also sit close enough together to spuriously cross
+    ``dodge_burst`` (window_ms=span_ms=2000, count=3) under the bug once the replay split below
+    reorders them -- the same window-ordering defect, visible through a second motif sharing the
+    reorder_engine. Hand-verified empirically (splitting at event 28 of 40): the buggy engine
+    reports both a ``dodge_then_strike`` crossing and a spurious extra ``dodge_burst`` crossing on
+    the reordered delivery, while an in-order stream reports only the legitimate
+    ``dodge_then_strike`` one; the fix removes the spurious crossing, converging the two.
+    """
+    events: list[Event] = []
+    for index in range(20):
+        base = index * 1500
+        events.append(make_event(actor=actor, verb=Verb.DODGE, t_ms=base))
+        events.append(make_event(actor=actor, verb=Verb.STRIKE, t_ms=base + 200))
+    return events
+
+
+def _social_run(actor: str) -> list[Event]:
+    """9 observe-then-intimidate pairs, 2000ms apart with a 500ms internal gap, same default
+    target: observe_then_intimidate's max_gap_ms=4000 matches every pair, crossing threshold=6
+    with margin."""
+    events: list[Event] = []
+    for index in range(9):
+        base = index * 2000
+        events.append(make_event(actor=actor, verb=Verb.OBSERVE, t_ms=base))
+        events.append(make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=base + 500))
+    return events
 
 
 def _crossing_run(actor: str) -> list[Event]:
@@ -286,6 +350,68 @@ class TestReplayIdempotency:
 
         assert len(enqueued) == 2
         assert crowd_engine._tracker.get(duped_actor, CROWD) == crowd_engine._tracker.get(clean_actor, CROWD)
+
+
+class TestReorderedReplayCrossesIdentically:
+    """A reconnect can deliver a buffered older batch after a newer one already folded (#105).
+    Once the window is truly t_ms-ordered, membership no longer depends on arrival order, so the
+    crossings produced must match an in-order stream -- for every motif kind, not just frequency.
+
+    Compared by crossing count and identity (motif_id, difficulty_tier), not raw tracker state:
+    MotifTracker.record_hit's decay is legitimately a function of *processing* order (`_decay`
+    treats a t_ms that arrives before the tracker's current last_hit_t as zero elapsed time, per
+    engine.py/tracker.py), so a two-call reordered delivery and a one-call in-order delivery can
+    walk different decay paths to the same crossing even after this fix -- that is an accepted
+    property of the decay model, not a regression this ticket is scoped to touch.
+    """
+
+    @pytest.mark.parametrize(
+        "motif_id, run",
+        [
+            pytest.param(FREQUENCY_MOTIF, _frequency_run, id="frequency"),
+            pytest.param(SEQUENCE_MOTIF, _sequence_run, id="sequence"),
+            pytest.param(SOCIAL_MOTIF, _social_run, id="social"),
+        ],
+    )
+    async def test_a_late_reconnect_batch_crosses_the_same_as_the_in_order_stream(
+        self,
+        session: AsyncSession,
+        reorder_engine: MotifEngine,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        motif_id: str,
+        run: Callable[[str], list[Event]],
+    ) -> None:
+        assert reorder_engine is not None
+        enqueued: dict[str, list[MotifCrossing]] = {"baseline": [], "replayed": []}
+
+        def spy(label: str) -> Callable[[AsyncSession, MotifCrossing], Any]:
+            async def record(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
+                enqueued[label].append(crossing)
+                return uuid4()
+
+            return record
+
+        baseline_actor, replay_actor = actor_factory(), actor_factory()
+        baseline_events = run(baseline_actor)
+        replay_events = run(replay_actor)
+        split = _REPLAY_SPLIT[motif_id]
+        newer, older = replay_events[split:], replay_events[:split]
+
+        monkeypatch.setattr(invention_service, "enqueue", spy("baseline"))
+        await link_service.ingest_events(session, baseline_events)
+
+        monkeypatch.setattr(invention_service, "enqueue", spy("replayed"))
+        # newer half arrives first (live play), older half second (reconnect replay) -- out of
+        # t_ms order across the two calls, though each call's own batch is internally sorted
+        await link_service.ingest_events(session, newer)
+        await link_service.ingest_events(session, older)
+
+        assert len(enqueued["replayed"]) == len(enqueued["baseline"]) > 0
+        assert [c.motif_id for c in enqueued["replayed"]] == [c.motif_id for c in enqueued["baseline"]]
+        assert [c.difficulty_tier for c in enqueued["replayed"]] == [
+            c.difficulty_tier for c in enqueued["baseline"]
+        ]
 
 
 class TestGrantsSessionHygiene:
