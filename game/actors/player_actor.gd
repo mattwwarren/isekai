@@ -31,6 +31,13 @@ const ROOM_FILL_FRACTION := 0.8
 ## How far ahead of the body the view sits, as a share of the viewport — so what
 ## the player is walking into is on screen before they reach it.
 const CAMERA_LEAD_FACTOR := 0.2
+## How far the body has to have moved from where it fell before the respawn
+## counts as having happened. Keyed off position drift rather than off `is_dead`
+## directly: a cross-floor respawn clears `is_dead` while the new floor is still
+## building, and cutting the camera then would show the dim lifting over a floor
+## that is not there yet. Two pixels clears the physics solver's own noise floor
+## without waiting long enough to read as a late cut.
+const RESPAWN_CUT_EPSILON_PX := 2.0
 
 ## A1's wisdom attribute, and the player's only defence against a social verb —
 ## a flat (1 - WIS/divisor) reduction on incoming will damage. A placeholder
@@ -65,6 +72,11 @@ var decay_seq := 0
 var _predicted_position := Vector2.ZERO
 var _social_wedge := ""
 var _decay_seq_seen := 0
+## Open from the frame the death is noticed until the frame the respawn has
+## actually moved the body. Local to the owning peer: the beat is a screen, and
+## `is_dead` is the replicated state it watches.
+var _death_beat_holding := false
+var _death_spot := Vector2.ZERO
 
 @onready var _facing_tick: ColorRect = $VisualOffset/FacingTick
 
@@ -78,6 +90,7 @@ func _ready() -> void:
 		_attach_social_radial()
 		_attach_warp_menu()
 		_attach_decay_screen()
+		_attach_death_overlay()
 
 
 func _physics_process(_delta: float) -> void:
@@ -85,10 +98,14 @@ func _physics_process(_delta: float) -> void:
 		_reconcile()
 		return
 	_watch_decay_debt()
-	# A player choosing what to lose is not also dodging. The gate is here rather
-	# than inside each poll so movement stops too: the body standing still is
-	# what makes the screen read as a pause rather than an overlay.
-	if is_decay_screen_open():
+	_watch_death_beat()
+	# A player choosing what to lose is not also dodging, and neither is one who
+	# is dead. The gate is here rather than inside each poll so movement stops
+	# too: the body standing still is what makes either read as a pause rather
+	# than an overlay. `_death_beat_holding` outlives `is_dead` by the frames a
+	# cross-floor respawn spends loading, which is exactly the window where a
+	# still-frozen screen must not accept a movement key.
+	if is_dead or _death_beat_holding or is_decay_screen_open():
 		movement_component.input_direction = Vector2.ZERO
 		return
 	social_menu_open = is_social_menu_held()
@@ -141,6 +158,15 @@ func is_local_player() -> bool:
 
 func body_color() -> Color:
 	return COLOR_PLAYER
+
+
+## A corpse is not a body a verb can reach (#83). The whole inert rule reduces
+## to this one override: `Actor.peers()` filters on it, so every target search,
+## attention line and observer roll drops the dead player without knowing what a
+## death is, and `VerbController._target_for()` refuses the two aim shapes that
+## name a target without searching.
+func is_targetable() -> bool:
+	return not is_dead
 
 
 ## Built here rather than baked into `player_actor.tscn`: the scene is
@@ -231,8 +257,60 @@ func _attach_decay_screen() -> void:
 	add_child(layer)
 
 
+## Fifth of the same kind, and under its own `CanvasLayer` for the reason
+## `_attach_decay_screen` states: a Control parented to a Node2D rides the
+## camera's transform, and a full-screen dim that scaled with the square would
+## not cover the screen at all.
+func _attach_death_overlay() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "DeathLayer"
+	var overlay := DeathOverlay.new()
+	overlay.name = "DeathOverlay"
+	layer.add_child(overlay)
+	add_child(layer)
+
+
 func decay_screen() -> DecayScreen:
 	return get_node_or_null("DecayLayer/DecayScreen") as DecayScreen
+
+
+func death_overlay() -> DeathOverlay:
+	return get_node_or_null("DeathLayer/DeathOverlay") as DeathOverlay
+
+
+## The beat, as two edges rather than as a duration: the frame the death is
+## first seen, and the frame the respawn has actually moved the body. Nothing
+## announces either — `is_dead` and `global_position` both arrive replicated —
+## so both are noticed by watching a value move, the same convention
+## `_watch_decay_debt` and `Actor._track_hp_change` already follow.
+##
+## The camera cut is deliberately not smoothed: `Camera2D.position_smoothing` is
+## what makes ordinary movement read as a follow, and letting it interpolate
+## across a respawn would fly the view over the whole floor instead of cutting.
+func _watch_death_beat() -> void:
+	var overlay := death_overlay()
+	if overlay == null:
+		return
+	if is_dead and not _death_beat_holding:
+		_death_beat_holding = true
+		_death_spot = global_position
+		# Freezing the input alone leaves friction to carry whatever the body had
+		# when it fell, which is a corpse coasting for the length of the beat.
+		movement_component.hard_stop()
+		overlay.show_death(_floor_index())
+		return
+	if _death_beat_holding and global_position.distance_to(_death_spot) > RESPAWN_CUT_EPSILON_PX:
+		_death_beat_holding = false
+		var camera := get_node_or_null("Camera2D") as Camera2D
+		if camera != null:
+			camera.reset_smoothing()
+		overlay.lift()
+
+
+## The floor the death happened on. `Arena.floor_index_of` is the one place
+## the arena-fallback rule lives; `VerbController._floor_index` shares it too.
+func _floor_index() -> int:
+	return Arena.floor_index_of(self)
 
 
 func is_decay_screen_open() -> bool:
@@ -298,6 +376,11 @@ func submit_decay(distribution: Dictionary) -> void:
 
 func _update_body_visual() -> void:
 	super()
+	# The corpse look is the `Body` node the death already drops at this spot —
+	# a flattened, muted rect — so the swap is this square getting out of its
+	# way rather than a second corpse colour to keep in step with it (#83).
+	_body.visible = not is_dead
+	_facing_tick.visible = not is_dead
 	# Half the body's own size, so the tick sits on the edge it points at even
 	# if the body's dimensions ever change — no separate constant to drift.
 	var facing_tick_radius_px := _body.size.x * 0.5

@@ -223,15 +223,26 @@ func build_ctx(target: Actor) -> Dictionary:
 ## An RPC cannot carry an object reference, so a remote client names its target
 ## by path and the authority resolves it here rather than trusting a reference
 ## the client built.
+##
+## Both aim shapes bypass `Actor.peers()`, so the `is_targetable()` filter that
+## keeps a corpse out of every target search does not reach them on its own — a
+## cached `attack_target` reference or a stale path would still name the body
+## (#83). Refusing it here is what makes "no verb resolves against a dead body"
+## true for every caller rather than only for the ones that search first.
 func _target_for(verb: String, aim: Dictionary) -> Actor:
 	if not verb in TARGETED_VERBS:
 		return null
+	var target: Actor = null
 	if aim.has("target"):
-		return aim["target"] as Actor
-	var path: NodePath = aim.get("target_path", NodePath())
-	if path.is_empty():
+		target = aim["target"] as Actor
+	else:
+		var path: NodePath = aim.get("target_path", NodePath())
+		if path.is_empty():
+			return null
+		target = _actor.get_node_or_null(path) as Actor
+	if target != null and not target.is_targetable():
 		return null
-	return _actor.get_node_or_null(path) as Actor
+	return target
 
 
 func _gate(verb: String, spec: VerbSpec, target: Actor) -> String:
@@ -601,5 +612,4 @@ func _incoming_telegraph_tier() -> int:
 
 ## B3 wires real floors, so this is the floor the player is actually standing on.
 func _floor_index() -> int:
-	var arena := Arena.containing(_actor)
-	return 0 if arena == null else arena.floor_index
+	return Arena.floor_index_of(_actor)
