@@ -11,8 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Iterator
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,7 +19,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.floor import Floor, Persona
+from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.floors.service import generate_floor, read_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.backfill_job import BackfillJob
@@ -33,6 +33,11 @@ WORLD = "backfill-world"
 FLOOR = 2
 KILLER = "player:1"
 T_MS = 12_000
+
+
+def death(actor: str, floor: int = FLOOR) -> DeathPayload:
+    """The wire payload a game sends when a body falls, which is what schedules a job."""
+    return DeathPayload(actor=actor, floor=floor, killer=KILLER, t_ms=T_MS)
 
 
 def persona_response(text: str) -> str:
@@ -51,7 +56,7 @@ def serve_persona(monkeypatch: pytest.MonkeyPatch) -> Callable[..., StubClient]:
 
 
 @pytest.fixture(autouse=True)
-def quiet_refresh_state() -> Any:
+def quiet_refresh_state() -> Iterator[None]:
     """``mark_refresh_due`` writes process-lifetime state; a suite needs a clean one."""
     link_service.reset()
     yield
@@ -76,7 +81,7 @@ async def _job_count(session: AsyncSession, world: str) -> int:
     return int(result.scalar_one())
 
 
-def _persona(document: Floor, persona_id: str) -> Any:
+def _persona(document: Floor, persona_id: str) -> Persona | None:
     return next((persona for persona in document.personas if persona.id == persona_id), None)
 
 
@@ -87,9 +92,7 @@ class TestScheduleBackfill:
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
 
-        job_id = await backfill_service.schedule_backfill(
-            session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS
-        )
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
 
         assert job_id is not None
         job = await _reload(session, job_id)
@@ -107,9 +110,7 @@ class TestScheduleBackfill:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         await _floor_with_personas(session, world)
 
-        job_id = await backfill_service.schedule_backfill(
-            session, world, FLOOR, "npc:room:0:1", KILLER, T_MS
-        )
+        job_id = await backfill_service.schedule_backfill(session, world, death("npc:room:0:1"))
 
         assert job_id is None
         assert await _job_count(session, world) == 0
@@ -119,10 +120,7 @@ class TestScheduleBackfill:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         await _floor_with_personas(session, world)
 
-        assert (
-            await backfill_service.schedule_backfill(session, world, FLOOR, "player:1", KILLER, T_MS)
-            is None
-        )
+        assert await backfill_service.schedule_backfill(session, world, death("player:1")) is None
 
 
 class TestRunBackfillJob:
@@ -135,9 +133,7 @@ class TestRunBackfillJob:
         dead = document.personas[0]
         serve_persona(persona_response(f"They still speak of {dead.name}, and of who put them down."))
 
-        job_id = await backfill_service.schedule_backfill(
-            session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS
-        )
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
 
         assert job_id is not None
@@ -160,7 +156,7 @@ class TestRunBackfillJob:
         before_spawns = len(document.spawns)
         serve_persona(persona_response(f"{dead.name} is gone; the lamps are mine now."))
 
-        await backfill_service.schedule_backfill(session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS)
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
 
         updated = await read_floor(session, world, FLOOR)
@@ -179,7 +175,7 @@ class TestRunBackfillJob:
         dead = document.personas[0]
         serve_persona(persona_response(f"{dead.name} is gone; the lamps are mine now."))
 
-        await backfill_service.schedule_backfill(session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS)
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
 
         updated = await read_floor(session, world, FLOOR)
@@ -198,9 +194,7 @@ class TestRunBackfillJob:
         dead = document.personas[0]
         serve_persona(persona_response(f"{dead.name} left the door open."))
 
-        job_id = await backfill_service.schedule_backfill(
-            session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS
-        )
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
 
         assert job_id is not None
@@ -219,12 +213,12 @@ class TestRunBackfillJob:
         dead = document.personas[0]
         serve_persona(persona_response(f"{dead.name} is gone."))
 
-        await backfill_service.schedule_backfill(session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS)
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
         after_first = await read_floor(session, world, FLOOR)
         assert after_first is not None
 
-        await backfill_service.schedule_backfill(session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS)
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
         after_second = await read_floor(session, world, FLOOR)
 
@@ -242,7 +236,7 @@ class TestRunBackfillJob:
         dead = document.personas[0]
         serve_persona(persona_response(f"{dead.name} is gone."))
 
-        await backfill_service.schedule_backfill(session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS)
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
 
         assert FLOOR in link_service.refreshes_due()
@@ -251,13 +245,9 @@ class TestRunBackfillJob:
 class TestTerminalLogging:
     """Every terminal branch names its own event, mirroring ``invention/service.py``'s shape."""
 
-    async def _run(
-        self, session: AsyncSession, world: str, dead_id: str
-    ) -> list[logging.LogRecord]:
+    async def _run(self, session: AsyncSession, world: str, dead_id: str) -> list[logging.LogRecord]:
         with capture_logs(backfill_service.LOGGER, level=logging.INFO) as records:
-            await backfill_service.schedule_backfill(
-                session, world, FLOOR, f"npc:{dead_id}", KILLER, T_MS
-            )
+            await backfill_service.schedule_backfill(session, world, death(f"npc:{dead_id}"))
             await backfill_service.drain_jobs()
         return records
 
@@ -343,9 +333,7 @@ class TestTerminalLogging:
         dead = document.personas[0]
         serve_persona(persona_response(f"{dead.name} is gone."))
 
-        job_id = await backfill_service.schedule_backfill(
-            session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS
-        )
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         assert job_id is not None
         with capture_logs(backfill_service.LOGGER, level=logging.INFO) as records:
             assert await backfill_service.redrive_unfinished(session) >= 1
@@ -373,9 +361,7 @@ class TestRedrive:
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
         serve_persona(persona_response(f"{dead.name} is gone."))
-        job_id = await backfill_service.schedule_backfill(
-            session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS
-        )
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         assert job_id is not None
         await backfill_service.drain_jobs()
 
@@ -396,7 +382,7 @@ class TestRedrive:
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
         serve_persona(persona_response(f"{dead.name} is gone."))
-        await backfill_service.schedule_backfill(session, world, FLOOR, f"npc:{dead.id}", KILLER, T_MS)
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
 
         assert await backfill_service.redrive_unfinished(session) == 0

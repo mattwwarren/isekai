@@ -355,9 +355,7 @@ class TestTeachingEnqueue:
     ) -> None:
         actor = actor_factory()
         persona = teaching_floor.personas[0]
-        session.add(
-            MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True)
-        )
+        session.add(MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True))
         await session.commit()
 
         await link_service.ingest_events(
@@ -374,9 +372,7 @@ class TestTeachingEnqueue:
         """The discriminator: the same verb against the same NPC, without the break."""
         actor = actor_factory()
         persona = teaching_floor.personas[0]
-        session.add(
-            MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True)
-        )
+        session.add(MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True))
         await session.commit()
 
         await link_service.ingest_events(session, [self._break_event(actor, persona.id)])
@@ -390,9 +386,7 @@ class TestTeachingEnqueue:
     ) -> None:
         actor = actor_factory()
         persona = teaching_floor.personas[0]
-        session.add(
-            MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True)
-        )
+        session.add(MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True))
         await session.commit()
 
         await link_service.ingest_events(

@@ -55,10 +55,30 @@ from isekai_oracle.db.session import PoolConfig, create_db_engine, create_sessio
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.services import actor_window_service, link_service
+from isekai_oracle.services import actor_window_service, backfill_service, link_service
 from isekai_oracle.services.motif_tracker_service import load_all
 
 logger = logging.getLogger(__name__)
+
+
+async def _redrive_unfinished_jobs(app: FastAPI) -> None:
+    """Restart the invention and backfill jobs a previous process left unfinished.
+
+    Unlike the lifespan's two state reloads, this logs and continues rather than
+    re-raising: those guard database connectivity, where a failure means nothing
+    else will work either, while one undriveable job is a job, not a broken
+    oracle, and must not hold the service down. Both tables share the one
+    try/except for that same reason -- an undriveable batch of one kind must not
+    stop the other kind from being re-driven any more than it stops the service.
+    """
+    try:
+        async with app.state.async_session_maker() as session:
+            redriven = await invention_service.redrive_unfinished(session)
+            backfill_redriven = await backfill_service.redrive_unfinished(session)
+        logger.info("Invention jobs re-driven: %d", redriven)
+        logger.info("Backfill jobs re-driven: %d", backfill_redriven)
+    except Exception:
+        logger.exception("Failed to re-drive unfinished jobs on startup")
 
 
 @asynccontextmanager
@@ -133,17 +153,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         error_msg = f"Failed to reload motif tracker state on startup: {exc}. Check DATABASE_URL={db_url}"
         raise RuntimeError(error_msg) from exc
 
-    # Re-drive invention jobs a previous process left unfinished (RFC 0001 A5).
-    # Unlike the two reloads above, this logs and continues rather than
-    # re-raising: those guard database connectivity, where a failure means
-    # nothing else will work either, while one undriveable job is a job, not a
-    # broken oracle, and must not hold the service down.
-    try:
-        async with app.state.async_session_maker() as session:
-            redriven = await invention_service.redrive_unfinished(session)
-        logger.info("Invention jobs re-driven: %d", redriven)
-    except Exception:
-        logger.exception("Failed to re-drive unfinished invention jobs on startup")
+    await _redrive_unfinished_jobs(app)
 
     yield
 
@@ -156,8 +166,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     logger.info("Shutting down: draining in-flight invention jobs")
     try:
         await asyncio.wait_for(invention_service.drain_jobs(), timeout=settings.shutdown_drain_timeout_s)
+        await asyncio.wait_for(backfill_service.drain_jobs(), timeout=settings.shutdown_drain_timeout_s)
     except TimeoutError:
-        logger.warning("Invention jobs did not drain before the shutdown timeout; abandoning them")
+        logger.warning("Jobs did not drain before the shutdown timeout; abandoning them")
 
     logger.info("Shutting down: draining database connection pool")
     await app.state.engine.dispose()

@@ -830,9 +830,7 @@ class TestNpcActorParity:
     """
 
     @pytest.mark.asyncio
-    async def test_an_npc_dodge_credits_the_same_proficiency_a_players_does(
-        self, session: AsyncSession
-    ) -> None:
+    async def test_an_npc_dodge_credits_the_same_proficiency_a_players_does(self, session: AsyncSession) -> None:
         player = f"player:{uuid4()}"
         npc = f"npc:persona:{uuid4()}"
 
@@ -843,7 +841,7 @@ class TestNpcActorParity:
         npc_proficiencies = await get_verb_proficiencies(session, npc)
 
         assert npc_proficiencies == player_proficiencies
-        assert npc_proficiencies[Verb.DODGE.value] > 0.0
+        assert npc_proficiencies[Verb.DODGE] > 0.0
 
     @pytest.mark.asyncio
     async def test_an_npc_gets_a_verb_proficiency_row_of_its_own(self, session: AsyncSession) -> None:

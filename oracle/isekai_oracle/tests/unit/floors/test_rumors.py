@@ -6,8 +6,8 @@ from typing import ClassVar
 
 import pytest
 
-from isekai_oracle.contract.common import RumorAbout
 from isekai_oracle.contract import floor as floor_module
+from isekai_oracle.contract.common import RumorAbout
 from isekai_oracle.contract.rumor import Rumor
 from isekai_oracle.floors import curves, layout, rumors
 

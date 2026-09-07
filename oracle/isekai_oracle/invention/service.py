@@ -29,10 +29,12 @@ from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import BalanceVerdict
-from isekai_oracle.contract.skill import Skill
+from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.skill import Provenance, Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
+from isekai_oracle.domain import social
 from isekai_oracle.domain.credit import attribute_means
 from isekai_oracle.invention.client import LiveModelClient, ModelClient, RecordedModelClient, prompt_key
 from isekai_oracle.invention.parse import parse_skill_document
@@ -42,7 +44,7 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
-from isekai_oracle.services import credit_service
+from isekai_oracle.services import credit_service, motif_tracker_service
 from isekai_oracle.skills import validator
 
 LOGGER = logging.getLogger(__name__)
@@ -73,7 +75,7 @@ _BACKGROUND_JOBS: set[asyncio.Task[None]] = set()
 _MODEL_CALL_SEMAPHORES: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
 
 
-def _model_call_semaphore() -> asyncio.Semaphore:
+def model_call_semaphore() -> asyncio.Semaphore:
     """The cap, rebuilt whenever the running loop changes.
 
     An ``asyncio.Semaphore`` binds to the first loop that contends it and
@@ -198,6 +200,62 @@ async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: S
     return await _enqueue_and_schedule(session, job)
 
 
+async def enqueue_taught(
+    session: AsyncSession,
+    event: Event,
+    break_state: str,
+    teacher_persona_id: str,
+    teacher_text: str | None,
+) -> UUID | None:
+    """Queue the skill a broken persona just taught, or ``None`` if nobody has a motif to teach from.
+
+    D-MOTIF names exactly two legitimate sources for a motif id: a shipped
+    document, or one mined through the same grammar. A code-literal sentinel
+    ("npc_taught_yield") is neither, so the crossing this job records is built
+    over a motif somebody has genuinely already crossed -- the teacher's own
+    highest-scoring one, and failing that the breaking player's, which is the
+    thing they just did that broke the NPC.
+
+    When neither side has crossed anything there is no honest motif to name, so
+    nothing is enqueued. Skipping is the right failure: a taught skill with an
+    invented provenance is worse than no taught skill, because nothing
+    downstream could tell it was invented.
+    """
+    teacher_actor = social.actor_from_persona_id(teacher_persona_id)
+    picked = await motif_tracker_service.highest_crossed(session, teacher_actor)
+    if picked is None:
+        picked = await motif_tracker_service.highest_crossed(session, event.actor)
+    if picked is None:
+        LOGGER.info(
+            "teaching_skipped_no_motif",
+            extra={
+                **get_logging_context(),
+                "actor": event.actor,
+                "teacher": teacher_persona_id,
+                "break_state": break_state,
+            },
+        )
+        return None
+
+    motif_id, score = picked
+    crossing = MotifCrossing(
+        actor=event.actor,
+        motif_id=motif_id,
+        score=score,
+        difficulty_tier=max(MIN_BALANCE_TIER, min(event.ctx.telegraph_tier, MAX_DIFFICULTY_TIER)),
+        event_ids=(event.id,),
+    )
+    job = InventionJob(
+        actor=event.actor,
+        motif_id=motif_id,
+        crossing_json=crossing_to_json(crossing),
+        status=JobStatus.QUEUED,
+        teacher_persona_id=teacher_persona_id,
+        teacher_text=teacher_text,
+    )
+    return await _enqueue_and_schedule(session, job)
+
+
 async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | None = None) -> int:
     """Restart every job a previous process left queued or running, returning how many.
 
@@ -292,20 +350,22 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     motif_id = job.motif_id
     crossing = crossing_from_json(job.crossing_json)
     parent_skill_id = job.parent_skill_id
+    teacher_persona_id = job.teacher_persona_id
+    teacher_text = job.teacher_text
 
     job.status = JobStatus.RUNNING
     await session.commit()
 
     parent = await _parent_skill(session, parent_skill_id)
     lineage = [*parent.lineage, parent.id] if parent is not None else []
-    prompt = build_prompt(await _prompt_input_for(session, crossing, parent=parent))
+    prompt = build_prompt(await _prompt_input_for(session, crossing, parent=parent, teacher_text=teacher_text))
     prompt_hash = compute_prompt_hash(prompt)
     await session.execute(update(InventionJob).where(col(InventionJob.id) == job_id).values(prompt_hash=prompt_hash))
     await session.commit()
 
     client = model_client or default_model_client()
-    async with _model_call_semaphore():
-        raw, attempts, transport_error = await _complete_with_retry(client, prompt)
+    async with model_call_semaphore():
+        raw, attempts, transport_error = await complete_with_retry(client, prompt)
     context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:
@@ -317,7 +377,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             LOGGER.warning("invention_job_claim_lost", extra=context)
         return
 
-    outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash, lineage)
+    outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash, lineage, teacher_persona_id)
     judged = _JudgedJob(
         job_id=job_id,
         attempts=attempts,
@@ -357,7 +417,13 @@ class _Outcome:
     message: str | None = None
 
 
-def _judge(raw: str, crossing: MotifCrossing, prompt_hash: str, lineage: Sequence[str]) -> _Outcome:
+def _judge(
+    raw: str,
+    crossing: MotifCrossing,
+    prompt_hash: str,
+    lineage: Sequence[str],
+    taught_by: str | None = None,
+) -> _Outcome:
     """Parse, validate, and balance-check one response. Never retries: none of these get better.
 
     ``lineage`` is empty for a grant and the parent's ancestry for an
@@ -368,9 +434,12 @@ def _judge(raw: str, crossing: MotifCrossing, prompt_hash: str, lineage: Sequenc
     try:
         document = parse_skill_document(
             raw,
-            motif_id=crossing.motif_id,
-            event_ids=crossing.event_ids,
-            prompt_hash=prompt_hash,
+            provenance=Provenance(
+                motif_id=crossing.motif_id,
+                event_ids=list(crossing.event_ids),
+                prompt_hash=prompt_hash,
+                taught_by=taught_by,
+            ),
             lineage=lineage,
         )
     except ValueError as exc:  # JSONDecodeError is one of these
@@ -406,8 +475,13 @@ def _judge(raw: str, crossing: MotifCrossing, prompt_hash: str, lineage: Sequenc
     )
 
 
-async def _complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | None, int, Exception | None]:
-    """Up to ``MAX_ATTEMPTS`` calls, backing off between them. Only transport failures are retried."""
+async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | None, int, Exception | None]:
+    """Up to ``MAX_ATTEMPTS`` calls, backing off between them. Only transport failures are retried.
+
+    Public since C4, alongside ``model_call_semaphore``: a backfill call fails
+    the same three ways a skill call does, and a second copy of this policy
+    would be a second thing to retune.
+    """
     last_error: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
@@ -505,7 +579,11 @@ async def _grant(
 
 
 async def _prompt_input_for(
-    session: AsyncSession, crossing: MotifCrossing, *, parent: Skill | None = None
+    session: AsyncSession,
+    crossing: MotifCrossing,
+    *,
+    parent: Skill | None = None,
+    teacher_text: str | None = None,
 ) -> PromptInput:
     """Rebuild everything the prompt conditions on from the crossing and the job's parent.
 
@@ -514,6 +592,10 @@ async def _prompt_input_for(
     second path that built the prompt even slightly differently would mean a
     restart could not replay the job it exists to resume. ``parent`` comes off
     that same row, which is why an evolution replays as faithfully as a grant.
+    ``teacher_text`` comes off the row for the same reason rather than being
+    re-read from the floor: a backfill can rewrite that floor while this job
+    is in flight, and a prompt that rebuilt differently would not find its
+    own capture.
     """
     proficiencies = await credit_service.get_verb_proficiencies(session, crossing.actor)
     return PromptInput(
@@ -522,6 +604,7 @@ async def _prompt_input_for(
         attribute_profile=attribute_means(proficiencies),
         world_flavor=settings.world_flavor,
         parent=parent,
+        teacher_text=teacher_text,
     )
 
 

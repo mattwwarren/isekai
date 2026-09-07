@@ -11,12 +11,19 @@ import json
 
 import pytest
 
+from isekai_oracle.contract.skill import Provenance
 from isekai_oracle.invention.parse import parse_skill_document, strip_wrapper
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 
 MOTIF_ID = "dodge_then_strike"
 EVENT_IDS = ("event:7", "event:8")
 PROMPT_HASH = "abc123def4567890"
+
+
+def _provenance(**overrides: object) -> Provenance:
+    return Provenance.model_validate(
+        {"motif_id": MOTIF_ID, "event_ids": list(EVENT_IDS), "prompt_hash": PROMPT_HASH, **overrides}
+    )
 
 
 def _wrapped(document: dict[str, object]) -> str:
@@ -45,9 +52,7 @@ class TestParseSkillDocument:
     def test_it_parses_a_prose_wrapped_document(self) -> None:
         document = parse_skill_document(
             _wrapped(make_skill_doc(name="Answering Step")),
-            motif_id=MOTIF_ID,
-            event_ids=EVENT_IDS,
-            prompt_hash=PROMPT_HASH,
+            provenance=_provenance(),
         )
 
         assert document["name"] == "Answering Step"
@@ -63,9 +68,7 @@ class TestParseSkillDocument:
 
         document = parse_skill_document(
             _wrapped(model_authored),
-            motif_id=MOTIF_ID,
-            event_ids=EVENT_IDS,
-            prompt_hash=PROMPT_HASH,
+            provenance=_provenance(),
         )
 
         assert document["id"] != "skill:the-model-picked-this"
@@ -81,20 +84,18 @@ class TestParseSkillDocument:
 
     def test_two_parses_of_one_response_get_two_ids(self) -> None:
         raw = _wrapped(make_skill_doc())
-        kwargs = {"motif_id": MOTIF_ID, "event_ids": EVENT_IDS, "prompt_hash": PROMPT_HASH}
-
-        first = parse_skill_document(raw, **kwargs)  # type: ignore[arg-type]
-        second = parse_skill_document(raw, **kwargs)  # type: ignore[arg-type]
+        first = parse_skill_document(raw, provenance=_provenance())
+        second = parse_skill_document(raw, provenance=_provenance())
 
         assert first["id"] != second["id"]
 
     def test_a_reply_with_no_object_in_it_is_refused(self) -> None:
         with pytest.raises(ValueError, match="no JSON object"):
-            parse_skill_document("[1, 2, 3]", motif_id=MOTIF_ID, event_ids=EVENT_IDS, prompt_hash=PROMPT_HASH)
+            parse_skill_document("[1, 2, 3]", provenance=_provenance())
 
     def test_a_broken_object_is_refused(self) -> None:
         with pytest.raises(json.JSONDecodeError):
-            parse_skill_document('{"name": }', motif_id=MOTIF_ID, event_ids=EVENT_IDS, prompt_hash=PROMPT_HASH)
+            parse_skill_document('{"name": }', provenance=_provenance())
 
 
 class TestLineage:
@@ -103,9 +104,7 @@ class TestLineage:
     def test_an_omitted_lineage_still_defaults_to_empty(self) -> None:
         document = parse_skill_document(
             _wrapped(make_skill_doc()),
-            motif_id=MOTIF_ID,
-            event_ids=EVENT_IDS,
-            prompt_hash=PROMPT_HASH,
+            provenance=_provenance(),
         )
 
         assert document["lineage"] == []
@@ -113,9 +112,7 @@ class TestLineage:
     def test_a_supplied_lineage_is_written_through(self) -> None:
         document = parse_skill_document(
             _wrapped(make_skill_doc()),
-            motif_id=MOTIF_ID,
-            event_ids=EVENT_IDS,
-            prompt_hash=PROMPT_HASH,
+            provenance=_provenance(),
             lineage=("skill:grandparent", "skill:parent"),
         )
 
@@ -126,9 +123,7 @@ class TestLineage:
 
         document = parse_skill_document(
             _wrapped(model_authored),
-            motif_id=MOTIF_ID,
-            event_ids=EVENT_IDS,
-            prompt_hash=PROMPT_HASH,
+            provenance=_provenance(),
             lineage=("skill:parent",),
         )
 
@@ -144,10 +139,7 @@ class TestTaughtBy:
     def test_it_records_the_teacher_on_the_provenance(self) -> None:
         document = parse_skill_document(
             _wrapped(make_skill_doc()),
-            motif_id=MOTIF_ID,
-            event_ids=EVENT_IDS,
-            prompt_hash=PROMPT_HASH,
-            taught_by=TEACHER_PERSONA_ID,
+            provenance=_provenance(taught_by=TEACHER_PERSONA_ID),
         )
 
         assert document["provenance"] == {
@@ -161,9 +153,7 @@ class TestTaughtBy:
         """Backward compatible: every existing capture's provenance has exactly three keys."""
         document = parse_skill_document(
             _wrapped(make_skill_doc()),
-            motif_id=MOTIF_ID,
-            event_ids=EVENT_IDS,
-            prompt_hash=PROMPT_HASH,
+            provenance=_provenance(),
         )
 
         assert document["provenance"] == {
@@ -179,10 +169,7 @@ class TestTaughtBy:
 
         document = parse_skill_document(
             _wrapped(model_authored),
-            motif_id=MOTIF_ID,
-            event_ids=EVENT_IDS,
-            prompt_hash=PROMPT_HASH,
-            taught_by=TEACHER_PERSONA_ID,
+            provenance=_provenance(taught_by=TEACHER_PERSONA_ID),
         )
 
         assert document["provenance"] == {

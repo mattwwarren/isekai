@@ -382,9 +382,7 @@ class TestDeathFrame:
     async def test_a_death_frame_schedules_a_backfill_job(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession
     ) -> None:
-        floor = await generate_floor(
-            session, settings.world_id, 2, seed_for_world(settings.world_id)
-        )
+        floor = await generate_floor(session, settings.world_id, 2, seed_for_world(settings.world_id))
         dead = floor.personas[0]
 
         async with open_link() as socket:
@@ -395,9 +393,7 @@ class TestDeathFrame:
 
         session.expire_all()
         result = await session.execute(
-            select(func.count())
-            .select_from(BackfillJob)
-            .where(col(BackfillJob.dead_persona_id) == dead.id)
+            select(func.count()).select_from(BackfillJob).where(col(BackfillJob.dead_persona_id) == dead.id)
         )
         assert int(result.scalar_one()) == 1
 
@@ -449,9 +445,7 @@ class TestRefreshFrame:
         refreshes = [frame for frame in frames if frame["type"] == "refresh"]
         assert [frame["payload"]["floor"] for frame in refreshes] == [4]
 
-    async def test_a_refresh_is_not_pushed_twice(
-        self, open_link: Callable[..., LinkSocket], actor: str
-    ) -> None:
+    async def test_a_refresh_is_not_pushed_twice(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
         link_service.mark_refresh_due(4)
 
         async with open_link() as socket:

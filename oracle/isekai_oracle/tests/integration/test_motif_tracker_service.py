@@ -467,9 +467,7 @@ class TestHighestCrossed:
 
     @staticmethod
     async def _pair(session: AsyncSession, actor: str, motif_id: str, score: float, *, crossed: bool) -> None:
-        session.add(
-            MotifTrackerState(actor=actor, motif_id=motif_id, score=score, last_hit_t=1, crossed=crossed)
-        )
+        session.add(MotifTrackerState(actor=actor, motif_id=motif_id, score=score, last_hit_t=1, crossed=crossed))
         await session.commit()
 
     @pytest.mark.asyncio

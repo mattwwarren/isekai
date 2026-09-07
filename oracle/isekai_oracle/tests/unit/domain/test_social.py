@@ -23,16 +23,12 @@ def _npc_event(verb: Verb, outcome: Outcome, **ctx_overrides: object) -> Event:
 class TestDetectTaughtBreak:
     @pytest.mark.parametrize("verb", [Verb.PERSUADE, Verb.INTIMIDATE, Verb.DECEIVE, Verb.SOOTHE])
     @pytest.mark.parametrize("state", [SocialBreakState.YIELD, SocialBreakState.FOLLOW])
-    def test_a_teaching_break_is_detected_for_every_social_verb(
-        self, verb: Verb, state: SocialBreakState
-    ) -> None:
+    def test_a_teaching_break_is_detected_for_every_social_verb(self, verb: Verb, state: SocialBreakState) -> None:
         event = _npc_event(verb, Outcome.SUCCESS, social_break=state)
 
         assert social.detect_taught_break(event) == state
 
-    @pytest.mark.parametrize(
-        "state", [SocialBreakState.FLEE, SocialBreakState.BETRAY, SocialBreakState.EXTRACT]
-    )
+    @pytest.mark.parametrize("state", [SocialBreakState.FLEE, SocialBreakState.BETRAY, SocialBreakState.EXTRACT])
     def test_a_break_that_teaches_nothing_is_not_a_teaching_break(self, state: SocialBreakState) -> None:
         event = _npc_event(Verb.INTIMIDATE, Outcome.SUCCESS, social_break=state)
 
@@ -71,9 +67,7 @@ class TestDetectTaughtBreak:
             target=None,
             verb=Verb.PERSUADE,
             outcome=Outcome.SUCCESS,
-            ctx=make_ctx(
-                social_break=SocialBreakState.YIELD, target_kind="none", target_will_pct=None
-            ),
+            ctx=make_ctx(social_break=SocialBreakState.YIELD, target_kind="none", target_will_pct=None),
         )
 
         assert social.detect_taught_break(event) is None

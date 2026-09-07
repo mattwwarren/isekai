@@ -8,7 +8,7 @@ use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
 passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
-Four frame types and no more (``contract/schema/link_message.json``). A frame
+Six frame types and no more (``contract/schema/link_message.json``). A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game
@@ -27,6 +27,7 @@ from pydantic import ValidationError
 from isekai_oracle.contract.link_message import (
     LINK_MESSAGE_ADAPTER,
     AckMessage,
+    DeathMessage,
     EventMessage,
     HelloMessage,
     LinkMessage,
@@ -37,7 +38,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_event_roundtrip_ms, link_events_total
 from isekai_oracle.db.session import SessionDep
-from isekai_oracle.services import link_service
+from isekai_oracle.services import backfill_service, link_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -74,6 +75,19 @@ class _Connection:
         for actor, skill in grants:
             seq = await self.send("grant", {"actor": actor, "skill": skill.model_dump(mode="json", by_alias=True)})
             link_service.record_dispatch(actor, seq, skill.id)
+
+    async def send_refreshes(self) -> None:
+        """Hand over every floor whose document has moved since anyone last looked.
+
+        Nothing on this link is ever pushed unsolicited -- ``_dispatch`` only
+        ever replies -- so a refresh rides the next inbound frame's reply, the
+        same way an undelivered grant does. Unlike a grant it is not tracked for
+        acknowledgement: re-reading a floor is idempotent, so a refresh lost to
+        a dying socket costs one stale floor until the next backfill, where
+        keeping it would resend the same frame on every frame forever.
+        """
+        for floor in link_service.take_refreshes():
+            await self.send("refresh", {"floor": floor})
 
 
 @router.websocket("/worlds/{world}/link")
@@ -115,6 +129,15 @@ async def _dispatch(
         link_event_roundtrip_ms.labels(world=world).observe((time.monotonic() - received_at) * MS_PER_SECOND)
         await connection.send("ack", {"seq": connection.inbound_watermark})
         await connection.send_grants(grants)
+        await connection.send_refreshes()
+        return
+
+    if isinstance(message, DeathMessage):
+        # Acked like an event and logged nowhere here: what happened to the job
+        # this schedules is `backfill_service`'s own accounting, the same
+        # division `invention/service.py` keeps between `enqueue` and `_work`.
+        await backfill_service.schedule_backfill(session, world, message.payload)
+        await connection.send("ack", {"seq": connection.inbound_watermark})
         return
 
     if isinstance(message, HelloMessage):
@@ -125,12 +148,17 @@ async def _dispatch(
         await connection.send("hello", {"world": world, "last_ack": connection.inbound_watermark})
         actors = await link_service.actors_with_undelivered_grants(session)
         await connection.send_grants(await link_service.undelivered_grants(session, actors))
+        await connection.send_refreshes()
         return
 
     if isinstance(message, AckMessage):
         link_service.apply_ack(message.payload.seq)
         return
 
-    # A grant only ever flows oracle-to-game. A game that sends one is confused
-    # rather than hostile, and dropping it costs the connection nothing.
-    LOGGER.warning("link_unexpected_grant", extra={**get_logging_context(), "world": world})
+    # A grant and a refresh only ever flow oracle-to-game. A game that sends one
+    # is confused rather than hostile, and dropping it costs the connection
+    # nothing -- closing would take the fight down over a frame nobody needed.
+    LOGGER.warning(
+        "link_unexpected_frame",
+        extra={**get_logging_context(), "world": world, "frame_type": message.type},
+    )

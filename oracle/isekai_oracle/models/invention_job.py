@@ -61,6 +61,16 @@ class InventionJobBase(SQLModel):
     balance_delta: float | None = Field(default=None, nullable=True)
     balance_code: str | None = Field(default=None, nullable=True)
     skill_id: str | None = Field(default=None, nullable=True)
+    teacher_persona_id: str | None = Field(default=None, nullable=True)
+    """The persona whose broken will taught this skill (C4), or ``None`` for a job
+    nobody taught. Set together with ``teacher_text``; a redrive rebuilds the
+    prompt from both, which is what lets a teaching job replay as faithfully as
+    a motif-driven one."""
+    teacher_text: str | None = Field(default=None, nullable=True)
+    """The teacher persona's own line, copied onto the row rather than re-read
+    from the floor: the floor document can be backfilled out from under a
+    running job, and a prompt that rebuilt differently would not find its
+    recorded capture."""
     parent_skill_id: str | None = Field(default=None, nullable=True)
     """The skill this job evolves, or ``None`` for a first-generation grant (A6).
 

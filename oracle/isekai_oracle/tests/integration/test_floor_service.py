@@ -11,8 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.common import ActorKind, RoomKind
-from isekai_oracle.contract.floor import Floor, Persona, Spawn
+from isekai_oracle.contract.common import RoomKind
+from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.floors import curves, layout, service
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
 from isekai_oracle.floors.service import generate_floor, on_floor_entered, read_floor, seed_for_world
@@ -351,8 +351,8 @@ class TestApplyBackfill:
     """
 
     @staticmethod
-    def _replacement(document: Floor, room: str) -> tuple[Persona, Spawn]:
-        persona = Persona(
+    def _replacement(document: Floor, room: str) -> Persona:
+        return Persona(
             id="persona:backfill:0",
             name="Tallow",
             room=room,
@@ -363,26 +363,15 @@ class TestApplyBackfill:
             will_max=curves.persona_will_max(document.floor),
             hp_max=curves.persona_hp_max(document.floor),
         )
-        spawn = Spawn(
-            room=room,
-            actor_kind=ActorKind.NEUTRAL,
-            archetype="npc",
-            telegraph_tier=0,
-            count=1,
-            persona_id=persona.id,
-        )
-        return persona, spawn
 
     @pytest.mark.asyncio
-    async def test_the_immutable_half_of_the_document_is_byte_identical(
-        self, session: AsyncSession
-    ) -> None:
+    async def test_the_immutable_half_of_the_document_is_byte_identical(self, session: AsyncSession) -> None:
         world = f"{WORLD}-backfill-immutable"
         before = await generate_floor(session, world, 3, seed_for_world(world))
         dead = before.personas[0]
-        persona, spawn = self._replacement(before, dead.room)
+        persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+        after = await service.apply_backfill(session, world, 3, dead.id, persona)
 
         assert after.rooms == before.rooms
         assert after.edges == before.edges
@@ -396,9 +385,9 @@ class TestApplyBackfill:
         world = f"{WORLD}-backfill-personas"
         before = await generate_floor(session, world, 3, seed_for_world(world))
         dead = before.personas[0]
-        persona, spawn = self._replacement(before, dead.room)
+        persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+        after = await service.apply_backfill(session, world, 3, dead.id, persona)
 
         assert len(after.personas) == len(before.personas) + 1
         assert after.personas[-1].id == persona.id
@@ -408,9 +397,9 @@ class TestApplyBackfill:
         world = f"{WORLD}-backfill-spawns"
         before = await generate_floor(session, world, 3, seed_for_world(world))
         dead = before.personas[0]
-        persona, spawn = self._replacement(before, dead.room)
+        persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+        after = await service.apply_backfill(session, world, 3, dead.id, persona)
 
         assert [entry.persona_id for entry in after.spawns].count(dead.id) == 0
         assert [entry.persona_id for entry in after.spawns].count(persona.id) == 1
@@ -422,9 +411,9 @@ class TestApplyBackfill:
         world = f"{WORLD}-backfill-retire"
         before = await generate_floor(session, world, 3, seed_for_world(world))
         dead = before.personas[0]
-        persona, spawn = self._replacement(before, dead.room)
+        persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+        after = await service.apply_backfill(session, world, 3, dead.id, persona)
 
         retired = next(entry for entry in after.personas if entry.id == dead.id)
         assert retired.retired is True
@@ -436,25 +425,23 @@ class TestApplyBackfill:
         world = f"{WORLD}-backfill-persisted"
         before = await generate_floor(session, world, 3, seed_for_world(world))
         dead = before.personas[0]
-        persona, spawn = self._replacement(before, dead.room)
+        persona = self._replacement(before, dead.room)
 
-        await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+        await service.apply_backfill(session, world, 3, dead.id, persona)
         reread = await read_floor(session, world, 3)
 
         assert reread is not None
         assert any(entry.id == persona.id for entry in reread.personas)
 
     @pytest.mark.asyncio
-    async def test_backfilling_an_already_retired_persona_is_a_no_op(
-        self, session: AsyncSession
-    ) -> None:
+    async def test_backfilling_an_already_retired_persona_is_a_no_op(self, session: AsyncSession) -> None:
         world = f"{WORLD}-backfill-idempotent"
         before = await generate_floor(session, world, 3, seed_for_world(world))
         dead = before.personas[0]
-        persona, spawn = self._replacement(before, dead.room)
+        persona = self._replacement(before, dead.room)
 
-        once = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
-        twice = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+        once = await service.apply_backfill(session, world, 3, dead.id, persona)
+        twice = await service.apply_backfill(session, world, 3, dead.id, persona)
 
         assert twice.personas == once.personas
         assert twice.spawns == once.spawns
@@ -463,10 +450,10 @@ class TestApplyBackfill:
     async def test_a_missing_floor_is_refused_rather_than_invented(self, session: AsyncSession) -> None:
         world = f"{WORLD}-backfill-missing"
         document = await generate_floor(session, world, 3, seed_for_world(world))
-        persona, spawn = self._replacement(document, document.personas[0].room)
+        persona = self._replacement(document, document.personas[0].room)
 
         with pytest.raises(LookupError):
-            await service.apply_backfill(session, world, 9, "persona:9:0", persona, spawn)
+            await service.apply_backfill(session, world, 9, "persona:9:0", persona)
 
 
 class TestRumorPoolRoundTrip:

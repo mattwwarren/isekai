@@ -709,9 +709,7 @@ class TestEnqueueTaught:
         await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
         await _tracker_pair(session, actor, BREAKER_MOTIF, 99.0)
 
-        job_id = await service.enqueue_taught(
-            session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT
-        )
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
 
         assert job_id is not None
         job = await _reload(session, job_id)
@@ -728,9 +726,7 @@ class TestEnqueueTaught:
         actor = actor_factory()
         await _tracker_pair(session, actor, BREAKER_MOTIF, 5.0)
 
-        job_id = await service.enqueue_taught(
-            session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT
-        )
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
 
         assert job_id is not None
         assert (await _reload(session, job_id)).motif_id == BREAKER_MOTIF
@@ -743,9 +739,7 @@ class TestEnqueueTaught:
         actor = actor_factory()
         await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
 
-        job_id = await service.enqueue_taught(
-            session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT
-        )
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
 
         assert job_id is not None
         assert shipped_motif((await _reload(session, job_id)).motif_id).id == TEACHER_MOTIF
@@ -774,14 +768,10 @@ class TestEnqueueTaught:
     ) -> None:
         """The discriminator for the skip above: rows exist, none of them crossed."""
         actor = actor_factory()
-        session.add(
-            MotifTrackerState(actor=actor, motif_id=BREAKER_MOTIF, score=99.0, last_hit_t=1, crossed=False)
-        )
+        session.add(MotifTrackerState(actor=actor, motif_id=BREAKER_MOTIF, score=99.0, last_hit_t=1, crossed=False))
         await session.commit()
 
-        job_id = await service.enqueue_taught(
-            session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT
-        )
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
 
         assert job_id is None
 
@@ -798,9 +788,7 @@ class TestEnqueueTaught:
         actor = actor_factory()
         await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
 
-        job_id = await service.enqueue_taught(
-            session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT
-        )
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
         await service.drain_jobs()
 
         assert job_id is not None

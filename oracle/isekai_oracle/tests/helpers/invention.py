@@ -7,6 +7,7 @@ and the service's prompt hash the same and one recorded fixture serves both.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 from isekai_oracle.balance.check import BalanceVerdict
@@ -79,3 +80,16 @@ def make_prompt_input(
         world_flavor=world_flavor if world_flavor is not None else settings.world_flavor,
         parent=parent,
     )
+
+
+TEACHER_TEXT = "The lamplighter keeps her hands where you can see them."
+
+
+def make_teaching_prompt_input(*, teacher_text: str = TEACHER_TEXT, **overrides: object) -> PromptInput:
+    """``make_prompt_input`` with a teacher attached (C4).
+
+    A sibling rather than a sixth parameter: a teaching prompt differs from an
+    ordinary one in exactly this field, and every other default is shared by
+    construction because this delegates rather than restating them.
+    """
+    return dataclasses.replace(make_prompt_input(**overrides), teacher_text=teacher_text)  # type: ignore[arg-type]
