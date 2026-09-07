@@ -175,7 +175,7 @@ jobs:
       # run with one would prove the plumbing works only where nothing is
       # checked.
       ORACLE_TOKEN: loop-ci-token
-      DATABASE_URL: postgresql+asyncpg://app:app@localhost:5432/app
+      DATABASE_URL: postgresql+asyncpg://app:app@127.0.0.1:5432/app
       GODOT: godot
     steps:
       - uses: actions/checkout@v4

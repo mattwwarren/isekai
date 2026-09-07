@@ -181,10 +181,17 @@ EOF
   # *listening* there, not to be ours. If a container by this name actually
   # exists, demand the label db-up.sh stamps on creation; anything else
   # (including a same-named container someone else started) fails closed.
-  # No container by that name at all is CI's shape (its service container is
-  # never named `${DB_CONTAINER_NAME}`) -- nothing to check there, so this
-  # falls through to the host+port match already done above, same as
-  # `isekai_db_port`'s own fallback.
+  #
+  # No container by that name at all is *not* automatically CI's shape --
+  # that used to be assumed here, and it is exactly the coincidence-based
+  # bypass this label check exists to close (see the ticket's repro: point
+  # `DB_CONTAINER_NAME` at a name nothing answers to, and host+port+db-name
+  # alone waved a stranger's container through). CI's actual shape already has
+  # a name for itself: `loop-test.sh` sets `SKIP_DB_UP=1` precisely when the
+  # database is someone else's Postgres that `db-up.sh` never touched. So that
+  # is the one declared, documented opt-out permitted to skip the label --
+  # anything else with no container under this name is refused, not waved
+  # through.
   if docker inspect "${DB_CONTAINER_NAME}" >/dev/null 2>&1; then
     local label
     label="$(docker inspect --format "{{index .Config.Labels \"${DB_LABEL_KEY}\"}}" "${DB_CONTAINER_NAME}" 2>/dev/null)"
@@ -198,6 +205,16 @@ error: ${url:-<unset>} has no migration history, and the container named
 EOF
       return 1
     fi
+  elif [ "${SKIP_DB_UP:-0}" != "1" ]; then
+    cat >&2 <<EOF
+error: ${url:-<unset>} has no migration history, and no container named
+       '${DB_CONTAINER_NAME}' exists to check the '${DB_LABEL_KEY}' label
+       against. Refusing to migrate an unstamped database with nothing to
+       prove db-up.sh ever created it -- run db-up.sh, or set SKIP_DB_UP=1
+       only when DATABASE_URL is known to point at CI's own service
+       container.
+EOF
+    return 1
   fi
 }
 
