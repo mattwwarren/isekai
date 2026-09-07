@@ -29,6 +29,14 @@ from isekai_oracle.skills import clamps
 MODEL_OWNED_FIELDS = ("name", "flavor", "effects", "costs", "decay_class")
 PIPELINE_OWNED_FIELDS = ("id", "trigger", "lineage", "provenance", "proficiency")
 
+MOTIF_SECTION_HEADING = "The pattern they played"
+"""The one section carrying the motif document, and so the one a reader can find its id in.
+
+Named rather than written twice because ``invention.client``'s by-motif fixture
+fallback locates the id by slicing this section out of a built prompt: a heading
+edited here and not there would silently stop every fallback from resolving.
+"""
+
 NO_SKILLS_YET = "They have no skills yet."
 
 
@@ -112,7 +120,7 @@ def build_prompt(prompt_input: PromptInput) -> str:
             "the pattern below, which is something they actually did, repeatedly, without being told to."
         ),
         _section("The world", prompt_input.world_flavor),
-        _section("The pattern they played", _as_json(prompt_input.motif.model_dump(mode="json", by_alias=True))),
+        _section(MOTIF_SECTION_HEADING, _as_json(prompt_input.motif.model_dump(mode="json", by_alias=True))),
         _section("Their derived attributes", _attributes(prompt_input.attribute_profile)),
         _section("Skills they already have", _existing_skills(prompt_input.existing_skills)),
     ]

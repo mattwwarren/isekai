@@ -1,0 +1,4 @@
+{
+  "_provenance": "placeholder authored 2026-09-07; not a model capture from a live LM Studio run; C2's record command replaces this once a live run crosses dodge_burst",
+  "response": "{\n  \"name\": \"Panic Cadence\",\n  \"flavor\": \"The third roll is not fear any more. Somewhere in the scramble the panic found a beat, and the beat is faster than the swing.\",\n  \"effects\": [\n    {\n      \"target\": \"verb.dodge.cooldown_ms\",\n      \"op\": \"mul\",\n      \"value\": 0.9,\n      \"when\": null,\n      \"duration\": \"instant\"\n    },\n    {\n      \"target\": \"verb.dodge.cost\",\n      \"op\": \"add\",\n      \"value\": -2.0,\n      \"when\": null,\n      \"duration\": \"instant\"\n    }\n  ],\n  \"costs\": {\n    \"stamina\": 2.0\n  },\n  \"decay_class\": \"normal\"\n}"
+}

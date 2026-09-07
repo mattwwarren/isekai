@@ -84,7 +84,8 @@ async def test_main_returns_zero_when_a_matching_skill_is_found(monkeypatch: pyt
 
 async def test_main_returns_one_when_nothing_matches(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _stub(*_args: object, **_kwargs: object) -> dict[str, Any]:
-        raise assert_grant.NoMatchingSkillError("no skill triggered by a dodge motif")
+        message = "no skill triggered by a dodge motif"
+        raise assert_grant.NoMatchingSkillError(message)
 
     monkeypatch.setattr(assert_grant, "find_matching_skill", _stub)
 
