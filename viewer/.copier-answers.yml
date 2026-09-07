@@ -1,0 +1,14 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+# Written by hand at generation time: the template's `copier` ref runs a
+# post-generation task that emits .copier-config.json instead, which records
+# the answers but neither the source nor the commit -- so it cannot drive a
+# later `copier update`. This file is what oracle/.copier-answers.yml is.
+_commit: 7146b81a5e092c6e0c31855334630ae48981373f
+_src_path: gh:mattwwarren/react-template
+api_url: http://localhost:8000
+auth_enabled: false
+description: 異世界 skill tree viewer
+port: 5174
+project_name: isekai-viewer
+project_slug: isekai-viewer
+use_mocks: true
