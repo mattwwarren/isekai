@@ -25,11 +25,12 @@ const BOSS_ACTOR_ID := "enemy:boss"
 ## How long a death is held before the warp home (D-DEATH). Long enough to read
 ## as an ending rather than a stumble.
 const DEATH_DELAY_MS := 1500
-## How long a fallen enemy or NPC is left standing before its node is freed
-## (#90). Long enough for the killing blow's own feedback to land on a body that
-## is still there, and for a persona's last words to be read — deliberately far
-## shorter than the player's beat above, which is an ending rather than a
-## clean-up.
+## How long a fallen enemy or NPC is drawn fading out for before its node is
+## freed (#90). Long enough for the killing blow's own feedback to land on a body
+## that is still there, and for a persona's last words to be read — deliberately
+## far shorter than the player's beat above, which is an ending rather than a
+## clean-up. Read by `Actor.death_fade_ms()`, which both the fade's own alpha and
+## the free at the end of it are measured against.
 const NPC_DEATH_FADE_MS := 400
 ## Granted to every player standing when a floor is called clear. Floor 0
 ## therefore pays nothing, which is the literal consequence of the rule.
