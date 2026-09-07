@@ -61,7 +61,9 @@ class SkillProvenance(Provenance):
 
 
 @router.get("/actors/{actor}/skills", response_model=ActorSkills)
-async def read_actor_skills(world: str, actor: ActorPath, session: SessionDep, _token: IsekaiTokenQueryDep) -> ActorSkills:
+async def read_actor_skills(
+    world: str, actor: ActorPath, session: SessionDep, _token: IsekaiTokenQueryDep
+) -> ActorSkills:
     """Every skill the actor holds, and the parent-to-children map over them.
 
     An actor with nothing granted is an empty tree, not a 404: a player who has
