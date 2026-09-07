@@ -26,7 +26,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.invention import record
 from isekai_oracle.invention.client import RecordedModelClient, prompt_key
 from isekai_oracle.models.invention_job import JobStatus
-from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
+from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import _make_job
 
 PROMPT = "invent one skill for a player who dodges into the swing"
@@ -91,6 +91,7 @@ async def _persist_call(
     live = client_kind is ModelCallClientKind.LIVE
     session.add(
         ModelCall(
+            kind=ModelCallKind.INVENTION,
             job_id=job_id,
             client_kind=client_kind,
             model="qwen3.8-27b" if live else None,

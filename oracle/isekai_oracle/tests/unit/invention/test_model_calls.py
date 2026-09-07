@@ -9,17 +9,21 @@ concrete client answered.
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import httpx
 import pytest
 
 from isekai_oracle.invention import model_calls
 from isekai_oracle.invention.client import LiveModelClient, RecordedModelClient
 from isekai_oracle.invention.model_calls import (
+    CallProvenance,
+    RecordingModelClient,
     _classify_transport_exception,
     _is_malformed,
     classify_client_kind,
 )
-from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallOutcome
+from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import StubClient
 
 MOTIF_ID = "dodge_then_strike"
@@ -83,6 +87,84 @@ class TestClassifyClientKind:
         ``default_model_client``, so the branch ``_work`` took cannot tell them
         apart -- the concrete type is the only signal there is."""
         assert classify_client_kind(StubClient("answered")) is ModelCallClientKind.STUB
+
+
+class TestRecordingClientRequiresAClassifierWithoutAMotif:
+    """A motifless call with no classifier of its own is refused at construction.
+
+    The default classifier parses for a skill document, and it needs the motif
+    id to build the ``Provenance`` it feeds the parser. Left to run with no
+    motif it raises inside the parse, is caught as "unparseable", and records
+    *every* reply ``MALFORMED`` -- a silently wrong audit trail rather than a
+    failure. Raising here turns that into a mistake a caller cannot ship.
+    """
+
+    def test_no_motif_and_no_check_is_a_construction_error(self) -> None:
+        with pytest.raises(ValueError, match="classifier"):
+            RecordingModelClient(
+                StubClient("x"),
+                CallProvenance(
+                    kind=ModelCallKind.BACKFILL,
+                    backfill_job_id=uuid4(),
+                    client_kind=ModelCallClientKind.STUB,
+                    motif_id=None,
+                    event_ids=(),
+                    prompt_hash=PROMPT_HASH,
+                ),
+            )
+
+    def test_a_motifless_call_that_brings_its_own_check_is_accepted(self) -> None:
+        recorder = RecordingModelClient(
+            StubClient("x"),
+            CallProvenance(
+                kind=ModelCallKind.BACKFILL,
+                backfill_job_id=uuid4(),
+                client_kind=ModelCallClientKind.STUB,
+                motif_id=None,
+                event_ids=(),
+                prompt_hash=PROMPT_HASH,
+            ),
+            malformed_check=lambda _raw: False,
+        )
+
+        assert recorder.attempts == 0
+
+
+class TestCallProvenanceNamesOneJob:
+    """``kind`` and the FK columns must agree, or the row's own discriminator lies."""
+
+    def test_a_kind_that_disagrees_with_the_column_set_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="must name its job as backfill_job_id"):
+            CallProvenance(
+                kind=ModelCallKind.BACKFILL,
+                job_id=uuid4(),
+                client_kind=ModelCallClientKind.STUB,
+                motif_id=None,
+                event_ids=(),
+                prompt_hash=PROMPT_HASH,
+            )
+
+    def test_naming_two_jobs_at_once_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="exactly one"):
+            CallProvenance(
+                kind=ModelCallKind.INVENTION,
+                job_id=uuid4(),
+                backfill_job_id=uuid4(),
+                client_kind=ModelCallClientKind.STUB,
+                motif_id=MOTIF_ID,
+                event_ids=(),
+                prompt_hash=PROMPT_HASH,
+            )
+
+    def test_naming_no_job_at_all_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="exactly one"):
+            CallProvenance(
+                kind=ModelCallKind.INVENTION,
+                client_kind=ModelCallClientKind.STUB,
+                motif_id=MOTIF_ID,
+                event_ids=(),
+                prompt_hash=PROMPT_HASH,
+            )
 
 
 class TestRetryPolicyIsDocumented:

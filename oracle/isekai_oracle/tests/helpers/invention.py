@@ -23,7 +23,9 @@ from typing import Any, Protocol
 from uuid import UUID
 
 import pytest
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from isekai_oracle.balance.check import BalanceVerdict
 from isekai_oracle.contract.skill import Skill
@@ -32,6 +34,7 @@ from isekai_oracle.domain.credit import attribute_means
 from isekai_oracle.invention import service
 from isekai_oracle.invention.prompt import PromptInput
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.model_call import ModelCall
 from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MotifCrossing
 
@@ -131,6 +134,33 @@ async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
     job: InventionJob | None = await session.get(InventionJob, job_id)
     assert job is not None
     return job
+
+
+async def model_calls_for(session: AsyncSession, job_id: UUID) -> list[ModelCall]:
+    """Every provenance row naming one job, in attempt order, whichever job table it names.
+
+    Matches all three job columns rather than taking the caller's word for which
+    one applies: the suites that assert on these rows are exactly the ones that
+    would still pass if a call were recorded against the wrong column. A row
+    found under the wrong name is then a visible assertion failure on ``kind``
+    rather than an empty list that reads as "nothing was recorded".
+
+    No ``expire_all`` here, unlike ``_reload``: the rows were written by another
+    session entirely and have never been in this one's identity map, and
+    expiring would detach a job a caller is still holding.
+    """
+    result = await session.execute(
+        select(ModelCall)
+        .where(
+            or_(
+                col(ModelCall.job_id) == job_id,
+                col(ModelCall.backfill_job_id) == job_id,
+                col(ModelCall.mining_job_id) == job_id,
+            )
+        )
+        .order_by(col(ModelCall.attempt))
+    )
+    return list(result.scalars().all())
 
 
 async def _run_one(session: AsyncSession, **crossing_overrides: object) -> UUID:

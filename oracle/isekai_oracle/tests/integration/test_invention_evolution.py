@@ -23,10 +23,17 @@ from isekai_oracle.balance import check
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service
 from isekai_oracle.models.invention_job import InventionJob
+from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.skills import budget
 from isekai_oracle.tests.helpers.effects import make_skill_doc
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, make_crossing, verdict
+from isekai_oracle.tests.helpers.invention import (
+    WORLD_FLAVOR,
+    StubClient,
+    make_crossing,
+    model_calls_for,
+    verdict,
+)
 from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire, _job_count
 
 
@@ -81,6 +88,23 @@ class TestEnqueueEvolution:
         assert job is not None
         assert job.parent_skill_id == parent.id
         assert job.actor == "player:evolve"
+
+    @pytest.mark.asyncio
+    async def test_an_evolution_call_is_recorded_as_an_evolution(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """Same job table as a first-generation grant, so ``kind`` is the only discriminator."""
+        parent = await grant_skill("player:evolve-kind")
+
+        job_id = await service.enqueue_evolution(session, parent, _fire("player:evolve-kind"))
+        await service.drain_jobs()
+
+        assert job_id is not None
+        rows = await model_calls_for(session, job_id)
+        assert len(rows) == 1
+        assert rows[0].kind is ModelCallKind.EVOLUTION
+        assert rows[0].job_id == job_id
+        assert rows[0].backfill_job_id is None
 
     @pytest.mark.asyncio
     async def test_the_child_carries_the_parent_in_its_lineage(
