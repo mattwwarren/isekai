@@ -5,7 +5,6 @@ Each xdist worker gets its own database (app_test_gw0, app_test_gw1, etc.) to
 prevent data conflicts between parallel test runs.
 """
 
-import asyncio
 import contextlib
 import os
 import socket
@@ -25,7 +24,7 @@ from fastapi import Depends, FastAPI, Request
 from httpx import ASGITransport, AsyncClient
 from psycopg import sql
 from pytest_docker.plugin import DockerComposeExecutor, Services
-from sqlalchemy import bindparam, create_engine, select, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -348,71 +347,45 @@ def run_migrations(config: Config, engine: Engine) -> None:
         connection.commit()
 
 
-async def truncate_tables(engine: AsyncEngine, alembic_config: Config, alembic_engine: Engine) -> None:
+async def truncate_tables(engine: AsyncEngine) -> None:
     table_names = [table.name for table in SQLModel.metadata.sorted_tables]
     if not table_names:
         return
     async with engine.begin() as connection:
-        result = await connection.execute(
-            text("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename IN :names").bindparams(
-                bindparam("names", expanding=True)
-            ),
-            {"names": table_names},
-        )
-        existing = [row[0] for row in result.fetchall()]
-    if not existing:
-        await asyncio.to_thread(run_migrations, alembic_config, alembic_engine)
-        async with engine.begin() as connection:
-            result = await connection.execute(
-                text("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename IN :names").bindparams(
-                    bindparam("names", expanding=True)
-                ),
-                {"names": table_names},
-            )
-            existing = [row[0] for row in result.fetchall()]
-    if not existing:
-        return
-    async with engine.begin() as connection:
-        await connection.execute(text("TRUNCATE TABLE " + ", ".join(existing) + " RESTART IDENTITY CASCADE"))
+        await connection.execute(text("TRUNCATE TABLE " + ", ".join(table_names) + " RESTART IDENTITY CASCADE"))
 
 
 @pytest.fixture(scope="session")
-async def engine(
-    database_url: str,
-    alembic_config: Config,
-    alembic_engine: Engine,
-) -> AsyncGenerator[AsyncEngine]:
-    """Create async database engine for test session.
+def migrated_database(alembic_config: Config, alembic_engine: Engine) -> None:
+    run_migrations(alembic_config, alembic_engine)
 
-    This fixture is pytest-xdist compatible: it does NOT mutate the global
-    db_session.engine or db_session.async_session_maker. Instead, tests
-    use the fixtures directly and client fixtures inject them into app.state.
+
+@pytest.fixture
+async def engine(database_url: str, migrated_database: None) -> AsyncGenerator[AsyncEngine]:  # noqa: ARG001
+    """Create an async database engine for one test.
+
+    Each test gets its own engine so its connection pool stays on the test's
+    event loop. The database itself is migrated once per worker by the
+    ``migrated_database`` session fixture.
 
     Args:
         database_url: Worker-specific database URL from database_url fixture
-        alembic_config: Alembic configuration
-        alembic_engine: Sync engine for running migrations
-
     Yields:
         AsyncEngine for this test worker's database
     """
-    # Run migrations on the worker's database
-    await asyncio.to_thread(run_migrations, alembic_config, alembic_engine)
+    test_engine = create_async_engine(database_url, pool_size=5, max_overflow=5)
+    global_test_engine = create_async_engine(database_url, poolclass=NullPool)
 
-    # Create async engine for this worker (NullPool avoids connection leaks)
-    test_engine = create_async_engine(database_url, poolclass=NullPool)
-
-    # Update global session maker to use test engine for backward compatibility
-    # with code that accesses db_session.async_session_maker directly
-    # (e.g., activity_logging.py, tenants.py)
-    db_session.engine = test_engine
-    db_session.async_session_maker = create_session_maker(test_engine)
+    # Keep the legacy global session maker on a no-pool engine. The capture CLI
+    # starts its own event loop in a worker thread, so pooled connections from
+    # the test loop cannot safely be shared with it.
+    db_session.engine = global_test_engine
+    db_session.async_session_maker = create_session_maker(global_test_engine)
 
     yield test_engine
 
-    # Cleanup
-    await truncate_tables(test_engine, alembic_config, alembic_engine)
     await test_engine.dispose()
+    await global_test_engine.dispose()
 
 
 @pytest.fixture
@@ -431,8 +404,8 @@ async def session(
 
 
 @pytest.fixture(autouse=True)
-async def reset_db(engine: AsyncEngine, alembic_config: Config, alembic_engine: Engine) -> None:
-    await truncate_tables(engine, alembic_config, alembic_engine)
+async def reset_db(engine: AsyncEngine) -> None:
+    await truncate_tables(engine)
 
 
 @pytest.fixture(autouse=True)
@@ -813,6 +786,7 @@ async def user_with_org(
 
 @pytest.fixture(autouse=True)
 async def default_auth_user_in_org(
+    engine: AsyncEngine,
     session_maker: async_sessionmaker[AsyncSession],
     reset_db: None,  # noqa: ARG001 - Ensure DB is reset before creating default user/org
 ) -> None:
@@ -826,40 +800,31 @@ async def default_auth_user_in_org(
     test_org_id = UUID("00000000-0000-0000-0000-000000000000")
     test_user_id = UUID("00000000-0000-0000-0000-000000000001")
 
+    # Keep app.state aligned with the per-test engine for fixtures that use the
+    # real authentication middleware instead of one of the client fixtures.
+    app.state.engine = engine
+    app.state.async_session_maker = session_maker
+
     async with session_maker() as session:
-        # Create test user if it doesn't exist
-        user_result = await session.execute(select(User).where(User.id == test_user_id))
-        if not user_result.scalar_one_or_none():
-            test_user = User(
+        session.add(
+            User(
                 id=test_user_id,
                 email="testuser@example.com",
                 name="Test User",
             )
-            session.add(test_user)
-            await session.commit()
-
-        # Create test organization if it doesn't exist
-        org_result = await session.execute(select(Organization).where(Organization.id == test_org_id))
-        if not org_result.scalar_one_or_none():
-            test_org = Organization(id=test_org_id, name="Test Organization")
-            session.add(test_org)
-            await session.commit()
-
-        # Create default membership for test user with OWNER role
-        membership_result = await session.execute(
-            select(Membership).where(
-                Membership.user_id == test_user_id,
-                Membership.organization_id == test_org_id,
-            )
         )
-        if not membership_result.scalar_one_or_none():
-            test_membership = Membership(
+        session.add(Organization(id=test_org_id, name="Test Organization"))
+        # The models only expose foreign-key columns, so commit the parents
+        # before inserting the membership row.
+        await session.commit()
+        session.add(
+            Membership(
                 user_id=test_user_id,
                 organization_id=test_org_id,
                 role=MembershipRole.OWNER,
             )
-            session.add(test_membership)
-            await session.commit()
+        )
+        await session.commit()
 
 
 # =============================================================================

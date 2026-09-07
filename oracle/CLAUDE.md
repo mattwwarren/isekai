@@ -19,9 +19,9 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   player stat block and telegraph table are a deliberate copy of
   `game/resources/*.gd`; D-SPLIT keeps the runtimes independent, so retuning
   either side means retuning both.
-- Invention — RFC-scoped (A5/A6), not yet implemented; `floors/persona_source.py`
-  ships only `RecordedPersonaSource` today, no live model client exists in
-  this tree yet
+- Invention — RFC-scoped (A5/A6): recorded and live model clients, provenance
+  logging, and job persistence in `invention/`; `floors/persona_source.py`
+  still ships only `RecordedPersonaSource`
 - Floors (`floors/` — layout, roster, rumors, service, document) — D-FLOOR
 - Personas (`floors/personas.py`, `floors/persona_source.py`) — D-NPC
 - Persistence (`models/`, `db/`, `alembic/`)
