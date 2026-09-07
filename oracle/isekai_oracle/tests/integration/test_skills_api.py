@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.core.config import settings
 from isekai_oracle.models.invention_job import JobStatus
-from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
+from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import _make_job
 from isekai_oracle.tests.integration.conftest import PROMPT_HASH, GrantSkillFactory
 
@@ -155,6 +155,7 @@ async def test_the_provenance_route_lists_the_model_calls_sharing_the_prompt_has
     session.add_all(  # type: ignore[attr-defined]
         [
             ModelCall(
+                kind=ModelCallKind.INVENTION,
                 job_id=job_id,
                 client_kind=ModelCallClientKind.LIVE,
                 model="qwen3.8-27b",
@@ -169,6 +170,7 @@ async def test_the_provenance_route_lists_the_model_calls_sharing_the_prompt_has
                 event_ids=["event:1"],
             ),
             ModelCall(
+                kind=ModelCallKind.INVENTION,
                 job_id=job_id,
                 client_kind=ModelCallClientKind.LIVE,
                 model="qwen3.8-27b",

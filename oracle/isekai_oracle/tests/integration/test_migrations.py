@@ -100,18 +100,26 @@ def test_kind_backfill_derives_from_invention_job(alembic_runner: MigrationConte
     Without the data step the ``NOT NULL`` on ``kind`` could only be reached by
     discarding history, which is the one thing an audit table must not do.
     """
-    # Both revisions named, rather than migrate_up_before/migrate_up_one: those
-    # two carry no upstream annotations and would each need a type ignore, and
-    # naming the pair reads as the arrangement it is anyway -- seed on the old
-    # schema, then run exactly the revision under test.
-    alembic_runner.migrate_up_to(MODEL_CALL_KIND_PREDECESSOR)
-    ids = _seed_pre_kind_rows(alembic_engine)
+    # Revisions named rather than migrate_up_before/migrate_up_one: those two
+    # carry no upstream annotations and would each need a type ignore, and
+    # naming them reads as the arrangement it is anyway -- step back to the old
+    # schema, seed it, then run exactly the revision under test.
+    #
+    # The restore in the ``finally`` is not tidiness: ``reset_db`` truncates but
+    # never downgrades, so a worker left on the older schema would run every
+    # test after this one against it.
+    try:
+        alembic_runner.migrate_down_to(MODEL_CALL_KIND_PREDECESSOR)
+        ids = _seed_pre_kind_rows(alembic_engine)
 
-    alembic_runner.migrate_up_to(MODEL_CALL_KIND_REVISION)
+        alembic_runner.migrate_up_to(MODEL_CALL_KIND_REVISION)
 
-    with alembic_engine.connect() as connection:
-        rows = connection.execute(
-            sa.text("SELECT id, kind FROM model_call WHERE id = ANY(:ids)"),
-            {"ids": list(ids.values())},
-        ).all()
-    assert {str(row.id): row.kind for row in rows} == {row_id: kind for kind, row_id in ids.items()}
+        with alembic_engine.connect() as connection:
+            rows = connection.execute(
+                sa.text("SELECT id, kind FROM model_call WHERE id = ANY(:ids)"),
+                {"ids": list(ids.values())},
+            ).all()
+        assert {str(row.id): row.kind for row in rows} == {row_id: kind for kind, row_id in ids.items()}
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)

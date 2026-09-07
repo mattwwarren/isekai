@@ -31,7 +31,7 @@ from isekai_oracle.models.actor_mining_state import ActorMiningState
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.mining_job import MiningJob, MiningJobStatus
-from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
+from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.motifs.compiler import compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
@@ -191,6 +191,7 @@ class TestSchema:
 
         session.add(
             ModelCall(
+                kind=ModelCallKind.MINING,
                 job_id=None,
                 mining_job_id=job.id,
                 client_kind=ModelCallClientKind.STUB,
@@ -217,6 +218,7 @@ class TestSchema:
 
         session.add(
             ModelCall(
+                kind=ModelCallKind.INVENTION,
                 job_id=job_id,
                 mining_job_id=None,
                 client_kind=ModelCallClientKind.STUB,
