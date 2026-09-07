@@ -4,7 +4,6 @@
     "id": "crowd_intimidate",
     "kind": "context",
     "pattern": {
-      "outcome": null,
       "verb": "intimidate",
       "where": {
         "field": "enemies_in_range",
@@ -51,7 +50,6 @@
     "id": "dodge_low_hp",
     "kind": "context",
     "pattern": {
-      "outcome": null,
       "verb": "dodge",
       "where": {
         "field": "hp_pct",
@@ -70,11 +68,9 @@
       "max_gap_ms": 500,
       "steps": [
         {
-          "outcome": null,
           "verb": "dodge"
         },
         {
-          "outcome": null,
           "verb": "strike"
         }
       ]
@@ -144,11 +140,9 @@
       "max_gap_ms": 700,
       "steps": [
         {
-          "outcome": null,
           "verb": "parry"
         },
         {
-          "outcome": null,
           "verb": "strike"
         }
       ]
@@ -164,11 +158,9 @@
       "max_gap_ms": 1500,
       "steps": [
         {
-          "outcome": null,
           "verb": "sneak"
         },
         {
-          "outcome": null,
           "verb": "observe"
         }
       ]
