@@ -23,11 +23,13 @@ import json
 from pathlib import Path
 from typing import Any
 
+from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.invention.client import FIXTURE_DIR, prompt_key
 from isekai_oracle.invention.prompt import build_mining_prompt
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.summary import summarise
+from isekai_oracle.tests.helpers.events import make_event
 
 REPLAY_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "motif_replay"
 
@@ -90,3 +92,24 @@ def mined_document() -> dict[str, Any]:
     """
     document: dict[str, Any] = json.loads(mining_response())
     return document
+
+
+def malformed_probe_events() -> list[Event]:
+    """A small deterministic window distinct from ``mining_events()``.
+
+    A different window is what makes this hash to a different prompt, so its
+    fixture cannot collide with the valid-flow capture above. The drop-path
+    coverage of an ungrammatical reply belonged only to an inline ``StubClient``
+    string before this -- the same window/fixture pair as ``mining_events()``/
+    ``8ee60ca741f20efb.json``, but for the malformed side of the drop path
+    (#20 R7), so that side gets a replaceable-by-a-real-capture file too.
+    """
+    return [make_event(id=f"malformed-probe:{index:04d}", t_ms=index * 100, verb=Verb.OBSERVE) for index in range(5)]
+
+
+def malformed_probe_prompt() -> str:
+    return build_mining_prompt(summarise(malformed_probe_events()), existing_motif_ids=shipped_motif_ids())
+
+
+def malformed_probe_prompt_key() -> str:
+    return prompt_key(malformed_probe_prompt())

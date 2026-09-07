@@ -39,7 +39,13 @@ from isekai_oracle.services import link_service, mining_service
 from isekai_oracle.tests.helpers.events import make_event
 from isekai_oracle.tests.helpers.invention import StubClient, _make_job
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
-from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_document, mining_events, mining_response
+from isekai_oracle.tests.helpers.mining import (
+    MINED_MOTIF_ID,
+    malformed_probe_events,
+    mined_document,
+    mining_events,
+    mining_response,
+)
 
 WORLD = "mining-world"
 
@@ -439,7 +445,24 @@ class TestRejection:
         assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
 
     @pytest.mark.asyncio
-    async def test_a_document_outside_the_grammar_is_dropped(
+    async def test_a_document_outside_the_grammar_is_dropped(self, session: AsyncSession) -> None:
+        """D-VERBS: a motif over an invented verb is a validation failure, not a new verb.
+
+        Read by prompt hash through ``RecordedModelClient``, the same fixture-flow
+        discipline ``TestFixtureFlowToAccepted`` uses for the valid reply -- an
+        inline ``StubClient`` string cannot be swapped for a real model capture
+        later (#40), but a fixture file can, and this is exactly the ugly
+        malformed shape worth keeping as one for C2's record command to replace.
+        """
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, malformed_probe_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
+
+    @pytest.mark.asyncio
+    async def test_a_window_over_the_mined_cap_is_dropped(
         self, session: AsyncSession, serve_motif: Callable[..., StubClient]
     ) -> None:
         """D-VERBS: a motif over an invented verb is a validation failure, not a new verb."""
