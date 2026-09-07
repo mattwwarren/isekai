@@ -193,4 +193,14 @@ model_call_persist_failures_total = Counter(
     "Failed writes of a model_call provenance row",
 )
 
+# One label per terminal status, for the same cardinality reason
+# model_calls_total keeps: the question is how often mining produces a motif
+# versus a duplicate, a refusal or nothing at all, and a per-actor or per-motif
+# label would make the counter grow with play without answering it better.
+mined_motifs_total = Counter(
+    "mined_motifs_total",
+    "Total number of model-mined motifs, by outcome",
+    ["outcome"],
+)
+
 metrics_app = make_asgi_app()

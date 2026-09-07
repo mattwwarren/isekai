@@ -6,6 +6,7 @@ table models by importing their modules, so keep new models listed here.
 
 from isekai_oracle.models.activity_log import ActivityLog, ActivityLogArchive
 from isekai_oracle.models.actor_event_window import ActorEventWindow
+from isekai_oracle.models.actor_mining_state import ActorMiningState
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.document import Document
@@ -13,6 +14,8 @@ from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.membership import Membership
+from isekai_oracle.models.mined_motif import MinedMotif
+from isekai_oracle.models.mining_job import MiningJob
 from isekai_oracle.models.model_call import ModelCall
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.organization import Organization
@@ -24,6 +27,7 @@ __all__ = [
     "ActivityLog",
     "ActivityLogArchive",
     "ActorEventWindow",
+    "ActorMiningState",
     "ActorProgress",
     "BackfillJob",
     "Document",
@@ -32,6 +36,8 @@ __all__ = [
     "IngestedEvent",
     "InventionJob",
     "Membership",
+    "MinedMotif",
+    "MiningJob",
     "ModelCall",
     "MotifTrackerState",
     "Organization",

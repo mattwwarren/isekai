@@ -14,11 +14,13 @@ guessing.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
-from isekai_oracle.contract.common import ATTRIBUTES, EffectForm, EffectOp
+from isekai_oracle.contract.common import ATTRIBUTES, EffectForm, EffectOp, MotifKind, Outcome, Verb
+from isekai_oracle.contract.event import EventCtx
 from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Skill
 from isekai_oracle.motifs.compiler import AnyMotif
@@ -202,6 +204,116 @@ def build_backfill_prompt(*, dead_name: str, archetype: str, room_kind: str, kil
             ]
         )
         + "\n"
+    )
+
+
+MINED_MOTIF_FIELDS = ("id", "kind", "window_ms", "threshold", "decay_half_life_s", "pattern")
+"""Every top-level key of a motif document (D-MOTIF).
+
+Unlike a skill, nothing here is pipeline-owned: a motif *is* its id, kind,
+window and pattern, and there is no provenance to withhold. The tuple exists so
+the instruction below and the tests that pin it read the same list.
+"""
+
+NO_MOTIFS_YET = "They have no named motifs yet."
+
+
+@cache
+def motif_grammar_excerpt() -> dict[str, Any]:
+    """The Motif grammar's four pattern kinds and the vocabulary they may speak.
+
+    Hand-described from ``contract/motif.py`` rather than generated from the
+    JSON Schema, exactly as ``effect_grammar_excerpt`` is: the schema carries
+    the shapes but not the sentence that says a chain of steps means "in this
+    order, inside the window". Cached because it is derived entirely from
+    module constants; callers read it into a prompt and must not mutate it, or
+    one mutation poisons every later prompt and every fixture keyed off them.
+    """
+    return {
+        "verbs": sorted(verb.value for verb in Verb),
+        "outcomes": sorted(outcome.value for outcome in Outcome),
+        "shared": {
+            "id": "a short snake_case name for the pattern",
+            "window_ms": "how far back the pattern may reach, in milliseconds",
+            "threshold": "how much accumulated score names this a habit",
+            "decay_half_life_s": "how fast that score fades when unplayed, in seconds",
+        },
+        MotifKind.SEQUENCE.value: {
+            "means": "these verbs, in this order, inside the window",
+            "pattern": {
+                "steps": '[{"verb": "a verb", "outcome": "an outcome, or omitted"}, ...]',
+                "max_gap_ms": "the longest gap allowed between two consecutive steps",
+            },
+        },
+        MotifKind.CONTEXT.value: {
+            "means": "one verb, used under a condition",
+            "pattern": {
+                "verb": "a verb",
+                "outcome": "an outcome, or omitted",
+                "where": '{"field": "an event context field", "op": "lt|le|gt|ge|eq|ne|in", "value": ...}',
+            },
+            "fields": sorted(EventCtx.model_fields),
+        },
+        MotifKind.FREQUENCY.value: {
+            "means": "one verb, used this many times inside a span",
+            "pattern": {"verb": "a verb", "count": "a whole number, at least 1", "span_ms": "the span, in ms"},
+        },
+        MotifKind.SOCIAL.value: {
+            "means": "a sequence constrained to one target",
+            "pattern": {
+                "steps": '[{"verb": "a verb"}, ...]',
+                "same_target": "true or false",
+                "max_gap_ms": "the longest gap allowed between two consecutive steps",
+            },
+        },
+    }
+
+
+def build_mining_prompt(summary: str, *, existing_motif_ids: Sequence[str]) -> str:
+    """The prompt that asks what an actor keeps doing that has no name yet (C3, R5).
+
+    A prompt of its own rather than a branch of ``build_prompt``: nothing about
+    it is a skill, and the two ask for documents in different grammars. It
+    shares the hashing and the recorded-capture lookup, which is what lets a
+    mined motif be asserted against a fixture instead of a live model (D-LLM).
+
+    ``existing_motif_ids`` is sorted here rather than trusted from the caller,
+    because a capture is keyed by this string's hash and the caller's order is
+    a query's order.
+    """
+    return (
+        "\n\n".join(
+            [
+                (
+                    "You name one pattern in how somebody plays 異世界. Below is a summary of what "
+                    "they have actually been doing. Find something they keep doing that is not already named, "
+                    "and describe it as one motif."
+                ),
+                _section("What they have been doing", summary),
+                _section("Patterns already named", _existing_motifs(existing_motif_ids)),
+                _section("The motif grammar you may speak", _as_json(motif_grammar_excerpt())),
+                _section("Your answer", _mining_instruction()),
+            ]
+        )
+        + "\n"
+    )
+
+
+def _existing_motifs(motif_ids: Sequence[str]) -> str:
+    if not motif_ids:
+        return NO_MOTIFS_YET
+    return "\n".join(f"- {motif_id}" for motif_id in sorted(motif_ids))
+
+
+def _mining_instruction() -> str:
+    keys = ", ".join(f'"{field}"' for field in MINED_MOTIF_FIELDS)
+    return (
+        f"Reply with one JSON object and nothing else -- no prose, no code fence, no explanation.\n"
+        f"It carries exactly these keys: {keys}.\n"
+        f'"kind" is one of the four above, and "pattern" is that kind\'s own shape.\n'
+        f'"id" must not be one of the patterns already named, and the pattern itself must not '
+        f"restate one of them under a new name.\n"
+        f"Every verb you name must come from the list above. Do not invent a verb."
     )
 
 

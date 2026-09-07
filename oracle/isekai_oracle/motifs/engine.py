@@ -87,6 +87,42 @@ class MotifEngine:
         """
         return self._max_window_ms
 
+    def add_motifs(self, motifs: Sequence[CompiledMotif]) -> list[str]:
+        """Start tracking further motifs on this engine, returning the ids actually added.
+
+        A mined motif activates mid-process (C3), and this engine is the one the
+        lifespan seeded from Postgres -- building a second one to hold it would
+        silently reset every actor's progress toward a crossing, which is the
+        exact hazard ``link_service.configure`` exists to rule out.
+
+        Deliberately touches neither ``_windows`` nor ``_persist_windows`` nor
+        the tracker. A new motif's window opens empty on the next ``ingest``
+        (``setdefault``), so it starts scoring from the next event rather than
+        firing backwards over play that happened before anyone had named the
+        pattern. Backfilling it would credit a crossing to a motif that did not
+        exist when the events were played.
+
+        An id already loaded is skipped rather than replacing the motif holding
+        it: two motifs sharing an id would both fold into the same window key
+        and double-count every hit. A redrive re-offering a motif already added
+        is the ordinary way this happens, so it is logged at debug, not warned.
+        """
+        by_id = {compiled.motif.id for compiled in self._motifs}
+        added = []
+        for compiled in motifs:
+            if compiled.motif.id in by_id:
+                LOGGER.debug("motif_already_loaded", extra={"motif_id": compiled.motif.id})
+                continue
+            by_id.add(compiled.motif.id)
+            added.append(compiled)
+
+        if not added:
+            return []
+
+        self._motifs = sorted([*self._motifs, *added], key=lambda compiled: compiled.motif.id)
+        self._max_window_ms = max(compiled.motif.window_ms for compiled in self._motifs)
+        return [compiled.motif.id for compiled in added]
+
     def ingest(self, event: Event) -> IngestResult:
         """Fold one event into every subject's windows: the actor, and anyone who watched.
 

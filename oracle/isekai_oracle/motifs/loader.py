@@ -1,19 +1,29 @@
-"""Read the shipped motifs off package data and hand them to the compiler unchanged.
+"""Read motifs from D-MOTIF's two sources and hand them to the compiler unchanged.
 
-YAML is a source of dicts and nothing more (D-MOTIF): this module never
-interprets a field, so a shipped motif and a model-mined one are the same
-document by the time either reaches ``compile_motif``.
+YAML is a source of dicts and nothing more: this module never interprets a
+field, so a shipped motif and a model-mined one are the same document by the
+time either reaches ``compile_motif``. That is the whole point of having the
+two sources meet here -- the difference between them is where the dict came
+from, and nothing downstream of ``compile_motif`` can tell.
 """
 
 from __future__ import annotations
 
 import importlib.resources
+import logging
 from importlib.resources.abc import Traversable
 from typing import Any
 
 import yaml
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
+from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif, MotifCompileError, compile_motif
+
+LOGGER = logging.getLogger(__name__)
 
 MOTIFS_PACKAGE = "isekai_oracle.motifs"
 
@@ -48,3 +58,56 @@ def shipped_motif(motif_id: str) -> AnyMotif:
             return compiled.motif
     msg = f"{motif_id!r} is not a shipped motif"
     raise LookupError(msg)
+
+
+async def load_mined_motifs(session: AsyncSession) -> list[CompiledMotif]:
+    """Compile every *active* model-mined motif, in id order (C3).
+
+    A row that no longer compiles is logged and skipped rather than raised on.
+    These documents were validated by ``compile_motif`` before they were ever
+    stored, so a failure here means the grammar has moved underneath them --
+    and refusing to start the oracle because one historical motif went stale
+    would take the whole service down over a row nothing is waiting for. The
+    shipped loader raises instead, and rightly: that is a packaging error.
+    """
+    result = await session.execute(
+        select(MinedMotif).where(col(MinedMotif.status) == MinedMotifStatus.ACTIVE).order_by(col(MinedMotif.motif_id))
+    )
+    compiled: list[CompiledMotif] = []
+    for row in result.scalars().all():
+        try:
+            compiled.append(compile_motif(row.document))
+        except MotifCompileError as exc:
+            LOGGER.warning(
+                "mined_motif_uncompilable",
+                extra={**get_logging_context(), "motif_id": row.motif_id, "reason": str(exc)},
+            )
+    return compiled
+
+
+async def resolve_motif(session: AsyncSession, motif_id: str) -> AnyMotif:
+    """One motif by id, from either of D-MOTIF's two sources: shipped first, then mined.
+
+    Shipped first because a shipped id can never be taken by a mined one (the
+    miner is handed every shipped id as already-named, and dedupe refuses a
+    collision), so the order is a cheap-path choice rather than a precedence
+    rule. Raises ``LookupError`` if neither source has it, matching
+    ``shipped_motif`` -- a crossing naming a motif nothing can produce is a bug,
+    not a condition to paper over.
+    """
+    try:
+        return shipped_motif(motif_id)
+    except LookupError:
+        pass
+
+    result = await session.execute(
+        select(MinedMotif).where(
+            col(MinedMotif.motif_id) == motif_id,
+            col(MinedMotif.status) == MinedMotifStatus.ACTIVE,
+        )
+    )
+    row = result.scalars().first()
+    if row is None:
+        msg = f"{motif_id!r} is neither a shipped nor an active mined motif"
+        raise LookupError(msg)
+    return compile_motif(row.document).motif

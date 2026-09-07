@@ -31,13 +31,14 @@ from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta
-from isekai_oracle.motifs.compiler import CompiledMotif
+from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import credit_service, link_service
+from isekai_oracle.services import credit_service, link_service, mining_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
 
 CROWD = "crowd_intimidate"
 HITS_TO_CROSS = 7
@@ -448,3 +449,65 @@ async def _teaching_jobs(session: AsyncSession, actor: str) -> int:
         .where(col(InventionJob.actor) == actor, col(InventionJob.teacher_persona_id).is_not(None))
     )
     return int(result.scalar_one())
+
+
+class TestMiningIsScheduledFromIngest:
+    """C3: ingest is where an actor's window is offered to the miner.
+
+    ``ingest_events`` already computes the actors a batch touched and holds the
+    engine that owns their windows, so nothing new has to be plumbed through --
+    which is exactly why the scheduling call belongs here and not in a stream of
+    its own.
+    """
+
+    async def test_it_offers_each_touched_actors_window_to_the_miner(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The engine's window, not the batch.
+
+        Mining asks what an actor *keeps* doing, which is a question about the
+        accumulated window the engine holds -- already trimmed to the widest
+        loaded motif -- and not about the events that happened to arrive in this
+        frame. Here that is strictly fewer than the batch, because
+        ``crowd_intimidate``'s window is a second wide and the run spans seven.
+        """
+        offered: list[tuple[str, list[str]]] = []
+
+        async def record(_session: AsyncSession, owner: str, events: Sequence[Event]) -> None:
+            offered.append((owner, [event.id for event in events]))
+
+        monkeypatch.setattr(mining_service, "maybe_schedule", record)
+
+        await link_service.ingest_events(session, _crossing_run(actor))
+
+        assert [owner for owner, _ in offered] == [actor]
+        assert offered[0][1] == [event.id for event in crowd_engine.actor_windows([actor])[actor]]
+
+    async def test_a_miner_failure_does_not_cost_the_batch_its_grants(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mining is opportunistic; ingest is not. A miner that raises must not fail the frame."""
+
+        async def explode(_session: AsyncSession, _owner: str, _events: Sequence[Event]) -> None:
+            msg = "the miner fell over"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(mining_service, "maybe_schedule", explode)
+
+        assert await link_service.ingest_events(session, _crossing_run(actor)) == []
+
+
+class TestAddMinedMotif:
+    def test_it_reaches_the_engine_the_lifespan_configured(self, crowd_engine: MotifEngine) -> None:
+        compiled = compile_motif(MINED_DOC)
+
+        link_service.add_mined_motif(compiled)
+
+        assert str(MINED_DOC["id"]) in {compiled.motif.id for compiled in crowd_engine._motifs}
+
+    def test_it_does_not_disturb_the_motifs_already_loaded(self, crowd_engine: MotifEngine) -> None:
+        before = {compiled.motif.id for compiled in crowd_engine._motifs}
+
+        link_service.add_mined_motif(compile_motif(MINED_DOC))
+
+        assert before <= {compiled.motif.id for compiled in crowd_engine._motifs}
