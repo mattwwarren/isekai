@@ -44,8 +44,27 @@ var social_menu_open := false
 ## travelled rather than the current input.
 var facing_direction := Vector2.DOWN
 
+## What this player is carrying and would lose (D-DEATH). Dropped whole onto a
+## `Body` at the moment of death, and only recovered by walking back to it.
+var carried_currency := 0
+## True between the killing blow and the warp home. Server-owned like every other
+## reading of what a verb decided.
+var is_dead := false
+
+## The last `decay_debt` the oracle stated, flattened onto the body so it reaches
+## the owning peer through the same synchronizer everything else does.
+var decay_pending := 0.0
+var decay_floor := 0
+var decay_skills: Array = []
+## Bumped once per debt. The screen watches this rather than the fields above,
+## which can legitimately repeat — two deaths on the same floor owing the same
+## amount is an ordinary run, not a duplicate — the same "notice the value moved"
+## convention `Actor._track_hp_change` uses.
+var decay_seq := 0
+
 var _predicted_position := Vector2.ZERO
 var _social_wedge := ""
+var _decay_seq_seen := 0
 
 @onready var _facing_tick: ColorRect = $VisualOffset/FacingTick
 
@@ -58,11 +77,19 @@ func _ready() -> void:
 		_attach_attention_line()
 		_attach_social_radial()
 		_attach_warp_menu()
+		_attach_decay_screen()
 
 
 func _physics_process(_delta: float) -> void:
 	if not is_local_player():
 		_reconcile()
+		return
+	_watch_decay_debt()
+	# A player choosing what to lose is not also dodging. The gate is here rather
+	# than inside each poll so movement stops too: the body standing still is
+	# what makes the screen read as a pause rather than an overlay.
+	if is_decay_screen_open():
+		movement_component.input_direction = Vector2.ZERO
 		return
 	social_menu_open = is_social_menu_held()
 	var direction := Vector2.ZERO if social_menu_open else _movement_input()
@@ -187,6 +214,86 @@ func _attach_warp_menu() -> void:
 	menu.arena = Arena.containing(self)
 	menu.player = self
 	add_child(menu)
+
+
+## Fourth of the same kind, and the only one opened by the authority rather than
+## by a key: which skills fade is this player's choice about this player's tree.
+func _attach_decay_screen() -> void:
+	# Under a CanvasLayer rather than straight onto the body: a Control parented
+	# to a Node2D inherits the camera's transform, so the panel would slide and
+	# rescale with the square it belongs to.
+	var layer := CanvasLayer.new()
+	layer.name = "DecayLayer"
+	var screen := DecayScreen.new()
+	screen.name = "DecayScreen"
+	screen.distribution_ready.connect(_on_distribution_ready)
+	layer.add_child(screen)
+	add_child(layer)
+
+
+func decay_screen() -> DecayScreen:
+	return get_node_or_null("DecayLayer/DecayScreen") as DecayScreen
+
+
+func is_decay_screen_open() -> bool:
+	var screen := decay_screen()
+	return screen != null and screen.visible
+
+
+## The debt is replicated, not signalled: `Arena` writes the fields and bumps the
+## counter on the authority, and the owning peer notices the counter moved.
+func _watch_decay_debt() -> void:
+	if decay_seq == _decay_seq_seen:
+		return
+	_decay_seq_seen = decay_seq
+	var screen := decay_screen()
+	if screen == null:
+		return
+	(
+		screen
+		. open_with_debt(
+			{
+				"actor": actor_id,
+				"floor": decay_floor,
+				"pending_decay": decay_pending,
+				"skills": decay_skills,
+			}
+		)
+	)
+
+
+func _on_distribution_ready(distribution: Dictionary) -> void:
+	submit_decay.rpc_id(1, distribution)
+
+
+## The answer travels to the authority the same way a verb request does, and
+## reaches the oracle through the arena's own client — the same shape
+## `Stairs.touch` uses for `floor_loader`. Only ever `rpc_id(1, ...)`, so this
+## body runs on the server: a client posting its own distribution would be
+## spending proficiency nobody watched it agree to (D-AUTH, D-SPLIT).
+##
+## `any_peer` accepts the call from anyone, so this node -- one `PlayerActor`
+## among possibly several, all visible to every client -- has to check for
+## itself that the call actually came from the peer it belongs to, and that the
+## distribution names that same player, before ever forwarding it. Skipping
+## either check would let one client zero or reassign a different player's
+## skill decay by calling this RPC against that player's node with a forged
+## `distribution["actor"]` (#17 cycle 3 MUST_FIX).
+@rpc("any_peer", "call_local", "reliable")
+func submit_decay(distribution: Dictionary) -> void:
+	var arena := Arena.containing(self)
+	if arena == null or not arena.is_multiplayer_authority():
+		return
+	# `call_local` also runs this on the caller's own machine, where no RPC is
+	# actually in flight and `get_remote_sender_id()` reads 0 -- treat that as
+	# "sent by the local peer" (matters when the server is itself the owning
+	# player, i.e. a listen-server host playing).
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id == 0:
+		sender_id = multiplayer.get_unique_id()
+	if sender_id != owner_peer_id or String(distribution.get("actor", "")) != actor_id:
+		return
+	arena.decay_client.send_distribution(distribution)
 
 
 func _update_body_visual() -> void:

@@ -22,6 +22,10 @@ const PERSONA_NAME_MAX_LEN := 40
 const PERSONA_TEXT_MAX_LEN := 400
 const RUMOR_TEXT_MAX_LEN := 280
 const EDGE_LEN := 2
+## Restated by value, the same way `contract/decay.py` restates it rather than
+## importing the domain tunable: a wire shape that reads a balance constant makes
+## retuning the balance a breaking protocol change.
+const DECAY_DEBT_CAP := 60.0
 
 var _loaded := false
 var _contract_dir := ""
@@ -162,6 +166,10 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			_validate_skill(clean, "skill", errors)
 		"floor":
 			_validate_floor(clean, "floor", errors)
+		"decay_debt":
+			_validate_decay_debt(clean, "decay_debt", errors)
+		"decay_distribution":
+			_validate_decay_distribution(clean, "decay_distribution", errors)
 		"link_message":
 			_validate_link_message(clean, "link_message", errors)
 		_:
@@ -651,6 +659,78 @@ func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
 	_check_integer(boss, "telegraph_tier", 0.0, where, errors)
 	_check_integer(boss, "hp_max", 0.0, where, errors)
 	_check_integer(boss, "will_max", 0.0, where, errors)
+
+
+## What a death costs, and the skills the debt may be taken from (D-DEATH). The
+## oracle states it; `DecayScreen` answers it with a `decay_distribution`.
+func _validate_decay_debt(doc: Variant, where: String, errors: Array) -> void:
+	var required := ["actor", "floor", "pending_decay", "skills"]
+	if not _check_shape(doc, required, [], where, errors):
+		return
+	_check_non_empty_string(doc, "actor", where, errors)
+	_check_integer(doc, "floor", 0.0, where, errors)
+	_check_number(doc, "pending_decay", 0.0, DECAY_DEBT_CAP, where, errors)
+	_validate_skill_snapshots(doc, where, errors)
+
+
+## An actor who dies before earning a skill still owes a debt, so an empty list
+## is legal — a missing one is not.
+func _validate_skill_snapshots(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("skills"):
+		return
+	var skills: Variant = doc["skills"]
+	if typeof(skills) != TYPE_ARRAY:
+		errors.append("%s.skills: expected an array" % where)
+		return
+	for index in skills.size():
+		var skill_where := "%s.skills[%d]" % [where, index]
+		var snapshot: Variant = skills[index]
+		if not _check_shape(snapshot, ["skill_id", "name", "proficiency"], [], skill_where, errors):
+			continue
+		_check_non_empty_string(snapshot, "skill_id", skill_where, errors)
+		_check_non_empty_string(snapshot, "name", skill_where, errors)
+		_check_bounded_string(snapshot, "name", NAME_MAX_LEN, skill_where, errors)
+		_check_number(snapshot, "proficiency", 0.0, INF, skill_where, errors)
+
+
+## The player's answer: where the debt lands, or a request to start the tree
+## over. `distribution` and `reset` are both optional, which is why they are
+## `_check_shape`'s optional half rather than its required one.
+func _validate_decay_distribution(doc: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(doc, ["actor"], ["distribution", "reset"], where, errors):
+		return
+	_check_non_empty_string(doc, "actor", where, errors)
+	_check_bool(doc, "reset", where, errors)
+	_validate_distribution_shares(doc, where, errors)
+	# The two are alternatives; carrying both hides which one the oracle honoured.
+	var shares: Variant = doc.get("distribution", {})
+	if (
+		doc.get("reset", false) == true
+		and typeof(shares) == TYPE_DICTIONARY
+		and not shares.is_empty()
+	):
+		errors.append("%s: reset and distribution are mutually exclusive" % where)
+
+
+func _validate_distribution_shares(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("distribution"):
+		return
+	var shares: Variant = doc["distribution"]
+	if typeof(shares) != TYPE_DICTIONARY:
+		errors.append("%s.distribution: expected an object" % where)
+		return
+	for key: Variant in shares.keys():
+		if typeof(key) != TYPE_STRING or key.is_empty():
+			errors.append("%s.distribution: expected non-empty skill ids" % where)
+			continue
+		_check_number(shares, key, 0.0, INF, "%s.distribution" % where, errors)
+
+
+func _check_bool(doc: Dictionary, key: String, where: String, errors: Array) -> void:
+	if not doc.has(key):
+		return
+	if typeof(doc[key]) != TYPE_BOOL:
+		errors.append("%s.%s: expected a boolean" % [where, key])
 
 
 func _validate_link_message(doc: Variant, where: String, errors: Array) -> void:

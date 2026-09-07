@@ -73,20 +73,27 @@ WORLDS_FLOOR_ENTERED_PATH = re.compile(r"^/worlds/[^/]+/floors/\d+/entered$")
 # exact routes are exempt, and a single loosened regex would quietly exempt a
 # third the day one is added under the same prefix.
 WORLDS_FLOOR_PATH = re.compile(r"^/worlds/[^/]+/floors/\d+$")
+# The two halves of a death (RFC 0001 D-DEATH), exempt for the same reason and
+# scoped the same way: one exact pattern each, so a third route under
+# /worlds/{world}/actors/{actor}/ does not inherit either one.
+WORLDS_ACTOR_DEATHS_PATH = re.compile(r"^/worlds/[^/]+/actors/[^/]+/deaths$")
+WORLDS_ACTOR_DECAY_PATH = re.compile(r"^/worlds/[^/]+/actors/[^/]+/decay$")
 
 
 def is_exempt_path(path: str, known_prefixes: list[str]) -> bool:
     """Check whether a request path is exempt from auth/tenant enforcement.
 
     Shared by AuthMiddleware and TenantIsolationMiddleware so the
-    prefix-list-or-floor-regex check can't drift out of sync between the two
-    call sites. Exempt from *tenant* auth only: both floor routes still require
-    a matching X-Isekai-Token via require_isekai_token.
+    prefix-list-or-world-regex check can't drift out of sync between the two
+    call sites. Exempt from *tenant* auth only: every world route below still
+    requires a matching X-Isekai-Token via require_isekai_token.
     """
     return (
         any(path.startswith(prefix) for prefix in known_prefixes)
         or bool(WORLDS_FLOOR_ENTERED_PATH.match(path))
         or bool(WORLDS_FLOOR_PATH.match(path))
+        or bool(WORLDS_ACTOR_DEATHS_PATH.match(path))
+        or bool(WORLDS_ACTOR_DECAY_PATH.match(path))
     )
 
 

@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Path, status
 
 from isekai_oracle.contract.floor import Floor
 from isekai_oracle.core.auth import IsekaiTokenDep
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.worlds import require_known_world
 from isekai_oracle.db.session import SessionDep
 from isekai_oracle.floors.service import on_floor_entered, read_floor
 
@@ -34,9 +34,7 @@ async def floor_entered(
     Accepted rather than created: the call is idempotent, and a repeat entry
     (a reconnect replaying its buffer, say) is a no-op rather than a conflict.
     """
-    if world != settings.world_id:
-        detail = "unknown world"
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+    require_known_world(world)
 
     await on_floor_entered(session, world, floor)
     return {"status": "accepted"}
@@ -58,9 +56,7 @@ async def get_floor(
     (``core.auth.require_isekai_token``) unless ``settings.oracle_token`` is
     unset, the same as the POST route above.
     """
-    if world != settings.world_id:
-        detail = "unknown world"
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+    require_known_world(world)
 
     document = await read_floor(session, world, floor)
     if document is None:

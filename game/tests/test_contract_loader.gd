@@ -24,6 +24,14 @@ func test_floor_fixtures() -> void:
 	_assert_fixture_verdicts("floor")
 
 
+func test_decay_debt_fixtures() -> void:
+	_assert_fixture_verdicts("decay_debt")
+
+
+func test_decay_distribution_fixtures() -> void:
+	_assert_fixture_verdicts("decay_distribution")
+
+
 func test_link_message_fixtures() -> void:
 	_assert_fixture_verdicts("link_message")
 

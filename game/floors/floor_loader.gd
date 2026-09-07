@@ -23,8 +23,6 @@ const LOCAL_FLOOR_PATH := "res://floors/local/floor_%d.json"
 ## How deep the bundled sandbox goes. Descending past it is a dead end, which is
 ## a floor load failure like any other rather than a special case.
 const LOCAL_FLOOR_COUNT := 3
-const AUTH_HEADER := "X-Isekai-Token"
-const HTTP_OK := 200
 
 var _oracle_base_url := ""
 var _world_id := ""
@@ -65,7 +63,7 @@ func load_floor(floor: int) -> void:
 		_in_flight = false
 	_pending_floor = floor
 	var error := _http.request(
-		floor_url(_oracle_base_url, _world_id, floor), build_headers(_oracle_token)
+		floor_url(_oracle_base_url, _world_id, floor), OracleHttp.build_headers(_oracle_token)
 	)
 	if error != OK:
 		_fail("cannot reach the oracle for floor %d (%d)" % [floor, error])
@@ -90,7 +88,7 @@ func notify_entered(floor: int) -> void:
 			entered.queue_free()
 	)
 	var url := "%s/entered" % floor_url(_oracle_base_url, _world_id, floor)
-	if entered.request(url, build_headers(_oracle_token), HTTPClient.METHOD_POST) != OK:
+	if entered.request(url, OracleHttp.build_headers(_oracle_token), HTTPClient.METHOD_POST) != OK:
 		push_warning("floors: could not send entered(%d)" % floor)
 		entered.queue_free()
 
@@ -99,14 +97,6 @@ func notify_entered(floor: int) -> void:
 ## socket — the same split `GameBootstrap._parse_endpoint` already uses.
 static func floor_url(base_url: String, world: String, floor: int) -> String:
 	return "%s/worlds/%s/floors/%d" % [base_url.rstrip("/"), world, floor]
-
-
-## No token means no header at all, matching the oracle's own semantics for an
-## empty `ORACLE_TOKEN`.
-static func build_headers(token: String) -> PackedStringArray:
-	if token.is_empty():
-		return PackedStringArray()
-	return PackedStringArray(["%s: %s" % [AUTH_HEADER, token]])
 
 
 func _load_local(floor: int) -> void:
@@ -130,7 +120,7 @@ func _on_request_completed(
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_fail("oracle unreachable for floor %d (%d)" % [floor, result])
 		return
-	if code != HTTP_OK:
+	if code != OracleHttp.HTTP_OK:
 		_fail("oracle answered %d for floor %d" % [code, floor])
 		return
 	_accept(JSON.parse_string(body.get_string_from_utf8()), "floor %d" % floor)

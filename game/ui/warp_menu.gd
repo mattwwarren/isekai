@@ -51,8 +51,8 @@ func refresh() -> void:
 		child.queue_free()
 	if arena == null:
 		return
-	var keys: Array = arena.visited_checkpoints.keys()
-	keys.sort()
+	var keys: Array = arena.floor_state.visited_checkpoints.keys()
+	keys.sort_custom(_before)
 	for key: String in keys:
 		_keys.append(key)
 		var button := Button.new()
@@ -60,6 +60,18 @@ func refresh() -> void:
 		button.pressed.connect(select.bind(key))
 		_rows.add_child(button)
 	size = Vector2(MENU_WIDTH_PX, ROW_HEIGHT_PX * maxf(1.0, float(_keys.size())))
+
+
+## Shallowest floor first, then by room. A plain `sort()` compares
+## `"<floor>:<room>"` as text, which puts floor 10 above floor 2 — inert while
+## every cross-floor warp was refused outright, a mis-aimed list now that they
+## are not.
+static func _before(left: String, right: String) -> bool:
+	var left_floor := Arena.floor_from_checkpoint_key(left)
+	var right_floor := Arena.floor_from_checkpoint_key(right)
+	if left_floor != right_floor:
+		return left_floor < right_floor
+	return left < right
 
 
 ## What the menu is currently offering, in the order it draws them.
