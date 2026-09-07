@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import RoomKind
-from isekai_oracle.contract.floor import Floor, Persona
+from isekai_oracle.contract.floor import Floor
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
@@ -185,7 +185,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     await session.commit()
 
     document = await floor_service.read_floor(session, world, floor)
-    dead = None if document is None else _persona(document, dead_persona_id)
+    dead = None if document is None else document.persona(dead_persona_id)
     context = _backfill_job_context(job_id, world, floor, dead_persona_id, attempts=0)
     if document is None or dead is None:
         reason = "the floor no longer names this persona"
@@ -259,12 +259,16 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         )
         return
 
-    # The claim is taken before the floor write, not after: it is what decides
-    # which of two racing tasks gets to write at all. A crash between the two
-    # leaves a job marked done with no replacement standing, which the next
-    # death on that floor re-triggers -- strictly better than two tasks each
-    # appending their own, which is what claiming afterwards would allow.
-    claimed = await _claim_terminal(
+    # The floor write lands before the terminal claim, not after: `apply_backfill`
+    # is idempotent (a replacement already in the list is a no-op), so a crash
+    # between the two leaves a `running` job that a redrive re-enters, sees the
+    # dead persona already `retired`, and finishes without calling the model
+    # again (the branch above). Claiming first, the old order, could instead
+    # leave a job permanently marked `GRANTED` with no floor write behind it --
+    # success on record, nothing on the floor, and no retry would ever look.
+    await floor_service.apply_backfill(session, world, floor, dead_persona_id, replacement)
+    link_service.mark_refresh_due(floor)
+    await _finish(
         session,
         _Terminal(
             job_id,
@@ -273,16 +277,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             response_json={"raw": raw, "text": text},
             new_persona_id=replacement.id,
         ),
-    )
-    if not claimed:
-        LOGGER.warning("backfill_job_claim_lost", extra=context)
-        return
-
-    await floor_service.apply_backfill(session, world, floor, dead_persona_id, replacement)
-    link_service.mark_refresh_due(floor)
-    LOGGER.info(
-        "backfill_job_completed",
-        extra=context | {"dead_persona_id": dead_persona_id, "new_persona_id": replacement.id},
+        context | {"dead_persona_id": dead_persona_id, "new_persona_id": replacement.id},
     )
 
 
@@ -359,10 +354,6 @@ def _room_kind(document: Floor, room_id: str) -> str:
     """
     room = next((entry for entry in document.rooms if entry.id == room_id), None)
     return RoomKind.CHAMBER.value if room is None else room.kind.value
-
-
-def _persona(document: Floor, persona_id: str) -> Persona | None:
-    return next((persona for persona in document.personas if persona.id == persona_id), None)
 
 
 def _backfill_job_context(job_id: UUID, world: str, floor: int, dead_persona_id: str, attempts: int) -> dict[str, Any]:
