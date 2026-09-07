@@ -58,6 +58,27 @@ def test_verdict_matches_directory_label(case: tuple[str, str, Path]) -> None:
     )
 
 
+VALID_FIXTURES = [(doc_type, kind, path) for doc_type, kind, path in ALL_FIXTURES if kind == "valid"]
+
+
+@pytest.mark.parametrize("case", VALID_FIXTURES, ids=_fixture_id)
+def test_valid_fixtures_round_trip_through_the_serializer(case: tuple[str, str, Path]) -> None:
+    """A fixture the models accept must still validate after the models dump it back.
+
+    Reading a fixture proves the schema and the models agree on what may arrive;
+    it says nothing about what the oracle *emits*. #104 was exactly that gap: a
+    document parsed fine, then serialized ``taught_by``/``costs.stamina`` as
+    explicit nulls the schema rejects. Dump and re-validate closes it.
+    """
+    doc_type, _kind, path = case
+    document = validate.strip_underscore_keys(json.loads(path.read_text()))
+
+    check = validate.check_document(doc_type, validate.round_trip(doc_type, document))
+
+    assert check.schema_valid, f"{_fixture_id(case)} fails schema after a round trip: {check.detail}"
+    assert check.pydantic_valid, f"{_fixture_id(case)} fails pydantic after a round trip: {check.detail}"
+
+
 @pytest.mark.parametrize("doc_type", validate.DOC_TYPES)
 def test_invalid_fixtures_name_their_violation(doc_type: str) -> None:
     invalid = validate.iter_fixtures(doc_type, "invalid")

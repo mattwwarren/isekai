@@ -12,11 +12,9 @@ The descent is a stack of stone floors under a city that has forgotten it. Light
     "max_gap_ms": 500,
     "steps": [
       {
-        "outcome": null,
         "verb": "dodge"
       },
       {
-        "outcome": null,
         "verb": "strike"
       }
     ]

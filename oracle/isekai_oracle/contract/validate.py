@@ -132,6 +132,18 @@ def check_document(doc_type: str, document: JsonValue) -> FixtureCheck:
     )
 
 
+def round_trip(doc_type: str, document: JsonValue) -> JsonValue:
+    """Parse a document into its model and dump it back out the way the wire sees it.
+
+    Reading a fixture only proves what the oracle will *accept*; a test that
+    re-checks this dump proves what it *emits*, which is where #104's explicit
+    nulls hid. Nothing calls this at runtime.
+    """
+    adapter = _ADAPTERS[doc_type]
+    dumped: JsonValue = adapter.dump_python(adapter.validate_python(document), mode="json", by_alias=True)
+    return dumped
+
+
 def check_fixture(doc_type: str, path: Path) -> FixtureCheck:
     document = strip_underscore_keys(json.loads(path.read_text()))
     check = check_document(doc_type, document)

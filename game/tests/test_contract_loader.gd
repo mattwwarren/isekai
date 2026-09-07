@@ -36,6 +36,26 @@ func test_link_message_fixtures() -> void:
 	_assert_fixture_verdicts("link_message")
 
 
+## Named alongside the generic sweep above, not instead of it: 07_grant_no_optionals
+## is the one fixture captured from the oracle's serializer rather than hand-written,
+## so it is the only proof the game accepts what the oracle actually sends. Every
+## grant frame was rejected here until #104 stopped emitting `taught_by: null` and
+## `costs.stamina: null`; a sweep that says "one of twenty-nine files" would not
+## name the frame that broke.
+func test_a_grant_frame_with_absent_optionals_is_accepted() -> void:
+	var path := (
+		"%s/fixtures/link_message/valid/07_grant_no_optionals.json" % ContractLoader.contract_dir()
+	)
+
+	var errors: Array = ContractLoader.validate("link_message", _load_doc(path))
+
+	(
+		assert_array(errors)
+		. override_failure_message("captured grant frame should be accepted, got %s" % str(errors))
+		. is_empty()
+	)
+
+
 func test_verb_enum_loaded_from_schema() -> void:
 	assert_array(ContractLoader.verbs()).has_size(13)
 
