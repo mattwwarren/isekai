@@ -32,6 +32,10 @@ const _GAP_PX := 40.0
 const _OVERLAP_PX := 8.0
 const _WALL_HALF_PX := 12.0
 const _WALL_LENGTH_PX := 400.0
+## Past the push-out's own single step (two 24px squares' combined half-extent,
+## `half_extent() * 2.0` == 24px) from the enemy's default `_GAP_PX` position --
+## close enough that an unchecked push-out step lands the body inside it.
+const _WALL_BEHIND_PUSH_OUT_X := 72.0
 ## Somewhere else entirely, for the cases that want no second body in the way.
 const _OFFSCREEN := Vector2(0.0, -600.0)
 const _MOVEMENT_ACTIONS := ["move_left", "move_right", "move_up", "move_down"]
@@ -117,6 +121,28 @@ func test_a_dodge_that_ends_still_overlapping_is_pushed_to_the_nearest_clear_spo
 		assert_float(_player.global_position.x)
 		. override_failure_message("the push-out went somewhere other than along the roll")
 		. is_greater(_enemy.global_position.x)
+	)
+
+
+## The push-out step only ever queried the ACTOR layer, so a body wedged
+## against another one right in front of a wall could be pushed through it
+## (#86). Sandwiches the enemy between the player's push direction and a wall
+## close enough that the push-out's single 24px step would land inside it if
+## the wall were never checked.
+func test_a_dodge_push_out_does_not_cross_a_wall_behind_the_body_it_clears() -> void:
+	var wall := _add_wall(Vector2(_WALL_BEHIND_PUSH_OUT_X, 0.0))
+	_player.verb_controller.verb_params.dodge.window_ms = _SHORT_WINDOW_MS
+	await _build_up_speed(_player, Vector2.RIGHT)
+	_player.verb_controller.resolve("dodge", {})
+	_player.global_position = _enemy.global_position
+	_player.movement_component.hard_stop()
+
+	await _drive_through_window(_player, Vector2.ZERO)
+
+	(
+		assert_float(_player.global_position.x)
+		. override_failure_message("the push-out crossed a wall behind the body it was clearing")
+		. is_less(wall.global_position.x - _WALL_HALF_PX)
 	)
 
 
