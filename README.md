@@ -3,13 +3,9 @@
 A top-down soulsborne descent where your skills are invented from how you play.
 
 Dodge a lot and the game notices, names what you are doing, and makes it a
-skill with effects it balanced against everyone else. Talk your way through a
-floor and a charisma tree grows the same way. Death makes you choose what to
-forget. NPCs learn from watching you and teach it back. Kill one and the
-dungeon replaces them in the time it takes a model to think.
-
-There are thirteen verbs and no skill points. The model never invents a verb —
-a verb is animation plus simulation code — it invents skills and their effects,
+skill with effects it balanced against everyone else — talk your way through a
+floor instead and a charisma tree grows the same way. There are thirteen verbs
+and no skill points: the model never invents a verb, only skills and effects
 inside a grammar the oracle validates and balances before anything is granted.
 Social verbs are combat verbs, so the game is beatable without a strike.
 
