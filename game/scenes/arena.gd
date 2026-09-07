@@ -86,6 +86,15 @@ static func containing(node: Node) -> Arena:
 	return null
 
 
+## The floor a node is standing on, or 0 for any node outside an `Arena` —
+## every bare unit fixture. The one fallback both `VerbController` and
+## `PlayerActor` need, so it lives once rather than being copied at each
+## call site.
+static func floor_index_of(node: Node) -> int:
+	var arena := containing(node)
+	return 0 if arena == null else arena.floor_index
+
+
 func _ready() -> void:
 	floor_loader.floor_loaded.connect(build_floor)
 	floor_loader.refresh_loaded.connect(apply_refresh)

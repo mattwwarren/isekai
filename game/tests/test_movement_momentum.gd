@@ -117,6 +117,26 @@ func test_physics_process_is_a_no_op_without_authority() -> void:
 	)
 
 
+## Freezing `input_direction` only stops the body accelerating; friction still
+## carries whatever it already had, which is a corpse sliding for the length of
+## the death beat (#83). Driven through a real `PlayerActor` rather than
+## `make_movement_component()`, whose component has no parent body to write a
+## velocity onto.
+func test_movement_component_hard_stop_zeroes_velocity() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	var component := player.movement_component
+	player.velocity = Vector2(240.0, -180.0)
+
+	component.hard_stop()
+
+	(
+		assert_vector(player.velocity)
+		. override_failure_message("a hard stop left the body coasting")
+		. is_equal_approx(Vector2.ZERO, Vector2(0.001, 0.001))
+	)
+
+
 func _accelerate_to_top_speed(component: MovementComponent) -> Vector2:
 	var velocity := Vector2.ZERO
 	for _frame in MAX_FRAMES:
