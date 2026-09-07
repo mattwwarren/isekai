@@ -48,5 +48,17 @@ func events() -> Array:
 	return _events
 
 
+## One line a capture wrapper can grep: how many Events landed, and how they
+## split across verb/outcome pairs. Lives on the sink rather than in either
+## driver because the scripted playtest capture and the C6 demo bot both print
+## it, and two copies would drift the moment the format changed.
+func play_events_line() -> String:
+	var verbs: Dictionary = {}
+	for event: Dictionary in _events:
+		var key: String = "%s/%s" % [str(event.get("verb", "?")), str(event.get("outcome", "?"))]
+		verbs[key] = int(verbs.get(key, 0)) + 1
+	return "PLAY_EVENTS total=%d verbs=%s" % [_events.size(), verbs]
+
+
 func clear() -> void:
 	_events.clear()

@@ -4,20 +4,39 @@
 hash of the prompt rather than by a name a test picks, so a capture goes stale
 the moment the prompt builder changes -- a missing fixture naming its hash is
 the intended failure, not an inconvenience to route around.
+
+Behind that exact key sits one deliberate loosening, and only one: a capture
+filed under the motif the prompt is about (RFC 0001 C6). The demo loop plays a
+live game against a recorded oracle, so its prompts carry that run's own
+attribute profile and skill list and hash to something nobody could have
+recorded in advance. Without the fallback the loop can only ever fail; with it
+the loop grants the skill that pattern earns, and an exact capture still wins
+wherever one exists.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import re
 from pathlib import Path
 from typing import Any, Protocol
 
 from isekai_oracle.core.config import Settings
 from isekai_oracle.core.http_client import http_client
+from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.invention.prompt import MOTIF_SECTION_HEADING
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "invention"
 HASH_LENGTH = 16
+BY_MOTIF_DIRNAME = "by_motif"
+
+LOGGER = logging.getLogger(__name__)
+
+_SECTION_START = f"## {MOTIF_SECTION_HEADING}\n"
+_SECTION_END = "\n## "
+_MOTIF_ID = re.compile(r'"id":\s*"([^"]+)"')
 
 
 class FixtureMissingError(LookupError):
@@ -26,6 +45,32 @@ class FixtureMissingError(LookupError):
 
 def prompt_key(prompt: str) -> str:
     return hashlib.sha256(prompt.encode()).hexdigest()[:HASH_LENGTH]
+
+
+def motif_id_in(prompt: str) -> str | None:
+    """The motif id a built prompt is about, or ``None`` if it carries no motif section.
+
+    Sliced out of the prompt rather than passed alongside it, so the
+    ``ModelClient`` protocol stays one string in and one string out and neither
+    the live client nor the recording wrapper grows an argument it has no use
+    for. The slice is safe because ``build_prompt`` writes the motif document as
+    the whole of that one section: ``_MotifBase.id`` carries no alias, and no
+    sibling model in the section has an ``id`` field for the pattern to catch
+    first.
+
+    Returns ``None`` rather than raising on a prompt with no such section --
+    ``build_prompt`` always writes one, and a parser that raised would turn a
+    plainly missing fixture into a stack trace.
+    """
+    start = prompt.find(_SECTION_START)
+    if start == -1:
+        return None
+    body = prompt[start + len(_SECTION_START) :]
+    end = body.find(_SECTION_END)
+    if end != -1:
+        body = body[:end]
+    match = _MOTIF_ID.search(body)
+    return None if match is None else match.group(1)
 
 
 class ModelClient(Protocol):
@@ -43,11 +88,42 @@ class RecordedModelClient:
     async def complete(self, prompt: str) -> str:
         key = prompt_key(prompt)
         path = self._directory / f"{key}.json"
-        if not path.is_file():
-            msg = f"no recorded invention capture for prompt hash {key} in {self._directory}"
-            raise FixtureMissingError(msg)
-        document: dict[str, Any] = json.loads(path.read_text())
-        return str(document["response"])
+        if path.is_file():
+            return _read_response(path)
+
+        motif_id = motif_id_in(prompt)
+        fallback = self._by_motif(motif_id)
+        if fallback is not None:
+            LOGGER.info(
+                "recorded_fallback_by_motif",
+                extra={
+                    **get_logging_context(),
+                    "motif_id": motif_id,
+                    "prompt_hash": key,
+                    "fixture_path": str(fallback),
+                },
+            )
+            return _read_response(fallback)
+
+        msg = f"no recorded invention capture for prompt hash {key} in {self._directory}"
+        raise FixtureMissingError(msg)
+
+    def _by_motif(self, motif_id: str | None) -> Path | None:
+        """The capture filed under this motif, if one was written.
+
+        ``self._directory`` already *is* the fixture directory, so the by-motif
+        captures live in a child of it -- reaching for ``.parent`` here would
+        look one level too high and never find them.
+        """
+        if not motif_id:
+            return None
+        path = self._directory / BY_MOTIF_DIRNAME / f"{motif_id}.json"
+        return path if path.is_file() else None
+
+
+def _read_response(path: Path) -> str:
+    document: dict[str, Any] = json.loads(path.read_text())
+    return str(document["response"])
 
 
 class LiveModelClient:

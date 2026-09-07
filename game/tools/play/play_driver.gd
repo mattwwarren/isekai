@@ -103,13 +103,7 @@ func _kill_player() -> void:
 	player.take_damage(player.hp_max * 2.0, "play:driver")
 
 
-## One line the capture wrapper can grep: how many Events landed, and how they
-## split across verb/outcome pairs.
+## One line the capture wrapper can grep. The tally itself lives on `EventSink`,
+## which the C6 demo bot prints too — one format, one place.
 func _report() -> void:
-	var verbs: Dictionary = {}
-	var total: int = 0
-	for event: Dictionary in EventSink.events():
-		total += 1
-		var key: String = "%s/%s" % [str(event.get("verb", "?")), str(event.get("outcome", "?"))]
-		verbs[key] = int(verbs.get(key, 0)) + 1
-	print("PLAY_EVENTS total=%d verbs=%s" % [total, verbs])
+	print(EventSink.play_events_line())
