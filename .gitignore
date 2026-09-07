@@ -42,4 +42,5 @@ wiki/private/
 .claude/settings.local.json
 .claude/cw-context.json
 .claude/cw-context.json.lock
+.claude/jobs/
 CLAUDE.local.md
