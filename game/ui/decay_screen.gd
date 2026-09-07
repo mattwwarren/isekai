@@ -202,13 +202,6 @@ func is_reset_armed() -> bool:
 	return _reset_armed
 
 
-## An actor with no skills still owes a debt, and `apply_decay` refuses an empty
-## distribution against a nonzero one -- so a reset is the only answer the
-## oracle will take.
-func forces_reset() -> bool:
-	return _skills().is_empty() and pending_decay() > 0.0
-
-
 func can_accept() -> bool:
 	if _debt.is_empty() or _reset_armed:
 		return false
