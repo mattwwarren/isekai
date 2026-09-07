@@ -8,7 +8,7 @@ prevent data conflicts between parallel test runs.
 import contextlib
 import os
 import socket
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -63,6 +63,9 @@ SOCKET_TIMEOUT_SECONDS = 1
 DOCKER_TIMEOUT_SECONDS = 30.0
 DOCKER_PAUSE_SECONDS = 0.5
 
+POSTGRES_READY_LOG_LINE = "database system is ready to accept connections"
+POSTGRES_READY_LOG_COUNT = 2
+
 
 # =============================================================================
 # pytest-xdist Docker Coordination
@@ -100,6 +103,38 @@ def docker_compose_project_name(tmp_path_factory: pytest.TempPathFactory) -> str
         project_name = f"pytest_{root_tmp.name}"
         name_file.write_text(project_name)
         return project_name
+
+
+def _postgres_ready_check(docker_compose: DockerComposeExecutor, service: str) -> Callable[[], bool]:
+    def check() -> bool:
+        output = docker_compose.execute(f"logs {service}", ignore_stderr=True).decode("utf-8", errors="replace")
+        return output.count(POSTGRES_READY_LOG_LINE) >= POSTGRES_READY_LOG_COUNT
+
+    return check
+
+
+def wait_for_postgres_ready(
+    docker_compose: DockerComposeExecutor,
+    service: str,
+    *,
+    timeout: float = DOCKER_TIMEOUT_SECONDS,
+    pause: float = DOCKER_PAUSE_SECONDS,
+) -> None:
+    """Block until `service`'s logs show the postgres image's final startup.
+
+    The official postgres image runs a temporary bootstrap server for init
+    scripts, shuts it down, then starts the real server -- logging
+    "database system is ready to accept connections" both times. `docker
+    compose up --wait` can report the container healthy off the bootstrap
+    server's pg_isready pass, so a client can race the restart and hit
+    "FATAL: the database system is starting up". Waiting for the log
+    line's second occurrence waits out that restart.
+    """
+    Services(docker_compose).wait_until_responsive(
+        check=_postgres_ready_check(docker_compose, service),
+        timeout=timeout,
+        pause=pause,
+    )
 
 
 @pytest.fixture(scope="session")
@@ -153,6 +188,7 @@ def docker_services(  # noqa: PLR0913 - pytest fixture params can't be restructu
                 setup_commands = [docker_setup] if isinstance(docker_setup, str) else docker_setup
                 for command in setup_commands:
                     docker_compose.execute(command)
+            wait_for_postgres_ready(docker_compose, "postgres")
             ready_file.write_text("ready")
 
     # All workers can now use the services
