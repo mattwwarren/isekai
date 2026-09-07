@@ -19,11 +19,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
+from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.floors.service import generate_floor, read_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.backfill_job import BackfillJob
+from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.services import backfill_service, link_service
 from isekai_oracle.tests.helpers.invention import StubClient
@@ -454,3 +456,55 @@ def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(invention_service, "SLEEP", instant)
+
+
+class TestRecordedCapture:
+    """R5: the backfill prompt has a capture of its own, keyed by its own hash (D-LLM).
+
+    No stub: the capture is read off disk exactly as a live answer would be,
+    which is what makes "the replacement's text names the death" verifiable
+    without a live model.
+    """
+
+    RECORDED_WORLD = "backfill-recorded"
+
+    @pytest.mark.asyncio
+    async def test_the_recorded_capture_becomes_the_replacements_own_line(self, session: AsyncSession) -> None:
+        # The capture is keyed by a prompt built from these exact facts, so the
+        # floor is staged to name them rather than generated and hoped over.
+        world = self.RECORDED_WORLD
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        staged = document.model_copy(
+            update={
+                "personas": [
+                    dead.model_copy(update={"name": "Oreni", "archetype": "lamplighter", "room": "room:0"}),
+                    *document.personas[1:],
+                ],
+                "rooms": [document.rooms[0].model_copy(update={"id": "room:0", "kind": RoomKind.CHAMBER})],
+            }
+        )
+        await _restage(session, world, staged)
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        updated = await read_floor(session, world, FLOOR)
+        assert updated is not None
+        replacement = _persona(updated, str(job.new_persona_id))
+        assert replacement is not None
+        assert "Oreni" in replacement.text
+
+
+async def _restage(session: AsyncSession, world: str, document: Floor) -> None:
+    """Overwrite a generated floor with a pinned one, so a prompt hash is reproducible."""
+    result = await session.execute(
+        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == FLOOR)
+    )
+    record: FloorRecord = result.scalars().one()
+    record.document = document.model_dump(mode="json")
+    session.add(record)
+    await session.commit()

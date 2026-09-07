@@ -42,7 +42,13 @@ from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, make_crossing, verdict
+from isekai_oracle.tests.helpers.invention import (
+    TEACHER_TEXT,
+    WORLD_FLAVOR,
+    StubClient,
+    make_crossing,
+    verdict,
+)
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
 
 GRANTABLE_MOTIF = "dodge_then_strike"
@@ -674,7 +680,6 @@ class TestPromptHashCommitReleasesItsConnection:
 TEACHER_MOTIF = "observe_then_persuade"
 BREAKER_MOTIF = "crowd_intimidate"
 TEACHER_PERSONA_ID = "persona:1:0"
-TEACHER_TEXT = "The lamplighter keeps her hands where you can see them."
 
 
 async def _tracker_pair(session: AsyncSession, actor: str, motif_id: str, score: float) -> None:
@@ -821,3 +826,33 @@ async def _job_rows_for(session: AsyncSession, actor: str) -> int:
         select(func.count()).select_from(InventionJob).where(col(InventionJob.actor) == actor)
     )
     return int(result.scalar_one())
+
+
+class TestTaughtSkillFromARecordedCapture:
+    """R5: the teaching prompt has a capture of its own, keyed by its own hash (D-LLM).
+
+    No stub anywhere: the capture is read off disk exactly as a live answer
+    would be, and the validator and both balance tiers run for real. That is
+    what makes "a taught skill is a real skill" a claim about the pipeline
+    rather than about a fixture the test itself wrote.
+    """
+
+    @pytest.mark.asyncio
+    async def test_the_recorded_capture_becomes_a_granted_taught_skill(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
+
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        await service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        granted = await session.get(GrantedSkill, job.skill_id or "")
+        assert granted is not None
+        skill = Skill.model_validate(granted.skill_json)
+        assert skill.provenance.taught_by == TEACHER_PERSONA_ID
+        assert skill.provenance.motif_id == TEACHER_MOTIF
+        assert skill.trigger == TEACHER_MOTIF
