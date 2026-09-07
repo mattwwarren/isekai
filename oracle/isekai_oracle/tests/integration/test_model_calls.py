@@ -22,9 +22,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
@@ -37,7 +35,7 @@ from isekai_oracle.invention import model_calls, service
 from isekai_oracle.invention.client import ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient
 from isekai_oracle.models.invention_job import JobStatus
-from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
+from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.invention import (
     StubClient,
@@ -46,6 +44,7 @@ from isekai_oracle.tests.helpers.invention import (
     _reload,
     _run_one,
     _serve,
+    model_calls_for,
     verdict,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
@@ -62,16 +61,6 @@ def valid_response(**overrides: object) -> str:
     return json.dumps(make_skill_doc(None, **overrides))
 
 
-async def _calls(session: AsyncSession, job_id: UUID) -> list[ModelCall]:
-    """No ``expire_all`` here, unlike ``_reload``: the rows were written by another
-    session entirely and have never been in this one's identity map, and expiring
-    would detach the ``InventionJob`` a caller is still holding."""
-    result = await session.execute(
-        select(ModelCall).where(col(ModelCall.job_id) == job_id).order_by(col(ModelCall.attempt))
-    )
-    return list(result.scalars().all())
-
-
 def _recorder(
     inner: ModelClient,
     job_id: UUID,
@@ -83,6 +72,7 @@ def _recorder(
     return RecordingModelClient(
         inner,
         CallProvenance(
+            kind=ModelCallKind.INVENTION,
             job_id=job_id,
             client_kind=client_kind,
             motif_id=MOTIF_ID,
@@ -125,7 +115,7 @@ class TestOneRowPerRoundTrip:
 
         assert await recorder.complete(PROMPT) == valid_response()
 
-        rows = await _calls(session, job_id)
+        rows = await model_calls_for(session, job_id)
         assert len(rows) == 1
         row = rows[0]
         assert row.job_id == job_id
@@ -149,7 +139,7 @@ class TestOneRowPerRoundTrip:
         with pytest.raises(TimeoutError):
             await recorder.complete(PROMPT)
 
-        rows = await _calls(session, job_id)
+        rows = await model_calls_for(session, job_id)
         assert len(rows) == 1
         assert rows[0].outcome is ModelCallOutcome.TIMEOUT
         assert rows[0].response is None
@@ -165,7 +155,7 @@ class TestOneRowPerRoundTrip:
         with pytest.raises(httpx.HTTPStatusError):
             await recorder.complete(PROMPT)
 
-        rows = await _calls(session, job_id)
+        rows = await model_calls_for(session, job_id)
         assert len(rows) == 1
         assert rows[0].outcome is ModelCallOutcome.HTTP_ERROR
         assert rows[0].response is None
@@ -182,7 +172,7 @@ class TestOneRowPerRoundTrip:
 
         assert await recorder.complete(PROMPT) == UNPARSEABLE
 
-        rows = await _calls(session, job_id)
+        rows = await model_calls_for(session, job_id)
         assert len(rows) == 1
         assert rows[0].outcome is ModelCallOutcome.MALFORMED
         assert rows[0].response == UNPARSEABLE
@@ -195,7 +185,7 @@ class TestOneRowPerRoundTrip:
         await recorder.complete(PROMPT)
         await recorder.complete(PROMPT)
 
-        assert [(row.attempt, row.outcome) for row in await _calls(session, job_id)] == [
+        assert [(row.attempt, row.outcome) for row in await model_calls_for(session, job_id)] == [
             (1, ModelCallOutcome.MALFORMED),
             (2, ModelCallOutcome.OK),
         ]
@@ -215,7 +205,7 @@ class TestModelAndBaseUrlAreLiveOnly:
 
         await recorder.complete(PROMPT)
 
-        row = (await _calls(session, job_id))[0]
+        row = (await model_calls_for(session, job_id))[0]
         assert row.client_kind is ModelCallClientKind.LIVE
         assert row.model == "qwen3.8-27b"
         assert row.base_url == "http://example.invalid/v1"
@@ -239,7 +229,7 @@ class TestModelAndBaseUrlAreLiveOnly:
 
         await recorder.complete(PROMPT)
 
-        row = (await _calls(session, job_id))[0]
+        row = (await model_calls_for(session, job_id))[0]
         assert row.client_kind is kind
         assert row.model is None
         assert row.base_url is None
@@ -291,6 +281,7 @@ class TestPersistFailureIsNeverMistakenForATransportFailure:
         recorder = RecordingModelClient(
             StubClient(valid_response()),
             CallProvenance(
+                kind=ModelCallKind.INVENTION,
                 job_id=uuid4(),
                 client_kind=ModelCallClientKind.STUB,
                 motif_id=MOTIF_ID,
@@ -310,6 +301,65 @@ class TestPersistFailureIsNeverMistakenForATransportFailure:
         assert _persist_failure_count() == before + 1
 
 
+class TestPluggableMalformedClassifier:
+    """``MALFORMED`` means "not the shape *this* pipeline asked for", so the check is per-caller.
+
+    Pinned here rather than left to the mining suite because the default is the
+    skill-document parse, and a pipeline that asks for something else would
+    otherwise have every one of its replies recorded ``MALFORMED`` -- which
+    corrupts ``model_calls_total`` into evidence about the model that is not
+    true.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_custom_classifier_overrides_the_skill_document_check(self, session: AsyncSession) -> None:
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
+        recorder = RecordingModelClient(
+            StubClient(UNPARSEABLE),
+            CallProvenance(
+                kind=ModelCallKind.INVENTION,
+                job_id=job_id,
+                client_kind=ModelCallClientKind.STUB,
+                motif_id=None,
+                event_ids=EVENT_IDS,
+                prompt_hash=PROMPT_HASH,
+            ),
+            malformed_check=lambda _raw: False,
+        )
+
+        assert await recorder.complete(PROMPT) == UNPARSEABLE
+
+        # Not a skill document, and recorded OK anyway: the stub classifier, not
+        # the default parse, decided.
+        row = (await model_calls_for(session, job_id))[0]
+        assert row.outcome is ModelCallOutcome.OK
+        assert row.motif_id is None
+
+
+class TestKindIsRecordedPerCall:
+    """The row says which pipeline produced it, not merely which table it points at.
+
+    ``job_id`` is shared by three of the five kinds, so the FK alone cannot
+    answer "was this an invention, a teaching, or an evolution" -- which is the
+    question an audit of the model's output actually asks.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("accept_balance")
+    async def test_an_invention_job_writes_kind_invention(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id = await _run_one(session, actor="player:kind-invention")
+
+        row = (await model_calls_for(session, job_id))[0]
+        assert row.kind is ModelCallKind.INVENTION
+        assert row.job_id == job_id
+        assert row.backfill_job_id is None
+        assert row.mining_job_id is None
+
+
 class TestTheWholeJobPathRecordsEveryAttempt:
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("accept_balance")
@@ -321,7 +371,7 @@ class TestTheWholeJobPathRecordsEveryAttempt:
 
         job = await _reload(session, await _run_one(session, actor="player:transport"))
 
-        rows = await _calls(session, job.id)
+        rows = await model_calls_for(session, job.id)
         assert [(row.attempt, row.outcome) for row in rows] == [
             (1, ModelCallOutcome.TIMEOUT),
             (2, ModelCallOutcome.TIMEOUT),
@@ -343,7 +393,7 @@ class TestTheWholeJobPathRecordsEveryAttempt:
 
         job = await _reload(session, await _run_one(session, actor="player:malformed"))
 
-        assert [(row.attempt, row.outcome) for row in await _calls(session, job.id)] == [
+        assert [(row.attempt, row.outcome) for row in await model_calls_for(session, job.id)] == [
             (1, ModelCallOutcome.MALFORMED),
             (2, ModelCallOutcome.MALFORMED),
         ]
@@ -362,7 +412,7 @@ class TestTheWholeJobPathRecordsEveryAttempt:
 
         job = await _reload(session, await _run_one(session, actor="player:recovered"))
 
-        assert [(row.attempt, row.outcome) for row in await _calls(session, job.id)] == [
+        assert [(row.attempt, row.outcome) for row in await model_calls_for(session, job.id)] == [
             (1, ModelCallOutcome.MALFORMED),
             (2, ModelCallOutcome.OK),
         ]
@@ -380,7 +430,7 @@ class TestTheWholeJobPathRecordsEveryAttempt:
 
         job = await _reload(session, await _run_one(session, actor="player:window", event_ids=tuple(event_ids)))
 
-        rows = await _calls(session, job.id)
+        rows = await model_calls_for(session, job.id)
         assert rows
         assert all(row.event_ids == list(event_ids) for row in rows)
         assert all(row.motif_id == MOTIF_ID for row in rows)

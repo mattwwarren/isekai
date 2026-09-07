@@ -27,8 +27,9 @@ from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import JobStatus
+from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.services import backfill_service, link_service
-from isekai_oracle.tests.helpers.invention import StubClient
+from isekai_oracle.tests.helpers.invention import StubClient, model_calls_for
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
 
 WORLD = "backfill-world"
@@ -456,6 +457,91 @@ def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(invention_service, "SLEEP", instant)
+
+
+class TestModelCallRecorded:
+    """D-LLM: a backfill call is a model round-trip, so it owes a provenance row too.
+
+    Asserted against the same rows the invention pipeline writes rather than a
+    log line, because the point of the row is that it is queryable and
+    replayable into a fixture -- and because a pipeline whose calls are absent
+    from ``model_call`` is invisible to every audit built on that table.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_successful_call_writes_one_row_naming_the_death(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(persona_response(f"{dead.name} fell here; the lamps are mine now."))
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        assert job_id is not None
+        rows = await model_calls_for(session, job_id)
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.kind is ModelCallKind.BACKFILL
+        assert row.backfill_job_id == job_id
+        assert row.job_id is None
+        assert row.mining_job_id is None
+        # A backfill has no motif: it is asked about a death, and the death is
+        # what its event window names.
+        assert row.motif_id is None
+        assert row.event_ids == [f"npc:{dead.id}", f"floor:{FLOOR}"]
+        assert row.outcome is ModelCallOutcome.OK
+
+    @pytest.mark.asyncio
+    async def test_two_transport_failures_then_a_success_write_three_rows(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient], no_backoff: None
+    ) -> None:
+        assert no_backoff is None
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(
+            TimeoutError("first"),
+            TimeoutError("second"),
+            persona_response(f"{dead.name} is gone."),
+        )
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        assert job_id is not None
+        rows = await model_calls_for(session, job_id)
+        assert [(row.attempt, row.outcome) for row in rows] == [
+            (1, ModelCallOutcome.TIMEOUT),
+            (2, ModelCallOutcome.TIMEOUT),
+            (3, ModelCallOutcome.OK),
+        ]
+        assert all(row.kind is ModelCallKind.BACKFILL for row in rows)
+
+    @pytest.mark.asyncio
+    async def test_an_unusable_reply_is_recorded_as_malformed(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        """Well-formed JSON carrying no persona text, which the skill-document check would call fine.
+
+        Discriminates the backfill classifier from the default one: this reply
+        parses as JSON and would only be judged malformed by a check that knows
+        a backfill asks for a ``text`` field.
+        """
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(json.dumps({"nope": True}))
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        assert job_id is not None
+        rows = await model_calls_for(session, job_id)
+        assert [row.outcome for row in rows] == [ModelCallOutcome.MALFORMED]
+        assert (await _reload(session, job_id)).status == JobStatus.REJECTED
 
 
 class TestRecordedCapture:

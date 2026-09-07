@@ -13,8 +13,20 @@ and ``client_kind`` is what stops the two being confused afterwards.
 ``client_kind`` is ``live``: a stub has no endpoint, and naming one would make
 the row claim a call that never left the process.
 
-Not in ``db/LOCK_ORDER.md``: rows are only ever inserted, never updated, and
-each insert is a single-row write in a session of its own.
+Three job tables ask this model questions -- invention, mining and backfill --
+so a row names one of three nullable FKs. ``kind`` is carried *beside* those,
+rather than derived from which one is set, because ``job_id`` is shared by
+three of its five values: an invention, a teaching and an evolution are the
+same table and different pipelines, and "which pipeline produced this" is the
+question an audit of the model's output actually asks. The FK still says which
+row; ``kind`` says which pipeline. A DB CHECK holds the exactly-one invariant,
+so no writer that skips ``invention.model_calls.CallProvenance`` can leave a
+row naming two jobs or none.
+
+Not in ``db/LOCK_ORDER.md``: the service only inserts, never updates, and each
+insert is a single-row write in a session of its own. Migrations may still
+derive a column across the table -- ``kind`` was backfilled that way for the
+rows that predate it -- which is a one-off under a lock nothing else holds.
 """
 
 from __future__ import annotations
@@ -58,7 +70,38 @@ class ModelCallClientKind(enum.StrEnum):
     STUB = "stub"
 
 
+class ModelCallKind(enum.StrEnum):
+    """Which pipeline asked, which the foreign keys alone cannot say.
+
+    ``INVENTION``, ``TEACHING`` and ``EVOLUTION`` all hang off ``job_id``: they
+    are one table and one state machine, distinguished on ``invention_job`` only
+    by whether ``parent_skill_id`` or ``teacher_persona_id`` is set. Derived from
+    those at the call site rather than read back off the row, for the reason
+    ``InventionJobBase.parent_skill_id`` gives -- a stored kind that disagreed
+    with the columns would leave no way to tell which was lying -- and then
+    written here so a reader of ``model_call`` alone does not have to join to
+    find out.
+    """
+
+    INVENTION = "invention"
+    TEACHING = "teaching"
+    EVOLUTION = "evolution"
+    BACKFILL = "backfill"
+    MINING = "mining"
+
+
 class ModelCallBase(SQLModel):
+    kind: ModelCallKind = Field(
+        sa_column=sa.Column(
+            sa.Enum(
+                ModelCallKind,
+                name="model_call_kind",
+                native_enum=False,
+                values_callable=_lowercase_values,
+            ),
+            nullable=False,
+        )
+    )
     job_id: UUID | None = Field(
         default=None,
         sa_column=sa.Column(
@@ -76,14 +119,24 @@ class ModelCallBase(SQLModel):
             nullable=True,
         ),
     )
-    """The mining job this call belongs to, or ``None`` for an invention call.
+    """The mining job this call belongs to, or ``None`` when another table asked."""
+    backfill_job_id: UUID | None = Field(
+        default=None,
+        sa_column=sa.Column(
+            sa.UUID(as_uuid=True),
+            sa.ForeignKey("backfill_job.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
+    )
+    """The backfill job this call belongs to, or ``None`` when another table asked.
 
-    Two nullable FKs rather than one nullable job id plus a discriminator: each
+    Three nullable FKs rather than one nullable job id plus ``kind`` alone: each
     column keeps a real foreign key, so a row can never name a job that is not
-    there. Exactly one of the two is set, and that invariant is enforced in
-    Python (``invention.model_calls.CallProvenance``) rather than as a DB CHECK,
-    matching the convention the rest of this schema keeps -- ``model``/``base_url``
-    are nulled the same way.
+    there, and a single id column could not. Exactly one is set, held by
+    ``ck_model_call_exactly_one_job_ref`` below as well as by
+    ``invention.model_calls.CallProvenance`` -- the Python check gives the
+    caller a readable error, the CHECK makes the invariant true of the table
+    rather than of the one code path that happens to write it.
     """
     client_kind: ModelCallClientKind = Field(
         sa_column=sa.Column(
@@ -120,11 +173,12 @@ class ModelCallBase(SQLModel):
     motif_id: str | None = Field(default=None, nullable=True)
     """The motif that caused this call, or ``None`` when there is not one.
 
-    An invention call always has one: it exists because that motif crossed. A
-    mining call never does -- a motif is what it is trying to *produce*, and its
-    provenance is ``event_ids``, the window it was asked about. Nullable rather
-    than an empty string, so "no motif" is a value rather than a convention a
-    reader has to know."""
+    An invention call always has one: it exists because that motif crossed. The
+    other two kinds never do -- a mining call is trying to *produce* a motif, and
+    a backfill call is asked about a death, not a pattern of play. For both, the
+    provenance is ``event_ids``, the window they were asked about. Nullable
+    rather than an empty string, so "no motif" is a value rather than a
+    convention a reader has to know."""
     event_ids: list[str] = Field(
         default_factory=list,
         sa_column=sa.Column(JSONB, nullable=False, server_default="[]"),
@@ -137,4 +191,9 @@ class ModelCall(TimestampedTable, ModelCallBase, table=True):
     __table_args__ = (
         sa.Index("ix_model_call_job_id", "job_id"),
         sa.Index("ix_model_call_mining_job_id", "mining_job_id"),
+        sa.Index("ix_model_call_backfill_job_id", "backfill_job_id"),
+        sa.CheckConstraint(
+            "num_nonnulls(job_id, mining_job_id, backfill_job_id) = 1",
+            name="ck_model_call_exactly_one_job_ref",
+        ),
     )

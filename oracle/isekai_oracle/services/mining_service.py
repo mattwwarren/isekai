@@ -54,6 +54,7 @@ from isekai_oracle.invention.prompt import build_mining_prompt
 from isekai_oracle.models.actor_mining_state import ActorMiningState
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.mining_job import UNFINISHED_STATUSES, MiningJob, MiningJobStatus
+from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif, MotifCompileError, compile_motif
 from isekai_oracle.motifs.dedupe import is_duplicate
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
@@ -253,6 +254,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     recorder = RecordingModelClient(
         client,
         CallProvenance(
+            kind=ModelCallKind.MINING,
             mining_job_id=job_id,
             client_kind=classify_client_kind(client),
             # The window, not a motif: this call is what *produces* a motif id,
