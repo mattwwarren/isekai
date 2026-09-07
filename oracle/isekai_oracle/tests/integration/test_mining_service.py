@@ -28,6 +28,7 @@ from sqlmodel import col
 from isekai_oracle.contract.event import Event
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.actor_mining_state import ActorMiningState
+from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.mining_job import MiningJob, MiningJobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
@@ -35,7 +36,7 @@ from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import link_service, mining_service
 from isekai_oracle.tests.helpers.events import make_event
-from isekai_oracle.tests.helpers.invention import StubClient
+from isekai_oracle.tests.helpers.invention import StubClient, _make_job
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
 from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_document, mining_events, mining_response
 
@@ -204,9 +205,6 @@ class TestSchema:
     @pytest.mark.asyncio
     async def test_a_model_call_may_still_name_an_invention_job(self, session: AsyncSession) -> None:
         """The widened FK must not have cost the invention pipeline its own provenance."""
-        from isekai_oracle.tests.helpers.invention import _make_job
-        from isekai_oracle.models.invention_job import JobStatus
-
         job_id = await _make_job(session, status=JobStatus.RUNNING)
 
         session.add(

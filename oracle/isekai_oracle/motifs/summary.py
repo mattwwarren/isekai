@@ -15,6 +15,7 @@ order, and the stream is sorted before it is folded -- the same discipline
 
 from __future__ import annotations
 
+import itertools
 from collections import Counter
 from collections.abc import Sequence
 
@@ -79,9 +80,7 @@ def _sequences(ordered: Sequence[Event]) -> str:
     description of play for a model to read, not an evaluator, and the motif
     grammar's own ``max_gap_ms`` is the model's to choose.
     """
-    pairs = Counter(
-        f"{first.verb.value}→{second.verb.value}" for first, second in zip(ordered, ordered[1:], strict=False)
-    )
+    pairs = Counter(f"{first.verb.value}→{second.verb.value}" for first, second in itertools.pairwise(ordered))
     ranked = sorted(pairs.items(), key=lambda item: (-item[1], item[0]))[:TOP_SEQUENCES]
     return "\n".join(["sequences", *(f"{pair}: {count}" for pair, count in ranked)])
 

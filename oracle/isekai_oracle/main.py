@@ -54,15 +54,15 @@ from isekai_oracle.core.pagination import configure_pagination
 from isekai_oracle.db.session import PoolConfig, create_db_engine, create_session_maker
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.engine import MotifEngine
-from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.services import actor_window_service, backfill_service, link_service
+from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
+from isekai_oracle.services import actor_window_service, backfill_service, link_service, mining_service
 from isekai_oracle.services.motif_tracker_service import load_all
 
 logger = logging.getLogger(__name__)
 
 
 async def _redrive_unfinished_jobs(app: FastAPI) -> None:
-    """Restart the invention and backfill jobs a previous process left unfinished.
+    """Restart the invention, backfill and mining jobs a previous process left unfinished.
 
     Unlike the lifespan's two state reloads, this logs and continues rather than
     re-raising: those guard database connectivity, where a failure means nothing
@@ -85,6 +85,13 @@ async def _redrive_unfinished_jobs(app: FastAPI) -> None:
         logger.info("Backfill jobs re-driven: %d", backfill_redriven)
     except Exception:
         logger.exception("Failed to re-drive unfinished backfill jobs on startup")
+
+    try:
+        async with app.state.async_session_maker() as session:
+            mining_redriven = await mining_service.redrive_unfinished(session)
+        logger.info("Mining jobs re-driven: %d", mining_redriven)
+    except Exception:
+        logger.exception("Failed to re-drive unfinished mining jobs on startup")
 
 
 @asynccontextmanager
@@ -148,12 +155,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         async with app.state.async_session_maker() as session:
             persisted = await load_all(session)
             persisted_windows = await actor_window_service.load_all(session)
+            mined = await load_mined_motifs(session)
         app.state.motif_engine = MotifEngine(load_shipped_motifs())
+        # Before the seeds, not after: seed_windows sizes each motif's window
+        # from the motifs currently loaded, so a mined motif added afterwards
+        # would come up with no window restored behind it.
+        app.state.motif_engine.add_motifs(mined)
         app.state.motif_engine.seed(persisted)
         app.state.motif_engine.seed_windows(persisted_windows)
         link_service.configure(app.state.motif_engine)
         logger.info("Motif tracker state reloaded: %d pairs", len(persisted))
         logger.info("Actor window state reloaded: %d actors", len(persisted_windows))
+        logger.info("Mined motifs loaded: %d", len(mined))
     except Exception as exc:
         db_url = str(settings.database_url).split("@")[-1]
         error_msg = f"Failed to reload motif tracker state on startup: {exc}. Check DATABASE_URL={db_url}"
@@ -172,7 +185,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     logger.info("Shutting down: draining in-flight invention jobs")
     try:
         await asyncio.wait_for(
-            asyncio.gather(invention_service.drain_jobs(), backfill_service.drain_jobs()),
+            asyncio.gather(
+                invention_service.drain_jobs(), backfill_service.drain_jobs(), mining_service.drain_jobs()
+            ),
             timeout=settings.shutdown_drain_timeout_s,
         )
     except TimeoutError:

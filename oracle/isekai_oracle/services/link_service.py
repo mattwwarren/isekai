@@ -35,8 +35,16 @@ from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine
-from isekai_oracle.services import credit_service, teaching_service
+
+# The modules, not their names, for mining_service in particular: it imports
+# this module back (it calls add_mined_motif when a motif activates), so the two
+# form a cycle. Importing the module and resolving the attribute at call time is
+# what makes that safe -- the same shape motifs/engine.py keeps for
+# motif_tracker_service -- and it is also what lets a suite monkeypatch
+# mining_service.maybe_schedule and have this module see the replacement.
+from isekai_oracle.services import credit_service, mining_service, teaching_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -224,6 +232,13 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     for actor in actors:
         _delivery_for(actor)
 
+    # A fifth step, on the windows rather than the events: mining asks what an
+    # actor keeps doing, which is a question about the accumulated window the
+    # engine already holds, not about this batch. Read from the engine rather
+    # than re-queried, because the engine's copy is the one every crossing was
+    # just judged against.
+    await _offer_windows_to_the_miner(session, actors)
+
     LOGGER.info(
         "link_events_ingested",
         extra={**get_logging_context(), "events": len(events), "crossings": len(crossings)},
@@ -265,8 +280,36 @@ async def _grants(
     return grants
 
 
+async def _offer_windows_to_the_miner(session: AsyncSession, actors: Iterable[str]) -> None:
+    """Hand each touched actor's window to ``mining_service``, and never fail the batch for it.
+
+    Mining is opportunistic; ingest is not. The frame this runs inside owes the
+    game its crossings and its grants, and a miner that fell over -- a model
+    that is down, a window that will not summarise -- must not cost the batch
+    either. Logged and swallowed per actor, so one bad window does not stop the
+    others being offered.
+    """
+    windows = _require_engine().actor_windows(actors)
+    for actor, events in windows.items():
+        try:
+            await mining_service.maybe_schedule(session, actor, events)
+        except Exception:
+            LOGGER.exception("mining_schedule_failed", extra={**get_logging_context(), "actor": actor})
+
+
 def _delivery_for(actor: str) -> ActorDelivery:
     return _STATE.delivery.setdefault(actor, ActorDelivery())
+
+
+def add_mined_motif(compiled: CompiledMotif) -> None:
+    """Start scoring a motif the miner just activated, on the engine the lifespan configured.
+
+    A pass-through, but not a pointless one: ``mining_service`` must not hold
+    the engine itself. The link owns the process-lifetime engine reference
+    (``configure``), and a second module reaching for it would be a second
+    place that could end up holding a different one.
+    """
+    _require_engine().add_motifs([compiled])
 
 
 def _require_engine() -> MotifEngine:

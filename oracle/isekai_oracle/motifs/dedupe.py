@@ -49,7 +49,4 @@ def canonical_pattern(motif: AnyMotif) -> str:
 def is_duplicate(candidate: AnyMotif, *, existing: Iterable[AnyMotif]) -> bool:
     """Whether ``candidate`` restates something in ``existing``, by id or by pattern."""
     canonical = canonical_pattern(candidate)
-    for motif in existing:
-        if motif.id == candidate.id or canonical_pattern(motif) == canonical:
-            return True
-    return False
+    return any(motif.id == candidate.id or canonical_pattern(motif) == canonical for motif in existing)

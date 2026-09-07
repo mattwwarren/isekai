@@ -49,7 +49,7 @@ from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, InventionJob
 from isekai_oracle.models.model_call import ModelCallOutcome
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
-from isekai_oracle.motifs.loader import shipped_motif
+from isekai_oracle.motifs.loader import resolve_motif
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
 from isekai_oracle.services import credit_service, motif_tracker_service
 from isekai_oracle.skills import validator
@@ -653,7 +653,10 @@ async def _prompt_input_for(
     """
     proficiencies = await credit_service.get_verb_proficiencies(session, crossing.actor)
     return PromptInput(
-        motif=shipped_motif(crossing.motif_id),
+        # Either of D-MOTIF's two sources: since C3 a crossing can name a
+        # model-mined motif, and a shipped-only lookup would fail every
+        # invention the miner's own work produced.
+        motif=await resolve_motif(session, crossing.motif_id),
         existing_skills=await _existing_skills(session, crossing.actor),
         attribute_profile=attribute_means(proficiencies),
         world_flavor=settings.world_flavor,

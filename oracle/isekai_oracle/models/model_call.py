@@ -59,13 +59,32 @@ class ModelCallClientKind(enum.StrEnum):
 
 
 class ModelCallBase(SQLModel):
-    job_id: UUID = Field(
+    job_id: UUID | None = Field(
+        default=None,
         sa_column=sa.Column(
             sa.UUID(as_uuid=True),
             sa.ForeignKey("invention_job.id", ondelete="CASCADE"),
-            nullable=False,
-        )
+            nullable=True,
+        ),
     )
+    """The invention job this call belongs to, or ``None`` for a mining call."""
+    mining_job_id: UUID | None = Field(
+        default=None,
+        sa_column=sa.Column(
+            sa.UUID(as_uuid=True),
+            sa.ForeignKey("mining_job.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
+    )
+    """The mining job this call belongs to, or ``None`` for an invention call.
+
+    Two nullable FKs rather than one nullable job id plus a discriminator: each
+    column keeps a real foreign key, so a row can never name a job that is not
+    there. Exactly one of the two is set, and that invariant is enforced in
+    Python (``invention.model_calls.CallProvenance``) rather than as a DB CHECK,
+    matching the convention the rest of this schema keeps -- ``model``/``base_url``
+    are nulled the same way.
+    """
     client_kind: ModelCallClientKind = Field(
         sa_column=sa.Column(
             sa.Enum(
@@ -108,4 +127,7 @@ class ModelCallBase(SQLModel):
 class ModelCall(TimestampedTable, ModelCallBase, table=True):
     __tablename__ = "model_call"
 
-    __table_args__ = (sa.Index("ix_model_call_job_id", "job_id"),)
+    __table_args__ = (
+        sa.Index("ix_model_call_job_id", "job_id"),
+        sa.Index("ix_model_call_mining_job_id", "mining_job_id"),
+    )

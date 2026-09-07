@@ -34,7 +34,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from uuid import UUID
 
 import httpx
@@ -112,13 +112,19 @@ class CallProvenance:
     Gathered rather than passed as seven parameters because they are one thing:
     the answer to "which job, asking what, of which client". Only ``prompt``,
     ``response``, ``latency_ms``, ``outcome`` and ``attempt`` vary per row.
+
+    Exactly one of ``job_id``/``mining_job_id`` is set: a call is asked either
+    to invent a skill or to mine a motif, never both. Checked below rather than
+    as a database CHECK, matching how ``model``/``base_url`` are handled -- one
+    place that knows what a coherent row looks like.
     """
 
-    job_id: UUID
     client_kind: ModelCallClientKind
     motif_id: str
     event_ids: Sequence[str]
     prompt_hash: str
+    job_id: UUID | None = None
+    mining_job_id: UUID | None = None
     model: str | None = None
     base_url: str | None = None
 
@@ -129,6 +135,9 @@ class CallProvenance:
         recorded row that named a model would claim a capture that never
         happened, and nothing downstream could tell.
         """
+        if (self.job_id is None) == (self.mining_job_id is None):
+            msg = "a model call belongs to exactly one of an invention job or a mining job"
+            raise ValueError(msg)
         if self.client_kind is not ModelCallClientKind.LIVE:
             object.__setattr__(self, "model", None)
             object.__setattr__(self, "base_url", None)
@@ -149,17 +158,40 @@ class RecordingModelClient:
         inner: ModelClient,
         provenance: CallProvenance,
         session_maker: async_sessionmaker[AsyncSession] | None = None,
+        malformed_check: Callable[[str], bool] | None = None,
     ) -> None:
         self._inner = inner
         self._provenance = provenance
         self._session_maker = session_maker
+        self._malformed_check = malformed_check
 
         self.attempts = 0
         self.last_outcome: ModelCallOutcome | None = None
 
+    def _is_reply_malformed(self, raw: str) -> bool:
+        """Whether ``raw`` answers the question this call actually asked.
+
+        Pluggable because ``MALFORMED`` means "the model did not answer in the
+        shape asked for", and the two pipelines ask for documents in two
+        different grammars. Left defaulting to the skill parse so every existing
+        caller behaves exactly as it did; a mining call passes the motif check
+        instead. Without this, every mining reply would be recorded ``MALFORMED``
+        -- a well-formed motif is not a skill document -- which would both
+        corrupt ``model_calls_total`` and make the counter unreadable as
+        evidence about the model.
+        """
+        provenance = self._provenance
+        if self._malformed_check is not None:
+            return self._malformed_check(raw)
+        return _is_malformed(
+            raw,
+            motif_id=provenance.motif_id,
+            event_ids=provenance.event_ids,
+            prompt_hash=provenance.prompt_hash,
+        )
+
     async def complete(self, prompt: str) -> str:
         self.attempts += 1
-        provenance = self._provenance
         started = time.perf_counter()
         try:
             raw = await self._inner.complete(prompt)
@@ -168,13 +200,7 @@ class RecordingModelClient:
             raise
 
         elapsed = time.perf_counter() - started
-        malformed = _is_malformed(
-            raw,
-            motif_id=provenance.motif_id,
-            event_ids=provenance.event_ids,
-            prompt_hash=provenance.prompt_hash,
-        )
-        outcome = ModelCallOutcome.MALFORMED if malformed else ModelCallOutcome.OK
+        outcome = ModelCallOutcome.MALFORMED if self._is_reply_malformed(raw) else ModelCallOutcome.OK
         await self._record(prompt, raw, outcome, elapsed)
         return raw
 
@@ -200,6 +226,7 @@ class RecordingModelClient:
                 session.add(
                     ModelCall(
                         job_id=provenance.job_id,
+                        mining_job_id=provenance.mining_job_id,
                         client_kind=provenance.client_kind,
                         model=provenance.model,
                         base_url=provenance.base_url,
@@ -221,6 +248,7 @@ class RecordingModelClient:
                 extra={
                     **get_logging_context(),
                     "job_id": str(provenance.job_id),
+                    "mining_job_id": str(provenance.mining_job_id),
                     "attempt": self.attempts,
                     "outcome": outcome.value,
                 },
@@ -234,6 +262,7 @@ class RecordingModelClient:
             extra={
                 **get_logging_context(),
                 "job_id": str(provenance.job_id),
+                "mining_job_id": str(provenance.mining_job_id),
                 "attempt": self.attempts,
                 "outcome": outcome.value,
                 "latency_ms": latency_ms,
