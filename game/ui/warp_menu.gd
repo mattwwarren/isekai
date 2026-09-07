@@ -51,7 +51,7 @@ func refresh() -> void:
 		child.queue_free()
 	if arena == null:
 		return
-	var keys: Array = arena.visited_checkpoints.keys()
+	var keys: Array = arena.floor_state.visited_checkpoints.keys()
 	keys.sort_custom(_before)
 	for key: String in keys:
 		_keys.append(key)
