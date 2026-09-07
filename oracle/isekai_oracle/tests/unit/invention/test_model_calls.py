@@ -12,6 +12,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from isekai_oracle.invention import model_calls
 from isekai_oracle.invention.client import LiveModelClient, RecordedModelClient
 from isekai_oracle.invention.model_calls import (
     _classify_client_kind,
@@ -86,13 +87,9 @@ class TestClassifyClientKind:
 
 class TestRetryPolicyIsDocumented:
     def test_the_malformed_round_is_one_extra_pass(self) -> None:
-        from isekai_oracle.invention import model_calls
-
         assert model_calls.MALFORMED_RETRY_ROUNDS == 1
 
     def test_the_module_documents_the_policy_it_implements(self) -> None:
-        from isekai_oracle.invention import model_calls
-
         assert model_calls.__doc__ is not None
         assert "malformed" in model_calls.__doc__.lower()
 

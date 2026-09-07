@@ -78,10 +78,14 @@ async def _persist_call(
     client_kind: ModelCallClientKind,
     outcome: ModelCallOutcome = ModelCallOutcome.OK,
     actor: str = "player:record",
-    prompt: str = PROMPT,
     response: str | None = RESPONSE,
-    model: str | None = "qwen3.8-27b",
 ) -> UUID:
+    """A job row and one ``model_call`` row against it, as a live run would have left them.
+
+    ``model``/``base_url`` follow ``client_kind`` here the same way
+    ``CallProvenance`` makes them follow it in production, so a row built by
+    this helper and a row written by the pipeline have the same shape.
+    """
     job = InventionJob(
         actor=actor,
         motif_id=MOTIF_ID,
@@ -92,14 +96,15 @@ async def _persist_call(
     await session.commit()
     await session.refresh(job)
 
+    live = client_kind is ModelCallClientKind.LIVE
     session.add(
         ModelCall(
             job_id=job.id,
             client_kind=client_kind,
-            model=model,
-            base_url="http://192.0.2.10:1234/v1" if client_kind is ModelCallClientKind.LIVE else None,
-            prompt_hash=prompt_key(prompt),
-            prompt=prompt,
+            model="qwen3.8-27b" if live else None,
+            base_url="http://192.0.2.10:1234/v1" if live else None,
+            prompt_hash=prompt_key(PROMPT),
+            prompt=PROMPT,
             response=response,
             latency_ms=12.5,
             outcome=outcome,
@@ -170,9 +175,7 @@ class TestJobMode:
         assert kind.value in captured.out + captured.err
 
     @pytest.mark.asyncio
-    async def test_a_job_with_no_successful_call_is_an_error(
-        self, session: AsyncSession, tmp_path: Path
-    ) -> None:
+    async def test_a_job_with_no_successful_call_is_an_error(self, session: AsyncSession, tmp_path: Path) -> None:
         job_id = await _persist_call(
             session,
             client_kind=ModelCallClientKind.LIVE,

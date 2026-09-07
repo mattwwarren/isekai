@@ -37,13 +37,14 @@ from isekai_oracle.domain.credit import attribute_means
 from isekai_oracle.invention.client import LiveModelClient, ModelClient, RecordedModelClient, prompt_key
 from isekai_oracle.invention.model_calls import (
     MALFORMED_RETRY_ROUNDS,
+    CallProvenance,
     RecordingModelClient,
     _classify_client_kind,
 )
 from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
 from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, InventionJob, JobStatus
-from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallOutcome
+from isekai_oracle.models.model_call import ModelCallOutcome
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.motifs.loader import shipped_motif
@@ -313,16 +314,20 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
 
     client = model_client or default_model_client()
     client_kind = _classify_client_kind(client)
-    live = client_kind is ModelCallClientKind.LIVE
     recorder = RecordingModelClient(
         client,
-        job_id=job_id,
-        client_kind=client_kind,
-        model=settings.oracle_model_name if live else None,
-        base_url=settings.oracle_model_base_url if live else None,
-        motif_id=motif_id,
-        event_ids=crossing.event_ids,
-        prompt_hash=prompt_hash,
+        # ``model``/``base_url`` are passed unconditionally and nulled by
+        # ``CallProvenance`` for anything but a live client, so the "an endpoint
+        # only appears on a real capture" rule has one home rather than two.
+        CallProvenance(
+            job_id=job_id,
+            client_kind=client_kind,
+            motif_id=motif_id,
+            event_ids=crossing.event_ids,
+            prompt_hash=prompt_hash,
+            model=settings.oracle_model_name,
+            base_url=settings.oracle_model_base_url,
+        ),
     )
     async with _model_call_semaphore():
         raw, attempts, transport_error = await _complete_with_provenance(recorder, prompt)

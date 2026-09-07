@@ -39,7 +39,6 @@ from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_ski
 from isekai_oracle.tests.helpers.invention import (
     WORLD_FLAVOR,
     StubClient,
-    _Client,
     _reload,
     _run_one,
     _serve,

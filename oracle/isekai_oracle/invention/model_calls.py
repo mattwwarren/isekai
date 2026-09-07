@@ -31,6 +31,7 @@ of its own.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import time
 from collections.abc import Sequence
@@ -96,6 +97,36 @@ def _classify_client_kind(client: ModelClient) -> ModelCallClientKind:
     return ModelCallClientKind.STUB
 
 
+@dataclasses.dataclass(frozen=True)
+class CallProvenance:
+    """Everything a ``model_call`` row carries that is the same for every attempt on one job.
+
+    Gathered rather than passed as seven parameters because they are one thing:
+    the answer to "which job, asking what, of which client". Only ``prompt``,
+    ``response``, ``latency_ms``, ``outcome`` and ``attempt`` vary per row.
+    """
+
+    job_id: UUID
+    client_kind: ModelCallClientKind
+    motif_id: str
+    event_ids: Sequence[str]
+    prompt_hash: str
+    model: str | None = None
+    base_url: str | None = None
+
+    def __post_init__(self) -> None:
+        """Null the endpoint for anything but a live call, and freeze the event window.
+
+        Enforced here rather than trusted to the caller: a fixture built from a
+        recorded row that named a model would claim a capture that never
+        happened, and nothing downstream could tell.
+        """
+        if self.client_kind is not ModelCallClientKind.LIVE:
+            object.__setattr__(self, "model", None)
+            object.__setattr__(self, "base_url", None)
+        object.__setattr__(self, "event_ids", list(self.event_ids))
+
+
 class RecordingModelClient:
     """A ``ModelClient`` that writes one ``model_call`` row per attempt it forwards.
 
@@ -108,28 +139,11 @@ class RecordingModelClient:
     def __init__(
         self,
         inner: ModelClient,
-        *,
-        job_id: UUID,
-        client_kind: ModelCallClientKind,
-        model: str | None,
-        base_url: str | None,
-        motif_id: str,
-        event_ids: Sequence[str],
-        prompt_hash: str,
+        provenance: CallProvenance,
         session_maker: async_sessionmaker[AsyncSession] | None = None,
     ) -> None:
         self._inner = inner
-        self._job_id = job_id
-        self._client_kind = client_kind
-        # Enforced here, not only at the call site: a fixture built from a
-        # recorded row that named a model would claim a capture that never
-        # happened, and nothing downstream could tell.
-        live = client_kind is ModelCallClientKind.LIVE
-        self._model = model if live else None
-        self._base_url = base_url if live else None
-        self._motif_id = motif_id
-        self._event_ids = list(event_ids)
-        self._prompt_hash = prompt_hash
+        self._provenance = provenance
         self._session_maker = session_maker
 
         self.attempts = 0
@@ -137,6 +151,7 @@ class RecordingModelClient:
 
     async def complete(self, prompt: str) -> str:
         self.attempts += 1
+        provenance = self._provenance
         started = time.perf_counter()
         try:
             raw = await self._inner.complete(prompt)
@@ -146,7 +161,10 @@ class RecordingModelClient:
 
         elapsed = time.perf_counter() - started
         malformed = _is_malformed(
-            raw, motif_id=self._motif_id, event_ids=self._event_ids, prompt_hash=self._prompt_hash
+            raw,
+            motif_id=provenance.motif_id,
+            event_ids=provenance.event_ids,
+            prompt_hash=provenance.prompt_hash,
         )
         outcome = ModelCallOutcome.MALFORMED if malformed else ModelCallOutcome.OK
         await self._record(prompt, raw, outcome, elapsed)
@@ -154,24 +172,25 @@ class RecordingModelClient:
 
     async def _record(self, prompt: str, response: str | None, outcome: ModelCallOutcome, elapsed: float) -> None:
         self.last_outcome = outcome
+        provenance = self._provenance
         latency_ms = elapsed * 1000.0
 
         session_maker = self._session_maker or db_session.async_session_maker
         async with session_maker() as session:
             session.add(
                 ModelCall(
-                    job_id=self._job_id,
-                    client_kind=self._client_kind,
-                    model=self._model,
-                    base_url=self._base_url,
-                    prompt_hash=self._prompt_hash,
+                    job_id=provenance.job_id,
+                    client_kind=provenance.client_kind,
+                    model=provenance.model,
+                    base_url=provenance.base_url,
+                    prompt_hash=provenance.prompt_hash,
                     prompt=prompt,
                     response=response,
                     latency_ms=latency_ms,
                     outcome=outcome,
                     attempt=self.attempts,
-                    motif_id=self._motif_id,
-                    event_ids=self._event_ids,
+                    motif_id=provenance.motif_id,
+                    event_ids=list(provenance.event_ids),
                 )
             )
             await session.commit()
@@ -182,11 +201,11 @@ class RecordingModelClient:
             "model_call",
             extra={
                 **get_logging_context(),
-                "job_id": str(self._job_id),
+                "job_id": str(provenance.job_id),
                 "attempt": self.attempts,
                 "outcome": outcome.value,
                 "latency_ms": latency_ms,
-                "client_kind": self._client_kind.value,
-                "motif_id": self._motif_id,
+                "client_kind": provenance.client_kind.value,
+                "motif_id": provenance.motif_id,
             },
         )

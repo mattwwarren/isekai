@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Sequence
-from typing import Any
 from uuid import UUID
 
 import httpx
@@ -30,7 +29,8 @@ from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.core.metrics import model_call_latency_seconds, model_calls_total
 from isekai_oracle.invention import model_calls, service
-from isekai_oracle.invention.model_calls import RecordingModelClient
+from isekai_oracle.invention.client import ModelClient
+from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.effects import make_skill_doc
@@ -82,7 +82,7 @@ async def _calls(session: AsyncSession, job_id: UUID) -> list[ModelCall]:
 
 
 def _recorder(
-    inner: Any,
+    inner: ModelClient,
     job_id: UUID,
     *,
     client_kind: ModelCallClientKind = ModelCallClientKind.STUB,
@@ -91,13 +91,15 @@ def _recorder(
 ) -> RecordingModelClient:
     return RecordingModelClient(
         inner,
-        job_id=job_id,
-        client_kind=client_kind,
-        model=model,
-        base_url=base_url,
-        motif_id=MOTIF_ID,
-        event_ids=EVENT_IDS,
-        prompt_hash=PROMPT_HASH,
+        CallProvenance(
+            job_id=job_id,
+            client_kind=client_kind,
+            motif_id=MOTIF_ID,
+            event_ids=EVENT_IDS,
+            prompt_hash=PROMPT_HASH,
+            model=model,
+            base_url=base_url,
+        ),
     )
 
 
@@ -249,9 +251,7 @@ class TestModelAndBaseUrlAreLiveOnly:
 
 class TestMetricsAndLogging:
     @pytest.mark.asyncio
-    async def test_each_outcome_moves_its_own_counter_and_the_latency_histogram(
-        self, session: AsyncSession
-    ) -> None:
+    async def test_each_outcome_moves_its_own_counter_and_the_latency_histogram(self, session: AsyncSession) -> None:
         job_id = await _job_row(session)
         before_ok = _counter_value(ModelCallOutcome.OK)
         before_timeout = _counter_value(ModelCallOutcome.TIMEOUT)
