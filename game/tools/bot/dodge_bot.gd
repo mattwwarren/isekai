@@ -28,6 +28,18 @@ extends Node
 const DEFAULT_FRAMES := 3600
 const DEFAULT_SEED := 1
 const PHYSICS_FPS := 60.0
+## Every action `_press` can put down. The one shared source of truth for the
+## bot's pressable vocabulary, so a test that force-releases them (guarding
+## against the cross-suite `Input`-leak this bot's own suite once shipped)
+## cannot silently fall out of sync with a verb added here.
+const PRESSABLE_ACTIONS: Array[String] = [
+	"dodge",
+	"strike",
+	"move_left",
+	"move_right",
+	"move_up",
+	"move_down",
+]
 ## How far the bot looks for something to fight. Wider than any verb's reach and
 ## wider than the square's own 320px aggro radius, so the bot commits to closing
 ## before the square has noticed it.

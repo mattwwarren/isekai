@@ -17,21 +17,6 @@ const IN_REACH_PX := 40.0
 ## is the one case the seeded generator decides.
 const OUT_OF_REACH_PX := 200.0
 const DETERMINISM_FRAMES := 120
-## Every action `DodgeBot._press` can put down. A press is process-global `Input`
-## state that only the *next* `step()` releases, and the last `step()` of a test
-## never gets one — so a bot mid-hold when its test ends would leave a key down
-## for every suite that runs after this one, and their bodies would walk on
-## their own. Released here rather than on the bot because it is this suite that
-## stops calling `step()`.
-const BOT_ACTIONS: Array[String] = [
-	"dodge",
-	"strike",
-	"move_left",
-	"move_right",
-	"move_up",
-	"move_down",
-]
-
 var _player: PlayerActor
 var _enemy: EnemySquare
 var _bot: DodgeBot
@@ -49,7 +34,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	for action in BOT_ACTIONS:
+	for action in DodgeBot.PRESSABLE_ACTIONS:
 		Input.action_release(action)
 	EventSink.clear()
 
@@ -58,7 +43,7 @@ func after_test() -> void:
 ## here and only surfaced as a body drifting in an unrelated suite, so the frame
 ## a held action survives a test is the frame this says so.
 func _assert_no_action_is_still_held() -> void:
-	for action in BOT_ACTIONS:
+	for action in DodgeBot.PRESSABLE_ACTIONS:
 		(
 			assert_bool(Input.is_action_pressed(action))
 			. override_failure_message("%s was left held by an earlier test" % action)
