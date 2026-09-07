@@ -11,6 +11,9 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/db-url.sh
+. "${REPO_ROOT}/scripts/db-url.sh"
+
 GODOT="${GODOT:-godot}"
 ORACLE_PORT="${ORACLE_PORT:-8000}"
 ORACLE_URL="http://127.0.0.1:${ORACLE_PORT}"
@@ -23,6 +26,10 @@ WORLD="${WORLD:-world-1}"
 BOT_FRAMES="${BOT_FRAMES:-3600}"
 BOT_SEED="${BOT_SEED:-1}"
 HEALTH_TRIES="${HEALTH_TRIES:-60}"
+# A database of the loop's own, not the container's `app`: that one is where a
+# dev session's half-finished experiments live, and a test that shares state
+# with them is a test that can be poisoned by one.
+LOOP_DB_NAME="${LOOP_DB_NAME:-isekai_loop}"
 
 ORACLE_PID=""
 
@@ -40,10 +47,31 @@ trap cleanup EXIT INT TERM
 
 if [ "${SKIP_DB_UP:-0}" != "1" ]; then
   "${REPO_ROOT}/scripts/db-up.sh"
+  # `app` is the only database the image creates for itself, so the loop's own
+  # has to be asked for. `psql` runs inside the container, so the host needs no
+  # client of its own.
+  if [ -z "$(docker exec "${DB_CONTAINER_NAME}" psql -U "${DB_USER}" -d postgres \
+    -tAc "SELECT 1 FROM pg_database WHERE datname = '${LOOP_DB_NAME}'")" ]; then
+    echo "loop: creating database ${LOOP_DB_NAME}"
+    docker exec "${DB_CONTAINER_NAME}" createdb -U "${DB_USER}" "${LOOP_DB_NAME}"
+  fi
+  DATABASE_URL="$(isekai_db_url "${LOOP_DB_NAME}")"
+elif [ -z "${DATABASE_URL:-}" ]; then
+  # SKIP_DB_UP means somebody else's Postgres -- CI's service container -- and
+  # only they know where it is. Guessing lands on the oracle's `localhost:5432`
+  # default, which is exactly the address this script must never assume.
+  echo "loop: SKIP_DB_UP=1 requires DATABASE_URL to be set (see the loop job in .github/workflows/ci.yml)" >&2
+  exit 2
 fi
+# Exported before any oracle command, and never left to the oracle's own
+# default: `alembic` and `uvicorn` below both read it, and a default that
+# happens to point at another project's database is the bug this guards.
+export DATABASE_URL
+echo "loop: oracle database ${DATABASE_URL}"
 
 cd "${REPO_ROOT}/oracle"
 uv sync --frozen
+isekai_require_repo_revision
 uv run alembic upgrade head
 # Nothing triggers floor 0's generation on its own -- entering a floor builds the
 # one below it -- so a game pointed at a fresh oracle would 404 and build nothing.

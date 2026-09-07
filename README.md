@@ -65,6 +65,16 @@ scripts/loop-test.sh
 This is what CI runs (`.github/workflows/ci.yml`, the `loop` job). No test in
 this repo ever reaches a live model.
 
+It runs in a database of its own, `isekai_loop`, so a loop run and a demo
+session never share state. Both scripts take the Postgres they start as the
+one they connect to, and refuse to run against a database whose migration
+history is not this repo's — if 5432 is already busy on your machine, set
+`HOST_PORT` and the whole chain follows it:
+
+```
+HOST_PORT=5433 scripts/loop-test.sh
+```
+
 ## Where things live
 
 - `contract/` — the JSON Schema and golden fixtures both processes validate

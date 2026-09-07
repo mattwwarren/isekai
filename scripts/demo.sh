@@ -22,6 +22,9 @@ if [ "$#" -lt 1 ]; then
 fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/db-url.sh
+. "${REPO_ROOT}/scripts/db-url.sh"
+
 MODEL_BASE_URL="$1"
 GODOT="${GODOT:-godot}"
 ORACLE_PORT="${ORACLE_PORT:-8000}"
@@ -46,9 +49,18 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 "${REPO_ROOT}/scripts/db-up.sh"
+# Derived from the container that just came up, not left to the oracle's
+# `localhost:5432` default: with HOST_PORT moved off 5432 those are two
+# different databases, and the second one belongs to somebody else. The demo
+# keeps the container's own `app` database -- unlike the loop test, this is a
+# session you come back to, and the skills you earned should still be there.
+DATABASE_URL="$(isekai_db_url)"
+export DATABASE_URL
+echo "demo: oracle database ${DATABASE_URL}"
 
 cd "${REPO_ROOT}/oracle"
 uv sync --frozen
+isekai_require_repo_revision
 uv run alembic upgrade head
 # Entering a floor builds the one below it, so nothing builds floor 0 unless
 # somebody asks for it first.
