@@ -169,6 +169,25 @@ func test_an_ack_prunes_the_replay_after_a_drop() -> void:
 	assert_int(_sent_event_count("event-acked")).is_equal(0)
 
 
+func test_receiving_an_ack_frame_never_queues_an_ack_in_reply() -> void:
+	_connect()
+
+	# Watermark 1 covers the connect hello, so anything still buffered after this
+	# is something `receive_frame` itself queued.
+	OracleLink.receive_frame(_ack_frame(3, 1))
+
+	(
+		assert_dict(_first_of_type(OracleLink.buffer().pending(), "ack"))
+		. override_failure_message("acking an ack would ack-of-ack forever")
+		. is_empty()
+	)
+	(
+		assert_int(OracleLink.buffer().last_ack())
+		. override_failure_message("the ack must still advance the inbound watermark")
+		. is_equal(3)
+	)
+
+
 func test_a_grant_frame_reaches_the_skill_ledger() -> void:
 	_connect()
 
