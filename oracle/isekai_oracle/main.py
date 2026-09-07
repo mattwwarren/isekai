@@ -67,18 +67,24 @@ async def _redrive_unfinished_jobs(app: FastAPI) -> None:
     Unlike the lifespan's two state reloads, this logs and continues rather than
     re-raising: those guard database connectivity, where a failure means nothing
     else will work either, while one undriveable job is a job, not a broken
-    oracle, and must not hold the service down. Both tables share the one
+    oracle, and must not hold the service down. Each table gets its own
     try/except for that same reason -- an undriveable batch of one kind must not
-    stop the other kind from being re-driven any more than it stops the service.
+    abort the other kind's redrive, and the log naming which one failed is what
+    a shared try/except would have thrown away.
     """
     try:
         async with app.state.async_session_maker() as session:
             redriven = await invention_service.redrive_unfinished(session)
-            backfill_redriven = await backfill_service.redrive_unfinished(session)
         logger.info("Invention jobs re-driven: %d", redriven)
+    except Exception:
+        logger.exception("Failed to re-drive unfinished invention jobs on startup")
+
+    try:
+        async with app.state.async_session_maker() as session:
+            backfill_redriven = await backfill_service.redrive_unfinished(session)
         logger.info("Backfill jobs re-driven: %d", backfill_redriven)
     except Exception:
-        logger.exception("Failed to re-drive unfinished jobs on startup")
+        logger.exception("Failed to re-drive unfinished backfill jobs on startup")
 
 
 @asynccontextmanager
@@ -165,8 +171,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # an unawaited-task exception instead of shutting down cleanly.
     logger.info("Shutting down: draining in-flight invention jobs")
     try:
-        await asyncio.wait_for(invention_service.drain_jobs(), timeout=settings.shutdown_drain_timeout_s)
-        await asyncio.wait_for(backfill_service.drain_jobs(), timeout=settings.shutdown_drain_timeout_s)
+        await asyncio.wait_for(
+            asyncio.gather(invention_service.drain_jobs(), backfill_service.drain_jobs()),
+            timeout=settings.shutdown_drain_timeout_s,
+        )
     except TimeoutError:
         logger.warning("Jobs did not drain before the shutdown timeout; abandoning them")
 
