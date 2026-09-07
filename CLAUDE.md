@@ -53,7 +53,11 @@ cross-cutting config.
 - Playtest capture (a scripted run, as frames — needs a display, not headless):
   `godot --path game res://tools/play/play_main.tscn --write-movie <dir>/f.png --fixed-fps 30 --quit-after 420`
 - Oracle: `uv`, `ruff check`, `mypy --strict`, `pytest`. Postgres in a local
-  docker container per the template's quickstart.
+  docker container per the template's quickstart. Run every gate from the
+  `oracle/` root (`uv run ruff format --check .`, `uv run ruff check .`), never
+  scoped to `isekai_oracle/`: alembic writes migrations in its own quote
+  style, and two tickets have failed CI on an unformatted migration that the
+  package-scoped check never saw. `uv run alembic heads` must print one head.
 - Contract lint/type gate: `uv tool run ruff check contract/scripts`,
   `uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts`.
 - Local model: LM Studio, OpenAI-compatible, on the home LAN. The host is on
