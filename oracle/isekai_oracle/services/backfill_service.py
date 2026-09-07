@@ -10,7 +10,11 @@ each appending their own replacement to the same floor.
 
 Model calls go through ``invention.service``'s semaphore rather than one of
 their own: the cap exists because a local model stampedes, and the model does
-not care which table asked.
+not care which table asked. They are wrapped in ``RecordingModelClient`` for
+the same reason -- D-LLM asks every model round-trip for a ``model_call`` row,
+and a pipeline missing from that table is invisible to every audit built on
+it. The window a backfill row carries is the body and the floor it fell on,
+since a death is what this pipeline is asked about; there is no motif.
 
 Work runs in a task with a session of its own, mirroring ``invention.service``:
 a job failing must not roll back the link frame that reported the death.
