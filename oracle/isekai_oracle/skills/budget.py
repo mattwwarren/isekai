@@ -96,7 +96,7 @@ def resolve_budget(effects: Sequence[Effect], budget: float) -> BudgetResolution
 
     def scaled(factor: float) -> list[Effect]:
         return [
-            neutral if is_pinned else _scaled_toward_neutral(effect, factor)
+            neutral if is_pinned else scale_toward_neutral(effect, factor)
             for effect, neutral, is_pinned in zip(effects, floor, pinned, strict=True)
         ]
 
@@ -146,10 +146,17 @@ def _add_power(effect: SimpleEffect) -> float:
 
 
 def _at_neutral(effect: Effect) -> Effect:
-    return _scaled_toward_neutral(effect, 0.0)
+    return scale_toward_neutral(effect, 0.0)
 
 
-def _scaled_toward_neutral(effect: Effect, factor: float) -> Effect:
+def scale_toward_neutral(effect: Effect, factor: float) -> Effect:
+    """Move one effect ``factor`` of the way from neutral back to its authored value.
+
+    Public because A6's proficiency scaling needs exactly this arithmetic at a
+    fixed factor. Neutral is the least powerful *legal* value, so any factor in
+    ``[0, 1]`` lands inside the clamp -- which is what lets a caller scale a
+    validated skill without re-running the clamp check.
+    """
     if isinstance(effect, SimpleEffect):
         neutral = NEUTRAL_MULTIPLIER if effect.op is EffectOp.MUL else NEUTRAL_ADDEND
         return effect.model_copy(update={"value": _toward(effect.value, neutral, factor)})

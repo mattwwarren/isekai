@@ -70,6 +70,91 @@ func test_insufficient_stamina_still_emits_a_failure() -> void:
 	assert_array(EventSink.events()).has_size(1)
 
 
+## `_gate()` answers whether a verb may run; `_gate_fail_reason()` answers why it
+## may not. They are two readings of one decision, so the only way they can be
+## trusted together is if they consult the same predicates in the same order —
+## which is what these four sub-cases actually pin. A reason that disagreed with
+## the outcome would arm the wrong feedback for a refusal that happened for some
+## other reason entirely.
+func test_gate_fail_reason_matches_gate_outcome_for_every_gate_condition() -> void:
+	var spec := _player.verb_controller.verb_params.get_spec("persuade")
+	for reason: String in ["staggered", "cooldown", "stamina", "range"]:
+		_clear_every_gate_condition()
+		_arm_gate_condition(reason)
+		(
+			assert_str(_player.verb_controller._gate("persuade", spec, _enemy))
+			. override_failure_message("a %s caster must not pass the gate" % reason)
+			. is_equal("fail")
+		)
+		(
+			assert_str(_player.verb_controller._gate_fail_reason("persuade", spec, _enemy))
+			. override_failure_message(
+				"the gate refused on %s, so the reason query has to say so too" % reason
+			)
+			. is_equal(reason)
+		)
+
+
+## The canonical copy of the R5 case; `test_social_rings.gd` keeps a thin
+## visual-layer re-check of the same press. `Event.outcome` is a strict contract
+## enum, so a refusal that now carries a *reason* still has to emit exactly the
+## `fail` this suite's `test_insufficient_stamina_still_emits_a_failure` already
+## pins — the reason is a sibling query, never a widening of the outcome.
+func test_a_stamina_gated_social_press_reports_stamina_and_keeps_the_fail_outcome() -> void:
+	var spec := _player.verb_controller.verb_params.get_spec("persuade")
+	_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
+
+	(
+		assert_str(_player.verb_controller._gate_fail_reason("persuade", spec, _enemy))
+		. override_failure_message("an in-range, off-cooldown, unstaggered caster fails on stamina")
+		. is_equal("stamina")
+	)
+
+	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": _enemy})
+	assert_str(event["outcome"]).is_equal("fail")
+	(
+		assert_array(ContractLoader.validate("event", event))
+		. override_failure_message("a refused social verb still owes the record a valid Event")
+		. is_empty()
+	)
+	(
+		assert_array(EventSink.events())
+		. override_failure_message("one press is one Event, refused or not")
+		. has_size(1)
+	)
+	(
+		assert_int(_enemy.last_social_at_ms)
+		. override_failure_message("the breadcrumb is stamped past the gate or not at all")
+		. is_equal(0)
+	)
+	(
+		assert_object(_enemy.verb_telegraph_component.active_social_ring())
+		. override_failure_message("a verb the gate refused must draw nothing (R4)")
+		. is_null()
+	)
+
+
+## Every condition off, so each sub-case above arms exactly the one it names and
+## the ordering `_gate_fail_reason()` walks is what decides the answer.
+func _clear_every_gate_condition() -> void:
+	_player.stagger_until_ms = 0
+	_player.cooldowns.clear()
+	_player.stamina_component.reset()
+	_enemy.global_position = Vector2(40.0, 0.0)
+
+
+func _arm_gate_condition(reason: String) -> void:
+	match reason:
+		"staggered":
+			_player.stagger(5000)
+		"cooldown":
+			_player.cooldowns["persuade"] = Time.get_ticks_msec() + 5000
+		"stamina":
+			_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
+		"range":
+			_enemy.global_position = Vector2(5000.0, 0.0)
+
+
 func test_out_of_range_still_emits_a_failure() -> void:
 	_enemy.global_position = Vector2(5000.0, 0.0)
 	var event: Dictionary = _player.verb_controller.resolve("strike", {"target": _enemy})

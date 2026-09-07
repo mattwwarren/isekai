@@ -20,6 +20,8 @@ class ActorProgress(SQLModel, table=True):
 
     actor: str = Field(primary_key=True)
     last_seen_floor: int = Field(default=0, nullable=False)
+    pending_decay: float = Field(default=0.0, nullable=False)
+    """Proficiency owed by a death and not yet distributed (A6). Zero means settled."""
     updated_at: datetime = Field(
         sa_type=sa.DateTime(timezone=True),
         sa_column_kwargs={

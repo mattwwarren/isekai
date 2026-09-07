@@ -1,0 +1,7 @@
+{
+  "_reason": "pending_decay exceeds the 60-point cap that stops one deep death erasing a whole build.",
+  "actor": "player:1",
+  "floor": 40,
+  "pending_decay": 240.0,
+  "skills": []
+}

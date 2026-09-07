@@ -1,0 +1,5 @@
+{
+  "_reason": "A negative share would credit proficiency out of a decay, turning death into a reward.",
+  "actor": "player:1",
+  "distribution": { "skill:answering-step": -3.0 }
+}

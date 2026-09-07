@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isekai.invalid/contract/decay_debt.json",
+  "title": "DecayDebt",
+  "description": "What a death costs in skill proficiency, and the skills the debt may be taken from (D-DEATH). The oracle states the debt; the player answers it with a DecayDistribution.",
+  "type": "object",
+  "properties": {
+    "actor": { "type": "string", "minLength": 1 },
+    "floor": { "type": "integer", "minimum": 0 },
+    "pending_decay": {
+      "description": "Proficiency points owed. Capped so one deep death cannot erase a whole build.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 60
+    },
+    "skills": {
+      "description": "Every granted skill's proficiency as it stood before this debt is applied. Empty is legal: an actor with no skills can still die.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/skill_proficiency_snapshot" }
+    }
+  },
+  "required": ["actor", "floor", "pending_decay", "skills"],
+  "additionalProperties": false,
+  "$defs": {
+    "skill_proficiency_snapshot": {
+      "type": "object",
+      "properties": {
+        "skill_id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "proficiency": { "type": "number", "minimum": 0 }
+      },
+      "required": ["skill_id", "name", "proficiency"],
+      "additionalProperties": false
+    }
+  }
+}

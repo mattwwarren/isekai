@@ -1,0 +1,9 @@
+{
+  "actor": "player:1",
+  "floor": 3,
+  "pending_decay": 28.0,
+  "skills": [
+    { "skill_id": "skill:answering-step", "name": "Answering Step", "proficiency": 78.4 },
+    { "skill_id": "skill:second-wind", "name": "Second Wind", "proficiency": 12.0 }
+  ]
+}

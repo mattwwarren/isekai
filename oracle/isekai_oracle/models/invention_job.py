@@ -61,6 +61,13 @@ class InventionJobBase(SQLModel):
     balance_delta: float | None = Field(default=None, nullable=True)
     balance_code: str | None = Field(default=None, nullable=True)
     skill_id: str | None = Field(default=None, nullable=True)
+    parent_skill_id: str | None = Field(default=None, nullable=True)
+    """The skill this job evolves, or ``None`` for a first-generation grant (A6).
+
+    The job's *kind* is derived from this rather than stored beside it: a
+    separate enum could disagree with the column, and there would be no way to
+    tell which of the two was lying.
+    """
 
 
 class InventionJob(TimestampedTable, InventionJobBase, table=True):

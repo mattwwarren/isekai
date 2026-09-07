@@ -159,4 +159,12 @@ link_event_roundtrip_ms = Histogram(
     buckets=[5, 10, 25, 50, 100, 250, 500, 1000],
 )
 
+# Credited fires only, never decay: this counts proficiency earned by play, so
+# folding decay adjustments in would make the total unreadable as either one.
+skill_proficiency_updates_total = Counter(
+    "skill_proficiency_updates_total",
+    "Total number of granted-skill proficiency updates earned by motif fires",
+    ["motif_id", "dormant"],
+)
+
 metrics_app = make_asgi_app()

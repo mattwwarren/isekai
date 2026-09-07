@@ -13,9 +13,10 @@ reconstructs them all.
 
 from __future__ import annotations
 
+import logging
 from collections import deque
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +30,25 @@ from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker, TrackedSta
 # write_through at call time instead of import time is what breaks that cycle.
 from isekai_oracle.services import actor_window_service, motif_tracker_service
 
+LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class SkillFire:
+    """One motif match, as the thing a granted skill is credited for (A6).
+
+    Carries the whole triggering ``event``, not just its id: skill credit is
+    difficulty-weighted through ``credit.difficulty_weight``, which reads the
+    context snapshot. ``event_ids`` is the full match, oldest first, and its
+    last entry is ``event`` itself.
+    """
+
+    actor: str
+    motif_id: str
+    event_ids: tuple[str, ...]
+    t_ms: int
+    event: Event
+
 
 @dataclass(slots=True)
 class IngestResult:
@@ -38,10 +58,15 @@ class IngestResult:
     threshold still moved the score, and the persisted copy has to move with
     it. It is deliberately not derivable from a before/after score comparison,
     because ``tick``'s decay changes scores on events that scored nothing.
+
+    ``fires`` is the same set of matches as ``hits``, carrying the events
+    instead of only the pair. A5 acts on crossings; A6 credits every hit, so
+    both granularities have to leave here together.
     """
 
     crossings: list[MotifCrossing]
     hits: list[tuple[str, str]]
+    fires: list[SkillFire] = field(default_factory=list)
 
 
 class MotifEngine:
@@ -65,6 +90,7 @@ class MotifEngine:
     def ingest(self, event: Event) -> IngestResult:
         crossings: list[MotifCrossing] = []
         hits: list[tuple[str, str]] = []
+        fires: list[SkillFire] = []
         for compiled in self._motifs:
             motif = compiled.motif
             window = self._windows.setdefault((event.actor, motif.id), deque())
@@ -75,12 +101,21 @@ class MotifEngine:
             if hit is None:
                 continue
             hits.append((event.actor, motif.id))
+            fires.append(
+                SkillFire(
+                    actor=event.actor,
+                    motif_id=motif.id,
+                    event_ids=tuple(matched.id for matched in hit.events),
+                    t_ms=event.t_ms,
+                    event=event,
+                )
+            )
             crossing = self._tracker.record_hit(event.actor, motif, hit, event.t_ms)
             if crossing is not None:
                 crossings.append(crossing)
 
         _append_trimmed(self._persist_windows.setdefault(event.actor, deque()), event, self._max_window_ms)
-        return IngestResult(crossings=crossings, hits=hits)
+        return IngestResult(crossings=crossings, hits=hits, fires=fires)
 
     def seed(self, states: dict[tuple[str, str], TrackedState]) -> None:
         """Restore persisted tracker state, as on oracle start.
@@ -114,7 +149,13 @@ class MotifEngine:
         """A snapshot of the named actors' persisted windows, for write-through."""
         return {actor: list(self._persist_windows[actor]) for actor in sorted(actors)}
 
-    async def ingest_batch(self, session: AsyncSession, events: Sequence[Event]) -> list[MotifCrossing]:
+    async def ingest_batch(
+        self,
+        session: AsyncSession,
+        events: Sequence[Event],
+        *,
+        on_fire: Callable[[SkillFire], None] | None = None,
+    ) -> list[MotifCrossing]:
         """Ingest a batch and write what it changed through to Postgres in one transaction.
 
         One ``write_through`` per table per batch, so each lock pass happens
@@ -128,15 +169,28 @@ class MotifEngine:
         that its persisted window disagrees with. The tracker is written first
         because ``db/LOCK_ORDER.md`` ranks ``motif_tracker_state`` ahead of
         ``actor_event_window``.
+
+        ``on_fire`` is an optional sink for A6's per-hit skill fires, called
+        once per fire in batch order while the batch is being folded. It is
+        deliberately a sink rather than a widened return type: this method's
+        ``list[MotifCrossing]`` is what every existing caller and suite reads,
+        and a fire is a different granularity, not a different crossing. The
+        sink makes no durability claim of its own -- it runs before the commit
+        below, so a caller that persists from it owns its own transaction.
         """
         crossings: list[MotifCrossing] = []
         hit_pairs: set[tuple[str, str]] = set()
         touched_actors: set[str] = set()
+        fires: list[SkillFire] = []
         for event in sorted(events, key=lambda item: (item.t_ms, item.id)):
             result = self.ingest(event)
             crossings.extend(result.crossings)
             hit_pairs.update(result.hits)
             touched_actors.add(event.actor)
+            fires.extend(result.fires)
+            if on_fire is not None:
+                for fire in result.fires:
+                    on_fire(fire)
 
         if not touched_actors:
             return crossings

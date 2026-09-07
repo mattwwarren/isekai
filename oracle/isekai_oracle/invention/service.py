@@ -18,12 +18,12 @@ import asyncio
 import contextlib
 import dataclasses
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -39,6 +39,7 @@ from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
 from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
 from isekai_oracle.services import credit_service
@@ -64,8 +65,6 @@ process-global and per-world are the same cap today.
 """
 
 MIN_BALANCE_TIER = 1
-LINEAGE_DEPTH = 0
-"""A5 only ever grants a first-generation skill; A6's evolution is what supplies depth."""
 
 SLEEP: Callable[[float], Awaitable[None]] = asyncio.sleep
 
@@ -136,24 +135,67 @@ def _band_margin(verdict: BalanceVerdict) -> float:
     return min(high - verdict.delta, verdict.delta - low)
 
 
-async def enqueue(session: AsyncSession, crossing: MotifCrossing) -> UUID:
-    """Record the crossing as a queued job and start working it, returning the job id.
+async def _enqueue_and_schedule(session: AsyncSession, job: InventionJob) -> UUID:
+    """Persist ``job``, commit so the task's own session can see it, then schedule it.
 
     Commits before scheduling: the task opens its own session, so a job row
     that is not yet visible to it is a job that runs against nothing.
     """
-    job = InventionJob(
-        actor=crossing.actor,
-        motif_id=crossing.motif_id,
-        crossing_json=crossing_to_json(crossing),
-        status=JobStatus.QUEUED,
-    )
     session.add(job)
     await session.commit()
     await session.refresh(job)
 
     _schedule(job.id)
     return job.id
+
+
+async def enqueue(session: AsyncSession, crossing: MotifCrossing) -> UUID:
+    """Record the crossing as a queued job and start working it, returning the job id."""
+    job = InventionJob(
+        actor=crossing.actor,
+        motif_id=crossing.motif_id,
+        crossing_json=crossing_to_json(crossing),
+        status=JobStatus.QUEUED,
+    )
+    return await _enqueue_and_schedule(session, job)
+
+
+async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: SkillFire) -> UUID | None:
+    """Queue ``parent``'s successor, returning the job id -- or ``None`` if it already evolved.
+
+    The at-most-once gate is ``skills.evolved_at``, and it is stamped here, in
+    the same transaction as the job row, rather than when the child is granted.
+    Stamping on grant would leave the door open for the whole length of a model
+    call: a second fire crossing the threshold mid-flight would find
+    ``evolved_at`` still null and queue a duplicate. The cost is that a
+    rejected evolution does not re-open the door, which is the safer of the
+    two failures.
+
+    The parent is not deactivated. An evolution branches the tree; the skill
+    the player earned stays theirs.
+    """
+    claimed = await session.execute(
+        update(GrantedSkill)
+        .where(col(GrantedSkill.id) == parent.id, col(GrantedSkill.evolved_at).is_(None))
+        .values(evolved_at=func.now())
+    )
+    if claimed.rowcount != 1:
+        return None
+
+    parent_crossing = crossing_from_json(parent.crossing_json)
+    job = InventionJob(
+        actor=fire.actor,
+        motif_id=fire.motif_id,
+        # The fire itself carries no threshold score or tier -- it is a match,
+        # not a crossing. The successor inherits the difficulty it was earned
+        # at, which is the tier stored on the parent's own crossing.
+        crossing_json=crossing_to_json(
+            dataclasses.replace(parent_crossing, actor=fire.actor, motif_id=fire.motif_id, event_ids=fire.event_ids)
+        ),
+        status=JobStatus.QUEUED,
+        parent_skill_id=parent.id,
+    )
+    return await _enqueue_and_schedule(session, job)
 
 
 async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | None = None) -> int:
@@ -249,11 +291,14 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     actor = job.actor
     motif_id = job.motif_id
     crossing = crossing_from_json(job.crossing_json)
+    parent_skill_id = job.parent_skill_id
 
     job.status = JobStatus.RUNNING
     await session.commit()
 
-    prompt = build_prompt(await _prompt_input_for(session, crossing))
+    parent = await _parent_skill(session, parent_skill_id)
+    lineage = [*parent.lineage, parent.id] if parent is not None else []
+    prompt = build_prompt(await _prompt_input_for(session, crossing, parent=parent))
     prompt_hash = compute_prompt_hash(prompt)
     await session.execute(update(InventionJob).where(col(InventionJob.id) == job_id).values(prompt_hash=prompt_hash))
     await session.commit()
@@ -272,7 +317,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             LOGGER.warning("invention_job_claim_lost", extra=context)
         return
 
-    outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash)
+    outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash, lineage)
     judged = _JudgedJob(
         job_id=job_id,
         attempts=attempts,
@@ -312,19 +357,26 @@ class _Outcome:
     message: str | None = None
 
 
-def _judge(raw: str, crossing: MotifCrossing, prompt_hash: str) -> _Outcome:
-    """Parse, validate, and balance-check one response. Never retries: none of these get better."""
+def _judge(raw: str, crossing: MotifCrossing, prompt_hash: str, lineage: Sequence[str]) -> _Outcome:
+    """Parse, validate, and balance-check one response. Never retries: none of these get better.
+
+    ``lineage`` is empty for a grant and the parent's ancestry for an
+    evolution. Its *length* is what reaches ``compute_budget``, so depth is not
+    bookkeeping: a third-generation skill is allowed to be stronger than a
+    first-generation one, and this is the only place that permission is granted.
+    """
     try:
         document = parse_skill_document(
             raw,
             motif_id=crossing.motif_id,
             event_ids=crossing.event_ids,
             prompt_hash=prompt_hash,
+            lineage=lineage,
         )
     except ValueError as exc:  # JSONDecodeError is one of these
         return _Outcome(message=f"unparseable: {exc}")
 
-    result = validator.validate(document, difficulty_tier=crossing.difficulty_tier, lineage_depth=LINEAGE_DEPTH)
+    result = validator.validate(document, difficulty_tier=crossing.difficulty_tier, lineage_depth=len(lineage))
     if result.accepted is None:
         # Already logged once inside the validator; this only carries it onto the row.
         errors = "; ".join(f"{error.code} at {error.path}: {error.message}" for error in result.errors)
@@ -452,13 +504,16 @@ async def _grant(
     return True
 
 
-async def _prompt_input_for(session: AsyncSession, crossing: MotifCrossing) -> PromptInput:
-    """Rebuild everything the prompt conditions on from the crossing alone.
+async def _prompt_input_for(
+    session: AsyncSession, crossing: MotifCrossing, *, parent: Skill | None = None
+) -> PromptInput:
+    """Rebuild everything the prompt conditions on from the crossing and the job's parent.
 
     One construction path rather than two. A redrive after a restart has only
     the job row to work from, and a fixture is keyed by the prompt's hash, so a
     second path that built the prompt even slightly differently would mean a
-    restart could not replay the job it exists to resume.
+    restart could not replay the job it exists to resume. ``parent`` comes off
+    that same row, which is why an evolution replays as faithfully as a grant.
     """
     proficiencies = await credit_service.get_verb_proficiencies(session, crossing.actor)
     return PromptInput(
@@ -466,7 +521,16 @@ async def _prompt_input_for(session: AsyncSession, crossing: MotifCrossing) -> P
         existing_skills=await _existing_skills(session, crossing.actor),
         attribute_profile=attribute_means(proficiencies),
         world_flavor=settings.world_flavor,
+        parent=parent,
     )
+
+
+async def _parent_skill(session: AsyncSession, parent_skill_id: str | None) -> Skill | None:
+    """The parent's contract document, or ``None`` for a first-generation grant."""
+    if parent_skill_id is None:
+        return None
+    row = await session.get(GrantedSkill, parent_skill_id)
+    return None if row is None else Skill.model_validate(row.skill_json)
 
 
 async def _existing_skills(session: AsyncSession, actor: str) -> list[Skill]:

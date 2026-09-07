@@ -31,12 +31,19 @@ NO_SKILLS_YET = "They have no skills yet."
 
 @dataclass(frozen=True)
 class PromptInput:
-    """Everything the prompt conditions on. Two equal inputs must build one string."""
+    """Everything the prompt conditions on. Two equal inputs must build one string.
+
+    ``parent`` is set only for an evolution (A6). It defaults to ``None`` so a
+    first-generation grant builds the byte-identical prompt it always did --
+    every recorded capture is keyed by that prompt's hash, and a new section
+    appearing unconditionally would invalidate all of them at once.
+    """
 
     motif: AnyMotif
     existing_skills: list[Skill]
     attribute_profile: dict[str, float]
     world_flavor: str
+    parent: Skill | None = None
 
 
 @cache
@@ -96,6 +103,10 @@ def build_prompt(prompt_input: PromptInput) -> str:
         _section("The pattern they played", _as_json(prompt_input.motif.model_dump(mode="json", by_alias=True))),
         _section("Their derived attributes", _attributes(prompt_input.attribute_profile)),
         _section("Skills they already have", _existing_skills(prompt_input.existing_skills)),
+    ]
+    if prompt_input.parent is not None:
+        sections.append(_section("The skill you are evolving", _parent_section(prompt_input.parent)))
+    sections += [
         _section("The effect grammar you may speak", _as_json(effect_grammar_excerpt())),
         _section("Your answer", _instruction()),
     ]
@@ -114,6 +125,19 @@ def _attributes(profile: dict[str, float]) -> str:
     known = [attribute for attribute in ATTRIBUTES if attribute in profile]
     extra = sorted(key for key in profile if key not in ATTRIBUTES)
     return "\n".join(f"{key}: {profile[key]:.4f}" for key in [*known, *extra])
+
+
+def _parent_section(parent: Skill) -> str:
+    """The parent skill's whole document, plus what the model is being asked to do with it.
+
+    Whole rather than summarised: the model is writing a successor to these
+    exact effects, and a paraphrase would hide the numbers it has to grow from.
+    """
+    return (
+        "This skill has been played to mastery and is evolving. Invent its successor: "
+        "the same idea, grown -- not an unrelated skill, and not a copy.\n"
+        f"{_as_json(parent.model_dump(mode='json', by_alias=True))}"
+    )
 
 
 def _existing_skills(skills: list[Skill]) -> str:

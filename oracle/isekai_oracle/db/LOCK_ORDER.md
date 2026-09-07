@@ -51,11 +51,15 @@ held at the same time and the order between them could not have mattered. The
 single shared commit is what makes them concurrent, and concurrent locks
 without a fixed order are the circular wait.
 
-`skills` is the opposite case, and says so honestly: A5's grant is its only
-writer today and that transaction holds no other table's locks, so rank 5 is
-future-proofing rather than a live guarantee. It is written down now so the
-first caller that does hold `skills` alongside one of the four above does not
-have to invent an order under pressure.
+`skills` was future-proofing when A5 wrote it down: the grant was its only
+writer and that transaction held no other table's locks. A6 is the first
+caller that actually holds it alongside another table — `skill_service`'s
+`record_death`, `apply_decay` and `reset_decay` each take `actor_progress`
+(rank 1) and then `skills` (rank 5) under one commit — so the rank is now a
+live guarantee rather than a note for whoever came next.
+
+`skill_service.credit_fires` touches `skills` alone and takes the same
+single-table exemption everything else on this page does.
 
 `invention_job` is deliberately absent from the list. Every touch of it is a
 single `SELECT ... FOR UPDATE` by primary key, never a sorted multi-key batch,

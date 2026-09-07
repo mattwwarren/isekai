@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://actors/stamina_component.gd" id="3_7cftg"]
 [ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_kr6up"]
 [ext_resource type="Script" path="res://actors/hit_feedback_component.gd" id="5_hfc01"]
+[ext_resource type="Script" path="res://actors/verb_telegraph_component.gd" id="6_vtc01"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_6ytb4"]
 size = Vector2(24, 24)
@@ -61,6 +62,36 @@ properties/9/replication_mode = 1
 properties/10/path = NodePath(".:last_parry_at_ms")
 properties/10/spawn = true
 properties/10/replication_mode = 1
+properties/11/path = NodePath(".:last_dodge_at_ms")
+properties/11/spawn = true
+properties/11/replication_mode = 1
+properties/12/path = NodePath(".:last_strike_at_ms")
+properties/12/spawn = true
+properties/12/replication_mode = 1
+properties/13/path = NodePath(".:last_strike_direction")
+properties/13/spawn = true
+properties/13/replication_mode = 1
+properties/14/path = NodePath(".:last_strike_landed")
+properties/14/spawn = true
+properties/14/replication_mode = 1
+properties/15/path = NodePath(".:last_social_at_ms")
+properties/15/spawn = true
+properties/15/replication_mode = 1
+properties/16/path = NodePath(".:last_social_verb")
+properties/16/spawn = true
+properties/16/replication_mode = 1
+properties/17/path = NodePath(".:last_social_outcome")
+properties/17/spawn = true
+properties/17/replication_mode = 1
+properties/18/path = NodePath(".:last_social_from_position")
+properties/18/spawn = true
+properties/18/replication_mode = 1
+properties/19/path = NodePath(".:last_stamina_gate_fail_at_ms")
+properties/19/spawn = true
+properties/19/replication_mode = 1
+properties/20/path = NodePath(".:last_stamina_gate_fail_verb")
+properties/20/spawn = true
+properties/20/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
@@ -75,11 +106,16 @@ shape = SubResource("RectangleShape2D_6ytb4")
 ; so the two displacements compose instead of overwriting each other.
 [node name="VisualOffset" type="Node2D" parent="." unique_id=545439450]
 
+; `pivot_offset` is the centre of the 24x24 rect, so the jump/crouch scale
+; (`actor.gd::height_scale()`) grows and shrinks the body around its own middle
+; rather than dragging it off its top-left corner — the same reason
+; `enemy_square.tscn`'s Body carries it.
 [node name="Body" type="ColorRect" parent="VisualOffset" unique_id=545439440]
 offset_left = -12.0
 offset_top = -12.0
 offset_right = 12.0
 offset_bottom = 12.0
+pivot_offset = Vector2(12, 12)
 mouse_filter = 2
 color = Color(0.85, 0.87, 0.9, 1)
 
@@ -150,6 +186,13 @@ script = ExtResource("4_kr6up")
 
 [node name="HitFeedbackComponent" type="Node" parent="." unique_id=489731302]
 script = ExtResource("5_hfc01")
+
+; Sibling to the feedback component, not part of it: that one owns what a
+; landed verb looks like from the receiving end, this one owns the dodge trail,
+; strike arc, social ring and eye ring. Keeping the channels in separate nodes
+; is what keeps them separable.
+[node name="VerbTelegraphComponent" type="Node" parent="." unique_id=489731303]
+script = ExtResource("6_vtc01")
 
 [node name="PredictedStateSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=381960003]
 replication_config = SubResource("SceneReplicationConfig_bgfcc")
