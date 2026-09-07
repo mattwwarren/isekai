@@ -1,5 +1,10 @@
 # Godot 4+ specific ignores
 .godot/
+# The CLI loads autoloads before it scans scripts for global `class_name`s.
+# Keep Godot's class cache so a fresh checkout can launch without an editor/import pass.
+!game/.godot/
+game/.godot/*
+!game/.godot/global_script_class_cache.cfg
 .nomedia
 
 # Godot-specific ignores
