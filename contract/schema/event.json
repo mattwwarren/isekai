@@ -15,6 +15,11 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
     },
+    "skills_fired": {
+      "description": "Granted skill ids whose trigger the authority matched on this resolution, so the oracle can credit them (D-PREDICT). Absent or empty on every resolution that folded nothing.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "ctx": { "$ref": "#/$defs/event_ctx" }
   },
   "required": ["id", "t_ms", "actor", "verb", "outcome", "target", "observers", "ctx"],

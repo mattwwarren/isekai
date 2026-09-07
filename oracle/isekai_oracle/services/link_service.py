@@ -35,8 +35,8 @@ from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
-from isekai_oracle.motifs.engine import MotifEngine
-from isekai_oracle.services import credit_service, teaching_service
+from isekai_oracle.motifs.engine import MotifEngine, SkillFire
+from isekai_oracle.services import credit_service, skill_service, teaching_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -219,6 +219,13 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     # the same skill twice.
     for event in credited_events:
         await teaching_service.maybe_enqueue_teaching(session, event)
+    # A fifth step, on the same credited events and for the same replay reason:
+    # the authority ran its own approximation of trigger matching (D-PREDICT)
+    # and named the skills it fired. Credit is still computed here, by the
+    # oracle, through the same path a natively-detected crossing takes.
+    fires = await _skill_fires_for(session, credited_events)
+    if fires:
+        await skill_service.credit_fires(session, fires)
 
     actors = {event.actor for event in events}
     for actor in actors:
@@ -229,6 +236,44 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
         extra={**get_logging_context(), "events": len(events), "crossings": len(crossings)},
     )
     return await _grants(session, actors, include_dispatched=False)
+
+
+async def _skill_fires_for(session: AsyncSession, events: Sequence[Event]) -> list[SkillFire]:
+    """Turn the skill ids an event names into the fires ``credit_fires`` credits.
+
+    ``credit_fires`` is keyed on ``(actor, motif_id)`` rather than on a skill id,
+    so each named skill is resolved back to the ``GrantedSkill.motif_id`` it was
+    granted under -- which is what makes an authority-reported fire and an
+    oracle-detected crossing credit identically.
+
+    Two ids are dropped rather than raised on: one this world never granted, and
+    one granted to somebody else. Both are the authority naming something whose
+    fire the oracle cannot vouch for, and neither is worth failing a whole ingest
+    batch over. Skipping the second matters more than it looks -- without it, an
+    id belonging to another actor would still resolve to a motif this actor owns
+    a skill on, and credit a fire that never happened.
+    """
+    skill_ids = {skill_id for event in events for skill_id in event.skills_fired}
+    if not skill_ids:
+        return []
+    result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id).in_(skill_ids)))
+    rows = {row.id: row for row in result.scalars().all()}
+    fires: list[SkillFire] = []
+    for event in events:
+        for skill_id in event.skills_fired:
+            row = rows.get(skill_id)
+            if row is None or row.actor != event.actor:
+                continue
+            fires.append(
+                SkillFire(
+                    actor=event.actor,
+                    motif_id=row.motif_id,
+                    event_ids=(event.id,),
+                    t_ms=event.t_ms,
+                    event=event,
+                )
+            )
+    return fires
 
 
 async def undelivered_grants(session: AsyncSession, actors: Iterable[str]) -> list[tuple[str, Skill]]:

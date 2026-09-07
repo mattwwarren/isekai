@@ -440,8 +440,8 @@ class TestSkillsFiredCredit:
         monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
 
     @staticmethod
-    def _fire_event(actor: str, skill_ids: list[str], **overrides: Any) -> Event:
-        return make_event(actor=actor, verb=Verb.DODGE, skills_fired=skill_ids, **overrides)
+    def _fire_event(actor: str, skill_ids: list[str]) -> Event:
+        return make_event(actor=actor, verb=Verb.DODGE, skills_fired=skill_ids)
 
     async def test_an_events_skills_fired_ids_credit_the_named_skills(
         self, session: AsyncSession, crowd_engine: MotifEngine, actor: str

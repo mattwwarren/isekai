@@ -339,7 +339,7 @@ func test_a_skill_with_no_stamina_cost_charges_only_the_verb() -> void:
 
 
 func test_a_parry_carries_an_empty_skills_fired_list() -> void:
-	var attacker := auto_free(TestSupport.make_enemy("enemy:parry"))
+	var attacker: EnemySquare = auto_free(TestSupport.make_enemy("enemy:parry"))
 	add_child(attacker)
 	_player.blocking = true
 	_player.block_press_time_ms = Time.get_ticks_msec()
