@@ -18,7 +18,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "threshold": 12.0,
         "decay_half_life_s": 120.0,
         "pattern": {
-            "steps": [{"verb": "dodge", "outcome": None}, {"verb": "strike", "outcome": None}],
+            "steps": [{"verb": "dodge"}, {"verb": "strike"}],
             "max_gap_ms": 500,
         },
     },
@@ -28,7 +28,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "window_ms": 1000,
         "threshold": 8.0,
         "decay_half_life_s": 180.0,
-        "pattern": {"verb": "dodge", "outcome": None, "where": {"field": "hp_pct", "op": "lt", "value": 25}},
+        "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
     },
     "dodge_burst": {
         "id": "dodge_burst",
@@ -45,7 +45,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "threshold": 8.0,
         "decay_half_life_s": 120.0,
         "pattern": {
-            "steps": [{"verb": "parry", "outcome": None}, {"verb": "strike", "outcome": None}],
+            "steps": [{"verb": "parry"}, {"verb": "strike"}],
             "max_gap_ms": 700,
         },
     },
@@ -93,7 +93,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "decay_half_life_s": 180.0,
         "pattern": {
             "verb": "intimidate",
-            "outcome": None,
             "where": {"field": "enemies_in_range", "op": "ge", "value": 3},
         },
     },
@@ -116,7 +115,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "threshold": 10.0,
         "decay_half_life_s": 200.0,
         "pattern": {
-            "steps": [{"verb": "sneak", "outcome": None}, {"verb": "observe", "outcome": None}],
+            "steps": [{"verb": "sneak"}, {"verb": "observe"}],
             "max_gap_ms": 1500,
         },
     },
