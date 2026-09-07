@@ -27,6 +27,13 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _body == null or not _body.is_multiplayer_authority():
 		return
+	# Ahead of the move, so the frame a dodge's window closes on is already
+	# solid again rather than one more frame of rolling through people. This is
+	# the only per-frame hook already gated on the process that simulates this
+	# body, which is why the poll lives here and not on the body itself.
+	var guarded := _body as GuardedBody
+	if guarded != null:
+		guarded.maybe_restore_dodge_collision()
 	_body.velocity = step_velocity(_body.velocity, input_direction, delta)
 	_body.move_and_slide()
 
