@@ -119,7 +119,9 @@ async def dormant_skill_ids(session: AsyncSession, actor: str) -> list[str]:
     return list(result.scalars().all())
 
 
-async def lineage_tree(session: AsyncSession, actor: str) -> dict[str, list[str]]:
+async def lineage_tree(
+    session: AsyncSession, actor: str, *, skills: list[Skill] | None = None
+) -> dict[str, list[str]]:
     """The actor's skills as an adjacency map from each parent to its children.
 
     Keyed by *immediate* parent (``lineage[-1]``), not by root: the tree is
@@ -128,9 +130,14 @@ async def lineage_tree(session: AsyncSession, actor: str) -> dict[str, list[str]
     absent from every value list, which is what makes it a root -- there is no
     sentinel key for "no parent", because a sentinel would be a skill id that
     is not a skill.
+
+    ``skills`` lets a caller that already called ``skills_for`` pass the same
+    list in rather than have this function re-query and re-validate every row
+    a second time; omit it to fetch fresh, as every caller but ``api/skills.py``
+    does.
     """
     tree: dict[str, list[str]] = defaultdict(list)
-    for skill in await skills_for(session, actor):
+    for skill in skills if skills is not None else await skills_for(session, actor):
         if skill.lineage:
             tree[skill.lineage[-1]].append(skill.id)
     result = dict(tree)
