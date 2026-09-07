@@ -342,12 +342,18 @@ func _build_row(skill: Dictionary) -> HBoxContainer:
 
 	var proficiency := float(skill["proficiency"])
 
+	# Loss reads right-to-left: `back` carries the full proficiency in the dark
+	# loss color and sits behind; `front` sits on top holding only the kept
+	# amount, in the default fill color, with a transparent background so
+	# back's dark strip shows through past front's value -- the same
+	# ghost-behind/current-on-top relationship as actor.gd's HpBar pair.
 	var back := ProgressBar.new()
 	back.name = "Proficiency"
 	back.max_value = 100.0
 	back.value = proficiency
 	back.show_percentage = false
 	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	back.add_theme_stylebox_override("fill", _flat_box(PROFICIENCY_LOSS_COLOR))
 	bar_stack.add_child(back)
 
 	var front := ProgressBar.new()
@@ -356,7 +362,6 @@ func _build_row(skill: Dictionary) -> HBoxContainer:
 	front.value = proficiency
 	front.show_percentage = false
 	front.set_anchors_preset(Control.PRESET_FULL_RECT)
-	front.add_theme_stylebox_override("fill", _flat_box(PROFICIENCY_LOSS_COLOR))
 	front.add_theme_stylebox_override("background", _flat_box(Color.TRANSPARENT))
 	bar_stack.add_child(front)
 
