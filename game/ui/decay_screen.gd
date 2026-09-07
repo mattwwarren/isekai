@@ -67,7 +67,12 @@ var _accept_button: Button = null
 
 func _ready() -> void:
 	visible = false
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# `set_anchors_preset` alone only sets the anchor ratios; since this node is
+	# already inside the tree by the time `_ready()` runs, the offsets need to be
+	# resolved against the current parent size right away, not left for the next
+	# layout pass, or `self` (and the full-rect `Backdrop` child anchored to it)
+	# stays sized (0, 0).
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 	var backdrop := ColorRect.new()

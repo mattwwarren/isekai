@@ -554,6 +554,37 @@ func test_the_decay_screen_accepts_only_a_distribution_that_matches_the_debt() -
 	assert_float(float(shares["skill:second-wind"])).is_equal_approx(6.0, 0.001)
 
 
+## The real scene wraps `DecayScreen` under a `CanvasLayer` (`DecayLayer`), not
+## directly under the viewport the way `_screen()` adds it for every other
+## test here. `set_anchors_preset` alone only sets anchor ratios -- it never
+## resolves them into offsets, so a screen added straight to the test suite's
+## own already-sized Control root happened to read as full-rect by accident,
+## while the same screen under a `CanvasLayer` stayed sized (0, 0) and never
+## dimmed anything (#84 review cycle 2 operator capture).
+func test_the_screen_fills_the_viewport_when_opened_under_its_canvas_layer() -> void:
+	var layer := CanvasLayer.new()
+	add_child(auto_free(layer))
+	var screen: DecayScreen = DecayScreen.new()
+	layer.add_child(auto_free(screen))
+
+	screen.open_with_debt(_debt_fixture("01_basic.json"))
+	await get_tree().process_frame
+
+	var viewport_rect := get_viewport().get_visible_rect()
+	(
+		assert_vector(screen.get_global_rect().size)
+		. override_failure_message("the screen never resolved to the viewport's size")
+		. is_equal(viewport_rect.size)
+	)
+
+	var backdrop := screen.get_node("Backdrop") as ColorRect
+	(
+		assert_vector(backdrop.get_global_rect().size)
+		. override_failure_message("the backdrop never resolved to the viewport's size")
+		. is_equal(viewport_rect.size)
+	)
+
+
 ## `accept()` never submits a reset (R1) -- an empty-skills debt can only be
 ## answered by arming the reset gesture and confirming it with a second press
 ## within its own window, the same commit path `_commit()` gives every other
