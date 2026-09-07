@@ -99,20 +99,14 @@ func test_a_killed_enemys_target_search_and_stale_reference_are_refused() -> voi
 	_enemy.take_damage(_KILLING_BLOW, "player:1")
 	var hp_before := _enemy.hp
 
-	var by_reference := _hunter_resolves(
-		"strike", {"target": _enemy, "shape": Attack.SHAPE_SWING}
-	)
+	var by_reference := _hunter_resolves("strike", {"target": _enemy, "shape": Attack.SHAPE_SWING})
 	var by_path := _hunter_resolves("observe", {"target_path": _enemy.get_path()})
 
-	(
-		assert_str(by_reference)
-		. override_failure_message("a strike landed on a corpse")
-		. is_not_equal("success")
+	assert_str(by_reference).override_failure_message("a strike landed on a corpse").is_not_equal(
+		"success"
 	)
-	(
-		assert_float(_enemy.hp)
-		. override_failure_message("the corpse took damage")
-		. is_equal_approx(hp_before, 0.001)
+	assert_float(_enemy.hp).override_failure_message("the corpse took damage").is_equal_approx(
+		hp_before, 0.001
 	)
 	(
 		assert_str(by_path)

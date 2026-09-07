@@ -57,18 +57,27 @@ const _DEATH_TAIL_MARGIN_FRAMES := 45
 ## literal so a future tune of the delay carries this along with it instead of
 ## quietly falling out of step (#83 round 3).
 const _DEATH_TAIL_FRAMES := Arena.DEATH_DELAY_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
+## The same derivation for the shorter beat a killed enemy gets (#90): the fade
+## it is left standing for, converted to frames, plus the same margin either side
+## so the capture opens before the blow lands and closes after the body is gone.
+const _KILL_TAIL_FRAMES := Arena.NPC_DEATH_FADE_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
 
 var _frame: int = 0
 ## Frame to kill the local player on, or -1. Opt-in through a user argument so
 ## the ordinary capture is unchanged: a death is worth recording on its own
 ## (#83), not worth appending to every future frame dump.
 var _death_frame: int = -1
+## Frame to kill the nearest enemy on, or -1. The same opt-in for the other half
+## of the death rule: what the *room* does with a body that falls (#90).
+var _kill_enemy_frame: int = -1
 
 
 func _ready() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--death-frame="):
 			_death_frame = argument.trim_prefix("--death-frame=").to_int()
+		elif argument.begins_with("--kill-enemy-frame="):
+			_kill_enemy_frame = argument.trim_prefix("--kill-enemy-frame=").to_int()
 
 
 func _process(_delta: float) -> void:
@@ -82,13 +91,21 @@ func _process(_delta: float) -> void:
 			Input.action_release(name)
 	if _frame == _death_frame:
 		_kill_player()
+	if _frame == _kill_enemy_frame:
+		_kill_enemy()
 	if _frame == _report_frame():
 		_report()
 		get_tree().quit()
 
 
+## Whichever scripted death was asked for pushes the report out far enough to
+## record its own tail; an ordinary capture keeps the schedule's own end.
 func _report_frame() -> int:
-	return _REPORT_FRAME if _death_frame < 0 else _death_frame + _DEATH_TAIL_FRAMES
+	if _death_frame >= 0:
+		return _death_frame + _DEATH_TAIL_FRAMES
+	if _kill_enemy_frame >= 0:
+		return _kill_enemy_frame + _KILL_TAIL_FRAMES
+	return _REPORT_FRAME
 
 
 ## Straight through `take_damage`, not `Arena.handle_death`, so the capture
@@ -101,6 +118,18 @@ func _kill_player() -> void:
 		return
 	var player: PlayerActor = found[0]
 	player.take_damage(player.hp_max * 2.0, "play:driver")
+
+
+## The same real chain, against the first hollow the floor stood up: the bar
+## empties, the hit feedback plays on a body that is still there, and the fade
+## and the free are what the frames after this one record.
+func _kill_enemy() -> void:
+	var found := get_tree().root.find_children("*", "EnemySquare", true, false)
+	if found.is_empty():
+		push_warning("play: no EnemySquare to kill at frame %d" % _frame)
+		return
+	var enemy: EnemySquare = found[0]
+	enemy.take_damage(enemy.hp_max * 2.0, "play:driver")
 
 
 ## One line the capture wrapper can grep: how many Events landed, and how they
