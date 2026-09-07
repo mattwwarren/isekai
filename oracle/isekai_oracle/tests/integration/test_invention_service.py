@@ -35,6 +35,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.loader import shipped_motif
@@ -50,6 +51,7 @@ from isekai_oracle.tests.helpers.invention import (
     _run_one,
     _serve,
     make_crossing,
+    model_calls_for,
     verdict,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
@@ -885,6 +887,30 @@ class TestEnqueueTaught:
         granted = await session.get(GrantedSkill, job.skill_id)
         assert granted is not None
         assert Skill.model_validate(granted.skill_json).provenance.taught_by is None
+
+    @pytest.mark.asyncio
+    async def test_a_taught_call_is_recorded_as_a_teaching(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        accept_both_tiers: list[int],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Teaching shares ``invention_job`` with the other two kinds, so only ``kind`` tells them apart."""
+        assert accept_both_tiers is not None
+        _serve(monkeypatch, StubClient(valid_response()))
+        actor = actor_factory()
+        await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
+
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        await service.drain_jobs()
+
+        assert job_id is not None
+        rows = await model_calls_for(session, job_id)
+        assert len(rows) == 1
+        assert rows[0].kind is ModelCallKind.TEACHING
+        assert rows[0].job_id == job_id
+        assert rows[0].backfill_job_id is None
 
 
 async def _job_rows_for(session: AsyncSession, actor: str) -> int:
