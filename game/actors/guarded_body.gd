@@ -126,7 +126,10 @@ func _resolve_dodge_overlap() -> void:
 		return
 	var step := _push_out_direction(hits) * maxf(half_extent() * 2.0, 1.0)
 	for _attempt in MAX_PUSH_OUT_STEPS:
-		global_position += step
+		var next_position := global_position + step
+		if _overlaps_wall_at(next_position):
+			return
+		global_position = next_position
 		if _overlapping_actor_shapes().is_empty():
 			return
 
@@ -164,6 +167,28 @@ func _overlapping_actor_shapes() -> Array[Dictionary]:
 	params.collision_mask = PhysicsLayers.ACTOR
 	params.exclude = [get_rid()]
 	return space.intersect_shape(params)
+
+
+## Whether the body's own shape, moved to `position`, would land inside a wall.
+## Checked before each push-out step rather than after: the push-out only ever
+## wanted the ACTOR layer for the overlap it is resolving, so the wall gets its
+## own query instead of widening that one's mask, and a step that would land
+## inside a wall never runs at all.
+func _overlaps_wall_at(position: Vector2) -> bool:
+	var shape_node := _collision_shape()
+	if shape_node == null or shape_node.shape == null or not is_inside_tree():
+		return false
+	var space := get_world_2d().direct_space_state
+	if space == null:
+		return false
+	var candidate_transform := shape_node.global_transform
+	candidate_transform.origin += position - global_position
+	var params := PhysicsShapeQueryParameters2D.new()
+	params.shape = shape_node.shape
+	params.transform = candidate_transform
+	params.collision_mask = PhysicsLayers.WALL
+	params.exclude = [get_rid()]
+	return not space.intersect_shape(params).is_empty()
 
 
 func _collision_shape() -> CollisionShape2D:
