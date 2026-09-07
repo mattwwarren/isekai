@@ -28,6 +28,8 @@ from isekai_oracle.db.retry import (
 _DB_CONNECTION_ERROR = "connection failed"
 _DB_FAIL_ERROR = "fail"
 _DB_TEST_ERROR = "test"
+# Retry behavior tests assert attempts; waiting for production backoff adds no coverage.
+_NO_WAIT_RETRY = create_db_retry(min_wait=0, max_wait=0)
 
 
 def _create_operational_error(msg: str = _DB_FAIL_ERROR) -> OperationalError:
@@ -36,7 +38,7 @@ def _create_operational_error(msg: str = _DB_FAIL_ERROR) -> OperationalError:
 
 
 class TestDbRetryDecorator:
-    """Tests for the default db_retry decorator."""
+    """Tests for retry decorator behavior."""
 
     @pytest.mark.asyncio
     async def test_success_on_first_attempt_no_retry(self) -> None:
@@ -59,7 +61,7 @@ class TestDbRetryDecorator:
         """Function retries when OperationalError raised."""
         call_count = 0
 
-        @db_retry
+        @_NO_WAIT_RETRY
         async def fails_then_succeeds() -> str:
             nonlocal call_count
             call_count += 1
@@ -76,7 +78,7 @@ class TestDbRetryDecorator:
     async def test_raises_after_max_attempts(self) -> None:
         """Function raises after max retry attempts exhausted."""
 
-        @db_retry
+        @_NO_WAIT_RETRY
         async def always_fails() -> str:
             raise _create_operational_error(_DB_CONNECTION_ERROR)
 
@@ -108,7 +110,7 @@ class TestCreateDbRetry:
     async def test_custom_max_attempts(self) -> None:
         """Custom max_attempts is respected."""
         call_count = 0
-        custom_retry = create_db_retry(max_attempts=5)
+        custom_retry = create_db_retry(max_attempts=5, min_wait=0, max_wait=0)
 
         @custom_retry
         async def fails_four_times() -> str:
@@ -127,7 +129,7 @@ class TestCreateDbRetry:
     async def test_custom_max_attempts_exhausted(self) -> None:
         """Fails after custom max_attempts is exhausted."""
         call_count = 0
-        custom_retry = create_db_retry(max_attempts=2)
+        custom_retry = create_db_retry(max_attempts=2, min_wait=0, max_wait=0)
 
         @custom_retry
         async def always_fails() -> str:
@@ -258,13 +260,13 @@ class TestLogRetryAttempt:
 
 
 class TestSyncFunctionRetry:
-    """Tests for db_retry with synchronous functions."""
+    """Tests for retry decorators with synchronous functions."""
 
     def test_sync_function_with_db_retry(self) -> None:
-        """db_retry works with sync functions too."""
+        """Retry decorators work with sync functions too."""
         call_count = 0
 
-        @db_retry
+        @_NO_WAIT_RETRY
         def sync_fails_then_succeeds() -> str:
             nonlocal call_count
             call_count += 1
@@ -280,7 +282,7 @@ class TestSyncFunctionRetry:
     def test_sync_function_raises_after_max_attempts(self) -> None:
         """Sync function raises after max retry attempts exhausted."""
 
-        @db_retry
+        @_NO_WAIT_RETRY
         def always_fails() -> str:
             raise _create_operational_error(_DB_CONNECTION_ERROR)
 
