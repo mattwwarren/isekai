@@ -33,14 +33,14 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
 from isekai_oracle.main import app
 from isekai_oracle.services import stream_service
+from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 
 pytestmark = pytest.mark.asyncio
 
-RECEIVE_TIMEOUT_S = 5.0
 POLL_INTERVAL_S = 0.01
 
 
-class SseStream:
+class SseStream(AsgiConnection):
     """One SSE connection, spoken over raw ASGI.
 
     ``receive`` hands over an empty request body once and then parks until the
@@ -49,30 +49,28 @@ class SseStream:
     """
 
     def __init__(self, application: FastAPI, path: str, query: str = "") -> None:
-        self._app = application
-        self._scope: dict[str, Any] = {
-            "type": "http",
-            "asgi": {"version": "3.0", "spec_version": "2.3"},
-            "http_version": "1.1",
-            "method": "GET",
-            "scheme": "http",
-            "path": path,
-            "raw_path": path.encode(),
-            "query_string": query.encode(),
-            "root_path": "",
-            "headers": [(b"host", b"testserver"), (b"accept", b"text/event-stream")],
-            "client": ("streamtest", 50000),
-            "server": ("testserver", 80),
-            "state": {},
-        }
-        self._inbound: asyncio.Queue[MutableMapping[str, Any]] = asyncio.Queue()
-        self._outbound: asyncio.Queue[MutableMapping[str, Any]] = asyncio.Queue()
-        self._task: asyncio.Task[None] | None = None
+        super().__init__(
+            application,
+            {
+                "type": "http",
+                "asgi": {"version": "3.0", "spec_version": "2.3"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": path,
+                "raw_path": path.encode(),
+                "query_string": query.encode(),
+                "root_path": "",
+                "headers": [(b"host", b"testserver"), (b"accept", b"text/event-stream")],
+                "client": ("streamtest", 50000),
+                "server": ("testserver", 80),
+                "state": {},
+            },
+        )
         self._buffer = ""
 
     async def __aenter__(self) -> SseStream:
-        await self._inbound.put({"type": "http.request", "body": b"", "more_body": False})
-        self._task = asyncio.create_task(self._app(self._scope, self._inbound.get, self._outbound.put))
+        await self._start({"type": "http.request", "body": b"", "more_body": False})
         return self
 
     async def __aexit__(
@@ -101,8 +99,7 @@ class SseStream:
 
     async def start(self) -> MutableMapping[str, Any]:
         """The ``http.response.start`` message: status and headers, before any body."""
-        async with asyncio.timeout(RECEIVE_TIMEOUT_S):
-            message = await self._outbound.get()
+        message = await self._receive()
         assert message["type"] == "http.response.start", message
         return message
 
@@ -162,12 +159,12 @@ def _parse_frame(frame: str) -> tuple[str, dict[str, Any]] | None:
 
 @pytest.fixture
 async def stream_app(engine: AsyncEngine, session_maker: async_sessionmaker[AsyncSession]) -> AsyncGenerator[FastAPI]:
-    """The real app, wired to this worker's database, with the fan-out map emptied.
+    """The real app, wired to this worker's database.
 
-    Mirrors ``test_link_api.py``'s ``link_app``, including resetting the
-    process-lifetime state on both sides of the yield: a subscriber a
-    disconnect-timing assertion left open would otherwise be counted by the
-    next test.
+    Mirrors ``test_link_api.py``'s ``link_app``. The fan-out map itself is
+    emptied by the root ``fresh_stream_state`` autouse fixture on both sides of
+    every test, so a subscriber a disconnect-timing assertion left open is
+    never counted by the next test.
     """
 
     async def get_session_override() -> AsyncGenerator[AsyncSession]:
@@ -177,9 +174,7 @@ async def stream_app(engine: AsyncEngine, session_maker: async_sessionmaker[Asyn
     app.state.engine = engine
     app.state.async_session_maker = session_maker
     app.dependency_overrides[get_session] = get_session_override
-    stream_service.reset()
     yield app
-    stream_service.reset()
     app.dependency_overrides.clear()
 
 

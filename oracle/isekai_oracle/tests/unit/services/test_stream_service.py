@@ -8,7 +8,6 @@ map is, and every assertion below is about that dict and the queues in it.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Generator
 
 import pytest
 
@@ -16,14 +15,6 @@ from isekai_oracle.services import stream_service
 
 ACTOR = "player:stream"
 OTHER = "player:elsewhere"
-
-
-@pytest.fixture(autouse=True)
-def fresh_stream_state() -> Generator[None]:
-    """The queue map is process-lifetime state; a test must not inherit another's."""
-    stream_service.reset()
-    yield
-    stream_service.reset()
 
 
 def test_a_broadcast_reaches_a_subscribed_queue() -> None:

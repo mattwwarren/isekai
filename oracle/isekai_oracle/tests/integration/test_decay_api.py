@@ -7,7 +7,7 @@ front of these instead of ``AuthMiddleware``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 from http import HTTPStatus
 from typing import Any
 
@@ -166,14 +166,6 @@ async def test_both_routes_reject_a_missing_or_mismatched_token(
     assert missing.status_code == HTTPStatus.UNAUTHORIZED
     assert wrong.status_code == HTTPStatus.UNAUTHORIZED
     assert right.status_code == HTTPStatus.OK
-
-
-@pytest.fixture(autouse=True)
-def fresh_stream_state() -> Generator[None]:
-    """The queue map is process-lifetime state; a test must not inherit another's."""
-    stream_service.reset()
-    yield
-    stream_service.reset()
 
 
 @pytest.fixture

@@ -47,6 +47,7 @@ from isekai_oracle.main import app
 from isekai_oracle.models.membership import Membership, MembershipRole
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.user import User
+from isekai_oracle.services import stream_service
 
 # Import settings fixtures for test isolation and pytest-xdist compatibility
 from isekai_oracle.tests.fixtures.settings import (  # noqa: F401
@@ -432,6 +433,20 @@ async def session(
 @pytest.fixture(autouse=True)
 async def reset_db(engine: AsyncEngine, alembic_config: Config, alembic_engine: Engine) -> None:
     await truncate_tables(engine, alembic_config, alembic_engine)
+
+
+@pytest.fixture(autouse=True)
+def fresh_stream_state() -> Generator[None]:
+    """``stream_service``'s queue map is process-lifetime state; a test must not inherit another's.
+
+    Root-level and autouse for the same reason ``reset_db`` is: every test in
+    both ``tests/unit`` and ``tests/integration`` gets a clean slate without
+    having to declare it, rather than each file that touches ``stream_service``
+    redefining the same before/after reset.
+    """
+    stream_service.reset()
+    yield
+    stream_service.reset()
 
 
 class TestAuthMiddleware(BaseHTTPMiddleware):
