@@ -39,6 +39,7 @@ else
     -e POSTGRES_DB="${DB_NAME}" \
     -p "${HOST_PORT}:5432" \
     --name "${DB_CONTAINER_NAME}" \
+    --label "${DB_LABEL_KEY}=${DB_LABEL_VALUE}" \
     "${DB_IMAGE}"
 fi
 

@@ -23,6 +23,13 @@ DB_NAME="${DB_NAME:-app}"
 # Overridable: a dev box often already has something on 5432. Only the host
 # side moves; the container still listens on 5432.
 HOST_PORT="${HOST_PORT:-5432}"
+# Stamped onto the container `db-up.sh` creates, and checked back by
+# `isekai_require_fresh_target`. A container name and a published port are
+# both things a completely unrelated container can satisfy by coincidence
+# (same name reused, same port free at the same moment) -- this label is not,
+# because nothing but this repo's own `db-up.sh` ever sets it.
+DB_LABEL_KEY="${DB_LABEL_KEY:-dev.isekai.db-owner}"
+DB_LABEL_VALUE="${DB_LABEL_VALUE:-isekai-oracle}"
 
 # The published port, asked of docker rather than assumed from the environment.
 # A container left over from an earlier run is still on the port that run gave
@@ -46,6 +53,14 @@ isekai_db_port() {
 isekai_db_url() {
   printf 'postgresql+asyncpg://%s:%s@127.0.0.1:%s/%s' \
     "${DB_USER}" "${DB_PASSWORD}" "$(isekai_db_port)" "${1:-${DB_NAME}}"
+}
+
+# Prints, to stderr, exactly what is about to happen -- so a guard that ever
+# does wrongly approve a stranger's database still leaves a recoverable trail
+# in the run's own output instead of silently mutating it.
+isekai_announce_upgrade() {
+  echo "warning: about to run 'alembic upgrade head' against ${DATABASE_URL:-<unset>}" >&2
+  uv run alembic heads 2>/dev/null | sed 's/^/  target revision: /' >&2 || true
 }
 
 # Refuse a database whose migration history is not this repo's.
@@ -102,24 +117,26 @@ EOF
   if [ "${saw_revision}" -eq 0 ]; then
     isekai_require_fresh_target || return 1
   fi
+
+  isekai_announce_upgrade
 }
 
 # The other half of the check above. An unstamped database (no history at all)
-# is safe to auto-migrate only when it is actually one of this repo's own: a
-# database named the way this repo names its own (the container's `app`, or
-# the loop's `isekai_loop`/`LOOP_DB_NAME`) reached on the port this repo's own
-# container publishes (`isekai_db_port`, which CI's service container also
-# satisfies: no container named `${DB_CONTAINER_NAME}` exists there, so the
-# fallback is `HOST_PORT`, and the workflow's own `DATABASE_URL` already
-# points at that same default port). Anything else -- an arbitrary
-# externally-supplied `DATABASE_URL` pointed at some other, never-migrated
-# Postgres -- refuses by default.
+# is safe to auto-migrate only when it is actually one of this repo's own.
+# Name, host and port are all things an unrelated database can satisfy by
+# coincidence -- a container merely *named* the same thing, or a bogus host
+# that happens to carry the same port number, both pass a check that stops at
+# those three fields (see the ticket's two live repros). So this checks them
+# as a cheap first filter, then falls back to the one thing coincidence can't
+# produce: the label `db-up.sh` stamps on the container it actually creates.
 isekai_require_fresh_target() {
-  local url db port host_port_db
+  local url db port host host_port_db
   url="${DATABASE_URL:-}"
   host_port_db="${url#*://}"
   host_port_db="${host_port_db#*@}"
   db="${host_port_db##*/}"
+  host="${host_port_db%%/*}"
+  host="${host%%:*}"
   port="${host_port_db%%/*}"
   port="${port##*:}"
 
@@ -136,6 +153,20 @@ EOF
       ;;
   esac
 
+  # `isekai_db_url` never emits any other host -- docker publishes on IPv4, so
+  # this is the one address this tooling itself could ever have produced.
+  # Anything else did not come from `db-up.sh`, no matter what port or
+  # database name it also happens to carry.
+  if [ "${host}" != "127.0.0.1" ]; then
+    cat >&2 <<EOF
+error: ${url:-<unset>} has no migration history, and its host '${host}' is
+       not 127.0.0.1, the only host this repo's own tooling ever connects
+       through. Refusing to migrate an unstamped database that may belong to
+       something else -- check DATABASE_URL.
+EOF
+    return 1
+  fi
+
   if [ "${port}" != "$(isekai_db_port)" ]; then
     cat >&2 <<EOF
 error: ${url:-<unset>} has no migration history, and its port (${port}) does
@@ -144,6 +175,29 @@ error: ${url:-<unset>} has no migration history, and its port (${port}) does
        else -- check HOST_PORT and DATABASE_URL.
 EOF
     return 1
+  fi
+
+  # Name, host and port all matched -- but a container is only required to be
+  # *listening* there, not to be ours. If a container by this name actually
+  # exists, demand the label db-up.sh stamps on creation; anything else
+  # (including a same-named container someone else started) fails closed.
+  # No container by that name at all is CI's shape (its service container is
+  # never named `${DB_CONTAINER_NAME}`) -- nothing to check there, so this
+  # falls through to the host+port match already done above, same as
+  # `isekai_db_port`'s own fallback.
+  if docker inspect "${DB_CONTAINER_NAME}" >/dev/null 2>&1; then
+    local label
+    label="$(docker inspect --format "{{index .Config.Labels \"${DB_LABEL_KEY}\"}}" "${DB_CONTAINER_NAME}" 2>/dev/null)"
+    if [ "${label}" != "${DB_LABEL_VALUE}" ]; then
+      cat >&2 <<EOF
+error: ${url:-<unset>} has no migration history, and the container named
+       '${DB_CONTAINER_NAME}' is missing the '${DB_LABEL_KEY}' label
+       db-up.sh stamps on the ones it creates. Refusing to migrate an
+       unstamped database behind a container this repo did not create --
+       recreate it with db-up.sh, or check DATABASE_URL.
+EOF
+      return 1
+    fi
   fi
 }
 
