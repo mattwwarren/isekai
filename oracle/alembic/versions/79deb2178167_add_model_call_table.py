@@ -32,16 +32,24 @@ depends_on = None
 def upgrade() -> None:
     op.create_table('model_call',
     sa.Column('job_id', sa.UUID(), nullable=False),
-    sa.Column('client_kind', sa.Enum('live', 'recorded', 'stub', name='model_call_client_kind', native_enum=False), nullable=False),
-    sa.Column('model', sqlmodel.sql.sqltypes.AutoString(), nullable=True),
-    sa.Column('base_url', sqlmodel.sql.sqltypes.AutoString(), nullable=True),
-    sa.Column('prompt_hash', sqlmodel.sql.sqltypes.AutoString(), nullable=False),
+    sa.Column(
+        'client_kind',
+        sa.Enum('live', 'recorded', 'stub', name='model_call_client_kind', native_enum=False),
+        nullable=False,
+    ),
+    sa.Column('model', sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
+    sa.Column('base_url', sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
+    sa.Column('prompt_hash', sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
     sa.Column('prompt', sa.Text(), nullable=False),
     sa.Column('response', sa.Text(), nullable=True),
     sa.Column('latency_ms', sa.Float(), nullable=False),
-    sa.Column('outcome', sa.Enum('ok', 'timeout', 'http_error', 'malformed', name='model_call_outcome', native_enum=False), nullable=False),
+    sa.Column(
+        'outcome',
+        sa.Enum('ok', 'timeout', 'http_error', 'malformed', name='model_call_outcome', native_enum=False),
+        nullable=False,
+    ),
     sa.Column('attempt', sa.Integer(), nullable=False),
-    sa.Column('motif_id', sqlmodel.sql.sqltypes.AutoString(), nullable=False),
+    sa.Column('motif_id', sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
     sa.Column('event_ids', postgresql.JSONB(astext_type=sa.Text()), server_default='[]', nullable=False),
     sa.Column('id', sa.UUID(), server_default=sa.text('gen_random_uuid()'), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
