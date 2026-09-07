@@ -9,6 +9,7 @@
  */
 
 import type { ActorSkills, Skill, SkillProvenance } from '@/api/types'
+import { DORMANCY_FLOOR } from '@/features/tree/store'
 import basic from '../../../../contract/fixtures/skill/valid/01_basic.json'
 import withLineage from '../../../../contract/fixtures/skill/valid/02_with_lineage.json'
 import social from '../../../../contract/fixtures/skill/valid/03_social.json'
@@ -45,7 +46,7 @@ export function createActorSkills(): ActorSkills {
     // `01_basic` ships at proficiency 0, which is below the oracle's dormancy
     // floor -- so the fixture actor has a greyed node without one being
     // invented for the sake of the view.
-    dormant: skills.filter((skill) => skill.proficiency === 0).map((skill) => skill.id),
+    dormant: skills.filter((skill) => skill.proficiency < DORMANCY_FLOOR).map((skill) => skill.id),
   }
 }
 
