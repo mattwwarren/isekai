@@ -7,6 +7,15 @@ extends GdUnitTestSuite
 # driven end to end with no oracle at all, and the decay *screen* is driven
 # directly with a golden `DecayDebt` fixture rather than through HTTP.
 
+## Godot's Area2D overlap detection (and the `body_entered`/`body_exited`
+## signals it drives) lags a real position change by a few physics ticks under
+## the headless runner, not one -- a single `physics_frame`/`process_frame`
+## pair is what `_finish_death()` needs for its own deadline-driven respawn,
+## but a test that teleports a player onto or off a trigger's tile and then
+## waits on the resulting signal needs several ticks of room for the broadphase
+## to catch up (#96).
+const _SETTLE_PHYSICS_TICKS := 5
+
 var _arena: Arena
 var _player: PlayerActor
 
@@ -628,16 +637,9 @@ func _finish_death() -> void:
 	await get_tree().process_frame
 
 
-## Godot's Area2D overlap detection (and the `body_entered`/`body_exited`
-## signals it drives) lags a real position change by a few physics ticks under
-## the headless runner, not one -- a single `physics_frame`/`process_frame`
-## pair is what `_finish_death()` needs for its own deadline-driven respawn,
-## but a test that teleports a player onto or off a trigger's tile and then
-## waits on the resulting signal needs several ticks of room for the broadphase
-## to catch up (#96).
-const _SETTLE_PHYSICS_TICKS := 5
-
-
+## Awaits `_SETTLE_PHYSICS_TICKS` physics/process frame pairs, giving the
+## broadphase room to catch up with a scripted position change (see the
+## constant's own doc comment above).
 func _settle_physics() -> void:
 	for _tick in _SETTLE_PHYSICS_TICKS:
 		await get_tree().physics_frame
