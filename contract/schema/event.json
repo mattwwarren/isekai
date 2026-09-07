@@ -40,7 +40,11 @@
           }
         },
         "telegraph_tier": { "type": "integer", "minimum": 0 },
-        "floor": { "type": "integer", "minimum": 0 }
+        "floor": { "type": "integer", "minimum": 0 },
+        "social_break": {
+          "description": "Set only on the event that broke this target's will, naming the state it broke into. Absent otherwise. Not derivable from `target_will_pct`, which is snapshotted before the verb applies -- and soothe never spends will at all.",
+          "oneOf": [{ "$ref": "common.json#/$defs/social_break_state" }, { "type": "null" }]
+        }
       },
       "required": [
         "hp_pct",

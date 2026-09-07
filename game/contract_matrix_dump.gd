@@ -12,6 +12,7 @@ const DOC_TYPES := [
 	"effect",
 	"skill",
 	"floor",
+	"rumor",
 	"decay_debt",
 	"decay_distribution",
 	"link_message",

@@ -19,9 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import RoomKind
-from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.floors import curves, layout, personas
+from isekai_oracle.floors import curves, layout
+from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
 from isekai_oracle.models.floor import FloorRecord
@@ -132,7 +133,7 @@ def _fill_persona(stored_persona: dict[str, Any], seed: int, floor: int) -> tupl
         return stored_persona, False
     persona = dict(stored_persona)
     if missing_disposition:
-        persona["disposition"] = personas.persona_disposition(seed, floor, persona["id"], persona["archetype"])
+        persona["disposition"] = personas_module.persona_disposition(seed, floor, persona["id"], persona["archetype"])
     if missing_will_max:
         persona["will_max"] = curves.persona_will_max(floor)
     if missing_hp_max:
@@ -230,6 +231,80 @@ async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | N
             extra={**get_logging_context(), "world": world, "floor": floor, "seed": record.seed, **delta},
         )
     return Floor.model_validate(filled)
+
+
+async def apply_backfill(
+    session: AsyncSession,
+    world: str,
+    floor: int,
+    dead_persona_id: str,
+    replacement: Persona,
+) -> Floor:
+    """Retire a killed persona and put ``replacement`` on the floor in their place (C4).
+
+    The immutability rule this module exists to enforce is specific, not blanket:
+    ``rooms``, ``edges``, ``seed``, ``boss``, ``checkpoint`` and ``rumors`` are
+    never touched, because a player may be standing in those rooms and the
+    rumor pool is a floor's own record. ``personas`` and ``spawns`` are the two
+    lists a death legitimately moves.
+
+    The dead persona is retired in place rather than deleted. A rumor naming
+    them still has someone to name, and a game holding the old document does not
+    have an entry vanish out from under it -- what disappears is their *spawn*,
+    which is the thing that would otherwise stand them back up.
+
+    Idempotent by construction, which is what makes a redrive safe: an already
+    retired persona has no spawn left to drop, and a replacement already in the
+    list is not appended twice. Locked with ``FOR UPDATE`` because two deaths on
+    one floor would otherwise read the same document and each write their own
+    replacement over the other's.
+    """
+    record = await _read_record_for_update(session, world, floor)
+    if record is None:
+        msg = f"no floor {floor} in world {world} to backfill"
+        raise LookupError(msg)
+
+    document: dict[str, Any] = dict(record.document)
+    personas: list[dict[str, Any]] = [dict(entry) for entry in document["personas"]]
+    if any(entry["id"] == replacement.id for entry in personas):
+        return Floor.model_validate(document)
+
+    retired_any = False
+    for entry in personas:
+        if entry["id"] == dead_persona_id:
+            entry["retired"] = True
+            retired_any = True
+    if not retired_any:
+        msg = f"floor {floor} in world {world} has no persona {dead_persona_id}"
+        raise LookupError(msg)
+
+    spawns = [entry for entry in document["spawns"] if entry.get("persona_id") != dead_persona_id]
+    personas.append(replacement.model_dump(mode="json"))
+    spawns.append(personas_module.spawn_for(replacement).model_dump(mode="json"))
+
+    record.document = {**document, "personas": personas, "spawns": spawns}
+    session.add(record)
+    await session.commit()
+    LOGGER.info(
+        "floor_backfilled",
+        extra={
+            **get_logging_context(),
+            "world": world,
+            "floor": floor,
+            "dead_persona_id": dead_persona_id,
+            "new_persona_id": replacement.id,
+        },
+    )
+    return Floor.model_validate(record.document)
+
+
+async def _read_record_for_update(session: AsyncSession, world: str, floor: int) -> FloorRecord | None:
+    """``_read_record`` with the row lock a read-modify-write of the document needs."""
+    result = await session.execute(
+        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor).with_for_update()
+    )
+    record: FloorRecord | None = result.scalar_one_or_none()
+    return record
 
 
 async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> None:

@@ -64,7 +64,12 @@ func test_a_persona_spawn_copies_the_personas_own_numbers_and_text() -> void:
 	assert_float(npc.disposition).is_equal_approx(float(persona["disposition"]), 0.001)
 	assert_float(npc.will_max).is_equal_approx(float(persona["will_max"]), 0.001)
 	assert_float(npc.hp_max).is_equal_approx(float(persona["hp_max"]), 0.001)
-	assert_array(npc.rumors).is_equal(persona["rumors"])
+	# The persona names rumor ids; the body carries the objects the floor's own
+	# pool resolves them to (R4), so the ids are what the two have in common.
+	var held_ids: Array = []
+	for rumor: Dictionary in npc.rumors:
+		held_ids.append(rumor["id"])
+	assert_array(held_ids).is_equal(persona["rumors"])
 
 
 ## The schema lets `actor_kind` and `persona_id` vary independently, so a

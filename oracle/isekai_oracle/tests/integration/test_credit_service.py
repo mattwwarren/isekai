@@ -818,3 +818,38 @@ class TestIngestMetrics:
         await ingest(session, [event])
 
         assert _counter_value(Verb.CROUCH, Outcome.SUCCESS) == pytest.approx(before)
+
+
+class TestNpcActorParity:
+    """R1: an NPC's own verb use credits exactly like a player's -- no prefix filter (D-NPC).
+
+    NPCs run the player's engine, so the credit path must not be able to tell
+    the two apart. Asserted as a *comparison* rather than against a pinned
+    number, so a retune of the proficiency curve cannot make this pass for the
+    wrong reason.
+    """
+
+    @pytest.mark.asyncio
+    async def test_an_npc_dodge_credits_the_same_proficiency_a_players_does(self, session: AsyncSession) -> None:
+        player = f"player:{uuid4()}"
+        npc = f"npc:persona:{uuid4()}"
+
+        await ingest(session, [make_event(actor=player, verb=Verb.DODGE, outcome=Outcome.SUCCESS)])
+        await ingest(session, [make_event(actor=npc, verb=Verb.DODGE, outcome=Outcome.SUCCESS)])
+
+        player_proficiencies = await get_verb_proficiencies(session, player)
+        npc_proficiencies = await get_verb_proficiencies(session, npc)
+
+        assert npc_proficiencies == player_proficiencies
+        assert npc_proficiencies[Verb.DODGE] > 0.0
+
+    @pytest.mark.asyncio
+    async def test_an_npc_gets_a_verb_proficiency_row_of_its_own(self, session: AsyncSession) -> None:
+        npc = f"npc:persona:{uuid4()}"
+
+        await ingest(session, [make_event(actor=npc, verb=Verb.SNEAK, outcome=Outcome.SUCCESS)])
+
+        result = await session.execute(
+            select(func.count()).select_from(VerbProficiency).where(col(VerbProficiency.actor) == npc)
+        )
+        assert int(result.scalar_one()) == 1

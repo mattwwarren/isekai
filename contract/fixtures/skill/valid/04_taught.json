@@ -1,0 +1,28 @@
+{
+  "id": "skill:hands-in-sight",
+  "name": "Hands In Sight",
+  "flavor": "What the lamplighter did with her hands before she spoke.",
+  "lineage": [],
+  "trigger": "observe_then_persuade",
+  "effects": [
+    {
+      "target": "verb.dodge.window_ms",
+      "op": "add",
+      "value": 30,
+      "when": null,
+      "duration": "instant"
+    }
+  ],
+  "costs": {},
+  "decay_class": "normal",
+  "provenance": {
+    "motif_id": "observe_then_persuade",
+    "event_ids": [
+      "f2a71c40-8d13-4a6b-9c02-51ee7b3d0a88"
+    ],
+    "prompt_hash": "sha256:41b7d0e2c9a35f68",
+    "taught_by": "persona:3:0"
+  },
+  "proficiency": 0,
+  "_reason": "A skill a broken persona taught: `provenance.taught_by` names them, alongside the real crossed motif the pattern came from (D-MOTIF)"
+}

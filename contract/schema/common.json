@@ -60,6 +60,11 @@
       "type": "string",
       "enum": ["hostile", "neutral", "friendly"]
     },
+    "social_break_state": {
+      "description": "What emptying a body's will (or, for soothe, filling its goodwill) turned into. Mirrors the five SocialParams state constants; a break is a decision, not a death.",
+      "type": "string",
+      "enum": ["yield", "flee", "extract", "betray", "follow"]
+    },
     "rumor_about": {
       "description": "What a rumor is about. `player` is reserved for C4; A7 never mints one (D-SCOPE).",
       "type": "string",

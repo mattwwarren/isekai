@@ -40,6 +40,7 @@ from uuid import UUID
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from isekai_oracle.contract.skill import Provenance
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import (
     model_call_latency_seconds,
@@ -81,7 +82,10 @@ def _is_malformed(raw: str, *, motif_id: str, event_ids: Sequence[str], prompt_h
     that could disagree.
     """
     try:
-        parse.parse_skill_document(raw, motif_id=motif_id, event_ids=event_ids, prompt_hash=prompt_hash)
+        parse.parse_skill_document(
+            raw,
+            provenance=Provenance(motif_id=motif_id, event_ids=list(event_ids), prompt_hash=prompt_hash),
+        )
     except ValueError:  # JSONDecodeError is one of these
         return True
     return False

@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/link_message.json",
   "title": "LinkMessage",
-  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event` only game-to-oracle, `grant` only oracle-to-game.",
+  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event` and `death` only game-to-oracle, `grant` and `refresh` only oracle-to-game.",
   "type": "object",
   "properties": {
-    "type": { "enum": ["hello", "event", "ack", "grant"] },
+    "type": { "enum": ["hello", "event", "ack", "grant", "death", "refresh"] },
     "seq": { "type": "integer", "minimum": 1 },
     "payload": true
   },
@@ -27,6 +27,14 @@
     {
       "if": { "properties": { "type": { "const": "grant" } }, "required": ["type"] },
       "then": { "properties": { "payload": { "$ref": "#/$defs/grant" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "death" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/death" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "refresh" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/refresh" } } }
     }
   ],
   "$defs": {
@@ -57,6 +65,27 @@
         "skill": { "$ref": "skill.json" }
       },
       "required": ["actor", "skill"],
+      "additionalProperties": false
+    },
+    "death": {
+      "description": "A body on the floor fell (C4). `actor` is the dying body's own id; only a persona-backed one is worth reporting, since an anonymous body has no persona to replace. `killer` is whoever landed the blow.",
+      "type": "object",
+      "properties": {
+        "actor": { "type": "string", "minLength": 1 },
+        "floor": { "type": "integer", "minimum": 0 },
+        "killer": { "type": "string", "minLength": 1 },
+        "t_ms": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["actor", "floor", "killer", "t_ms"],
+      "additionalProperties": false
+    },
+    "refresh": {
+      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent.",
+      "type": "object",
+      "properties": {
+        "floor": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["floor"],
       "additionalProperties": false
     }
   }

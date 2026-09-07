@@ -1,0 +1,8 @@
+{
+  "_reason": "Oracle to game: the floor document moved, so re-fetch it. No diff on the wire -- the game already knows what it has spawned",
+  "type": "refresh",
+  "seq": 7,
+  "payload": {
+    "floor": 3
+  }
+}

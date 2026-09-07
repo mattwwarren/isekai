@@ -22,6 +22,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor
 from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER
 from isekai_oracle.contract.motif import Motif
+from isekai_oracle.contract.rumor import Rumor
 from isekai_oracle.contract.skill import Skill
 
 CONTRACT_ROOT = Path(__file__).resolve().parents[3] / "contract"
@@ -35,6 +36,7 @@ DOC_TYPES = (
     "effect",
     "skill",
     "floor",
+    "rumor",
     "decay_debt",
     "decay_distribution",
     "link_message",
@@ -48,6 +50,7 @@ _ADAPTERS: dict[str, TypeAdapter[Any]] = {
     "effect": TypeAdapter(Effect),
     "skill": TypeAdapter(Skill),
     "floor": TypeAdapter(Floor),
+    "rumor": TypeAdapter(Rumor),
     "decay_debt": TypeAdapter(DecayDebt),
     "decay_distribution": TypeAdapter(DecayDistribution),
     "link_message": LINK_MESSAGE_ADAPTER,

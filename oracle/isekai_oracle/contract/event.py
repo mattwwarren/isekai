@@ -6,7 +6,15 @@ from typing import Annotated
 
 from pydantic import Field
 
-from isekai_oracle.contract.common import ContractModel, NonEmptyStr, Outcome, Percent, TargetKind, Verb
+from isekai_oracle.contract.common import (
+    ContractModel,
+    NonEmptyStr,
+    Outcome,
+    Percent,
+    SocialBreakState,
+    TargetKind,
+    Verb,
+)
 
 LAST_VERBS_LEN = 3
 
@@ -24,6 +32,14 @@ class EventCtx(ContractModel):
     last_verbs: Annotated[list[Verb | None], Field(min_length=LAST_VERBS_LEN, max_length=LAST_VERBS_LEN)]
     telegraph_tier: Annotated[int, Field(ge=0)]
     floor: Annotated[int, Field(ge=0)]
+    social_break: SocialBreakState | None = None
+    """Set only on the event that broke this target, naming what it broke into.
+
+    Not derivable from ``target_will_pct``: that is snapshotted before the verb
+    applies, so the breaking event still reads a nonzero bar -- and soothe reaches
+    ``follow`` without spending any will at all. Optional, so every event written
+    before C4 stays valid.
+    """
 
 
 class Event(ContractModel):

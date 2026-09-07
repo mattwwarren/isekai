@@ -1,0 +1,7 @@
+{
+  "_reason": "The floor-scoped half of a generated pool: subject is the floor's own depth",
+  "id": "rumor:3:0",
+  "about": "floor",
+  "subject": "3",
+  "text": "Something on floor 3 answers to the-warden"
+}

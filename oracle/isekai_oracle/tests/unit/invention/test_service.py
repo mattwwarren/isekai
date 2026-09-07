@@ -61,7 +61,7 @@ class TestCompleteWithRetry:
         waited = _record_sleeps(monkeypatch)
         client = StubClient("answered")
 
-        assert await service._complete_with_retry(client, "prompt") == ("answered", 1, None)
+        assert await service.complete_with_retry(client, "prompt") == ("answered", 1, None)
         assert waited == []
 
     @pytest.mark.asyncio
@@ -69,7 +69,7 @@ class TestCompleteWithRetry:
         waited = _record_sleeps(monkeypatch)
         client = StubClient(TimeoutError("first"), TimeoutError("second"), "answered")
 
-        raw, attempts, error = await service._complete_with_retry(client, "prompt")
+        raw, attempts, error = await service.complete_with_retry(client, "prompt")
 
         assert (raw, attempts, error) == ("answered", 3, None)
         assert waited == list(service.BACKOFF_SECONDS)
@@ -81,7 +81,7 @@ class TestCompleteWithRetry:
         _record_sleeps(monkeypatch)
         client = StubClient(TimeoutError("first"), TimeoutError("second"), TimeoutError("third"))
 
-        raw, attempts, error = await service._complete_with_retry(client, "prompt")
+        raw, attempts, error = await service.complete_with_retry(client, "prompt")
 
         assert raw is None
         assert attempts == service.MAX_ATTEMPTS == 3

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isekai.invalid/contract/rumor.json",
+  "title": "Rumor",
+  "description": "A persisted rumor object: the seam for a future shared world (D-SCOPE). Promoted out of `floor.json` in C4 for the same reason `effect.json` was promoted out of `skill.json` -- a body carries one around after extracting it, so it has to be a document in its own right rather than a shape only a floor can hold.",
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "about": { "$ref": "common.json#/$defs/rumor_about" },
+    "subject": { "type": "string", "minLength": 1 },
+    "text": { "type": "string", "minLength": 1, "maxLength": 280 }
+  },
+  "required": ["id", "about", "subject", "text"],
+  "additionalProperties": false
+}
