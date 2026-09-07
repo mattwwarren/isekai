@@ -38,7 +38,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_event_roundtrip_ms, link_events_total
 from isekai_oracle.db.session import SessionDep
-from isekai_oracle.services import backfill_service, link_service
+from isekai_oracle.services import backfill_service, link_service, stream_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -73,8 +73,24 @@ class _Connection:
 
     async def send_grants(self, grants: list[tuple[str, Skill]]) -> None:
         for actor, skill in grants:
-            seq = await self.send("grant", {"actor": actor, "skill": skill.model_dump(mode="json", by_alias=True)})
+            document = skill.model_dump(mode="json", by_alias=True)
+            seq = await self.send("grant", {"actor": actor, "skill": document})
             link_service.record_dispatch(actor, seq, skill.id)
+            # The tree viewer is told here rather than in record_dispatch,
+            # which is handed a skill id and never the document a viewer has
+            # to draw. Deliberately not gated on the game acking the frame:
+            # the two consumers are independent, and a viewer waiting on the
+            # game's ack would go blank whenever the game was offline.
+            #
+            # An evolution (non-empty lineage) is excluded: invention/service.py's
+            # _grant already broadcasts it as "evolution" the moment it commits,
+            # and this dispatch loop has no dispatched-once guard of its own for
+            # that broadcast -- link_service._grants() carries no generation
+            # filter, so a still-undelivered evolution reaches send_grants like
+            # any other grant. Re-broadcasting it here would draw the same skill
+            # twice under two different event names.
+            if not skill.lineage:
+                stream_service.broadcast(actor, "grant", {"actor": actor, "skill": document})
 
     async def send_refreshes(self) -> None:
         """Hand over every floor whose document has moved since anyone last looked.

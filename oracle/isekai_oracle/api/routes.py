@@ -11,6 +11,8 @@ from isekai_oracle.api import (
     memberships,
     organizations,
     ping,
+    skills,
+    stream,
     users,
 )
 
@@ -20,6 +22,8 @@ router.include_router(ping.router)
 router.include_router(floors.router)
 router.include_router(decay.router)
 router.include_router(link.router)
+router.include_router(skills.router)
+router.include_router(stream.router)
 router.include_router(organizations.router)
 router.include_router(users.router)
 router.include_router(memberships.router)

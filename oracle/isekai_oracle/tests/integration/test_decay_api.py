@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from http import HTTPStatus
+from typing import Any
 
 import pytest
 from httpx import AsyncClient
@@ -18,6 +19,7 @@ from isekai_oracle.contract import validate
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_progress import DECAY_CAP, decay_debt
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.services import stream_service
 from isekai_oracle.tests.integration.conftest import GrantSkillFactory
 
 pytestmark = pytest.mark.asyncio
@@ -164,3 +166,79 @@ async def test_both_routes_reject_a_missing_or_mismatched_token(
     assert missing.status_code == HTTPStatus.UNAUTHORIZED
     assert wrong.status_code == HTTPStatus.UNAUTHORIZED
     assert right.status_code == HTTPStatus.OK
+
+
+@pytest.fixture
+def recorded_broadcasts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, dict[str, Any]]]:
+    """Every ``(actor, event, payload)`` a settled death fanned out to the tree viewer."""
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        stream_service, "broadcast", lambda actor, event, payload: calls.append((actor, event, payload))
+    )
+    return calls
+
+
+async def test_a_settled_distribution_is_broadcast_to_the_viewer(
+    client: AsyncClient,
+    actor_factory: Callable[[], str],
+    grant_skill: GrantSkillFactory,
+    recorded_broadcasts: list[tuple[str, str, dict[str, Any]]],
+) -> None:
+    """The viewer redraws proficiency from the distribution rather than refetching the tree."""
+    actor = actor_factory()
+    skill = await grant_skill(actor, proficiency=40.0)
+    await client.post(f"/worlds/{settings.world_id}/actors/{actor}/deaths", json={"floor": 0})
+    owed = decay_debt(0)
+
+    await client.post(
+        f"/worlds/{settings.world_id}/actors/{actor}/decay",
+        json={"actor": actor, "distribution": {skill.id: owed}},
+    )
+
+    assert [(name, event) for name, event, _payload in recorded_broadcasts] == [(actor, "decay")]
+    payload = recorded_broadcasts[0][2]
+    assert payload["actor"] == actor
+    assert payload["distribution"] == {skill.id: pytest.approx(owed)}
+    assert payload["reset"] is False
+
+
+async def test_a_reset_is_broadcast_as_a_reset(
+    client: AsyncClient,
+    actor_factory: Callable[[], str],
+    grant_skill: GrantSkillFactory,
+    recorded_broadcasts: list[tuple[str, str, dict[str, Any]]],
+) -> None:
+    """The other branch of a death carries no per-skill amounts, so the flag is what says so."""
+    actor = actor_factory()
+    await grant_skill(actor, proficiency=40.0)
+    await client.post(f"/worlds/{settings.world_id}/actors/{actor}/deaths", json={"floor": 0})
+
+    await client.post(
+        f"/worlds/{settings.world_id}/actors/{actor}/decay",
+        json={"actor": actor, "reset": True},
+    )
+
+    assert [(name, event) for name, event, _payload in recorded_broadcasts] == [(actor, "decay")]
+    payload = recorded_broadcasts[0][2]
+    assert payload["reset"] is True
+    assert payload["distribution"] == {}
+
+
+async def test_a_refused_distribution_is_not_broadcast(
+    client: AsyncClient,
+    actor_factory: Callable[[], str],
+    grant_skill: GrantSkillFactory,
+    recorded_broadcasts: list[tuple[str, str, dict[str, Any]]],
+) -> None:
+    """A debt the two sides disagree about was never settled; the viewer must not redraw it."""
+    actor = actor_factory()
+    skill = await grant_skill(actor, proficiency=40.0)
+    await client.post(f"/worlds/{settings.world_id}/actors/{actor}/deaths", json={"floor": 0})
+
+    response = await client.post(
+        f"/worlds/{settings.world_id}/actors/{actor}/decay",
+        json={"actor": actor, "distribution": {skill.id: decay_debt(0) + 1.0}},
+    )
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert recorded_broadcasts == []
