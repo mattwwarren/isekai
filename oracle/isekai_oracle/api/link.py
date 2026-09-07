@@ -118,8 +118,13 @@ async def _dispatch(
         return
 
     if isinstance(message, HelloMessage):
+        # The game's own receive_frame() treats hello/ack symmetrically as an
+        # ack; the oracle must too, or a grant dispatched between hellos never
+        # leaves `pending` until the connection drops and reopens (Risk-1).
+        link_service.apply_ack(message.payload.last_ack)
         await connection.send("hello", {"world": world, "last_ack": connection.inbound_watermark})
-        await connection.send_grants(await link_service.undelivered_grants(session, link_service.known_actors()))
+        actors = await link_service.actors_with_undelivered_grants(session)
+        await connection.send_grants(await link_service.undelivered_grants(session, actors))
         return
 
     if isinstance(message, AckMessage):

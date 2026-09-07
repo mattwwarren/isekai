@@ -30,6 +30,11 @@ var _greeted := false
 var _backoff := BACKOFF_START_S
 var _retry_in := 0.0
 
+# R8: send time per outbound event seq, settled into a round trip once an
+# inbound ack/hello watermark covers it.
+var _event_sent_at_ms: Dictionary = {}
+var _round_trips: Array = []
+
 
 ## The real socket, wrapped so a test can swap it and put the default back.
 static func default_peer_factory() -> Callable:
@@ -64,6 +69,13 @@ func configure(base_url: String, world: String, token: String) -> void:
 
 
 func shutdown() -> void:
+	if not _round_trips.is_empty():
+		print(
+			(
+				"link: median event round trip %.1fms over %d event(s)"
+				% [_median_round_trip_ms(), _round_trips.size()]
+			)
+		)
 	if _peer != null:
 		_peer.close()
 	_peer = null
@@ -71,6 +83,8 @@ func shutdown() -> void:
 	_greeted = false
 	_backoff = BACKOFF_START_S
 	_retry_in = 0.0
+	_event_sent_at_ms.clear()
+	_round_trips.clear()
 
 
 func is_active() -> bool:
@@ -110,6 +124,11 @@ func poll(delta: float) -> void:
 
 ## Applies one inbound frame. Public because that is what the socket read loop
 ## and a test that stands in for it are both doing.
+##
+## Every accepted frame ends with a game-to-oracle `ack` reporting the inbound
+## watermark just advanced to (mirroring the oracle's own event-ack): without
+## it, `link_service.apply_ack` never fires mid-connection and a dispatched
+## grant sits `pending` until the next reconnect's hello (Risk-1).
 func receive_frame(frame: Variant) -> void:
 	if typeof(frame) != TYPE_DICTIONARY:
 		push_error("link: a frame that is not an object")
@@ -122,13 +141,18 @@ func receive_frame(frame: Variant) -> void:
 	var payload: Dictionary = frame["payload"]
 	match frame["type"]:
 		"ack":
-			_buffer.ack(int(payload["seq"]))
+			var watermark := int(payload["seq"])
+			_buffer.ack(watermark)
+			_settle_round_trips(watermark)
 		"hello":
-			_buffer.ack(int(payload["last_ack"]))
+			var watermark := int(payload["last_ack"])
+			_buffer.ack(watermark)
+			_settle_round_trips(watermark)
 		"grant":
 			SkillLedger.apply_grant(str(payload["actor"]), payload["skill"])
 		"event":
 			push_error("link: the oracle does not send events")
+	_buffer.enqueue("ack", {"seq": _buffer.last_ack()})
 
 
 func _open() -> void:
@@ -159,9 +183,30 @@ func _flush() -> void:
 		if _peer.send_text(JSON.stringify(envelope)) != OK:
 			push_error("link: send failed at seq %d" % envelope["seq"])
 			return
+		if envelope["type"] == "event":
+			_event_sent_at_ms[int(envelope["seq"])] = Time.get_ticks_msec()
 		highest = envelope["seq"]
 	if highest > 0:
 		_buffer.mark_transmitted(highest)
+
+
+## Round trip for every outbound event seq an ack/hello watermark now covers.
+func _settle_round_trips(watermark: int) -> void:
+	for seq in _event_sent_at_ms.keys().duplicate():
+		if seq <= watermark:
+			var rtt: int = Time.get_ticks_msec() - _event_sent_at_ms[seq]
+			_round_trips.append(rtt)
+			print("link: event seq %d round trip %dms" % [seq, rtt])
+			_event_sent_at_ms.erase(seq)
+
+
+func _median_round_trip_ms() -> float:
+	var sorted_values: Array = _round_trips.duplicate()
+	sorted_values.sort()
+	var mid := sorted_values.size() / 2
+	if sorted_values.size() % 2 == 0:
+		return float(sorted_values[mid - 1] + sorted_values[mid]) / 2.0
+	return float(sorted_values[mid])
 
 
 func _on_socket_lost() -> void:

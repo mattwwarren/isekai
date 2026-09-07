@@ -84,7 +84,9 @@ func test_a_reconnect_sends_a_fresh_hello_carrying_what_it_has_applied() -> void
 	OracleLink.poll(OracleLink.BACKOFF_START_S)
 	OracleLink.poll(TICK)
 
-	var hello: Dictionary = _peer.sent[0]
+	# Not sent[0]: the ack `receive_frame` now emits for the hand-fed ack above
+	# is itself unacked and replays ahead of the fresh hello on reconnect.
+	var hello: Dictionary = _first_of_type(_peer.sent, "hello")
 	assert_str(hello["type"]).is_equal("hello")
 	(
 		assert_int(int(hello["payload"]["last_ack"]))
@@ -195,6 +197,26 @@ func test_an_off_contract_frame_is_dropped_rather_than_applied() -> void:
 	assert_array(SkillLedger.skills).is_empty()
 
 
+func test_processing_an_inbound_frame_sends_an_ack_back_with_its_watermark() -> void:
+	_connect()
+
+	# Delivered through the socket, not handed straight to receive_frame(), so
+	# this exercises the producing side rather than the already-covered
+	# consuming side (LinkBuffer.ack()).
+	_peer.deliver({"type": "hello", "seq": 5, "payload": {"world": WORLD, "last_ack": 0}})
+	OracleLink.poll(TICK)
+
+	var ack: Dictionary = _first_of_type(_peer.sent, "ack")
+	(
+		assert_str(ack.get("type", ""))
+		. override_failure_message("processing an inbound frame must emit an outbound ack")
+		. is_equal("ack")
+	)
+	# int(): JSON has one number type, so a seq that went over the wire comes
+	# back as a float even though it started life as an int.
+	assert_int(int(ack["payload"]["seq"])).is_equal(5)
+
+
 func _connect() -> void:
 	OracleLink.configure(ORACLE_URL, WORLD, "")
 	OracleLink.poll(TICK)
@@ -210,6 +232,13 @@ func _sent_event_count(event_id: String) -> int:
 		if envelope["type"] == "event" and envelope["payload"]["id"] == event_id:
 			count += 1
 	return count
+
+
+func _first_of_type(envelopes: Array, type_name: String) -> Dictionary:
+	for envelope in envelopes:
+		if envelope["type"] == type_name:
+			return envelope
+	return {}
 
 
 ## A WebSocketPeer stand-in with only the surface OracleLink actually uses, so a

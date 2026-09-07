@@ -12,7 +12,6 @@ Integration rather than unit because every step of that sequence is a write:
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Sequence
-from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -29,24 +28,12 @@ from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import credit_service, link_service
+from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 
 CROWD = "crowd_intimidate"
 HITS_TO_CROSS = 7
 STEP_MS = 1000
-
-SKILL_DOCUMENT: dict[str, Any] = {
-    "id": "skill:tide-step",
-    "name": "Tide Step",
-    "flavor": "The roll that outlasts the swing.",
-    "lineage": [],
-    "trigger": CROWD,
-    "effects": [{"target": "verb.dodge.window_ms", "op": "add", "value": 30, "when": None, "duration": "instant"}],
-    "costs": {},
-    "decay_class": "normal",
-    "provenance": {"motif_id": CROWD, "event_ids": ["event:1"], "prompt_hash": "sha256:8f1c0b2d4e6a7931"},
-    "proficiency": 0,
-}
 
 
 def _crowd_motifs() -> list[CompiledMotif]:
@@ -65,7 +52,12 @@ async def _grant_row(session: AsyncSession, actor: str, skill_id: str) -> Grante
     row = GrantedSkill(
         id=skill_id,
         actor=actor,
-        skill_json={**SKILL_DOCUMENT, "id": skill_id},
+        skill_json=make_skill_doc(
+            id=skill_id,
+            name="Tide Step",
+            trigger=CROWD,
+            provenance={"motif_id": CROWD, "event_ids": ["event:1"], "prompt_hash": "sha256:8f1c0b2d4e6a7931"},
+        ),
         motif_id=CROWD,
         crossing_json={},
         prompt_hash="sha256:8f1c0b2d4e6a7931",

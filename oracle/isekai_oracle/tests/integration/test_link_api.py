@@ -30,26 +30,10 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import credit_service, link_service
+from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_event
 
 RECEIVE_TIMEOUT_S = 5.0
-
-SKILL_DOCUMENT: dict[str, Any] = {
-    "id": "skill:tide-step",
-    "name": "Tide Step",
-    "flavor": "The roll that outlasts the swing.",
-    "lineage": [],
-    "trigger": "crowd_intimidate",
-    "effects": [{"target": "verb.dodge.window_ms", "op": "add", "value": 30, "when": None, "duration": "instant"}],
-    "costs": {},
-    "decay_class": "normal",
-    "provenance": {
-        "motif_id": "crowd_intimidate",
-        "event_ids": ["event:1"],
-        "prompt_hash": "sha256:8f1c0b2d4e6a7931",
-    },
-    "proficiency": 0,
-}
 
 
 class LinkSocket:
@@ -153,7 +137,16 @@ async def _grant_row(session: AsyncSession, actor: str, skill_id: str) -> None:
         GrantedSkill(
             id=skill_id,
             actor=actor,
-            skill_json={**SKILL_DOCUMENT, "id": skill_id},
+            skill_json=make_skill_doc(
+                id=skill_id,
+                name="Tide Step",
+                trigger="crowd_intimidate",
+                provenance={
+                    "motif_id": "crowd_intimidate",
+                    "event_ids": ["event:1"],
+                    "prompt_hash": "sha256:8f1c0b2d4e6a7931",
+                },
+            ),
             motif_id="crowd_intimidate",
             crossing_json={},
             prompt_hash="sha256:8f1c0b2d4e6a7931",
@@ -304,6 +297,29 @@ class TestGrantDelivery:
 
         assert reply["type"] == "hello"
 
+    async def test_a_hello_with_a_real_last_ack_stops_the_resend(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """The ``last_ack`` here comes from a grant seq actually observed over the
+        wire, not a hand-built AckMessage -- exercising the HelloMessage branch's
+        own ``apply_ack`` call, symmetric to the game's own receive_frame()."""
+        await _grant_row(session, actor, "skill:tide-step")
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            await socket.receive_json()
+            grant = await socket.receive_json()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, last_ack=grant["seq"]))
+            reply = await socket.receive_json()
+            with pytest.raises(TimeoutError):
+                await socket.receive_json()
+
+        assert reply["type"] == "hello"
+
     async def test_a_grant_is_not_marked_delivered_at_dispatch(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
     ) -> None:
@@ -316,3 +332,22 @@ class TestGrantDelivery:
             await socket.receive_json()
 
         assert await link_service.undelivered_grants(session, [actor]) != []
+
+    async def test_a_hello_alone_resends_a_grant_from_before_a_restart(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """No event has ever been ingested for ``actor`` in this process -- the
+        shape of a hello landing right after a restart, when ``_STATE.delivery``
+        is empty. Actor discovery has to come from Postgres, not that map."""
+        link_service.reset()
+        await _grant_row(session, actor, "skill:tide-step")
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1))
+            await socket.receive_json()
+            grant = await socket.receive_json()
+
+        assert grant["type"] == "grant"
+        assert grant["payload"]["actor"] == actor
+        assert grant["payload"]["skill"]["id"] == "skill:tide-step"

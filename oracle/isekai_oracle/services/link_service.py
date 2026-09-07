@@ -94,14 +94,21 @@ def next_seq() -> int:
     return _STATE.outbound_seq
 
 
-def known_actors() -> list[str]:
-    """Every actor this process has ingested for, which is who a ``hello`` resends to.
+async def actors_with_undelivered_grants(session: AsyncSession) -> list[str]:
+    """Every actor holding at least one granted skill, read straight from Postgres.
 
-    A ``hello`` carries no actor -- the game's own events are what name them --
-    so on a reconnect the oracle resends to everyone it has seen rather than to
-    nobody.
+    The process-local ``_STATE.delivery`` map only knows actors *this* process
+    has ingested an event for since it last started -- on a restart, or a hello
+    landing on a different worker, that map is empty even though a
+    ``GrantedSkill`` row is sitting in the database. Reserving ``_STATE.delivery``
+    for dispatched/acked bookkeeping and discovering actors here instead is what
+    makes "the very next hello resends every undelivered grant" true regardless
+    of process history. Implicitly scoped to the single world this oracle
+    instance serves (``core/config.py``) -- ``GrantedSkill`` carries no world
+    column of its own because none is needed at v0.1.0.
     """
-    return sorted(_STATE.delivery)
+    result = await session.execute(select(col(GrantedSkill.actor)).distinct())
+    return sorted(result.scalars().all())
 
 
 def record_dispatch(actor: str, seq: int, skill_id: str) -> None:
@@ -116,6 +123,10 @@ def record_dispatch(actor: str, seq: int, skill_id: str) -> None:
         if existing_id == skill_id:
             del delivery.pending[existing]
     delivery.pending[seq] = skill_id
+    LOGGER.info(
+        "link_grant_dispatched",
+        extra={**get_logging_context(), "actor": actor, "skill_id": skill_id, "seq": seq},
+    )
 
 
 def apply_ack(watermark: int) -> None:
@@ -125,9 +136,14 @@ def apply_ack(watermark: int) -> None:
     is a property of the direction, not of an actor, so one watermark covers
     whatever it reaches.
     """
-    for delivery in _STATE.delivery.values():
+    for actor, delivery in _STATE.delivery.items():
         for seq in sorted(seq for seq in delivery.pending if seq <= watermark):
-            delivery.sent_skill_ids.add(delivery.pending.pop(seq))
+            skill_id = delivery.pending.pop(seq)
+            delivery.sent_skill_ids.add(skill_id)
+            LOGGER.info(
+                "link_grant_confirmed",
+                extra={**get_logging_context(), "actor": actor, "skill_id": skill_id, "watermark": watermark},
+            )
 
 
 async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[tuple[str, Skill]]:

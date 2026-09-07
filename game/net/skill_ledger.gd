@@ -14,6 +14,9 @@ extends Node
 ## The synchronizer is built in code rather than in a scene: an autoload has no
 ## `.tscn` of its own, and the replicated list is one property.
 
+## R6: fires once a new grant is actually added — never on a duplicate/rejected one.
+signal skill_granted(actor_id: String, skill: Dictionary)
+
 const SYNCHRONIZER_NAME := "SkillSynchronizer"
 
 var skills: Array = []
@@ -38,6 +41,7 @@ func apply_grant(actor: String, skill: Dictionary) -> bool:
 	# property only notices a new value, never a mutation of the old one.
 	skills = skills + [{"actor": actor, "id": skill_id, "name": str(skill["name"])}]
 	print("grant: %s learned %s (%s)" % [actor, str(skill["name"]), skill_id])
+	skill_granted.emit(actor, skill)
 	return true
 
 
