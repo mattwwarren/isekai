@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
 [ext_resource type="Script" path="res://net/decay_client.gd" id="3_dcy01"]
+[ext_resource type="Script" path="res://floors/floor_state.gd" id="4_flst1"]
+[ext_resource type="Script" path="res://floors/corpse_ledger.gd" id="5_crpl1"]
 
 [node name="Arena" type="Node2D" unique_id=955626646]
 script = ExtResource("1_e05a3")
@@ -46,3 +48,14 @@ script = ExtResource("2_flr01")
 ; and a death arriving mid-descent must not cancel the floor it lands on.
 [node name="DecayClient" type="Node" parent="." unique_id=1327581438]
 script = ExtResource("3_dcy01")
+
+; The floor lifecycle's bookkeeping and the corpse record, held beside the arena
+; rather than inside it. Plain child nodes for the same reason `FloorLoader` is
+; one: they are reached through `Arena`'s own `@onready` accessors, and neither
+; owns a piece of the scene tree — `Floor` stays `Arena`'s direct child so the
+; draw-order slot `build_floor` picks still means what it means.
+[node name="FloorState" type="Node" parent="." unique_id=1327581439]
+script = ExtResource("4_flst1")
+
+[node name="CorpseLedger" type="Node" parent="." unique_id=1327581440]
+script = ExtResource("5_crpl1")
