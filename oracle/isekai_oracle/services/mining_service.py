@@ -498,11 +498,7 @@ async def _accept(
         duplicate = dataclasses.replace(
             terminal, status=MiningJobStatus.DROPPED, error=f"{motif.id} lost a race to another acceptance"
         )
-        if await _claim_terminal(session, duplicate):
-            mined_motifs_total.labels(outcome="duplicate").inc()
-            LOGGER.info("mined_motif_duplicate", extra=context | {"motif_id": motif.id, "actor": acceptance.actor})
-        else:
-            LOGGER.warning("mining_job_claim_lost", extra=context)
+        await _finish(session, duplicate, context | {"motif_id": motif.id, "actor": acceptance.actor}, duplicate=True)
         return
 
     link_service.add_mined_motif(acceptance.compiled)
