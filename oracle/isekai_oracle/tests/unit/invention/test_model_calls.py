@@ -15,9 +15,9 @@ import pytest
 from isekai_oracle.invention import model_calls
 from isekai_oracle.invention.client import LiveModelClient, RecordedModelClient
 from isekai_oracle.invention.model_calls import (
-    _classify_client_kind,
     _classify_transport_exception,
     _is_malformed,
+    classify_client_kind,
 )
 from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import StubClient
@@ -73,16 +73,16 @@ class TestClassifyClientKind:
     def test_the_live_client_is_live(self) -> None:
         client = LiveModelClient(base_url="http://192.0.2.10:1234/v1", model="qwen3.8-27b")
 
-        assert _classify_client_kind(client) is ModelCallClientKind.LIVE
+        assert classify_client_kind(client) is ModelCallClientKind.LIVE
 
     def test_the_recorded_client_is_recorded(self) -> None:
-        assert _classify_client_kind(RecordedModelClient()) is ModelCallClientKind.RECORDED
+        assert classify_client_kind(RecordedModelClient()) is ModelCallClientKind.RECORDED
 
     def test_any_other_client_is_a_stub(self) -> None:
         """Every test double in this suite is installed by monkeypatching
         ``default_model_client``, so the branch ``_work`` took cannot tell them
         apart -- the concrete type is the only signal there is."""
-        assert _classify_client_kind(StubClient("answered")) is ModelCallClientKind.STUB
+        assert classify_client_kind(StubClient("answered")) is ModelCallClientKind.STUB
 
 
 class TestRetryPolicyIsDocumented:

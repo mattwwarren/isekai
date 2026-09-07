@@ -87,7 +87,7 @@ def _is_malformed(raw: str, *, motif_id: str, event_ids: Sequence[str], prompt_h
     return False
 
 
-def _classify_client_kind(client: ModelClient) -> ModelCallClientKind:
+def classify_client_kind(client: ModelClient) -> ModelCallClientKind:
     """Which concrete client answered, by type.
 
     By type rather than by which branch ``default_model_client`` took, because

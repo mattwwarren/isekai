@@ -39,7 +39,7 @@ from isekai_oracle.invention.model_calls import (
     MALFORMED_RETRY_ROUNDS,
     CallProvenance,
     RecordingModelClient,
-    _classify_client_kind,
+    classify_client_kind,
 )
 from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
@@ -313,7 +313,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     await session.commit()
 
     client = model_client or default_model_client()
-    client_kind = _classify_client_kind(client)
+    client_kind = classify_client_kind(client)
     recorder = RecordingModelClient(
         client,
         # ``model``/``base_url`` are passed unconditionally and nulled by
