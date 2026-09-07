@@ -27,9 +27,19 @@ func test_a_valid_grant_is_applied() -> void:
 	assert_array(SkillLedger.skills_for("player:1")).has_size(1)
 
 
+func test_a_valid_grant_emits_skill_granted_once_with_the_right_args() -> void:
+	var skill := TestSupport.make_skill()
+	monitor_signals(SkillLedger, false)
+
+	SkillLedger.apply_grant("player:1", skill)
+
+	await assert_signal(SkillLedger).is_emitted("skill_granted", ["player:1", skill])
+
+
 func test_a_malformed_grant_is_rejected_and_never_stored() -> void:
 	var broken := TestSupport.make_skill()
 	broken.erase("trigger")
+	monitor_signals(SkillLedger, false)
 
 	(
 		assert_bool(SkillLedger.apply_grant("player:1", broken))
@@ -37,18 +47,22 @@ func test_a_malformed_grant_is_rejected_and_never_stored() -> void:
 		. is_false()
 	)
 	assert_array(SkillLedger.skills).is_empty()
+	await assert_signal(SkillLedger).is_not_emitted("skill_granted")
 
 
 func test_an_off_contract_effect_is_rejected() -> void:
 	var broken := TestSupport.make_skill({"effects": []})
+	monitor_signals(SkillLedger, false)
 
 	assert_bool(SkillLedger.apply_grant("player:1", broken)).is_false()
 	assert_array(SkillLedger.skills).is_empty()
+	await assert_signal(SkillLedger).is_not_emitted("skill_granted")
 
 
 func test_a_duplicate_grant_for_a_known_skill_id_is_a_no_op() -> void:
 	var skill := TestSupport.make_skill()
 	SkillLedger.apply_grant("player:1", skill)
+	monitor_signals(SkillLedger, false)
 
 	(
 		assert_bool(SkillLedger.apply_grant("player:1", skill))
@@ -56,6 +70,7 @@ func test_a_duplicate_grant_for_a_known_skill_id_is_a_no_op() -> void:
 		. is_false()
 	)
 	assert_array(SkillLedger.skills).has_size(1)
+	await assert_signal(SkillLedger).is_not_emitted("skill_granted")
 
 
 func test_two_actors_keep_their_own_skills() -> void:
