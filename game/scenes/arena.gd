@@ -264,8 +264,8 @@ func warp_to(key: String, player: PlayerActor) -> bool:
 	return true
 
 
-## The floor half of a `checkpoint_key`, or -1. Split on the first separator
-## only: a room id carries colons of its own, so `"2:room:0"` is floor 2's
+## The floor half of a `FloorState.checkpoint_key`, or -1. Split on the first
+## separator only: a room id carries colons of its own, so `"2:room:0"` is floor 2's
 ## `room:0` rather than three fields.
 static func floor_from_checkpoint_key(key: String) -> int:
 	var head := key.get_slice(":", 0)
