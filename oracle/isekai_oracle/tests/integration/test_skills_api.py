@@ -41,7 +41,36 @@ async def test_the_skills_route_returns_every_granted_skill(
     assert response.status_code == HTTPStatus.OK
     body = response.json()
     assert [skill["id"] for skill in body["skills"]] == [first.id, second.id]
-    assert body["skills"][0]["proficiency"] == pytest.approx(30.0)
+
+
+async def test_the_skills_route_reports_the_live_proficiency_not_the_granted_one(
+    client: AsyncClient, actor_factory: Callable[[], str], grant_skill: GrantSkillFactory
+) -> None:
+    """``skill_json`` freezes the value the skill was granted at; the column is what moves.
+
+    A viewer drawing proficiency bars off the stored document would show every
+    skill at zero forever, however much the player used it.
+    """
+    actor = actor_factory()
+    row = await grant_skill(actor, id="skill:trained", proficiency=30.0)
+    assert row.skill_json["proficiency"] != pytest.approx(30.0)
+
+    response = await client.get(_skills_url(actor))
+
+    assert response.json()["skills"][0]["proficiency"] == pytest.approx(30.0)
+
+
+async def test_the_skills_route_names_the_dormant_skills(
+    client: AsyncClient, actor_factory: Callable[[], str], grant_skill: GrantSkillFactory
+) -> None:
+    """Dormancy is a row flag, and the viewer greys a faded node by it (R5)."""
+    actor = actor_factory()
+    await grant_skill(actor, id="skill:awake", proficiency=30.0)
+    await grant_skill(actor, id="skill:faded", proficiency=0.0, dormant=True)
+
+    response = await client.get(_skills_url(actor))
+
+    assert response.json()["dormant"] == ["skill:faded"]
 
 
 async def test_the_skills_route_returns_the_lineage_adjacency(
@@ -77,7 +106,7 @@ async def test_an_actor_with_no_skills_is_an_empty_tree_not_a_404(
     response = await client.get(_skills_url(actor_factory()))
 
     assert response.status_code == HTTPStatus.OK
-    assert response.json() == {"skills": [], "lineage": {}}
+    assert response.json() == {"skills": [], "lineage": {}, "dormant": []}
 
 
 async def test_the_skills_route_rejects_an_unknown_world(

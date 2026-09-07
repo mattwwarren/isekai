@@ -54,6 +54,7 @@ from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
+from isekai_oracle.services import stream_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -83,13 +84,37 @@ class SkillProficiencyDelta:
 
 
 async def skills_for(session: AsyncSession, actor: str) -> list[Skill]:
-    """Every skill granted to ``actor``, in id order."""
+    """Every skill granted to ``actor``, in id order, at its *current* proficiency.
+
+    ``skill_json`` is the document the model produced and is never rewritten --
+    its ``proficiency`` is the value the skill was granted at, frozen there. The
+    live number is the column, which is what crediting and decay actually move
+    (``record_death`` reads it directly for the same reason). Overlaying it here
+    rather than at each caller is what stops a reader picking up a proficiency
+    that stopped being true on the skill's first fire.
+    """
     result = await session.execute(
         select(GrantedSkill).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
     )
-    skills = [Skill.model_validate(row.skill_json) for row in result.scalars().all()]
+    skills = [Skill.model_validate({**row.skill_json, "proficiency": row.proficiency}) for row in result.scalars().all()]
     LOGGER.info("skills_for_listed", extra={**get_logging_context(), "actor": actor, "skills": len(skills)})
     return skills
+
+
+async def dormant_skill_ids(session: AsyncSession, actor: str) -> list[str]:
+    """Which of ``actor``'s skills have fallen below the dormancy floor, in id order.
+
+    Dormancy is a row flag rather than something derivable from the proficiency
+    a reader can see: a skill wakes at the floor but is *set* dormant by decay,
+    so recomputing the comparison here could disagree with the row that
+    crediting is actually reading (``credit_fires``).
+    """
+    result = await session.execute(
+        select(col(GrantedSkill.id))
+        .where(col(GrantedSkill.actor) == actor, col(GrantedSkill.dormant).is_(True))
+        .order_by(col(GrantedSkill.id))
+    )
+    return list(result.scalars().all())
 
 
 async def lineage_tree(session: AsyncSession, actor: str) -> dict[str, list[str]]:
@@ -335,6 +360,12 @@ async def apply_decay(session: AsyncSession, distribution: DecayDistribution) ->
     progress.pending_decay = 0.0
     await session.commit()
 
+    # The distribution itself, not a redraw signal: it names every skill that
+    # moved and by how much, which is all a viewer needs to patch its own nodes
+    # without refetching the tree. After the commit, so nothing is drawn that
+    # a rollback could still have taken back.
+    stream_service.broadcast(distribution.actor, "decay", distribution.model_dump(mode="json"))
+
     LOGGER.info(
         "skill_decay_applied",
         extra={
@@ -364,6 +395,13 @@ async def reset_decay(session: AsyncSession, actor: str) -> None:
         row.dormant = True
     progress.pending_decay = 0.0
     await session.commit()
+
+    # The reset flag rather than an enumerated distribution: this branch zeroes
+    # whatever the actor holds, which the viewer already knows, and listing it
+    # back would be a second source of truth for the same set.
+    stream_service.broadcast(
+        actor, "decay", DecayDistribution(actor=actor, distribution={}, reset=True).model_dump(mode="json")
+    )
 
     LOGGER.info(
         "skill_decay_reset",

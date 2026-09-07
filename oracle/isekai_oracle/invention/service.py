@@ -42,7 +42,7 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
-from isekai_oracle.services import credit_service
+from isekai_oracle.services import credit_service, stream_service
 from isekai_oracle.skills import validator
 
 LOGGER = logging.getLogger(__name__)
@@ -334,7 +334,9 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             LOGGER.warning("invention_job_claim_lost", extra=context)
         return
 
-    granted = await _grant(session, judged, crossing, outcome.skill, prompt_hash=prompt_hash)
+    granted = await _grant(
+        session, judged, crossing, outcome.skill, prompt_hash=prompt_hash, parent_skill_id=parent_skill_id
+    )
     if granted:
         LOGGER.info(
             "skill_granted",
@@ -460,7 +462,13 @@ async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatu
 
 
 async def _grant(
-    session: AsyncSession, judged: _JudgedJob, crossing: MotifCrossing, skill: Skill, *, prompt_hash: str
+    session: AsyncSession,
+    judged: _JudgedJob,
+    crossing: MotifCrossing,
+    skill: Skill,
+    *,
+    prompt_hash: str,
+    parent_skill_id: str | None,
 ) -> bool:
     """Write the skill row and the job's ``granted`` status in one transaction, if the claim still holds.
 
@@ -472,6 +480,11 @@ async def _grant(
     skill behind it, are both worse than the whole thing failing and being
     re-driven; a lost race granting nothing is neither. Returns whether this
     call is the one that granted.
+
+    ``parent_skill_id`` is what makes this an evolution rather than a first
+    grant, and it is passed in rather than read back off the job row because
+    ``_work`` deliberately works off locals after its claim commit -- re-reading
+    the row here could pick up a redrive's state instead of this task's.
     """
     result = await session.execute(
         update(InventionJob)
@@ -501,6 +514,17 @@ async def _grant(
         )
     )
     await session.commit()
+
+    # Only an evolution: a first grant reaches the tree viewer through the
+    # link's own dispatch (api/link.py), and broadcasting here too would draw
+    # it twice. After the commit, so a viewer never sees a node the database
+    # does not yet hold.
+    if parent_skill_id is not None:
+        stream_service.broadcast(
+            crossing.actor,
+            "evolution",
+            {"actor": crossing.actor, "skill": skill.model_dump(mode="json", by_alias=True)},
+        )
     return True
 
 
