@@ -335,10 +335,18 @@ func test_a_dead_owner_cannot_recover_its_own_body_during_the_death_delay() -> v
 ## respawn can still execute its deferred `touch()` on the very physics frame
 ## the respawn lands, even though `is_dead` alone is already false by then.
 ## Only the ledger-tick gate can catch this one.
+##
+## `respawn_after_death()` is called directly rather than through
+## `_finish_death()`'s physics-frame await: the headless runner can let more
+## than one physics step elapse behind a single awaited frame (ordinary
+## catch-up once real wall-clock time has passed running the suites ahead of
+## this one), which would advance `CorpseLedger`'s tick past the respawn's own
+## before this test ever got a turn -- flaking a check that must land on the
+## exact same tick the respawn stamped, not "soon after" it.
 func test_a_just_respawned_owner_cannot_recover_the_same_physics_frame_as_the_respawn() -> void:
 	_player.carried_currency = 15
 	_arena.handle_death(_player)
-	await _finish_death()
+	_arena.respawn_after_death()
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
@@ -359,10 +367,23 @@ func test_a_just_respawned_owner_cannot_recover_the_same_physics_frame_as_the_re
 ## frame past their own respawn -- the death delay and the same-frame respawn
 ## guard are what gate it, not an unconditional walk-up (#85).
 func test_touching_the_body_returns_the_currency_it_holds() -> void:
+	# Respawning without a visited checkpoint lands back in the entry room -- the
+	# same spot the corpse is dropped in when `_player` never moves -- and a
+	# player still standing on it keeps re-triggering `Body`'s own `body_entered`
+	# once the tick gate opens, recovering it before this test's own deliberate
+	# `touch()` call gets a turn. Visiting the checkpoint first sends the respawn
+	# somewhere else, so only the explicit call below recovers it.
+	_checkpoint().touch(_player)
 	_player.carried_currency = 17
+	_player.global_position = Vector2(200.0, 60.0)
 	_arena.handle_death(_player)
 	await _finish_death()
+	# `_finish_death()`'s own comment: `physics_frame` fires *before* the step, so
+	# a lone await resumes ahead of `Arena._physics_process` -- pairing it with
+	# `process_frame` is what actually carries one further completed physics step
+	# past the respawn tick `_finish_death()` already landed.
 	await get_tree().physics_frame
+	await get_tree().process_frame
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
 	if corpse == null:
