@@ -144,6 +144,13 @@ func test_a_dodge_push_out_does_not_cross_a_wall_behind_the_body_it_clears() -> 
 		. override_failure_message("the push-out crossed a wall behind the body it was clearing")
 		. is_less(wall.global_position.x - _WALL_HALF_PX)
 	)
+	(
+		assert_bool(_player.is_overlapping_actors())
+		. override_failure_message(
+			"the push-out gave up on the wall instead of trying another way out"
+		)
+		. is_false()
+	)
 
 
 func test_dodge_collision_mask_restores_after_the_window_closes() -> void:
