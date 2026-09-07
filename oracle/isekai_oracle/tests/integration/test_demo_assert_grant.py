@@ -71,24 +71,35 @@ async def test_main_returns_zero_when_a_matching_skill_is_found(monkeypatch: pyt
     Run through ``asyncio.to_thread`` because ``main`` calls ``asyncio.run``,
     which refuses to nest inside this suite's already-running loop.
     """
+    calls: list[dict[str, Any]] = []
 
-    async def _stub(*_args: object, **_kwargs: object) -> dict[str, Any]:
+    async def _stub(_client: AsyncClient, *, world: str, actor: str, trigger_kind: str, token: str) -> dict[str, Any]:
+        calls.append({"world": world, "actor": actor, "trigger_kind": trigger_kind, "token": token})
         return {"id": "skill:panic-roll", "name": "Panic Roll", "trigger": DODGE_BURST}
 
     monkeypatch.setattr(assert_grant, "find_matching_skill", _stub)
 
-    exit_code = await asyncio.to_thread(assert_grant.main, ["--actor", "player:1", "--trigger-kind", DODGE])
+    exit_code = await asyncio.to_thread(
+        assert_grant.main, ["--actor", "player:1", "--trigger-kind", DODGE, "--token", "test-token"]
+    )
 
     assert exit_code == 0
+    assert calls == [{"world": settings.world_id, "actor": "player:1", "trigger_kind": DODGE, "token": "test-token"}]
 
 
 async def test_main_returns_one_when_nothing_matches(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _stub(*_args: object, **_kwargs: object) -> dict[str, Any]:
+    calls: list[dict[str, Any]] = []
+
+    async def _stub(_client: AsyncClient, *, world: str, actor: str, trigger_kind: str, token: str) -> dict[str, Any]:
+        calls.append({"world": world, "actor": actor, "trigger_kind": trigger_kind, "token": token})
         message = "no skill triggered by a dodge motif"
         raise assert_grant.NoMatchingSkillError(message)
 
     monkeypatch.setattr(assert_grant, "find_matching_skill", _stub)
 
-    exit_code = await asyncio.to_thread(assert_grant.main, ["--actor", "player:1", "--trigger-kind", DODGE])
+    exit_code = await asyncio.to_thread(
+        assert_grant.main, ["--actor", "player:1", "--trigger-kind", DODGE, "--token", "test-token"]
+    )
 
     assert exit_code == 1
+    assert calls == [{"world": settings.world_id, "actor": "player:1", "trigger_kind": DODGE, "token": "test-token"}]
