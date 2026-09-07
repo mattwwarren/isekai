@@ -17,14 +17,38 @@ import pytest
 
 from isekai_oracle.core.config import Settings
 from isekai_oracle.invention.client import FixtureMissingError, LiveModelClient, RecordedModelClient
+from isekai_oracle.invention.prompt import build_prompt
+from isekai_oracle.tests.helpers.invention import make_prompt_input
 
 PROMPT = "invent one skill for a player who dodges into the swing"
+
+DODGE_BURST = "dodge_burst"
 
 
 def _write_fixture(directory: Path, prompt: str, response: str) -> str:
     digest = hashlib.sha256(prompt.encode()).hexdigest()[:16]
     (directory / f"{digest}.json").write_text(json.dumps({"_provenance": "authored in a test", "response": response}))
     return digest
+
+
+def _write_by_motif_fixture(directory: Path, motif_id: str, response: str) -> Path:
+    """The by-motif fallback capture, under the same directory the client was handed.
+
+    ``by_motif/`` is a child of the fixture directory, not a sibling of it: the
+    client's own ``_directory`` *is* ``tests/fixtures/invention``, so a helper
+    that wrote to ``directory.parent`` would land one level too high and the
+    fallback would never be found.
+    """
+    subdir = directory / "by_motif"
+    subdir.mkdir(parents=True, exist_ok=True)
+    path = subdir / f"{motif_id}.json"
+    path.write_text(json.dumps({"_provenance": "authored in a test", "response": response}))
+    return path
+
+
+def _real_prompt(motif_id: str = DODGE_BURST) -> str:
+    """A prompt built the way the pipeline builds it, so its motif section is the real one."""
+    return build_prompt(make_prompt_input(motif_id=motif_id))
 
 
 class TestRecordedModelClient:
@@ -50,6 +74,43 @@ class TestRecordedModelClient:
 
         assert await client.complete(PROMPT) == "first"
         assert await client.complete(PROMPT + "!") == "second"
+
+    @pytest.mark.asyncio
+    async def test_it_falls_back_to_the_motif_capture_when_the_hash_has_none(self, tmp_path: Path) -> None:
+        """The demo loop's whole reason for existing: play nobody recorded still grants a skill.
+
+        A live run's prompt carries that run's attribute profile and skill list,
+        so its hash is one no fixture can have been written for in advance. The
+        by-motif capture answers "what does this pattern earn" instead.
+        """
+        _write_by_motif_fixture(tmp_path, DODGE_BURST, '{"name": "Panic Roll"}')
+
+        assert await RecordedModelClient(tmp_path).complete(_real_prompt()) == '{"name": "Panic Roll"}'
+
+    @pytest.mark.asyncio
+    async def test_the_exact_hash_still_wins_over_the_motif_fallback(self, tmp_path: Path) -> None:
+        prompt = _real_prompt()
+        _write_fixture(tmp_path, prompt, "the exact capture")
+        _write_by_motif_fixture(tmp_path, DODGE_BURST, "the fallback")
+
+        assert await RecordedModelClient(tmp_path).complete(prompt) == "the exact capture"
+
+    @pytest.mark.asyncio
+    async def test_with_neither_capture_it_still_names_the_hash_not_the_motif(self, tmp_path: Path) -> None:
+        prompt = _real_prompt()
+        expected = hashlib.sha256(prompt.encode()).hexdigest()[:16]
+
+        with pytest.raises(FixtureMissingError, match=expected):
+            await RecordedModelClient(tmp_path).complete(prompt)
+
+    @pytest.mark.asyncio
+    async def test_a_prompt_with_no_motif_section_fails_rather_than_crashing(self, tmp_path: Path) -> None:
+        """Defensive: ``build_prompt`` always writes the section, and a parser that
+        raised when it did not would turn a missing fixture into a stack trace."""
+        expected = hashlib.sha256(PROMPT.encode()).hexdigest()[:16]
+
+        with pytest.raises(FixtureMissingError, match=expected):
+            await RecordedModelClient(tmp_path).complete(PROMPT)
 
 
 class TestLiveModelClient:
