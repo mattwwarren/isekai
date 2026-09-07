@@ -49,13 +49,21 @@ SEQUENCE_MOTIF = "dodge_then_strike"
 SOCIAL_MOTIF = "observe_then_intimidate"
 _REORDER_MOTIF_IDS = {FREQUENCY_MOTIF, SEQUENCE_MOTIF, SOCIAL_MOTIF}
 
-# The replay split (event count kept in the "older", second-delivered call) per run, not a
-# generic half: frequency's and social's own runs never diverge from an in-order stream at any
-# split (both are structurally insensitive to this reordering, verified empirically -- frequency's
-# time-filtered membership check is symmetric regardless of split, and social's paired steps
-# always resolve their own immediately-preceding partner first), so any split exercises them
-# purely as a consistency/regression guard. Sequence's split is tuned to actually reproduce the
-# bug (see `_sequence_run`'s docstring) -- splitting elsewhere in its run does not reliably diverge.
+# The replay split (event count kept in the "older", second-delivered call) per run, tuned to
+# actually reproduce the bug for each motif kind -- splitting elsewhere in a run does not reliably
+# diverge. `evaluate_frequency` and `_match_backwards`'s own membership tests are symmetric in
+# event *order* (a set/backward-scan test, not a position test), so neither motif's crossing
+# *count* is order-sensitive by itself -- but the buggy `_append_trimmed` still corrupts *which*
+# events compose the winning match (it appends blindly and re-derives the window's cutoff from the
+# just-folded event's own t_ms, so an out-of-order fold can splice stale events from the far side
+# of the window into the match). `_frequency_run` and `_social_run` give each event a distinct,
+# escalating `telegraph_tier` specifically so a wrong match is visible: `difficulty_tier` averages
+# the matched events' tiers, so the corrupted-membership match the bug produces scores differently
+# than the correct one. Hand-verified empirically against the unfixed `_append_trimmed` (blind
+# `window.append` + cutoff from the just-folded event's own t_ms): at split=8, frequency's crossing
+# comes back `difficulty_tier=1` and social's `difficulty_tier=1`, versus `3` for both an in-order
+# stream and the fixed engine. Sequence's split is tuned differently (see `_sequence_run`'s
+# docstring) because its bug symptom is a spurious extra crossing, not a mis-scored one.
 _REPLAY_SPLIT = {FREQUENCY_MOTIF: 8, SEQUENCE_MOTIF: 28, SOCIAL_MOTIF: 8}
 
 
@@ -78,8 +86,19 @@ def reorder_engine() -> MotifEngine:
 
 def _frequency_run(actor: str) -> list[Event]:
     """18 dodges 300ms apart: dodge_burst's span_ms==window_ms==2000 makes every event past the
-    3rd a hit, crossing threshold=10 with margin before the run ends."""
-    return [make_event(actor=actor, verb=Verb.DODGE, t_ms=index * 300) for index in range(18)]
+    3rd a hit, crossing threshold=10 with margin before the run ends.
+
+    Each dodge carries its own index as ``telegraph_tier``, so the 3 events that end up composing
+    the crossing's ``difficulty_tier`` (their tiers, averaged) reveal *which* 3 events the match
+    actually used -- `evaluate_frequency`'s membership test itself is a set test keyed on t_ms
+    distance from the newest event, not a position test, so it is symmetric under reordering by
+    itself; the bug corrupts things one level up, in which events `_append_trimmed` leaves in the
+    window and which one it treats as "newest" for that distance.
+    """
+    return [
+        make_event(actor=actor, verb=Verb.DODGE, t_ms=index * 300, ctx=make_ctx(telegraph_tier=index))
+        for index in range(18)
+    ]
 
 
 def _sequence_run(actor: str) -> list[Event]:
@@ -105,12 +124,21 @@ def _sequence_run(actor: str) -> list[Event]:
 def _social_run(actor: str) -> list[Event]:
     """9 observe-then-intimidate pairs, 2000ms apart with a 500ms internal gap, same default
     target: observe_then_intimidate's max_gap_ms=4000 matches every pair, crossing threshold=6
-    with margin."""
+    with margin.
+
+    Each pair carries the pair's index as ``telegraph_tier`` on both steps, for the same reason as
+    `_frequency_run`: `_match_backwards`'s own scan always resolves each step's immediately
+    preceding partner first, so it is symmetric under reordering by itself -- but a wrong "newest"
+    from the buggy `_append_trimmed` still corrupts which pair actually ends the window, and a
+    distinct tier per pair makes that visible in the crossing's ``difficulty_tier``.
+    """
     events: list[Event] = []
     for index in range(9):
         base = index * 2000
-        events.append(make_event(actor=actor, verb=Verb.OBSERVE, t_ms=base))
-        events.append(make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=base + 500))
+        events.append(make_event(actor=actor, verb=Verb.OBSERVE, t_ms=base, ctx=make_ctx(telegraph_tier=index)))
+        events.append(
+            make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=base + 500, ctx=make_ctx(telegraph_tier=index))
+        )
     return events
 
 

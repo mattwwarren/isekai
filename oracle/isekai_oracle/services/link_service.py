@@ -222,9 +222,11 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     # buffered batch whose t_ms values are older than what a prior call already folded (#105), and
     # ingest_batch's own sort only orders *this* batch -- it cannot fix disorder across separate
     # calls. Making the ordering contract explicit at the ingestion boundary, even though it is
-    # redundant with ingest_batch's sort for a single call.
-    credited_events.sort(key=lambda event: event.t_ms)
-    crossings = await _require_engine().ingest_batch(session, credited_events)
+    # redundant with ingest_batch's sort for a single call. Sorted into a copy, not in place --
+    # the teaching and skill-fire loops below reuse credited_events and are order-sensitive
+    # themselves (credit_fires' dormancy multiplier and evolution-attribution rely on this
+    # batch's original arrival order, not t_ms order).
+    crossings = await _require_engine().ingest_batch(session, sorted(credited_events, key=lambda event: event.t_ms))
     for crossing in crossings:
         await invention_service.enqueue(session, crossing)
     # A fourth step on the same events, after the crossings rather than among
