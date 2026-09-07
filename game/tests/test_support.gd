@@ -82,6 +82,24 @@ static func add_npc_to_arena(
 	return npc
 
 
+## One floor-document persona, in the exact shape `NPCSquare.apply_persona()`
+## consumes and `contract/schema/floor.json` describes. Shared rather than
+## private to one suite: two suites now kill persona-backed bodies, and a second
+## copy of this literal is a second opinion about the contract's own shape.
+static func make_persona(persona_id: String, name: String) -> Dictionary:
+	return {
+		"id": persona_id,
+		"name": name,
+		"room": "room:0",
+		"archetype": "lamplighter",
+		"text": "%s keeps the lamps." % name,
+		"rumors": [],
+		"disposition": 0.0,
+		"will_max": 40,
+		"hp_max": 40,
+	}
+
+
 ## The read+parse `test_contract_loader.gd` already does for its own fixtures,
 ## promoted here so the three floor suites do not each hand-roll fixture I/O.
 ## Returns an empty dictionary when the path is unreadable or not an object —
