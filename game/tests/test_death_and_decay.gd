@@ -36,7 +36,7 @@ func test_death_drops_a_body_holding_the_carried_currency() -> void:
 		. override_failure_message("the currency stayed on the body that died with it")
 		. is_equal(0)
 	)
-	var corpse := _arena.recoverable_body()
+	var corpse := _arena.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).override_failure_message("no body was dropped").is_true()
 	if corpse == null:
 		return
@@ -44,8 +44,10 @@ func test_death_drops_a_body_holding_the_carried_currency() -> void:
 	assert_vector(corpse.global_position).is_equal_approx(Vector2(120.0, -40.0), Vector2.ONE)
 
 
-## Only the latest death is recoverable: a second corpse would let one player
-## bank two runs' currency by dying carefully.
+## Only this player's latest death is recoverable: a second corpse of their own
+## would let them bank two runs' currency by dying carefully. (A different
+## player's own pending body is a separate case -- see
+## `test_two_players_deaths_do_not_free_each_others_bodies` below.)
 func test_a_second_death_replaces_the_first_body() -> void:
 	_player.carried_currency = 10
 	_arena.handle_death(_player)
@@ -61,6 +63,72 @@ func test_a_second_death_replaces_the_first_body() -> void:
 	if corpses.is_empty():
 		return
 	assert_int((corpses[0] as Body).currency).is_equal(25)
+
+
+## Two players dying in the same fight is an already-tested configuration
+## (`test_two_simultaneous_cross_floor_warps_both_land_on_the_checkpoint`); the
+## corpses they leave must be just as independent -- the second player's death
+## must not free the first's still-unrecovered body (#17 cycle 3 MUST_FIX 2).
+func test_two_players_deaths_do_not_free_each_others_bodies() -> void:
+	var other: PlayerActor = auto_free(TestSupport.make_player("player:other"))
+	_arena.actors.add_child(other, true)
+
+	_player.carried_currency = 12
+	_arena.handle_death(_player)
+	await _finish_death()
+
+	other.carried_currency = 33
+	other.global_position = Vector2(90.0, 10.0)
+	_arena.handle_death(other)
+	await get_tree().process_frame
+
+	var mine := _arena.recoverable_body(_player.actor_id)
+	var theirs := _arena.recoverable_body(other.actor_id)
+	(
+		assert_bool(mine != null)
+		. override_failure_message(
+			"the second player's death freed the first player's still-pending body"
+		)
+		. is_true()
+	)
+	(
+		assert_bool(theirs != null)
+		. override_failure_message("the second player's own body was not dropped")
+		. is_true()
+	)
+	if mine == null or theirs == null:
+		return
+	assert_int(mine.currency).is_equal(12)
+	assert_int(theirs.currency).is_equal(33)
+	assert_int(_corpses().size()).is_equal(2)
+
+
+## Walking up to someone else's body is a no-op, not a theft: it must not
+## credit currency to the toucher, nor free the body its actual owner still
+## needs to recover (#17 cycle 3 MUST_FIX 2).
+func test_touching_someone_elses_body_does_not_steal_it() -> void:
+	var other: PlayerActor = auto_free(TestSupport.make_player("player:other"))
+	_arena.actors.add_child(other, true)
+
+	_player.carried_currency = 50
+	_arena.handle_death(_player)
+	var corpse := _arena.recoverable_body(_player.actor_id)
+	assert_bool(corpse != null).is_true()
+	if corpse == null:
+		return
+
+	assert_bool(corpse.touch(other)).is_false()
+
+	assert_int(other.carried_currency).is_equal(0)
+	var still_there := _arena.recoverable_body(_player.actor_id)
+	(
+		assert_bool(still_there != null)
+		. override_failure_message("the body was freed by a non-owner's touch")
+		. is_true()
+	)
+	if still_there == null:
+		return
+	assert_int(still_there.currency).is_equal(50)
 
 
 ## The delay is the whole point of the beat: dying and standing back up in the
@@ -193,7 +261,7 @@ func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void
 func test_touching_the_body_returns_the_currency_it_holds() -> void:
 	_player.carried_currency = 17
 	_arena.handle_death(_player)
-	var corpse := _arena.recoverable_body()
+	var corpse := _arena.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
 	if corpse == null:
 		return
@@ -201,7 +269,7 @@ func test_touching_the_body_returns_the_currency_it_holds() -> void:
 	assert_bool(corpse.touch(_player)).is_true()
 
 	assert_int(_player.carried_currency).is_equal(17)
-	assert_bool(_arena.recoverable_body() == null).is_true()
+	assert_bool(_arena.recoverable_body(_player.actor_id) == null).is_true()
 
 
 ## The acceptance criterion's own coherent sequence -- a death, a distribution,
@@ -222,7 +290,7 @@ func test_a_death_a_distribution_and_a_corpse_recovery_chain_together() -> void:
 	_arena.handle_death(_player)
 	await _finish_death()
 
-	var corpse := _arena.recoverable_body()
+	var corpse := _arena.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).override_failure_message("no body was dropped").is_true()
 	if corpse == null:
 		return
@@ -242,9 +310,43 @@ func test_a_death_a_distribution_and_a_corpse_recovery_chain_together() -> void:
 	assert_bool(_arena.recover_body(_player, corpse)).is_true()
 	assert_int(_player.carried_currency).is_equal(40)
 	(
-		assert_bool(_arena.recoverable_body() == null)
+		assert_bool(_arena.recoverable_body(_player.actor_id) == null)
 		. override_failure_message("the corpse survived its own recovery")
 		. is_true()
+	)
+
+
+## `submit_decay` is `any_peer`, so any client can address it against a node
+## that is not theirs; the handler itself has to refuse a distribution naming
+## someone else's actor rather than trust the caller (D-AUTH, #17 cycle 3
+## MUST_FIX 1). `arena.decay_client.unconfigured_skips` is the same offline-mode
+## counter `test_a_death_with_no_oracle_still_sends_the_player_home` uses -- it
+## only advances when `send_distribution` is actually reached, which is exactly
+## what a rejected call must not do.
+func test_submit_decay_is_a_noop_when_the_distribution_names_a_different_actor() -> void:
+	var before := _arena.decay_client.unconfigured_skips
+
+	_player.submit_decay({"actor": "player:someone-else", "reset": true})
+
+	(
+		assert_int(_arena.decay_client.unconfigured_skips)
+		. override_failure_message("a forged distribution for another actor was forwarded")
+		. is_equal(before)
+	)
+
+
+## The companion case to the test above: a distribution that genuinely names
+## this player is still forwarded -- the ownership check must not have turned
+## into a blanket refusal.
+func test_submit_decay_forwards_the_players_own_distribution() -> void:
+	var before := _arena.decay_client.unconfigured_skips
+
+	_player.submit_decay({"actor": _player.actor_id, "reset": true})
+
+	(
+		assert_int(_arena.decay_client.unconfigured_skips)
+		. override_failure_message("a legitimate distribution for this player was not forwarded")
+		. is_equal(before + 1)
 	)
 
 

@@ -271,10 +271,27 @@ func _on_distribution_ready(distribution: Dictionary) -> void:
 ## `Stairs.touch` uses for `floor_loader`. Only ever `rpc_id(1, ...)`, so this
 ## body runs on the server: a client posting its own distribution would be
 ## spending proficiency nobody watched it agree to (D-AUTH, D-SPLIT).
+##
+## `any_peer` accepts the call from anyone, so this node -- one `PlayerActor`
+## among possibly several, all visible to every client -- has to check for
+## itself that the call actually came from the peer it belongs to, and that the
+## distribution names that same player, before ever forwarding it. Skipping
+## either check would let one client zero or reassign a different player's
+## skill decay by calling this RPC against that player's node with a forged
+## `distribution["actor"]` (#17 cycle 3 MUST_FIX).
 @rpc("any_peer", "call_local", "reliable")
 func submit_decay(distribution: Dictionary) -> void:
 	var arena := Arena.containing(self)
 	if arena == null or not arena.is_multiplayer_authority():
+		return
+	# `call_local` also runs this on the caller's own machine, where no RPC is
+	# actually in flight and `get_remote_sender_id()` reads 0 -- treat that as
+	# "sent by the local peer" (matters when the server is itself the owning
+	# player, i.e. a listen-server host playing).
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id == 0:
+		sender_id = multiplayer.get_unique_id()
+	if sender_id != owner_peer_id or String(distribution.get("actor", "")) != actor_id:
 		return
 	arena.decay_client.send_distribution(distribution)
 

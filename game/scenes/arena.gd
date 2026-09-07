@@ -90,12 +90,13 @@ var _death_armed := false
 ## lying there forever. They share one deadline, which a later death pushes out —
 ## the same "extend, never shorten" rule `HitStop.trigger` applies.
 var _dying_players: Array[PlayerActor] = []
-## The one recoverable corpse. The node lives under the floor's root and dies
-## with it; these three fields are the durable record that remounts it.
-var _body: Body = null
-var _body_floor_index := -1
-var _body_position := Vector2.ZERO
-var _body_currency := 0
+## Recoverable corpses, keyed by the `actor_id` of the player who died --
+## never a single shared slot (#17 cycle 3 MUST_FIX). Each node lives under the
+## floor's root and dies with it; the entry (`currency`/`floor_index`/
+## `position`/`node`) is the durable record that remounts it. Keying by
+## `actor_id` is what stops one player's death from freeing (and its currency
+## from crediting to) a different player's still-unrecovered body.
+var _bodies: Dictionary = {}
 
 @onready var actors: Node2D = $Actors
 @onready var spawner: MultiplayerSpawner = $ActorSpawner
@@ -207,7 +208,7 @@ func build_floor(doc: Dictionary) -> void:
 	var boss: Dictionary = doc["boss"]
 	_spawn_boss(centers.get(boss["room"], Vector2.ZERO), boss)
 	_place_triggers(doc, centers)
-	_mount_body()
+	_mount_bodies()
 	# Every build places every player at the entry room first, then a pending
 	# respawn overrides the one player it names. That single application point is
 	# what makes descent, a warp-menu selection and a death home all one motion:
@@ -414,20 +415,25 @@ func _is_spawn_dead(floor: int, actor_id: String) -> bool:
 	return (_dead_spawn_ids.get(floor, {}) as Dictionary).has(actor_id)
 
 
-## The one corpse currently recoverable, or null.
-func recoverable_body() -> Body:
-	return _body if is_instance_valid(_body) else null
+## The corpse `actor_id` left behind, currently recoverable, or null -- either
+## because that player has no pending body, or because someone else's touch
+## already recovered it.
+func recoverable_body(actor_id: String) -> Body:
+	var node: Variant = (_bodies.get(actor_id, {}) as Dictionary).get("node")
+	return node if node is Body and is_instance_valid(node) else null
 
 
 ## Walking back to what you dropped. The whole point of the corpse is that the
-## walk is the risk, so recovery is unconditional once the player reaches it.
+## walk is the risk, so recovery is unconditional once the player reaches it --
+## but only the player it belongs to: `body` must be the one keyed to `player`'s
+## own `actor_id`, or this is a no-op rather than a theft (#17 cycle 3 MUST_FIX).
 func recover_body(player: PlayerActor, body: Body) -> bool:
 	if not is_multiplayer_authority():
 		return false
-	if player == null or body == null or body != recoverable_body():
+	if player == null or body == null or body != recoverable_body(player.actor_id):
 		return false
 	player.carried_currency += body.currency
-	_free_body()
+	_free_body(player.actor_id)
 	return true
 
 
@@ -464,34 +470,47 @@ func _on_floor_clear() -> void:
 			(child as PlayerActor).carried_currency += CURRENCY_PER_FLOOR * floor_index
 
 
+## A new death only ever replaces *that same player's* prior body -- another
+## dying player must never free this one's still-unrecovered corpse.
 func _drop_body(player: PlayerActor) -> void:
-	_free_body()
-	_body_currency = player.carried_currency
-	_body_floor_index = floor_index
-	_body_position = player.global_position
-	_mount_body()
+	_free_body(player.actor_id)
+	_bodies[player.actor_id] = {
+		"currency": player.carried_currency,
+		"floor_index": floor_index,
+		"position": player.global_position,
+		"node": null,
+	}
+	_mount_body(player.actor_id)
 
 
-## Rebuilds the corpse node on the floor it fell on. Called from `build_floor`
-## too, which is what makes the body survive the descent that tore its floor
-## down — the node is the floor's, the record is the arena's.
-func _mount_body() -> void:
-	if _floor_root == null or _body_floor_index != floor_index:
+## Rebuilds every recoverable body's node on the floor it fell on. Called from
+## `build_floor`, which is what makes each body survive the descent that tore
+## its own floor down — the node is the floor's, the record is the arena's.
+func _mount_bodies() -> void:
+	for actor_id in _bodies.keys():
+		_mount_body(actor_id)
+
+
+func _mount_body(actor_id: String) -> void:
+	var entry: Dictionary = _bodies.get(actor_id, {})
+	if entry.is_empty() or _floor_root == null or int(entry["floor_index"]) != floor_index:
 		return
 	var body := Body.new()
-	body.name = "Body"
-	body.currency = _body_currency
+	body.name = "Body:%s" % actor_id
+	body.currency = int(entry["currency"])
+	body.owner_actor_id = actor_id
 	_floor_root.add_child(body)
-	body.global_position = _body_position
-	_body = body
+	body.global_position = entry["position"]
+	entry["node"] = body
+	_bodies[actor_id] = entry
 
 
-func _free_body() -> void:
-	if is_instance_valid(_body):
-		_body.queue_free()
-	_body = null
-	_body_floor_index = -1
-	_body_currency = 0
+func _free_body(actor_id: String) -> void:
+	var entry: Dictionary = _bodies.get(actor_id, {})
+	var node: Variant = entry.get("node")
+	if node is Body and is_instance_valid(node):
+		(node as Body).queue_free()
+	_bodies.erase(actor_id)
 
 
 func _on_floor_load_failed(reason: String) -> void:
