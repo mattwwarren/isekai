@@ -46,10 +46,17 @@ const _SCHEDULE := {
 ## Late enough that every scheduled action has resolved and its cooldown has
 ## run, so the tally describes a finished run rather than one still in flight.
 const _REPORT_FRAME := 360
-## What a scripted death adds to `_REPORT_FRAME`: the delay itself (1500ms is 45
-## frames at the capture's `--fixed-fps 30`) plus room either side for the dim to
-## ramp in, the cut to land, and the dim to lift.
-const _DEATH_TAIL_FRAMES := 90
+## The capture's own `--fixed-fps` argument, so a frame count derived from a
+## millisecond duration divides by the same clock the recording runs on.
+const _CAPTURE_FPS := 30
+## Room either side of the delay itself for the dim to ramp in, the cut to
+## land, and the dim to lift.
+const _DEATH_TAIL_MARGIN_FRAMES := 45
+## What a scripted death adds to `_REPORT_FRAME`: `Arena.DEATH_DELAY_MS`
+## converted to frames, plus the margin above. Derived rather than a bare
+## literal so a future tune of the delay carries this along with it instead of
+## quietly falling out of step (#83 round 3).
+const _DEATH_TAIL_FRAMES := Arena.DEATH_DELAY_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
 
 var _frame: int = 0
 ## Frame to kill the local player on, or -1. Opt-in through a user argument so

@@ -138,6 +138,70 @@ func test_hp_bar_reads_empty_immediately_after_the_killing_blow() -> void:
 	assert_bool(_player.is_dead).is_true()
 
 
+## `PlayerActor._watch_death_beat()` is the client-side half of the same beat:
+## the overlay opening, holding, and lifting on the local peer alone. Read
+## through `death_overlay()` rather than built by hand -- `_ready()` already
+## attaches the real one, since this fixture's `_player` reads as its own
+## local player (no multiplayer peer in a bare test tree, so
+## `is_local_player()` is vacuously true) the same way `test_local_camera.gd`'s
+## unconnected fixtures do for the camera it attaches the same way.
+## `_watch_death_beat()` is called directly rather than through
+## `_physics_process()`, which this fixture never drives.
+func test_death_beat_opens_and_holds_on_death() -> void:
+	var overlay := _player.death_overlay()
+
+	_player.is_dead = true
+	_player._watch_death_beat()
+
+	(
+		assert_bool(overlay.visible)
+		. override_failure_message("the death beat did not open the overlay")
+		. is_true()
+	)
+	(
+		assert_bool(_player._death_beat_holding)
+		. override_failure_message("the death beat did not start holding")
+		. is_true()
+	)
+
+
+func test_death_beat_lifts_once_the_respawn_clears_the_epsilon() -> void:
+	_player.is_dead = true
+	_player._watch_death_beat()
+
+	_player.global_position += Vector2(PlayerActor.RESPAWN_CUT_EPSILON_PX + 1.0, 0.0)
+	_player._watch_death_beat()
+
+	(
+		assert_bool(_player._death_beat_holding)
+		. override_failure_message("the beat kept holding past the respawn cut")
+		. is_false()
+	)
+
+
+## The epsilon exists to clear the physics solver's own jitter, not to gate on
+## `is_dead` -- so ordinary sub-pixel drift while still dead must not lift the
+## overlay and re-arm input mid-corpse (round-3 SHOULD_FIX).
+func test_sub_epsilon_jitter_does_not_lift_the_overlay_while_still_dead() -> void:
+	var overlay := _player.death_overlay()
+	_player.is_dead = true
+	_player._watch_death_beat()
+
+	_player.global_position += Vector2(PlayerActor.RESPAWN_CUT_EPSILON_PX * 0.5, 0.0)
+	_player._watch_death_beat()
+
+	(
+		assert_bool(_player._death_beat_holding)
+		. override_failure_message("sub-epsilon jitter lifted the death beat early")
+		. is_true()
+	)
+	(
+		assert_bool(overlay.visible)
+		. override_failure_message("sub-epsilon jitter hid the overlay early")
+		. is_true()
+	)
+
+
 ## The Event's `outcome`, which is all these tests read off a resolution.
 func _enemy_resolves(verb: String, aim: Dictionary) -> String:
 	var event: Dictionary = _enemy.verb_controller.resolve(verb, aim)
