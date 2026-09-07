@@ -86,6 +86,13 @@ var last_parry_at_ms := 0
 ## up the link. Meaningful only once this body is down.
 var last_killer_id := ""
 
+## When this body's own `persona_text` became its last words. Replicated for the
+## same reason every breadcrumb below is: the line is drawn on every peer, and
+## the death that earned it resolves on exactly one of them (#90). Stamped by
+## `Arena.handle_death` and diffed by `HitFeedbackComponent`, never read as a
+## duration — a body with no persona text never carries one at all.
+var death_words_stamp_at_ms := 0
+
 ## The verb-telegraphy breadcrumbs, replicated for the same reason
 ## `last_hit_from_position` is: the visuals are drawn on every peer, and a verb
 ## resolves on exactly one of them. `VerbTelegraphComponent` diffs these in its
@@ -278,13 +285,16 @@ func _on_break_entered() -> void:
 	pass
 
 
-## Whether a verb may reach this body at all. Plain `true` here — an ordinary
-## body is always a legal target — and overridden by `PlayerActor`, whose corpse
-## has to leave the target set for the length of the death delay (#83). Read by
-## `peers()` below, which is the one lens every target search, attention line and
-## observer roll already looks through.
+## Whether a verb may reach this body at all. A body that has fallen is not one:
+## an enemy or an NPC leaves the target set on the killing blow and stays out of
+## it for the fade it is freed after (#90), the same inert rule the player's own
+## corpse follows for the length of the death delay (#83) — `PlayerActor`
+## overrides this only because its corpse outlives the hp reading, standing back
+## up at full HP once the warp home lands. Read by `peers()` below, which is the
+## one lens every target search, attention line and observer roll already looks
+## through.
 func is_targetable() -> bool:
-	return true
+	return hp > 0.0
 
 
 func has_rumor() -> bool:

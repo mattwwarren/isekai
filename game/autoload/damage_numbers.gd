@@ -45,15 +45,29 @@ func _ready() -> void:
 ## number came off, so a reader can tell an hp number from a will one without
 ## having to infer it back out of the colour.
 func request(actor: Actor, amount: float, pool: String, color: Color) -> void:
+	_display(actor, "%d" % roundi(amount), pool, color, feedback_params.number_fade_ms)
+
+
+## A dying persona's own line, floated the same way a number is (#90). Its own
+## `duration_ms` rather than the number's: last words are read for longer than a
+## damage figure, and the two spans are tuned independently on `FeedbackParams`.
+func request_text(actor: Actor, text: String, color: Color, duration_ms: int) -> void:
+	_display(actor, text, "death", color, duration_ms)
+
+
+## What both requests above are: claim a label, put it over the body, and let it
+## drift off. Extracted rather than duplicated when the death line arrived — the
+## only thing that differs between the two is the string and how long it stays.
+func _display(actor: Actor, text: String, pool: String, color: Color, duration_ms: int) -> void:
 	if actor == null:
 		return
 	var label := _claim()
-	label.text = "%d" % roundi(amount)
+	label.text = text
 	label.set_meta("pool", pool)
 	label.add_theme_color_override("font_color", color)
 	label.position = actor.global_position + Vector2(0.0, -NUMBER_CLEARANCE_PX)
 	label.modulate.a = 1.0
-	_animate(label)
+	_animate(label, duration_ms)
 
 
 func live_count() -> int:
@@ -92,9 +106,13 @@ func _claim() -> Label:
 ## Drifts up and fades out, then retires the label back to the pool. The tween
 ## is kept so a recycle mid-flight can cancel it rather than let a dead tween
 ## keep writing to a label that has been handed to a newer hit.
-func _animate(label: Label) -> void:
+## `duration_ms` is threaded from the caller rather than read off
+## `feedback_params` here: the death line and the hit number have different
+## spans, and reading one of them here would silently retire the other on the
+## wrong timer.
+func _animate(label: Label, duration_ms: int) -> void:
 	var rise := Vector2(0.0, -feedback_params.number_drift_px)
-	var seconds := feedback_params.number_fade_ms / 1000.0
+	var seconds := duration_ms / 1000.0
 	var tween := create_tween()
 	tween.set_parallel(true)
 	tween.tween_property(label, "position", label.position + rise, seconds)

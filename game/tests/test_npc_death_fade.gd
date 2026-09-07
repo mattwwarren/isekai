@@ -14,16 +14,27 @@ const _KILLING_BLOW := 999.0
 ## The one persona these cases kill. Spelled once so the id an assertion expects
 ## and the id the fixture mints cannot drift.
 const _PERSONA_ID := "persona:9:0"
+## Comfortably past `EnemyParams.aggro_range` (320px), so the fixture's enemies
+## never notice the body a case is about to kill.
+const _AWAY_FROM_THE_ENEMIES := Vector2(2000.0, 0.0)
+## Long enough for a one-millisecond fade to have finished several times over,
+## short enough that a 400ms one cannot have started to run out.
+const _BETWEEN_THE_TWO_SPANS_S := 0.05
 
 var _arena: Arena
 var _enemy: EnemySquare
 var _hunter: EnemySquare
 var _deaths: Array = []
+## `DamageNumbers` is an autoload and its `feedback_params` is one duplicated
+## copy for the whole run, so a case that retunes a span has to hand back what
+## it found or every suite after it inherits the tuning.
+var _number_fade_ms := 0
 
 
 func before_test() -> void:
 	EventSink.clear()
 	DamageNumbers.clear()
+	_number_fade_ms = DamageNumbers.feedback_params.number_fade_ms
 	_deaths = []
 	# A plain method rather than a lambda, so `after_test` disconnects exactly
 	# what this connected: `EventSink` is an autoload and outlives the suite.
@@ -42,6 +53,7 @@ func before_test() -> void:
 func after_test() -> void:
 	EventSink.death_submitted.disconnect(_record_death)
 	EventSink.clear()
+	DamageNumbers.feedback_params.number_fade_ms = _number_fade_ms
 	DamageNumbers.clear()
 
 
@@ -183,7 +195,7 @@ func test_a_killed_npc_with_persona_text_shows_last_words_for_the_fade_duration(
 	assert_str(npc.persona_text).is_not_empty()
 
 	npc.take_damage(_KILLING_BLOW, "player:1")
-	await get_tree().process_frame
+	await _settle()
 
 	(
 		assert_bool(_has_floating_text(npc.persona_text))
@@ -192,32 +204,34 @@ func test_a_killed_npc_with_persona_text_shows_last_words_for_the_fade_duration(
 	)
 
 
-## The regression the `duration_ms` threading exists to close: `request_text()`
-## takes its own fade span, and a `_display`/`_animate` that dropped it would
-## silently run the last words on the hit-number's 600ms instead. Tuned to a
-## span shorter than one frame rather than waited out, so the case reads the
-## duration that was actually honoured rather than a real 400ms of wall clock.
+## The regression the `duration_ms` threading exists to close. Both labels a
+## death throws off are claimed out of one pool in one frame, and the only thing
+## that separates them afterwards is the span each was handed -- so the hit
+## number's is cut to a millisecond and the last words are left on their own
+## 400ms. An `_animate()` that read the pool's `number_fade_ms` instead of the
+## span `request_text()` was given would retire the two together.
 func test_the_last_words_run_on_their_own_fade_span_not_the_hit_numbers() -> void:
+	DamageNumbers.feedback_params.number_fade_ms = 1
 	var npc := _spawn_persona_npc()
-	npc.feedback_params.last_words_fade_ms = 1
 	(
-		assert_int(npc.feedback_params.number_fade_ms)
+		assert_int(npc.feedback_params.last_words_fade_ms)
 		. override_failure_message("the two spans have to differ for this case to mean anything")
-		. is_not_equal(1)
+		. is_greater(1)
 	)
 
 	npc.take_damage(_KILLING_BLOW, "player:1")
-	await get_tree().process_frame
-
-	assert_bool(_has_floating_text(npc.persona_text)).is_true()
-
-	await get_tree().process_frame
-	await get_tree().process_frame
+	await _settle()
+	await get_tree().create_timer(_BETWEEN_THE_TWO_SPANS_S).timeout
 
 	(
 		assert_bool(_has_floating_text(npc.persona_text))
-		. override_failure_message("the last words ran on a span that was not their own")
-		. is_false()
+		. override_failure_message("the last words were retired on the hit number's span")
+		. is_true()
+	)
+	(
+		assert_int(DamageNumbers.live_count())
+		. override_failure_message("the hit number outlived the one-millisecond span it was given")
+		. is_equal(1)
 	)
 
 
@@ -230,17 +244,12 @@ func test_a_killed_anonymous_enemy_gets_no_last_words_text() -> void:
 	var expected := "%d" % roundi(_enemy.hp)
 
 	_enemy.take_damage(_KILLING_BLOW, "player:1")
-	await get_tree().process_frame
+	await _settle()
 
 	(
-		assert_int(DamageNumbers.live_count())
+		assert_array(_floating_texts())
 		. override_failure_message("an anonymous death owes exactly one number and no line")
-		. is_equal(1)
-	)
-	(
-		assert_str(DamageNumbers.live_labels()[0].text)
-		. override_failure_message("the one label was not the hit number")
-		. is_equal(expected)
+		. is_equal([expected])
 	)
 
 
@@ -248,21 +257,31 @@ func _record_death(payload: Dictionary) -> void:
 	_deaths.append(payload)
 
 
-## Spawned into an arena that holds no `EnemySquare` within aggro range of it,
-## so nothing intimidates the body mid-case and puts a second floating number on
-## screen. The two fixture enemies are removed rather than never built: every
-## other case needs them.
+## Stood well outside `EnemyParams.aggro_range` of the two fixture enemies, so
+## neither notices it and puts a will hit -- and a second floating label -- on it
+## while a case is awaiting frames. Placed rather than detaching the enemies: a
+## body removed from the tree is freed on the *next* frame, which is after the
+## suite's own orphan check has already counted it and its whole subtree.
 func _spawn_persona_npc() -> NPCSquare:
-	_arena.actors.remove_child(_enemy)
-	_arena.actors.remove_child(_hunter)
 	return auto_free(
 		TestSupport.add_npc_to_arena(
 			_arena,
 			"npc:%s" % _PERSONA_ID,
-			Vector2.ZERO,
+			_AWAY_FROM_THE_ENEMIES,
 			TestSupport.make_persona(_PERSONA_ID, "Oreni")
 		)
 	)
+
+
+## `SceneTree.process_frame` fires before the idle step, so one await resumes
+## *ahead* of every `_process` in the tree -- including the
+## `HitFeedbackComponent` diff that turns a replicated field into a label. Three
+## of them is the same margin `test_hit_feedback.gd` settles its own feedback
+## channels with.
+func _settle() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
 
 
 ## `Arena._dying_non_players` carries one wall-clock deadline per corpse, the
@@ -290,10 +309,14 @@ func _actor_ids() -> Array:
 
 
 func _has_floating_text(text: String) -> bool:
+	return _floating_texts().has(text)
+
+
+func _floating_texts() -> Array:
+	var texts: Array = []
 	for label in DamageNumbers.live_labels():
-		if label.text == text:
-			return true
-	return false
+		texts.append(label.text)
+	return texts
 
 
 ## The Event's `outcome`, which is all these cases read off a resolution.
