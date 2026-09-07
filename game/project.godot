@@ -17,6 +17,7 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 [autoload]
 
 ContractLoader="*res://autoload/contract_loader.gd"
+MotifCatalog="*res://autoload/motif_catalog.gd"
 EventSink="*res://net/event_sink.gd"
 SkillLedger="*res://net/skill_ledger.gd"
 OracleLink="*res://net/oracle_link.gd"

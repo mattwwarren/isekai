@@ -62,19 +62,22 @@ func test_an_off_contract_effect_is_rejected() -> void:
 func test_an_off_grammar_effect_target_is_rejected_with_the_field_named() -> void:
 	# D-GEN: an effect outside the grammar is a validation failure, and the
 	# rejection has to name the offending field rather than the whole document.
-	var broken := TestSupport.make_skill(
-		{
-			"effects":
-			[
-				{
-					"target": "verb.dodge.nope",
-					"op": "add",
-					"value": 30,
-					"when": null,
-					"duration": "instant",
-				}
-			],
-		}
+	var broken := (
+		TestSupport
+		. make_skill(
+			{
+				"effects":
+				[
+					{
+						"target": "verb.dodge.nope",
+						"op": "add",
+						"value": 30,
+						"when": null,
+						"duration": "instant",
+					}
+				],
+			}
+		)
 	)
 
 	var errors: Array = ContractLoader.validate("skill", broken)

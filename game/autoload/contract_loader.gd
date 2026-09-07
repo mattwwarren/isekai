@@ -246,7 +246,9 @@ func _strip_underscore_keys(value: Variant) -> Variant:
 
 func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 	var required := ["id", "t_ms", "actor", "verb", "outcome", "target", "observers", "ctx"]
-	if not _check_shape(doc, required, [], where, errors):
+	# `skills_fired` is optional rather than required so every Event written
+	# before #75 stays valid — the same reason `ctx.social_break` is.
+	if not _check_shape(doc, required, ["skills_fired"], where, errors):
 		return
 	_check_non_empty_string(doc, "id", where, errors)
 	_check_integer(doc, "t_ms", 0.0, where, errors)
@@ -256,6 +258,7 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 	if doc.has("target") and doc["target"] != null:
 		_check_non_empty_string(doc, "target", where, errors)
 	_check_string_array(doc, "observers", where, errors)
+	_check_string_array(doc, "skills_fired", where, errors)
 	if doc.has("ctx"):
 		_validate_event_ctx(doc["ctx"], "%s.ctx" % where, errors)
 

@@ -94,7 +94,9 @@ func test_a_granted_skills_effect_widens_dodge_iframes_after_its_trigger_fires()
 	var widened := BASE_DODGE_WINDOW_MS + WIDENING_MS
 	(
 		assert_int(_player.iframe_remaining_ms())
-		. override_failure_message("a matched dodge_burst should widen the window to %dms" % widened)
+		. override_failure_message(
+			"a matched dodge_burst should widen the window to %dms" % widened
+		)
 		. is_between(widened - IFRAME_SLACK_MS, widened)
 	)
 
@@ -201,7 +203,10 @@ func test_proficiency_scaling_matches_the_oracle_formula() -> void:
 	_prime_dodge_burst()
 
 	var interpreted := EffectInterpreter.effective_spec(
-		_player, "dodge", _player.verb_controller.verb_params.get_spec("dodge"), TestSupport.make_ctx()
+		_player,
+		"dodge",
+		_player.verb_controller.verb_params.get_spec("dodge"),
+		TestSupport.make_ctx()
 	)
 
 	var folded: VerbSpec = interpreted["spec"]
@@ -333,9 +338,7 @@ func test_a_skill_with_no_stamina_cost_charges_only_the_verb() -> void:
 
 	_player.verb_controller.resolve("dodge", {})
 
-	assert_float(_player.stamina_component.current).is_equal_approx(
-		100.0 - BASE_DODGE_COST, 0.5
-	)
+	assert_float(_player.stamina_component.current).is_equal_approx(100.0 - BASE_DODGE_COST, 0.5)
 
 
 func test_a_parry_carries_an_empty_skills_fired_list() -> void:

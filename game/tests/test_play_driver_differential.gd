@@ -34,21 +34,24 @@ func after_test() -> void:
 
 
 func _reaching_skill() -> Dictionary:
-	return TestSupport.make_skill(
-		{
-			"id": "skill:long-reach",
-			"proficiency": 100.0,
-			"effects":
-			[
-				{
-					"target": "verb.strike.range",
-					"op": "add",
-					"value": RANGE_WIDENING_PX,
-					"when": null,
-					"duration": "instant",
-				}
-			],
-		}
+	return (
+		TestSupport
+		. make_skill(
+			{
+				"id": "skill:long-reach",
+				"proficiency": 100.0,
+				"effects":
+				[
+					{
+						"target": "verb.strike.range",
+						"op": "add",
+						"value": RANGE_WIDENING_PX,
+						"when": null,
+						"duration": "instant",
+					}
+				],
+			}
+		)
 	)
 
 

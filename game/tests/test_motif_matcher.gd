@@ -163,8 +163,7 @@ func _dodge_then_strike() -> Dictionary:
 		"window_ms": 2000,
 		"threshold": 12,
 		"decay_half_life_s": 120,
-		"pattern":
-		{"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_ms": 500},
+		"pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_ms": 500},
 	}
 
 
@@ -242,9 +241,7 @@ func test_social_motif_requires_same_target() -> void:
 
 func test_unknown_field_in_condition_evaluates_false_not_error() -> void:
 	var motif := _dodge_low_hp()
-	motif["pattern"] = {
-		"verb": "dodge", "where": {"field": "nonexistent", "op": "lt", "value": 25}
-	}
+	motif["pattern"] = {"verb": "dodge", "where": {"field": "nonexistent", "op": "lt", "value": 25}}
 	var window := [_event("dodge", 0)]
 
 	(
