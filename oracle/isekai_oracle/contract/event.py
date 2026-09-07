@@ -50,4 +50,12 @@ class Event(ContractModel):
     outcome: Outcome
     target: NonEmptyStr | None
     observers: list[NonEmptyStr]
+    skills_fired: list[NonEmptyStr] = Field(default_factory=list)
+    """Granted skill ids the authority's own trigger matching fired here (D-PREDICT).
+
+    Defaulted rather than required, so every event written before #75 stays
+    valid. The oracle credits these through the same path a natively-detected
+    crossing takes; where the two readings disagree, the oracle's is the one
+    that persists.
+    """
     ctx: EventCtx

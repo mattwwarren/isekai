@@ -37,9 +37,17 @@ func apply_grant(actor: String, skill: Dictionary) -> bool:
 	var skill_id := str(skill["id"])
 	if has_skill(skill_id):
 		return false
+	# The whole validated document, not just {actor, id, name}: `EffectInterpreter`
+	# folds `effects` at resolution time and reads `trigger`, `costs` and
+	# `proficiency` to do it, so a ledger that kept only the label would leave it
+	# nothing to work from — and a second store beside this one would be a second
+	# answer to "what is a skill". Duplicated so a caller that mutates the dict it
+	# handed in cannot reach back into what replicates.
+	var entry: Dictionary = skill.duplicate(true)
+	entry["actor"] = actor
 	# Reassigned rather than appended: a MultiplayerSynchronizer watching a
 	# property only notices a new value, never a mutation of the old one.
-	skills = skills + [{"actor": actor, "id": skill_id, "name": str(skill["name"])}]
+	skills = skills + [entry]
 	print("grant: %s learned %s (%s)" % [actor, str(skill["name"]), skill_id])
 	skill_granted.emit(actor, skill)
 	return true

@@ -112,6 +112,20 @@ var last_social_from_position := Vector2.ZERO
 var last_stamina_gate_fail_at_ms := 0
 var last_stamina_gate_fail_verb := ""
 
+## What a granted skill did to this verb, replicated for the same reason every
+## breadcrumb above is: a skill folds on the authority and nothing else, and
+## whatever draws it draws on every peer.
+##
+## Deliberately named apart from `last_stamina_gate_fail_*` above, which is
+## verb-keyed and scoped to the four social verbs. This pair is skill-keyed and
+## answers a different question: not "was the pool too empty for this verb" but
+## "was it too empty for this verb *plus* this specific skill's own cost", which
+## refuses only that skill's fire and lets the verb resolve unchanged.
+var last_skill_fired_at_ms := 0
+var last_skill_fired_id := ""
+var last_skill_stamina_gate_fail_at_ms := 0
+var last_skill_stamina_gate_fail_id := ""
+
 var _will_bar_fill: StyleBoxFlat = null
 var _stamina_bar_fill: StyleBoxFlat = null
 ## The theme's own stamina fill, captured once so the flash has something to
