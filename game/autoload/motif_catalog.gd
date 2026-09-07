@@ -46,11 +46,10 @@ func _ensure_loaded() -> void:
 	# I/O on the resolution path this catalog exists to keep off it.
 	_loaded = true
 	var path := "%s/motifs/shipped.json" % ContractLoader.contract_dir()
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
+	var parsed: Variant = ContractLoader.read_json(path)
+	if parsed == null:
 		push_error("motif_catalog: cannot read %s" % path)
 		return
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
 	if typeof(parsed) != TYPE_DICTIONARY:
 		push_error("motif_catalog: %s is not a JSON object" % path)
 		return
