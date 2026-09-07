@@ -38,7 +38,11 @@ cross-cutting config.
 ## Toolchain
 
 - Godot: `~/.local/bin/godot` (4.7.2 stable official). Headless runs need no
-  editor. Lint: `gdlint`, `gdformat` (uv tool). Tests: gdUnit4, headless.
+  editor. Lint: `gdformat` (uv tool). `gdlint` runs in two passes since
+  `game/tests/.gdlintrc` relaxes `max-public-methods` for gdUnit4's
+  public-by-discovery test suites (`game/` root keeps the ceiling at 20):
+  `find game -name '*.gd' -not -path 'game/tests/*' -not -path 'game/addons/*' | xargs gdlint`
+  then `cd game/tests && gdlint .`. Tests: gdUnit4, headless.
 - gdUnit4 must be run exactly as
   `godot --headless --path game -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests`.
   Without `--ignoreHeadlessMode` the runner never exits under `--headless`; a

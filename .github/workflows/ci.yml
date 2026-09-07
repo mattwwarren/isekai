@@ -89,7 +89,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: gdlint
-        run: gdlint game/
+        run: |
+          find game -name '*.gd' -not -path 'game/tests/*' -not -path 'game/addons/*' | xargs gdlint
+          cd game/tests && gdlint .
 
       - name: gdformat --check
         run: gdformat --check game/
