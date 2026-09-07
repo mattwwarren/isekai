@@ -272,9 +272,19 @@ def _subjects(event: Event) -> list[str]:
 
 
 def _append_trimmed(window: deque[Event], event: Event, window_ms: int) -> None:
-    """Add the event, then drop everything the window no longer reaches back to."""
-    window.append(event)
-    cutoff = event.t_ms - window_ms
+    """Insert the event at its t_ms-ordered position, then trim from the window's true newest.
+
+    A reconnect can replay a buffered batch older than what a live batch already folded (#105),
+    so appending unconditionally would leave the deque -- and every evaluator that trusts
+    window[-1] as newest -- out of order. Windows are small and, in the common live-play case,
+    already arrive newest-last, so a linear scan back from the right finds the insertion point
+    cheaply and degenerates to a plain append when the incoming event already is the newest.
+    """
+    index = len(window)
+    while index > 0 and window[index - 1].t_ms > event.t_ms:
+        index -= 1
+    window.insert(index, event)
+    cutoff = window[-1].t_ms - window_ms
     while window and window[0].t_ms < cutoff:
         window.popleft()
 
