@@ -23,11 +23,11 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.core.config import settings
-from isekai_oracle.invention import record, service
+from isekai_oracle.invention import record
 from isekai_oracle.invention.client import RecordedModelClient, prompt_key
-from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
-from isekai_oracle.tests.helpers.invention import make_crossing
+from isekai_oracle.tests.helpers.invention import _make_job
 
 PROMPT = "invent one skill for a player who dodges into the swing"
 RESPONSE = '{"name": "Answering Step"}'
@@ -86,20 +86,12 @@ async def _persist_call(
     ``CallProvenance`` makes them follow it in production, so a row built by
     this helper and a row written by the pipeline have the same shape.
     """
-    job = InventionJob(
-        actor=actor,
-        motif_id=MOTIF_ID,
-        crossing_json=service.crossing_to_json(make_crossing(actor=actor, motif_id=MOTIF_ID)),
-        status=JobStatus.GRANTED,
-    )
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
+    job_id = await _make_job(session, status=JobStatus.GRANTED, actor=actor)
 
     live = client_kind is ModelCallClientKind.LIVE
     session.add(
         ModelCall(
-            job_id=job.id,
+            job_id=job_id,
             client_kind=client_kind,
             model="qwen3.8-27b" if live else None,
             base_url="http://192.0.2.10:1234/v1" if live else None,
@@ -114,7 +106,7 @@ async def _persist_call(
         )
     )
     await session.commit()
-    return job.id
+    return job_id
 
 
 class TestPromptFileMode:

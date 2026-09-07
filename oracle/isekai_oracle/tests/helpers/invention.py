@@ -30,7 +30,7 @@ from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.domain.credit import attribute_means
 from isekai_oracle.invention import service
 from isekai_oracle.invention.prompt import PromptInput
-from isekai_oracle.models.invention_job import InventionJob
+from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MotifCrossing
 
@@ -96,6 +96,20 @@ def make_prompt_input(
         world_flavor=world_flavor if world_flavor is not None else settings.world_flavor,
         parent=parent,
     )
+
+
+async def _make_job(session: AsyncSession, *, status: JobStatus, actor: str = "player:provenance") -> UUID:
+    """A persisted ``invention_job`` row in ``status``, so a ``model_call`` row's FK has a target."""
+    job = InventionJob(
+        actor=actor,
+        motif_id=DODGE_THEN_STRIKE,
+        crossing_json=service.crossing_to_json(make_crossing(actor=actor, motif_id=DODGE_THEN_STRIKE)),
+        status=status,
+    )
+    session.add(job)
+    await session.commit()
+    await session.refresh(job)
+    return job.id
 
 
 async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:

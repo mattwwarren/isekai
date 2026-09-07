@@ -36,16 +36,16 @@ from isekai_oracle.core.metrics import (
 from isekai_oracle.invention import model_calls, service
 from isekai_oracle.invention.client import ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient
-from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.invention import (
     StubClient,
+    _make_job,
     _record_sleeps,
     _reload,
     _run_one,
     _serve,
-    make_crossing,
     verdict,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
@@ -60,20 +60,6 @@ UNPARSEABLE = "I would rather not invent a skill today."
 
 def valid_response(**overrides: object) -> str:
     return json.dumps(make_skill_doc(None, **overrides))
-
-
-async def _job_row(session: AsyncSession, actor: str = "player:provenance") -> UUID:
-    """A persisted ``invention_job`` row, so ``model_call.job_id``'s FK has a target."""
-    job = InventionJob(
-        actor=actor,
-        motif_id=MOTIF_ID,
-        crossing_json=service.crossing_to_json(make_crossing(actor=actor, motif_id=MOTIF_ID)),
-        status=JobStatus.QUEUED,
-    )
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
-    return job.id
 
 
 async def _calls(session: AsyncSession, job_id: UUID) -> list[ModelCall]:
@@ -134,7 +120,7 @@ def accept_balance(monkeypatch: pytest.MonkeyPatch) -> None:
 class TestOneRowPerRoundTrip:
     @pytest.mark.asyncio
     async def test_a_successful_call_writes_one_populated_row(self, session: AsyncSession) -> None:
-        job_id = await _job_row(session)
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
         recorder = _recorder(StubClient(valid_response()), job_id)
 
         assert await recorder.complete(PROMPT) == valid_response()
@@ -157,7 +143,7 @@ class TestOneRowPerRoundTrip:
 
     @pytest.mark.asyncio
     async def test_a_timeout_is_recorded_and_re_raised(self, session: AsyncSession) -> None:
-        job_id = await _job_row(session)
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
         recorder = _recorder(StubClient(TimeoutError("no answer")), job_id)
 
         with pytest.raises(TimeoutError):
@@ -171,7 +157,7 @@ class TestOneRowPerRoundTrip:
 
     @pytest.mark.asyncio
     async def test_a_status_error_is_recorded_as_an_http_error(self, session: AsyncSession) -> None:
-        job_id = await _job_row(session)
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
         request = httpx.Request("POST", "http://192.0.2.10:1234/v1/chat/completions")
         exc = httpx.HTTPStatusError("503", request=request, response=httpx.Response(503, request=request))
         recorder = _recorder(StubClient(exc), job_id)
@@ -191,7 +177,7 @@ class TestOneRowPerRoundTrip:
         """Malformed is a judgement, not a failure: the reply is handed back so the
         caller can decide whether to ask again, and ``_judge`` stays the one place
         that turns it into a terminal status."""
-        job_id = await _job_row(session)
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
         recorder = _recorder(StubClient(UNPARSEABLE), job_id)
 
         assert await recorder.complete(PROMPT) == UNPARSEABLE
@@ -203,7 +189,7 @@ class TestOneRowPerRoundTrip:
 
     @pytest.mark.asyncio
     async def test_successive_calls_number_their_attempts(self, session: AsyncSession) -> None:
-        job_id = await _job_row(session)
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
         recorder = _recorder(StubClient(UNPARSEABLE, valid_response()), job_id)
 
         await recorder.complete(PROMPT)
@@ -218,7 +204,7 @@ class TestOneRowPerRoundTrip:
 class TestModelAndBaseUrlAreLiveOnly:
     @pytest.mark.asyncio
     async def test_a_live_row_carries_the_endpoint_it_called(self, session: AsyncSession) -> None:
-        job_id = await _job_row(session)
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
         recorder = _recorder(
             StubClient(valid_response()),
             job_id,
@@ -242,7 +228,7 @@ class TestModelAndBaseUrlAreLiveOnly:
         """The nullable-except-live rule is enforced where the row is written, not
         only by caller discipline -- a fixture built from a recorded row that named
         a model would claim a capture that never happened."""
-        job_id = await _job_row(session, actor=f"player:{kind.value}")
+        job_id = await _make_job(session, status=JobStatus.QUEUED, actor=f"player:{kind.value}")
         recorder = _recorder(
             StubClient(valid_response()),
             job_id,
@@ -262,7 +248,7 @@ class TestModelAndBaseUrlAreLiveOnly:
 class TestMetricsAndLogging:
     @pytest.mark.asyncio
     async def test_each_outcome_moves_its_own_counter_and_the_latency_histogram(self, session: AsyncSession) -> None:
-        job_id = await _job_row(session)
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
         before_ok = _counter_value(ModelCallOutcome.OK)
         before_timeout = _counter_value(ModelCallOutcome.TIMEOUT)
         before_latency = _latency_count()
@@ -277,7 +263,7 @@ class TestMetricsAndLogging:
 
     @pytest.mark.asyncio
     async def test_one_log_line_per_attempt_names_the_job_and_the_outcome(self, session: AsyncSession) -> None:
-        job_id = await _job_row(session)
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
         recorder = _recorder(StubClient(valid_response()), job_id)
 
         with capture_logs(model_calls.LOGGER, level=logging.INFO) as records:
