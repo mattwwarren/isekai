@@ -20,6 +20,13 @@ const _AWAY_FROM_THE_ENEMIES := Vector2(2000.0, 0.0)
 ## Long enough for a one-millisecond fade to have finished several times over,
 ## short enough that a 400ms one cannot have started to run out.
 const _BETWEEN_THE_TWO_SPANS_S := 0.05
+## How many alpha readings the fade case takes, and how long it leaves between
+## them. Three readings is the fewest that can show a direction rather than a
+## drop, and 20ms is long enough that a real frame is guaranteed to have run
+## between two of them while three of them together stay well inside the 400ms
+## span the body is still meant to be on screen for.
+const _FADE_SAMPLES := 3
+const _BETWEEN_FADE_SAMPLES_S := 0.02
 
 var _arena: Arena
 var _enemy: EnemySquare
@@ -148,6 +155,43 @@ func test_a_killed_enemy_stays_in_the_tree_until_the_fade_elapses_then_frees() -
 		assert_array(_actor_ids())
 		. override_failure_message("the corpse was still under `Actors` after the fade")
 		. not_contains(["enemy:doomed"])
+	)
+
+
+## What "fade" has to mean to be worth the name: the body is *drawn* leaving,
+## not held at full strength and then cut. An operator capture of the first
+## implementation found the square fully drawn on one frame and gone two frames
+## later with nothing in between, because the deadline held the free back while
+## nothing at all animated the body -- so this case reads the alpha itself
+## rather than only the far end of the span.
+func test_a_killed_enemys_body_fades_out_before_it_is_freed() -> void:
+	assert_float(_enemy.modulate.a).override_failure_message(
+		"a living enemy has to be drawn at full strength"
+	).is_equal_approx(1.0, 0.001)
+
+	_enemy.take_damage(_KILLING_BLOW, "player:1")
+	var alphas := await _fade_alphas()
+
+	for index: int in range(1, alphas.size()):
+		(
+			assert_float(alphas[index])
+			. override_failure_message(
+				(
+					"the corpse's alpha did not fall between readings %d and %d: %s"
+					% [index - 1, index, str(alphas)]
+				)
+			)
+			. is_less(alphas[index - 1])
+		)
+	(
+		assert_float(alphas[alphas.size() - 1])
+		. override_failure_message("the corpse was gone before its span had run: %s" % str(alphas))
+		. is_greater(0.0)
+	)
+	(
+		assert_bool(is_instance_valid(_enemy))
+		. override_failure_message("the corpse was freed while it was still fading")
+		. is_true()
 	)
 
 
@@ -289,6 +333,18 @@ func _finish_fade() -> void:
 		entry["deadline_ms"] = Time.get_ticks_msec() - 1
 	await get_tree().physics_frame
 	await get_tree().process_frame
+
+
+## `_FADE_SAMPLES` readings of the dying square's alpha, spaced by a real wait
+## rather than by bare frames: the fade is advanced by the frame clock, and a
+## headless run's frames can be short enough that two consecutive ones differ by
+## less than a float usefully shows.
+func _fade_alphas() -> Array[float]:
+	var alphas: Array[float] = []
+	for _sample: int in _FADE_SAMPLES:
+		await get_tree().create_timer(_BETWEEN_FADE_SAMPLES_S).timeout
+		alphas.append(_enemy.modulate.a)
+	return alphas
 
 
 ## Read by id rather than by node reference: half these assertions run after the
