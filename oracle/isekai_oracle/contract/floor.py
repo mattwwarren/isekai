@@ -72,3 +72,7 @@ class Floor(ContractModel):
     rumors: list[Rumor]
     boss: Boss
     checkpoint: NonEmptyStr
+
+    def persona(self, persona_id: str) -> Persona | None:
+        """The persona named ``persona_id``, or ``None`` if this document has none by that id."""
+        return next((persona for persona in self.personas if persona.id == persona_id), None)
