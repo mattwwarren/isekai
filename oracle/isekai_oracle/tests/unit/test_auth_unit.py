@@ -23,6 +23,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from isekai_oracle.core.auth import (
+    WORLDS_ACTOR_DEATHS_PATH,
+    WORLDS_ACTOR_DECAY_PATH,
     WORLDS_FLOOR_ENTERED_PATH,
     WORLDS_FLOOR_PATH,
     AuthMiddleware,
@@ -887,6 +889,77 @@ class TestWorldsFloorPath:
 
     def test_an_unrelated_worlds_route_is_not_exempt(self) -> None:
         assert not is_exempt_path("/worlds/w/skills/3", ["/health", "/ping"])
+
+
+class TestWorldsActorDeathsPath:
+    """The death route's exemption, scoped as narrowly as the two floor routes'."""
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/actors/player:1/deaths",
+            "/worlds/abc-123/actors/player%3A1/deaths",
+            "/worlds/w/actors/a/deaths",
+        ],
+    )
+    def test_matches_exact_deaths_route(self, path: str) -> None:
+        assert WORLDS_ACTOR_DEATHS_PATH.match(path)
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/actors/player:1/deaths/extra",
+            "/worlds/w/actors//deaths",
+            "/worlds/w/actors/player:1/decay",
+            "/worlds/w/actors/player:1",
+            "/worlds/w/actors",
+        ],
+    )
+    def test_does_not_match_other_paths(self, path: str) -> None:
+        assert not WORLDS_ACTOR_DEATHS_PATH.match(path)
+
+    def test_the_deaths_route_is_exempt(self) -> None:
+        assert is_exempt_path("/worlds/w/actors/player:1/deaths", ["/health", "/ping"])
+
+    def test_a_sibling_actor_route_is_not_exempt(self) -> None:
+        assert not is_exempt_path("/worlds/w/actors/player:1/skills", ["/health", "/ping"])
+
+
+class TestWorldsActorDecayPath:
+    """Its own pattern rather than a loosened sibling, for the reason the floor pair states."""
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/actors/player:1/decay",
+            "/worlds/abc-123/actors/player%3A1/decay",
+            "/worlds/w/actors/a/decay",
+        ],
+    )
+    def test_matches_exact_decay_route(self, path: str) -> None:
+        assert WORLDS_ACTOR_DECAY_PATH.match(path)
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/actors/player:1/decay/extra",
+            "/worlds/w/actors//decay",
+            "/worlds/w/actors/player:1/deaths",
+            "/worlds/w/actors/player:1",
+        ],
+    )
+    def test_does_not_match_other_paths(self, path: str) -> None:
+        assert not WORLDS_ACTOR_DECAY_PATH.match(path)
+
+    def test_the_two_actor_regexes_do_not_cross_match(self) -> None:
+        assert not WORLDS_ACTOR_DECAY_PATH.match("/worlds/w/actors/player:1/deaths")
+        assert not WORLDS_ACTOR_DEATHS_PATH.match("/worlds/w/actors/player:1/decay")
+
+    def test_the_decay_route_is_exempt(self) -> None:
+        assert is_exempt_path("/worlds/w/actors/player:1/decay", ["/health", "/ping"])
+
+    def test_a_sibling_actor_route_is_not_exempt(self) -> None:
+        assert not is_exempt_path("/worlds/w/actors/player:1/progress", ["/health", "/ping"])
 
 
 class TestRequireIsekaiToken:

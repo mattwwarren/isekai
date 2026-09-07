@@ -92,6 +92,24 @@ properties/19/replication_mode = 1
 properties/20/path = NodePath(".:last_stamina_gate_fail_verb")
 properties/20/spawn = true
 properties/20/replication_mode = 1
+properties/21/path = NodePath(".:carried_currency")
+properties/21/spawn = true
+properties/21/replication_mode = 1
+properties/22/path = NodePath(".:is_dead")
+properties/22/spawn = true
+properties/22/replication_mode = 1
+properties/23/path = NodePath(".:decay_pending")
+properties/23/spawn = true
+properties/23/replication_mode = 1
+properties/24/path = NodePath(".:decay_floor")
+properties/24/spawn = true
+properties/24/replication_mode = 1
+properties/25/path = NodePath(".:decay_skills")
+properties/25/spawn = true
+properties/25/replication_mode = 1
+properties/26/path = NodePath(".:decay_seq")
+properties/26/spawn = true
+properties/26/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

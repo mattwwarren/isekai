@@ -103,10 +103,12 @@ func test_floor_url_does_not_double_a_trailing_slash() -> void:
 
 
 ## An empty token is the oracle's own "the check is disabled" value, so it has
-## to send no header at all rather than an empty one.
+## to send no header at all rather than an empty one. `build_headers` itself now
+## lives on `OracleHttp`, shared with `DecayClient` -- see its own suite's
+## `test_the_decay_urls_escape_the_actor_id` for the same two assertions there.
 func test_build_headers_is_empty_without_a_token() -> void:
-	assert_array(FloorLoader.build_headers("")).is_empty()
+	assert_array(OracleHttp.build_headers("")).is_empty()
 
 
 func test_build_headers_carries_the_isekai_token() -> void:
-	assert_array(Array(FloorLoader.build_headers("secret"))).is_equal(["X-Isekai-Token: secret"])
+	assert_array(Array(OracleHttp.build_headers("secret"))).is_equal(["X-Isekai-Token: secret"])

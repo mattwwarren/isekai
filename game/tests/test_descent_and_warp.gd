@@ -73,6 +73,34 @@ func test_touching_the_stairs_on_a_cleared_floor_descends_one_floor() -> void:
 	await get_tree().process_frame
 
 
+## A descent that left the player standing at the old floor's coordinates would
+## drop them in whatever the new floor happens to have built there — a wall, a
+## corridor, or nothing at all.
+func test_descending_puts_the_player_in_the_new_floors_entry_room() -> void:
+	_clear_the_floor()
+	_player.global_position = Vector2(420.0, -260.0)
+
+	assert_bool(_stairs().touch(_player)).is_true()
+
+	assert_int(_arena.floor_index).is_equal(1)
+	assert_vector(_player.global_position).is_equal_approx(_arena.entry_room_center(), Vector2.ONE)
+	await get_tree().process_frame
+
+
+## `"10:room:0"` sorts before `"2:room:0"` as text. The bug was inert while
+## cross-floor warps were refused outright; it is a mis-aimed warp now that they
+## are not.
+func test_the_warp_menu_orders_checkpoints_by_floor_number_not_by_text() -> void:
+	_arena.visited_checkpoints[Arena.checkpoint_key(10, "room:0")] = true
+	_arena.visited_checkpoints[Arena.checkpoint_key(2, "room:0")] = true
+
+	var menu := _menu_for(_player)
+
+	assert_array(menu.entries()).is_equal(
+		[Arena.checkpoint_key(2, "room:0"), Arena.checkpoint_key(10, "room:0")]
+	)
+
+
 func test_touching_a_checkpoint_records_the_room_as_visited() -> void:
 	assert_dict(_arena.visited_checkpoints).is_empty()
 	var checkpoint := _checkpoint()
@@ -126,6 +154,25 @@ func test_warping_moves_only_the_player_who_chose_it() -> void:
 		. override_failure_message("a second player was dragged along by someone else's warp")
 		. is_equal_approx(stayed_put, Vector2.ONE)
 	)
+
+
+## A second `warp_to` for the same player, before the first ever resolves (here
+## because both targets are floors the offline sandbox does not have, so each
+## load fails synchronously and leaves its entry pending), must replace the
+## stale entry rather than pile up beside it — the array this replaced a plain
+## `Dictionary` with lost that self-bounding property as a side effect, and an
+## oracle outage or a player mashing retry is exactly when it would show.
+func test_warping_twice_before_either_resolves_leaves_one_pending_entry() -> void:
+	var first_key := Arena.checkpoint_key(5, "room:0")
+	var second_key := Arena.checkpoint_key(6, "room:0")
+	_arena.visited_checkpoints[first_key] = true
+	_arena.visited_checkpoints[second_key] = true
+
+	assert_bool(_arena.warp_to(first_key, _player)).is_true()
+	assert_bool(_arena.warp_to(second_key, _player)).is_true()
+
+	assert_int(_arena._pending_respawn.size()).is_equal(1)
+	assert_int(int(_arena._pending_respawn[0]["floor"])).is_equal(6)
 
 
 func _clear_the_floor() -> void:

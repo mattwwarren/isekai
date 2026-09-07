@@ -1,0 +1,7 @@
+{
+  "_reason": "A skills[] entry carries no name; a debt the player cannot read is a debt they cannot answer.",
+  "actor": "player:1",
+  "floor": 2,
+  "pending_decay": 22.0,
+  "skills": [{ "skill_id": "skill:answering-step", "proficiency": 41.5 }]
+}

@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
+[ext_resource type="Script" path="res://net/decay_client.gd" id="3_dcy01"]
 
 [node name="Arena" type="Node2D" unique_id=955626646]
 script = ExtResource("1_e05a3")
@@ -37,3 +38,11 @@ spawn_path = NodePath("../Actors")
 ; other headless `-s` scripts must not pay for it.
 [node name="FloorLoader" type="Node" parent="." unique_id=1327581437]
 script = ExtResource("2_flr01")
+
+; Sibling to `FloorLoader` and declared here for the same reason it is: reaching
+; the oracle is a side effect of playing, and CI's other headless `-s` scripts
+; must not pay for it. Two clients rather than one because the two answer
+; different questions — a floor is the world's, a decay debt is one actor's —
+; and a death arriving mid-descent must not cancel the floor it lands on.
+[node name="DecayClient" type="Node" parent="." unique_id=1327581438]
+script = ExtResource("3_dcy01")
