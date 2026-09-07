@@ -125,10 +125,12 @@ func poll(delta: float) -> void:
 ## Applies one inbound frame. Public because that is what the socket read loop
 ## and a test that stands in for it are both doing.
 ##
-## Every accepted frame ends with a game-to-oracle `ack` reporting the inbound
-## watermark just advanced to (mirroring the oracle's own event-ack): without
-## it, `link_service.apply_ack` never fires mid-connection and a dispatched
-## grant sits `pending` until the next reconnect's hello (Risk-1).
+## Every accepted frame other than an `ack` ends with a game-to-oracle `ack`
+## reporting the inbound watermark just advanced to (mirroring the oracle's
+## own event-ack): without it, `link_service.apply_ack` never fires
+## mid-connection and a dispatched grant sits `pending` until the next
+## reconnect's hello (Risk-1). Excluding `ack` mirrors the oracle's own
+## dispatch, which never replies to one — replying would ack-of-ack forever.
 func receive_frame(frame: Variant) -> void:
 	if typeof(frame) != TYPE_DICTIONARY:
 		push_error("link: a frame that is not an object")
@@ -152,7 +154,10 @@ func receive_frame(frame: Variant) -> void:
 			SkillLedger.apply_grant(str(payload["actor"]), payload["skill"])
 		"event":
 			push_error("link: the oracle does not send events")
-	_buffer.enqueue("ack", {"seq": _buffer.last_ack()})
+	# Never ack an ack: the oracle's own dispatch never replies to one either
+	# (api/link.py), and doing so here would ack-of-ack every accepted frame.
+	if frame["type"] != "ack":
+		_buffer.enqueue("ack", {"seq": _buffer.last_ack()})
 
 
 func _open() -> void:
