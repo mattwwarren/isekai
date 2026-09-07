@@ -123,3 +123,60 @@ def test_kind_backfill_derives_from_invention_job(alembic_runner: MigrationConte
     finally:
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)
+
+
+def test_backfill_model_call_survives_downgrade(alembic_runner: MigrationContext, alembic_engine: Engine) -> None:
+    """A backfill provenance row is an ordinary orphan after downgrade, not deleted.
+
+    Regression test: ``downgrade()`` once ran an unconditional ``DELETE FROM
+    model_call WHERE backfill_job_id IS NOT NULL`` before dropping that column,
+    destroying the exact audit rows D-LLM requires. The fixed ``downgrade()``
+    just drops the columns, leaving the row behind with ``job_id`` and
+    ``mining_job_id`` both null -- the same shape a pre-migration row already
+    had, per the predecessor schema's own lack of a not-null constraint on
+    either.
+    """
+    row_id = str(uuid4())
+    backfill_job_id = uuid4()
+    try:
+        alembic_runner.migrate_up_to(MODEL_CALL_KIND_REVISION)
+
+        with alembic_engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "INSERT INTO backfill_job"
+                    " (id, world, floor, dead_persona_id, dead_actor, killer, t_ms, status, attempts)"
+                    " VALUES (:id, 'w', 0, 'persona:1', 'actor:1', 'killer:1', 0, 'granted', 1)"
+                ),
+                {"id": backfill_job_id},
+            )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO model_call"
+                    " (id, backfill_job_id, kind, client_kind, prompt_hash, prompt, latency_ms, outcome, attempt,"
+                    "  event_ids)"
+                    " VALUES (:id, :backfill_job_id, 'backfill', 'stub', 'hash', 'prompt', 1.0, 'ok', 1, '[]')"
+                ),
+                {"id": row_id, "backfill_job_id": backfill_job_id},
+            )
+
+        alembic_runner.migrate_down_to(MODEL_CALL_KIND_PREDECESSOR)
+
+        with alembic_engine.connect() as connection:
+            row = connection.execute(
+                sa.text("SELECT job_id, mining_job_id FROM model_call WHERE id = :id"),
+                {"id": row_id},
+            ).one()
+        assert row.job_id is None
+        assert row.mining_job_id is None
+
+        # ``kind``/``backfill_job_id`` are gone at this schema, so the row is now
+        # an orphan the eventual re-upgrade's CHECK constraint would reject --
+        # a real consequence of round-tripping past this revision, not a defect
+        # in it. Delete it here rather than let the restore below hit that.
+        with alembic_engine.begin() as connection:
+            connection.execute(sa.text("DELETE FROM model_call WHERE id = :id"), {"id": row_id})
+            connection.execute(sa.text("DELETE FROM backfill_job WHERE id = :id"), {"id": backfill_job_id})
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
