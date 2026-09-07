@@ -69,3 +69,52 @@ func test_oracle_token_is_not_swallowed_by_the_oracle_url_prefix() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--oracle-token=secret"]))
 	assert_str(parsed["oracle"]).is_equal("")
 	assert_str(parsed["oracle_token"]).is_equal("secret")
+
+
+## No bot is the ordinary launch: an empty name, and the C6 loop's own defaults
+## standing by for the run that does ask for one.
+func test_bot_arguments_default_to_no_bot() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]))
+	assert_str(parsed["bot"]).is_equal("")
+	assert_int(parsed["bot_frames"]).is_equal(GameBootstrap.DEFAULT_BOT_FRAMES)
+	assert_int(parsed["bot_seed"]).is_equal(GameBootstrap.DEFAULT_BOT_SEED)
+
+
+## The two constants are restated independently (see `DEFAULT_BOT_FRAMES`'s own
+## comment), so nothing else catches them drifting apart if one changes alone.
+func test_default_bot_frames_matches_dodge_bots_own_default() -> void:
+	assert_int(GameBootstrap.DEFAULT_BOT_FRAMES).is_equal(DodgeBot.DEFAULT_FRAMES)
+
+
+## The same drift guard as above, for the sibling constant duplicated for the
+## identical reason.
+func test_default_bot_seed_matches_dodge_bots_own_default() -> void:
+	assert_int(GameBootstrap.DEFAULT_BOT_SEED).is_equal(DodgeBot.DEFAULT_SEED)
+
+
+func test_bot_arguments_are_parsed() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--bot=dodge", "--bot-frames=900", "--bot-seed=7"])
+	)
+	assert_str(parsed["bot"]).is_equal("dodge")
+	assert_int(parsed["bot_frames"]).is_equal(900)
+	assert_int(parsed["bot_seed"]).is_equal(7)
+
+
+## `--bot-frames=` and `--bot-seed=` both begin with `--bot`, the same prefix
+## hazard `--oracle-token=` has against `--oracle=`.
+func test_bot_frames_and_seed_are_not_swallowed_by_the_bot_name_prefix() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--bot-frames=120", "--bot-seed=3"])
+	)
+	assert_str(parsed["bot"]).is_equal("")
+	assert_int(parsed["bot_frames"]).is_equal(120)
+	assert_int(parsed["bot_seed"]).is_equal(3)
+
+
+## The bot rides on top of a launch mode rather than being one: the C6 loop is a
+## headless server that also happens to drive its own player.
+func test_a_bot_does_not_change_the_launch_mode() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--server", "--bot=dodge"]))
+	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.HEADLESS_SERVER)
+	assert_str(parsed["bot"]).is_equal("dodge")
