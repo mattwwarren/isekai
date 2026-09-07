@@ -25,6 +25,8 @@ class Provenance(ContractModel):
     motif_id: NonEmptyStr
     event_ids: list[NonEmptyStr]
     prompt_hash: NonEmptyStr
+    taught_by: NonEmptyStr | None = None
+    """The persona whose broken will taught this skill (C4), or ``None`` if nobody did."""
 
 
 class Skill(ContractModel):

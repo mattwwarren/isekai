@@ -54,7 +54,12 @@
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
         },
-        "prompt_hash": { "type": "string", "minLength": 1 }
+        "prompt_hash": { "type": "string", "minLength": 1 },
+        "taught_by": {
+          "description": "The persona whose broken will taught this skill (C4). Absent for a skill the player earned unaided.",
+          "type": "string",
+          "minLength": 1
+        }
       },
       "required": ["motif_id", "event_ids", "prompt_hash"],
       "additionalProperties": false

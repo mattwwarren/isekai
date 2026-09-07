@@ -1,0 +1,27 @@
+{
+  "_reason": "Soothe never spends will, so its follow can only ever be reported by `social_break` -- `target_will_pct` reads full",
+  "id": "0c9b4de6-71a2-4f85-b3d7-2ea18c5f9603",
+  "t_ms": 402150,
+  "actor": "player:1",
+  "verb": "soothe",
+  "outcome": "success",
+  "target": "npc:persona:3:1",
+  "observers": [],
+  "ctx": {
+    "hp_pct": 100.0,
+    "stamina_pct": 74.0,
+    "target_kind": "friendly",
+    "target_will_pct": 100.0,
+    "distance": 96.0,
+    "enemies_in_range": 0,
+    "ms_since_last_verb": 900,
+    "last_verbs": [
+      "soothe",
+      "soothe",
+      "soothe"
+    ],
+    "telegraph_tier": 0,
+    "floor": 3,
+    "social_break": "follow"
+  }
+}

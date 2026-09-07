@@ -1,0 +1,29 @@
+{
+  "_reason": "The breaking event names the state it produced. `target_will_pct` is the pre-verb snapshot, so it is still nonzero here -- which is exactly why `social_break` exists",
+  "id": "f2a71c40-8d13-4a6b-9c02-51ee7b3d0a88",
+  "t_ms": 318400,
+  "actor": "player:1",
+  "verb": "persuade",
+  "outcome": "success",
+  "target": "npc:persona:3:0",
+  "observers": [
+    "npc:persona:3:1"
+  ],
+  "ctx": {
+    "hp_pct": 100.0,
+    "stamina_pct": 74.0,
+    "target_kind": "neutral",
+    "target_will_pct": 12.5,
+    "distance": 96.0,
+    "enemies_in_range": 0,
+    "ms_since_last_verb": 900,
+    "last_verbs": [
+      "persuade",
+      "observe",
+      null
+    ],
+    "telegraph_tier": 0,
+    "floor": 3,
+    "social_break": "yield"
+  }
+}

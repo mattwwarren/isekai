@@ -6,11 +6,11 @@ from typing import Annotated
 
 from pydantic import Field
 
-from isekai_oracle.contract.common import ActorKind, ContractModel, NonEmptyStr, RoomKind, RumorAbout
+from isekai_oracle.contract.common import ActorKind, ContractModel, NonEmptyStr, RoomKind
+from isekai_oracle.contract.rumor import Rumor
 
 PERSONA_NAME_MAX_LEN = 40
 PERSONA_TEXT_MAX_LEN = 400
-RUMOR_TEXT_MAX_LEN = 280
 EDGE_LEN = 2
 
 Edge = Annotated[list[NonEmptyStr], Field(min_length=EDGE_LEN, max_length=EDGE_LEN)]
@@ -43,13 +43,10 @@ class Persona(ContractModel):
     disposition: Annotated[float, Field(ge=-1, le=1)]
     will_max: Annotated[int, Field(ge=0)]
     hp_max: Annotated[int, Field(ge=0)]
-
-
-class Rumor(ContractModel):
-    id: NonEmptyStr
-    about: RumorAbout
-    subject: NonEmptyStr
-    text: Annotated[str, Field(min_length=1, max_length=RUMOR_TEXT_MAX_LEN)]
+    retired: bool | None = None
+    """Killed and replaced (C4). Retired in place rather than dropped, so a rumor naming
+    them still has someone to name -- and so the floor document a player already holds
+    does not lose an entry out from under it."""
 
 
 class Boss(ContractModel):
@@ -58,6 +55,9 @@ class Boss(ContractModel):
     telegraph_tier: Annotated[int, Field(ge=0)]
     hp_max: Annotated[int, Field(ge=0)]
     will_max: Annotated[int, Field(ge=0)]
+
+
+__all__ = ["Boss", "Edge", "Floor", "Persona", "Room", "Rumor", "Spawn"]
 
 
 class Floor(ContractModel):
