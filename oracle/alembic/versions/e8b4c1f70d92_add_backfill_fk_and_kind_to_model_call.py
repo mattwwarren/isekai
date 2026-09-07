@@ -81,10 +81,10 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_constraint("ck_model_call_exactly_one_job_ref", "model_call", type_="check")
-    # Backfill rows have no column to live in once this is gone, and no other
-    # reference to fall back to: an orphan would violate the exactly-one
-    # invariant the revision below this one still holds in Python.
-    op.execute(sa.text("DELETE FROM model_call WHERE backfill_job_id IS NOT NULL"))
+    # Backfill rows survive as orphans (job_id=NULL, mining_job_id=NULL) once
+    # backfill_job_id and kind are dropped below. The prior revision has no
+    # CHECK requiring either to be non-null -- both are nullable there with no
+    # constraint -- so this is an ordinary column drop, not a data hazard.
     op.drop_index("ix_model_call_backfill_job_id", table_name="model_call")
     op.drop_constraint("fk_model_call_backfill_job_id", "model_call", type_="foreignkey")
     op.drop_column("model_call", "backfill_job_id")
