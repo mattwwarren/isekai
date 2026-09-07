@@ -1,0 +1,53 @@
+"""The floor a first launch stands on (RFC 0001 C6).
+
+Entering a floor builds the one below it, so floor 0 has nobody to trigger it
+and a game pointed at a fresh oracle gets a 404 and builds nothing. This command
+is the one that breaks that circle, which is why both demo scripts run it before
+they start the game.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from isekai_oracle.core.config import settings
+from isekai_oracle.demo import seed_floor
+from isekai_oracle.floors.service import read_floor
+
+pytestmark = pytest.mark.asyncio
+
+DEMO_FLOOR = 0
+
+
+async def test_it_builds_a_floor_the_oracle_had_not_stored_yet(session: AsyncSession) -> None:
+    floor_id = await seed_floor.seed(settings.world_id, DEMO_FLOOR)
+
+    stored = await read_floor(session, settings.world_id, DEMO_FLOOR)
+    assert stored is not None
+    assert stored.id == floor_id
+
+
+async def test_running_it_twice_returns_the_same_floor(session: AsyncSession) -> None:
+    """Idempotent because the player may already be standing in those rooms.
+
+    ``session`` is unused by the assertions but not by the test: it is what
+    creates the schema this command writes into.
+    """
+    assert session is not None
+
+    first = await seed_floor.seed(settings.world_id, DEMO_FLOOR)
+    second = await seed_floor.seed(settings.world_id, DEMO_FLOOR)
+
+    assert first == second
+
+
+async def test_main_reports_the_floor_it_readied(session: AsyncSession, capsys: pytest.CaptureFixture[str]) -> None:
+    assert session is not None
+
+    exit_code = await asyncio.to_thread(seed_floor.main, ["--world", settings.world_id, "--floor", str(DEMO_FLOOR)])
+
+    assert exit_code == 0
+    assert f"floor:{settings.world_id}:{DEMO_FLOOR}" in capsys.readouterr().out
