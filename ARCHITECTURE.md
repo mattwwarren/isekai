@@ -42,6 +42,20 @@ killed NPC is backfilled by the oracle with a persona derived from the
 provenance of what happened on that floor.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
+### D-PREDICT — The authority may approximate an oracle-owned algorithm, never own it
+Where a decision must resolve inside one verb resolution — a skill trigger
+matching the actor's recent events — the authority runs a stateless,
+data-driven approximation of the oracle's algorithm from the same shipped
+data the oracle reads (`contract/motifs/shipped.json`, exported from the
+YAML source of truth and drift-tested). The approximation holds no
+persistent score, no decay or dormancy math, and no invention, balance, or
+credit authority; every durable consequence — credit, crossing, invention,
+evolution — is the oracle's, computed from the same events replayed
+through the link. Where the two disagree, the oracle is right and the
+authority's effect is a prediction the next grant or decay corrects, the
+same standing D-AUTH already gives client-side dodge prediction.
+See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+
 ## Authority
 
 ### D-AUTH — Server-authoritative from the first commit
