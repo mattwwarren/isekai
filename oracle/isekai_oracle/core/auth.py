@@ -1040,6 +1040,22 @@ async def get_user_from_headers(
     )
 
 
+def _check_isekai_token(value: str | None, *, mismatch_detail: str) -> None:
+    """The shared-secret comparison both ``require_isekai_token*`` functions apply.
+
+    Kept as one check rather than duplicated in each: a future change to the
+    comparison (e.g. constant-time), the logging shape, or the status code only
+    has one place to land instead of two that can quietly drift apart.
+    """
+    if not settings.oracle_token:
+        return
+    if value != settings.oracle_token:
+        context = get_logging_context()
+        context["error"] = "isekai token mismatch"
+        LOGGER.warning("isekai_token_validation_failed", extra=context)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=mismatch_detail)
+
+
 def require_isekai_token(x_isekai_token: Annotated[str | None, Header()] = None) -> None:
     """Reject a request whose X-Isekai-Token header does not match settings.oracle_token.
 
@@ -1053,14 +1069,7 @@ def require_isekai_token(x_isekai_token: Annotated[str | None, Header()] = None)
     same 401 path as a wrong one, rather than surfacing FastAPI's 422 and
     telling a caller which of the two mistakes they made.
     """
-    if not settings.oracle_token:
-        return
-    if x_isekai_token != settings.oracle_token:
-        context = get_logging_context()
-        context["error"] = "isekai token mismatch"
-        LOGGER.warning("isekai_token_validation_failed", extra=context)
-        msg = "Invalid or missing X-Isekai-Token header"
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=msg)
+    _check_isekai_token(x_isekai_token, mismatch_detail="Invalid or missing X-Isekai-Token header")
 
 
 def require_isekai_token_query(token: Annotated[str | None, Query()] = None) -> None:
@@ -1075,14 +1084,7 @@ def require_isekai_token_query(token: Annotated[str | None, Query()] = None) -> 
     other world route keeps the header form; this is the one place the wire
     format leaves no choice.
     """
-    if not settings.oracle_token:
-        return
-    if token != settings.oracle_token:
-        context = get_logging_context()
-        context["error"] = "isekai token mismatch"
-        LOGGER.warning("isekai_token_validation_failed", extra=context)
-        msg = "Invalid or missing token query parameter"
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=msg)
+    _check_isekai_token(token, mismatch_detail="Invalid or missing token query parameter")
 
 
 # Type alias for dependency injection
