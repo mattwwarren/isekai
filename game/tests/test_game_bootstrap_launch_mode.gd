@@ -80,6 +80,12 @@ func test_bot_arguments_default_to_no_bot() -> void:
 	assert_int(parsed["bot_seed"]).is_equal(GameBootstrap.DEFAULT_BOT_SEED)
 
 
+## The two constants are restated independently (see `DEFAULT_BOT_FRAMES`'s own
+## comment), so nothing else catches them drifting apart if one changes alone.
+func test_default_bot_frames_matches_dodge_bots_own_default() -> void:
+	assert_int(GameBootstrap.DEFAULT_BOT_FRAMES).is_equal(DodgeBot.DEFAULT_FRAMES)
+
+
 func test_bot_arguments_are_parsed() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(
 		PackedStringArray(["--bot=dodge", "--bot-frames=900", "--bot-seed=7"])

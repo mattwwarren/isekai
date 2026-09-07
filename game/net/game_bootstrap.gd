@@ -16,7 +16,7 @@ const DEFAULT_WORLD_ID := "world-1"
 ## The C6 loop's defaults, restated here rather than reached for through
 ## `DodgeBot` so `parse_launch_mode` stays a pure function of its arguments and
 ## a suite can assert the defaults without loading the bot.
-const DEFAULT_BOT_FRAMES := 1800
+const DEFAULT_BOT_FRAMES := 3600
 const DEFAULT_BOT_SEED := 1
 const BOT_SCRIPT := "res://tools/bot/dodge_bot.gd"
 const DODGE_BOT := "dodge"
