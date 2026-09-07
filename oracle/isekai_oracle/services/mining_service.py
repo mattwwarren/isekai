@@ -55,7 +55,7 @@ from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.mining_job import UNFINISHED_STATUSES, MiningJob, MiningJobStatus
 from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif, MotifCompileError, compile_motif
 from isekai_oracle.motifs.dedupe import is_duplicate
-from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
 from isekai_oracle.motifs.summary import summarise
 from isekai_oracle.services import link_service
 
@@ -237,7 +237,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     job.status = MiningJobStatus.RUNNING
     await session.commit()
 
-    existing = await _existing_motifs(session)
+    existing = await _dedupe_candidates(session)
     prompt = build_mining_prompt(summarise(events), existing_motif_ids=[motif.id for motif in existing])
     prompt_hash = invention_service.compute_prompt_hash(prompt)
     await session.execute(update(MiningJob).where(col(MiningJob.id) == job_id).values(prompt_hash=prompt_hash))
@@ -414,20 +414,22 @@ def _is_not_a_motif(raw: str) -> bool:
     return outcome.compiled is None
 
 
-async def _existing_motifs(session: AsyncSession) -> list[AnyMotif]:
+async def _dedupe_candidates(session: AsyncSession) -> list[AnyMotif]:
     """Every motif already named, from both of D-MOTIF's sources.
 
     Both the prompt's "do not repeat these" list and the dedupe gate read this
     one call, so the model cannot be told one thing and judged against another.
+
+    Delegates the mined half to ``loader.load_mined_motifs`` rather than
+    running its own select: the two were the same query with a silently
+    different failure mode (this one swallowed an uncompilable row with no log
+    line; the loader warns and skips). One query, one behaviour. Named for
+    what it does here, not what it returns, so it can't be confused with
+    ``invention.prompt._existing_motifs`` -- that one formats ids into prompt
+    text and returns a string.
     """
     shipped = [compiled.motif for compiled in load_shipped_motifs()]
-    result = await session.execute(
-        select(MinedMotif).where(col(MinedMotif.status) == MinedMotifStatus.ACTIVE).order_by(col(MinedMotif.motif_id))
-    )
-    mined: list[AnyMotif] = []
-    for row in result.scalars().all():
-        with contextlib.suppress(MotifCompileError):
-            mined.append(compile_motif(row.document).motif)
+    mined = [compiled.motif for compiled in await load_mined_motifs(session)]
     return [*shipped, *mined]
 
 
