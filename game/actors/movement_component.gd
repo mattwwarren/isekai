@@ -31,6 +31,14 @@ func _physics_process(delta: float) -> void:
 	_body.move_and_slide()
 
 
+## Zeroing `input_direction` only stops the body accelerating — friction still
+## sheds the velocity it already had over the following second, which for a
+## corpse is a slide for the length of the death beat (#83). This drops it now.
+func hard_stop() -> void:
+	if _body != null:
+		_body.velocity = Vector2.ZERO
+
+
 func max_speed() -> float:
 	var ceiling := movement_params.walk_max_speed
 	match mode:
