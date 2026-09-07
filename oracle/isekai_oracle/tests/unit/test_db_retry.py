@@ -38,7 +38,7 @@ def _create_operational_error(msg: str = _DB_FAIL_ERROR) -> OperationalError:
 
 
 class TestDbRetryDecorator:
-    """Tests for the default db_retry decorator."""
+    """Tests for retry decorator behavior."""
 
     @pytest.mark.asyncio
     async def test_success_on_first_attempt_no_retry(self) -> None:
@@ -260,10 +260,10 @@ class TestLogRetryAttempt:
 
 
 class TestSyncFunctionRetry:
-    """Tests for db_retry with synchronous functions."""
+    """Tests for retry decorators with synchronous functions."""
 
     def test_sync_function_with_db_retry(self) -> None:
-        """db_retry works with sync functions too."""
+        """Retry decorators work with sync functions too."""
         call_count = 0
 
         @_NO_WAIT_RETRY

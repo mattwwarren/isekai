@@ -17,13 +17,24 @@ Tests use:
 
 **Key fixtures:**
 
-- `database_url` (session): Waits for Docker Postgres, returns connection URL
+- `database_url` (session): Waits for Docker Postgres and returns a
+  worker-specific connection URL
 - `alembic_config` (session): Configures Alembic for migrations
 - `alembic_engine` (session): Sync engine for running migrations
-- `engine` (session): Async SQLAlchemy engine, runs migrations
-- `session_maker` (session): Factory for creating test sessions
-- `reset_db` (autouse): Truncates tables before each test
+- `migrated_database` (session): Applies migrations once per xdist worker
+- `engine` (function): Per-test async SQLAlchemy engine with a small connection
+  pool tied to that test's event loop
+- `session_maker` (function): Factory for creating test sessions
+- `reset_db` (autouse): Truncates model tables with one Postgres command before
+  each integration test
+- `default_auth_user_in_org` (autouse): Seeds the default auth user, org, and
+  membership after each reset
 - `client` (function): AsyncClient with session dependency override
+
+`pytest` runs with pytest-xdist's `-n auto` setting from `pyproject.toml`. Each
+worker uses its own database. The per-test engine keeps asyncpg connections on
+the event loop that created them. Capture CLI tests use a no-pool global session
+maker because the CLI starts a separate event loop in a worker thread.
 
 **Why real database?**
 - Tests database layer directly (finds N+1 queries, constraint violations)
@@ -198,12 +209,12 @@ uv run pytest
 
 ### Run specific file
 ```bash
-uv run pytest isekai_oracle/tests/test_users.py
+uv run pytest isekai_oracle/tests/integration/test_users.py
 ```
 
 ### Run specific test
 ```bash
-uv run pytest isekai_oracle/tests/test_users.py::TestUserCRUD::test_create_user_success
+uv run pytest isekai_oracle/tests/integration/test_users.py::TestUserCRUD::test_create_user_success
 ```
 
 ### Run with coverage
@@ -213,7 +224,7 @@ uv run pytest --cov=isekai_oracle --cov-report=html
 
 ### Run specific test class
 ```bash
-uv run pytest isekai_oracle/tests/test_users.py::TestUserCRUD
+uv run pytest isekai_oracle/tests/integration/test_users.py::TestUserCRUD
 ```
 
 ### Watch mode (requires pytest-watch)
@@ -224,7 +235,7 @@ uv run pytest-watch isekai_oracle/tests/
 ## Coverage Expectations
 
 ### Minimum Coverage Targets
-- **Overall**: 80% line coverage
+- **Overall**: 90% line coverage (CI gate)
 - **API endpoints**: 80% (every endpoint tested for happy path + common errors)
 - **Business logic**: 85% (all paths, edge cases)
 - **Critical operations**: 90% (auth, payments, data validation)
@@ -295,7 +306,7 @@ async def test_something(client: AsyncClient) -> None:
 
 ### Run with database echo
 ```bash
-SQLALCHEMY_ECHO=true uv run pytest isekai_oracle/tests/test_users.py
+SQLALCHEMY_ECHO=true uv run pytest isekai_oracle/tests/integration/test_users.py
 ```
 
 ### Check database state during test
@@ -387,7 +398,8 @@ When running in CI/CD:
 ```bash
 # Run all checks
 uv run ruff check .
-uv run mypy isekai_oracle
+uv run ruff format --check .
+uv run mypy --strict isekai_oracle
 uv run pytest --cov=isekai_oracle
 
 # Generate coverage report
@@ -396,9 +408,9 @@ uv run pytest --cov=isekai_oracle --cov-report=xml  # For CI upload
 
 Tests should:
 - Pass with zero failures
-- Have 80%+ coverage
-- Complete in <60 seconds
-- Work in parallel (pytest -n auto)
+- Have 90%+ coverage
+- Work in parallel with pytest-xdist (`-n auto` from `pyproject.toml`)
+- Allow runtime to vary with the CI runner and Docker Postgres startup time
 
 ## Further Reading
 

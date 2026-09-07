@@ -152,10 +152,10 @@ Metrics include:
 uv run pytest isekai_oracle/tests/ -v
 
 # Run specific test file
-uv run pytest isekai_oracle/tests/test_users.py -v
+uv run pytest isekai_oracle/tests/integration/test_users.py -v
 
 # Run specific test
-uv run pytest isekai_oracle/tests/test_users.py::TestUserCRUD::test_create_user_success -v
+uv run pytest isekai_oracle/tests/integration/test_users.py::TestUserCRUD::test_create_user_success -v
 
 # Run with coverage report
 uv run pytest isekai_oracle/tests/ --cov=isekai_oracle --cov-report=html
@@ -171,16 +171,19 @@ Verify your code meets production standards before committing:
 
 ```bash
 # Lint violations
-uv run ruff check isekai_oracle
+uv run ruff check
+
+# Formatting
+uv run ruff format --check
 
 # Type checking
-uv run mypy isekai_oracle
+uv run mypy --strict isekai_oracle
 
 # Run tests
-uv run pytest isekai_oracle/tests/
+uv run pytest
 ```
 
-All three must pass before pushing to repository.
+All four gates must pass before pushing to the repository.
 
 ---
 
