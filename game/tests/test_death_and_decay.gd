@@ -288,8 +288,8 @@ func test_the_decay_urls_escape_the_actor_id() -> void:
 	assert_str(DecayClient.decay_url("http://oracle", "world-1", "player:1")).is_equal(
 		"http://oracle/worlds/world-1/actors/player%3A1/decay"
 	)
-	assert_array(DecayClient.build_headers("")).is_empty()
-	assert_array(DecayClient.build_headers("shh")).contains(["X-Isekai-Token: shh"])
+	assert_array(OracleHttp.build_headers("")).is_empty()
+	assert_array(OracleHttp.build_headers("shh")).contains(["X-Isekai-Token: shh"])
 
 
 ## A floor left behind is retired with `queue_free`, so a test that built more

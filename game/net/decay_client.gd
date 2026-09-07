@@ -21,9 +21,7 @@ signal debt_received(doc: Dictionary)
 ## Transport, status, parse, or validation — every failure arrives here.
 signal request_failed(reason: String)
 
-const AUTH_HEADER := "X-Isekai-Token"
 const CONTENT_TYPE_HEADER := "Content-Type: application/json"
-const HTTP_OK := 200
 
 ## How many calls were dropped for want of an oracle. A counter rather than only
 ## a `push_warning`, because "logged once" is the assertion the offline suite
@@ -128,18 +126,11 @@ static func actor_url(base_url: String, world: String, actor: String) -> String:
 	return "%s/worlds/%s/actors/%s" % [base_url.rstrip("/"), world, actor.uri_encode()]
 
 
-## No token means no header at all, matching the oracle's own semantics for an
-## empty `ORACLE_TOKEN`.
-static func build_headers(token: String) -> PackedStringArray:
-	if token.is_empty():
-		return PackedStringArray()
-	return PackedStringArray(["%s: %s" % [AUTH_HEADER, token]])
-
-
-## Both routes take a JSON body, which `build_headers` deliberately knows nothing
-## about: that one is the shared-secret shape the floor client also asserts on.
+## Both routes take a JSON body, which `OracleHttp.build_headers` deliberately
+## knows nothing about: that one is the shared-secret shape the floor client
+## also asserts on.
 static func _json_headers(token: String) -> PackedStringArray:
-	var headers := build_headers(token)
+	var headers := OracleHttp.build_headers(token)
 	headers.append(CONTENT_TYPE_HEADER)
 	return headers
 
@@ -153,7 +144,7 @@ func _on_request_completed(
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_fail("oracle unreachable for %s's death (%d)" % [actor, result])
 		return
-	if code != HTTP_OK:
+	if code != OracleHttp.HTTP_OK:
 		_fail("oracle answered %d for %s's death" % [code, actor])
 		return
 	_accept(JSON.parse_string(body.get_string_from_utf8()), actor)
