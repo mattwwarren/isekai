@@ -71,7 +71,7 @@ done
 curl -fsS "${ORACLE_URL}/health" >/dev/null
 
 cd "${REPO_ROOT}/viewer"
-npm install
+npm ci
 # The viewer carries the same shared secret, as a query parameter: the stream's
 # client is an EventSource and cannot set a header (see `src/api/skills.ts`).
 VITE_API_URL="${ORACLE_URL}" VITE_ISEKAI_TOKEN="${ORACLE_TOKEN}" \
