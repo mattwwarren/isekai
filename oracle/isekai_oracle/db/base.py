@@ -13,6 +13,7 @@ from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.membership import Membership
+from isekai_oracle.models.model_call import ModelCall
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.skill import GrantedSkill
@@ -31,6 +32,7 @@ __all__ = [
     "IngestedEvent",
     "InventionJob",
     "Membership",
+    "ModelCall",
     "MotifTrackerState",
     "Organization",
     "User",

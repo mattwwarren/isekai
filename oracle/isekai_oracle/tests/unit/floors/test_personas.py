@@ -34,6 +34,7 @@ def _persona(persona_id: str, *, name: str = "Filler") -> Persona:
         hp_max=1,
     )
 
+
 WARDEN_DISPOSITION = -0.4
 PILGRIM_DISPOSITION = 0.3
 VARIANCE = 0.2
