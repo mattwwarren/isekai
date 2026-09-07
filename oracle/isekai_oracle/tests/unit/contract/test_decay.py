@@ -1,93 +1,20 @@
-"""The decay documents, judged twice like every other contract fixture.
+"""Model-level edge cases for the two decay documents.
 
-Deliberately outside ``validate.DOC_TYPES``: that tuple feeds the oracle/game
-CI drift matrix, and the Godot half of the loader is a later ticket (B4). Until
-it lands, adding these there would fail the matrix diff on a key the game does
-not yet know. The double verdict is still enforced -- just here rather than in
-the shared matrix.
+The fixture matrix itself is not here: ``decay_debt`` and ``decay_distribution``
+are members of ``validate.DOC_TYPES``, so ``test_fixtures.py``'s generic,
+DOC_TYPES-driven checks already judge every golden document of both types twice
+and diff the two verdicts against the game's. What is left is the set of shapes
+that are not fixture files on disk -- cap enforcement, the reset/distribution
+exclusion, unknown-key rejection -- which no fixture matrix can reach.
 """
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pytest
-from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
-from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import ContractModel
 from isekai_oracle.contract.decay import DECAY_DEBT_CAP, DecayDebt, DecayDistribution, SkillProficiencySnapshot
 from isekai_oracle.domain import skill_progress
-
-DOC_TYPES = ("decay_debt", "decay_distribution")
-
-_MODELS: dict[str, type[ContractModel]] = {"decay_debt": DecayDebt, "decay_distribution": DecayDistribution}
-
-
-def _cases() -> list[tuple[str, str, Path]]:
-    return [
-        (doc_type, kind, path)
-        for doc_type in DOC_TYPES
-        for kind in validate.FIXTURE_KINDS
-        for path in validate.iter_fixtures(doc_type, kind)
-    ]
-
-
-def _case_id(case: tuple[str, str, Path]) -> str:
-    doc_type, kind, path = case
-    return f"{doc_type}/{kind}/{path.name}"
-
-
-ALL_CASES = _cases()
-
-
-def _schema_valid(doc_type: str, document: object) -> bool:
-    validator = Draft202012Validator(validate.load_schema(doc_type))
-    return next(iter(validator.iter_errors(document)), None) is None
-
-
-def _pydantic_valid(doc_type: str, document: object) -> bool:
-    try:
-        _MODELS[doc_type].model_validate(document)
-    except ValidationError:
-        return False
-    return True
-
-
-@pytest.mark.parametrize("case", ALL_CASES, ids=_case_id)
-def test_schema_and_pydantic_agree(case: tuple[str, str, Path]) -> None:
-    doc_type, _kind, path = case
-    document = validate.strip_underscore_keys(json.loads(path.read_text()))
-
-    assert _schema_valid(doc_type, document) == _pydantic_valid(doc_type, document)
-
-
-@pytest.mark.parametrize("case", ALL_CASES, ids=_case_id)
-def test_verdict_matches_directory_label(case: tuple[str, str, Path]) -> None:
-    doc_type, kind, path = case
-    document = validate.strip_underscore_keys(json.loads(path.read_text()))
-    expected = kind == "valid"
-
-    assert _schema_valid(doc_type, document) is expected
-    assert _pydantic_valid(doc_type, document) is expected
-
-
-@pytest.mark.parametrize("doc_type", DOC_TYPES)
-def test_invalid_fixtures_name_their_violation(doc_type: str) -> None:
-    invalid = validate.iter_fixtures(doc_type, "invalid")
-    assert invalid, f"{doc_type} has no invalid fixture"
-
-    for path in invalid:
-        reason = json.loads(path.read_text()).get("_reason")
-        assert isinstance(reason, str), f"{path.name} carries no _reason string"
-        assert reason.strip(), f"{path.name} carries an empty _reason"
-
-
-@pytest.mark.parametrize("doc_type", DOC_TYPES)
-def test_each_type_has_a_valid_fixture(doc_type: str) -> None:
-    assert validate.iter_fixtures(doc_type, "valid")
 
 
 class TestDecayDebt:

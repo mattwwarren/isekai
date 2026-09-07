@@ -38,9 +38,7 @@ async def test_a_death_returns_a_contract_shaped_debt(
     actor = actor_factory()
     await grant_skill(actor, proficiency=40.0)
 
-    response = await client.post(
-        f"/worlds/{settings.world_id}/actors/{actor}/deaths", json={"floor": _DEEP_FLOOR}
-    )
+    response = await client.post(f"/worlds/{settings.world_id}/actors/{actor}/deaths", json={"floor": _DEEP_FLOOR})
 
     assert response.status_code == HTTPStatus.OK
     body = response.json()
@@ -128,9 +126,7 @@ async def test_a_reset_zeroes_every_skill(
     assert await _proficiencies(session, [left, right]) == [pytest.approx(0.0), pytest.approx(0.0)]
 
 
-async def test_a_body_naming_another_actor_is_refused(
-    client: AsyncClient, actor_factory: Callable[[], str]
-) -> None:
+async def test_a_body_naming_another_actor_is_refused(client: AsyncClient, actor_factory: Callable[[], str]) -> None:
     """Path and body must name one actor; silently letting one win would decay a stranger."""
     actor = actor_factory()
     other = actor_factory()
@@ -147,9 +143,7 @@ async def test_an_unknown_world_is_not_found(client: AsyncClient, actor_factory:
     actor = actor_factory()
 
     death = await client.post(f"/worlds/some-other-world/actors/{actor}/deaths", json={"floor": 0})
-    decay = await client.post(
-        f"/worlds/some-other-world/actors/{actor}/decay", json={"actor": actor, "reset": True}
-    )
+    decay = await client.post(f"/worlds/some-other-world/actors/{actor}/decay", json={"actor": actor, "reset": True})
 
     assert death.status_code == HTTPStatus.NOT_FOUND
     assert decay.status_code == HTTPStatus.NOT_FOUND
