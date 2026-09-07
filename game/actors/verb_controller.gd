@@ -105,11 +105,19 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 		return {}
 	var target := _target_for(verb, aim)
 	var ctx := build_ctx(target)
+	# The break deadline before the verb, so a break can be recognised as a
+	# *change* to it. `build_ctx` snapshots before the cost is paid, which is why
+	# the breaking event's own `target_will_pct` is still nonzero — and soothe
+	# reaches `follow` without spending any will at all. Diffing the deadline is
+	# the one reading that catches every verb, including that one.
+	var break_deadline_before := 0 if target == null else target.will_break_until_ms
 	var outcome := _gate(verb, spec, target)
 	if outcome == "success":
 		outcome = _apply(verb, spec, target, aim)
 	elif verb in SOCIAL_VERBS:
 		_stamp_stamina_gate_fail(verb, spec, target)
+	if target != null and target.will_break_until_ms > break_deadline_before:
+		ctx["social_break"] = target.will_break_state
 	var event := _event(verb, outcome, target, ctx)
 	EventSink.submit(event)
 	_record(verb)
@@ -339,7 +347,7 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 	if target.is_blocking() and guard != null:
 		multiplier = guard.verb_params.block.power
 	_stamp_attacker(target)
-	target.take_damage(attack.power * multiplier)
+	target.take_damage(attack.power * multiplier, _actor.actor_id)
 	_stamp_strike(target, true)
 	return "success"
 
@@ -450,6 +458,11 @@ func _break_will(verb: String, target: Actor) -> void:
 			# than only what it is doing, which is why it clears a floor.
 			target.disposition = maxf(target.disposition, 0.0)
 			target.dialogue_affordance_open = true
+			# A square talked round gives up what it knows, the same as one
+			# threatened into it (`_break_into_flight`): the acceptance criterion
+			# names both verbs, and only intimidate ever did.
+			if target.has_rumor():
+				_actor.rumors.append(target.take_rumor())
 			_focus(target, null)
 			target.enter_break_state(SocialParams.YIELD_STATE, social_params.yield_duration_ms)
 		"intimidate":

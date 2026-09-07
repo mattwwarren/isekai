@@ -122,8 +122,10 @@ static func checkpoint_key(floor: int, room_id: String) -> String:
 
 func _ready() -> void:
 	floor_loader.floor_loaded.connect(build_floor)
+	floor_loader.refresh_loaded.connect(apply_refresh)
 	floor_loader.floor_load_failed.connect(_on_floor_load_failed)
 	decay_client.debt_received.connect(_on_debt_received)
+	OracleLink.refresh_requested.connect(_on_refresh_requested)
 	floor_clear.connect(_on_floor_clear)
 	## A plain `add_child` under `_spawnable_scenes` replicates the node but not
 	## a per-instance authority change — Godot only picks that up when the
@@ -228,6 +230,7 @@ func build_floor(doc: Dictionary) -> void:
 ## told where anything went.
 func _dispatch_spawns(doc: Dictionary, centers: Dictionary) -> void:
 	var personas := _personas_by_id(doc)
+	var rumor_pool := _rumors_by_id(doc)
 	var spawns: Array = doc["spawns"]
 	for entry in spawns.size():
 		var spawn: Dictionary = spawns[entry]
@@ -237,9 +240,8 @@ func _dispatch_spawns(doc: Dictionary, centers: Dictionary) -> void:
 		for index in count:
 			var offset := (index - (count - 1) / 2.0) * TILE_PX
 			var at := center + Vector2(offset, 0.0)
-			var actor_id := "%s:%d:%d" % [room_id, entry, index]
 			var hostile := String(spawn["actor_kind"]) == HOSTILE_ACTOR_KIND
-			var full_id := "%s:%s" % ["enemy" if hostile else "npc", actor_id]
+			var full_id := _spawn_actor_id(spawn, room_id, entry, index, hostile)
 			# What was killed here stays killed. The floor document is the same
 			# on every descent, so without this the walk back down would be the
 			# same fight again.
@@ -248,7 +250,7 @@ func _dispatch_spawns(doc: Dictionary, centers: Dictionary) -> void:
 			if hostile:
 				spawn_enemy(at, int(spawn["telegraph_tier"]), full_id)
 				continue
-			_spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id)
+			_spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id, rumor_pool)
 
 
 ## `boss.room` and the document's own top-level `checkpoint` field are both
@@ -366,6 +368,7 @@ func handle_death(actor: Actor) -> void:
 		return
 	if not actor is PlayerActor:
 		_record_dead_spawn(floor_index, actor.actor_id)
+		_report_persona_death(actor)
 		return
 	var player := actor as PlayerActor
 	if player.is_dead:
@@ -398,6 +401,26 @@ func respawn_after_death() -> void:
 		player.stamina_component.reset()
 		if _last_checkpoint_key.is_empty() or not warp_to(_last_checkpoint_key, player):
 			place_at_entry(player)
+
+
+## A persona-backed body that fell is the oracle's business: it owes the floor a
+## replacement (C4). Reported from here rather than from `Actor` because the
+## floor index is the arena's, and an anonymous body is deliberately silent —
+## there is no persona behind it to replace.
+func _report_persona_death(actor: Actor) -> void:
+	if actor.persona_id.is_empty():
+		return
+	(
+		EventSink
+		. submit_death(
+			{
+				"actor": actor.actor_id,
+				"floor": floor_index,
+				"killer": actor.last_killer_id,
+				"t_ms": Time.get_ticks_msec(),
+			}
+		)
+	)
 
 
 ## Records that `actor_id` will not be standing here again. Keyed by floor rather
@@ -553,6 +576,74 @@ func _personas_by_id(doc: Dictionary) -> Dictionary:
 	return by_id
 
 
+## The floor's rumor pool, keyed for the id -> object resolution `NPCSquare`
+## does when a persona is applied (R4). Mirrors `_personas_by_id` exactly.
+func _rumors_by_id(doc: Dictionary) -> Dictionary:
+	var by_id: Dictionary = {}
+	for rumor: Dictionary in doc.get("rumors", []):
+		by_id[rumor["id"]] = rumor
+	return by_id
+
+
+## A persona-backed body is named after its persona, and an anonymous one after
+## where it stands. That is what lets the oracle map a death back to the persona
+## it has to replace (C4) — nothing else on the wire carries the link. An
+## anonymous body keeps the room/entry/index scheme, because it has no persona
+## to be named after.
+func _spawn_actor_id(
+	spawn: Dictionary, room_id: String, entry: int, index: int, hostile: bool
+) -> String:
+	var persona_id: Variant = spawn.get("persona_id")
+	if not hostile and persona_id != null and not String(persona_id).is_empty():
+		return "npc:%s" % String(persona_id)
+	return "%s:%s:%d:%d" % ["enemy" if hostile else "npc", room_id, entry, index]
+
+
+## The oracle says this floor's document moved. Only the floor actually being
+## played is worth re-reading; a refresh for anywhere else is news about a place
+## nobody is standing.
+func _on_refresh_requested(floor: int) -> void:
+	if floor != floor_index:
+		return
+	floor_loader.load_refresh(floor)
+
+
+## Stands up the personas a refreshed document has gained, and nothing else.
+##
+## Deliberately not a rebuild: `build_floor` tears down every body on the floor,
+## which mid-fight would be far worse than a stale roster. A persona already
+## spawned is skipped, and one already killed stays dead — the same
+## `_dead_spawn_ids` record that survives a descent.
+func apply_refresh(doc: Dictionary) -> void:
+	if not is_multiplayer_authority() or int(doc["floor"]) != floor_index:
+		return
+	var personas := _personas_by_id(doc)
+	var rumor_pool := _rumors_by_id(doc)
+	var standing := _spawned_npc_ids()
+	var spawns: Array = doc["spawns"]
+	for entry in spawns.size():
+		var spawn: Dictionary = spawns[entry]
+		var persona_id: Variant = spawn.get("persona_id")
+		if persona_id == null or String(spawn["actor_kind"]) == HOSTILE_ACTOR_KIND:
+			continue
+		var full_id := "npc:%s" % String(persona_id)
+		if standing.has(full_id) or _is_spawn_dead(floor_index, full_id):
+			continue
+		var center: Vector2 = _room_centers.get(String(spawn["room"]), Vector2.ZERO)
+		_spawn_npc(center, personas.get(persona_id, {}), full_id, rumor_pool)
+
+
+## Which NPC bodies are on the floor right now, read off the tree rather than
+## tracked in a field: the tree is the thing that would have to be wrong for a
+## duplicate to appear, so asking it directly cannot go stale.
+func _spawned_npc_ids() -> Dictionary:
+	var ids: Dictionary = {}
+	for child in actors.get_children():
+		if child is NPCSquare:
+			ids[(child as NPCSquare).actor_id] = true
+	return ids
+
+
 ## Fleeing and betraying take a square out of *your* fight, not off the floor:
 ## it is still hostile and still there. Only a disposition that actually moved
 ## — yield's lift to neutral, or the goodwill behind follow — stops it counting.
@@ -634,14 +725,16 @@ func spawn_enemy(at: Vector2, tier: int = 0, actor_id: String = "") -> Actor:
 ## `actor_kind` and `persona_id` vary independently — and leaves `Actor`'s own
 ## defaults in place rather than dropping the spawn, which would silently
 ## under-populate a floor the document legitimately described.
-func _spawn_npc(at: Vector2, persona: Dictionary = {}, actor_id: String = "") -> Actor:
+func _spawn_npc(
+	at: Vector2, persona: Dictionary = {}, actor_id: String = "", rumor_pool: Dictionary = {}
+) -> Actor:
 	if not is_multiplayer_authority():
 		return null
 	var npc: NPCSquare = load(NPC_SCENE).instantiate()
 	npc.actor_id = _resolve_actor_id("npc:anonymous", actor_id)
 	npc.position = at
 	actors.add_child(npc, true)
-	npc.apply_persona(persona)
+	npc.apply_persona(persona, rumor_pool)
 	return npc
 
 

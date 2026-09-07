@@ -9,6 +9,10 @@ extends Node
 ## this signal is the whole mechanism by which events flow up to the oracle.
 signal event_submitted(event: Dictionary)
 
+## Fires once per accepted death (C4). Not kept in the ring: a death is a single
+## fact the oracle acts on once, not a window anything replays.
+signal death_submitted(payload: Dictionary)
+
 const RING_SIZE := 256
 
 var _events: Array = []
@@ -24,6 +28,19 @@ func submit(event: Dictionary) -> bool:
 	event_submitted.emit(event)
 	if _events.size() > RING_SIZE:
 		_events = _events.slice(_events.size() - RING_SIZE)
+	return true
+
+
+## A body that fell, on its way up the link. Validated here for the same reason
+## an event is: drift between the two sides has to be loud at the moment it
+## happens rather than at the CI matrix diff.
+func submit_death(payload: Dictionary) -> bool:
+	var errors: Array = ContractLoader.validate("death", payload)
+	if not errors.is_empty():
+		push_error("death: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
+		return false
+	print("death: %s killed by %s" % [payload["actor"], payload["killer"]])
+	death_submitted.emit(payload)
 	return true
 
 

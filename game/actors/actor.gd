@@ -39,8 +39,15 @@ const DISPOSITION_FRIENDLY := "friendly"
 ## What this body is attending to, as an actor id. Replicated so an observer's
 ## own client can draw the reveal without asking the server for it each frame.
 @export var attention_id := ""
-## What intimidate can extract. Empty is the common case — a floor stocks these.
-@export var rumors: Array[String] = []
+## What intimidate or persuade can extract: whole rumor objects from the floor's
+## own pool (`contract/schema/rumor.json`), not lines of dialogue — a rumor is
+## the seam for a shared world (D-SCOPE), so what moves between bodies is the
+## document. Empty is the common case; a floor stocks these.
+@export var rumors: Array[Dictionary] = []
+## The floor persona this body embodies, or empty for an anonymous one. What
+## lets the oracle map a death back to the persona it has to replace (C4) —
+## `Arena` mints this body's `actor_id` as `npc:<persona_id>` from it.
+@export var persona_id := ""
 ## The line this body has to say for itself, copied verbatim off the floor's
 ## persona (D-FLOOR). Empty for every anonymous body, which is most of them.
 @export var persona_text := ""
@@ -75,6 +82,9 @@ var dialogue_affordance_open := false
 ## a parry takes no damage, so there is no drop for the component to diff.
 var last_hit_from_position := Vector2.ZERO
 var last_parry_at_ms := 0
+## Who landed the killing blow, stamped by `take_damage` for the arena to report
+## up the link. Meaningful only once this body is down.
+var last_killer_id := ""
 
 ## The verb-telegraphy breadcrumbs, replicated for the same reason
 ## `last_hit_from_position` is: the visuals are drawn on every peer, and a verb
@@ -258,12 +268,12 @@ func has_rumor() -> bool:
 	return not rumors.is_empty()
 
 
-## One rumor, spent. Empty when there is nothing left to give up, so a caller
-## can fall back without having to ask twice.
-func take_rumor() -> String:
+## One rumor, spent. An empty dictionary when there is nothing left to give up,
+## so a caller can fall back without having to ask twice.
+func take_rumor() -> Dictionary:
 	if rumors.is_empty():
-		return ""
-	var rumor: String = rumors[0]
+		return {}
+	var rumor: Dictionary = rumors[0]
 	rumors.remove_at(0)
 	return rumor
 
@@ -291,10 +301,14 @@ func perception_multiplier() -> float:
 	return mult
 
 
-func take_damage(amount: float) -> void:
+## `killer_id` is who landed the blow, carried through rather than looked up:
+## only the resolving verb knows it, and the oracle needs it to write a
+## replacement persona that names the death (C4).
+func take_damage(amount: float, killer_id: String = "") -> void:
 	var was_alive := hp > 0.0
 	hp = maxf(0.0, hp - amount)
 	if was_alive and hp <= 0.0:
+		last_killer_id = killer_id
 		_on_death()
 
 

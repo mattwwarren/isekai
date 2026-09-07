@@ -18,11 +18,13 @@ func before_test() -> void:
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_arena.floor_index = FLOOR_INDEX
-	EventSink.death_submitted.connect(func(payload: Dictionary) -> void: _deaths.append(payload))
-	OracleLink.refresh_requested.connect(func(floor: int) -> void: _refresh_floors.append(floor))
+	EventSink.death_submitted.connect(_record_death)
+	OracleLink.refresh_requested.connect(_record_refresh)
 
 
 func after_test() -> void:
+	EventSink.death_submitted.disconnect(_record_death)
+	OracleLink.refresh_requested.disconnect(_record_refresh)
 	EventSink.clear()
 
 
@@ -106,7 +108,14 @@ func test_a_death_frame_missing_its_killer_is_refused() -> void:
 	assert_array(ContractLoader.validate("link_message", frame)).is_not_empty()
 
 
+## Driven through a configured link rather than a bare `receive_frame`: the frame
+## is applied against the delivery buffer, which only exists once the link has
+## actually been opened.
 func test_an_inbound_refresh_asks_for_that_floor() -> void:
+	var peer := TestSupport.StubPeer.new()
+	OracleLink.peer_factory = func() -> Variant: return peer
+	OracleLink.configure("http://oracle.invalid:8000", "world-1", "")
+
 	OracleLink.receive_frame({"type": "refresh", "seq": 1, "payload": {"floor": 5}})
 
 	assert_array(_refresh_floors).is_equal([5])
@@ -141,7 +150,10 @@ func test_apply_refresh_does_not_stand_a_dead_persona_back_up() -> void:
 	assert_object(npc).is_not_null()
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
 	_arena.actors.remove_child(npc)
-	npc.queue_free()
+	# Freed outright rather than queued: a `queue_free` is still pending when the
+	# suite's orphan check runs, so the detached body and its children would all
+	# be counted as leaks. Nothing else holds a reference to it by this point.
+	npc.free()
 
 	_arena.apply_refresh(_floor_doc())
 
@@ -155,9 +167,23 @@ func test_a_persona_backed_spawn_takes_its_persona_id_as_its_actor_id() -> void:
 	assert_array(_npc_ids()).contains(["npc:persona:0:0"])
 
 
+## Plain methods rather than lambdas, so `after_test` can disconnect exactly what
+## `before_test` connected. `EventSink` and `OracleLink` are autoloads and outlive
+## the suite: a connection left behind would still be listening on the next test,
+## which would then see one death reported once per test that had run before it.
+func _record_death(payload: Dictionary) -> void:
+	_deaths.append(payload)
+
+
+func _record_refresh(floor: int) -> void:
+	_refresh_floors.append(floor)
+
+
 func _spawn_persona_npc(persona_id: String, at: Vector2 = Vector2.ZERO) -> NPCSquare:
 	return auto_free(
-		TestSupport.add_npc_to_arena(_arena, "npc:%s" % persona_id, at, _persona(persona_id, "Oreni"))
+		TestSupport.add_npc_to_arena(
+			_arena, "npc:%s" % persona_id, at, _persona(persona_id, "Oreni")
+		)
 	)
 
 
