@@ -165,9 +165,11 @@ func test_a_killed_enemy_stays_in_the_tree_until_the_fade_elapses_then_frees() -
 ## nothing at all animated the body -- so this case reads the alpha itself
 ## rather than only the far end of the span.
 func test_a_killed_enemys_body_fades_out_before_it_is_freed() -> void:
-	assert_float(_enemy.modulate.a).override_failure_message(
-		"a living enemy has to be drawn at full strength"
-	).is_equal_approx(1.0, 0.001)
+	(
+		assert_float(_enemy.modulate.a)
+		. override_failure_message("a living enemy has to be drawn at full strength")
+		. is_equal_approx(1.0, 0.001)
+	)
 
 	_enemy.take_damage(_KILLING_BLOW, "player:1")
 	var alphas := await _fade_alphas()
@@ -322,15 +324,16 @@ func _settle() -> void:
 	await get_tree().process_frame
 
 
-## `Arena._dying_non_players` carries one wall-clock deadline per corpse, the
-## same back-datable convention `test_death_and_decay.gd._finish_death()` uses on
-## the player beat's own deadline -- so the fade is asserted rather than waited
-## out. `physics_frame` fires immediately *before* the step, so awaiting it once
-## resumes ahead of `Arena._physics_process`; the second await carries the whole
-## frame, deferred frees included.
+## Each corpse carries its own fade counter, advanced by the frame clock and
+## freed against by `Arena._sweep_finished_fades` -- so putting it past its span
+## is the same back-datable convention `test_death_and_decay.gd._finish_death()`
+## uses on the player beat's deadline, and the fade is asserted rather than
+## waited out. `physics_frame` fires immediately *before* the step, so awaiting
+## it once resumes ahead of `Arena._physics_process`; the second await carries
+## the whole frame, deferred frees included.
 func _finish_fade() -> void:
-	for entry: Dictionary in _arena._dying_non_players:
-		entry["deadline_ms"] = Time.get_ticks_msec() - 1
+	for actor: Actor in _arena._dying_non_players:
+		actor.death_fade_elapsed_ms = actor.death_fade_ms()
 	await get_tree().physics_frame
 	await get_tree().process_frame
 

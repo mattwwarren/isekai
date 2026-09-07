@@ -71,13 +71,13 @@ var _death_armed := false
 ## lying there forever. They share one deadline, which a later death pushes out —
 ## the same "extend, never shorten" rule `HitStop.trigger` applies.
 var _dying_players: Array[PlayerActor] = []
-## Every fallen non-player body waiting out its fade, as `{actor, deadline_ms}`.
-## Deliberately one deadline per entry rather than the single shared one
-## `_dying_players` above holds: co-dying players are held together on purpose so
-## they respawn together, whereas two kills a second apart are unrelated events,
-## and one shared deadline would make the first corpse linger until the second
-## one's fade also finished.
-var _dying_non_players: Array[Dictionary] = []
+## Every fallen non-player body waiting out its fade. Each one is measured
+## against its own `Actor.death_fade_elapsed_ms` rather than against a shared
+## deadline: co-dying players are held together on purpose so they respawn
+## together, whereas two kills a second apart are unrelated events, and one
+## shared deadline would make the first corpse linger until the second one's fade
+## also finished.
+var _dying_non_players: Array[Actor] = []
 
 @onready var actors: Node2D = $Actors
 @onready var spawner: MultiplayerSpawner = $ActorSpawner
@@ -337,9 +337,7 @@ func handle_death(actor: Actor) -> void:
 		_report_persona_death(actor)
 		if not actor.persona_text.is_empty():
 			actor.death_words_stamp_at_ms = Time.get_ticks_msec()
-		_dying_non_players.append(
-			{"actor": actor, "deadline_ms": Time.get_ticks_msec() + NPC_DEATH_FADE_MS}
-		)
+		_dying_non_players.append(actor)
 		return
 	var player := actor as PlayerActor
 	if player.is_dead:
@@ -382,26 +380,31 @@ func respawn_after_death() -> void:
 		corpse_ledger.mark_respawned(player)
 
 
-## The free at the far end of each corpse's fade. Every entry is measured
-## against its own deadline, so a body killed a second later never holds an
-## earlier one in the room past its own beat.
+## The free at the far end of each corpse's fade. Every body is measured against
+## its own `death_fade_elapsed_ms`, so a body killed a second later never holds
+## an earlier one in the room past its own beat.
+##
+## Against that accumulator rather than a wall-clock deadline because it is the
+## very counter the body's own alpha is drawn from (`Actor._advance_death_fade`):
+## one clock for the leaving and the free means the node cannot be taken out from
+## under a fade that has not finished being drawn, which is exactly what a
+## wall-clock deadline did under `--write-movie`'s fixed frame delta (#90 round
+## 2).
 ##
 ## `queue_free` then `remove_child`, the same order `_retire_current_floor`
 ## already uses. A body the floor change tore down mid-fade is dropped rather
 ## than freed twice — read back as a `Variant` first, because assigning an
 ## already-freed object to an `Actor`-typed local is itself an error.
 func _sweep_finished_fades() -> void:
-	var now := Time.get_ticks_msec()
-	var waiting: Array[Dictionary] = []
-	for entry: Dictionary in _dying_non_players:
-		var held: Variant = entry["actor"]
+	var waiting: Array[Actor] = []
+	for held: Variant in _dying_non_players:
 		if not is_instance_valid(held):
 			continue
 		var actor := held as Actor
 		if actor.get_parent() != actors:
 			continue
-		if now < int(entry["deadline_ms"]):
-			waiting.append(entry)
+		if actor.death_fade_elapsed_ms < actor.death_fade_ms():
+			waiting.append(actor)
 			continue
 		actor.queue_free()
 		actors.remove_child(actor)

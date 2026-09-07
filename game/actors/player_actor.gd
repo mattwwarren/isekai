@@ -169,6 +169,14 @@ func is_targetable() -> bool:
 	return not is_dead
 
 
+## A player's corpse is never freed and never fades: the death beat holds it at
+## full strength so the HP bar it emptied stays readable, and the body stands
+## back up at the far end of the delay (#83). The rect itself is already swapped
+## for the flattened corpse look by `_update_body_visual` below.
+func death_fade_ms() -> float:
+	return 0.0
+
+
 ## Built here rather than baked into `player_actor.tscn`: the scene is
 ## replicated to every peer, so a camera in it would ride each remote copy too
 ## and which body the view followed would come down to spawn order.

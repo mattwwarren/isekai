@@ -93,6 +93,17 @@ var last_killer_id := ""
 ## duration — a body with no persona text never carries one at all.
 var death_words_stamp_at_ms := 0
 
+## How far into its own fade this fallen body is, in milliseconds of frame time.
+## Accumulated from `_process`'s delta rather than read off `Time.get_ticks_msec`
+## on purpose: under `--write-movie` the engine advances a fixed delta per frame
+## while the wall clock runs at whatever speed the recorder can write PNGs, so a
+## wall-clock span expires in a couple of recorded frames and the fade a capture
+## is meant to show never appears (#90 round 2). Public and plain so a suite can
+## put a body at the end of its span the same way `test_death_and_decay.gd`
+## back-dates the player beat's own deadline. Reset the moment a body is standing
+## again, so nothing carries a stale span into a second death.
+var death_fade_elapsed_ms := 0.0
+
 ## The verb-telegraphy breadcrumbs, replicated for the same reason
 ## `last_hit_from_position` is: the visuals are drawn on every peer, and a verb
 ## resolves on exactly one of them. `VerbTelegraphComponent` diffs these in its
@@ -184,9 +195,34 @@ func _ready() -> void:
 ## every peer's business, but only the authority is allowed to tick the
 ## gameplay state underneath it (D-AUTH). Splitting them means a remote body
 ## still draws its replicated disposition, height and stamina correctly.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_advance_death_fade(delta)
 	_update_body_visual()
 	_update_bars()
+
+
+## How long this body is drawn leaving for, in milliseconds, or zero for a body
+## that does not fade at all. A fallen enemy or NPC is cleaned up, so it fades
+## out and its node is freed at the far end (#90); a player's corpse is an
+## ending it stands back up from (#83), so `PlayerActor` returns zero and keeps
+## its bars readable for the whole death beat.
+func death_fade_ms() -> float:
+	return float(Arena.NPC_DEATH_FADE_MS)
+
+
+## The fade itself, run on every peer off the replicated `hp` rather than told to
+## start by the authority -- the same shape `_update_body_visual` already uses,
+## and the only one that draws the same leaving on a client as on the server
+## (D-AUTH). `Arena._sweep_finished_fades` frees against this very accumulator,
+## so the body cannot vanish before the alpha it is drawn at reaches zero.
+func _advance_death_fade(delta: float) -> void:
+	var span := death_fade_ms()
+	if hp > 0.0 or span <= 0.0:
+		death_fade_elapsed_ms = 0.0
+		modulate.a = 1.0
+		return
+	death_fade_elapsed_ms += delta * 1000.0
+	modulate.a = 1.0 - clampf(death_fade_elapsed_ms / span, 0.0, 1.0)
 
 
 ## The three disposition bands, as fills. Overridden by anything whose colour
