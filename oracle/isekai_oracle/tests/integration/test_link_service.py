@@ -427,6 +427,108 @@ class TestTeachingEnqueue:
         assert await _teaching_jobs(session, actor) == 0
 
 
+class TestSkillsFiredCredit:
+    """An event's ``skills_fired`` is the authority telling the oracle which
+    granted skills its own approximation fired (D-PREDICT). The oracle credits
+    those through the same ``credit_fires`` path a natively-detected crossing
+    uses -- the authority names skills, and ``GrantedSkill.motif_id`` is what
+    turns each one back into the motif the credit is keyed on.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _no_invention(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
+
+    @staticmethod
+    def _fire_event(actor: str, skill_ids: list[str], **overrides: Any) -> Event:
+        return make_event(actor=actor, verb=Verb.DODGE, skills_fired=skill_ids, **overrides)
+
+    async def test_an_events_skills_fired_ids_credit_the_named_skills(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str
+    ) -> None:
+        assert crowd_engine is not None
+        skill = await _grant_row(session, actor, "skill:tide-step")
+
+        await link_service.ingest_events(session, [self._fire_event(actor, ["skill:tide-step"])])
+
+        await session.refresh(skill)
+        assert skill.use_count > 0.0
+
+    async def test_an_event_with_no_skills_fired_credits_nothing_new_via_that_path(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str
+    ) -> None:
+        assert crowd_engine is not None
+        skill = await _grant_row(session, actor, "skill:tide-step")
+
+        await link_service.ingest_events(session, [self._fire_event(actor, [])])
+
+        await session.refresh(skill)
+        assert skill.use_count == pytest.approx(0.0)
+
+    async def test_a_skill_id_this_world_never_granted_is_ignored_rather_than_an_error(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str
+    ) -> None:
+        assert crowd_engine is not None
+        skill = await _grant_row(session, actor, "skill:tide-step")
+
+        await link_service.ingest_events(session, [self._fire_event(actor, ["skill:never-granted"])])
+
+        await session.refresh(skill)
+        assert skill.use_count == pytest.approx(0.0)
+
+    async def test_a_replayed_events_skills_fired_does_not_double_credit(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str
+    ) -> None:
+        """The link buffer is at-least-once: a lost ack replays the identical
+        batch. ``credited_events`` is what keeps the second delivery from paying
+        out again, the same filter the teaching step above already relies on.
+        """
+        assert crowd_engine is not None
+        skill = await _grant_row(session, actor, "skill:tide-step")
+        events = [self._fire_event(actor, ["skill:tide-step"])]
+
+        await link_service.ingest_events(session, events)
+        await session.refresh(skill)
+        after_first = skill.use_count
+
+        await link_service.ingest_events(session, events)
+
+        await session.refresh(skill)
+        assert skill.use_count == pytest.approx(after_first)
+
+    async def test_another_actors_grant_is_never_credited_by_this_actors_fire(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor_factory: Callable[[], str]
+    ) -> None:
+        assert crowd_engine is not None
+        mine, theirs = actor_factory(), actor_factory()
+        my_skill = await _grant_row(session, mine, "skill:mine")
+        their_skill = await _grant_row(session, theirs, "skill:theirs")
+
+        await link_service.ingest_events(session, [self._fire_event(mine, ["skill:mine", "skill:theirs"])])
+
+        await session.refresh(my_skill)
+        await session.refresh(their_skill)
+        assert my_skill.use_count > 0.0
+        assert their_skill.use_count == pytest.approx(0.0)
+
+    async def test_naming_a_skill_the_firing_actor_does_not_own_credits_nothing(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor_factory: Callable[[], str]
+    ) -> None:
+        """A fire is keyed on ``(actor, motif_id)``, so an id belonging to
+        somebody else would otherwise resolve to *this* actor's own skill on the
+        same motif -- crediting a fire that never happened.
+        """
+        assert crowd_engine is not None
+        mine, theirs = actor_factory(), actor_factory()
+        my_skill = await _grant_row(session, mine, "skill:mine")
+        await _grant_row(session, theirs, "skill:theirs")
+
+        await link_service.ingest_events(session, [self._fire_event(mine, ["skill:theirs"])])
+
+        await session.refresh(my_skill)
+        assert my_skill.use_count == pytest.approx(0.0)
+
+
 FLOOR_WITH_PERSONAS = 3
 
 

@@ -59,6 +59,51 @@ func test_an_off_contract_effect_is_rejected() -> void:
 	await assert_signal(SkillLedger).is_not_emitted("skill_granted")
 
 
+func test_an_off_grammar_effect_target_is_rejected_with_the_field_named() -> void:
+	# D-GEN: an effect outside the grammar is a validation failure, and the
+	# rejection has to name the offending field rather than the whole document.
+	var broken := TestSupport.make_skill(
+		{
+			"effects":
+			[
+				{
+					"target": "verb.dodge.nope",
+					"op": "add",
+					"value": 30,
+					"when": null,
+					"duration": "instant",
+				}
+			],
+		}
+	)
+
+	var errors: Array = ContractLoader.validate("skill", broken)
+
+	assert_bool(SkillLedger.apply_grant("player:1", broken)).is_false()
+	assert_array(SkillLedger.skills).is_empty()
+	(
+		assert_str(str(errors))
+		. override_failure_message("the rejection must name effects[0].target")
+		. contains("effects[0].target")
+	)
+
+
+func test_apply_grant_retains_the_full_skill_document() -> void:
+	# EffectInterpreter folds `effects` at resolution time, so a ledger that kept
+	# only {actor, id, name} would leave it nothing to read.
+	var skill := TestSupport.make_skill()
+
+	SkillLedger.apply_grant("player:1", skill)
+
+	var stored: Dictionary = SkillLedger.skills_for("player:1")[0]
+	assert_str(stored["actor"]).is_equal("player:1")
+	assert_str(stored["id"]).is_equal("skill:test")
+	assert_str(stored["trigger"]).is_equal("dodge_burst")
+	assert_array(stored["effects"]).has_size(1)
+	assert_dict(stored["costs"]).is_empty()
+	assert_float(float(stored["proficiency"])).is_equal_approx(0.0, 0.001)
+
+
 func test_a_duplicate_grant_for_a_known_skill_id_is_a_no_op() -> void:
 	var skill := TestSupport.make_skill()
 	SkillLedger.apply_grant("player:1", skill)
