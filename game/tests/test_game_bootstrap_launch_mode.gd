@@ -86,6 +86,12 @@ func test_default_bot_frames_matches_dodge_bots_own_default() -> void:
 	assert_int(GameBootstrap.DEFAULT_BOT_FRAMES).is_equal(DodgeBot.DEFAULT_FRAMES)
 
 
+## The same drift guard as above, for the sibling constant duplicated for the
+## identical reason.
+func test_default_bot_seed_matches_dodge_bots_own_default() -> void:
+	assert_int(GameBootstrap.DEFAULT_BOT_SEED).is_equal(DodgeBot.DEFAULT_SEED)
+
+
 func test_bot_arguments_are_parsed() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(
 		PackedStringArray(["--bot=dodge", "--bot-frames=900", "--bot-seed=7"])
