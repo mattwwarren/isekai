@@ -1,0 +1,6 @@
+{
+  "_reason": "`subject` is required: a rumor with no subject names nothing, which is what makes it a rumor rather than a line of dialogue",
+  "id": "rumor:3:3",
+  "about": "floor",
+  "text": "Something on floor 3 answers to the-warden"
+}

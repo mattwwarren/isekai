@@ -36,7 +36,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import MotifEngine
-from isekai_oracle.services import credit_service
+from isekai_oracle.services import credit_service, teaching_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -63,6 +63,11 @@ class _LinkState:
     engine: MotifEngine | None = None
     outbound_seq: int = 0
     delivery: dict[str, ActorDelivery] = field(default_factory=dict)
+    pending_refresh: set[int] = field(default_factory=set)
+    """Floors whose stored document has moved and whose refresh no connection has
+    carried yet (C4). A set of floors rather than a per-actor map: a floor is a
+    place, not a possession, and everyone standing on it needs the same news.
+    """
 
 
 _STATE = _LinkState()
@@ -80,12 +85,13 @@ def configure(engine: MotifEngine) -> None:
 
 
 def reset() -> None:
-    """Drop every actor's delivery state and the outbound counter.
+    """Drop every actor's delivery state, the pending refreshes and the outbound counter.
 
     Process-lifetime state has no other owner, so a test that needs a clean one
     has nowhere else to ask.
     """
     _STATE.delivery.clear()
+    _STATE.pending_refresh.clear()
     _STATE.outbound_seq = 0
 
 
@@ -93,6 +99,36 @@ def next_seq() -> int:
     """The next position in the oracle-to-game stream: monotonic, never restarted."""
     _STATE.outbound_seq += 1
     return _STATE.outbound_seq
+
+
+def mark_refresh_due(floor: int) -> None:
+    """Note that ``floor``'s stored document has moved and the game should re-read it.
+
+    Recorded rather than pushed, because nothing pushes: the link only ever
+    replies to an inbound frame (``api/link.py::_dispatch``), so delivery rides
+    the next one -- the same shape ``_grants`` already uses for a grant nothing
+    has carried yet. A backfill that lands while nobody is connected is
+    therefore delivered on the next connection rather than lost.
+    """
+    _STATE.pending_refresh.add(floor)
+
+
+def refreshes_due() -> list[int]:
+    """Every floor still owed a refresh, shallowest first. Read-only; ``take_refreshes`` clears."""
+    return sorted(_STATE.pending_refresh)
+
+
+def take_refreshes() -> list[int]:
+    """Every floor owed a refresh, claimed by the caller about to send them.
+
+    Cleared on read rather than on acknowledgement, unlike a grant: re-reading a
+    floor is idempotent and cheap, so a refresh lost to a dying socket costs one
+    stale floor until the next backfill, while keeping them would resend the
+    same refresh on every subsequent frame forever.
+    """
+    due = sorted(_STATE.pending_refresh)
+    _STATE.pending_refresh.clear()
+    return due
 
 
 async def actors_with_undelivered_grants(session: AsyncSession) -> list[str]:
@@ -177,6 +213,12 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     crossings = await _require_engine().ingest_batch(session, credited_events)
     for crossing in crossings:
         await invention_service.enqueue(session, crossing)
+    # A fourth step on the same events, after the crossings rather than among
+    # them: a social break is not a motif crossing, it is a body giving in, and
+    # only the credited events are considered so a replayed frame cannot teach
+    # the same skill twice.
+    for event in credited_events:
+        await teaching_service.maybe_enqueue_teaching(session, event)
 
     actors = {event.actor for event in events}
     for actor in actors:

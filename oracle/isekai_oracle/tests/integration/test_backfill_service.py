@@ -1,0 +1,510 @@
+"""A dead persona is replaced by one that names the death (RFC 0001 C4, R3/R5).
+
+The job table, the claim/terminal compare-and-swap and the floor write are all
+rows, so none of this can live in ``tests/unit``. The model is never live
+(D-LLM): every capture is played by a stub or read off disk by prompt hash,
+exactly as the invention pipeline's own are.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable, Iterator
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
+
+from isekai_oracle.contract.common import RoomKind
+from isekai_oracle.contract.floor import Floor, Persona
+from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.floors.service import generate_floor, read_floor, seed_for_world
+from isekai_oracle.invention import service as invention_service
+from isekai_oracle.models.backfill_job import BackfillJob
+from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.invention_job import JobStatus
+from isekai_oracle.services import backfill_service, link_service
+from isekai_oracle.tests.helpers.invention import StubClient
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
+
+WORLD = "backfill-world"
+FLOOR = 2
+KILLER = "player:1"
+T_MS = 12_000
+
+
+def death(actor: str, floor: int = FLOOR) -> DeathPayload:
+    """The wire payload a game sends when a body falls, which is what schedules a job."""
+    return DeathPayload(actor=actor, floor=floor, killer=KILLER, t_ms=T_MS)
+
+
+def persona_response(text: str) -> str:
+    """The shape the backfill prompt asks for, wrapped in the prose a model actually sends."""
+    return f"Certainly:\n```json\n{json.dumps({'text': text})}\n```"
+
+
+@pytest.fixture
+def serve_persona(monkeypatch: pytest.MonkeyPatch) -> Callable[..., StubClient]:
+    def _serve(*script: str | Exception) -> StubClient:
+        client = StubClient(*script)
+        monkeypatch.setattr(backfill_service, "default_model_client", lambda: client)
+        return client
+
+    return _serve
+
+
+@pytest.fixture(autouse=True)
+def quiet_refresh_state() -> Iterator[None]:
+    """``mark_refresh_due`` writes process-lifetime state; a suite needs a clean one."""
+    link_service.reset()
+    yield
+    link_service.reset()
+
+
+async def _floor_with_personas(session: AsyncSession, world: str) -> Floor:
+    return await generate_floor(session, world, FLOOR, seed_for_world(world))
+
+
+async def _reload(session: AsyncSession, job_id: UUID) -> BackfillJob:
+    session.expire_all()
+    job: BackfillJob | None = await session.get(BackfillJob, job_id)
+    assert job is not None
+    return job
+
+
+async def _job_count(session: AsyncSession, world: str) -> int:
+    result = await session.execute(
+        select(func.count()).select_from(BackfillJob).where(col(BackfillJob.world) == world)
+    )
+    return int(result.scalar_one())
+
+
+def _persona(document: Floor, persona_id: str) -> Persona | None:
+    return next((persona for persona in document.personas if persona.id == persona_id), None)
+
+
+class TestScheduleBackfill:
+    @pytest.mark.asyncio
+    async def test_it_enqueues_a_queued_row_naming_the_dead_persona(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.QUEUED
+        assert job.world == world
+        assert job.floor == FLOOR
+        assert job.dead_persona_id == dead.id
+        assert job.dead_actor == f"npc:{dead.id}"
+        assert job.killer == KILLER
+        assert job.t_ms == T_MS
+
+    @pytest.mark.asyncio
+    async def test_an_anonymous_npc_enqueues_nothing(self, session: AsyncSession) -> None:
+        """Nothing to replace: an anonymous body was never a persona (``persona_id_from_actor``)."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        await _floor_with_personas(session, world)
+
+        job_id = await backfill_service.schedule_backfill(session, world, death("npc:room:0:1"))
+
+        assert job_id is None
+        assert await _job_count(session, world) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_player_death_enqueues_nothing(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        await _floor_with_personas(session, world)
+
+        assert await backfill_service.schedule_backfill(session, world, death("player:1")) is None
+
+
+class TestRunBackfillJob:
+    @pytest.mark.asyncio
+    async def test_the_replacement_text_names_the_persona_that_died(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(persona_response(f"They still speak of {dead.name}, and of who put them down."))
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        updated = await read_floor(session, world, FLOOR)
+        assert updated is not None
+        replacement = _persona(updated, str(job.new_persona_id))
+        assert replacement is not None
+        assert dead.name in replacement.text
+
+    @pytest.mark.asyncio
+    async def test_it_appends_one_persona_and_one_spawn(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        before_personas = len(document.personas)
+        before_spawns = len(document.spawns)
+        serve_persona(persona_response(f"{dead.name} is gone; the lamps are mine now."))
+
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        updated = await read_floor(session, world, FLOOR)
+        assert updated is not None
+        # One appended, none removed: the dead persona is retired in place.
+        assert len(updated.personas) == before_personas + 1
+        # One appended and the dead one's own spawn dropped, so the count holds.
+        assert len(updated.spawns) == before_spawns
+
+    @pytest.mark.asyncio
+    async def test_it_retires_the_dead_persona_and_drops_its_spawn(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(persona_response(f"{dead.name} is gone; the lamps are mine now."))
+
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        updated = await read_floor(session, world, FLOOR)
+        assert updated is not None
+        retired = _persona(updated, dead.id)
+        assert retired is not None
+        assert retired.retired is True
+        assert [spawn for spawn in updated.spawns if spawn.persona_id == dead.id] == []
+
+    @pytest.mark.asyncio
+    async def test_the_replacement_gets_a_spawn_of_its_own(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(persona_response(f"{dead.name} left the door open."))
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        assert job_id is not None
+        new_persona_id = str((await _reload(session, job_id)).new_persona_id)
+        updated = await read_floor(session, world, FLOOR)
+        assert updated is not None
+        assert [spawn.persona_id for spawn in updated.spawns].count(new_persona_id) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_second_job_for_an_already_retired_persona_is_a_no_op(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        """Redrive idempotency: a crash after the floor write must not double-populate it."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(persona_response(f"{dead.name} is gone."))
+
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+        after_first = await read_floor(session, world, FLOOR)
+        assert after_first is not None
+
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+        after_second = await read_floor(session, world, FLOOR)
+
+        assert after_second is not None
+        assert len(after_second.personas) == len(after_first.personas)
+        assert len(after_second.spawns) == len(after_first.spawns)
+
+    @pytest.mark.asyncio
+    async def test_a_completed_job_marks_the_floor_due_for_a_refresh(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        """The delivery half: the game is told to re-fetch, or it never sees the replacement."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(persona_response(f"{dead.name} is gone."))
+
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        assert FLOOR in link_service.refreshes_due()
+
+
+class TestTerminalLogging:
+    """Every terminal branch names its own event, mirroring ``invention/service.py``'s shape."""
+
+    async def _run(self, session: AsyncSession, world: str, dead_id: str) -> list[logging.LogRecord]:
+        with capture_logs(backfill_service.LOGGER, level=logging.INFO) as records:
+            await backfill_service.schedule_backfill(session, world, death(f"npc:{dead_id}"))
+            await backfill_service.drain_jobs()
+        return records
+
+    @pytest.mark.asyncio
+    async def test_a_completed_job_logs_the_personas_it_swapped(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(persona_response(f"{dead.name} is gone."))
+
+        records = await self._run(session, world, dead.id)
+
+        completed = next(r for r in records if r.getMessage() == "backfill_job_completed")
+        assert logged_text(completed, "dead_persona_id") == dead.id
+        assert logged_text(completed, "world") == world
+        assert logged_number(completed, "floor") == FLOOR
+        assert logged_text(completed, "new_persona_id") != dead.id
+        assert logged_number(completed, "attempts") >= 1
+
+    @pytest.mark.asyncio
+    async def test_an_exhausted_retry_logs_the_last_transport_error(
+        self,
+        session: AsyncSession,
+        serve_persona: Callable[..., StubClient],
+        no_backoff: None,
+    ) -> None:
+        assert no_backoff is None
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(TimeoutError("the model never answered"))
+
+        records = await self._run(session, world, dead.id)
+
+        failed = next(r for r in records if r.getMessage() == "backfill_job_failed")
+        assert "never answered" in logged_text(failed, "error")
+        assert logged_text(failed, "dead_persona_id") == dead.id
+        assert (await _reload(session, (await self._only_job(session, world)).id)).status == JobStatus.FAILED
+
+    @pytest.mark.asyncio
+    async def test_an_unusable_reply_is_rejected_and_logged(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        """A malformed answer is not retried: asking again gets the same illegal answer."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona("I would rather not.")
+
+        records = await self._run(session, world, dead.id)
+
+        rejected = next(r for r in records if r.getMessage() == "backfill_job_rejected")
+        assert logged_text(rejected, "reason") != ""
+        assert (await self._only_job(session, world)).status == JobStatus.REJECTED
+
+    @pytest.mark.asyncio
+    async def test_the_floor_is_untouched_by_a_rejected_job(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona("I would rather not.")
+
+        await self._run(session, world, dead.id)
+
+        updated = await read_floor(session, world, FLOOR)
+        assert updated is not None
+        assert len(updated.personas) == len(document.personas)
+        retired = _persona(updated, dead.id)
+        assert retired is not None
+        assert retired.retired is None
+
+    @pytest.mark.asyncio
+    async def test_a_lost_claim_logs_rather_than_writing_a_second_replacement(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        """Two tasks race one row; the compare-and-swap lets exactly one of them land."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(persona_response(f"{dead.name} is gone."))
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        assert job_id is not None
+        with capture_logs(backfill_service.LOGGER, level=logging.INFO) as records:
+            assert await backfill_service.redrive_unfinished(session) >= 1
+            await backfill_service.drain_jobs()
+
+        assert "backfill_job_completed" in logged_events(records)
+        updated = await read_floor(session, world, FLOOR)
+        assert updated is not None
+        assert len(updated.personas) == len(document.personas) + 1
+
+    @staticmethod
+    async def _only_job(session: AsyncSession, world: str) -> BackfillJob:
+        session.expire_all()
+        result = await session.execute(select(BackfillJob).where(col(BackfillJob.world) == world))
+        job: BackfillJob = result.scalars().one()
+        return job
+
+
+class TestRedrive:
+    @pytest.mark.asyncio
+    async def test_a_job_left_running_reaches_a_terminal_status(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(persona_response(f"{dead.name} is gone."))
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        assert job_id is not None
+        await backfill_service.drain_jobs()
+
+        job = await _reload(session, job_id)
+        job.status = JobStatus.RUNNING
+        await session.commit()
+
+        assert await backfill_service.redrive_unfinished(session) == 1
+        await backfill_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status in {JobStatus.GRANTED, JobStatus.REJECTED}
+
+    @pytest.mark.asyncio
+    async def test_a_terminal_job_is_left_alone(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        serve_persona(persona_response(f"{dead.name} is gone."))
+        await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        assert await backfill_service.redrive_unfinished(session) == 0
+
+
+class TestModelCallCapIsShared:
+    """R3: a backfill call counts against the same in-flight cap an invention call does.
+
+    Asserted by holding the shared semaphore rather than by counting concurrent
+    calls: the cap is two, so a count-based test would need three jobs racing
+    to prove anything, and the thing under test is which semaphore is waited
+    on, not the number.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_backfill_call_waits_on_the_shared_semaphore(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        entered = asyncio.Event()
+
+        class _Probe:
+            async def complete(self, _prompt: str) -> str:
+                entered.set()
+                return persona_response(f"{dead.name} is gone.")
+
+        job_id = await _queued_job(session, world, dead.id)
+        semaphore = invention_service.model_call_semaphore()
+        await semaphore.acquire()
+        await semaphore.acquire()
+        try:
+            task = asyncio.create_task(backfill_service.run_backfill_job(job_id, _Probe()))
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            assert not entered.is_set(), "backfill reached the model while the shared cap was full"
+        finally:
+            semaphore.release()
+            semaphore.release()
+
+        await task
+        assert entered.is_set()
+        assert (await _reload(session, job_id)).status == JobStatus.GRANTED
+
+
+async def _queued_job(session: AsyncSession, world: str, dead_persona_id: str) -> UUID:
+    """A queued row written directly, so a test can drive ``run_backfill_job`` itself.
+
+    ``schedule_backfill`` also *starts* the job, which a test pinning the model
+    call's own timing has to be able to do by hand.
+    """
+    job = BackfillJob(
+        world=world,
+        floor=FLOOR,
+        dead_persona_id=dead_persona_id,
+        dead_actor=f"npc:{dead_persona_id}",
+        killer=KILLER,
+        t_ms=T_MS,
+        status=JobStatus.QUEUED,
+    )
+    session.add(job)
+    await session.commit()
+    await session.refresh(job)
+    return job.id
+
+
+@pytest.fixture
+def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def instant(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(invention_service, "SLEEP", instant)
+
+
+class TestRecordedCapture:
+    """R5: the backfill prompt has a capture of its own, keyed by its own hash (D-LLM).
+
+    No stub: the capture is read off disk exactly as a live answer would be,
+    which is what makes "the replacement's text names the death" verifiable
+    without a live model.
+    """
+
+    RECORDED_WORLD = "backfill-recorded"
+
+    @pytest.mark.asyncio
+    async def test_the_recorded_capture_becomes_the_replacements_own_line(self, session: AsyncSession) -> None:
+        # The capture is keyed by a prompt built from these exact facts, so the
+        # floor is staged to name them rather than generated and hoped over.
+        world = self.RECORDED_WORLD
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        staged = document.model_copy(
+            update={
+                "personas": [
+                    dead.model_copy(update={"name": "Oreni", "archetype": "lamplighter", "room": "room:0"}),
+                    *document.personas[1:],
+                ],
+                "rooms": [document.rooms[0].model_copy(update={"id": "room:0", "kind": RoomKind.CHAMBER})],
+            }
+        )
+        await _restage(session, world, staged)
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+        await backfill_service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        updated = await read_floor(session, world, FLOOR)
+        assert updated is not None
+        replacement = _persona(updated, str(job.new_persona_id))
+        assert replacement is not None
+        assert "Oreni" in replacement.text
+
+
+async def _restage(session: AsyncSession, world: str, document: Floor) -> None:
+    """Overwrite a generated floor with a pinned one, so a prompt hash is reproducible."""
+    result = await session.execute(
+        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == FLOOR)
+    )
+    record: FloorRecord = result.scalars().one()
+    record.document = document.model_dump(mode="json")
+    session.add(record)
+    await session.commit()

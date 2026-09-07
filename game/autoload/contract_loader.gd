@@ -11,9 +11,9 @@ extends Node
 ## Not in common.json's $defs — local to the convert-effect shape, not part
 ## of the shared cross-side vocabulary, so there is nothing to load here.
 const CONVERT_POOLS := ["hp", "will"]
-## Same: the link envelope's four types live in link_message.json, not in the
+## Same: the link envelope's six types live in link_message.json, not in the
 ## shared vocabulary, because nothing but the link speaks them.
-const LINK_MESSAGE_TYPES := ["hello", "event", "ack", "grant"]
+const LINK_MESSAGE_TYPES := ["hello", "event", "ack", "grant", "death", "refresh"]
 const LAST_VERBS_LEN := 3
 const PCT_MAX := 100.0
 const NAME_MAX_LEN := 40
@@ -42,6 +42,7 @@ var _duration_strings: Array = []
 var _room_kinds: Array = []
 var _actor_kinds: Array = []
 var _rumor_abouts: Array = []
+var _social_break_states: Array = []
 
 
 func _ready() -> void:
@@ -118,6 +119,11 @@ func rumor_abouts() -> Array:
 	return _rumor_abouts
 
 
+func social_break_states() -> Array:
+	_ensure_loaded()
+	return _social_break_states
+
+
 ## Lazy rather than _ready()-only: a `-s` headless script becomes the main loop
 ## and runs _initialize() before the autoload's _ready() is ever processed, so
 ## the matrix dump would otherwise see an empty vocabulary and reject everything.
@@ -146,6 +152,7 @@ func _ensure_loaded() -> void:
 	_room_kinds = _schema_enum(schema, "room_kind")
 	_actor_kinds = _schema_enum(schema, "actor_kind")
 	_rumor_abouts = _schema_enum(schema, "rumor_about")
+	_social_break_states = _schema_enum(schema, "social_break_state")
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
 
 
@@ -172,6 +179,12 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			_validate_decay_distribution(clean, "decay_distribution", errors)
 		"link_message":
 			_validate_link_message(clean, "link_message", errors)
+		"rumor":
+			_validate_rumor_doc(clean, "rumor", errors)
+		"death":
+			_validate_link_death(clean, "death", errors)
+		"refresh":
+			_validate_link_refresh(clean, "refresh", errors)
 		_:
 			errors.append("unknown document type: %s" % doc_type)
 	return errors
@@ -260,8 +273,12 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 		"telegraph_tier",
 		"floor",
 	]
-	if not _check_shape(ctx, required, [], where, errors):
+	if not _check_shape(ctx, required, ["social_break"], where, errors):
 		return
+	# Optional and nullable: only the event that actually broke a will carries
+	# one, and every event written before C4 carries none at all.
+	if ctx.has("social_break") and ctx["social_break"] != null:
+		_check_enum(ctx, "social_break", _social_break_states, where, errors)
 	_check_number(ctx, "hp_pct", 0.0, PCT_MAX, where, errors)
 	_check_number(ctx, "stamina_pct", 0.0, PCT_MAX, where, errors)
 	_check_enum(ctx, "target_kind", _target_kinds, where, errors)
@@ -496,11 +513,14 @@ func _validate_skill_effects(doc: Dictionary, where: String, errors: Array) -> v
 
 func _validate_provenance(provenance: Variant, where: String, errors: Array) -> void:
 	var required := ["motif_id", "event_ids", "prompt_hash"]
-	if not _check_shape(provenance, required, [], where, errors):
+	if not _check_shape(provenance, required, ["taught_by"], where, errors):
 		return
 	_check_non_empty_string(provenance, "motif_id", where, errors)
 	_check_non_empty_string(provenance, "prompt_hash", where, errors)
 	_check_string_array(provenance, "event_ids", where, errors)
+	# Present only on a skill a broken persona taught (C4).
+	if provenance.has("taught_by"):
+		_check_non_empty_string(provenance, "taught_by", where, errors)
 
 
 func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
@@ -616,8 +636,12 @@ func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
 	for index in personas.size():
 		var persona_where := "%s.personas[%d]" % [where, index]
 		var persona: Variant = personas[index]
-		if not _check_shape(persona, required, [], persona_where, errors):
+		# `retired` is optional and nullable: a persona still standing carries
+		# either no key at all or an explicit null (C4).
+		if not _check_shape(persona, required, ["retired"], persona_where, errors):
 			continue
+		if persona.has("retired") and persona["retired"] != null:
+			_check_bool(persona, "retired", persona_where, errors)
 		_check_non_empty_string(persona, "id", persona_where, errors)
 		_check_non_empty_string(persona, "name", persona_where, errors)
 		_check_bounded_string(persona, "name", PERSONA_NAME_MAX_LEN, persona_where, errors)
@@ -639,15 +663,21 @@ func _validate_rumors(doc: Dictionary, where: String, errors: Array) -> void:
 		errors.append("%s.rumors: expected an array" % where)
 		return
 	for index in rumors.size():
-		var rumor_where := "%s.rumors[%d]" % [where, index]
-		var rumor: Variant = rumors[index]
-		if not _check_shape(rumor, ["id", "about", "subject", "text"], [], rumor_where, errors):
-			continue
-		_check_non_empty_string(rumor, "id", rumor_where, errors)
-		_check_enum(rumor, "about", _rumor_abouts, rumor_where, errors)
-		_check_non_empty_string(rumor, "subject", rumor_where, errors)
-		_check_non_empty_string(rumor, "text", rumor_where, errors)
-		_check_bounded_string(rumor, "text", RUMOR_TEXT_MAX_LEN, rumor_where, errors)
+		_validate_rumor_doc(rumors[index], "%s.rumors[%d]" % [where, index], errors)
+
+
+## One rumor, wherever it turns up. Reached both as a floor's own pool entry and
+## as a public doc type, the same dual registration `_validate_event` has — a
+## body carries one around after extracting it (R4), so it is a document in its
+## own right.
+func _validate_rumor_doc(rumor: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(rumor, ["id", "about", "subject", "text"], [], where, errors):
+		return
+	_check_non_empty_string(rumor, "id", where, errors)
+	_check_enum(rumor, "about", _rumor_abouts, where, errors)
+	_check_non_empty_string(rumor, "subject", where, errors)
+	_check_non_empty_string(rumor, "text", where, errors)
+	_check_bounded_string(rumor, "text", RUMOR_TEXT_MAX_LEN, where, errors)
 
 
 func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
@@ -751,6 +781,10 @@ func _validate_link_message(doc: Variant, where: String, errors: Array) -> void:
 			_validate_link_ack(payload, payload_where, errors)
 		"grant":
 			_validate_link_grant(payload, payload_where, errors)
+		"death":
+			_validate_link_death(payload, payload_where, errors)
+		"refresh":
+			_validate_link_refresh(payload, payload_where, errors)
 
 
 func _validate_link_hello(payload: Variant, where: String, errors: Array) -> void:
@@ -758,6 +792,25 @@ func _validate_link_hello(payload: Variant, where: String, errors: Array) -> voi
 		return
 	_check_non_empty_string(payload, "world", where, errors)
 	_check_integer(payload, "last_ack", 0.0, where, errors)
+
+
+## A body on the floor fell (C4). Registered as a public doc type too, so
+## `EventSink.submit_death` validates the payload on the way in rather than
+## discovering it is off-contract when the socket closes.
+func _validate_link_death(payload: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(payload, ["actor", "floor", "killer", "t_ms"], [], where, errors):
+		return
+	_check_non_empty_string(payload, "actor", where, errors)
+	_check_integer(payload, "floor", 0.0, where, errors)
+	_check_non_empty_string(payload, "killer", where, errors)
+	_check_integer(payload, "t_ms", 0.0, where, errors)
+
+
+## The named floor's document has moved; re-read it (C4).
+func _validate_link_refresh(payload: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(payload, ["floor"], [], where, errors):
+		return
+	_check_integer(payload, "floor", 0.0, where, errors)
 
 
 func _validate_link_ack(payload: Variant, where: String, errors: Array) -> void:

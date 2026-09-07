@@ -81,6 +81,16 @@ class ActorKind(enum.StrEnum):
     FRIENDLY = "friendly"
 
 
+class SocialBreakState(enum.StrEnum):
+    """What a social verb turned a body's will into (D-SOCIAL). Not a death: a break is a decision."""
+
+    YIELD = "yield"
+    FLEE = "flee"
+    EXTRACT = "extract"
+    BETRAY = "betray"
+    FOLLOW = "follow"
+
+
 class RumorAbout(enum.StrEnum):
     FLOOR = "floor"
     PERSONA = "persona"

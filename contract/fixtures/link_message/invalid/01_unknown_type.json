@@ -1,5 +1,5 @@
 {
-  "_reason": "\"ping\" is not one of the four pinned envelope types (hello, event, ack, grant); the link grammar is closed",
+  "_reason": "\"ping\" is not one of the six pinned envelope types (hello, event, ack, grant, death, refresh); the link grammar is closed",
   "type": "ping",
   "seq": 1,
   "payload": {}

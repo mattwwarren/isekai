@@ -19,6 +19,7 @@ from functools import cache
 from typing import Any
 
 from isekai_oracle.contract.common import ATTRIBUTES, EffectForm, EffectOp
+from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Skill
 from isekai_oracle.motifs.compiler import AnyMotif
 from isekai_oracle.skills import clamps
@@ -33,10 +34,11 @@ NO_SKILLS_YET = "They have no skills yet."
 class PromptInput:
     """Everything the prompt conditions on. Two equal inputs must build one string.
 
-    ``parent`` is set only for an evolution (A6). It defaults to ``None`` so a
-    first-generation grant builds the byte-identical prompt it always did --
-    every recorded capture is keyed by that prompt's hash, and a new section
-    appearing unconditionally would invalidate all of them at once.
+    ``parent`` is set only for an evolution (A6) and ``teacher_text`` only for a
+    teaching (C4). Both default to ``None`` so a first-generation grant builds
+    the byte-identical prompt it always did -- every recorded capture is keyed
+    by that prompt's hash, and a new section appearing unconditionally would
+    invalidate all of them at once.
     """
 
     motif: AnyMotif
@@ -44,6 +46,14 @@ class PromptInput:
     attribute_profile: dict[str, float]
     world_flavor: str
     parent: Skill | None = None
+    teacher_text: str | None = None
+    """The broken persona's own line, set only for a teaching job (C4).
+
+    Orthogonal to ``motif``, which stays required and real: a taught skill still
+    comes out of a pattern somebody actually crossed (D-MOTIF), and this only
+    says whose voice is teaching it. Defaults to ``None`` so every existing
+    caller builds the byte-identical prompt it always did.
+    """
 
 
 @cache
@@ -106,6 +116,8 @@ def build_prompt(prompt_input: PromptInput) -> str:
     ]
     if prompt_input.parent is not None:
         sections.append(_section("The skill you are evolving", _parent_section(prompt_input.parent)))
+    if prompt_input.teacher_text is not None:
+        sections.append(_section("Who is teaching you", _teacher_section(prompt_input.teacher_text)))
     sections += [
         _section("The effect grammar you may speak", _as_json(effect_grammar_excerpt())),
         _section("Your answer", _instruction()),
@@ -137,6 +149,59 @@ def _parent_section(parent: Skill) -> str:
         "This skill has been played to mastery and is evolving. Invent its successor: "
         "the same idea, grown -- not an unrelated skill, and not a copy.\n"
         f"{_as_json(parent.model_dump(mode='json', by_alias=True))}"
+    )
+
+
+def _teacher_section(teacher_text: str) -> str:
+    """The persona who gave in, in their own words.
+
+    Their line rather than a description of them: the model is being asked for
+    a skill that sounds like it came from this particular body, and a summary
+    would launder out the voice that is the whole point of a taught skill.
+    """
+    return (
+        "You did not work this out alone. Somebody on this floor gave in to you and showed you "
+        "how they do it. Invent the skill they taught, in something like their register.\n"
+        f"{teacher_text}"
+    )
+
+
+def build_backfill_prompt(*, dead_name: str, archetype: str, room_kind: str, killer: str) -> str:
+    """The prompt for a replacement persona's text, after one of them was killed (C4, R5).
+
+    A prompt of its own rather than a branch of ``build_prompt``: nothing about
+    it is a skill. It shares the hashing and the recorded-capture lookup, which
+    is what lets "the replacement names the death" be asserted against a fixture
+    instead of a live model (D-LLM).
+
+    Keyword-only, because four bare strings in a row is exactly the signature a
+    caller silently transposes.
+    """
+    return (
+        "\n\n".join(
+            [
+                (
+                    "Somebody who stood on this floor of \u7570\u4e16\u754c is dead, and somebody else has "
+                    "taken their place. Write the new one's single line."
+                ),
+                _section(
+                    "Who died",
+                    _as_json({"name": dead_name, "archetype": archetype, "room_kind": room_kind, "killer": killer}),
+                ),
+                _section(
+                    "Your answer",
+                    (
+                        "Reply with one JSON object and nothing else -- no prose, no code fence, no "
+                        "explanation.\n"
+                        'It carries exactly one key: "text".\n'
+                        f'"text" is at most {PERSONA_TEXT_MAX_LEN} characters, is what this new body says '
+                        "for itself, and names the one who died.\n"
+                        "Do not invent a name, a room or numbers for the new body. Those are set for you."
+                    ),
+                ),
+            ]
+        )
+        + "\n"
     )
 
 

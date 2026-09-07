@@ -1,0 +1,11 @@
+{
+  "_reason": "Game to oracle: a persona-backed body fell, and the oracle owes the floor a replacement",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "npc:persona:3:0",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 318920
+  }
+}

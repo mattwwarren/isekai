@@ -15,6 +15,11 @@ extends Node
 ## `peer_factory` is the seam that lets a test drive a whole connect / drop /
 ## reconnect cycle without a real socket.
 
+## The oracle has rewritten a floor's document and the arena should re-read it
+## (C4). Emitted rather than acted on here: this node owns the socket, not what
+## is standing on a floor.
+signal refresh_requested(floor: int)
+
 const BACKOFF_START_S := 0.5
 const BACKOFF_MAX_S := 8.0
 const TOKEN_HEADER := "X-Isekai-Token"
@@ -53,6 +58,7 @@ static func link_url(base_url: String, world: String) -> String:
 
 func _ready() -> void:
 	EventSink.event_submitted.connect(_on_event_submitted)
+	EventSink.death_submitted.connect(_on_death_submitted)
 
 
 ## Same argument order as `FloorLoader.configure`, and pointed at the same
@@ -154,6 +160,10 @@ func receive_frame(frame: Variant) -> void:
 			SkillLedger.apply_grant(str(payload["actor"]), payload["skill"])
 		"event":
 			push_error("link: the oracle does not send events")
+		"death":
+			push_error("link: the oracle does not send deaths")
+		"refresh":
+			refresh_requested.emit(int(payload["floor"]))
 	# Never ack an ack: the oracle's own dispatch never replies to one either
 	# (api/link.py), and doing so here would ack-of-ack every accepted frame.
 	if frame["type"] != "ack":
@@ -236,3 +246,12 @@ func _on_event_submitted(event: Dictionary) -> void:
 	if _buffer == null:
 		return
 	_buffer.enqueue("event", event)
+
+
+## Buffered exactly like an event, so a death reported while the socket is down
+## is replayed on reconnect rather than lost — the floor would otherwise keep a
+## corpse's persona forever.
+func _on_death_submitted(payload: Dictionary) -> void:
+	if _buffer == null:
+		return
+	_buffer.enqueue("death", payload)

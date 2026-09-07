@@ -11,12 +11,29 @@ from __future__ import annotations
 
 import pytest
 
+from isekai_oracle.contract.floor import Persona
 from isekai_oracle.floors import curves, layout, rumors
 from isekai_oracle.floors import personas as personas_module
+from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 
 SEED = 20260906
 FLOOR = 7
+
+
+def _persona(persona_id: str, *, name: str = "Filler") -> Persona:
+    return Persona(
+        id=persona_id,
+        name=name,
+        room="room-a",
+        archetype="lamplighter",
+        text="filler",
+        rumors=[],
+        disposition=0.0,
+        will_max=1,
+        hp_max=1,
+    )
+
 
 WARDEN_DISPOSITION = -0.4
 PILGRIM_DISPOSITION = 0.3
@@ -89,3 +106,21 @@ def test_generated_personas_carry_the_floors_stat_curves() -> None:
     assert people
     assert all(persona.will_max == curves.persona_will_max(FLOOR) for persona in people)
     assert all(persona.hp_max == curves.persona_hp_max(FLOOR) for persona in people)
+
+
+def test_next_persona_id_skips_a_taken_index_even_when_the_taken_set_is_not_dense() -> None:
+    """``len(taken)`` seeds the scan, but a retired gap means that index can already be taken."""
+    existing = [_persona("persona:7:0"), _persona("persona:7:2")]
+
+    assert personas_module.next_persona_id(FLOOR, existing) == "persona:7:3"
+
+
+def test_unused_persona_name_falls_back_to_the_shuffled_pools_first_entry_when_every_name_is_taken() -> None:
+    """A floor with more personas than names has nothing free left to pick."""
+    persona_id = "persona:7:99"
+    existing = [_persona(f"persona:7:{i}", name=name) for i, name in enumerate(rumors.NAMES)]
+
+    expected_pool = list(rumors.NAMES)
+    keyed_random(SEED, FLOOR, "backfill-name", persona_id).shuffle(expected_pool)
+
+    assert personas_module.unused_persona_name(SEED, FLOOR, persona_id, existing) == expected_pool[0]

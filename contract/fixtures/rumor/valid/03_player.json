@@ -1,0 +1,7 @@
+{
+  "_reason": "`player` is a legal `rumor_about` in the shared vocabulary; no generator mints one yet (D-SCOPE), but the document shape has to be legal before one can",
+  "id": "rumor:3:2",
+  "about": "player",
+  "subject": "player:1",
+  "text": "Somebody came down the stair and did not stop at the checkpoint"
+}

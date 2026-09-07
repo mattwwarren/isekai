@@ -97,7 +97,7 @@ func test_intimidate_above_half_hp_with_a_rumor_extracts_it() -> void:
 	_prime_break(-0.5)
 	_enemy.hp = _enemy.hp_max
 	_enemy.rumors.clear()
-	_enemy.rumors.append("the warden keeps the third key")
+	_enemy.rumors.assign([_rumor()])
 	assert_bool(_enemy.has_rumor()).is_true()
 
 	var event: Dictionary = _player.verb_controller.resolve("intimidate", {"target": _enemy})
@@ -112,7 +112,7 @@ func test_intimidate_above_half_hp_with_a_rumor_extracts_it() -> void:
 	(
 		assert_array(_player.rumors)
 		. override_failure_message("the point of extract is that the interrogator learns it")
-		. contains(["the warden keeps the third key"])
+		. contains([_rumor()])
 	)
 
 
@@ -335,3 +335,47 @@ func _assert_break_lasts(duration_ms: int) -> void:
 		. override_failure_message("the break should run for about %dms" % duration_ms)
 		. is_between(duration_ms - 100, duration_ms)
 	)
+
+
+## Persuade's yield extracts a rumor too. The acceptance criterion names both
+## verbs -- "a successful intimidate or persuade returns one" -- but only
+## intimidate's flight branch ever did, so a yielded square kept what it knew.
+func test_persuade_extracts_a_rumor_on_yield() -> void:
+	_prime_break(-0.5)
+	_enemy.rumors.assign([_rumor()])
+	assert_bool(_enemy.has_rumor()).is_true()
+
+	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": _enemy})
+
+	assert_array(ContractLoader.validate("event", event)).is_empty()
+	assert_str(_enemy.will_break_state).is_equal("yield")
+	(
+		assert_bool(_enemy.has_rumor())
+		. override_failure_message("an extracted rumor is spent, not copied")
+		. is_false()
+	)
+	(
+		assert_array(_player.rumors)
+		. override_failure_message("a square talked round gives up what it knows")
+		. contains([_rumor()])
+	)
+
+
+## The discriminator: yielding with nothing to give up is still a yield.
+func test_persuade_yields_without_a_rumor_to_extract() -> void:
+	_prime_break(-0.5)
+	_enemy.rumors.clear()
+
+	_player.verb_controller.resolve("persuade", {"target": _enemy})
+
+	assert_str(_enemy.will_break_state).is_equal("yield")
+	assert_array(_player.rumors).is_empty()
+
+
+func _rumor() -> Dictionary:
+	return {
+		"id": "rumor:0:0",
+		"about": "floor",
+		"subject": "0",
+		"text": "the warden keeps the third key",
+	}
