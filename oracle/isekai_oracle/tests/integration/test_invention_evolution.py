@@ -99,6 +99,7 @@ class TestEnqueueEvolution:
         job_id = await service.enqueue_evolution(session, parent, _fire("player:evolve-kind"))
         await service.drain_jobs()
 
+        assert job_id is not None
         rows = await model_calls_for(session, job_id)
         assert len(rows) == 1
         assert rows[0].kind is ModelCallKind.EVOLUTION

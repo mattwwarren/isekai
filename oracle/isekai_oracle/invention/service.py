@@ -46,7 +46,7 @@ from isekai_oracle.invention.model_calls import (
 from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
 from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, InventionJob, JobStatus
-from isekai_oracle.models.model_call import ModelCallOutcome
+from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.motifs.loader import resolve_motif
@@ -328,6 +328,23 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
                 await session.rollback()
 
 
+def _job_kind(parent_skill_id: str | None, teacher_persona_id: str | None) -> ModelCallKind:
+    """Which of the three pipelines sharing this table produced a job.
+
+    Derived from the two columns rather than read off a stored kind, the same
+    way ``InventionJobBase.parent_skill_id``'s own docstring says the job's kind
+    is derived: a second source could disagree with the columns, and nothing
+    would say which was lying. Evolution wins a job that is both, because the
+    lineage is the stronger claim about where the skill came from -- a taught
+    evolution is still an evolution of something.
+    """
+    if parent_skill_id is not None:
+        return ModelCallKind.EVOLUTION
+    if teacher_persona_id is not None:
+        return ModelCallKind.TEACHING
+    return ModelCallKind.INVENTION
+
+
 async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None) -> None:
     """Claim one job and drive it to a terminal status.
 
@@ -380,6 +397,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         # ``CallProvenance`` for anything but a live client, so the "an endpoint
         # only appears on a real capture" rule has one home rather than two.
         CallProvenance(
+            kind=_job_kind(parent_skill_id, teacher_persona_id),
             job_id=job_id,
             client_kind=client_kind,
             motif_id=motif_id,

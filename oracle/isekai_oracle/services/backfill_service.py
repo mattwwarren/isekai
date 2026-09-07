@@ -34,6 +34,7 @@ from sqlmodel import col
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor
 from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
@@ -41,10 +42,12 @@ from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import ModelClient
+from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
 from isekai_oracle.invention.parse import strip_wrapper
 from isekai_oracle.invention.prompt import build_backfill_prompt
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, JobStatus
+from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.services import link_service
 
 LOGGER = logging.getLogger(__name__)
@@ -179,7 +182,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         return
 
     world, floor = job.world, job.floor
-    dead_persona_id, killer = job.dead_persona_id, job.killer
+    dead_persona_id, killer, dead_actor = job.dead_persona_id, job.killer, job.dead_actor
 
     job.status = JobStatus.RUNNING
     await session.commit()
@@ -221,8 +224,25 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     await session.commit()
 
     client = model_client or default_model_client()
+    recorder = RecordingModelClient(
+        client,
+        CallProvenance(
+            kind=ModelCallKind.BACKFILL,
+            backfill_job_id=job_id,
+            client_kind=classify_client_kind(client),
+            # No motif: this call is asked about a death, not about a pattern of
+            # play. The window that justifies it is the body and the floor it
+            # fell on, which is the provenance D-LLM asks for.
+            motif_id=None,
+            event_ids=[dead_actor, f"floor:{floor}"],
+            prompt_hash=prompt_hash,
+            model=settings.oracle_model_name,
+            base_url=settings.oracle_model_base_url,
+        ),
+        malformed_check=_backfill_is_malformed,
+    )
     async with invention_service.model_call_semaphore():
-        raw, attempts, transport_error = await invention_service.complete_with_retry(client, prompt)
+        raw, attempts, transport_error = await invention_service.complete_with_retry(recorder, prompt)
     context = _backfill_job_context(job_id, world, floor, dead_persona_id, attempts)
 
     if raw is None:
@@ -328,6 +348,24 @@ async def _claim_terminal(session: AsyncSession, terminal: _Terminal) -> bool:
     )
     await session.commit()
     return bool(result.rowcount == 1)
+
+
+def _backfill_is_malformed(raw: str) -> bool:
+    """Whether ``raw`` has a persona line in it at all.
+
+    The default classifier parses for a skill document, which a persona reply
+    never is -- left to it, every backfill call would be recorded ``MALFORMED``
+    and ``model_calls_total`` would read as evidence about the model when it was
+    evidence about the wrong parser. Deliberately the real ``_persona_text``
+    rather than a cheaper check, for the reason ``invention.model_calls._is_malformed``
+    gives: the question is exactly "would ``_work`` call this unusable", and only
+    one function answers it.
+    """
+    try:
+        _persona_text(raw)
+    except ValueError:  # JSONDecodeError is one of these
+        return True
+    return False
 
 
 def _persona_text(raw: str) -> str:

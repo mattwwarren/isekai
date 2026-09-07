@@ -13,6 +13,9 @@ BASE_MIGRATION = "base"
 MODEL_CALL_KIND_REVISION = "e8b4c1f70d92"
 """The revision that adds ``model_call.kind`` and derives it for rows that predate it."""
 
+MODEL_CALL_KIND_PREDECESSOR = "a7c3e91d5f28"
+"""Its ``down_revision``: the last schema a row could be written under without a ``kind``."""
+
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
     for head in alembic_runner.heads:
@@ -91,18 +94,20 @@ def _seed_pre_kind_rows(alembic_engine: Engine) -> dict[str, str]:
     return ids
 
 
-def test_kind_backfill_derives_from_invention_job(
-    alembic_runner: MigrationContext, alembic_engine: Engine
-) -> None:
+def test_kind_backfill_derives_from_invention_job(alembic_runner: MigrationContext, alembic_engine: Engine) -> None:
     """Rows written before ``kind`` existed still say which pipeline produced them.
 
     Without the data step the ``NOT NULL`` on ``kind`` could only be reached by
     discarding history, which is the one thing an audit table must not do.
     """
-    alembic_runner.migrate_up_before(MODEL_CALL_KIND_REVISION)
+    # Both revisions named, rather than migrate_up_before/migrate_up_one: those
+    # two carry no upstream annotations and would each need a type ignore, and
+    # naming the pair reads as the arrangement it is anyway -- seed on the old
+    # schema, then run exactly the revision under test.
+    alembic_runner.migrate_up_to(MODEL_CALL_KIND_PREDECESSOR)
     ids = _seed_pre_kind_rows(alembic_engine)
 
-    alembic_runner.migrate_up_one()
+    alembic_runner.migrate_up_to(MODEL_CALL_KIND_REVISION)
 
     with alembic_engine.connect() as connection:
         rows = connection.execute(

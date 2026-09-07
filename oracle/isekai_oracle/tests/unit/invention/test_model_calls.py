@@ -134,7 +134,7 @@ class TestCallProvenanceNamesOneJob:
     """``kind`` and the FK columns must agree, or the row's own discriminator lies."""
 
     def test_a_kind_that_disagrees_with_the_column_set_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="kind"):
+        with pytest.raises(ValueError, match="must name its job as backfill_job_id"):
             CallProvenance(
                 kind=ModelCallKind.BACKFILL,
                 job_id=uuid4(),
