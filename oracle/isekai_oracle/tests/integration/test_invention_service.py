@@ -18,8 +18,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable, Sequence
-from typing import Any, Protocol
-from uuid import UUID
+from typing import Any
 
 import pytest
 from sqlalchemy import func, select
@@ -37,7 +36,16 @@ from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill_doc
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, make_crossing, verdict
+from isekai_oracle.tests.helpers.invention import (
+    WORLD_FLAVOR,
+    StubClient,
+    _Client,
+    _reload,
+    _run_one,
+    _serve,
+    make_crossing,
+    verdict,
+)
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
 
 GRANTABLE_MOTIF = "dodge_then_strike"
@@ -56,19 +64,6 @@ def response_for(effects: Sequence[Effect] | None = None, **overrides: object) -
 
 def valid_response(**overrides: object) -> str:
     return response_for(None, **overrides)
-
-
-async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
-    session.expire_all()
-    job: InventionJob | None = await session.get(InventionJob, job_id)
-    assert job is not None
-    return job
-
-
-async def _run_one(session: AsyncSession, **crossing_overrides: object) -> UUID:
-    job_id = await service.enqueue(session, make_crossing(**crossing_overrides))
-    await service.drain_jobs()
-    return job_id
 
 
 async def _skill_count(session: AsyncSession, actor: str) -> int:
@@ -116,15 +111,6 @@ class _ParkedClient:
         self.started.set()
         await self.release.wait()
         return self._response
-
-
-class _Client(Protocol):
-    async def complete(self, prompt: str, /) -> str: ...
-
-
-def _serve[ClientT: _Client](monkeypatch: pytest.MonkeyPatch, client: ClientT) -> ClientT:
-    monkeypatch.setattr(service, "default_model_client", lambda: client)
-    return client
 
 
 class TestFixtureFlowToGrant:
@@ -337,11 +323,20 @@ class TestValidationRejection:
 
     @pytest.mark.asyncio
     async def test_unparseable_prose_is_rejected(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+        """One retry, then the same rejection: prose is the one refusal C2 asks again about.
+
+        A validation or balance refusal is a decision about a document the
+        model did produce, so asking twice gets the same answer. Prose with no
+        JSON in it is not a decision at all -- it is the model failing to
+        answer the question -- which is why this is the only judged outcome
+        that gets a second round (C2), and why it still ends ``rejected``.
+        """
         client = _serve(monkeypatch, StubClient("I would rather not invent a skill today."))
 
         job = await _reload(session, await _run_one(session))
 
-        assert client.calls == 1
+        assert client.calls == 2
+        assert job.attempts == 2
         assert job.status == JobStatus.REJECTED
         assert "unparseable" in (job.error or "")
 
