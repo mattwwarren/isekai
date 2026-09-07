@@ -327,3 +327,25 @@ class TestObserverWindows:
         engine.ingest(_matching_event())
 
         assert list(engine._windows) == [("player", MOTIF_ID)]
+
+
+class TestOutOfOrderWindowInsertion:
+    """A reconnect can replay an older batch after a newer one already folded (#105)."""
+
+    def test_ingest_inserts_a_late_older_event_at_its_t_ms_position(self) -> None:
+        engine = MotifEngine([_motif()])
+
+        engine.ingest(_matching_event(t_ms=200))
+        engine.ingest(_matching_event(t_ms=100))  # older, arrives second
+
+        assert _window_times(engine, "player", MOTIF_ID) == [100, 200]
+
+    def test_ingest_recomputes_the_cutoff_from_the_windows_true_newest_element(self) -> None:
+        """MOTIF_WINDOW_MS=1000: the late t_ms=100 event is >1000ms behind the true newest
+        (t_ms=2000) and must be trimmed, even though it is the event that just folded."""
+        engine = MotifEngine([_motif()])
+
+        engine.ingest(_matching_event(t_ms=2000))
+        engine.ingest(_matching_event(t_ms=100))
+
+        assert _window_times(engine, "player", MOTIF_ID) == [2000]

@@ -278,6 +278,15 @@ func _on_break_entered() -> void:
 	pass
 
 
+## Whether a verb may reach this body at all. Plain `true` here — an ordinary
+## body is always a legal target — and overridden by `PlayerActor`, whose corpse
+## has to leave the target set for the length of the death delay (#83). Read by
+## `peers()` below, which is the one lens every target search, attention line and
+## observer roll already looks through.
+func is_targetable() -> bool:
+	return true
+
+
 func has_rumor() -> bool:
 	return not rumors.is_empty()
 
@@ -349,7 +358,7 @@ func peers() -> Array:
 	if parent == null:
 		return found
 	for sibling in parent.get_children():
-		if sibling is Actor and sibling != self:
+		if sibling is Actor and sibling != self and (sibling as Actor).is_targetable():
 			found.append(sibling)
 	return found
 
