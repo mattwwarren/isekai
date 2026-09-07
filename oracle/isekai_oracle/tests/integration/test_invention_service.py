@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
@@ -668,19 +668,13 @@ class TestPromptHashCommitReleasesItsConnection:
         assert client.probed
 
 
-@pytest.fixture(autouse=True)
-def fresh_stream_state() -> Generator[None]:
-    """The queue map is process-lifetime state; a test must not inherit another's."""
-    stream_service.reset()
-    yield
-    stream_service.reset()
-
-
 @pytest.fixture
-def recorded_broadcasts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    """Every ``(actor, event)`` the grant path fanned out to the tree viewer."""
-    calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(stream_service, "broadcast", lambda actor, event, _payload: calls.append((actor, event)))
+def recorded_broadcasts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, dict[str, Any]]]:
+    """Every ``(actor, event, payload)`` the grant path fanned out to the tree viewer."""
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        stream_service, "broadcast", lambda actor, event, payload: calls.append((actor, event, payload))
+    )
     return calls
 
 
@@ -705,18 +699,26 @@ class TestGrantsReachTheViewer:
 
     @pytest.mark.asyncio
     async def test_an_evolution_grant_is_broadcast_as_an_evolution(
-        self, session: AsyncSession, grant_skill: GrantSkillFactory, recorded_broadcasts: list[tuple[str, str]]
+        self,
+        session: AsyncSession,
+        grant_skill: GrantSkillFactory,
+        recorded_broadcasts: list[tuple[str, str, dict[str, Any]]],
     ) -> None:
         parent = await grant_skill("player:evolve-stream")
 
         await service.enqueue_evolution(session, parent, _fire("player:evolve-stream"))
         await service.drain_jobs()
 
-        assert recorded_broadcasts == [("player:evolve-stream", "evolution")]
+        assert [(actor, event) for actor, event, _payload in recorded_broadcasts] == [
+            ("player:evolve-stream", "evolution")
+        ]
+        payload = recorded_broadcasts[0][2]
+        assert payload["actor"] == "player:evolve-stream"
+        assert payload["skill"]["lineage"] == [parent.id]
 
     @pytest.mark.asyncio
     async def test_a_first_generation_grant_is_not_broadcast_as_an_evolution(
-        self, session: AsyncSession, recorded_broadcasts: list[tuple[str, str]]
+        self, session: AsyncSession, recorded_broadcasts: list[tuple[str, str, dict[str, Any]]]
     ) -> None:
         """The link's own dispatch carries a first grant to the viewer; this path must not double it."""
         await _run_one(session, actor="player:first-stream")
@@ -728,7 +730,7 @@ class TestGrantsReachTheViewer:
         self,
         session: AsyncSession,
         grant_skill: GrantSkillFactory,
-        recorded_broadcasts: list[tuple[str, str]],
+        recorded_broadcasts: list[tuple[str, str, dict[str, Any]]],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Only a grant that actually won its claim is a grant the viewer should draw."""

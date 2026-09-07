@@ -631,9 +631,10 @@ async def _grant(
     await session.commit()
 
     # Only an evolution: a first grant reaches the tree viewer through the
-    # link's own dispatch (api/link.py), and broadcasting here too would draw
-    # it twice. After the commit, so a viewer never sees a node the database
-    # does not yet hold.
+    # link's own dispatch (api/link.py), which skips its own 'grant' broadcast
+    # for a lineage-bearing skill precisely so the two do not draw the same
+    # node twice under two different event names. After the commit, so a
+    # viewer never sees a node the database does not yet hold.
     #
     # Read off the skill's own lineage rather than the job's parent_skill_id.
     # `_work` builds that lineage from the parent it actually resolved, so the

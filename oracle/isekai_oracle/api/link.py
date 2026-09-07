@@ -81,7 +81,16 @@ class _Connection:
             # to draw. Deliberately not gated on the game acking the frame:
             # the two consumers are independent, and a viewer waiting on the
             # game's ack would go blank whenever the game was offline.
-            stream_service.broadcast(actor, "grant", {"actor": actor, "skill": document})
+            #
+            # An evolution (non-empty lineage) is excluded: invention/service.py's
+            # _grant already broadcasts it as "evolution" the moment it commits,
+            # and this dispatch loop has no dispatched-once guard of its own for
+            # that broadcast -- link_service._grants() carries no generation
+            # filter, so a still-undelivered evolution reaches send_grants like
+            # any other grant. Re-broadcasting it here would draw the same skill
+            # twice under two different event names.
+            if not skill.lineage:
+                stream_service.broadcast(actor, "grant", {"actor": actor, "skill": document})
 
     async def send_refreshes(self) -> None:
         """Hand over every floor whose document has moved since anyone last looked.
