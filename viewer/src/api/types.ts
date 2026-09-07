@@ -50,10 +50,11 @@ export interface ActorSkills {
 }
 
 /**
- * One recorded model call behind a skill.
+ * One recorded model call behind a skill (C2, #19).
  *
- * Nothing populates this yet: the oracle returns `calls: []` until C2 (#19)
- * persists the prompt, model and latency of each call.
+ * Empty for a skill granted before #19 landed, or one whose `model_call` row
+ * never wrote -- the oracle joins on `prompt_hash` and returns nothing rather
+ * than inventing a row.
  */
 export interface ProvenanceCall {
   model?: string

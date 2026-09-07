@@ -16,11 +16,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlmodel import col
 
 from isekai_oracle.contract.skill import Provenance, Skill
 from isekai_oracle.core.auth import IsekaiTokenQueryDep
 from isekai_oracle.core.worlds import require_known_world
 from isekai_oracle.db.session import SessionDep
+from isekai_oracle.models.model_call import ModelCall
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.services.skill_service import dormant_skill_ids, lineage_tree, skills_for
 
@@ -51,10 +54,11 @@ class ActorSkills(BaseModel):
 class SkillProvenance(Provenance):
     """The play that earned a skill, plus the model calls behind it.
 
-    ``calls`` is empty until C2 (#19) persists the prompt, model and latency of
-    each call -- ``invention_job`` carries none of those columns yet. Returned
-    as an empty list rather than omitted so the viewer's panel has one shape to
-    render against, before and after that lands.
+    ``calls`` is every ``model_call`` row sharing the skill's ``prompt_hash``
+    (C2, #19), oldest attempt first -- a retried job leaves more than one row,
+    and the order is what lets the panel read them as a sequence rather than a
+    set. Empty for a skill granted before #19 landed, since no row exists to
+    join against.
     """
 
     calls: list[dict[str, object]] = Field(default_factory=list)
@@ -82,11 +86,13 @@ async def read_actor_skills(
 async def read_skill_provenance(
     world: str, skill_id: SkillIdPath, session: SessionDep, _token: IsekaiTokenQueryDep
 ) -> SkillProvenance:
-    """The motif, the events and the prompt hash the skill came from.
+    """The motif, the events, the prompt hash, and the model calls behind the skill.
 
-    Read straight off the stored skill document rather than the job row: the
-    ``Provenance`` block is part of every granted ``Skill`` already (D-LLM), so
-    the row that proves the skill exists also carries what earned it.
+    The motif/events/prompt hash come off the stored skill document rather than
+    the job row: the ``Provenance`` block is part of every granted ``Skill``
+    already (D-LLM), so the row that proves the skill exists also carries what
+    earned it. ``calls`` is a separate lookup against ``model_call`` (C2, #19),
+    joined on the same ``prompt_hash`` -- the skill row does not carry a job id.
     """
     require_known_world(world)
 
@@ -96,4 +102,10 @@ async def read_skill_provenance(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
 
     provenance = Skill.model_validate(row.skill_json).provenance
-    return SkillProvenance(**provenance.model_dump(), calls=[])
+    result = await session.execute(
+        select(ModelCall).where(col(ModelCall.prompt_hash) == provenance.prompt_hash).order_by(col(ModelCall.attempt))
+    )
+    calls = [
+        {"model": call.model, "prompt": call.prompt, "latency_ms": call.latency_ms} for call in result.scalars().all()
+    ]
+    return SkillProvenance(**provenance.model_dump(), calls=calls)

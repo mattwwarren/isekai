@@ -40,8 +40,8 @@ describe('ProvenancePanel', () => {
     }
   })
 
-  it('says "no capture" while nothing persists the model calls', async () => {
-    // The oracle answers `calls: []` until C2 (#19) lands; an empty panel here
+  it('says "no capture" for a skill with no model calls to join', async () => {
+    // The fixture actor's skills carry no model_call row; an empty panel here
     // would be indistinguishable from a failed load.
     renderWithProviders(<ProvenancePanel world={WORLD} skillId={firstSkillId()} />)
 

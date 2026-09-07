@@ -14,8 +14,12 @@ from http import HTTPStatus
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.core.config import settings
+from isekai_oracle.models.invention_job import JobStatus
+from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
+from isekai_oracle.tests.helpers.invention import _make_job
 from isekai_oracle.tests.integration.conftest import PROMPT_HASH, GrantSkillFactory
 
 pytestmark = pytest.mark.asyncio
@@ -131,15 +135,63 @@ async def test_the_provenance_route_returns_the_play_that_earned_the_skill(
     assert body["event_ids"]
 
 
-async def test_the_provenance_route_reports_no_captured_calls_yet(
+async def test_the_provenance_route_reports_no_captured_calls_for_a_skill_with_none(
     client: AsyncClient, actor_factory: Callable[[], str], grant_skill: GrantSkillFactory
 ) -> None:
-    """C2 (#19) adds the prompt/model/latency columns; until it lands there is nothing to list."""
+    """A skill granted before C2 (#19), or one whose ``model_call`` row never wrote, joins to nothing."""
     row = await grant_skill(actor_factory(), id="skill:nocalls")
 
     response = await client.get(_provenance_url(row.id))
 
     assert response.json()["calls"] == []
+
+
+async def test_the_provenance_route_lists_the_model_calls_sharing_the_prompt_hash(
+    client: AsyncClient, actor_factory: Callable[[], str], grant_skill: GrantSkillFactory, session: AsyncSession
+) -> None:
+    """C2 (#19) writes one ``model_call`` row per attempt; the panel wants them oldest first."""
+    row = await grant_skill(actor_factory(), id="skill:traced-calls")
+    job_id = await _make_job(session, status=JobStatus.GRANTED)
+    session.add_all(  # type: ignore[attr-defined]
+        [
+            ModelCall(
+                job_id=job_id,
+                client_kind=ModelCallClientKind.LIVE,
+                model="qwen3.8-27b",
+                base_url="http://lmstudio.local:1234",
+                prompt_hash=PROMPT_HASH,
+                prompt="invent one skill",
+                response="{}",
+                latency_ms=1234.5,
+                outcome=ModelCallOutcome.MALFORMED,
+                attempt=1,
+                motif_id=row.motif_id,
+                event_ids=["event:1"],
+            ),
+            ModelCall(
+                job_id=job_id,
+                client_kind=ModelCallClientKind.LIVE,
+                model="qwen3.8-27b",
+                base_url="http://lmstudio.local:1234",
+                prompt_hash=PROMPT_HASH,
+                prompt="invent one skill, retry",
+                response='{"ok": true}',
+                latency_ms=987.6,
+                outcome=ModelCallOutcome.OK,
+                attempt=2,
+                motif_id=row.motif_id,
+                event_ids=["event:1"],
+            ),
+        ]
+    )
+    await session.commit()
+
+    response = await client.get(_provenance_url(row.id))
+
+    calls = response.json()["calls"]
+    assert [call["latency_ms"] for call in calls] == [1234.5, 987.6]
+    assert calls[1]["model"] == "qwen3.8-27b"
+    assert calls[1]["prompt"] == "invent one skill, retry"
 
 
 async def test_the_provenance_route_rejects_an_unknown_skill(client: AsyncClient) -> None:

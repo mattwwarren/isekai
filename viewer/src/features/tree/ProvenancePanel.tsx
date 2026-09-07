@@ -10,10 +10,10 @@ interface ProvenancePanelProps {
  * Why this skill exists: the motif that earned it, the events behind it, and
  * the prompt that produced it.
  *
- * The model calls are their own section because they are the part that is not
- * there yet -- C2 (#19) persists prompt, model and latency, and until it lands
- * the oracle answers `calls: []`. Saying so is better than an empty panel that
- * looks like a load that failed.
+ * The model calls are their own section because a skill can have none: one
+ * granted before C2 (#19) landed, or one nobody ever asked a live model about,
+ * has no `model_call` row to join. Saying "no capture" is better than an empty
+ * panel that looks like a load that failed.
  */
 export function ProvenancePanel({ world, skillId }: ProvenancePanelProps): React.ReactElement {
   const query = useQuery({

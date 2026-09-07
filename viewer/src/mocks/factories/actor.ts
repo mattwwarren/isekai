@@ -55,7 +55,7 @@ export function createSkillProvenance(skillId: string): SkillProvenance | null {
   if (!skill) {
     return null
   }
-  // `calls` is empty until C2 (#19) persists them, matching what the oracle
-  // actually answers today.
+  // No `model_call` fixture exists for these skills, so `calls` stays empty --
+  // the same shape the oracle returns for a skill with nothing to join.
   return { ...skill.provenance, calls: [] }
 }
