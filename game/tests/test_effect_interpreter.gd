@@ -290,10 +290,8 @@ func test_insufficient_stamina_skips_the_fire_and_verb_resolves_as_if_ungranted(
 	var skill := _widening_skill({"costs": {"stamina": 90.0}})
 	SkillLedger.apply_grant("player:interp", skill)
 	_prime_dodge_burst()
-	_player.cooldowns.clear()
-	_player.stamina_component.reset()
 
-	var event := _player.verb_controller.resolve("dodge", {})
+	var event := _dodge()
 
 	assert_array(event["skills_fired"]).is_empty()
 	(
@@ -314,10 +312,8 @@ func test_sufficient_stamina_spends_both_the_verbs_own_cost_and_the_skills_flat_
 	var skill := _widening_skill({"costs": {"stamina": 10.0}})
 	SkillLedger.apply_grant("player:interp", skill)
 	_prime_dodge_burst()
-	_player.cooldowns.clear()
-	_player.stamina_component.reset()
 
-	var event := _player.verb_controller.resolve("dodge", {})
+	var event := _dodge()
 
 	assert_array(event["skills_fired"]).contains_exactly(["skill:test"])
 	(
@@ -333,10 +329,8 @@ func test_a_skill_with_no_stamina_cost_charges_only_the_verb() -> void:
 	# and must behave identically.
 	SkillLedger.apply_grant("player:interp", _widening_skill())
 	_prime_dodge_burst()
-	_player.cooldowns.clear()
-	_player.stamina_component.reset()
 
-	_player.verb_controller.resolve("dodge", {})
+	_dodge()
 
 	assert_float(_player.stamina_component.current).is_equal_approx(100.0 - BASE_DODGE_COST, 0.5)
 
