@@ -1,0 +1,136 @@
+"""The one raw WebSocket between the game and the oracle (RFC 0001 C1, D-LINK).
+
+World-scoped and tenant-exempt for the same reason the floor routes are: the
+Godot client presents no user or tenant identity, so the shared secret in
+``X-Isekai-Token`` stands in front of it instead
+(``core.auth.require_isekai_token``, the same dependency both floor routes
+use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
+passes a non-http scope straight through -- which is why the world check below
+is written out rather than inherited from anywhere.
+
+Four frame types and no more (``contract/schema/link_message.json``). A frame
+outside that grammar closes the socket rather than being skipped: the game's own
+``EventSink`` refuses an off-contract event at the moment it is submitted, and
+the link answers drift just as loudly. Closing is cheap here because the game
+already treats a lost socket as the ordinary case and reconnects with backoff.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
+
+from isekai_oracle.contract.link_message import (
+    LINK_MESSAGE_ADAPTER,
+    AckMessage,
+    EventMessage,
+    HelloMessage,
+    LinkMessage,
+)
+from isekai_oracle.contract.skill import Skill
+from isekai_oracle.core.auth import IsekaiTokenDep
+from isekai_oracle.core.config import settings
+from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.core.metrics import link_event_roundtrip_ms, link_events_total
+from isekai_oracle.db.session import SessionDep
+from isekai_oracle.services import link_service
+
+LOGGER = logging.getLogger(__name__)
+
+router = APIRouter(tags=["link"])
+
+MALFORMED_FRAME_CLOSE_CODE = 1008
+"""RFC 6455's policy violation. A frame off the contract is a policy problem, not a server error."""
+
+UNKNOWN_WORLD_CLOSE_CODE = 1008
+"""v0.1.0 serves exactly one world, so any other name is a client bug, not an empty result."""
+
+MS_PER_SECOND = 1000.0
+
+
+class _Connection:
+    """One socket's inbound watermark, so the ack and the reply hello agree.
+
+    The watermark advances on every accepted frame rather than only on events:
+    it names how far the oracle has read this direction's stream, which is what
+    lets the game prune a control frame it would otherwise buffer forever.
+    """
+
+    def __init__(self, websocket: WebSocket, world: str) -> None:
+        self._websocket = websocket
+        self._world = world
+        self.inbound_watermark = 0
+
+    async def send(self, message_type: str, payload: dict[str, Any]) -> int:
+        seq = link_service.next_seq()
+        await self._websocket.send_json({"type": message_type, "seq": seq, "payload": payload})
+        return seq
+
+    async def send_grants(self, grants: list[tuple[str, Skill]]) -> None:
+        for actor, skill in grants:
+            seq = await self.send("grant", {"actor": actor, "skill": skill.model_dump(mode="json", by_alias=True)})
+            link_service.record_dispatch(actor, seq, skill.id)
+
+
+@router.websocket("/worlds/{world}/link")
+async def link(websocket: WebSocket, world: str, session: SessionDep, _token: IsekaiTokenDep) -> None:
+    """Carry events up and grants back down for the lifetime of one connection."""
+    if world != settings.world_id:
+        LOGGER.warning("link_unknown_world", extra={**get_logging_context(), "world": world})
+        await websocket.close(code=UNKNOWN_WORLD_CLOSE_CODE, reason="unknown world")
+        return
+
+    await websocket.accept()
+    connection = _Connection(websocket, world)
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            received_at = time.monotonic()
+            try:
+                message = LINK_MESSAGE_ADAPTER.validate_json(raw)
+            except ValidationError as exc:
+                LOGGER.warning(
+                    "link_frame_rejected",
+                    extra={**get_logging_context(), "world": world, "error": str(exc.errors()[0]["msg"])},
+                )
+                await websocket.close(code=MALFORMED_FRAME_CLOSE_CODE, reason="off-contract frame")
+                return
+            connection.inbound_watermark = max(connection.inbound_watermark, message.seq)
+            await _dispatch(connection, session, world, message, received_at)
+    except WebSocketDisconnect:
+        LOGGER.info("link_disconnected", extra={**get_logging_context(), "world": world})
+
+
+async def _dispatch(
+    connection: _Connection, session: SessionDep, world: str, message: LinkMessage, received_at: float
+) -> None:
+    """Route one accepted frame. Every branch is a whole exchange, not a step of one."""
+    if isinstance(message, EventMessage):
+        grants = await link_service.ingest_events(session, [message.payload])
+        link_events_total.labels(world=world).inc()
+        link_event_roundtrip_ms.labels(world=world).observe((time.monotonic() - received_at) * MS_PER_SECOND)
+        await connection.send("ack", {"seq": connection.inbound_watermark})
+        await connection.send_grants(grants)
+        return
+
+    if isinstance(message, HelloMessage):
+        # The game's own receive_frame() treats hello/ack symmetrically as an
+        # ack; the oracle must too, or a grant dispatched between hellos never
+        # leaves `pending` until the connection drops and reopens (Risk-1).
+        link_service.apply_ack(message.payload.last_ack)
+        await connection.send("hello", {"world": world, "last_ack": connection.inbound_watermark})
+        actors = await link_service.actors_with_undelivered_grants(session)
+        await connection.send_grants(await link_service.undelivered_grants(session, actors))
+        return
+
+    if isinstance(message, AckMessage):
+        link_service.apply_ack(message.payload.seq)
+        return
+
+    # A grant only ever flows oracle-to-game. A game that sends one is confused
+    # rather than hostile, and dropping it costs the connection nothing.
+    LOGGER.warning("link_unexpected_grant", extra={**get_logging_context(), "world": world})

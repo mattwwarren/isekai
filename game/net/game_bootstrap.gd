@@ -79,6 +79,10 @@ func _ready() -> void:
 	# The floor the server builds is the floor every peer receives by
 	# replication, so only the authority asks for one.
 	arena.floor_loader.load_floor(arena.floor_index)
+	# After the server is committed to serving, and never on a remote client:
+	# only the authority emits events (D-AUTH), and a joining peer receives
+	# granted skills by replication rather than over a socket of its own.
+	OracleLink.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
 
 
 func is_headless_server() -> bool:

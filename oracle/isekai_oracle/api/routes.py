@@ -7,6 +7,7 @@ from isekai_oracle.api import (
     documents,
     floors,
     health,
+    link,
     memberships,
     organizations,
     ping,
@@ -18,6 +19,7 @@ router.include_router(health.router)
 router.include_router(ping.router)
 router.include_router(floors.router)
 router.include_router(decay.router)
+router.include_router(link.router)
 router.include_router(organizations.router)
 router.include_router(users.router)
 router.include_router(memberships.router)

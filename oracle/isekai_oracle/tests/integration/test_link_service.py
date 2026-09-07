@@ -1,0 +1,320 @@
+"""The link's ingest pipeline and its grant-delivery bookkeeping (RFC 0001 C1).
+
+``ingest_events`` is the one place credit, motifs and invention run in
+sequence, so the ordering assertion below is the contract: a crossing the motif
+engine has not seen yet cannot enqueue an invention job, and a job enqueued
+before the credit commit would run against proficiencies that do not exist.
+
+Integration rather than unit because every step of that sequence is a write:
+``tests/unit/conftest`` refuses a database session.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Generator, Sequence
+from typing import Any, cast
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.skill import Skill
+from isekai_oracle.invention import service as invention_service
+from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.models.verb_proficiency import ProficiencyDelta
+from isekai_oracle.motifs.compiler import CompiledMotif
+from isekai_oracle.motifs.engine import MotifEngine
+from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.tracker import MotifCrossing
+from isekai_oracle.services import credit_service, link_service
+from isekai_oracle.tests.helpers.effects import make_skill_doc
+from isekai_oracle.tests.helpers.events import make_ctx, make_event
+
+CROWD = "crowd_intimidate"
+HITS_TO_CROSS = 7
+STEP_MS = 1000
+
+
+def _crowd_motifs() -> list[CompiledMotif]:
+    """Only ``crowd_intimidate``, so one batch produces exactly one crossing."""
+    return [compiled for compiled in load_shipped_motifs() if compiled.motif.id == CROWD]
+
+
+def _crossing_run(actor: str) -> list[Event]:
+    return [
+        make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=index * STEP_MS, ctx=make_ctx(enemies_in_range=3))
+        for index in range(HITS_TO_CROSS)
+    ]
+
+
+async def _grant_row(session: AsyncSession, actor: str, skill_id: str) -> GrantedSkill:
+    row = GrantedSkill(
+        id=skill_id,
+        actor=actor,
+        skill_json=make_skill_doc(
+            id=skill_id,
+            name="Tide Step",
+            trigger=CROWD,
+            provenance={"motif_id": CROWD, "event_ids": ["event:1"], "prompt_hash": "sha256:8f1c0b2d4e6a7931"},
+        ),
+        motif_id=CROWD,
+        crossing_json={},
+        prompt_hash="sha256:8f1c0b2d4e6a7931",
+    )
+    session.add(row)
+    await session.commit()
+    return row
+
+
+@pytest.fixture(autouse=True)
+def fresh_link_state() -> Generator[None]:
+    """The delivery cache is process-lifetime state; a test must not inherit another's."""
+    link_service.reset()
+    yield
+    link_service.reset()
+
+
+@pytest.fixture
+def crowd_engine() -> MotifEngine:
+    engine = MotifEngine(_crowd_motifs())
+    link_service.configure(engine)
+    return engine
+
+
+@pytest.fixture
+def actor(actor_factory: Callable[[], str]) -> str:
+    return actor_factory()
+
+
+class TestPipelineOrder:
+    async def test_it_calls_credit_then_motifs_then_invention(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[str] = []
+        real_credit = credit_service.ingest
+        real_batch = crowd_engine.ingest_batch
+
+        async def record_credit(db: AsyncSession, events: list[Event]) -> list[ProficiencyDelta]:
+            calls.append("credit")
+            return await real_credit(db, events)
+
+        async def record_batch(db: AsyncSession, events: Sequence[Event]) -> list[MotifCrossing]:
+            calls.append("motifs")
+            return await real_batch(db, events)
+
+        async def record_enqueue(_db: AsyncSession, _crossing: MotifCrossing) -> UUID:
+            calls.append("invention")
+            return uuid4()
+
+        monkeypatch.setattr(credit_service, "ingest", record_credit)
+        monkeypatch.setattr(crowd_engine, "ingest_batch", record_batch)
+        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
+
+        await link_service.ingest_events(session, _crossing_run(actor))
+
+        assert calls == ["credit", "motifs", "invention"]
+
+    async def test_a_batch_that_crosses_nothing_enqueues_nothing(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert crowd_engine is not None
+        enqueued: list[MotifCrossing] = []
+
+        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
+            enqueued.append(crossing)
+            return uuid4()
+
+        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
+
+        await link_service.ingest_events(session, _crossing_run(actor)[:2])
+
+        assert enqueued == []
+
+    async def test_an_empty_batch_is_a_no_op(self, session: AsyncSession, crowd_engine: MotifEngine) -> None:
+        assert crowd_engine is not None
+
+        assert await link_service.ingest_events(session, []) == []
+
+
+class TestGrantsReturned:
+    async def test_a_granted_skill_comes_back_as_an_actor_skill_pair(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert crowd_engine is not None
+        monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
+        await _grant_row(session, actor, "skill:tide-step")
+
+        granted = await link_service.ingest_events(session, _crossing_run(actor))
+
+        assert [(who, skill.id) for who, skill in granted] == [(actor, "skill:tide-step")]
+        assert isinstance(granted[0][1], Skill)
+
+    async def test_a_repeat_call_does_not_re_offer_a_grant_already_dispatched(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert crowd_engine is not None
+        monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
+        await _grant_row(session, actor, "skill:tide-step")
+
+        first = await link_service.ingest_events(session, _crossing_run(actor))
+        link_service.record_dispatch(actor, link_service.next_seq(), first[0][1].id)
+        second = await link_service.ingest_events(session, _crossing_run(actor))
+
+        assert second == []
+
+    async def test_another_actors_grant_is_not_offered_on_this_actors_batch(
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        assert crowd_engine is not None
+        monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
+        mine, theirs = actor_factory(), actor_factory()
+        await _grant_row(session, theirs, "skill:their-step")
+
+        granted = await link_service.ingest_events(session, _crossing_run(mine))
+
+        assert granted == []
+
+
+class TestAckCoverageGatesDelivery:
+    async def test_a_dispatched_grant_is_not_sent_until_an_ack_covers_its_seq(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert crowd_engine is not None
+        monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
+        await _grant_row(session, actor, "skill:tide-step")
+        await link_service.ingest_events(session, _crossing_run(actor))
+        seq = link_service.next_seq()
+        link_service.record_dispatch(actor, seq, "skill:tide-step")
+
+        assert await link_service.undelivered_grants(session, [actor]) != []
+
+        link_service.apply_ack(seq)
+
+        assert await link_service.undelivered_grants(session, [actor]) == []
+
+    async def test_an_ack_short_of_the_grants_seq_leaves_it_undelivered(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert crowd_engine is not None
+        monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
+        await _grant_row(session, actor, "skill:tide-step")
+        await link_service.ingest_events(session, _crossing_run(actor))
+        earlier = link_service.next_seq()
+        seq = link_service.next_seq()
+        link_service.record_dispatch(actor, seq, "skill:tide-step")
+
+        link_service.apply_ack(earlier)
+
+        assert await link_service.undelivered_grants(session, [actor]) != []
+
+    async def test_the_outbound_seq_is_monotonic_across_the_process(self) -> None:
+        first = link_service.next_seq()
+        second = link_service.next_seq()
+
+        assert second == first + 1
+        assert first >= 1
+
+
+class TestReplayIdempotency:
+    async def test_a_replayed_batch_does_not_double_apply_motif_state(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The link buffer guarantees at-least-once delivery: a lost ack + reconnect
+        replays the identical batch (same event ids). The motif tracker and window
+        must see that as a no-op the second time, the same way credit already does.
+        """
+        enqueued: list[MotifCrossing] = []
+
+        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
+            enqueued.append(crossing)
+            return uuid4()
+
+        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
+
+        events = _crossing_run(actor)
+        await link_service.ingest_events(session, events)
+        assert len(enqueued) == 1
+        state_after_first = crowd_engine._tracker.get(actor, CROWD)
+
+        await link_service.ingest_events(session, events)
+
+        assert len(enqueued) == 1
+        assert crowd_engine._tracker.get(actor, CROWD) == state_after_first
+
+    async def test_a_within_batch_duplicate_event_id_does_not_double_apply_motif_state(
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """``credit_service.ingest`` already collapses two ``Event`` objects that
+        share an id within one call to a single ``ProficiencyDelta``. The dedup
+        filter downstream of it has to match that same collapse -- by consumed
+        count, not by set membership -- or a within-batch duplicate id slips
+        both copies past the filter and folds the duplicate into the motif
+        engine a second time.
+        """
+        enqueued: list[MotifCrossing] = []
+
+        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
+            enqueued.append(crossing)
+            return uuid4()
+
+        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
+
+        clean_actor, duped_actor = actor_factory(), actor_factory()
+        clean_events = _crossing_run(clean_actor)
+        duped_events = _crossing_run(duped_actor)
+
+        await link_service.ingest_events(session, clean_events)
+        await link_service.ingest_events(session, [*duped_events, duped_events[0]])
+
+        assert len(enqueued) == 2
+        assert crowd_engine._tracker.get(duped_actor, CROWD) == crowd_engine._tracker.get(clean_actor, CROWD)
+
+
+class TestGrantsSessionHygiene:
+    async def test_ingest_events_does_not_leave_the_session_idle_in_transaction(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert crowd_engine is not None
+        monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
+
+        await link_service.ingest_events(session, _crossing_run(actor)[:1])
+
+        assert _in_transaction(session) is False
+
+    async def test_undelivered_grants_does_not_leave_the_session_idle_in_transaction(
+        self, session: AsyncSession, actor: str
+    ) -> None:
+        """Regression for the ``hello`` path: with no ``GrantedSkill`` row for any
+        actor yet, ``actors_with_undelivered_grants`` returns an empty list, and
+        ``_grants`` used to short-circuit on that before ever reaching its commit --
+        leaving the select ``actors_with_undelivered_grants`` itself issued idle in
+        an open transaction for the rest of the connection's life.
+        """
+        actors = await link_service.actors_with_undelivered_grants(session)
+
+        await link_service.undelivered_grants(session, actors)
+
+        assert _in_transaction(session) is False
+
+
+def _in_transaction(session: AsyncSession) -> bool:
+    """Whether ``session`` has an open transaction, bypassing the project's local
+    ``AsyncSession`` stub -- which, being a deliberately narrow typed surface
+    (``stubs/sqlalchemy/ext/asyncio/__init__.pyi``), never declared this method.
+    """
+    return bool(cast(Any, session).in_transaction())
+
+
+async def _no_enqueue(_session: AsyncSession, _crossing: MotifCrossing) -> UUID:
+    """Stand in for the invention job runner: A5's pipeline is not what these tests pin."""
+    return uuid4()

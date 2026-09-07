@@ -55,7 +55,7 @@ from isekai_oracle.db.session import PoolConfig, create_db_engine, create_sessio
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.services import actor_window_service
+from isekai_oracle.services import actor_window_service, link_service
 from isekai_oracle.services.motif_tracker_service import load_all
 
 logger = logging.getLogger(__name__)
@@ -115,8 +115,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     # Reload motif tracker state: an oracle restart must not reset every
     # actor's progress toward a crossing (issue #33), nor drop the events a
-    # half-finished pattern still needs (issue #44). Nothing reads this engine
-    # yet -- the live event stream that will is C1's job, not this one's.
+    # half-finished pattern still needs (issue #44). C1's link is what reads
+    # this engine, and it must read *this* one -- a second, empty engine would
+    # silently reset every actor on the first connection after a restart.
     try:
         async with app.state.async_session_maker() as session:
             persisted = await load_all(session)
@@ -124,6 +125,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.motif_engine = MotifEngine(load_shipped_motifs())
         app.state.motif_engine.seed(persisted)
         app.state.motif_engine.seed_windows(persisted_windows)
+        link_service.configure(app.state.motif_engine)
         logger.info("Motif tracker state reloaded: %d pairs", len(persisted))
         logger.info("Actor window state reloaded: %d actors", len(persisted_windows))
     except Exception as exc:

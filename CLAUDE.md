@@ -39,6 +39,13 @@ cross-cutting config.
 
 - Godot: `~/.local/bin/godot` (4.7.2 stable official). Headless runs need no
   editor. Lint: `gdlint`, `gdformat` (uv tool). Tests: gdUnit4, headless.
+- gdUnit4 must be run exactly as
+  `godot --headless --path game -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests`.
+  Without `--ignoreHeadlessMode` the runner never exits under `--headless`; a
+  session that backgrounds it and waits for a notification hangs forever. Run
+  it in the foreground with a timeout, never in the background. After merging
+  main into a branch, run `godot --headless --path game --import` once first,
+  or a new `class_name` from the merge fails to resolve.
 - Playtest capture (a scripted run, as frames — needs a display, not headless):
   `godot --path game res://tools/play/play_main.tscn --write-movie <dir>/f.png --fixed-fps 30 --quit-after 420`
 - Oracle: `uv`, `ruff check`, `mypy --strict`, `pytest`. Postgres in a local

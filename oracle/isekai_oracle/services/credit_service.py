@@ -192,6 +192,7 @@ def _credit_event(event: Event, use_count: float) -> ProficiencyDelta:
     return ProficiencyDelta(
         actor=event.actor,
         verb=event.verb,
+        event_id=event.id,
         use_count=total,
         proficiency=proficiency_from_use_count(total),
         credit=credit,
@@ -203,7 +204,10 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
 
     Idempotent on ``event.id``: a replayed event is skipped entirely, credits
     nothing, and increments no metric. Returns one delta per *credited* event,
-    in per-actor ``t_ms`` order.
+    in per-actor ``t_ms`` order -- each delta's ``event_id`` is what lets a
+    caller recover exactly which input events were newly credited (as opposed
+    to a within-batch or cross-call duplicate), for folding into a downstream
+    consumer that has no idempotency guarantee of its own.
 
     Ledger claims happen first, in a canonical ``event.id`` sort — independent
     of the per-actor ``t_ms`` order used below to build ``surviving`` — so two

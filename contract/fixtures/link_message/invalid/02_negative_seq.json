@@ -1,0 +1,9 @@
+{
+  "_reason": "seq is monotonic per direction starting at 1, so -1 can never name a position in either stream",
+  "type": "hello",
+  "seq": -1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0
+  }
+}

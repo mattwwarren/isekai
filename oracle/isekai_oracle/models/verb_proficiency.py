@@ -55,6 +55,12 @@ class ProficiencyDelta(VerbProficiencyBase):
     contributed (``w_outcome * w_difficulty``). A consumer summing ``credit``
     over a batch reconstructs the change; a consumer reading ``use_count`` sees
     the running total.
+
+    ``event_id`` names the event this delta was credited for -- one delta per
+    surviving (non-duplicate) event, so a caller can recover exactly which
+    input events ``ingest`` actually credited, and filter a duplicate event
+    out of any downstream fold that isn't itself idempotent by event id.
     """
 
+    event_id: str
     credit: float

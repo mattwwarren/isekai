@@ -1,0 +1,7 @@
+{
+  "type": "ack",
+  "seq": 4,
+  "payload": {
+    "seq": 3
+  }
+}

@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -563,6 +563,61 @@ class TestRedriveRacingAGenuinelyInFlightWorker:
         job = await _reload(session, job_id)
         assert job.status == JobStatus.GRANTED
         assert await _skill_count(session, "player:live-race") == 1
+
+
+class _ConcurrencyProbe:
+    """Counts how many model calls are in flight at once, and parks each one.
+
+    Parking is what makes the count meaningful: a client that returns
+    immediately would never have two calls overlap even with no cap at all, so
+    the probe holds every admitted caller until the test releases them.
+    """
+
+    def __init__(self, response: str) -> None:
+        self._response = response
+        self.in_flight = 0
+        self.peak = 0
+        self.release = asyncio.Event()
+
+    async def complete(self, _prompt: str) -> str:
+        self.in_flight += 1
+        self.peak = max(self.peak, self.in_flight)
+        await self.release.wait()
+        self.in_flight -= 1
+        return self._response
+
+
+async def _wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
+    async with asyncio.timeout(timeout):
+        while not predicate():
+            await asyncio.sleep(0.01)
+
+
+class TestReconnectFanOutIsCapped:
+    """A reconnect replay can cross five motifs at once; the model sees two at a time."""
+
+    @pytest.mark.asyncio
+    async def test_five_crossings_produce_five_rows_but_at_most_two_model_calls(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert accept_both_tiers is not None
+        crossings = 5
+        probe = _serve(monkeypatch, _ConcurrencyProbe(valid_response()))
+
+        for index in range(crossings):
+            await service.enqueue(
+                session, make_crossing(actor=f"player:fanout-{index}", motif_id=GRANTABLE_MOTIF, difficulty_tier=1)
+            )
+
+        try:
+            await _wait_until(lambda: probe.in_flight >= service.MAX_INVENTION_JOBS_IN_FLIGHT)
+            result = await session.execute(select(func.count()).select_from(InventionJob))
+            assert int(result.scalar_one()) == crossings
+        finally:
+            probe.release.set()
+            await service.drain_jobs()
+
+        assert probe.peak == service.MAX_INVENTION_JOBS_IN_FLIGHT
 
 
 class TestPromptHashCommitReleasesItsConnection:

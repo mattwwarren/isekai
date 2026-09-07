@@ -20,6 +20,7 @@ from isekai_oracle.contract.decay import DecayDebt, DecayDistribution
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER
 from isekai_oracle.contract.motif import Motif
 from isekai_oracle.contract.skill import Skill
 
@@ -28,7 +29,16 @@ SCHEMA_DIR = CONTRACT_ROOT / "schema"
 FIXTURE_DIR = CONTRACT_ROOT / "fixtures"
 
 SCHEMA_BASE_URI = "https://isekai.invalid/contract/"
-DOC_TYPES = ("event", "motif", "effect", "skill", "floor", "decay_debt", "decay_distribution")
+DOC_TYPES = (
+    "event",
+    "motif",
+    "effect",
+    "skill",
+    "floor",
+    "decay_debt",
+    "decay_distribution",
+    "link_message",
+)
 FIXTURE_KINDS = ("valid", "invalid")
 SCHEMA_NAMES = ("common", *DOC_TYPES)
 
@@ -40,6 +50,7 @@ _ADAPTERS: dict[str, TypeAdapter[Any]] = {
     "floor": TypeAdapter(Floor),
     "decay_debt": TypeAdapter(DecayDebt),
     "decay_distribution": TypeAdapter(DecayDistribution),
+    "link_message": LINK_MESSAGE_ADAPTER,
 }
 
 
