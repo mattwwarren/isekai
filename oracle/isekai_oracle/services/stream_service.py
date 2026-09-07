@@ -22,11 +22,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from isekai_oracle.core.logging import get_logging_context
 
 LOGGER = logging.getLogger(__name__)
+
+StreamEventName = Literal["grant", "evolution", "decay"]
+"""The three lifecycle moments this module fans out. Typed so a typo at a call
+site is a mypy error rather than a listener name the browser never fires."""
 
 StreamEvent = tuple[str, dict[str, Any]]
 """One frame's ``(event name, payload)``, kept as a tuple so the queue carries
@@ -70,7 +74,7 @@ def unsubscribe(actor: str, queue: asyncio.Queue[StreamEvent]) -> None:
     )
 
 
-def broadcast(actor: str, event: str, payload: dict[str, Any]) -> None:
+def broadcast(actor: str, event: StreamEventName, payload: dict[str, Any]) -> None:
     """Hand one event to every queue watching ``actor``.
 
     Synchronous and non-blocking (``put_nowait`` on an unbounded queue), which
