@@ -36,6 +36,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -452,18 +453,29 @@ async def _accept(
 ) -> None:
     """Activate the motif and close the job in one transaction, if the claim still holds.
 
-    The claim is checked *before* the ``MinedMotif`` row is added -- and rolled
-    back rather than committed when it affects zero rows -- for the reason
+    The claim is checked *before* the ``MinedMotif`` row is added -- via the
+    non-committing form of ``_claim_terminal``, so the UPDATE and the INSERT
+    share one transaction and one trailing commit -- for the reason
     ``invention.service._grant`` gives: an active motif nobody can trace back to
     an accepted job, or a job claiming an acceptance with no motif behind it,
-    are both worse than the whole thing failing and being re-driven.
+    are both worse than the whole thing failing and being re-driven. Two
+    separate commits would let a crash land exactly in the gap between them.
+
+    The partial unique index on ``mined_motif.motif_id`` can still lose a race
+    to a *different* job's acceptance of the same id between this session's
+    claim and its commit. That is not the claim being stolen -- the job is
+    still, correctly, ``running`` here -- so it is handled separately: the
+    insert's ``IntegrityError`` rolls back the whole transaction (the claim
+    included) and the job is re-claimed as a dropped duplicate instead, rather
+    than left ``accepted`` with no row to show for it.
 
     ``link_service.add_mined_motif`` is called only after the commit. The engine
     is process memory and cannot be rolled back, so telling it about a motif
     whose row did not land would leave this process scoring a motif no restart
     would ever reload.
     """
-    if not await _claim_terminal(session, dataclasses.replace(terminal, status=MiningJobStatus.ACCEPTED, error=None)):
+    accepted = dataclasses.replace(terminal, status=MiningJobStatus.ACCEPTED, error=None)
+    if not await _claim_terminal(session, accepted, commit=False):
         LOGGER.warning("mining_job_claim_lost", extra=context)
         return
 
@@ -479,7 +491,19 @@ async def _accept(
             status=MinedMotifStatus.ACTIVE,
         )
     )
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        duplicate = dataclasses.replace(
+            terminal, status=MiningJobStatus.DROPPED, error=f"{motif.id} lost a race to another acceptance"
+        )
+        if await _claim_terminal(session, duplicate):
+            mined_motifs_total.labels(outcome="duplicate").inc()
+            LOGGER.info("mined_motif_duplicate", extra=context | {"motif_id": motif.id, "actor": acceptance.actor})
+        else:
+            LOGGER.warning("mining_job_claim_lost", extra=context)
+        return
 
     link_service.add_mined_motif(acceptance.compiled)
     mined_motifs_total.labels(outcome="accepted").inc()
@@ -514,12 +538,17 @@ _TERMINAL_OUTCOMES = {
 _DUPLICATE_OUTCOME = ("duplicate", "mined_motif_duplicate")
 
 
-async def _claim_terminal(session: AsyncSession, terminal: _Terminal) -> bool:
+async def _claim_terminal(session: AsyncSession, terminal: _Terminal, *, commit: bool = True) -> bool:
     """Move the job from ``running`` to a terminal status, if this task still owns the claim.
 
     A compare-and-swap, not a blind write: a claim a redrive stole has already
     moved on, so this affects zero rows and the caller must not treat its own
     outcome as having landed. Returns whether it did.
+
+    ``commit=False`` leaves a successful claim uncommitted, for a caller
+    (``_accept``) that has more writes to make in the same transaction -- a
+    failed claim always rolls back regardless, since there is nothing there
+    worth keeping open.
     """
     result = await session.execute(
         update(MiningJob)
@@ -535,7 +564,8 @@ async def _claim_terminal(session: AsyncSession, terminal: _Terminal) -> bool:
     if result.rowcount != 1:
         await session.rollback()
         return False
-    await session.commit()
+    if commit:
+        await session.commit()
     return True
 
 

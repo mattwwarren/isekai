@@ -763,3 +763,127 @@ class TestConcurrency:
         await asyncio.gather(mining_service.run_job(job.id), mining_service.run_job(job.id))
 
         assert len(await _mined_rows(session, owner)) == 1
+
+    @pytest.mark.asyncio
+    async def test_two_jobs_racing_the_same_motif_id_leave_the_loser_dropped(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """A TOCTOU the app-level dedupe cannot see: two *different* jobs, each with a clean
+        dedupe check at the moment it ran, answer with the same id at close to the same instant.
+        Only the partial unique index on ``mined_motif.motif_id`` can pick a winner.
+
+        Regression test for the hole ``_accept``'s two-commit split left open: the loser's
+        insert raising ``IntegrityError`` must land the job ``dropped``, not leave it
+        ``accepted`` with no ``MinedMotif`` row to show for it.
+        """
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner_a, owner_b = actor(), actor()
+        window_json = [event.model_dump(mode="json") for event in mining_events()]
+        job_a = MiningJob(actor=owner_a, world=WORLD, window_json=window_json, status=MiningJobStatus.QUEUED)
+        job_b = MiningJob(actor=owner_b, world=WORLD, window_json=window_json, status=MiningJobStatus.QUEUED)
+        session.add(job_a)
+        session.add(job_b)
+        await session.commit()
+        await session.refresh(job_a)
+        await session.refresh(job_b)
+        # Captured before either reload: the first reload's `expire_all` also expires
+        # the *other* job's still-unread attributes, `id` included, and reading an
+        # expired attribute outside of an awaited call is its own `MissingGreenlet`.
+        job_a_id, job_b_id = job_a.id, job_b.id
+
+        with capture_logs(logging.getLogger(mining_service.__name__), logging.INFO) as records:
+            await asyncio.gather(mining_service.run_job(job_a_id), mining_service.run_job(job_b_id))
+
+        # Read immediately, not kept as ORM objects: `_reload`'s `expire_all` blanket-expires
+        # the whole identity map, so a second `_reload` would silently invalidate the first
+        # object's attributes again before they were ever read.
+        status_a = (await _reload(session, job_a_id)).status
+        status_b = (await _reload(session, job_b_id)).status
+        assert {status_a, status_b} == {MiningJobStatus.ACCEPTED, MiningJobStatus.DROPPED}
+
+        result = await session.execute(select(MinedMotif).where(col(MinedMotif.motif_id) == NOVEL_DOC["id"]))
+        rows = list(result.scalars().all())
+        assert [row.status for row in rows] == [MinedMotifStatus.ACTIVE]
+
+        assert "mined_motif_duplicate" in logged_events(records)
+        assert "mining_job_claim_lost" not in logged_events(records)
+
+
+class _ParkedClient:
+    """A model client that reports it started, then waits to be released.
+
+    Mirrors ``test_invention_service.py``'s helper of the same name: used to hold
+    a job task genuinely mid-flight -- parked between its ``running`` commit and
+    its terminal write -- so a test can land a redrive on the same row while that
+    task is still, provably, running.
+    """
+
+    def __init__(self, response: str) -> None:
+        self._response = response
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def complete(self, _prompt: str) -> str:
+        self.started.set()
+        await self.release.wait()
+        return self._response
+
+
+class TestRedriveRacingAGenuinelyInFlightWorker:
+    @pytest.mark.asyncio
+    async def test_a_redrive_landing_mid_flight_still_accepts_only_once(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``_accept``'s claim-lost branch, previously untested (cycle 1 review).
+
+        A redrive resets the row to ``queued`` while the original task is still genuinely
+        working -- parked inside its model call, the same way
+        ``test_invention_service.py::test_a_redrive_landing_mid_flight_still_grants_only_once``
+        holds invention's equivalent race open. A second task then claims and runs the whole
+        pipeline concurrently with the first; exactly one of them may reach ``_accept``, and the
+        other must land ``mining_job_claim_lost``, not a second ``MinedMotif`` row.
+        """
+        client = _ParkedClient(json.dumps(NOVEL_DOC))
+        monkeypatch.setattr(mining_service, "default_model_client", lambda: client)
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await client.started.wait()
+
+        with capture_logs(logging.getLogger(mining_service.__name__), logging.INFO) as records:
+            try:
+                assert await mining_service.redrive_unfinished(session) == 1
+            finally:
+                client.release.set()
+                await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.ACCEPTED
+        assert len(await _mined_rows(session, owner)) == 1
+        assert "mining_job_claim_lost" in logged_events(records)
+
+    @pytest.mark.asyncio
+    async def test_a_redrive_landing_mid_flight_during_a_rejection_logs_the_lost_claim(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The same race, through ``_finish``'s claim-lost branch instead of ``_accept``'s.
+
+        Answered with a reply that gets rejected rather than accepted, so both the winner
+        and the loser take the non-accepting path -- the loser must still log
+        ``mining_job_claim_lost``, the branch ``_finish`` had no coverage of before this.
+        """
+        client = _ParkedClient("not json at all")
+        monkeypatch.setattr(mining_service, "default_model_client", lambda: client)
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await client.started.wait()
+
+        with capture_logs(logging.getLogger(mining_service.__name__), logging.INFO) as records:
+            try:
+                assert await mining_service.redrive_unfinished(session) == 1
+            finally:
+                client.release.set()
+                await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
+        assert "mining_job_claim_lost" in logged_events(records)
