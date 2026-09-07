@@ -17,17 +17,22 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Sequence
-from uuid import UUID
+from typing import cast
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
-from isekai_oracle.core.metrics import model_call_latency_seconds, model_calls_total
+from isekai_oracle.core.metrics import (
+    model_call_latency_seconds,
+    model_call_persist_failures_total,
+    model_calls_total,
+)
 from isekai_oracle.invention import model_calls, service
 from isekai_oracle.invention.client import ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient
@@ -114,6 +119,11 @@ def _latency_count() -> float:
             if sample.name.endswith("_count"):
                 return float(sample.value)
     return 0.0
+
+
+def _persist_failure_count() -> float:
+    value: float = model_call_persist_failures_total._value.get()
+    return value
 
 
 @pytest.fixture
@@ -279,6 +289,39 @@ class TestMetricsAndLogging:
         assert logged_number(logged[0], "attempt") == 1
         assert logged_text(logged[0], "outcome") == ModelCallOutcome.OK.value
         assert logged_number(logged[0], "latency_ms") >= 0.0
+
+
+class TestPersistFailureIsNeverMistakenForATransportFailure:
+    @pytest.mark.asyncio
+    async def test_a_persist_failure_after_a_successful_call_still_returns_the_answer(self) -> None:
+        """The model answered; the audit write then failed. The caller must see the
+        answer, not the write's exception and not a retry -- see ``_record``'s
+        docstring for why the two are never allowed to be confused."""
+
+        def _broken_session_maker() -> AsyncSession:
+            msg = "db unavailable"
+            raise RuntimeError(msg)
+
+        recorder = RecordingModelClient(
+            StubClient(valid_response()),
+            CallProvenance(
+                job_id=uuid4(),
+                client_kind=ModelCallClientKind.STUB,
+                motif_id=MOTIF_ID,
+                event_ids=EVENT_IDS,
+                prompt_hash=PROMPT_HASH,
+            ),
+            session_maker=cast("async_sessionmaker[AsyncSession]", _broken_session_maker),
+        )
+        before = _persist_failure_count()
+
+        with capture_logs(model_calls.LOGGER, level=logging.ERROR) as records:
+            assert await recorder.complete(PROMPT) == valid_response()
+
+        logged = [record for record in records if record.getMessage() == "model_call_persist_failed"]
+        assert len(logged) == 1
+        assert logged_text(logged[0], "outcome") == ModelCallOutcome.OK.value
+        assert _persist_failure_count() == before + 1
 
 
 class TestTheWholeJobPathRecordsEveryAttempt:

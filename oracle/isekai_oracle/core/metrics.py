@@ -186,4 +186,11 @@ model_call_latency_seconds = Histogram(
     buckets=[0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0],
 )
 
+# No labels: this is a fault condition, not a business dimension, so nothing
+# needs to be sliced by it.
+model_call_persist_failures_total = Counter(
+    "model_call_persist_failures_total",
+    "Failed writes of a model_call provenance row",
+)
+
 metrics_app = make_asgi_app()

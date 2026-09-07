@@ -41,7 +41,11 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.core.metrics import model_call_latency_seconds, model_calls_total
+from isekai_oracle.core.metrics import (
+    model_call_latency_seconds,
+    model_call_persist_failures_total,
+    model_calls_total,
+)
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import parse
 from isekai_oracle.invention.client import LiveModelClient, ModelClient, RecordedModelClient
@@ -171,29 +175,53 @@ class RecordingModelClient:
         return raw
 
     async def _record(self, prompt: str, response: str | None, outcome: ModelCallOutcome, elapsed: float) -> None:
+        """Write the provenance row, then the metric and log line that depend on it landing.
+
+        The write is its own try/except, deliberately not covered by
+        ``complete``'s: a persistence failure is not a transport failure, and
+        must never be mistaken for one by the retry loop wrapping this class --
+        raising here would replace a real transport exception with this one on
+        the failure path, or discard an already-successful ``raw`` answer on
+        the success path. Either way the caller's actual outcome is reported
+        untouched; a broken audit write is surfaced only through the log line
+        and counter below.
+        """
         self.last_outcome = outcome
         provenance = self._provenance
         latency_ms = elapsed * 1000.0
 
-        session_maker = self._session_maker or db_session.async_session_maker
-        async with session_maker() as session:
-            session.add(
-                ModelCall(
-                    job_id=provenance.job_id,
-                    client_kind=provenance.client_kind,
-                    model=provenance.model,
-                    base_url=provenance.base_url,
-                    prompt_hash=provenance.prompt_hash,
-                    prompt=prompt,
-                    response=response,
-                    latency_ms=latency_ms,
-                    outcome=outcome,
-                    attempt=self.attempts,
-                    motif_id=provenance.motif_id,
-                    event_ids=list(provenance.event_ids),
+        try:
+            session_maker = self._session_maker or db_session.async_session_maker
+            async with session_maker() as session:
+                session.add(
+                    ModelCall(
+                        job_id=provenance.job_id,
+                        client_kind=provenance.client_kind,
+                        model=provenance.model,
+                        base_url=provenance.base_url,
+                        prompt_hash=provenance.prompt_hash,
+                        prompt=prompt,
+                        response=response,
+                        latency_ms=latency_ms,
+                        outcome=outcome,
+                        attempt=self.attempts,
+                        motif_id=provenance.motif_id,
+                        event_ids=list(provenance.event_ids),
+                    )
                 )
+                await session.commit()
+        except Exception:
+            model_call_persist_failures_total.inc()
+            LOGGER.exception(
+                "model_call_persist_failed",
+                extra={
+                    **get_logging_context(),
+                    "job_id": str(provenance.job_id),
+                    "attempt": self.attempts,
+                    "outcome": outcome.value,
+                },
             )
-            await session.commit()
+            return
 
         model_calls_total.labels(outcome=outcome.value).inc()
         model_call_latency_seconds.observe(elapsed)
