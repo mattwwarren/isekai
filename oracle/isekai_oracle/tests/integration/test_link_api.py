@@ -29,7 +29,7 @@ from isekai_oracle.main import app
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.services import credit_service, link_service
+from isekai_oracle.services import credit_service, link_service, stream_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_event
 
@@ -113,8 +113,10 @@ async def link_app(engine: AsyncEngine, session_maker: async_sessionmaker[AsyncS
     app.dependency_overrides[get_session] = get_session_override
     link_service.configure(MotifEngine(load_shipped_motifs()))
     link_service.reset()
+    stream_service.reset()
     yield app
     link_service.reset()
+    stream_service.reset()
     app.dependency_overrides.clear()
 
 
@@ -351,3 +353,40 @@ class TestGrantDelivery:
         assert grant["type"] == "grant"
         assert grant["payload"]["actor"] == actor
         assert grant["payload"]["skill"]["id"] == "skill:tide-step"
+
+
+class TestGrantsReachTheViewer:
+    """The same dispatch that writes a grant into the socket also fans it out (C5).
+
+    Spied rather than driven through a second real connection: the SSE route
+    and this suite's ``LinkSocket`` would need two different transports, and
+    what is being pinned here is that the link's dispatch path calls the
+    fan-out at all -- ``test_stream_api`` owns what the stream then does with
+    it.
+    """
+
+    async def test_a_dispatched_grant_is_broadcast_to_the_actors_stream(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        broadcasts: list[tuple[str, str, dict[str, Any]]] = []
+        monkeypatch.setattr(
+            stream_service,
+            "broadcast",
+            lambda name, event, payload: broadcasts.append((name, event, payload)),
+        )
+        await _grant_row(session, actor, "skill:tide-step")
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            await socket.receive_json()
+            await socket.receive_json()
+
+        assert [(name, event) for name, event, _payload in broadcasts] == [(actor, "grant")]
+        payload = broadcasts[0][2]
+        assert payload["actor"] == actor
+        assert payload["skill"]["id"] == "skill:tide-step"

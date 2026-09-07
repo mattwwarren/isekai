@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -36,9 +36,11 @@ from isekai_oracle.invention import service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.tracker import MotifCrossing
+from isekai_oracle.services import stream_service
 from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill_doc
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, make_crossing, verdict
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
+from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 MALFORMED_MOTIF = "parry_then_strike"
@@ -664,3 +666,78 @@ class TestPromptHashCommitReleasesItsConnection:
             await probe_engine.dispose()
 
         assert client.probed
+
+
+@pytest.fixture(autouse=True)
+def fresh_stream_state() -> Generator[None]:
+    """The queue map is process-lifetime state; a test must not inherit another's."""
+    stream_service.reset()
+    yield
+    stream_service.reset()
+
+
+@pytest.fixture
+def recorded_broadcasts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Every ``(actor, event)`` the grant path fanned out to the tree viewer."""
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        stream_service, "broadcast", lambda actor, event, _payload: calls.append((actor, event))
+    )
+    return calls
+
+
+@pytest.fixture
+def accept_everything(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(ACCEPTED, 0.01))
+
+
+@pytest.fixture
+def serve_a_valid_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "default_model_client", lambda: StubClient(valid_response()))
+
+
+@pytest.mark.usefixtures("accept_everything", "serve_a_valid_response")
+class TestGrantsReachTheViewer:
+    """Which grants the tree viewer is told about, and under which name (C5).
+
+    ``skill_service`` never grants -- ``invention.service._grant`` is the only
+    place a ``GrantedSkill`` row is written, for both generations -- so the
+    'evolution' fan-out lives here, gated on the job's ``parent_skill_id``.
+    """
+
+    @pytest.mark.asyncio
+    async def test_an_evolution_grant_is_broadcast_as_an_evolution(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory, recorded_broadcasts: list[tuple[str, str]]
+    ) -> None:
+        parent = await grant_skill("player:evolve-stream")
+
+        await service.enqueue_evolution(session, parent, _fire("player:evolve-stream"))
+        await service.drain_jobs()
+
+        assert recorded_broadcasts == [("player:evolve-stream", "evolution")]
+
+    @pytest.mark.asyncio
+    async def test_a_first_generation_grant_is_not_broadcast_as_an_evolution(
+        self, session: AsyncSession, recorded_broadcasts: list[tuple[str, str]]
+    ) -> None:
+        """The link's own dispatch carries a first grant to the viewer; this path must not double it."""
+        await _run_one(session, actor="player:first-stream")
+
+        assert recorded_broadcasts == []
+
+    @pytest.mark.asyncio
+    async def test_a_rejected_evolution_is_not_broadcast(
+        self,
+        session: AsyncSession,
+        grant_skill: GrantSkillFactory,
+        recorded_broadcasts: list[tuple[str, str]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Only a grant that actually won its claim is a grant the viewer should draw."""
+        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(HARMFUL, 5.0))
+        parent = await grant_skill("player:rejected-stream")
+
+        await service.enqueue_evolution(session, parent, _fire("player:rejected-stream"))
+        await service.drain_jobs()
+
+        assert recorded_broadcasts == []
