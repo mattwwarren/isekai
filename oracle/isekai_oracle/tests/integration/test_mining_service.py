@@ -1,0 +1,684 @@
+"""The mining pipeline end to end against real Postgres (RFC 0001 C3).
+
+Two halves, the same split ``test_invention_service.py`` keeps. The
+fixture-flow test monkeypatches nothing: the capture is read by prompt hash the
+way a live capture would be (D-LLM), and the compiler and the dedupe both run
+for real. The state-machine tests serve a stub, because what they pin is the
+runner's own decisions -- what is retried, what is dropped, what a lost claim
+does -- and not the content of any capture.
+
+All of it lives here rather than in ``tests/unit`` because every terminal
+transition is a row: ``tests/unit/conftest`` refuses a database session.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable, Iterator
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
+
+from isekai_oracle.contract.event import Event
+from isekai_oracle.invention import service as invention_service
+from isekai_oracle.models.actor_mining_state import ActorMiningState
+from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
+from isekai_oracle.models.mining_job import MiningJob, MiningJobStatus
+from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
+from isekai_oracle.motifs.engine import MotifEngine
+from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.services import link_service, mining_service
+from isekai_oracle.tests.helpers.events import make_event
+from isekai_oracle.tests.helpers.invention import StubClient
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
+from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_document, mining_events, mining_response
+
+WORLD = "mining-world"
+
+NOVEL_DOC: dict[str, Any] = {
+    "id": "mined:sprint_then_jump",
+    "kind": "sequence",
+    "window_ms": 2500,
+    "threshold": 4,
+    "decay_half_life_s": 150,
+    "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump"}], "max_gap_ms": 800},
+}
+
+SHIPPED_PATTERN_DOC: dict[str, Any] = {
+    "id": "mined:rolling_punish",
+    "kind": "sequence",
+    "window_ms": 2000,
+    "threshold": 12,
+    "decay_half_life_s": 120,
+    "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_ms": 500},
+}
+
+
+def actor() -> str:
+    return f"player:{uuid4().hex[:8]}"
+
+
+def window(count: int) -> list[Event]:
+    """A synthetic window of ``count`` events, for the scheduling gate only."""
+    return [make_event(id=f"event:{index:04d}", t_ms=index * 100, verb="dodge") for index in range(count)]
+
+
+@pytest.fixture
+def serve_motif(monkeypatch: pytest.MonkeyPatch) -> Callable[..., StubClient]:
+    def _serve(*script: str | Exception) -> StubClient:
+        client = StubClient(*script)
+        monkeypatch.setattr(mining_service, "default_model_client", lambda: client)
+        return client
+
+    return _serve
+
+
+@pytest.fixture
+def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def instant(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(invention_service, "SLEEP", instant)
+
+
+@pytest.fixture(autouse=True)
+def configured_engine() -> Iterator[MotifEngine]:
+    """``add_mined_motif`` reaches the process-lifetime engine; a suite needs its own."""
+    engine = MotifEngine(load_shipped_motifs())
+    link_service.configure(engine)
+    yield engine
+    link_service.reset()
+
+
+async def _reload(session: AsyncSession, job_id: UUID) -> MiningJob:
+    session.expire_all()
+    job: MiningJob | None = await session.get(MiningJob, job_id)
+    assert job is not None
+    return job
+
+
+async def _mined_rows(session: AsyncSession, owner: str) -> list[MinedMotif]:
+    result = await session.execute(
+        select(MinedMotif).where(col(MinedMotif.actor) == owner).order_by(col(MinedMotif.motif_id))
+    )
+    return list(result.scalars().all())
+
+
+async def _job_count(session: AsyncSession, owner: str) -> int:
+    result = await session.execute(select(func.count()).select_from(MiningJob).where(col(MiningJob.actor) == owner))
+    return int(result.scalar_one())
+
+
+async def _mining_state(session: AsyncSession, owner: str) -> ActorMiningState | None:
+    return await session.get(ActorMiningState, owner)
+
+
+class TestSchema:
+    """Every new table round-trips, and ``model_call`` still serves both pipelines."""
+
+    @pytest.mark.asyncio
+    async def test_a_mined_motif_row_round_trips(self, session: AsyncSession) -> None:
+        owner = actor()
+        session.add(
+            MinedMotif(
+                world=WORLD,
+                actor=owner,
+                motif_id=MINED_MOTIF_ID,
+                document=NOVEL_DOC,
+                source_window=["event:1", "event:2"],
+                prompt_hash="deadbeef",
+                status=MinedMotifStatus.ACTIVE,
+            )
+        )
+        await session.commit()
+
+        rows = await _mined_rows(session, owner)
+        assert [row.motif_id for row in rows] == [MINED_MOTIF_ID]
+        assert rows[0].document == NOVEL_DOC
+        assert rows[0].source_window == ["event:1", "event:2"]
+
+    @pytest.mark.asyncio
+    async def test_two_dropped_rows_may_share_a_motif_id(self, session: AsyncSession) -> None:
+        """The partial unique index gates ``active`` only: a rejected candidate is still audited."""
+        owner = actor()
+        for _ in range(2):
+            session.add(
+                MinedMotif(
+                    world=WORLD,
+                    actor=owner,
+                    motif_id="mined:collides",
+                    document=NOVEL_DOC,
+                    source_window=[],
+                    prompt_hash="deadbeef",
+                    status=MinedMotifStatus.DROPPED,
+                )
+            )
+        await session.commit()
+
+        assert len(await _mined_rows(session, owner)) == 2
+
+    @pytest.mark.asyncio
+    async def test_an_actor_mining_state_row_round_trips(self, session: AsyncSession) -> None:
+        owner = actor()
+        session.add(ActorMiningState(actor=owner, last_mined_t_ms=8_000))
+        await session.commit()
+
+        state = await _mining_state(session, owner)
+        assert state is not None
+        assert state.last_mined_t_ms == 8_000
+
+    @pytest.mark.asyncio
+    async def test_a_model_call_may_name_a_mining_job(self, session: AsyncSession) -> None:
+        job = MiningJob(actor=actor(), world=WORLD, window_json=[], status=MiningJobStatus.QUEUED)
+        session.add(job)
+        await session.commit()
+        await session.refresh(job)
+
+        session.add(
+            ModelCall(
+                job_id=None,
+                mining_job_id=job.id,
+                client_kind=ModelCallClientKind.STUB,
+                prompt_hash="deadbeef",
+                prompt="p",
+                response="r",
+                latency_ms=1.0,
+                outcome=ModelCallOutcome.OK,
+                attempt=1,
+                motif_id=MINED_MOTIF_ID,
+                event_ids=[],
+            )
+        )
+        await session.commit()
+
+        result = await session.execute(select(ModelCall).where(col(ModelCall.mining_job_id) == job.id))
+        row = result.scalar_one()
+        assert row.job_id is None
+
+    @pytest.mark.asyncio
+    async def test_a_model_call_may_still_name_an_invention_job(self, session: AsyncSession) -> None:
+        """The widened FK must not have cost the invention pipeline its own provenance."""
+        from isekai_oracle.tests.helpers.invention import _make_job
+        from isekai_oracle.models.invention_job import JobStatus
+
+        job_id = await _make_job(session, status=JobStatus.RUNNING)
+
+        session.add(
+            ModelCall(
+                job_id=job_id,
+                mining_job_id=None,
+                client_kind=ModelCallClientKind.STUB,
+                prompt_hash="deadbeef",
+                prompt="p",
+                response="r",
+                latency_ms=1.0,
+                outcome=ModelCallOutcome.OK,
+                attempt=1,
+                motif_id="dodge_then_strike",
+                event_ids=[],
+            )
+        )
+        await session.commit()
+
+        result = await session.execute(select(ModelCall).where(col(ModelCall.job_id) == job_id))
+        assert result.scalar_one().mining_job_id is None
+
+
+class TestMaybeSchedule:
+    @pytest.mark.asyncio
+    async def test_a_window_at_the_threshold_schedules_one_job(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+
+        job_id = await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS))
+        await mining_service.drain_jobs()
+
+        assert job_id is not None
+        assert await _job_count(session, owner) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_short_window_schedules_nothing(self, session: AsyncSession) -> None:
+        owner = actor()
+
+        job_id = await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS - 1))
+
+        assert job_id is None
+        assert await _job_count(session, owner) == 0
+
+    @pytest.mark.asyncio
+    async def test_an_empty_window_schedules_nothing(self, session: AsyncSession) -> None:
+        owner = actor()
+
+        assert await mining_service.maybe_schedule(session, owner, []) is None
+        assert await _job_count(session, owner) == 0
+
+    @pytest.mark.asyncio
+    async def test_it_does_not_schedule_a_second_job_while_one_is_in_flight(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """One mining call per actor at a time: the second window has nothing new to say yet."""
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+        events = window(mining_service.MINING_MIN_EVENTS)
+
+        first = await mining_service.maybe_schedule(session, owner, events)
+        second = await mining_service.maybe_schedule(session, owner, events)
+        await mining_service.drain_jobs()
+
+        assert first is not None
+        assert second is None
+        assert await _job_count(session, owner) == 1
+
+    @pytest.mark.asyncio
+    async def test_it_does_not_re_mine_a_window_it_has_already_mined(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """``last_mined_t_ms`` is what stops the same play being mined on every batch."""
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+        events = window(mining_service.MINING_MIN_EVENTS)
+
+        await mining_service.maybe_schedule(session, owner, events)
+        await mining_service.drain_jobs()
+        again = await mining_service.maybe_schedule(session, owner, events)
+        await mining_service.drain_jobs()
+
+        assert again is None
+        assert await _job_count(session, owner) == 1
+
+
+class TestFixtureFlowToAccepted:
+    """The capture is read by prompt hash, as a live one would be (D-LLM)."""
+
+    @pytest.mark.asyncio
+    async def test_a_recorded_reply_becomes_an_active_mined_motif(self, session: AsyncSession) -> None:
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        job = await _reload(session, job_id)
+        assert job.status == MiningJobStatus.ACCEPTED
+        rows = await _mined_rows(session, owner)
+        assert [(row.motif_id, row.status) for row in rows] == [(MINED_MOTIF_ID, MinedMotifStatus.ACTIVE)]
+
+    @pytest.mark.asyncio
+    async def test_the_stored_document_is_what_the_model_answered(self, session: AsyncSession) -> None:
+        owner = actor()
+
+        await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _mined_rows(session, owner))[0].document == mined_document()
+
+    @pytest.mark.asyncio
+    async def test_the_source_window_names_the_events_it_was_mined_from(self, session: AsyncSession) -> None:
+        owner = actor()
+        events = mining_events()
+
+        await mining_service.enqueue(session, owner, WORLD, events)
+        await mining_service.drain_jobs()
+
+        assert (await _mined_rows(session, owner))[0].source_window == sorted(event.id for event in events)
+
+    @pytest.mark.asyncio
+    async def test_it_advances_the_actors_mining_watermark(self, session: AsyncSession) -> None:
+        owner = actor()
+        events = mining_events()
+
+        await mining_service.enqueue(session, owner, WORLD, events)
+        await mining_service.drain_jobs()
+
+        state = await _mining_state(session, owner)
+        assert state is not None
+        assert state.last_mined_t_ms == max(event.t_ms for event in events)
+
+    @pytest.mark.asyncio
+    async def test_the_model_call_row_names_the_mining_job(self, session: AsyncSession) -> None:
+        """D-LLM: a mining call is logged with the window behind it, exactly as an invention call is."""
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        result = await session.execute(select(ModelCall).where(col(ModelCall.mining_job_id) == job_id))
+        calls = list(result.scalars().all())
+        assert len(calls) == 1
+        assert calls[0].job_id is None
+        assert calls[0].motif_id == MINED_MOTIF_ID
+        assert calls[0].outcome == ModelCallOutcome.OK
+
+    @pytest.mark.asyncio
+    async def test_the_engine_starts_tracking_the_new_motif(
+        self, session: AsyncSession, configured_engine: MotifEngine
+    ) -> None:
+        owner = actor()
+
+        await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert MINED_MOTIF_ID in {compiled.motif.id for compiled in configured_engine._motifs}
+
+    @pytest.mark.asyncio
+    async def test_it_logs_the_acceptance(self, session: AsyncSession) -> None:
+        owner = actor()
+
+        with capture_logs(logging.getLogger(mining_service.__name__), logging.INFO) as records:
+            await mining_service.enqueue(session, owner, WORLD, mining_events())
+            await mining_service.drain_jobs()
+
+        assert "mined_motif_accepted" in logged_events(records)
+        accepted = next(r for r in records if r.getMessage() == "mined_motif_accepted")
+        assert logged_text(accepted, "motif_id") == MINED_MOTIF_ID
+
+
+class TestRejection:
+    @pytest.mark.asyncio
+    async def test_an_unparseable_reply_is_dropped(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        serve_motif("I would rather talk about the weather.")
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
+
+    @pytest.mark.asyncio
+    async def test_a_document_outside_the_grammar_is_dropped(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """D-VERBS: a motif over an invented verb is a validation failure, not a new verb."""
+        serve_motif(json.dumps({**NOVEL_DOC, "pattern": {"steps": [{"verb": "teleport"}], "max_gap_ms": 800}}))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
+
+    @pytest.mark.asyncio
+    async def test_a_dropped_candidate_activates_no_motif(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        serve_motif("not json at all")
+        owner = actor()
+
+        await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert [row for row in await _mined_rows(session, owner) if row.status == MinedMotifStatus.ACTIVE] == []
+
+    @pytest.mark.asyncio
+    async def test_it_logs_the_rejection_with_a_reason(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        serve_motif("not json at all")
+        owner = actor()
+
+        with capture_logs(logging.getLogger(mining_service.__name__), logging.INFO) as records:
+            await mining_service.enqueue(session, owner, WORLD, mining_events())
+            await mining_service.drain_jobs()
+
+        assert "mined_motif_rejected" in logged_events(records)
+
+
+class TestDuplicates:
+    @pytest.mark.asyncio
+    async def test_a_shipped_id_is_dropped_as_a_duplicate(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        serve_motif(json.dumps({**NOVEL_DOC, "id": "dodge_then_strike"}))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
+
+    @pytest.mark.asyncio
+    async def test_a_renamed_shipped_pattern_is_dropped_as_a_duplicate(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """The case an id check alone would miss: the same play under a new name."""
+        serve_motif(json.dumps(SHIPPED_PATTERN_DOC))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
+
+    @pytest.mark.asyncio
+    async def test_an_already_active_mined_motif_is_dropped_as_a_duplicate(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        session.add(
+            MinedMotif(
+                world=WORLD,
+                actor=actor(),
+                motif_id=str(NOVEL_DOC["id"]),
+                document=NOVEL_DOC,
+                source_window=[],
+                prompt_hash="deadbeef",
+                status=MinedMotifStatus.ACTIVE,
+            )
+        )
+        await session.commit()
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
+
+    @pytest.mark.asyncio
+    async def test_a_dropped_mined_motif_does_not_gate_a_later_candidate(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """Only active rows gate: a rejected candidate is audit, not a reservation of its id."""
+        session.add(
+            MinedMotif(
+                world=WORLD,
+                actor=actor(),
+                motif_id=str(NOVEL_DOC["id"]),
+                document=NOVEL_DOC,
+                source_window=[],
+                prompt_hash="deadbeef",
+                status=MinedMotifStatus.DROPPED,
+            )
+        )
+        await session.commit()
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.ACCEPTED
+
+    @pytest.mark.asyncio
+    async def test_it_logs_the_duplicate(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        serve_motif(json.dumps(SHIPPED_PATTERN_DOC))
+        owner = actor()
+
+        with capture_logs(logging.getLogger(mining_service.__name__), logging.INFO) as records:
+            await mining_service.enqueue(session, owner, WORLD, mining_events())
+            await mining_service.drain_jobs()
+
+        assert "mined_motif_duplicate" in logged_events(records)
+
+
+class TestTransportExhaustion:
+    @pytest.mark.asyncio
+    async def test_a_client_that_always_raises_fails_the_job(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient], no_backoff: None
+    ) -> None:
+        """``failed``, not ``dropped``: the model never answered, so nothing was judged."""
+        assert no_backoff is None
+        client = serve_motif(TimeoutError("the model never answered"))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        job = await _reload(session, job_id)
+        assert job.status == MiningJobStatus.FAILED
+        assert client.calls == invention_service.MAX_ATTEMPTS
+        assert job.attempts == invention_service.MAX_ATTEMPTS
+
+    @pytest.mark.asyncio
+    async def test_the_transport_error_lands_on_the_row(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient], no_backoff: None
+    ) -> None:
+        assert no_backoff is None
+        serve_motif(TimeoutError("the model never answered"))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert "the model never answered" in str((await _reload(session, job_id)).error)
+
+    @pytest.mark.asyncio
+    async def test_it_creates_no_mined_motif_row(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient], no_backoff: None
+    ) -> None:
+        assert no_backoff is None
+        serve_motif(TimeoutError("the model never answered"))
+        owner = actor()
+
+        await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert await _mined_rows(session, owner) == []
+
+    @pytest.mark.asyncio
+    async def test_it_logs_the_failure(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient], no_backoff: None
+    ) -> None:
+        assert no_backoff is None
+        serve_motif(TimeoutError("the model never answered"))
+        owner = actor()
+
+        with capture_logs(logging.getLogger(mining_service.__name__), logging.INFO) as records:
+            await mining_service.enqueue(session, owner, WORLD, mining_events())
+            await mining_service.drain_jobs()
+
+        assert "mining_job_failed" in logged_events(records)
+
+    @pytest.mark.asyncio
+    async def test_a_recovered_transport_still_accepts(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient], no_backoff: None
+    ) -> None:
+        assert no_backoff is None
+        serve_motif(TimeoutError("first"), json.dumps(NOVEL_DOC))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.ACCEPTED
+
+
+class TestRedrive:
+    @pytest.mark.asyncio
+    async def test_it_restarts_a_job_a_dead_process_left_running(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+        orphan = MiningJob(
+            actor=owner,
+            world=WORLD,
+            window_json=[event.model_dump(mode="json") for event in mining_events()],
+            status=MiningJobStatus.RUNNING,
+        )
+        session.add(orphan)
+        await session.commit()
+        await session.refresh(orphan)
+
+        redriven = await mining_service.redrive_unfinished(session)
+        await mining_service.drain_jobs()
+
+        assert redriven == 1
+        assert (await _reload(session, orphan.id)).status == MiningJobStatus.ACCEPTED
+
+    @pytest.mark.asyncio
+    async def test_it_leaves_terminal_jobs_alone(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        serve_motif(json.dumps(NOVEL_DOC))
+        finished = MiningJob(
+            actor=actor(),
+            world=WORLD,
+            window_json=[],
+            status=MiningJobStatus.DROPPED,
+        )
+        session.add(finished)
+        await session.commit()
+        await session.refresh(finished)
+
+        redriven = await mining_service.redrive_unfinished(session)
+        await mining_service.drain_jobs()
+
+        assert redriven == 0
+        assert (await _reload(session, finished.id)).status == MiningJobStatus.DROPPED
+
+    @pytest.mark.asyncio
+    async def test_a_redriven_job_rebuilds_its_window_from_the_row(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """A restart has only the row to work from, so the window has to live on it."""
+        serve_motif(mining_response())
+        owner = actor()
+        orphan = MiningJob(
+            actor=owner,
+            world=WORLD,
+            window_json=[event.model_dump(mode="json") for event in mining_events()],
+            status=MiningJobStatus.QUEUED,
+        )
+        session.add(orphan)
+        await session.commit()
+        await session.refresh(orphan)
+
+        await mining_service.redrive_unfinished(session)
+        await mining_service.drain_jobs()
+
+        rows = await _mined_rows(session, owner)
+        assert [row.motif_id for row in rows] == [MINED_MOTIF_ID]
+
+
+class TestConcurrency:
+    @pytest.mark.asyncio
+    async def test_two_runners_racing_one_job_produce_one_mined_motif(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """The terminal write is a compare-and-swap, so the loser writes nothing."""
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+        job = MiningJob(
+            actor=owner,
+            world=WORLD,
+            window_json=[event.model_dump(mode="json") for event in mining_events()],
+            status=MiningJobStatus.QUEUED,
+        )
+        session.add(job)
+        await session.commit()
+        await session.refresh(job)
+
+        await asyncio.gather(mining_service.run_job(job.id), mining_service.run_job(job.id))
+
+        assert len(await _mined_rows(session, owner)) == 1

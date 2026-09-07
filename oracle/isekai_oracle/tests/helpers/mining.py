@@ -1,70 +1,66 @@
-"""The pinned mining prompt inputs, and the captures recorded against them (C3).
+"""The pinned mining window, the prompt it builds, and the capture recorded against it (C3).
 
 One copy rather than two. The replay acceptance test and the mining service's
-integration suite both need "the summary the tests mine on" and "the motif the
+integration suite both need "the window the tests mine on" and "the motif the
 model answered with", and a second copy of either would let the two suites
 disagree about what the recorded capture even is.
 
-Kept free of any ``isekai_oracle.services``/``invention.service`` import so the
-unit suite can use it: ``tests/unit/conftest`` refuses a database session, and
-these are pure functions over a file on disk.
+The summary is *derived* from the pinned stream rather than restated as a
+literal, so the fixture on disk is keyed by the hash of the prompt the service
+itself would build. That makes a change to ``summarise`` or
+``build_mining_prompt`` strand the capture and fail loudly, which is exactly
+what D-LLM asks for -- a missing fixture naming its hash is the intended
+failure, not an inconvenience to route around.
+
+Kept free of any ``services``/``invention.service`` import so the unit suite can
+use it: ``tests/unit/conftest`` refuses a database session, and everything here
+is a pure function over files on disk.
 """
 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
+from isekai_oracle.contract.event import Event
 from isekai_oracle.invention.client import FIXTURE_DIR, prompt_key
 from isekai_oracle.invention.prompt import build_mining_prompt
+from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.summary import summarise
 
-MINING_SUMMARY = """verbs
-intimidate: 7
-parry: 9
-strike: 9
-
-sequences
-parry→strike: 9
-strike→parry: 8
-
-context
-hp high: 25
-enemies few: 18
-enemies swarm: 7
-hostile: 25
-tier 1: 7
-tier 2: 18"""
-"""A summary of the pinned replay stream, close enough to what ``summarise``
-builds from it that a reader can check one against the other by eye. Held as a
-literal rather than computed, because a capture is keyed by the hash of the
-prompt this lands in: deriving it would make every mining fixture depend on the
-summary builder's exact formatting, which is a second thing that could
-invalidate them."""
-
-MINING_EXISTING_IDS = [
-    "crowd_intimidate",
-    "deceive_after_soothe",
-    "dodge_burst",
-    "dodge_low_hp",
-    "dodge_then_strike",
-    "jump_over_sweep",
-    "observe_then_intimidate",
-    "observe_then_persuade",
-    "parry_then_strike",
-    "sneak_observe",
-]
-"""The shipped ids, as the mining prompt reports what the actor already has named."""
+REPLAY_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "motif_replay"
 
 MINED_MOTIF_ID = "mined:strike_then_parry"
 """What the recorded capture answers with: recovering guard straight out of a
 swing. Genuinely absent from the shipped set -- ``parry_then_strike`` is the
-other direction -- and it fires eight times on the pinned replay stream, which
-is what makes the C3 acceptance criterion assertable."""
+other direction -- and it completes eight times on the pinned stream, which is
+what makes the C3 acceptance criterion assertable."""
+
+
+def mining_events() -> list[Event]:
+    """The pinned stream both mining suites mine, reused from the replay fixture.
+
+    The same events ``test_replay.py`` already pins, rather than a second
+    stream of its own: the acceptance criterion is that a mined motif fires on
+    a replayed stream, and using the stream whose shipped-motif crossings are
+    already pinned is what lets "nothing else moved" be asserted.
+    """
+    raw: list[dict[str, Any]] = json.loads((REPLAY_FIXTURE_DIR / "events.json").read_text())
+    return [Event.model_validate(doc) for doc in raw]
+
+
+def shipped_motif_ids() -> list[str]:
+    return sorted(compiled.motif.id for compiled in load_shipped_motifs())
+
+
+def mining_summary() -> str:
+    return summarise(mining_events())
 
 
 def mining_prompt() -> str:
-    """The one prompt both mining suites hash, built from the pinned inputs above."""
-    return build_mining_prompt(MINING_SUMMARY, existing_motif_ids=MINING_EXISTING_IDS)
+    """The one prompt both mining suites hash, built exactly as the service builds it."""
+    return build_mining_prompt(mining_summary(), existing_motif_ids=shipped_motif_ids())
 
 
 def mining_prompt_key() -> str:
@@ -81,9 +77,9 @@ def mining_response() -> str:
 def mined_document() -> dict[str, Any]:
     """The motif document inside the recorded reply, ready for ``compile_motif``.
 
-    Parsed here rather than restated as a literal: a test that asserted against
-    its own copy of the document would pass even if the capture on disk said
-    something else entirely, which is the one thing these tests exist to catch.
+    Parsed off disk rather than restated as a literal: a test asserting against
+    its own copy of the document would pass even if the capture said something
+    else entirely, which is the one thing these tests exist to catch.
     """
     document: dict[str, Any] = json.loads(mining_response())
     return document
