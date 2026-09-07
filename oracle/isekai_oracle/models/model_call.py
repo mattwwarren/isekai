@@ -117,7 +117,14 @@ class ModelCallBase(SQLModel):
     )
     attempt: int = Field(nullable=False)
     """1-based and monotonic across *both* retry rounds, so the rows for one job read in order."""
-    motif_id: str = Field(nullable=False)
+    motif_id: str | None = Field(default=None, nullable=True)
+    """The motif that caused this call, or ``None`` when there is not one.
+
+    An invention call always has one: it exists because that motif crossed. A
+    mining call never does -- a motif is what it is trying to *produce*, and its
+    provenance is ``event_ids``, the window it was asked about. Nullable rather
+    than an empty string, so "no motif" is a value rather than a convention a
+    reader has to know."""
     event_ids: list[str] = Field(
         default_factory=list,
         sa_column=sa.Column(JSONB, nullable=False, server_default="[]"),

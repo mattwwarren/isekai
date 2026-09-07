@@ -71,9 +71,7 @@ async def load_mined_motifs(session: AsyncSession) -> list[CompiledMotif]:
     shipped loader raises instead, and rightly: that is a packaging error.
     """
     result = await session.execute(
-        select(MinedMotif)
-        .where(col(MinedMotif.status) == MinedMotifStatus.ACTIVE)
-        .order_by(col(MinedMotif.motif_id))
+        select(MinedMotif).where(col(MinedMotif.status) == MinedMotifStatus.ACTIVE).order_by(col(MinedMotif.motif_id))
     )
     compiled: list[CompiledMotif] = []
     for row in result.scalars().all():

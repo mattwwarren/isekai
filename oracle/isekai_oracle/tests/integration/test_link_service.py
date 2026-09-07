@@ -463,17 +463,25 @@ class TestMiningIsScheduledFromIngest:
     async def test_it_offers_each_touched_actors_window_to_the_miner(
         self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        offered: list[tuple[str, int]] = []
+        """The engine's window, not the batch.
+
+        Mining asks what an actor *keeps* doing, which is a question about the
+        accumulated window the engine holds -- already trimmed to the widest
+        loaded motif -- and not about the events that happened to arrive in this
+        frame. Here that is strictly fewer than the batch, because
+        ``crowd_intimidate``'s window is a second wide and the run spans seven.
+        """
+        offered: list[tuple[str, list[str]]] = []
 
         async def record(_session: AsyncSession, owner: str, events: Sequence[Event]) -> None:
-            offered.append((owner, len(events)))
+            offered.append((owner, [event.id for event in events]))
 
         monkeypatch.setattr(mining_service, "maybe_schedule", record)
 
         await link_service.ingest_events(session, _crossing_run(actor))
 
         assert [owner for owner, _ in offered] == [actor]
-        assert offered[0][1] == HITS_TO_CROSS
+        assert offered[0][1] == [event.id for event in crowd_engine.actor_windows([actor])[actor]]
 
     async def test_a_miner_failure_does_not_cost_the_batch_its_grants(
         self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch

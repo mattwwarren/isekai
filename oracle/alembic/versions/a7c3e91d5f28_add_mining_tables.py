@@ -109,6 +109,15 @@ def upgrade() -> None:
     )
 
     op.alter_column('model_call', 'job_id', existing_type=sa.UUID(), nullable=True)
+    # A mining call has no causing motif -- a motif is what it produces -- so the
+    # column becomes nullable rather than carrying a sentinel. Existing rows are
+    # all invention calls and already have one.
+    op.alter_column(
+        'model_call',
+        'motif_id',
+        existing_type=sqlmodel.sql.sqltypes.AutoString(),  # type: ignore[attr-defined]
+        nullable=True,
+    )
     op.add_column('model_call', sa.Column('mining_job_id', sa.UUID(), nullable=True))
     op.create_foreign_key(
         'fk_model_call_mining_job_id',
@@ -129,6 +138,12 @@ def downgrade() -> None:
     # mining call, and those go with the mining_job_id column just dropped.
     op.execute('DELETE FROM model_call WHERE job_id IS NULL')
     op.alter_column('model_call', 'job_id', existing_type=sa.UUID(), nullable=False)
+    op.alter_column(
+        'model_call',
+        'motif_id',
+        existing_type=sqlmodel.sql.sqltypes.AutoString(),  # type: ignore[attr-defined]
+        nullable=False,
+    )
 
     op.drop_table('actor_mining_state')
     op.drop_index('uq_mined_motif_active_motif_id', table_name='mined_motif')

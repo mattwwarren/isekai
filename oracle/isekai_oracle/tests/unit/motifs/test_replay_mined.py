@@ -20,7 +20,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.motifs import replay
 from isekai_oracle.motifs.compiler import compile_motif
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_document
+from isekai_oracle.tests.helpers.mining import MINED_MOTIF_RAW_ID, mined_document
 
 FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "motif_replay"
 
@@ -38,13 +38,13 @@ class TestTheCaptureCompiles:
     def test_the_recorded_document_compiles_through_the_shipped_compiler(self) -> None:
         compiled = compile_motif(mined_document())
 
-        assert compiled.motif.id == MINED_MOTIF_ID
+        assert compiled.motif.id == MINED_MOTIF_RAW_ID
 
     def test_the_mined_id_is_not_one_of_the_shipped_ones(self) -> None:
         """A capture that merely restated a shipped motif would prove nothing about mining."""
         shipped = {compiled.motif.id for compiled in load_shipped_motifs()}
 
-        assert MINED_MOTIF_ID not in shipped
+        assert MINED_MOTIF_RAW_ID not in shipped
 
 
 class TestItFiresOnAReplayedStream:
@@ -53,14 +53,14 @@ class TestItFiresOnAReplayedStream:
 
         crossings = replay(_events(), motifs=[*load_shipped_motifs(), compiled])
 
-        assert MINED_MOTIF_ID in {crossing.motif_id for crossing in crossings}
+        assert MINED_MOTIF_RAW_ID in {crossing.motif_id for crossing in crossings}
 
     def test_it_fires_for_the_actor_who_played_the_pattern(self) -> None:
         compiled = compile_motif(mined_document())
 
         crossings = replay(_events(), motifs=[*load_shipped_motifs(), compiled])
 
-        mined = [crossing for crossing in crossings if crossing.motif_id == MINED_MOTIF_ID]
+        mined = [crossing for crossing in crossings if crossing.motif_id == MINED_MOTIF_RAW_ID]
         assert [crossing.actor for crossing in mined] == ["player"]
 
     def test_the_shipped_crossings_on_the_same_stream_are_unchanged(self) -> None:
@@ -70,7 +70,7 @@ class TestItFiresOnAReplayedStream:
         before = replay(_events())
         after = replay(_events(), motifs=[*load_shipped_motifs(), compiled])
 
-        assert _shipped_motif_ids([c for c in after if c.motif_id != MINED_MOTIF_ID]) == _shipped_motif_ids(before)
+        assert _shipped_motif_ids([c for c in after if c.motif_id != MINED_MOTIF_RAW_ID]) == _shipped_motif_ids(before)
 
     def test_the_replay_stays_deterministic_with_the_mined_motif_loaded(self) -> None:
         motifs = [*load_shipped_motifs(), compile_motif(mined_document())]

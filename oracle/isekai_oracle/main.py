@@ -185,9 +185,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     logger.info("Shutting down: draining in-flight invention jobs")
     try:
         await asyncio.wait_for(
-            asyncio.gather(
-                invention_service.drain_jobs(), backfill_service.drain_jobs(), mining_service.drain_jobs()
-            ),
+            asyncio.gather(invention_service.drain_jobs(), backfill_service.drain_jobs(), mining_service.drain_jobs()),
             timeout=settings.shutdown_drain_timeout_s,
         )
     except TimeoutError:

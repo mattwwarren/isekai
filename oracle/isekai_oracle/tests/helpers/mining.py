@@ -31,11 +31,18 @@ from isekai_oracle.motifs.summary import summarise
 
 REPLAY_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "motif_replay"
 
-MINED_MOTIF_ID = "mined:strike_then_parry"
-"""What the recorded capture answers with: recovering guard straight out of a
+MINED_MOTIF_RAW_ID = "strike_then_parry"
+"""The id as the capture itself carries it: recovering guard straight out of a
 swing. Genuinely absent from the shipped set -- ``parry_then_strike`` is the
 other direction -- and it completes eight times on the pinned stream, which is
-what makes the C3 acceptance criterion assertable."""
+what makes the C3 acceptance criterion assertable.
+
+Unprefixed, because the model is never told about the ``mined:`` prefix and has
+no reason to invent it. The pipeline applies it (``mining_service``), which is
+what makes a mined id recognisable as mined."""
+
+MINED_MOTIF_ID = f"mined:{MINED_MOTIF_RAW_ID}"
+"""The id the pipeline stores and the engine keys windows by, once prefixed."""
 
 
 def mining_events() -> list[Event]:

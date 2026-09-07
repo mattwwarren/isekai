@@ -120,7 +120,9 @@ class CallProvenance:
     """
 
     client_kind: ModelCallClientKind
-    motif_id: str
+    motif_id: str | None
+    """The motif that caused this call, or ``None`` for a mining call, which has
+    no motif until it produces one."""
     event_ids: Sequence[str]
     prompt_hash: str
     job_id: UUID | None = None
@@ -184,8 +186,12 @@ class RecordingModelClient:
         if self._malformed_check is not None:
             return self._malformed_check(raw)
         return _is_malformed(
+            # The Provenance _is_malformed builds is fed to the parser and then
+            # discarded, so the empty fallback never reaches a row. It is only
+            # reachable at all from a caller that passed no check of its own,
+            # which today means the invention path, where motif_id is always set.
             raw,
-            motif_id=provenance.motif_id,
+            motif_id=provenance.motif_id or "",
             event_ids=provenance.event_ids,
             prompt_hash=provenance.prompt_hash,
         )

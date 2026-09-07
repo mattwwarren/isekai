@@ -32,6 +32,7 @@ from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.mining_job import MiningJob, MiningJobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
+from isekai_oracle.motifs.compiler import compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import link_service, mining_service
@@ -117,7 +118,8 @@ async def _job_count(session: AsyncSession, owner: str) -> int:
 
 
 async def _mining_state(session: AsyncSession, owner: str) -> ActorMiningState | None:
-    return await session.get(ActorMiningState, owner)
+    state: ActorMiningState | None = await session.get(ActorMiningState, owner)
+    return state
 
 
 class TestSchema:
@@ -276,6 +278,42 @@ class TestMaybeSchedule:
         assert await _job_count(session, owner) == 1
 
     @pytest.mark.asyncio
+    async def test_it_advances_the_actors_mining_watermark(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """Claimed when the call is made, not when it succeeds.
+
+        A window is spoken for the moment a model call is made about it. Waiting
+        for acceptance would leave a failed or duplicate-answering job's window
+        immediately free to be asked about again, which is a model call per
+        batch for as long as the actor keeps playing the same way.
+        """
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+        events = window(mining_service.MINING_MIN_EVENTS)
+
+        await mining_service.maybe_schedule(session, owner, events)
+        await mining_service.drain_jobs()
+
+        state = await _mining_state(session, owner)
+        assert state is not None
+        assert state.last_mined_t_ms == max(event.t_ms for event in events)
+
+    @pytest.mark.asyncio
+    async def test_a_failed_job_does_not_free_the_window_again(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient], no_backoff: None
+    ) -> None:
+        assert no_backoff is None
+        serve_motif(TimeoutError("the model never answered"))
+        owner = actor()
+        events = window(mining_service.MINING_MIN_EVENTS)
+
+        await mining_service.maybe_schedule(session, owner, events)
+        await mining_service.drain_jobs()
+
+        assert await mining_service.maybe_schedule(session, owner, events) is None
+
+    @pytest.mark.asyncio
     async def test_it_does_not_re_mine_a_window_it_has_already_mined(
         self, session: AsyncSession, serve_motif: Callable[..., StubClient]
     ) -> None:
@@ -309,13 +347,32 @@ class TestFixtureFlowToAccepted:
         assert [(row.motif_id, row.status) for row in rows] == [(MINED_MOTIF_ID, MinedMotifStatus.ACTIVE)]
 
     @pytest.mark.asyncio
-    async def test_the_stored_document_is_what_the_model_answered(self, session: AsyncSession) -> None:
+    async def test_the_stored_document_is_the_compiled_form_of_the_reply(self, session: AsyncSession) -> None:
+        """Stored as it compiled, not as it arrived: the row is what reloads into the engine.
+
+        The two differ in exactly two ways, both of them the pipeline's doing --
+        the ``mined:`` prefix on the id, and the defaults the grammar fills in
+        (an omitted step ``outcome`` becomes an explicit null). Asserting
+        against the compiled form is what pins that a reload cannot produce a
+        different motif from the one that was accepted.
+        """
         owner = actor()
 
         await mining_service.enqueue(session, owner, WORLD, mining_events())
         await mining_service.drain_jobs()
 
-        assert (await _mined_rows(session, owner))[0].document == mined_document()
+        expected = compile_motif({**mined_document(), "id": MINED_MOTIF_ID}).motif
+        assert (await _mined_rows(session, owner))[0].document == expected.model_dump(mode="json", by_alias=True)
+
+    @pytest.mark.asyncio
+    async def test_the_stored_document_reloads_into_the_same_motif(self, session: AsyncSession) -> None:
+        owner = actor()
+
+        await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        row = (await _mined_rows(session, owner))[0]
+        assert compile_motif(row.document).motif.id == MINED_MOTIF_ID
 
     @pytest.mark.asyncio
     async def test_the_source_window_names_the_events_it_was_mined_from(self, session: AsyncSession) -> None:
@@ -326,18 +383,6 @@ class TestFixtureFlowToAccepted:
         await mining_service.drain_jobs()
 
         assert (await _mined_rows(session, owner))[0].source_window == sorted(event.id for event in events)
-
-    @pytest.mark.asyncio
-    async def test_it_advances_the_actors_mining_watermark(self, session: AsyncSession) -> None:
-        owner = actor()
-        events = mining_events()
-
-        await mining_service.enqueue(session, owner, WORLD, events)
-        await mining_service.drain_jobs()
-
-        state = await _mining_state(session, owner)
-        assert state is not None
-        assert state.last_mined_t_ms == max(event.t_ms for event in events)
 
     @pytest.mark.asyncio
     async def test_the_model_call_row_names_the_mining_job(self, session: AsyncSession) -> None:
@@ -351,7 +396,9 @@ class TestFixtureFlowToAccepted:
         calls = list(result.scalars().all())
         assert len(calls) == 1
         assert calls[0].job_id is None
-        assert calls[0].motif_id == MINED_MOTIF_ID
+        # No motif: this call is what produced one. The window is its provenance.
+        assert calls[0].motif_id is None
+        assert set(calls[0].event_ids) == {event.id for event in mining_events()}
         assert calls[0].outcome == ModelCallOutcome.OK
 
     @pytest.mark.asyncio
@@ -506,9 +553,7 @@ class TestDuplicates:
         assert (await _reload(session, job_id)).status == MiningJobStatus.ACCEPTED
 
     @pytest.mark.asyncio
-    async def test_it_logs_the_duplicate(
-        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
-    ) -> None:
+    async def test_it_logs_the_duplicate(self, session: AsyncSession, serve_motif: Callable[..., StubClient]) -> None:
         serve_motif(json.dumps(SHIPPED_PATTERN_DOC))
         owner = actor()
 

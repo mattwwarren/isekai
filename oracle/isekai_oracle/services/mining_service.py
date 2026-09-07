@@ -243,7 +243,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             # The window, not a motif: this call is what *produces* a motif id,
             # so there is not one yet to name. The event ids are the provenance
             # that matters here (D-LLM).
-            motif_id="",
+            motif_id=None,
             event_ids=event_ids,
             prompt_hash=prompt_hash,
             model=settings.oracle_model_name,
@@ -372,9 +372,7 @@ async def _existing_motifs(session: AsyncSession) -> list[AnyMotif]:
     """
     shipped = [compiled.motif for compiled in load_shipped_motifs()]
     result = await session.execute(
-        select(MinedMotif)
-        .where(col(MinedMotif.status) == MinedMotifStatus.ACTIVE)
-        .order_by(col(MinedMotif.motif_id))
+        select(MinedMotif).where(col(MinedMotif.status) == MinedMotifStatus.ACTIVE).order_by(col(MinedMotif.motif_id))
     )
     mined: list[AnyMotif] = []
     for row in result.scalars().all():
