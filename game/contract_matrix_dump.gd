@@ -7,8 +7,14 @@ extends SceneTree
 ## matrix to itself.
 
 const DOC_TYPES := [
-	"event", "motif", "effect", "skill", "floor",
-	"decay_debt", "decay_distribution", "link_message",
+	"event",
+	"motif",
+	"effect",
+	"skill",
+	"floor",
+	"decay_debt",
+	"decay_distribution",
+	"link_message",
 ]
 const KINDS := ["valid", "invalid"]
 const REPORT_DIR := "res://reports"
