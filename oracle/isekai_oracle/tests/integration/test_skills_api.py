@@ -170,8 +170,8 @@ async def test_both_routes_reject_a_missing_or_mismatched_token(
 
     for url in (_skills_url(actor), _provenance_url(row.id)):
         missing = await client.get(url)
-        wrong = await client.get(url, headers={"X-Isekai-Token": "nope"})
-        right = await client.get(url, headers={"X-Isekai-Token": "a-shared-secret"})
+        wrong = await client.get(url, params={"token": "nope"})
+        right = await client.get(url, params={"token": "a-shared-secret"})
 
         assert missing.status_code == HTTPStatus.UNAUTHORIZED, url
         assert wrong.status_code == HTTPStatus.UNAUTHORIZED, url

@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Path, status
 from pydantic import BaseModel, Field
 
 from isekai_oracle.contract.skill import Provenance, Skill
-from isekai_oracle.core.auth import IsekaiTokenDep
+from isekai_oracle.core.auth import IsekaiTokenQueryDep
 from isekai_oracle.core.worlds import require_known_world
 from isekai_oracle.db.session import SessionDep
 from isekai_oracle.models.skill import GrantedSkill
@@ -61,7 +61,7 @@ class SkillProvenance(Provenance):
 
 
 @router.get("/actors/{actor}/skills", response_model=ActorSkills)
-async def read_actor_skills(world: str, actor: ActorPath, session: SessionDep, _token: IsekaiTokenDep) -> ActorSkills:
+async def read_actor_skills(world: str, actor: ActorPath, session: SessionDep, _token: IsekaiTokenQueryDep) -> ActorSkills:
     """Every skill the actor holds, and the parent-to-children map over them.
 
     An actor with nothing granted is an empty tree, not a 404: a player who has
@@ -78,7 +78,7 @@ async def read_actor_skills(world: str, actor: ActorPath, session: SessionDep, _
 
 @router.get("/skills/{skill_id}/provenance", response_model=SkillProvenance)
 async def read_skill_provenance(
-    world: str, skill_id: SkillIdPath, session: SessionDep, _token: IsekaiTokenDep
+    world: str, skill_id: SkillIdPath, session: SessionDep, _token: IsekaiTokenQueryDep
 ) -> SkillProvenance:
     """The motif, the events and the prompt hash the skill came from.
 
