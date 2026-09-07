@@ -12,6 +12,7 @@ Integration rather than unit because every step of that sequence is a write:
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Sequence
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -245,6 +246,41 @@ class TestReplayIdempotency:
 
         assert len(enqueued) == 1
         assert crowd_engine._tracker.get(actor, CROWD) == state_after_first
+
+
+class TestGrantsSessionHygiene:
+    async def test_ingest_events_does_not_leave_the_session_idle_in_transaction(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert crowd_engine is not None
+        monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
+
+        await link_service.ingest_events(session, _crossing_run(actor)[:1])
+
+        assert _in_transaction(session) is False
+
+    async def test_undelivered_grants_does_not_leave_the_session_idle_in_transaction(
+        self, session: AsyncSession, actor: str
+    ) -> None:
+        """Regression for the ``hello`` path: with no ``GrantedSkill`` row for any
+        actor yet, ``actors_with_undelivered_grants`` returns an empty list, and
+        ``_grants`` used to short-circuit on that before ever reaching its commit --
+        leaving the select ``actors_with_undelivered_grants`` itself issued idle in
+        an open transaction for the rest of the connection's life.
+        """
+        actors = await link_service.actors_with_undelivered_grants(session)
+
+        await link_service.undelivered_grants(session, actors)
+
+        assert _in_transaction(session) is False
+
+
+def _in_transaction(session: AsyncSession) -> bool:
+    """Whether ``session`` has an open transaction, bypassing the project's local
+    ``AsyncSession`` stub -- which, being a deliberately narrow typed surface
+    (``stubs/sqlalchemy/ext/asyncio/__init__.pyi``), never declared this method.
+    """
+    return bool(cast(Any, session).in_transaction())
 
 
 async def _no_enqueue(_session: AsyncSession, _crossing: MotifCrossing) -> UUID:

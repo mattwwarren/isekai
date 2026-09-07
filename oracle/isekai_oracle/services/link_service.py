@@ -190,19 +190,28 @@ async def _grants(
     session: AsyncSession, actors: Iterable[str], *, include_dispatched: bool
 ) -> list[tuple[str, Skill]]:
     names = sorted(set(actors))
-    if not names:
-        return []
-    result = await session.execute(
-        select(GrantedSkill).where(col(GrantedSkill.actor).in_(names)).order_by(col(GrantedSkill.id))
-    )
     grants: list[tuple[str, Skill]] = []
-    for row in result.scalars().all():
-        delivery = _delivery_for(row.actor)
-        if row.id in delivery.sent_skill_ids:
-            continue
-        if not include_dispatched and row.id in delivery.pending.values():
-            continue
-        grants.append((row.actor, Skill.model_validate(row.skill_json)))
+    if names:
+        result = await session.execute(
+            select(GrantedSkill).where(col(GrantedSkill.actor).in_(names)).order_by(col(GrantedSkill.id))
+        )
+        for row in result.scalars().all():
+            delivery = _delivery_for(row.actor)
+            if row.id in delivery.sent_skill_ids:
+                continue
+            if not include_dispatched and row.id in delivery.pending.values():
+                continue
+            grants.append((row.actor, Skill.model_validate(row.skill_json)))
+    # The link's websocket route injects one session for the connection's
+    # whole lifetime and then sits idle in `receive_text()` between frames, so
+    # a read with no explicit commit leaves that session idle-in-transaction
+    # for as long as the socket then sits idle. Committed unconditionally --
+    # not just when `names` produced a select above -- because
+    # `actors_with_undelivered_grants`'s own select on this same session runs
+    # immediately before this function on the `hello` path and needs the same
+    # close. Both are read-only, so a commit and a rollback are equally
+    # correct; commit matches the rest of the module's convention.
+    await session.commit()
     return grants
 
 
