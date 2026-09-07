@@ -11,7 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.common import RoomKind
+from isekai_oracle.contract.common import ActorKind, RoomKind
+from isekai_oracle.contract.floor import Floor, Persona, Spawn
 from isekai_oracle.floors import curves, layout, service
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
 from isekai_oracle.floors.service import generate_floor, on_floor_entered, read_floor, seed_for_world
@@ -339,3 +340,154 @@ class TestReadFloor:
         assert first == second
         assert sum(1 for record in records if record.getMessage() == "floor_document_filled") == 1
         assert count_floor_record_updates.count == 1
+
+
+class TestApplyBackfill:
+    """C4: a floor may gain a persona, but the ground under the player never moves (D-FLOOR).
+
+    The immutability guarantee is specific, not blanket: ``rooms``/``edges``/
+    ``seed``/``boss``/``checkpoint`` are byte-identical across a backfill, while
+    ``personas``/``spawns`` are exactly where the replacement is allowed to land.
+    """
+
+    @staticmethod
+    def _replacement(document: Floor, room: str) -> tuple[Persona, Spawn]:
+        persona = Persona(
+            id="persona:backfill:0",
+            name="Tallow",
+            room=room,
+            archetype="lamplighter",
+            text="The last one is gone; the lamps are mine now.",
+            rumors=[],
+            disposition=0.0,
+            will_max=curves.persona_will_max(document.floor),
+            hp_max=curves.persona_hp_max(document.floor),
+        )
+        spawn = Spawn(
+            room=room,
+            actor_kind=ActorKind.NEUTRAL,
+            archetype="npc",
+            telegraph_tier=0,
+            count=1,
+            persona_id=persona.id,
+        )
+        return persona, spawn
+
+    @pytest.mark.asyncio
+    async def test_the_immutable_half_of_the_document_is_byte_identical(
+        self, session: AsyncSession
+    ) -> None:
+        world = f"{WORLD}-backfill-immutable"
+        before = await generate_floor(session, world, 3, seed_for_world(world))
+        dead = before.personas[0]
+        persona, spawn = self._replacement(before, dead.room)
+
+        after = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+
+        assert after.rooms == before.rooms
+        assert after.edges == before.edges
+        assert after.seed == before.seed
+        assert after.boss == before.boss
+        assert after.checkpoint == before.checkpoint
+        assert after.rumors == before.rumors
+
+    @pytest.mark.asyncio
+    async def test_personas_grow_by_exactly_one(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-backfill-personas"
+        before = await generate_floor(session, world, 3, seed_for_world(world))
+        dead = before.personas[0]
+        persona, spawn = self._replacement(before, dead.room)
+
+        after = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+
+        assert len(after.personas) == len(before.personas) + 1
+        assert after.personas[-1].id == persona.id
+
+    @pytest.mark.asyncio
+    async def test_the_dead_personas_spawn_is_replaced_not_doubled(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-backfill-spawns"
+        before = await generate_floor(session, world, 3, seed_for_world(world))
+        dead = before.personas[0]
+        persona, spawn = self._replacement(before, dead.room)
+
+        after = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+
+        assert [entry.persona_id for entry in after.spawns].count(dead.id) == 0
+        assert [entry.persona_id for entry in after.spawns].count(persona.id) == 1
+        assert len(after.spawns) == len(before.spawns)
+
+    @pytest.mark.asyncio
+    async def test_the_dead_persona_is_retired_in_place(self, session: AsyncSession) -> None:
+        """Retired, not deleted: a rumor naming them still has someone to name."""
+        world = f"{WORLD}-backfill-retire"
+        before = await generate_floor(session, world, 3, seed_for_world(world))
+        dead = before.personas[0]
+        persona, spawn = self._replacement(before, dead.room)
+
+        after = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+
+        retired = next(entry for entry in after.personas if entry.id == dead.id)
+        assert retired.retired is True
+        assert retired.name == dead.name
+        assert retired.text == dead.text
+
+    @pytest.mark.asyncio
+    async def test_the_write_is_persisted_not_only_returned(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-backfill-persisted"
+        before = await generate_floor(session, world, 3, seed_for_world(world))
+        dead = before.personas[0]
+        persona, spawn = self._replacement(before, dead.room)
+
+        await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+        reread = await read_floor(session, world, 3)
+
+        assert reread is not None
+        assert any(entry.id == persona.id for entry in reread.personas)
+
+    @pytest.mark.asyncio
+    async def test_backfilling_an_already_retired_persona_is_a_no_op(
+        self, session: AsyncSession
+    ) -> None:
+        world = f"{WORLD}-backfill-idempotent"
+        before = await generate_floor(session, world, 3, seed_for_world(world))
+        dead = before.personas[0]
+        persona, spawn = self._replacement(before, dead.room)
+
+        once = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+        twice = await service.apply_backfill(session, world, 3, dead.id, persona, spawn)
+
+        assert twice.personas == once.personas
+        assert twice.spawns == once.spawns
+
+    @pytest.mark.asyncio
+    async def test_a_missing_floor_is_refused_rather_than_invented(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-backfill-missing"
+        document = await generate_floor(session, world, 3, seed_for_world(world))
+        persona, spawn = self._replacement(document, document.personas[0].room)
+
+        with pytest.raises(LookupError):
+            await service.apply_backfill(session, world, 9, "persona:9:0", persona, spawn)
+
+
+class TestRumorPoolRoundTrip:
+    """The floor's rumor pool is persisted state, not dialogue: it survives the round trip."""
+
+    @pytest.mark.asyncio
+    async def test_the_generated_pool_reads_back_byte_identical(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-rumor-round-trip"
+        generated = await generate_floor(session, world, 4, seed_for_world(world))
+
+        reread = await read_floor(session, world, 4)
+
+        assert reread is not None
+        assert reread.rumors == generated.rumors
+        assert reread.rumors != []
+
+    @pytest.mark.asyncio
+    async def test_every_persona_held_rumor_names_one_in_the_pool(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-rumor-held"
+        document = await generate_floor(session, world, 4, seed_for_world(world))
+
+        pool = {rumor.id for rumor in document.rumors}
+        for persona in document.personas:
+            assert set(persona.rumors) <= pool

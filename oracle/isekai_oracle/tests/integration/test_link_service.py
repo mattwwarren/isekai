@@ -16,12 +16,19 @@ from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
-from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.floor import Floor
 from isekai_oracle.contract.skill import Skill
+from isekai_oracle.core.config import settings
+from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.models.invention_job import InventionJob
+from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta
 from isekai_oracle.motifs.compiler import CompiledMotif
@@ -318,3 +325,132 @@ def _in_transaction(session: AsyncSession) -> bool:
 async def _no_enqueue(_session: AsyncSession, _crossing: MotifCrossing) -> UUID:
     """Stand in for the invention job runner: A5's pipeline is not what these tests pin."""
     return uuid4()
+
+
+class TestTeachingEnqueue:
+    """C4: a social break against an NPC is what puts a taught skill in the queue.
+
+    Wired here rather than folded into ``ingest_events``' own crossing loop:
+    ``link_service`` sequences credit -> motifs -> invention, and teaching is a
+    fourth step on the same events, not a different kind of crossing.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _engine(self) -> None:
+        link_service.configure(MotifEngine(load_shipped_motifs()))
+
+    @staticmethod
+    def _break_event(actor: str, persona_id: str, **ctx_overrides: object) -> Event:
+        return make_event(
+            actor=actor,
+            verb=Verb.PERSUADE,
+            outcome=Outcome.SUCCESS,
+            target=f"npc:{persona_id}",
+            ctx=make_ctx(floor=FLOOR_WITH_PERSONAS, **ctx_overrides),
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_social_break_enqueues_a_teaching_job(
+        self, session: AsyncSession, actor_factory: Callable[[], str], teaching_floor: Floor
+    ) -> None:
+        actor = actor_factory()
+        persona = teaching_floor.personas[0]
+        session.add(
+            MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True)
+        )
+        await session.commit()
+
+        await link_service.ingest_events(
+            session, [self._break_event(actor, persona.id, social_break=SocialBreakState.YIELD)]
+        )
+        await invention_service.drain_jobs()
+
+        assert await _teaching_jobs(session, actor) == 1
+
+    @pytest.mark.asyncio
+    async def test_an_event_with_no_social_break_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], teaching_floor: Floor
+    ) -> None:
+        """The discriminator: the same verb against the same NPC, without the break."""
+        actor = actor_factory()
+        persona = teaching_floor.personas[0]
+        session.add(
+            MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True)
+        )
+        await session.commit()
+
+        await link_service.ingest_events(session, [self._break_event(actor, persona.id)])
+        await invention_service.drain_jobs()
+
+        assert await _teaching_jobs(session, actor) == 0
+
+    @pytest.mark.asyncio
+    async def test_the_taught_job_carries_the_teachers_own_text(
+        self, session: AsyncSession, actor_factory: Callable[[], str], teaching_floor: Floor
+    ) -> None:
+        actor = actor_factory()
+        persona = teaching_floor.personas[0]
+        session.add(
+            MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True)
+        )
+        await session.commit()
+
+        await link_service.ingest_events(
+            session, [self._break_event(actor, persona.id, social_break=SocialBreakState.YIELD)]
+        )
+        await invention_service.drain_jobs()
+
+        result = await session.execute(
+            select(InventionJob).where(
+                col(InventionJob.actor) == actor, col(InventionJob.teacher_persona_id).is_not(None)
+            )
+        )
+        job = result.scalars().one()
+        assert job.teacher_persona_id == persona.id
+        assert job.teacher_text == persona.text
+
+    @pytest.mark.asyncio
+    async def test_a_break_against_an_anonymous_body_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], teaching_floor: Floor
+    ) -> None:
+        assert teaching_floor is not None
+        actor = actor_factory()
+
+        await link_service.ingest_events(
+            session,
+            [
+                make_event(
+                    actor=actor,
+                    verb=Verb.PERSUADE,
+                    outcome=Outcome.SUCCESS,
+                    target="npc:room:0:1",
+                    ctx=make_ctx(floor=FLOOR_WITH_PERSONAS, social_break=SocialBreakState.YIELD),
+                )
+            ],
+        )
+        await invention_service.drain_jobs()
+
+        assert await _teaching_jobs(session, actor) == 0
+
+
+FLOOR_WITH_PERSONAS = 3
+
+
+@pytest.fixture
+async def teaching_floor(session: AsyncSession) -> Floor:
+    """The floor the broken NPC stands on, so ``teaching_service`` can read its text."""
+    return await floor_service.generate_floor(
+        session,
+        settings.world_id,
+        FLOOR_WITH_PERSONAS,
+        floor_service.seed_for_world(settings.world_id),
+    )
+
+
+async def _teaching_jobs(session: AsyncSession, actor: str) -> int:
+    result = await session.execute(
+        select(func.count())
+        .select_from(InventionJob)
+        .where(col(InventionJob.actor) == actor, col(InventionJob.teacher_persona_id).is_not(None))
+    )
+    return int(result.scalar_one())

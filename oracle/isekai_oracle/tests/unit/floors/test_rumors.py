@@ -7,7 +7,8 @@ from typing import ClassVar
 import pytest
 
 from isekai_oracle.contract.common import RumorAbout
-from isekai_oracle.contract.floor import Rumor
+from isekai_oracle.contract import floor as floor_module
+from isekai_oracle.contract.rumor import Rumor
 from isekai_oracle.floors import curves, layout, rumors
 
 SEED = 20260905
@@ -107,3 +108,20 @@ class TestAssignPersonaRumors:
         assignments = rumors.assign_persona_rumors(SEED, self.PERSONA_IDS, [])
 
         assert all(held == [] for held in assignments.values())
+
+
+class TestRumorIsItsOwnContractDocument:
+    """R4: ``Rumor`` is promoted out of ``floor.json`` into a top-level doc type.
+
+    The same promotion ``Effect`` already had: a standalone schema the floor
+    references, so the seam for a shared world (D-SCOPE) is a document in its
+    own right rather than a shape only a floor can carry.
+    """
+
+    def test_a_generated_rumor_round_trips_through_its_own_model(self) -> None:
+        for rumor in _pool(4):
+            assert Rumor.model_validate(rumor.model_dump(mode="json")) == rumor
+
+    def test_the_promoted_model_is_the_one_the_floor_carries(self) -> None:
+        """One class, not two: a second definition would drift from the schema silently."""
+        assert floor_module.Rumor is Rumor

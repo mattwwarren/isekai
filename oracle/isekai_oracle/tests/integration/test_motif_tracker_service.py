@@ -29,7 +29,7 @@ from isekai_oracle.motifs.engine import MotifEngine, replay
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker
 from isekai_oracle.services import actor_window_service
-from isekai_oracle.services.motif_tracker_service import load_all, write_through
+from isekai_oracle.services.motif_tracker_service import highest_crossed, load_all, write_through
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.integration.conftest import ForUpdateCounter
 
@@ -455,3 +455,83 @@ def _shape(crossings: list[MotifCrossing]) -> list[tuple[str, str, int, tuple[st
     return [
         (crossing.actor, crossing.motif_id, crossing.difficulty_tier, crossing.event_ids) for crossing in crossings
     ]
+
+
+class TestHighestCrossed:
+    """D-MOTIF: a taught skill's motif has to be a real one somebody actually crossed.
+
+    ``enqueue_taught`` asks this for the teacher NPC first and the breaking
+    player second, so the query has to answer for any raw actor id the engine
+    writes rows under -- ``npc:<persona_id>`` included.
+    """
+
+    @staticmethod
+    async def _pair(session: AsyncSession, actor: str, motif_id: str, score: float, *, crossed: bool) -> None:
+        session.add(
+            MotifTrackerState(actor=actor, motif_id=motif_id, score=score, last_hit_t=1, crossed=crossed)
+        )
+        await session.commit()
+
+    @pytest.mark.asyncio
+    async def test_it_returns_the_higher_scoring_of_two_crossed_pairs(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await self._pair(session, actor, "low_motif", 2.0, crossed=True)
+        await self._pair(session, actor, "high_motif", 9.0, crossed=True)
+
+        assert await highest_crossed(session, actor) == ("high_motif", 9.0)
+
+    @pytest.mark.asyncio
+    async def test_an_equal_score_breaks_the_tie_by_motif_id(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Deterministic on purpose: the same state must always pick the same motif."""
+        actor = actor_factory()
+        await self._pair(session, actor, "b_motif", 4.0, crossed=True)
+        await self._pair(session, actor, "a_motif", 4.0, crossed=True)
+
+        assert await highest_crossed(session, actor) == ("a_motif", 4.0)
+
+    @pytest.mark.asyncio
+    async def test_a_higher_scoring_uncrossed_pair_does_not_win(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await self._pair(session, actor, "uncrossed_motif", 99.0, crossed=False)
+        await self._pair(session, actor, "crossed_motif", 1.0, crossed=True)
+
+        assert await highest_crossed(session, actor) == ("crossed_motif", 1.0)
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_rows_but_no_crossing_has_none(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await self._pair(session, actor, "still_climbing", 3.0, crossed=False)
+
+        assert await highest_crossed(session, actor) is None
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_rows_at_all_has_none(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        assert await highest_crossed(session, actor_factory()) is None
+
+    @pytest.mark.asyncio
+    async def test_it_is_scoped_to_the_actor_it_names(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        mine, theirs = actor_factory(), actor_factory()
+        await self._pair(session, theirs, "their_motif", 50.0, crossed=True)
+        await self._pair(session, mine, "my_motif", 1.0, crossed=True)
+
+        assert await highest_crossed(session, mine) == ("my_motif", 1.0)
+
+    @pytest.mark.asyncio
+    async def test_it_answers_for_an_npc_actor_id(self, session: AsyncSession) -> None:
+        """The join D-NPC needs: an NPC accrues crossed motifs under ``npc:<persona_id>``."""
+        npc = "npc:persona:4:2"
+        await self._pair(session, npc, "npc_motif", 7.0, crossed=True)
+
+        assert await highest_crossed(session, npc) == ("npc_motif", 7.0)

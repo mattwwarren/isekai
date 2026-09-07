@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from isekai_oracle.invention.prompt import build_prompt, effect_grammar_excerpt
+from isekai_oracle.invention.prompt import build_backfill_prompt, build_prompt, effect_grammar_excerpt
 from isekai_oracle.skills import clamps
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.invention import make_prompt_input
@@ -133,3 +133,92 @@ class TestEvolutionSection:
         prompt_input = make_prompt_input(parent=PARENT)
 
         assert build_prompt(prompt_input) == build_prompt(prompt_input)
+
+
+TEACHING_HEADING = "Who is teaching you"
+TEACHER_TEXT = "The lamplighter keeps her hands where you can see them."
+
+
+class TestTeachingSection:
+    """C4: a skill taught by a broken NPC carries that NPC's own voice into the prompt.
+
+    Orthogonal to the motif, which stays required and real (D-MOTIF) -- the
+    teacher's text is who is speaking, not what pattern was played.
+    """
+
+    def test_no_teacher_is_byte_identical_to_the_pinned_snapshot(self) -> None:
+        """Every existing capture is keyed by this prompt's hash; the section must not appear."""
+        prompt = build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS))
+
+        assert prompt == SNAPSHOT_PATH.read_text()
+
+    def test_no_teacher_renders_no_teaching_section(self) -> None:
+        assert TEACHING_HEADING not in _headings(build_prompt(make_prompt_input()))
+
+    def test_a_teacher_inserts_the_section(self) -> None:
+        prompt = build_prompt(make_prompt_input(teacher_text=TEACHER_TEXT))
+
+        assert TEACHING_HEADING in _headings(prompt)
+
+    def test_the_teachers_own_text_is_carried_into_the_section(self) -> None:
+        prompt = build_prompt(make_prompt_input(teacher_text=TEACHER_TEXT))
+
+        section = prompt.split(f"## {TEACHING_HEADING}\n", 1)[1].split("\n\n## ", 1)[0]
+        assert TEACHER_TEXT in section
+
+    def test_the_motif_section_still_renders_alongside_a_teacher(self) -> None:
+        """D-MOTIF: a taught job carries a real crossed motif, so the pattern section stays."""
+        prompt = build_prompt(make_prompt_input(teacher_text=TEACHER_TEXT))
+
+        assert "The pattern they played" in _headings(prompt)
+
+    def test_it_is_deterministic(self) -> None:
+        prompt_input = make_prompt_input(teacher_text=TEACHER_TEXT)
+
+        assert build_prompt(prompt_input) == build_prompt(prompt_input)
+
+
+class TestBackfillPrompt:
+    """R5: the replacement persona's text comes through the invention pipeline's own client.
+
+    A recorded capture is keyed by this prompt's hash exactly as a skill
+    capture is, which is what makes "the text names the death" verifiable
+    without a live model (D-LLM).
+    """
+
+    def test_it_names_the_persona_that_died(self) -> None:
+        prompt = build_backfill_prompt(
+            dead_name="Oreni", archetype="lamplighter", room_kind="chamber", killer="player:1"
+        )
+
+        assert "Oreni" in prompt
+
+    def test_it_carries_the_archetype_the_room_and_the_killer(self) -> None:
+        prompt = build_backfill_prompt(
+            dead_name="Oreni", archetype="lamplighter", room_kind="chamber", killer="player:1"
+        )
+
+        assert "lamplighter" in prompt
+        assert "chamber" in prompt
+        assert "player:1" in prompt
+
+    def test_it_is_deterministic(self) -> None:
+        first = build_backfill_prompt(
+            dead_name="Vess", archetype="gate-warden", room_kind="entry", killer="player:2"
+        )
+        second = build_backfill_prompt(
+            dead_name="Vess", archetype="gate-warden", room_kind="entry", killer="player:2"
+        )
+
+        assert first == second
+
+    def test_a_different_death_builds_a_different_prompt(self) -> None:
+        """A capture is keyed by hash, so two deaths must not collide onto one fixture."""
+        first = build_backfill_prompt(
+            dead_name="Vess", archetype="gate-warden", room_kind="entry", killer="player:2"
+        )
+        second = build_backfill_prompt(
+            dead_name="Nim", archetype="gate-warden", room_kind="entry", killer="player:2"
+        )
+
+        assert first != second

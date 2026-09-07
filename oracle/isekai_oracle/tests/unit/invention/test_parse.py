@@ -133,3 +133,61 @@ class TestLineage:
         )
 
         assert document["lineage"] == ["skill:parent"]
+
+
+TEACHER_PERSONA_ID = "persona:3:1"
+
+
+class TestTaughtBy:
+    """C4: a skill a broken NPC taught names that NPC, and one nobody taught names nobody."""
+
+    def test_it_records_the_teacher_on_the_provenance(self) -> None:
+        document = parse_skill_document(
+            _wrapped(make_skill_doc()),
+            motif_id=MOTIF_ID,
+            event_ids=EVENT_IDS,
+            prompt_hash=PROMPT_HASH,
+            taught_by=TEACHER_PERSONA_ID,
+        )
+
+        assert document["provenance"] == {
+            "motif_id": MOTIF_ID,
+            "event_ids": list(EVENT_IDS),
+            "prompt_hash": PROMPT_HASH,
+            "taught_by": TEACHER_PERSONA_ID,
+        }
+
+    def test_omitting_it_leaves_the_key_absent(self) -> None:
+        """Backward compatible: every existing capture's provenance has exactly three keys."""
+        document = parse_skill_document(
+            _wrapped(make_skill_doc()),
+            motif_id=MOTIF_ID,
+            event_ids=EVENT_IDS,
+            prompt_hash=PROMPT_HASH,
+        )
+
+        assert document["provenance"] == {
+            "motif_id": MOTIF_ID,
+            "event_ids": list(EVENT_IDS),
+            "prompt_hash": PROMPT_HASH,
+        }
+
+    def test_a_model_authored_teacher_is_overwritten_like_every_other_provenance_field(self) -> None:
+        model_authored = make_skill_doc(
+            provenance={"motif_id": "wrong", "event_ids": ["event:0"], "prompt_hash": "0" * 16}
+        )
+
+        document = parse_skill_document(
+            _wrapped(model_authored),
+            motif_id=MOTIF_ID,
+            event_ids=EVENT_IDS,
+            prompt_hash=PROMPT_HASH,
+            taught_by=TEACHER_PERSONA_ID,
+        )
+
+        assert document["provenance"] == {
+            "motif_id": MOTIF_ID,
+            "event_ids": list(EVENT_IDS),
+            "prompt_hash": PROMPT_HASH,
+            "taught_by": TEACHER_PERSONA_ID,
+        }
