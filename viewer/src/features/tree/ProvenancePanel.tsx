@@ -64,11 +64,22 @@ export function ProvenancePanel({ world, skillId }: ProvenancePanelProps): React
               {query.data.calls.length === 0 ? (
                 <span className="text-muted-foreground">no capture</span>
               ) : (
-                <ul className="flex flex-col gap-1">
+                <ul className="flex flex-col gap-2">
                   {query.data.calls.map((call, index) => (
-                    <li key={`${call.model ?? 'call'}-${index}`} className="font-mono">
-                      {call.model ?? 'unknown model'}
-                      {call.latency_ms !== undefined ? ` · ${call.latency_ms}ms` : ''}
+                    <li
+                      key={`${call.model ?? 'call'}-${index}`}
+                      className="flex flex-col gap-0.5 font-mono"
+                    >
+                      <span>
+                        {call.model ?? 'unknown model'}
+                        {call.latency_ms !== undefined ? ` · ${call.latency_ms}ms` : ''}
+                      </span>
+                      {call.prompt !== undefined && (
+                        <span className="break-all">prompt: {call.prompt}</span>
+                      )}
+                      {call.response !== undefined && (
+                        <span className="break-all">response: {call.response}</span>
+                      )}
                     </li>
                   ))}
                 </ul>

@@ -67,6 +67,34 @@ describe('ProvenancePanel', () => {
     expect(screen.queryByText(/no capture/i)).not.toBeInTheDocument()
   })
 
+  it('shows the prompt and response of a captured call', async () => {
+    const skillId = firstSkillId()
+    server.use(
+      http.get(`${API_BASE_URL}/worlds/:world/skills/:skillId/provenance`, () =>
+        HttpResponse.json({
+          motif_id: 'motif:dodge-then-strike',
+          event_ids: ['3d1c8a97-5f20-41d6-8b7c-9e4a0d2c6b02'],
+          prompt_hash: 'sha256:8f1c0b2d4e6a7931',
+          calls: [
+            {
+              model: 'qwen3.8-27b',
+              prompt: 'invent one skill for a dodge into a strike',
+              response: '{"name": "Answering Step"}',
+              latency_ms: 1840,
+            },
+          ],
+        })
+      )
+    )
+
+    renderWithProviders(<ProvenancePanel world={WORLD} skillId={skillId} />)
+
+    expect(
+      await screen.findByText(/invent one skill for a dodge into a strike/)
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Answering Step/)).toBeInTheDocument()
+  })
+
   it('reports a failed load rather than rendering an empty panel', async () => {
     server.use(
       http.get(`${API_BASE_URL}/worlds/:world/skills/:skillId/provenance`, () =>

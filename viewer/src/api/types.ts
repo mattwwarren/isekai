@@ -16,6 +16,7 @@ export interface Provenance {
   motif_id: string
   event_ids: string[]
   prompt_hash: string
+  taught_by?: string | null
 }
 
 export interface Costs {
@@ -59,6 +60,7 @@ export interface ActorSkills {
 export interface ProvenanceCall {
   model?: string
   prompt?: string
+  response?: string
   latency_ms?: number
 }
 
