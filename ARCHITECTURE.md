@@ -14,10 +14,12 @@ invention, validation, balance, floor generation, personas, and persistence.
 Nothing that belongs to the oracle runs on the frame hot path.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
-### D-LINK — Raw WebSocket for Godot, Socket.IO for browsers
+### D-LINK — Raw WebSocket for Godot, SSE for browsers
 Godot has no Socket.IO client, so the oracle exposes one raw WebSocket
-endpoint for the game. The template's existing Socket.IO server is kept as-is
-for the tree viewer and any future dashboard.
+endpoint for the game. Browsers are served by server-sent events
+(`GET /worlds/{world}/actors/{actor}/stream`) rather than the Socket.IO server
+this decision originally reserved for them, per the C5 pre-flight resolution:
+the tree viewer's traffic is one-way, so no Socket.IO server is added.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ### D-TEMPLATE — fastapi-template now, worker-template later
