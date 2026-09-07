@@ -114,6 +114,13 @@ def _social_run(actor: str) -> list[Event]:
     return events
 
 
+_REORDER_RUNS: dict[str, Callable[[str], list[Event]]] = {
+    FREQUENCY_MOTIF: _frequency_run,
+    SEQUENCE_MOTIF: _sequence_run,
+    SOCIAL_MOTIF: _social_run,
+}
+
+
 def _crossing_run(actor: str) -> list[Event]:
     return [
         make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=index * STEP_MS, ctx=make_ctx(enemies_in_range=3))
@@ -366,11 +373,11 @@ class TestReorderedReplayCrossesIdentically:
     """
 
     @pytest.mark.parametrize(
-        "motif_id, run",
+        "motif_id",
         [
-            pytest.param(FREQUENCY_MOTIF, _frequency_run, id="frequency"),
-            pytest.param(SEQUENCE_MOTIF, _sequence_run, id="sequence"),
-            pytest.param(SOCIAL_MOTIF, _social_run, id="social"),
+            pytest.param(FREQUENCY_MOTIF, id="frequency"),
+            pytest.param(SEQUENCE_MOTIF, id="sequence"),
+            pytest.param(SOCIAL_MOTIF, id="social"),
         ],
     )
     async def test_a_late_reconnect_batch_crosses_the_same_as_the_in_order_stream(
@@ -380,7 +387,6 @@ class TestReorderedReplayCrossesIdentically:
         actor_factory: Callable[[], str],
         monkeypatch: pytest.MonkeyPatch,
         motif_id: str,
-        run: Callable[[str], list[Event]],
     ) -> None:
         assert reorder_engine is not None
         enqueued: dict[str, list[MotifCrossing]] = {"baseline": [], "replayed": []}
@@ -392,6 +398,7 @@ class TestReorderedReplayCrossesIdentically:
 
             return record
 
+        run = _REORDER_RUNS[motif_id]
         baseline_actor, replay_actor = actor_factory(), actor_factory()
         baseline_events = run(baseline_actor)
         replay_events = run(replay_actor)
@@ -409,9 +416,7 @@ class TestReorderedReplayCrossesIdentically:
 
         assert len(enqueued["replayed"]) == len(enqueued["baseline"]) > 0
         assert [c.motif_id for c in enqueued["replayed"]] == [c.motif_id for c in enqueued["baseline"]]
-        assert [c.difficulty_tier for c in enqueued["replayed"]] == [
-            c.difficulty_tier for c in enqueued["baseline"]
-        ]
+        assert [c.difficulty_tier for c in enqueued["replayed"]] == [c.difficulty_tier for c in enqueued["baseline"]]
 
 
 class TestGrantsSessionHygiene:
