@@ -167,4 +167,30 @@ skill_proficiency_updates_total = Counter(
     ["motif_id", "dormant"],
 )
 
+# Labelled by outcome only: a per-job or per-motif label would make the
+# cardinality of this counter grow with play, and the question it answers --
+# how often the model times out, errors, or answers in the wrong shape -- does
+# not need either.
+model_calls_total = Counter(
+    "model_calls_total",
+    "Total number of invention model calls, by outcome",
+    ["outcome"],
+)
+
+# Buckets run to a minute because ORACLE_MODEL_TIMEOUT_S defaults to 60: a
+# histogram whose last bucket sat below the timeout could not show the
+# difference between slow and given up on.
+model_call_latency_seconds = Histogram(
+    "model_call_latency_seconds",
+    "Invention model call latency in seconds",
+    buckets=[0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0],
+)
+
+# No labels: this is a fault condition, not a business dimension, so nothing
+# needs to be sliced by it.
+model_call_persist_failures_total = Counter(
+    "model_call_persist_failures_total",
+    "Failed writes of a model_call provenance row",
+)
+
 metrics_app = make_asgi_app()
