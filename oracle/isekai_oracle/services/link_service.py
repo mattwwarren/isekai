@@ -218,6 +218,12 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
         if credited_id_counts.get(event.id, 0) > 0:
             credited_events.append(event)
             credited_id_counts[event.id] -= 1
+    # Sorted here too, not just inside ingest_batch (engine.py:231): a reconnect can replay a
+    # buffered batch whose t_ms values are older than what a prior call already folded (#105), and
+    # ingest_batch's own sort only orders *this* batch -- it cannot fix disorder across separate
+    # calls. Making the ordering contract explicit at the ingestion boundary, even though it is
+    # redundant with ingest_batch's sort for a single call.
+    credited_events.sort(key=lambda event: event.t_ms)
     crossings = await _require_engine().ingest_batch(session, credited_events)
     for crossing in crossings:
         await invention_service.enqueue(session, crossing)
