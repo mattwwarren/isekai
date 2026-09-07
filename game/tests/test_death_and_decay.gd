@@ -204,6 +204,50 @@ func test_touching_the_body_returns_the_currency_it_holds() -> void:
 	assert_bool(_arena.recoverable_body() == null).is_true()
 
 
+## The acceptance criterion's own coherent sequence -- a death, a distribution,
+## and a corpse recovery, chained together rather than exercised in three
+## unrelated tests the way the rest of this suite splits them. The offline
+## sandbox never gets a debt of its own (`decay_client` skips every call with no
+## oracle configured, per `test_a_death_with_no_oracle_still_sends_the_player_home`
+## above), so a `decay_debt` fixture stands in for the oracle's answer, the same
+## fixture `test_the_decay_screen_accepts_only_a_distribution_that_matches_the_debt`
+## uses -- addressed to this test's own player rather than its fixture actor id,
+## so the distribution that comes back is one this death could plausibly have
+## produced.
+func test_a_death_a_distribution_and_a_corpse_recovery_chain_together() -> void:
+	_checkpoint().touch(_player)
+	_player.carried_currency = 40
+	_player.global_position = Vector2(150.0, -20.0)
+
+	_arena.handle_death(_player)
+	await _finish_death()
+
+	var corpse := _arena.recoverable_body()
+	assert_bool(corpse != null).override_failure_message("no body was dropped").is_true()
+	if corpse == null:
+		return
+	assert_int(corpse.currency).is_equal(40)
+
+	var screen := _screen()
+	var debt := _debt_fixture("01_basic.json")
+	debt["actor"] = _player.actor_id
+	screen.open_with_debt(debt)
+	screen.set_allocation("skill:answering-step", 22.0)
+	screen.set_allocation("skill:second-wind", 6.0)
+	assert_bool(screen.can_accept()).is_true()
+	var distribution := screen.accept()
+	assert_array(ContractLoader.validate("decay_distribution", distribution)).is_empty()
+	assert_str(String(distribution["actor"])).is_equal(_player.actor_id)
+
+	assert_bool(_arena.recover_body(_player, corpse)).is_true()
+	assert_int(_player.carried_currency).is_equal(40)
+	(
+		assert_bool(_arena.recoverable_body() == null)
+		. override_failure_message("the corpse survived its own recovery")
+		. is_true()
+	)
+
+
 func test_the_decay_screen_accepts_only_a_distribution_that_matches_the_debt() -> void:
 	var screen := _screen()
 	screen.open_with_debt(_debt_fixture("01_basic.json"))
