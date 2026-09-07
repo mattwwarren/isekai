@@ -9,6 +9,7 @@ Tests the individual functions and edge cases not covered by integration tests:
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, cast
@@ -25,8 +26,11 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from isekai_oracle.core.auth import (
     WORLDS_ACTOR_DEATHS_PATH,
     WORLDS_ACTOR_DECAY_PATH,
+    WORLDS_ACTOR_SKILLS_PATH,
+    WORLDS_ACTOR_STREAM_PATH,
     WORLDS_FLOOR_ENTERED_PATH,
     WORLDS_FLOOR_PATH,
+    WORLDS_SKILL_PROVENANCE_PATH,
     AuthMiddleware,
     AuthProviderType,
     CurrentUser,
@@ -47,6 +51,7 @@ from isekai_oracle.core.auth import (
     get_jwks_cached,
     is_exempt_path,
     require_isekai_token,
+    require_isekai_token_query,
     verify_token,
 )
 from isekai_oracle.tests.conftest import without_auth_middleware
@@ -922,7 +927,13 @@ class TestWorldsActorDeathsPath:
         assert is_exempt_path("/worlds/w/actors/player:1/deaths", ["/health", "/ping"])
 
     def test_a_sibling_actor_route_is_not_exempt(self) -> None:
-        assert not is_exempt_path("/worlds/w/actors/player:1/skills", ["/health", "/ping"])
+        """A route under the same prefix inherits nothing; each exemption is its own pattern.
+
+        Named against a route that does not exist, deliberately -- ``/skills``
+        stood here until C5 added it and gave it a pattern of its own, which is
+        the discipline working rather than an exception to it.
+        """
+        assert not is_exempt_path("/worlds/w/actors/player:1/inventory", ["/health", "/ping"])
 
 
 class TestWorldsActorDecayPath:
@@ -962,6 +973,54 @@ class TestWorldsActorDecayPath:
         assert not is_exempt_path("/worlds/w/actors/player:1/progress", ["/health", "/ping"])
 
 
+class TestViewerRoutePaths:
+    """The tree viewer's three routes (C5), each its own pattern like the four before them.
+
+    The viewer is a browser page with no login of its own, so it is exempt from
+    tenant auth for the same reason the game's routes are, and presents the
+    same shared secret instead.
+    """
+
+    @pytest.mark.parametrize(
+        ("pattern", "path"),
+        [
+            (WORLDS_ACTOR_SKILLS_PATH, "/worlds/w/actors/player:1/skills"),
+            (WORLDS_ACTOR_STREAM_PATH, "/worlds/w/actors/player:1/stream"),
+            (WORLDS_SKILL_PROVENANCE_PATH, "/worlds/w/skills/skill:tide-step/provenance"),
+        ],
+    )
+    def test_matches_its_exact_route(self, pattern: re.Pattern[str], path: str) -> None:
+        assert pattern.match(path)
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/actors/player:1/skills",
+            "/worlds/w/actors/player:1/stream",
+            "/worlds/w/skills/skill:tide-step/provenance",
+        ],
+    )
+    def test_the_viewer_routes_are_exempt(self, path: str) -> None:
+        assert is_exempt_path(path, ["/health", "/ping"])
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/actors/player:1/skills/extra",
+            "/worlds/w/actors//skills",
+            "/worlds/w/skills/skill:1",
+            "/worlds/w/skills/skill:1/provenance/extra",
+        ],
+    )
+    def test_neighbouring_paths_are_not_exempt(self, path: str) -> None:
+        assert not is_exempt_path(path, ["/health", "/ping"])
+
+    def test_the_viewer_regexes_do_not_cross_match(self) -> None:
+        assert not WORLDS_ACTOR_SKILLS_PATH.match("/worlds/w/actors/player:1/stream")
+        assert not WORLDS_ACTOR_STREAM_PATH.match("/worlds/w/actors/player:1/skills")
+        assert not WORLDS_SKILL_PROVENANCE_PATH.match("/worlds/w/actors/player:1/skills")
+
+
 class TestRequireIsekaiToken:
     """The shared secret both floor routes require (the game client holds no identity)."""
 
@@ -997,3 +1056,46 @@ class TestRequireIsekaiToken:
             mock_settings.oracle_token = ""
 
             require_isekai_token(header)
+
+
+class TestRequireIsekaiTokenQuery:
+    """The same secret, read from the query string for the one client that needs it.
+
+    The tree viewer's stream is consumed by the browser's EventSource, which
+    cannot set a request header at all (C5). Every branch below is asserted
+    against the query form independently rather than trusted to match the
+    header form, because a divergence between the two is exactly what would
+    open the stream to an unauthenticated reader.
+    """
+
+    def test_matching_token_passes(self) -> None:
+        with patch("isekai_oracle.core.auth.settings") as mock_settings:
+            mock_settings.oracle_token = "a-shared-secret"
+
+            require_isekai_token_query("a-shared-secret")
+
+    def test_mismatched_token_raises_401(self) -> None:
+        with patch("isekai_oracle.core.auth.settings") as mock_settings:
+            mock_settings.oracle_token = "a-shared-secret"
+
+            with pytest.raises(HTTPException) as exc_info:
+                require_isekai_token_query("the-wrong-secret")
+
+        assert exc_info.value.status_code == HTTPStatus.UNAUTHORIZED
+
+    def test_absent_token_raises_401(self) -> None:
+        """Not a 422, for the reason the header form states: the two mistakes look alike."""
+        with patch("isekai_oracle.core.auth.settings") as mock_settings:
+            mock_settings.oracle_token = "a-shared-secret"
+
+            with pytest.raises(HTTPException) as exc_info:
+                require_isekai_token_query(None)
+
+        assert exc_info.value.status_code == HTTPStatus.UNAUTHORIZED
+
+    @pytest.mark.parametrize("token", [None, "", "anything-at-all"])
+    def test_empty_oracle_token_disables_the_check(self, token: str | None) -> None:
+        with patch("isekai_oracle.core.auth.settings") as mock_settings:
+            mock_settings.oracle_token = ""
+
+            require_isekai_token_query(token)
