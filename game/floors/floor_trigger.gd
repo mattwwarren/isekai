@@ -18,6 +18,13 @@ func _ready() -> void:
 	box.size = Vector2(Arena.TILE_PX, Arena.TILE_PX)
 	shape.shape = box
 	add_child(shape)
+	# Stated rather than left at the `Area2D` default of `WALL` alone: once
+	# bodies moved onto a bit of their own (#86), a trigger watching only the
+	# default bit stops seeing the one kind of thing it exists to watch, and
+	# does so silently -- `body_entered` simply never fires again. The one line
+	# reaches `Checkpoint`, `Stairs` and `Body` alike, none of which overrides
+	# `_ready()` without calling this one first.
+	collision_mask = PhysicsLayers.ACTOR | PhysicsLayers.WALL
 	body_entered.connect(_on_body_entered)
 
 

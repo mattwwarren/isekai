@@ -163,6 +163,13 @@ func _ready() -> void:
 	if actor_id.is_empty():
 		actor_id = "actor:%d" % get_instance_id()
 	feedback_params = feedback_params.duplicate(true)
+	# Bodies get a bit of their own so a dodge can drop body-to-body collision
+	# for the length of its window without also dropping the room it is rolling
+	# across (#86). Walls stay on `PhysicsLayers.WALL`, which is the engine
+	# default every `StaticBody2D` the floor builder emits already sits on, so
+	# nothing about them has to change for the split.
+	collision_layer = PhysicsLayers.ACTOR
+	collision_mask = PhysicsLayers.ACTOR | PhysicsLayers.WALL
 	# Starting the animation already settled on the HP the body spawned with,
 	# so a square that opens on less than full HP does not play a hit it never
 	# took on its first frame.
@@ -214,16 +221,6 @@ func disposition_kind() -> String:
 	if disposition > 0.3:
 		return DISPOSITION_FRIENDLY
 	return DISPOSITION_NEUTRAL
-
-
-## Half the body's width, read off the collision shape rather than a literal, so
-## a change to the square's size carries every range gate with it.
-func half_extent() -> float:
-	var shape_node := get_node_or_null("CollisionShape2D") as CollisionShape2D
-	if shape_node == null:
-		return 0.0
-	var rect := shape_node.shape as RectangleShape2D
-	return 0.0 if rect == null else rect.size.x * 0.5
 
 
 ## Reach beyond touching. B1 measured origin to origin, which meant a 48px
