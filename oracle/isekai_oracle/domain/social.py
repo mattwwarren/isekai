@@ -10,10 +10,9 @@ and nothing else on the wire carries that link.
 
 from __future__ import annotations
 
-from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
+from isekai_oracle.contract.common import Outcome, SocialBreakState
 from isekai_oracle.contract.event import Event
-
-SOCIAL_VERBS = frozenset({Verb.PERSUADE, Verb.INTIMIDATE, Verb.DECEIVE, Verb.SOOTHE})
+from isekai_oracle.domain.credit import SOCIAL_VERBS
 
 TEACHING_BREAK_STATES = frozenset({SocialBreakState.YIELD, SocialBreakState.FOLLOW})
 """The two breaks that leave somebody to learn from.
