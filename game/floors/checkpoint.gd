@@ -22,5 +22,5 @@ func touch(body: Node2D) -> bool:
 	var arena := Arena.containing(self)
 	if arena == null:
 		return false
-	arena.record_checkpoint(room_id)
+	arena.floor_state.record_checkpoint(arena.floor_index, room_id)
 	return true
