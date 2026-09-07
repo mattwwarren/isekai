@@ -1,0 +1,192 @@
+"""The wrapper that turns every model round-trip into a row, and the retry policy around it.
+
+Retry policy (RFC 0001 C2), in one place because it is split across two loops
+and would otherwise be readable from neither:
+
+- **Transport failures** -- a timeout, a non-2xx, a socket that went away --
+  get two retries, so three attempts in all, waiting ``1s`` then ``4s`` between
+  them. That loop is ``service._complete_with_retry``, which owns
+  ``MAX_ATTEMPTS`` and ``BACKOFF_SECONDS``; nothing here duplicates those
+  numbers.
+- **A malformed reply** -- the model answered, but with nothing a skill
+  document can be parsed out of -- gets exactly ``MALFORMED_RETRY_ROUNDS``
+  further pass, with **no** backoff. Nothing is overloaded, so waiting buys
+  nothing; the model just did not answer the question asked. That round is
+  ``service._complete_with_provenance``, layered *around* the transport loop
+  rather than inside it, so the retried question gets its own full transport
+  budget and ``_complete_with_retry`` stays the transport-only, session-less
+  function its unit tests pin.
+- **A validation or balance refusal** is never retried, here or anywhere: it is
+  a decision about a document the model did produce, and asking again gets the
+  same illegal answer.
+
+``RecordingModelClient`` implements ``ModelClient`` itself, so it is passed
+*into* the transport loop as the client and records each attempt from inside
+it. It never touches the caller's session: ``service._work`` deliberately
+commits and releases its DB connection before the model call, because holding
+one for the several minutes a live retry can take is how a burst of redriven
+jobs exhausts the pool. Each row is therefore written in a short-lived session
+of its own.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Sequence
+from uuid import UUID
+
+import httpx
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.core.metrics import model_call_latency_seconds, model_calls_total
+from isekai_oracle.db import session as db_session
+from isekai_oracle.invention import parse
+from isekai_oracle.invention.client import LiveModelClient, ModelClient, RecordedModelClient
+from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallOutcome
+
+LOGGER = logging.getLogger(__name__)
+
+MALFORMED_RETRY_ROUNDS = 1
+"""How many extra passes a parseable-but-not-really reply earns. See the module docstring."""
+
+
+def _classify_transport_exception(exc: Exception) -> ModelCallOutcome:
+    """Which outcome a raised call is recorded as.
+
+    The fallback is ``HTTP_ERROR`` rather than a fourth "unknown" member on
+    purpose: ``_complete_with_retry`` catches *every* exception, so an outcome
+    that only covered httpx's hierarchy would leave rows unclassified the
+    moment a client that is not httpx-backed fails.
+    """
+    if isinstance(exc, TimeoutError | httpx.TimeoutException):
+        return ModelCallOutcome.TIMEOUT
+    return ModelCallOutcome.HTTP_ERROR
+
+
+def _is_malformed(raw: str, *, motif_id: str, event_ids: Sequence[str], prompt_hash: str) -> bool:
+    """Whether ``raw`` has a skill document in it at all.
+
+    Deliberately the real parser rather than a cheaper "does it contain a
+    brace" check, and deliberately discarding what it returns: the question is
+    exactly "would ``_judge`` call this unparseable", and only one function
+    answers that. ``_judge`` parses again downstream, which is a duplicated
+    call to a pure function -- cheap, and cheaper than two notions of malformed
+    that could disagree.
+    """
+    try:
+        parse.parse_skill_document(raw, motif_id=motif_id, event_ids=event_ids, prompt_hash=prompt_hash)
+    except ValueError:  # JSONDecodeError is one of these
+        return True
+    return False
+
+
+def _classify_client_kind(client: ModelClient) -> ModelCallClientKind:
+    """Which concrete client answered, by type.
+
+    By type rather than by which branch ``default_model_client`` took, because
+    every test double in this tree is installed by monkeypatching that function
+    itself -- the branch is identical in all of them, so it carries no signal.
+    """
+    if isinstance(client, LiveModelClient):
+        return ModelCallClientKind.LIVE
+    if isinstance(client, RecordedModelClient):
+        return ModelCallClientKind.RECORDED
+    return ModelCallClientKind.STUB
+
+
+class RecordingModelClient:
+    """A ``ModelClient`` that writes one ``model_call`` row per attempt it forwards.
+
+    Transparent in both directions: a transport exception is re-raised
+    unchanged, so the transport loop it sits inside retries exactly as it did
+    before; a malformed reply is *returned*, not raised, because malformed is a
+    judgement for the caller to act on and not a failed call.
+    """
+
+    def __init__(
+        self,
+        inner: ModelClient,
+        *,
+        job_id: UUID,
+        client_kind: ModelCallClientKind,
+        model: str | None,
+        base_url: str | None,
+        motif_id: str,
+        event_ids: Sequence[str],
+        prompt_hash: str,
+        session_maker: async_sessionmaker[AsyncSession] | None = None,
+    ) -> None:
+        self._inner = inner
+        self._job_id = job_id
+        self._client_kind = client_kind
+        # Enforced here, not only at the call site: a fixture built from a
+        # recorded row that named a model would claim a capture that never
+        # happened, and nothing downstream could tell.
+        live = client_kind is ModelCallClientKind.LIVE
+        self._model = model if live else None
+        self._base_url = base_url if live else None
+        self._motif_id = motif_id
+        self._event_ids = list(event_ids)
+        self._prompt_hash = prompt_hash
+        self._session_maker = session_maker
+
+        self.attempts = 0
+        self.last_outcome: ModelCallOutcome | None = None
+
+    async def complete(self, prompt: str) -> str:
+        self.attempts += 1
+        started = time.perf_counter()
+        try:
+            raw = await self._inner.complete(prompt)
+        except Exception as exc:
+            await self._record(prompt, None, _classify_transport_exception(exc), time.perf_counter() - started)
+            raise
+
+        elapsed = time.perf_counter() - started
+        malformed = _is_malformed(
+            raw, motif_id=self._motif_id, event_ids=self._event_ids, prompt_hash=self._prompt_hash
+        )
+        outcome = ModelCallOutcome.MALFORMED if malformed else ModelCallOutcome.OK
+        await self._record(prompt, raw, outcome, elapsed)
+        return raw
+
+    async def _record(self, prompt: str, response: str | None, outcome: ModelCallOutcome, elapsed: float) -> None:
+        self.last_outcome = outcome
+        latency_ms = elapsed * 1000.0
+
+        session_maker = self._session_maker or db_session.async_session_maker
+        async with session_maker() as session:
+            session.add(
+                ModelCall(
+                    job_id=self._job_id,
+                    client_kind=self._client_kind,
+                    model=self._model,
+                    base_url=self._base_url,
+                    prompt_hash=self._prompt_hash,
+                    prompt=prompt,
+                    response=response,
+                    latency_ms=latency_ms,
+                    outcome=outcome,
+                    attempt=self.attempts,
+                    motif_id=self._motif_id,
+                    event_ids=self._event_ids,
+                )
+            )
+            await session.commit()
+
+        model_calls_total.labels(outcome=outcome.value).inc()
+        model_call_latency_seconds.observe(elapsed)
+        LOGGER.info(
+            "model_call",
+            extra={
+                **get_logging_context(),
+                "job_id": str(self._job_id),
+                "attempt": self.attempts,
+                "outcome": outcome.value,
+                "latency_ms": latency_ms,
+                "client_kind": self._client_kind.value,
+                "motif_id": self._motif_id,
+            },
+        )

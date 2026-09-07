@@ -72,7 +72,9 @@ async def _job_row(session: AsyncSession, actor: str = "player:provenance") -> U
 
 
 async def _calls(session: AsyncSession, job_id: UUID) -> list[ModelCall]:
-    session.expire_all()
+    """No ``expire_all`` here, unlike ``_reload``: the rows were written by another
+    session entirely and have never been in this one's identity map, and expiring
+    would detach the ``InventionJob`` a caller is still holding."""
     result = await session.execute(
         select(ModelCall).where(col(ModelCall.job_id) == job_id).order_by(col(ModelCall.attempt))
     )
