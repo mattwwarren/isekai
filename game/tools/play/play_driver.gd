@@ -46,8 +46,22 @@ const _SCHEDULE := {
 ## Late enough that every scheduled action has resolved and its cooldown has
 ## run, so the tally describes a finished run rather than one still in flight.
 const _REPORT_FRAME := 360
+## What a scripted death adds to `_REPORT_FRAME`: the delay itself (1500ms is 45
+## frames at the capture's `--fixed-fps 30`) plus room either side for the dim to
+## ramp in, the cut to land, and the dim to lift.
+const _DEATH_TAIL_FRAMES := 90
 
 var _frame: int = 0
+## Frame to kill the local player on, or -1. Opt-in through a user argument so
+## the ordinary capture is unchanged: a death is worth recording on its own
+## (#83), not worth appending to every future frame dump.
+var _death_frame: int = -1
+
+
+func _ready() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--death-frame="):
+			_death_frame = argument.trim_prefix("--death-frame=").to_int()
 
 
 func _process(_delta: float) -> void:
@@ -59,9 +73,27 @@ func _process(_delta: float) -> void:
 			Input.action_press(name)
 		else:
 			Input.action_release(name)
-	if _frame == _REPORT_FRAME:
+	if _frame == _death_frame:
+		_kill_player()
+	if _frame == _report_frame():
 		_report()
 		get_tree().quit()
+
+
+func _report_frame() -> int:
+	return _REPORT_FRAME if _death_frame < 0 else _death_frame + _DEATH_TAIL_FRAMES
+
+
+## Straight through `take_damage`, not `Arena.handle_death`, so the capture
+## records the same chain a real killing blow takes -- the HP bar emptying
+## included.
+func _kill_player() -> void:
+	var found := get_tree().root.find_children("*", "PlayerActor", true, false)
+	if found.is_empty():
+		push_warning("play: no PlayerActor to kill at frame %d" % _frame)
+		return
+	var player: PlayerActor = found[0]
+	player.take_damage(player.hp_max * 2.0, "play:driver")
 
 
 ## One line the capture wrapper can grep: how many Events landed, and how they
