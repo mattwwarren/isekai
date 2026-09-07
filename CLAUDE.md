@@ -38,7 +38,11 @@ cross-cutting config.
 ## Toolchain
 
 - Godot: `~/.local/bin/godot` (4.7.2 stable official). Headless runs need no
-  editor. Lint: `gdlint`, `gdformat` (uv tool). Tests: gdUnit4, headless.
+  editor. Lint: `gdformat` (uv tool). `gdlint` runs in two passes since
+  `game/tests/.gdlintrc` relaxes `max-public-methods` for gdUnit4's
+  public-by-discovery test suites (`game/` root keeps the ceiling at 20):
+  `find game -name '*.gd' -not -path 'game/tests/*' -not -path 'game/addons/*' | xargs gdlint`
+  then `cd game/tests && gdlint .`. Tests: gdUnit4, headless.
 - gdUnit4 must be run exactly as
   `godot --headless --path game -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests`.
   Without `--ignoreHeadlessMode` the runner never exits under `--headless`; a
@@ -49,7 +53,11 @@ cross-cutting config.
 - Playtest capture (a scripted run, as frames — needs a display, not headless):
   `godot --path game res://tools/play/play_main.tscn --write-movie <dir>/f.png --fixed-fps 30 --quit-after 420`
 - Oracle: `uv`, `ruff check`, `mypy --strict`, `pytest`. Postgres in a local
-  docker container per the template's quickstart.
+  docker container per the template's quickstart. Run every gate from the
+  `oracle/` root (`uv run ruff format --check .`, `uv run ruff check .`), never
+  scoped to `isekai_oracle/`: alembic writes migrations in its own quote
+  style, and two tickets have failed CI on an unformatted migration that the
+  package-scoped check never saw. `uv run alembic heads` must print one head.
 - Contract lint/type gate: `uv tool run ruff check contract/scripts`,
   `uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts`.
 - Local model: LM Studio, OpenAI-compatible, on the home LAN. The host is on

@@ -14,6 +14,21 @@ extends Node
 ## `actor_id` -> `{currency, floor_index, position, node}`.
 var _bodies: Dictionary = {}
 
+## `actor_id` -> tick at which that player's most recent respawn placed them,
+## so `Body.touch()` can refuse a contact that is really just the respawn's
+## own teleport landing on the just-dropped corpse (#85) rather than a
+## genuine walk back onto it. Absent (-1) until that player's first respawn.
+var _respawned_at_tick: Dictionary = {}
+
+## Ticks once per physics frame on the authority — advanced only by
+## `Arena._physics_process()` calling `advance_tick()`, not by a
+## `CorpseLedger._physics_process()` of its own, so the ordering between an
+## advance and a same-tick `mark_respawned()` call can never depend on
+## Godot's sibling-node processing order between `Arena` and this node
+## (#85). Deterministic under gdUnit4's headless runner by construction,
+## not `Engine.get_physics_frames()`.
+var _tick: int = 0
+
 
 ## The corpse `actor_id` left behind, currently recoverable, or null -- either
 ## because that player has no pending body, or because someone else's touch
@@ -80,3 +95,29 @@ func _mount_body(actor_id: String, floor_root: Node2D, floor_index: int) -> void
 	body.global_position = entry["position"]
 	entry["node"] = body
 	_bodies[actor_id] = entry
+
+
+## The tick every `Body.touch()` call compares its toucher's
+## `respawned_at_tick()` against.
+func tick() -> int:
+	return _tick
+
+
+## Called once per physics frame by `Arena._physics_process()`, ahead of its
+## own death-delay check, so a respawn recorded in the same tick this
+## advances always sees the post-increment value.
+func advance_tick() -> void:
+	_tick += 1
+
+
+## The tick `actor_id` last respawned on, or -1 if it never has.
+func respawned_at_tick(actor_id: String) -> int:
+	return int(_respawned_at_tick.get(actor_id, -1))
+
+
+## Called by `Arena.respawn_after_death()` the instant a player is placed
+## back alive, so `Body.touch()`'s gate has a stamp: recovery is only safe
+## once `tick() > respawned_at_tick(actor_id)` — at least one physics frame
+## after this call's own tick.
+func mark_respawned(actor_id: String) -> void:
+	_respawned_at_tick[actor_id] = _tick

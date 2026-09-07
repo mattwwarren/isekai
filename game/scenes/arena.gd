@@ -110,6 +110,7 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
+	corpse_ledger.advance_tick()
 	evaluate_floor_clear()
 	# Polled against a deadline rather than awaited on a `Timer`, the same shape
 	# `HitStop` uses: a per-frame comparison is already exact, and it is the only
@@ -342,6 +343,7 @@ func respawn_after_death() -> void:
 		if player == null or not is_instance_valid(player):
 			continue
 		player.is_dead = false
+		corpse_ledger.mark_respawned(player.actor_id)
 		player.hp = player.hp_max
 		player.will = player.will_max
 		player.stamina_component.reset()

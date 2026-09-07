@@ -1,0 +1,3 @@
+# Test suites are lists of public functions by gdUnit4 discovery convention,
+# not production classes -- the repo-root ceiling of 20 stays for game/ proper.
+max-public-methods: 60
