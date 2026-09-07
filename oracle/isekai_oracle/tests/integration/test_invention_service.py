@@ -18,8 +18,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable, Generator, Sequence
-from typing import Any, Protocol
-from uuid import UUID
+from typing import Any
 
 import pytest
 from sqlalchemy import func, select
