@@ -83,7 +83,9 @@ func test_descending_puts_the_player_in_the_new_floors_entry_room() -> void:
 	assert_bool(_stairs().touch(_player)).is_true()
 
 	assert_int(_arena.floor_index).is_equal(1)
-	assert_vector(_player.global_position).is_equal_approx(_arena.entry_room_center(), Vector2.ONE)
+	assert_vector(_player.global_position).is_equal_approx(
+		_arena.floor_state.entry_room_center(), Vector2.ONE
+	)
 	await get_tree().process_frame
 
 
@@ -91,22 +93,22 @@ func test_descending_puts_the_player_in_the_new_floors_entry_room() -> void:
 ## cross-floor warps were refused outright; it is a mis-aimed warp now that they
 ## are not.
 func test_the_warp_menu_orders_checkpoints_by_floor_number_not_by_text() -> void:
-	_arena.visited_checkpoints[Arena.checkpoint_key(10, "room:0")] = true
-	_arena.visited_checkpoints[Arena.checkpoint_key(2, "room:0")] = true
+	_arena.floor_state.visited_checkpoints[FloorState.checkpoint_key(10, "room:0")] = true
+	_arena.floor_state.visited_checkpoints[FloorState.checkpoint_key(2, "room:0")] = true
 
 	var menu := _menu_for(_player)
 
 	assert_array(menu.entries()).is_equal(
-		[Arena.checkpoint_key(2, "room:0"), Arena.checkpoint_key(10, "room:0")]
+		[FloorState.checkpoint_key(2, "room:0"), FloorState.checkpoint_key(10, "room:0")]
 	)
 
 
 func test_touching_a_checkpoint_records_the_room_as_visited() -> void:
-	assert_dict(_arena.visited_checkpoints).is_empty()
+	assert_dict(_arena.floor_state.visited_checkpoints).is_empty()
 	var checkpoint := _checkpoint()
 	assert_bool(checkpoint.touch(_player)).is_true()
-	assert_array(_arena.visited_checkpoints.keys()).is_equal(
-		[Arena.checkpoint_key(0, checkpoint.room_id)]
+	assert_array(_arena.floor_state.visited_checkpoints.keys()).is_equal(
+		[FloorState.checkpoint_key(0, checkpoint.room_id)]
 	)
 
 
@@ -119,7 +121,7 @@ func test_the_warp_menu_lists_only_visited_checkpoints() -> void:
 	var checkpoint := _checkpoint()
 	checkpoint.touch(_player)
 	menu.refresh()
-	assert_array(menu.entries()).is_equal([Arena.checkpoint_key(0, checkpoint.room_id)])
+	assert_array(menu.entries()).is_equal([FloorState.checkpoint_key(0, checkpoint.room_id)])
 
 
 func test_selecting_a_visited_checkpoint_teleports_the_player_to_it() -> void:
@@ -128,7 +130,7 @@ func test_selecting_a_visited_checkpoint_teleports_the_player_to_it() -> void:
 	_player.global_position = Vector2(-400.0, -200.0)
 
 	var menu := _menu_for(_player)
-	assert_bool(menu.select(Arena.checkpoint_key(0, checkpoint.room_id))).is_true()
+	assert_bool(menu.select(FloorState.checkpoint_key(0, checkpoint.room_id))).is_true()
 	assert_vector(_player.global_position).is_equal_approx(checkpoint.global_position, Vector2.ONE)
 
 
@@ -147,7 +149,7 @@ func test_warping_moves_only_the_player_who_chose_it() -> void:
 	other.global_position = stayed_put
 
 	var menu := _menu_for(_player)
-	assert_bool(menu.select(Arena.checkpoint_key(0, checkpoint.room_id))).is_true()
+	assert_bool(menu.select(FloorState.checkpoint_key(0, checkpoint.room_id))).is_true()
 	assert_vector(_player.global_position).is_equal_approx(checkpoint.global_position, Vector2.ONE)
 	(
 		assert_vector(other.global_position)
@@ -163,10 +165,10 @@ func test_warping_moves_only_the_player_who_chose_it() -> void:
 ## `Dictionary` with lost that self-bounding property as a side effect, and an
 ## oracle outage or a player mashing retry is exactly when it would show.
 func test_warping_twice_before_either_resolves_leaves_one_pending_entry() -> void:
-	var first_key := Arena.checkpoint_key(5, "room:0")
-	var second_key := Arena.checkpoint_key(6, "room:0")
-	_arena.visited_checkpoints[first_key] = true
-	_arena.visited_checkpoints[second_key] = true
+	var first_key := FloorState.checkpoint_key(5, "room:0")
+	var second_key := FloorState.checkpoint_key(6, "room:0")
+	_arena.floor_state.visited_checkpoints[first_key] = true
+	_arena.floor_state.visited_checkpoints[second_key] = true
 
 	assert_bool(_arena.warp_to(first_key, _player)).is_true()
 	assert_bool(_arena.warp_to(second_key, _player)).is_true()

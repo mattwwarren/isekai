@@ -36,7 +36,7 @@ func test_death_drops_a_body_holding_the_carried_currency() -> void:
 		. override_failure_message("the currency stayed on the body that died with it")
 		. is_equal(0)
 	)
-	var corpse := _arena.recoverable_body(_player.actor_id)
+	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).override_failure_message("no body was dropped").is_true()
 	if corpse == null:
 		return
@@ -91,8 +91,8 @@ func test_two_players_deaths_do_not_free_each_others_bodies() -> void:
 	_arena.handle_death(other)
 	await get_tree().process_frame
 
-	var mine := _arena.recoverable_body(_player.actor_id)
-	var theirs := _arena.recoverable_body(other.actor_id)
+	var mine := _arena.corpse_ledger.recoverable_body(_player.actor_id)
+	var theirs := _arena.corpse_ledger.recoverable_body(other.actor_id)
 	(
 		assert_bool(mine != null)
 		. override_failure_message(
@@ -121,7 +121,7 @@ func test_touching_someone_elses_body_does_not_steal_it() -> void:
 
 	_player.carried_currency = 50
 	_arena.handle_death(_player)
-	var corpse := _arena.recoverable_body(_player.actor_id)
+	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
 	if corpse == null:
 		return
@@ -129,7 +129,7 @@ func test_touching_someone_elses_body_does_not_steal_it() -> void:
 	assert_bool(corpse.touch(other)).is_false()
 
 	assert_int(other.carried_currency).is_equal(0)
-	var still_there := _arena.recoverable_body(_player.actor_id)
+	var still_there := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	(
 		assert_bool(still_there != null)
 		. override_failure_message("the body was freed by a non-owner's touch")
@@ -176,7 +176,9 @@ func test_a_death_before_any_checkpoint_sends_the_player_to_the_entry_room() -> 
 	_arena.handle_death(_player)
 	await _finish_death()
 
-	assert_vector(_player.global_position).is_equal_approx(_arena.entry_room_center(), Vector2.ONE)
+	assert_vector(_player.global_position).is_equal_approx(
+		_arena.floor_state.entry_room_center(), Vector2.ONE
+	)
 
 
 ## Dying deep sends you back across floors, and the corpse waits where it fell.
@@ -217,8 +219,8 @@ func test_two_simultaneous_cross_floor_warps_both_land_on_the_checkpoint() -> vo
 	_arena.actors.add_child(other, true)
 
 	var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 1)
-	var key := Arena.checkpoint_key(1, String(doc["checkpoint"]))
-	_arena.visited_checkpoints[key] = true
+	var key := FloorState.checkpoint_key(1, String(doc["checkpoint"]))
+	_arena.floor_state.visited_checkpoints[key] = true
 
 	assert_bool(_arena.warp_to(key, _player)).is_true()
 	assert_bool(_arena.warp_to(key, other)).is_true()
@@ -270,7 +272,7 @@ func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void
 func test_touching_the_body_returns_the_currency_it_holds() -> void:
 	_player.carried_currency = 17
 	_arena.handle_death(_player)
-	var corpse := _arena.recoverable_body(_player.actor_id)
+	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
 	if corpse == null:
 		return
@@ -278,7 +280,7 @@ func test_touching_the_body_returns_the_currency_it_holds() -> void:
 	assert_bool(corpse.touch(_player)).is_true()
 
 	assert_int(_player.carried_currency).is_equal(17)
-	assert_bool(_arena.recoverable_body(_player.actor_id) == null).is_true()
+	assert_bool(_arena.corpse_ledger.recoverable_body(_player.actor_id) == null).is_true()
 
 
 ## The acceptance criterion's own coherent sequence -- a death, a distribution,
@@ -299,7 +301,7 @@ func test_a_death_a_distribution_and_a_corpse_recovery_chain_together() -> void:
 	_arena.handle_death(_player)
 	await _finish_death()
 
-	var corpse := _arena.recoverable_body(_player.actor_id)
+	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).override_failure_message("no body was dropped").is_true()
 	if corpse == null:
 		return
@@ -316,10 +318,10 @@ func test_a_death_a_distribution_and_a_corpse_recovery_chain_together() -> void:
 	assert_array(ContractLoader.validate("decay_distribution", distribution)).is_empty()
 	assert_str(String(distribution["actor"])).is_equal(_player.actor_id)
 
-	assert_bool(_arena.recover_body(_player, corpse)).is_true()
+	assert_bool(_arena.corpse_ledger.recover_body(_player, corpse)).is_true()
 	assert_int(_player.carried_currency).is_equal(40)
 	(
-		assert_bool(_arena.recoverable_body(_player.actor_id) == null)
+		assert_bool(_arena.corpse_ledger.recoverable_body(_player.actor_id) == null)
 		. override_failure_message("the corpse survived its own recovery")
 		. is_true()
 	)
@@ -419,7 +421,7 @@ func test_a_death_with_no_oracle_still_sends_the_player_home() -> void:
 
 func test_the_warp_menu_can_send_the_player_to_another_floors_checkpoint() -> void:
 	_checkpoint().touch(_player)
-	var home_key := Arena.checkpoint_key(0, _checkpoint().room_id)
+	var home_key := FloorState.checkpoint_key(0, _checkpoint().room_id)
 	_arena.floor_loader.load_floor(1)
 	assert_int(_arena.floor_index).is_equal(1)
 
