@@ -55,10 +55,10 @@ class SkillProvenance(Provenance):
     """The play that earned a skill, plus the model calls behind it.
 
     ``calls`` is every ``model_call`` row sharing the skill's ``prompt_hash``
-    (C2, #19), oldest attempt first -- a retried job leaves more than one row,
-    and the order is what lets the panel read them as a sequence rather than a
-    set. Empty for a skill granted before #19 landed, since no row exists to
-    join against.
+    (C2, #19) -- ``model``, ``prompt``, ``response`` and ``latency_ms``, oldest
+    attempt first, so a retried job's several rows read as a sequence rather
+    than a set. Empty for a skill granted before #19 landed, since no row
+    exists to join against.
     """
 
     calls: list[dict[str, object]] = Field(default_factory=list)
@@ -75,9 +75,10 @@ async def read_actor_skills(
     """
     require_known_world(world)
 
+    skills = await skills_for(session, actor)
     return ActorSkills(
-        skills=await skills_for(session, actor),
-        lineage=await lineage_tree(session, actor),
+        skills=skills,
+        lineage=await lineage_tree(session, actor, skills=skills),
         dormant=await dormant_skill_ids(session, actor),
     )
 
@@ -106,6 +107,7 @@ async def read_skill_provenance(
         select(ModelCall).where(col(ModelCall.prompt_hash) == provenance.prompt_hash).order_by(col(ModelCall.attempt))
     )
     calls = [
-        {"model": call.model, "prompt": call.prompt, "latency_ms": call.latency_ms} for call in result.scalars().all()
+        {"model": call.model, "prompt": call.prompt, "response": call.response, "latency_ms": call.latency_ms}
+        for call in result.scalars().all()
     ]
     return SkillProvenance(**provenance.model_dump(), calls=calls)

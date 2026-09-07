@@ -192,6 +192,7 @@ async def test_the_provenance_route_lists_the_model_calls_sharing_the_prompt_has
     assert [call["latency_ms"] for call in calls] == [1234.5, 987.6]
     assert calls[1]["model"] == "qwen3.8-27b"
     assert calls[1]["prompt"] == "invent one skill, retry"
+    assert calls[1]["response"] == '{"ok": true}'
 
 
 async def test_the_provenance_route_rejects_an_unknown_skill(client: AsyncClient) -> None:
