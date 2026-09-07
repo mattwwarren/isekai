@@ -10,13 +10,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from isekai_oracle.contract.common import ContractModel
 from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill
 
 TAUGHT_BY = "persona:tidewarden"
 STAMINA = 5.0
 
 
-def _dump(model: Any) -> dict[str, Any]:  # noqa: ANN401
+def _dump(model: ContractModel) -> dict[str, Any]:
     dumped: dict[str, Any] = model.model_dump(mode="json", by_alias=True)
     return dumped
 
