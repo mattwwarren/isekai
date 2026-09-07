@@ -69,16 +69,25 @@ func test_a_second_death_replaces_the_first_body() -> void:
 ## (`test_two_simultaneous_cross_floor_warps_both_land_on_the_checkpoint`); the
 ## corpses they leave must be just as independent -- the second player's death
 ## must not free the first's still-unrecovered body (#17 cycle 3 MUST_FIX 2).
+##
+## Both players die away from the entry room and neither has touched a
+## checkpoint, so `_finish_death()`'s `place_at_entry` respawn does not land
+## either of them back on a body -- it must not, or a respawn colliding with
+## your own just-dropped corpse would recover it for free and this test would
+## be unable to tell that apart from the cross-player bug it actually targets
+## (`Body.touch`'s own ownership guard is what's under test, not respawn
+## placement).
 func test_two_players_deaths_do_not_free_each_others_bodies() -> void:
 	var other: PlayerActor = auto_free(TestSupport.make_player("player:other"))
+	other.global_position = Vector2(90.0, 10.0)
 	_arena.actors.add_child(other, true)
 
 	_player.carried_currency = 12
+	_player.global_position = Vector2(120.0, -40.0)
 	_arena.handle_death(_player)
 	await _finish_death()
 
 	other.carried_currency = 33
-	other.global_position = Vector2(90.0, 10.0)
 	_arena.handle_death(other)
 	await get_tree().process_frame
 
