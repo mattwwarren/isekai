@@ -217,6 +217,28 @@ func test_processing_an_inbound_frame_sends_an_ack_back_with_its_watermark() -> 
 	assert_int(int(ack["payload"]["seq"])).is_equal(5)
 
 
+func test_an_ack_covering_an_event_settles_its_round_trip() -> void:
+	_connect()
+	EventSink.submit(TestSupport.make_event({"id": "event-rtt"}))
+	OracleLink.poll(TICK)
+	var sent_seq: int = OracleLink.buffer().pending()[-1]["seq"]
+
+	OracleLink.receive_frame(_ack_frame(1, sent_seq))
+
+	(
+		assert_int(OracleLink._round_trips.size())
+		. override_failure_message("an ack covering an event's seq must settle a round trip")
+		. is_equal(1)
+	)
+	assert_int(OracleLink._round_trips[0]).is_greater_equal(0)
+
+
+func test_median_round_trip_averages_the_two_middle_values_on_an_even_sample_count() -> void:
+	OracleLink._round_trips = [10, 40, 20, 30]
+
+	assert_float(OracleLink._median_round_trip_ms()).is_equal_approx(25.0, 0.001)
+
+
 func _connect() -> void:
 	OracleLink.configure(ORACLE_URL, WORLD, "")
 	OracleLink.poll(TICK)
