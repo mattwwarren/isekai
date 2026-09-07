@@ -17,3 +17,7 @@ extends RefCounted
 const WALL := 1
 ## Every `Actor`: players, enemies and NPCs alike. A body, not a boundary.
 const ACTOR := 2
+## Both bits together -- what a query has to collide with to see everything
+## solid, actor and wall alike, so the two call sites that need exactly that
+## spell one name rather than the same bitwise-OR twice.
+const ACTOR_AND_WALL := ACTOR | WALL

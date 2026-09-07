@@ -169,7 +169,7 @@ func _ready() -> void:
 	# default every `StaticBody2D` the floor builder emits already sits on, so
 	# nothing about them has to change for the split.
 	collision_layer = PhysicsLayers.ACTOR
-	collision_mask = PhysicsLayers.ACTOR | PhysicsLayers.WALL
+	collision_mask = PhysicsLayers.ACTOR_AND_WALL
 	# Starting the animation already settled on the HP the body spawned with,
 	# so a square that opens on less than full HP does not play a hit it never
 	# took on its first frame.

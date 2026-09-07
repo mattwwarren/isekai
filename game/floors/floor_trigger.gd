@@ -24,7 +24,7 @@ func _ready() -> void:
 	# does so silently -- `body_entered` simply never fires again. The one line
 	# reaches `Checkpoint`, `Stairs` and `Body` alike, none of which overrides
 	# `_ready()` without calling this one first.
-	collision_mask = PhysicsLayers.ACTOR | PhysicsLayers.WALL
+	collision_mask = PhysicsLayers.ACTOR_AND_WALL
 	body_entered.connect(_on_body_entered)
 
 
