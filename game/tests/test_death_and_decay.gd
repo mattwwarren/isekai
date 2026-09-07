@@ -1,0 +1,312 @@
+extends GdUnitTestSuite
+
+# Death, the corpse it leaves, and the decay debt it opens (RFC 0001 D-DEATH).
+#
+# The oracle half is never stood up here, matching `test_floor_loader.gd`'s own
+# split: the offline sandbox is the ordinary configuration, so the death flow is
+# driven end to end with no oracle at all, and the decay *screen* is driven
+# directly with a golden `DecayDebt` fixture rather than through HTTP.
+
+var _arena: Arena
+var _player: PlayerActor
+
+
+func before_test() -> void:
+	EventSink.clear()
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	_player = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(_player, true)
+	_arena.floor_loader.load_floor(0)
+
+
+func after_test() -> void:
+	EventSink.clear()
+
+
+func test_death_drops_a_body_holding_the_carried_currency() -> void:
+	_player.carried_currency = 42
+	_player.global_position = Vector2(120.0, -40.0)
+
+	_arena.handle_death(_player)
+
+	assert_bool(_player.is_dead).is_true()
+	(
+		assert_int(_player.carried_currency)
+		. override_failure_message("the currency stayed on the body that died with it")
+		. is_equal(0)
+	)
+	var corpse := _arena.recoverable_body()
+	assert_bool(corpse != null).override_failure_message("no body was dropped").is_true()
+	if corpse == null:
+		return
+	assert_int(corpse.currency).is_equal(42)
+	assert_vector(corpse.global_position).is_equal_approx(Vector2(120.0, -40.0), Vector2.ONE)
+
+
+## Only the latest death is recoverable: a second corpse would let one player
+## bank two runs' currency by dying carefully.
+func test_a_second_death_replaces_the_first_body() -> void:
+	_player.carried_currency = 10
+	_arena.handle_death(_player)
+	await _finish_death()
+
+	_player.carried_currency = 25
+	_player.global_position = Vector2(80.0, 0.0)
+	_arena.handle_death(_player)
+	await get_tree().process_frame
+
+	var corpses := _corpses()
+	assert_int(corpses.size()).is_equal(1)
+	if corpses.is_empty():
+		return
+	assert_int((corpses[0] as Body).currency).is_equal(25)
+
+
+## The delay is the whole point of the beat: dying and standing back up in the
+## same call would read as a stumble rather than a death.
+func test_the_warp_home_waits_out_the_death_delay() -> void:
+	var checkpoint := _checkpoint()
+	checkpoint.touch(_player)
+	_player.global_position = Vector2(300.0, 100.0)
+	var died_at := _player.global_position
+	_player.hp = 0.0
+	_player.will = 10.0
+
+	_arena.handle_death(_player)
+
+	assert_bool(_player.is_dead).is_true()
+	(
+		assert_vector(_player.global_position)
+		. override_failure_message("the warp home skipped the death delay")
+		. is_equal_approx(died_at, Vector2.ONE)
+	)
+
+	# Back-dating the deadline beats waiting out a real 1.5s, the same idiom the
+	# hit-stop suite uses: what is under test is "now >= deadline", not 1500ms.
+	_arena.death_deadline_ms = Time.get_ticks_msec() - 1
+	await get_tree().physics_frame
+
+	assert_bool(_player.is_dead).is_false()
+	assert_vector(_player.global_position).is_equal_approx(checkpoint.global_position, Vector2.ONE)
+	assert_float(_player.hp).is_equal_approx(_player.hp_max, 0.01)
+	assert_float(_player.will).is_equal_approx(_player.will_max, 0.01)
+	assert_float(_player.stamina_component.percent()).is_equal_approx(100.0, 0.01)
+
+
+func test_a_death_before_any_checkpoint_sends_the_player_to_the_entry_room() -> void:
+	_player.global_position = Vector2(300.0, 200.0)
+
+	_arena.handle_death(_player)
+	await _finish_death()
+
+	assert_vector(_player.global_position).is_equal_approx(
+		_arena.entry_room_center(), Vector2.ONE
+	)
+
+
+## Dying deep sends you back across floors, and the corpse waits where it fell.
+func test_dying_on_a_deeper_floor_warps_back_to_the_last_checkpoint() -> void:
+	_checkpoint().touch(_player)
+	_arena.floor_loader.load_floor(1)
+	assert_int(_arena.floor_index).is_equal(1)
+	_player.carried_currency = 30
+	_player.global_position = Vector2(200.0, 60.0)
+
+	_arena.handle_death(_player)
+	await _finish_death()
+
+	assert_int(_arena.floor_index).is_equal(0)
+	assert_vector(_player.global_position).is_equal_approx(
+		_checkpoint().global_position, Vector2.ONE
+	)
+
+	_arena.floor_loader.load_floor(1)
+	var corpses := _corpses()
+	assert_bool(corpses.size() == 1).override_failure_message("the body did not survive").is_true()
+	if corpses.is_empty():
+		return
+	assert_int((corpses[0] as Body).currency).is_equal(30)
+
+
+func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void:
+	_checkpoint().touch(_player)
+	_arena.floor_loader.load_floor(1)
+	var victim := _a_hollow()
+	assert_bool(victim != null).override_failure_message("floor 1 spawned no hollows").is_true()
+	if victim == null:
+		return
+	var victim_id := victim.actor_id
+	victim.take_damage(victim.hp_max * 2.0)
+
+	_arena.handle_death(_player)
+	await _finish_death()
+	_arena.floor_loader.load_floor(1)
+
+	var ids := _hollow_ids()
+	assert_int(ids.size()).override_failure_message("the whole roster went missing").is_greater(0)
+	(
+		assert_array(ids)
+		. override_failure_message("a hollow already killed was spawned again")
+		. not_contains([victim_id])
+	)
+
+
+func test_touching_the_body_returns_the_currency_it_holds() -> void:
+	_player.carried_currency = 17
+	_arena.handle_death(_player)
+	var corpse := _arena.recoverable_body()
+	assert_bool(corpse != null).is_true()
+	if corpse == null:
+		return
+
+	assert_bool(corpse.touch(_player)).is_true()
+
+	assert_int(_player.carried_currency).is_equal(17)
+	assert_bool(_arena.recoverable_body() == null).is_true()
+
+
+func test_the_decay_screen_accepts_only_a_distribution_that_matches_the_debt() -> void:
+	var screen := _screen()
+	screen.open_with_debt(_debt_fixture("01_basic.json"))
+
+	assert_bool(screen.can_accept()).is_false()
+	screen.set_allocation("skill:answering-step", 22.0)
+	(
+		assert_bool(screen.can_accept())
+		. override_failure_message("a distribution short of the debt was accepted")
+		. is_false()
+	)
+	screen.set_allocation("skill:second-wind", 6.0)
+	assert_bool(screen.can_accept()).is_true()
+
+	var doc := screen.accept()
+	assert_array(ContractLoader.validate("decay_distribution", doc)).is_empty()
+	assert_str(String(doc["actor"])).is_equal("player:1")
+	var shares: Dictionary = doc["distribution"]
+	assert_float(float(shares["skill:answering-step"])).is_equal_approx(22.0, 0.001)
+	assert_float(float(shares["skill:second-wind"])).is_equal_approx(6.0, 0.001)
+
+
+## An empty distribution against a nonzero debt is refused server-side, so the
+## screen answers a skill-less debt the only way the oracle will accept.
+func test_a_debt_with_no_skills_can_only_be_answered_by_a_reset() -> void:
+	var screen := _screen()
+	screen.open_with_debt(_debt_fixture("02_no_skills.json"))
+
+	assert_bool(screen.can_accept()).is_true()
+	var doc := screen.accept()
+
+	assert_array(ContractLoader.validate("decay_distribution", doc)).is_empty()
+	assert_bool(bool(doc["reset"])).is_true()
+	(
+		assert_bool(doc.has("distribution"))
+		. override_failure_message("a reset must not carry a distribution as well")
+		. is_false()
+	)
+
+
+## The offline sandbox is the ordinary configuration, and it has to stay playable
+## with no Python process anywhere near it: no debt, no screen, one warning.
+func test_a_death_with_no_oracle_still_sends_the_player_home() -> void:
+	_checkpoint().touch(_player)
+	_player.global_position = Vector2(250.0, 0.0)
+
+	_arena.handle_death(_player)
+	await _finish_death()
+
+	assert_int(_arena.decay_client.unconfigured_skips).is_equal(1)
+	assert_vector(_player.global_position).is_equal_approx(
+		_checkpoint().global_position, Vector2.ONE
+	)
+	assert_int(_player.decay_seq).is_equal(0)
+	assert_float(_player.decay_pending).is_equal_approx(0.0, 0.001)
+	assert_array(_player.decay_skills).is_empty()
+
+
+func test_the_warp_menu_can_send_the_player_to_another_floors_checkpoint() -> void:
+	_checkpoint().touch(_player)
+	var home_key := Arena.checkpoint_key(0, _checkpoint().room_id)
+	_arena.floor_loader.load_floor(1)
+	assert_int(_arena.floor_index).is_equal(1)
+
+	var menu := _menu_for(_player)
+	assert_bool(menu.select(home_key)).is_true()
+
+	assert_int(_arena.floor_index).is_equal(0)
+	assert_vector(_player.global_position).is_equal_approx(
+		_checkpoint().global_position, Vector2.ONE
+	)
+
+
+## The request shape only, the same split `test_floor_loader.gd` states for the
+## oracle path: an actor id carries a colon, which has to survive into the URL as
+## an escape rather than a second path segment.
+func test_the_decay_urls_escape_the_actor_id() -> void:
+	assert_str(DecayClient.deaths_url("http://oracle/", "world-1", "player:1")).is_equal(
+		"http://oracle/worlds/world-1/actors/player%3A1/deaths"
+	)
+	assert_str(DecayClient.decay_url("http://oracle", "world-1", "player:1")).is_equal(
+		"http://oracle/worlds/world-1/actors/player%3A1/decay"
+	)
+	assert_array(DecayClient.build_headers("")).is_empty()
+	assert_array(DecayClient.build_headers("shh")).contains(["X-Isekai-Token: shh"])
+
+
+func _finish_death() -> void:
+	_arena.death_deadline_ms = Time.get_ticks_msec() - 1
+	await get_tree().physics_frame
+
+
+func _screen() -> DecayScreen:
+	var screen: DecayScreen = auto_free(DecayScreen.new())
+	add_child(screen)
+	return screen
+
+
+func _debt_fixture(file_name: String) -> Dictionary:
+	return TestSupport.make_floor_doc(
+		"%s/fixtures/decay_debt/valid/%s" % [ContractLoader.contract_dir(), file_name]
+	)
+
+
+func _corpses() -> Array:
+	var found: Array = []
+	var root := _arena.get_node_or_null("Floor")
+	if root == null:
+		return found
+	for child in root.get_children():
+		if child is Body:
+			found.append(child)
+	return found
+
+
+func _a_hollow() -> EnemySquare:
+	for child in _arena.actors.get_children():
+		if child is EnemySquare and (child as EnemySquare).actor_id != Arena.BOSS_ACTOR_ID:
+			return child as EnemySquare
+	return null
+
+
+func _hollow_ids() -> Array:
+	var ids: Array = []
+	for child in _arena.actors.get_children():
+		if child is EnemySquare and (child as EnemySquare).actor_id != Arena.BOSS_ACTOR_ID:
+			ids.append((child as EnemySquare).actor_id)
+	return ids
+
+
+## The same two fields `PlayerActor._attach_warp_menu` sets, built here so the
+## suite drives `select()` without a local peer for `is_local_player()` to agree
+## with — the same helper `test_descent_and_warp.gd` carries.
+func _menu_for(player: PlayerActor) -> WarpMenu:
+	var menu: WarpMenu = auto_free(WarpMenu.new())
+	add_child(menu)
+	menu.arena = _arena
+	menu.player = player
+	menu.refresh()
+	return menu
+
+
+func _checkpoint() -> Checkpoint:
+	return _arena.find_child("Checkpoint", true, false) as Checkpoint
