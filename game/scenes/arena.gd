@@ -77,9 +77,13 @@ var _last_checkpoint_key := ""
 ## the way back down does not stand its dead up again. Authority-only and in
 ## memory, like every other piece of floor state here.
 var _dead_spawn_ids: Dictionary = {}
-## Where one player is going once the floor they asked for has actually been
-## built — the seam that makes a cross-floor warp one motion.
-var _pending_respawn: Dictionary = {}
+## Where each player is going once the floor they asked for has actually been
+## built — the seam that makes a cross-floor warp one motion. An array rather
+## than one slot: two players can die together on a floor deeper than their
+## shared checkpoint (see `_dying_players`), and each needs its own entry in
+## flight, or the second `warp_to()` call would overwrite the first's before
+## either floor load resolves.
+var _pending_respawn: Array[Dictionary] = []
 var _death_armed := false
 ## Everyone waiting out the delay. A list rather than one body: two players can
 ## fall in the same fight, and the second one arriving must not leave the first
@@ -294,7 +298,7 @@ func warp_to(key: String, player: PlayerActor) -> bool:
 		return false
 	if target_floor == floor_index:
 		return _place_at_checkpoint(player, key)
-	_pending_respawn = {"floor": target_floor, "key": key, "player": player}
+	_pending_respawn.append({"floor": target_floor, "key": key, "player": player})
 	floor_loader.load_floor(target_floor)
 	return true
 
@@ -318,16 +322,18 @@ func _place_at_checkpoint(player: PlayerActor, key: String) -> bool:
 
 
 func _apply_pending_respawn() -> void:
-	if _pending_respawn.is_empty() or int(_pending_respawn["floor"]) != floor_index:
-		return
-	var player: PlayerActor = _pending_respawn["player"]
-	var key := String(_pending_respawn["key"])
-	_pending_respawn = {}
-	if player == null or not is_instance_valid(player):
-		return
-	# The entry-room placement above already ran, so a checkpoint that has gone
-	# missing leaves the player somewhere legal rather than nowhere.
-	_place_at_checkpoint(player, key)
+	var remaining: Array[Dictionary] = []
+	for entry in _pending_respawn:
+		if int(entry["floor"]) != floor_index:
+			remaining.append(entry)
+			continue
+		var player: PlayerActor = entry["player"]
+		if player == null or not is_instance_valid(player):
+			continue
+		# The entry-room placement above already ran, so a checkpoint that has
+		# gone missing leaves the player somewhere legal rather than nowhere.
+		_place_at_checkpoint(player, String(entry["key"]))
+	_pending_respawn = remaining
 
 
 ## Where an arriving player stands: the centre of the room the document calls the

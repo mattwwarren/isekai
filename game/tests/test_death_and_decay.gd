@@ -127,6 +127,45 @@ func test_dying_on_a_deeper_floor_warps_back_to_the_last_checkpoint() -> void:
 	await _retire_floors()
 
 
+## Two players falling in the same fight both call `warp_to` against the same
+## checkpoint before either cross-floor load has resolved -- the offline
+## sandbox's own local load is synchronous and would collapse this race by
+## itself, so the loader is pointed at an address nothing answers first, the
+## same trick `test_floor_loader.gd`'s `UNREACHABLE_ORACLE` uses, leaving both
+## requests genuinely in flight. `_pending_respawn` has to hold both waiting
+## players, not just whichever called `warp_to` last.
+func test_two_simultaneous_cross_floor_warps_both_land_on_the_checkpoint() -> void:
+	_arena.floor_loader.configure("http://127.0.0.1:1", GameBootstrap.DEFAULT_WORLD_ID, "")
+	var other: PlayerActor = auto_free(TestSupport.make_player("player:other"))
+	_arena.actors.add_child(other, true)
+
+	var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 1)
+	var key := Arena.checkpoint_key(1, String(doc["checkpoint"]))
+	_arena.visited_checkpoints[key] = true
+
+	assert_bool(_arena.warp_to(key, _player)).is_true()
+	assert_bool(_arena.warp_to(key, other)).is_true()
+
+	# Neither request above ever answers; this is what finally resolving one
+	# looks like, the same `FloorLoader.floor_loaded` -> `Arena.build_floor`
+	# hop a real reply takes.
+	_arena.build_floor(doc)
+
+	assert_int(_arena.floor_index).is_equal(1)
+	var checkpoint := _checkpoint()
+	(
+		assert_vector(_player.global_position)
+		. override_failure_message("the first player to warp was left at the entry room")
+		. is_equal_approx(checkpoint.global_position, Vector2.ONE)
+	)
+	(
+		assert_vector(other.global_position)
+		. override_failure_message("the second player to warp was left at the entry room")
+		. is_equal_approx(checkpoint.global_position, Vector2.ONE)
+	)
+	await _retire_floors()
+
+
 func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void:
 	_checkpoint().touch(_player)
 	_arena.floor_loader.load_floor(1)
