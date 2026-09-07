@@ -13,6 +13,13 @@ const ARENA_SCENE := "res://scenes/arena.tscn"
 ## Matches the oracle's own `world_id` default, so the offline sandbox and a
 ## locally-run oracle agree about which world they are talking about.
 const DEFAULT_WORLD_ID := "world-1"
+## The C6 loop's defaults, restated here rather than reached for through
+## `DodgeBot` so `parse_launch_mode` stays a pure function of its arguments and
+## a suite can assert the defaults without loading the bot.
+const DEFAULT_BOT_FRAMES := 1800
+const DEFAULT_BOT_SEED := 1
+const BOT_SCRIPT := "res://tools/bot/dodge_bot.gd"
+const DODGE_BOT := "dodge"
 
 var arena: Arena = null
 
@@ -26,6 +33,11 @@ var _mode := LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
 ## bundled offline sandbox instead — and `--oracle-token=<token>` carries the
 ## `X-Isekai-Token` both floor routes require. An empty token is the oracle's
 ## own "the check is disabled" value, which is its default locally.
+##
+## `--bot=<name>` attaches a scripted player to whatever mode was chosen rather
+## than being a mode of its own — the C6 loop is a headless server that also
+## drives its own body — with `--bot-frames=` and `--bot-seed=` fixing how long
+## it plays and how it breaks its own ties.
 static func parse_launch_mode(args: PackedStringArray) -> Dictionary:
 	var parsed := {
 		"mode": LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT,
@@ -34,6 +46,9 @@ static func parse_launch_mode(args: PackedStringArray) -> Dictionary:
 		"oracle": "",
 		"world": DEFAULT_WORLD_ID,
 		"oracle_token": "",
+		"bot": "",
+		"bot_frames": DEFAULT_BOT_FRAMES,
+		"bot_seed": DEFAULT_BOT_SEED,
 	}
 	for arg in args:
 		if arg == "--server":
@@ -51,6 +66,15 @@ static func parse_launch_mode(args: PackedStringArray) -> Dictionary:
 			parsed["oracle"] = arg.trim_prefix("--oracle=")
 		elif arg.begins_with("--world="):
 			parsed["world"] = arg.trim_prefix("--world=")
+		# Both tested before `--bot=`, the same prefix hazard `--oracle-token=`
+		# has against `--oracle=`: the shorter one matched first would swallow
+		# `-frames=900` into the bot's name.
+		elif arg.begins_with("--bot-frames="):
+			parsed["bot_frames"] = int(arg.trim_prefix("--bot-frames="))
+		elif arg.begins_with("--bot-seed="):
+			parsed["bot_seed"] = int(arg.trim_prefix("--bot-seed="))
+		elif arg.begins_with("--bot="):
+			parsed["bot"] = arg.trim_prefix("--bot=")
 	return parsed
 
 
@@ -83,6 +107,31 @@ func _ready() -> void:
 	# only the authority emits events (D-AUTH), and a joining peer receives
 	# granted skills by replication rather than over a socket of its own.
 	OracleLink.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
+	# After the link, and never on a remote client (the early return above): the
+	# bot's whole purpose is to make events the authority emits and sends up.
+	if parsed["bot"] != "":
+		_start_bot(parsed)
+
+
+## The scripted player of the C6 first-loop demo. It drives a real body through
+## the real input actions, so `--server --bot=dodge` has to spawn one — a
+## headless server otherwise has no local player at all, which is exactly the
+## difference between it and the listen server.
+func _start_bot(parsed: Dictionary) -> void:
+	if String(parsed["bot"]) != DODGE_BOT:
+		push_error("bot: %s is not a bot this build knows" % parsed["bot"])
+		return
+	var body := arena.spawn_player(multiplayer.get_unique_id())
+	if body == null:
+		push_error("bot: no body to drive")
+		return
+	var bot: Node = load(BOT_SCRIPT).new()
+	bot.name = "DodgeBot"
+	bot.actor = body
+	bot.arena = arena
+	bot.frame_count = int(parsed["bot_frames"])
+	bot.seed_value = int(parsed["bot_seed"])
+	add_child(bot)
 
 
 func is_headless_server() -> bool:

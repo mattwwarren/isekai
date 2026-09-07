@@ -45,10 +45,25 @@ func _make_bot(actor: Actor, seed_value: int = 1) -> DodgeBot:
 	return bot
 
 
-func test_it_rolls_while_the_square_is_winding_up_at_it() -> void:
-	_enemy.begin_telegraph(0, _player)
+## Winds `enemy`'s tell forward to `remaining_ms` before the blow lands.
+func _wind_to(enemy: EnemySquare, remaining_ms: float, at: PlayerActor) -> void:
+	enemy.begin_telegraph(0, at)
+	enemy.tick((enemy.telegraph_params.ms_for_tier(0) - remaining_ms) / 1000.0)
+
+
+func test_it_rolls_when_the_swing_is_about_to_land() -> void:
+	_wind_to(_enemy, DodgeBot.DODGE_LEAD_MS - 20.0, _player)
 
 	assert_str(_bot.choose_action()).is_equal("dodge")
+
+
+## A roll at the top of the tell burns 22 stamina and its i-frames are long
+## closed by the time the blade arrives — and it would leave most of a second
+## before the answering strike, which is outside `dodge_then_strike`'s window.
+func test_it_does_not_roll_at_the_top_of_the_tell() -> void:
+	_enemy.begin_telegraph(0, _player)
+
+	assert_str(_bot.choose_action()).is_not_equal("dodge")
 
 
 ## `is_telegraphing_at` is asked about this bot's own body, not about the square:
@@ -56,7 +71,7 @@ func test_it_rolls_while_the_square_is_winding_up_at_it() -> void:
 func test_it_ignores_a_tell_aimed_at_somebody_else() -> void:
 	var bystander: PlayerActor = auto_free(TestSupport.make_player("player:bystander"))
 	add_child(bystander)
-	_enemy.begin_telegraph(0, bystander)
+	_wind_to(_enemy, DodgeBot.DODGE_LEAD_MS - 20.0, bystander)
 
 	assert_str(_bot.choose_action()).is_equal("strike")
 
@@ -71,6 +86,15 @@ func test_it_neither_rolls_nor_strikes_with_nothing_in_reach() -> void:
 	_enemy.global_position = _player.global_position + Vector2(OUT_OF_REACH_PX, 0.0)
 
 	assert_str(_bot.choose_action()).is_equal("")
+
+
+## A killed square stays in the arena at zero hp, so a bot that did not skip
+## corpses would stand next to one for the rest of the run instead of asking for
+## a fresh partner.
+func test_a_corpse_is_not_something_to_fight() -> void:
+	_enemy.hp = 0.0
+
+	assert_object(_bot.nearest_enemy()).is_null()
 
 
 func test_it_closes_on_a_square_it_cannot_reach_yet() -> void:
