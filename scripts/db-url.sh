@@ -82,10 +82,13 @@ EOF
   # the question the ticket asks -- is the reported revision one of ours -- of
   # the files on disk, where the answer cannot change under us.
   #
-  # A database with no `alembic_version` table prints nothing, which is the
-  # fresh-database case and fine.
+  # A database with no `alembic_version` table prints nothing. That is *also*
+  # what a stranger's Postgres that has simply never run alembic prints -- the
+  # two are indistinguishable from history alone, see `isekai_require_fresh_target`.
+  local saw_revision=0
   while read -r revision _; do
     [ -n "${revision}" ] || continue
+    saw_revision=1
     if ! printf '%s\n' "${known}" | grep -qxF "${revision}"; then
       cat >&2 <<EOF
 error: ${DATABASE_URL:-<unset>} is at revision '${revision}', which this repo
@@ -95,6 +98,53 @@ EOF
       return 1
     fi
   done <<<"${current}"
+
+  if [ "${saw_revision}" -eq 0 ]; then
+    isekai_require_fresh_target || return 1
+  fi
+}
+
+# The other half of the check above. An unstamped database (no history at all)
+# is safe to auto-migrate only when it is actually one of this repo's own: a
+# database named the way this repo names its own (the container's `app`, or
+# the loop's `isekai_loop`/`LOOP_DB_NAME`) reached on the port this repo's own
+# container publishes (`isekai_db_port`, which CI's service container also
+# satisfies: no container named `${DB_CONTAINER_NAME}` exists there, so the
+# fallback is `HOST_PORT`, and the workflow's own `DATABASE_URL` already
+# points at that same default port). Anything else -- an arbitrary
+# externally-supplied `DATABASE_URL` pointed at some other, never-migrated
+# Postgres -- refuses by default.
+isekai_require_fresh_target() {
+  local url db port host_port_db
+  url="${DATABASE_URL:-}"
+  host_port_db="${url#*://}"
+  host_port_db="${host_port_db#*@}"
+  db="${host_port_db##*/}"
+  port="${host_port_db%%/*}"
+  port="${port##*:}"
+
+  case "${db}" in
+    "${DB_NAME}" | "${LOOP_DB_NAME:-isekai_loop}") ;;
+    *)
+      cat >&2 <<EOF
+error: ${url:-<unset>} has no migration history, and its database name
+       '${db}' is not one this repo manages (expected '${DB_NAME}' or
+       '${LOOP_DB_NAME:-isekai_loop}'). Refusing to migrate an unstamped
+       database that may belong to something else -- check DATABASE_URL.
+EOF
+      return 1
+      ;;
+  esac
+
+  if [ "${port}" != "$(isekai_db_port)" ]; then
+    cat >&2 <<EOF
+error: ${url:-<unset>} has no migration history, and its port (${port}) does
+       not match ${DB_CONTAINER_NAME}'s published port ($(isekai_db_port)).
+       Refusing to migrate an unstamped database that may belong to something
+       else -- check HOST_PORT and DATABASE_URL.
+EOF
+    return 1
+  fi
 }
 
 # Run, not sourced? Print the URL. (`BASH_SOURCE[0]` equals `$0` only when this
