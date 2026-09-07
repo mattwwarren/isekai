@@ -136,7 +136,7 @@ func _ensure_loaded() -> void:
 	# project dir up to the repo root where contract/ lives.
 	_contract_dir = ProjectSettings.globalize_path("res://").get_base_dir().get_base_dir()
 	var schema_path := "%s/contract/schema/common.json" % _contract_dir
-	var schema: Variant = _read_json(schema_path)
+	var schema: Variant = read_json(schema_path)
 	if typeof(schema) != TYPE_DICTIONARY or not schema.has("$defs"):
 		push_error("contract: cannot read the shared vocabulary at %s" % schema_path)
 		return
@@ -222,7 +222,10 @@ func _schema_oneof_enum(schema: Dictionary, defs_key: String, branch_index: int)
 	return branch["enum"]
 
 
-func _read_json(path: String) -> Variant:
+## Shared open-file/null-check/parse sequence for any JSON document under
+## `contract/`. Public so callers like `MotifCatalog` read contract JSON the
+## same way this loader does, rather than reimplementing it.
+func read_json(path: String) -> Variant:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return null
@@ -246,7 +249,9 @@ func _strip_underscore_keys(value: Variant) -> Variant:
 
 func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 	var required := ["id", "t_ms", "actor", "verb", "outcome", "target", "observers", "ctx"]
-	if not _check_shape(doc, required, [], where, errors):
+	# `skills_fired` is optional rather than required so every Event written
+	# before #75 stays valid — the same reason `ctx.social_break` is.
+	if not _check_shape(doc, required, ["skills_fired"], where, errors):
 		return
 	_check_non_empty_string(doc, "id", where, errors)
 	_check_integer(doc, "t_ms", 0.0, where, errors)
@@ -256,6 +261,7 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 	if doc.has("target") and doc["target"] != null:
 		_check_non_empty_string(doc, "target", where, errors)
 	_check_string_array(doc, "observers", where, errors)
+	_check_string_array(doc, "skills_fired", where, errors)
 	if doc.has("ctx"):
 		_validate_event_ctx(doc["ctx"], "%s.ctx" % where, errors)
 

@@ -1,0 +1,346 @@
+extends GdUnitTestSuite
+
+# The three acceptance criteria of #75: a granted skill whose trigger matches
+# changes what the verb resolves to, an off-grammar effect never reaches the
+# ledger (see test_skill_ledger.gd), and the same input schedule diverges with a
+# skill granted (see test_play_driver_differential.gd).
+#
+# Every fold runs on the authority inside `VerbController.resolve` (D-AUTH), so
+# these drive `resolve` directly rather than pressing input actions.
+#
+# A3: trigger matching reads only the actor's *already-submitted* history, never
+# the verb in flight. `dodge_burst` is count: 3, so the fourth dodge is the first
+# one that resolves with the pattern already complete behind it.
+
+## Base `verb_params.dodge` columns, restated so a failure reads as "the fold
+## moved it" rather than as a mystery number. Asserted against the resource in
+## `test_the_base_dodge_columns_are_what_these_tests_assume`.
+const BASE_DODGE_WINDOW_MS := 260
+const BASE_DODGE_COST := 22.0
+const BASE_DODGE_RANGE := 140.0
+## The i-frame read happens a tick after the window opens, so every window
+## assertion allows the same slack `test_dodge_iframes.gd` already allows.
+const IFRAME_SLACK_MS := 50
+## Wide enough that a folded window cannot be mistaken for an unfolded one
+## within IFRAME_SLACK_MS.
+const WIDENING_MS := 240
+
+var _player: PlayerActor
+
+
+func before_test() -> void:
+	EventSink.clear()
+	SkillLedger.clear()
+	_player = auto_free(TestSupport.make_player("player:interp"))
+	add_child(_player)
+
+
+func after_test() -> void:
+	EventSink.clear()
+	SkillLedger.clear()
+
+
+## A skill that widens the dodge i-frame window, at full proficiency so the
+## proficiency scale is 1.0 and the fold is the authored number.
+func _widening_skill(overrides: Dictionary = {}) -> Dictionary:
+	var base := {
+		"proficiency": 100.0,
+		"effects":
+		[
+			{
+				"target": "verb.dodge.window_ms",
+				"op": "add",
+				"value": WIDENING_MS,
+				"when": null,
+				"duration": "instant",
+			}
+		],
+	}
+	for key in overrides:
+		base[key] = overrides[key]
+	return TestSupport.make_skill(base)
+
+
+## One dodge, with the cooldown and the pool cleared first so the gate cannot
+## refuse it: this suite is about what a *resolved* verb folds, and a refused
+## dodge never reaches `_apply`.
+func _dodge() -> Dictionary:
+	_player.cooldowns.clear()
+	_player.stamina_component.reset()
+	return _player.verb_controller.resolve("dodge", {})
+
+
+## The three dodges that complete `dodge_burst`'s pattern in history, leaving the
+## next dodge as the first one that resolves with a matching trigger behind it.
+func _prime_dodge_burst() -> void:
+	for _index in 3:
+		_dodge()
+
+
+func test_the_base_dodge_columns_are_what_these_tests_assume() -> void:
+	var spec := _player.verb_controller.verb_params.get_spec("dodge")
+
+	assert_int(spec.window_ms).is_equal(BASE_DODGE_WINDOW_MS)
+	assert_float(spec.cost).is_equal_approx(BASE_DODGE_COST, 0.001)
+	assert_float(spec.range).is_equal_approx(BASE_DODGE_RANGE, 0.001)
+
+
+func test_a_granted_skills_effect_widens_dodge_iframes_after_its_trigger_fires() -> void:
+	assert_bool(SkillLedger.apply_grant("player:interp", _widening_skill())).is_true()
+	_prime_dodge_burst()
+
+	_dodge()
+
+	var widened := BASE_DODGE_WINDOW_MS + WIDENING_MS
+	(
+		assert_int(_player.iframe_remaining_ms())
+		. override_failure_message(
+			"a matched dodge_burst should widen the window to %dms" % widened
+		)
+		. is_between(widened - IFRAME_SLACK_MS, widened)
+	)
+
+
+func test_no_granted_skill_leaves_verb_resolution_unchanged() -> void:
+	_prime_dodge_burst()
+
+	_dodge()
+
+	(
+		assert_int(_player.iframe_remaining_ms())
+		. override_failure_message("with nothing granted the window is the base column")
+		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+	)
+
+
+func test_the_trigger_does_not_match_before_the_pattern_completes_in_history() -> void:
+	# A3 in one assertion: the third dodge is the third *event*, so the pattern
+	# only completes behind the fourth.
+	SkillLedger.apply_grant("player:interp", _widening_skill())
+
+	_dodge()
+	_dodge()
+	_dodge()
+
+	(
+		assert_int(_player.iframe_remaining_ms())
+		. override_failure_message("the in-flight verb must not count toward its own trigger")
+		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+	)
+
+
+func test_a_skill_fire_stamps_the_skill_fired_breadcrumb() -> void:
+	SkillLedger.apply_grant("player:interp", _widening_skill())
+	_prime_dodge_burst()
+	assert_str(_player.last_skill_fired_id).is_empty()
+
+	_dodge()
+
+	assert_str(_player.last_skill_fired_id).is_equal("skill:test")
+	assert_int(_player.last_skill_fired_at_ms).is_greater(0)
+
+
+func test_a_skill_fire_appends_the_skill_id_to_the_events_skills_fired_field() -> void:
+	SkillLedger.apply_grant("player:interp", _widening_skill())
+	_prime_dodge_burst()
+	var before: Dictionary = EventSink.events()[-1]
+
+	var fired := _dodge()
+
+	(
+		assert_array(before["skills_fired"])
+		. override_failure_message("a resolution that fired nothing carries an empty list")
+		. is_empty()
+	)
+	assert_array(fired["skills_fired"]).contains_exactly(["skill:test"])
+
+
+func test_an_unresolvable_trigger_never_fires_and_does_not_error() -> void:
+	SkillLedger.apply_grant("player:interp", _widening_skill({"trigger": "no_such_motif"}))
+	_prime_dodge_burst()
+
+	var event := _dodge()
+
+	assert_array(event["skills_fired"]).is_empty()
+	assert_str(_player.last_skill_fired_id).is_empty()
+	(
+		assert_int(_player.iframe_remaining_ms())
+		. override_failure_message("a trigger no catalog resolves folds nothing")
+		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+	)
+
+
+func test_another_actors_skill_is_never_folded_into_this_ones_verb() -> void:
+	SkillLedger.apply_grant("player:other", _widening_skill())
+	_prime_dodge_burst()
+
+	var event := _dodge()
+
+	assert_array(event["skills_fired"]).is_empty()
+
+
+func test_proficiency_scaling_matches_the_oracle_formula() -> void:
+	# `skill_progress.effect_scale_for_proficiency`: 0.6 + (1.0 - 0.6) * (p/100).
+	# Asserted on the float `range` column so the reading is the formula itself
+	# rather than the integer rounding `window_ms` also applies.
+	var scale := 0.6 + (1.0 - 0.6) * (43.5 / 100.0)
+	var skill := _widening_skill(
+		{
+			"proficiency": 43.5,
+			"effects":
+			[
+				{
+					"target": "verb.dodge.range",
+					"op": "add",
+					"value": 200.0,
+					"when": null,
+					"duration": "instant",
+				}
+			],
+		}
+	)
+	SkillLedger.apply_grant("player:interp", skill)
+	_prime_dodge_burst()
+
+	var interpreted := EffectInterpreter.effective_spec(
+		_player,
+		"dodge",
+		_player.verb_controller.verb_params.get_spec("dodge"),
+		TestSupport.make_ctx()
+	)
+
+	var folded: VerbSpec = interpreted["spec"]
+	(
+		assert_float(folded.range)
+		. override_failure_message("scale at proficiency 43.5 is %f" % scale)
+		. is_equal_approx(BASE_DODGE_RANGE + 200.0 * scale, 0.001)
+	)
+
+
+func test_the_base_spec_is_never_mutated_by_a_fold() -> void:
+	SkillLedger.apply_grant("player:interp", _widening_skill())
+	_prime_dodge_burst()
+
+	_dodge()
+
+	(
+		assert_int(_player.verb_controller.verb_params.dodge.window_ms)
+		. override_failure_message("the fold must build a copy, not edit the shared resource")
+		. is_equal(BASE_DODGE_WINDOW_MS)
+	)
+
+
+func test_an_effect_aimed_at_another_verb_is_not_folded_into_this_one() -> void:
+	var skill := _widening_skill(
+		{
+			"effects":
+			[
+				{
+					"target": "verb.strike.window_ms",
+					"op": "add",
+					"value": WIDENING_MS,
+					"when": null,
+					"duration": "instant",
+				}
+			],
+		}
+	)
+	SkillLedger.apply_grant("player:interp", skill)
+	_prime_dodge_burst()
+
+	_dodge()
+
+	(
+		assert_int(_player.iframe_remaining_ms())
+		. override_failure_message("verb.strike.* has nothing to say about a dodge")
+		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+	)
+
+
+func test_an_effect_whose_when_condition_is_unmet_is_not_folded() -> void:
+	var skill := _widening_skill(
+		{
+			"effects":
+			[
+				{
+					"target": "verb.dodge.window_ms",
+					"op": "add",
+					"value": WIDENING_MS,
+					"when": {"field": "hp_pct", "op": "lt", "value": 25},
+					"duration": "instant",
+				}
+			],
+		}
+	)
+	SkillLedger.apply_grant("player:interp", skill)
+	_prime_dodge_burst()
+
+	_dodge()
+
+	(
+		assert_int(_player.iframe_remaining_ms())
+		. override_failure_message("the player is at full hp, so `when` refuses the effect")
+		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+	)
+
+
+func test_insufficient_stamina_skips_the_fire_and_verb_resolves_as_if_ungranted() -> void:
+	# 22 (the verb's own cost) + 90 is more than the 100-point pool, so this
+	# skill can never fire — the verb still resolves, unmodified.
+	var skill := _widening_skill({"costs": {"stamina": 90.0}})
+	SkillLedger.apply_grant("player:interp", skill)
+	_prime_dodge_burst()
+
+	var event := _dodge()
+
+	assert_array(event["skills_fired"]).is_empty()
+	(
+		assert_int(_player.iframe_remaining_ms())
+		. override_failure_message("a skill that cannot be paid for folds nothing")
+		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+	)
+	(
+		assert_float(_player.stamina_component.current)
+		. override_failure_message("only the verb's own cost is spent")
+		. is_equal_approx(100.0 - BASE_DODGE_COST, 0.5)
+	)
+	assert_str(_player.last_skill_stamina_gate_fail_id).is_equal("skill:test")
+	assert_int(_player.last_skill_stamina_gate_fail_at_ms).is_greater(0)
+
+
+func test_sufficient_stamina_spends_both_the_verbs_own_cost_and_the_skills_flat_cost() -> void:
+	var skill := _widening_skill({"costs": {"stamina": 10.0}})
+	SkillLedger.apply_grant("player:interp", skill)
+	_prime_dodge_burst()
+
+	var event := _dodge()
+
+	assert_array(event["skills_fired"]).contains_exactly(["skill:test"])
+	(
+		assert_float(_player.stamina_component.current)
+		. override_failure_message("a fired skill costs its own stamina on top of the verb's")
+		. is_equal_approx(100.0 - BASE_DODGE_COST - 10.0, 0.5)
+	)
+	assert_str(_player.last_skill_stamina_gate_fail_id).is_empty()
+
+
+func test_a_skill_with_no_stamina_cost_charges_only_the_verb() -> void:
+	# `costs: {}` and `costs: {"stamina": 0}` are indistinguishable in the schema
+	# and must behave identically.
+	SkillLedger.apply_grant("player:interp", _widening_skill())
+	_prime_dodge_burst()
+
+	_dodge()
+
+	assert_float(_player.stamina_component.current).is_equal_approx(100.0 - BASE_DODGE_COST, 0.5)
+
+
+func test_a_parry_carries_an_empty_skills_fired_list() -> void:
+	var attacker: EnemySquare = auto_free(TestSupport.make_enemy("enemy:parry"))
+	add_child(attacker)
+	_player.blocking = true
+	_player.block_press_time_ms = Time.get_ticks_msec()
+
+	var event := _player.verb_controller.resolve_parry(attacker)
+
+	assert_array(event["skills_fired"]).is_empty()

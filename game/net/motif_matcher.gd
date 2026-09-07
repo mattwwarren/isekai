@@ -1,0 +1,193 @@
+class_name MotifMatcher
+extends RefCounted
+
+## Stateless approximation of the oracle's motif detection
+## (`oracle/isekai_oracle/motifs/evaluators.py` + `conditions.py`), run
+## synchronously on the authority per D-PREDICT. Holds no persisted score, no
+## decay or dormancy math, and no invention, balance, or credit authority —
+## every durable consequence stays the oracle's, computed from the same events
+## replayed up the link. Where the two disagree the oracle is right.
+## See docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions.
+##
+## Every window arrives newest-last and already trimmed to the motif's
+## `window_ms`, the shape the Python documents. Matching is anchored on
+## `window[-1]` and walks backwards, so each step binds to the most recent
+## qualifying occurrence and one stream can never credit two overlapping hits
+## that share a step.
+##
+## Purely functional, like `Attack`: no state, no signals, nothing persisted.
+
+
+## The events that formed one match, oldest first, or an empty array when the
+## motif did not fire. Empty is the only "no" — an unknown kind, a malformed
+## pattern and an unmet pattern are the same answer, because a motif is a
+## predicate over gameplay and none of those is gameplay that satisfied it.
+static func evaluate(motif: Dictionary, window: Array) -> Array:
+	var pattern: Dictionary = motif.get("pattern", {})
+	match str(motif.get("kind", "")):
+		"frequency":
+			return _evaluate_frequency(pattern, window)
+		"context":
+			return _evaluate_context(pattern, window)
+		"sequence":
+			return _match_backwards(window, _steps(pattern), _gap(pattern), false)
+		"social":
+			return _match_backwards(
+				window, _steps(pattern), _gap(pattern), bool(pattern.get("same_target", false))
+			)
+	return []
+
+
+## The shared `Condition` tree, which `Effect.when` also speaks — so this is
+## deliberately free of motif vocabulary: it reads a flat mapping and returns a
+## verdict. An unknown field, an ordering comparison against a non-number, and a
+## membership test against a scalar are all false rather than errors: a context
+## that does not carry the field has not satisfied it.
+static func evaluate_condition(condition: Variant, ctx: Dictionary) -> bool:
+	if typeof(condition) != TYPE_DICTIONARY:
+		return false
+	var tree: Dictionary = condition
+	if tree.has("all"):
+		for branch in tree["all"]:
+			if not evaluate_condition(branch, ctx):
+				return false
+		return true
+	if tree.has("any"):
+		for branch in tree["any"]:
+			if evaluate_condition(branch, ctx):
+				return true
+		return false
+	if tree.has("not"):
+		return not evaluate_condition(tree["not"], ctx)
+	return _evaluate_leaf(tree, ctx)
+
+
+static func _evaluate_leaf(leaf: Dictionary, ctx: Dictionary) -> bool:
+	var field := str(leaf.get("field", ""))
+	if not ctx.has(field):
+		return false
+	var actual: Variant = ctx[field]
+	var value: Variant = leaf.get("value")
+	match str(leaf.get("op", "")):
+		"eq":
+			return actual == value
+		"ne":
+			return actual != value
+		"in":
+			return typeof(value) == TYPE_ARRAY and actual in value
+		"lt":
+			return _is_number(actual) and _is_number(value) and actual < value
+		"le":
+			return _is_number(actual) and _is_number(value) and actual <= value
+		"gt":
+			return _is_number(actual) and _is_number(value) and actual > value
+		"ge":
+			return _is_number(actual) and _is_number(value) and actual >= value
+	return false
+
+
+## N uses of one verb inside a span, ending on the newest event. The span is
+## measured back from the newest event rather than across the whole window,
+## which is why three dodges spread wider than `span_ms` do not fire.
+static func _evaluate_frequency(pattern: Dictionary, window: Array) -> Array:
+	if window.is_empty():
+		return []
+	var newest: Dictionary = window[-1]
+	var verb := str(pattern.get("verb", ""))
+	if str(newest.get("verb", "")) != verb:
+		return []
+	var span_ms := int(pattern.get("span_ms", 0))
+	var count := int(pattern.get("count", 0))
+	var within: Array = []
+	for entry: Dictionary in window:
+		if (
+			str(entry.get("verb", "")) == verb
+			and int(newest["t_ms"]) - int(entry["t_ms"]) <= span_ms
+		):
+			within.append(entry)
+	if within.size() < count:
+		return []
+	return within.slice(within.size() - count)
+
+
+## A single verb use under a condition, read off the newest event's own ctx.
+static func _evaluate_context(pattern: Dictionary, window: Array) -> Array:
+	if window.is_empty():
+		return []
+	var newest: Dictionary = window[-1]
+	if not _matches(pattern, newest):
+		return []
+	if not evaluate_condition(pattern.get("where"), newest.get("ctx", {})):
+		return []
+	return [newest]
+
+
+static func _steps(pattern: Dictionary) -> Array:
+	var steps: Variant = pattern.get("steps", [])
+	return steps if typeof(steps) == TYPE_ARRAY else []
+
+
+static func _gap(pattern: Dictionary) -> int:
+	return int(pattern.get("max_gap_ms", 0))
+
+
+## The backwards walk both the sequence and social kinds share. `same_target`
+## pins every step to whatever the newest event targeted, which is what makes
+## "read someone, then lean on that same someone" a different motif from
+## "read someone, then lean on anyone".
+static func _match_backwards(
+	window: Array, steps: Array, max_gap_ms: int, same_target: bool
+) -> Array:
+	if window.is_empty() or steps.is_empty() or not _matches(steps[-1], window[-1]):
+		return []
+	var required_target: Variant = (window[-1] as Dictionary).get("target")
+	var matched: Array = [window[-1]]
+	var cursor := window.size() - 1
+	for index in range(steps.size() - 2, -1, -1):
+		var found := _previous_match(
+			window, cursor, steps[index], max_gap_ms, same_target, required_target
+		)
+		if found < 0:
+			return []
+		cursor = found
+		matched.append(window[cursor])
+	matched.reverse()
+	return matched
+
+
+## The index of the newest earlier event satisfying `step`, or -1. The gap is
+## measured against the step that already bound, not against the newest event in
+## the window, so `max_gap_ms` is a per-hop budget rather than a total.
+static func _previous_match(
+	window: Array,
+	cursor: int,
+	step: Dictionary,
+	max_gap_ms: int,
+	same_target: bool,
+	required_target: Variant
+) -> int:
+	var later: Dictionary = window[cursor]
+	for index in range(cursor - 1, -1, -1):
+		var candidate: Dictionary = window[index]
+		if int(later["t_ms"]) - int(candidate["t_ms"]) > max_gap_ms:
+			return -1
+		if not _matches(step, candidate):
+			continue
+		if not same_target or candidate.get("target") == required_target:
+			return index
+	return -1
+
+
+## A step's `outcome` is optional: absent or null means the step does not care
+## which way the verb went.
+static func _matches(step: Dictionary, event: Dictionary) -> bool:
+	if str(event.get("verb", "")) != str(step.get("verb", "")):
+		return false
+	var outcome: Variant = step.get("outcome")
+	return outcome == null or str(event.get("outcome", "")) == str(outcome)
+
+
+## Booleans are not numbers here, matching the Python's own `_is_number` — an
+## ordering comparison against `true` is a category error, not a tall number.
+static func _is_number(value: Variant) -> bool:
+	return typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT

@@ -203,7 +203,7 @@ static func make_skill(overrides: Dictionary = {}) -> Dictionary:
 		"name": "Tide Step",
 		"flavor": "The roll that outlasts the swing.",
 		"lineage": [],
-		"trigger": "motif:test",
+		"trigger": "dodge_burst",
 		"effects":
 		[
 			{
@@ -227,6 +227,25 @@ static func make_skill(overrides: Dictionary = {}) -> Dictionary:
 	for key in overrides:
 		skill[key] = overrides[key]
 	return skill
+
+
+## The shipped `dodge_burst` motif, transcribed from
+## `oracle/isekai_oracle/motifs/dodge_burst.yaml` — three dodges inside two
+## seconds. Stated here rather than read out of `MotifCatalog` so a suite that
+## asserts the catalog agrees with the shipped YAML has an independent second
+## reading to compare against.
+static func make_motif(overrides: Dictionary = {}) -> Dictionary:
+	var motif := {
+		"id": "dodge_burst",
+		"kind": "frequency",
+		"window_ms": 2000,
+		"threshold": 10,
+		"decay_half_life_s": 90,
+		"pattern": {"verb": "dodge", "count": 3, "span_ms": 2000},
+	}
+	for key in overrides:
+		motif[key] = overrides[key]
+	return motif
 
 
 ## A WebSocketPeer stand-in with only the surface OracleLink actually uses, so a

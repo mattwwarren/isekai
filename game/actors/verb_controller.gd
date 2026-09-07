@@ -105,20 +105,28 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 		return {}
 	var target := _target_for(verb, aim)
 	var ctx := build_ctx(target)
+	# Folded before the gate rather than after it, so a skill that widens a
+	# window or extends a reach is what the gate and the apply both read — an
+	# effective spec that only reached `_apply` would let the gate refuse a verb
+	# the skill had already made legal.
+	var interpreted := EffectInterpreter.effective_spec(_actor, verb, spec, ctx)
+	var effective: VerbSpec = interpreted["spec"]
+	var skill_stamina_cost: float = interpreted["skill_stamina_cost"]
+	var fired_skill_ids: Array = interpreted["fired_skill_ids"]
 	# The break deadline before the verb, so a break can be recognised as a
 	# *change* to it. `build_ctx` snapshots before the cost is paid, which is why
 	# the breaking event's own `target_will_pct` is still nonzero — and soothe
 	# reaches `follow` without spending any will at all. Diffing the deadline is
 	# the one reading that catches every verb, including that one.
 	var break_deadline_before := 0 if target == null else target.will_break_until_ms
-	var outcome := _gate(verb, spec, target)
+	var outcome := _gate(verb, effective, target)
 	if outcome == "success":
-		outcome = _apply(verb, spec, target, aim)
+		outcome = _apply(verb, effective, target, aim, skill_stamina_cost)
 	elif verb in SOCIAL_VERBS:
-		_stamp_stamina_gate_fail(verb, spec, target)
+		_stamp_stamina_gate_fail(verb, effective, target)
 	if target != null and target.will_break_until_ms > break_deadline_before:
 		ctx["social_break"] = target.will_break_state
-	var event := _event(verb, outcome, target, ctx)
+	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
 	EventSink.submit(event)
 	_record(verb)
 	return event
@@ -168,7 +176,9 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 	# gets its own breadcrumb for the feedback component to diff — see
 	# `Actor.last_parry_at_ms`.
 	_actor.last_parry_at_ms = Time.get_ticks_msec()
-	var event := _event("parry", "success", attacker, build_ctx(attacker))
+	# No fired ids: a parry is a conversion of a held block, not a requested
+	# verb, so it never runs through `EffectInterpreter` at all.
+	var event := _event("parry", "success", attacker, build_ctx(attacker), [])
 	EventSink.submit(event)
 	_record("parry")
 	return event
@@ -293,9 +303,17 @@ func _in_range(spec: VerbSpec, target: Actor) -> bool:
 ## One exit so the branch table stays readable. Block and sprint are exempt
 ## from the flat charge: their cost drains per second while the stance is held
 ## (see `_physics_process`) rather than being spent on press.
-func _apply(verb: String, spec: VerbSpec, target: Actor, aim: Dictionary) -> String:
+func _apply(
+	verb: String, spec: VerbSpec, target: Actor, aim: Dictionary, skill_stamina_cost: float
+) -> String:
 	if not verb in DRAINED_WHILE_HELD:
 		_actor.stamina_component.spend(spec.cost)
+	# Paid on fire and never refunded, on the same "only if `_apply` is reached
+	# at all" gate the verb's own cost already uses: a skill that fired into a
+	# swing that then missed still fired. Charged even for a held stance, unlike
+	# the verb's own rate-based cost — a skill's cost is a charge, not a rate.
+	if skill_stamina_cost > 0.0:
+		_actor.stamina_component.spend(skill_stamina_cost)
 	_actor.cooldowns[verb] = Time.get_ticks_msec() + spec.cooldown_ms
 	if verb in SOCIAL_VERBS:
 		var social_outcome := _social(verb, spec, target)
@@ -505,7 +523,13 @@ func _nearest_other_hostile(exclude: Actor) -> Actor:
 	)
 
 
-func _event(verb: String, outcome: String, target: Actor, ctx: Dictionary) -> Dictionary:
+## `fired_skill_ids` rides the Event up the link so the oracle can credit those
+## skills (D-PREDICT). Always present, empty on every resolution that folded
+## nothing — the oracle reads absent and empty the same way, but a field that is
+## always there is one less shape for either side to guess at.
+func _event(
+	verb: String, outcome: String, target: Actor, ctx: Dictionary, fired_skill_ids: Array
+) -> Dictionary:
 	_sequence += 1
 	return {
 		"id": "%s|%s|%d|%d" % [_actor.actor_id, verb, Time.get_ticks_msec(), _sequence],
@@ -515,6 +539,7 @@ func _event(verb: String, outcome: String, target: Actor, ctx: Dictionary) -> Di
 		"outcome": outcome,
 		"target": null if target == null else target.actor_id,
 		"observers": _observers(),
+		"skills_fired": fired_skill_ids,
 		"ctx": ctx,
 	}
 

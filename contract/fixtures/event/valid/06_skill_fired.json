@@ -1,0 +1,22 @@
+{
+  "id": "3d9a1c77-5b02-4e18-8f6a-1c4e7b2d9f30",
+  "t_ms": 152740,
+  "actor": "player:1",
+  "verb": "dodge",
+  "outcome": "success",
+  "target": null,
+  "observers": [],
+  "skills_fired": ["skill:tide-step"],
+  "ctx": {
+    "hp_pct": 46.0,
+    "stamina_pct": 38.5,
+    "target_kind": "none",
+    "target_will_pct": null,
+    "distance": 0.0,
+    "enemies_in_range": 1,
+    "ms_since_last_verb": 220,
+    "last_verbs": ["dodge", "dodge", "strike"],
+    "telegraph_tier": 2,
+    "floor": 2
+  }
+}
