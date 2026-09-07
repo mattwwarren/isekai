@@ -102,12 +102,21 @@ static func _trigger_matches(actor: Actor, skill: Dictionary) -> bool:
 ## This actor's submitted events inside `window_ms`, oldest first — the shape
 ## `MotifMatcher` expects. `EventSink` is one global ring, so the filter is
 ## where per-actor windowing happens.
+##
+## Walks the ring backwards and breaks on the first event older than the
+## window, since entries are appended in ascending `t_ms` order — proportional
+## to the window's size rather than always the full 256-entry ring.
 static func _window_for(actor_id: String, window_ms: int) -> Array:
 	var oldest := Time.get_ticks_msec() - window_ms
+	var events: Array = EventSink.events()
 	var window: Array = []
-	for event: Dictionary in EventSink.events():
-		if str(event.get("actor", "")) == actor_id and int(event["t_ms"]) >= oldest:
+	for index in range(events.size() - 1, -1, -1):
+		var event: Dictionary = events[index]
+		if int(event["t_ms"]) < oldest:
+			break
+		if str(event.get("actor", "")) == actor_id:
 			window.append(event)
+	window.reverse()
 	return window
 
 
