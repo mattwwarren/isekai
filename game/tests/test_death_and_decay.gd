@@ -110,13 +110,12 @@ func test_a_second_death_replaces_the_first_body() -> void:
 ## corpses they leave must be just as independent -- the second player's death
 ## must not free the first's still-unrecovered body (#17 cycle 3 MUST_FIX 2).
 ##
-## Both players die in the entry room `before_test`'s `floor_loader.load_floor(0)`
-## already placed them in -- the dead-owner and same-tick-as-respawn guards in
-## `Body.touch()` (#85) are what keep a respawn's own landing from recovering a
-## body for free now, so this test no longer needs to reposition either player
-## off the entry room to tell that apart from the cross-player bug it actually
-## targets (`Body.touch`'s own ownership guard is what's under test, not respawn
-## placement).
+## Both players die wherever `before_test` (`_player`, the entry room) and
+## construction (`other`, its scene default) leave them -- the overlap-gated
+## leave/re-enter rule in `Body.touch()` (#96), not spatial separation, is what
+## keeps this test honest about the cross-player bug it actually targets, so
+## neither player needs repositioning to tell that apart from a respawn
+## recovering its own just-dropped corpse.
 func test_two_players_deaths_do_not_free_each_others_bodies() -> void:
 	var other: PlayerActor = auto_free(TestSupport.make_player("player:other"))
 	_arena.actors.add_child(other, true)
@@ -126,7 +125,6 @@ func test_two_players_deaths_do_not_free_each_others_bodies() -> void:
 	await _finish_death()
 
 	other.carried_currency = 33
-	other.global_position = Vector2(90.0, 10.0)
 	_arena.handle_death(other)
 	await get_tree().process_frame
 
@@ -330,23 +328,15 @@ func test_a_dead_owner_cannot_recover_its_own_body_during_the_death_delay() -> v
 	)
 
 
-## The stale-event race `755f0a6` worked around by repositioning a test rather
-## than fixing the root cause (#85): a `body_entered` signal queued before the
-## respawn can still execute its deferred `touch()` on the very physics frame
-## the respawn lands, even though `is_dead` alone is already false by then.
-## Only the ledger-tick gate can catch this one.
-##
-## `respawn_after_death()` is called directly rather than through
-## `_finish_death()`'s physics-frame await: the headless runner can let more
-## than one physics step elapse behind a single awaited frame (ordinary
-## catch-up once real wall-clock time has passed running the suites ahead of
-## this one), which would advance `CorpseLedger`'s tick past the respawn's own
-## before this test ever got a turn -- flaking a check that must land on the
-## exact same tick the respawn stamped, not "soon after" it.
-func test_a_just_respawned_owner_cannot_recover_the_same_physics_frame_as_the_respawn() -> void:
+## Respawning with no checkpoint visited lands `_player` back at the entry
+## room center -- exactly where its own corpse sits, since `_player` never
+## moves off it before dying -- so the respawn's own teleport can land back on
+## the body it just dropped. Recovery needs the owner to actually leave and
+## come back, not just wake up on top of it (#96).
+func test_respawning_onto_your_own_corpse_does_not_recover_it() -> void:
 	_player.carried_currency = 15
 	_arena.handle_death(_player)
-	_arena.respawn_after_death()
+	await _finish_death()
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
@@ -361,6 +351,69 @@ func test_a_just_respawned_owner_cannot_recover_the_same_physics_frame_as_the_re
 		. override_failure_message("the respawn's own landing recovered the body for free")
 		. is_true()
 	)
+
+
+## Leaving the tile and walking back is what actually earns a recovery once a
+## respawn has landed on the owner's own corpse (#96) -- the exit clears the
+## gate `test_respawning_onto_your_own_corpse_does_not_recover_it` proves is
+## still shut on arrival, and the walk back in is a real Area2D `body_entered`
+## this time, driven by moving the player and awaiting physics frames, not a
+## direct `touch()` call.
+func test_leaving_and_returning_to_your_own_corpse_recovers_it() -> void:
+	_player.carried_currency = 15
+	_arena.handle_death(_player)
+	await _finish_death()
+
+	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
+	assert_bool(corpse != null).is_true()
+	if corpse == null:
+		return
+
+	_player.global_position += Vector2(Arena.TILE_PX * 2.0, 0.0)
+	await get_tree().physics_frame
+	await get_tree().process_frame
+
+	_player.global_position = corpse.global_position
+	await get_tree().physics_frame
+	await get_tree().process_frame
+
+	(
+		assert_bool(_arena.corpse_ledger.recoverable_body(_player.actor_id) == null)
+		. override_failure_message("leaving and returning did not recover the body")
+		. is_true()
+	)
+	assert_int(_player.carried_currency).is_equal(15)
+
+
+## A death after a checkpoint respawns the owner back at the checkpoint, not on
+## the corpse it just dropped elsewhere -- so `mark_respawned`'s overlap check
+## comes up empty and the leave/re-enter gate
+## `test_leaving_and_returning_to_your_own_corpse_recovers_it` exercises never
+## engages. Walking onto a distant corpse like this one has to recover on the
+## first contact, no leave/re-enter cycle needed (#96).
+func test_recovering_your_own_corpse_from_a_distant_respawn_needs_no_leave_and_return() -> void:
+	_checkpoint().touch(_player)
+	_player.carried_currency = 18
+	_player.global_position = Vector2(200.0, 60.0)
+
+	_arena.handle_death(_player)
+	await _finish_death()
+
+	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
+	assert_bool(corpse != null).is_true()
+	if corpse == null:
+		return
+
+	_player.global_position = corpse.global_position
+	await get_tree().physics_frame
+	await get_tree().process_frame
+
+	(
+		assert_bool(_arena.corpse_ledger.recoverable_body(_player.actor_id) == null)
+		. override_failure_message("the distant respawn's first walk-in did not recover the body")
+		. is_true()
+	)
+	assert_int(_player.carried_currency).is_equal(18)
 
 
 ## Recovery is unconditional once the owner is alive and at least one physics
