@@ -70,6 +70,20 @@ model call. The gate is on the window, not on time, because an idle actor
 should not accumulate mining calls for standing still.
 """
 
+MAX_MINED_WINDOW_MS = 30_000
+"""The longest window (or gap, or span) a mined motif is allowed to claim.
+
+A shipped motif's ``window_ms`` is chosen by a human who has to look at the
+whole engine's ``max_window_ms`` before raising it. A mined one is chosen by
+the model, and ``MotifEngine.add_motifs`` folds an accepted candidate's
+``window_ms`` straight into that same engine-wide maximum -- which drives the
+persisted-window trim for *every* actor, not just the one being mined. One
+motif with an absurd window would silently make every actor's persisted
+window that much longer. The cap is generous relative to the widest shipped
+window rather than tight, because it exists to catch a runaway value, not to
+second-guess a reasonable one.
+"""
+
 MINED_ID_PREFIX = "mined:"
 """What every accepted mined id is forced to carry (R6).
 
@@ -337,7 +351,7 @@ def _judge_mining(raw: str, existing: Sequence[AnyMotif]) -> _Outcome:
     motif_id = raw_id if raw_id.startswith(MINED_ID_PREFIX) else f"{MINED_ID_PREFIX}{raw_id}"
 
     try:
-        compiled = compile_motif({**document, "id": motif_id})
+        compiled = _compile_within_cap({**document, "id": motif_id})
     except MotifCompileError as exc:
         return _Outcome(motif_id=motif_id, reason=str(exc))
 
@@ -348,6 +362,42 @@ def _judge_mining(raw: str, existing: Sequence[AnyMotif]) -> _Outcome:
         return _Outcome(motif_id=motif_id, reason=f"{motif_id} restates a motif already named", duplicate=True)
 
     return _Outcome(compiled=compiled, motif_id=motif_id)
+
+
+def _compile_within_cap(document: dict[str, Any]) -> CompiledMotif:
+    """``compile_motif``, plus the one rule the grammar itself does not express.
+
+    A window past ``MAX_MINED_WINDOW_MS`` is well-formed by every rule
+    ``compile_motif`` checks -- it is a mining-only policy, not a grammar
+    violation -- but raising the same exception the grammar raises is what
+    lets ``_judge_mining`` treat both refusals as one ``except`` clause instead
+    of running the compiled-but-oversized case down a return path of its own.
+    """
+    compiled = compile_motif(document)
+    if _exceeds_window_cap(compiled.motif):
+        msg = f"window exceeds MAX_MINED_WINDOW_MS ({MAX_MINED_WINDOW_MS})"
+        raise MotifCompileError(msg)
+    return compiled
+
+
+def _exceeds_window_cap(motif: AnyMotif) -> bool:
+    """Whether any millisecond-scaled field on ``motif`` is over ``MAX_MINED_WINDOW_MS``.
+
+    Walks the compiled document rather than switching on ``kind``, the way
+    ``dedupe.canonical_pattern`` already does: ``window_ms`` lives on every
+    motif, but ``max_gap_ms``/``span_ms`` live on only some pattern kinds, and
+    a per-kind branch would need a hand-edit every time the grammar grows a
+    fifth one.
+    """
+    document = motif.model_dump(mode="json", by_alias=True)
+    if document.get("window_ms", 0) > MAX_MINED_WINDOW_MS:
+        return True
+    pattern = document.get("pattern")
+    if not isinstance(pattern, dict):
+        return False
+    return any(
+        isinstance(pattern.get(key), int) and pattern[key] > MAX_MINED_WINDOW_MS for key in ("max_gap_ms", "span_ms")
+    )
 
 
 def _is_not_a_motif(raw: str) -> bool:

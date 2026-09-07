@@ -465,8 +465,23 @@ class TestRejection:
     async def test_a_window_over_the_mined_cap_is_dropped(
         self, session: AsyncSession, serve_motif: Callable[..., StubClient]
     ) -> None:
-        """D-VERBS: a motif over an invented verb is a validation failure, not a new verb."""
-        serve_motif(json.dumps({**NOVEL_DOC, "pattern": {"steps": [{"verb": "teleport"}], "max_gap_ms": 800}}))
+        """A mined ``window_ms`` folds into the engine-wide max for every actor -- see
+        ``MAX_MINED_WINDOW_MS``. Never reaches ``add_motifs``."""
+        serve_motif(json.dumps({**NOVEL_DOC, "window_ms": mining_service.MAX_MINED_WINDOW_MS + 1}))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
+        assert [row for row in await _mined_rows(session, owner) if row.status == MinedMotifStatus.ACTIVE] == []
+
+    @pytest.mark.asyncio
+    async def test_an_oversized_max_gap_is_dropped(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        oversized_pattern = {**NOVEL_DOC["pattern"], "max_gap_ms": mining_service.MAX_MINED_WINDOW_MS + 1}
+        serve_motif(json.dumps({**NOVEL_DOC, "pattern": oversized_pattern}))
         owner = actor()
 
         job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
