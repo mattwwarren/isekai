@@ -247,6 +247,38 @@ class TestReplayIdempotency:
         assert len(enqueued) == 1
         assert crowd_engine._tracker.get(actor, CROWD) == state_after_first
 
+    async def test_a_within_batch_duplicate_event_id_does_not_double_apply_motif_state(
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """``credit_service.ingest`` already collapses two ``Event`` objects that
+        share an id within one call to a single ``ProficiencyDelta``. The dedup
+        filter downstream of it has to match that same collapse -- by consumed
+        count, not by set membership -- or a within-batch duplicate id slips
+        both copies past the filter and folds the duplicate into the motif
+        engine a second time.
+        """
+        enqueued: list[MotifCrossing] = []
+
+        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
+            enqueued.append(crossing)
+            return uuid4()
+
+        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
+
+        clean_actor, duped_actor = actor_factory(), actor_factory()
+        clean_events = _crossing_run(clean_actor)
+        duped_events = _crossing_run(duped_actor)
+
+        await link_service.ingest_events(session, clean_events)
+        await link_service.ingest_events(session, [*duped_events, duped_events[0]])
+
+        assert len(enqueued) == 2
+        assert crowd_engine._tracker.get(duped_actor, CROWD) == crowd_engine._tracker.get(clean_actor, CROWD)
+
 
 class TestGrantsSessionHygiene:
     async def test_ingest_events_does_not_leave_the_session_idle_in_transaction(

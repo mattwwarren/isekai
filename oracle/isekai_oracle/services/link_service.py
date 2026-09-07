@@ -22,6 +22,7 @@ restart costs exactly as little as resending after a reconnect.
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
@@ -163,9 +164,16 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     # the tracker score. The link buffer guarantees at-least-once delivery, so
     # an ordinary reconnect replays an event credit_service.ingest already
     # claimed; feeding it to the engine again would double-count it into a
-    # crossing. Restrict to the events credit_service actually credited.
-    credited_ids = {delta.event_id for delta in deltas}
-    credited_events = [event for event in events if event.id in credited_ids]
+    # crossing. Restrict to the events credit_service actually credited,
+    # matching by consumed count rather than set membership -- a set test
+    # would let both halves of a within-batch duplicate id through even
+    # though credit_service.ingest only credited one of them.
+    credited_id_counts = Counter(delta.event_id for delta in deltas)
+    credited_events = []
+    for event in events:
+        if credited_id_counts.get(event.id, 0) > 0:
+            credited_events.append(event)
+            credited_id_counts[event.id] -= 1
     crossings = await _require_engine().ingest_batch(session, credited_events)
     for crossing in crossings:
         await invention_service.enqueue(session, crossing)
