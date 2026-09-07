@@ -132,12 +132,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Scoped on both columns, not just job_id IS NULL, and run while
+    # mining_job_id still exists to filter on: the exactly-one-set invariant
+    # is enforced in Python only (CallProvenance.__post_init__), not by a DB
+    # CHECK, so a row that is null in job_id for some other reason must not be
+    # swept up by a migration that assumes it is a mining call.
+    op.execute("DELETE FROM model_call WHERE job_id IS NULL AND mining_job_id IS NOT NULL")
     op.drop_index("ix_model_call_mining_job_id", table_name="model_call")
     op.drop_constraint("fk_model_call_mining_job_id", "model_call", type_="foreignkey")
     op.drop_column("model_call", "mining_job_id")
-    # Only safe because every row that could have carried a null job_id is a
-    # mining call, and those go with the mining_job_id column just dropped.
-    op.execute("DELETE FROM model_call WHERE job_id IS NULL")
     op.alter_column("model_call", "job_id", existing_type=sa.UUID(), nullable=False)
     op.alter_column(
         "model_call",
