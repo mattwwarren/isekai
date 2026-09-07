@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from isekai_oracle.contract.decay import DecayDebt, DecayDistribution
 from isekai_oracle.core.auth import IsekaiTokenDep
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.worlds import require_known_world
 from isekai_oracle.db.session import SessionDep
 from isekai_oracle.services.skill_service import apply_decay, record_death
 
@@ -38,18 +38,12 @@ class DeathReport(BaseModel):
     floor: Annotated[int, Field(ge=0)]
 
 
-def _require_known_world(world: str) -> None:
-    if world != settings.world_id:
-        detail = "unknown world"
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
-
-
 @router.post("/deaths", response_model=DecayDebt)
 async def report_death(
     world: str, actor: ActorPath, report: DeathReport, session: SessionDep, _token: IsekaiTokenDep
 ) -> DecayDebt:
     """Record the death and return the debt it opened, accumulated and capped."""
-    _require_known_world(world)
+    require_known_world(world)
 
     return await record_death(session, actor, report.floor)
 
@@ -71,7 +65,7 @@ async def settle_decay(
     ``main.py``'s ValueError handler would otherwise return: the request was
     well-formed and specifically unprocessable.
     """
-    _require_known_world(world)
+    require_known_world(world)
     if distribution.actor != actor:
         detail = f"path names {actor!r} but the distribution names {distribution.actor!r}"
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
