@@ -13,8 +13,8 @@ extends GdUnitTestSuite
 ## at walk speed. The shipped 260ms only barely does under a headless frame
 ## budget, which would make the case a timing coin flip rather than a reading.
 const _LONG_WINDOW_MS := 600
-## Short enough that the window closes while the two squares are still inside one
-## another, which is the only case the push-out exists for.
+## Short enough to close while the two squares are still inside one another,
+## which is the only case the push-out exists for.
 const _SHORT_WINDOW_MS := 80
 ## A ceiling on the drive loop, so a window that never closes fails an assertion
 ## instead of hanging the suite.
@@ -22,6 +22,9 @@ const _MAX_DRIVE_FRAMES := 240
 ## Physics frames driven past the window's close, giving `MovementComponent` the
 ## tick it restores the mask -- and resolves any leftover overlap -- on.
 const _RESTORE_FRAMES := 3
+## Enough frames to be unmistakably under way without covering the gap to the
+## square ahead: a roll's direction is read off the velocity it already had.
+const _RUN_UP_FRAMES := 6
 ## Far enough that a stopped roll and a completed one are unmistakably different
 ## positions, close enough that the window covers it.
 const _GAP_PX := 40.0
@@ -31,6 +34,7 @@ const _WALL_HALF_PX := 12.0
 const _WALL_LENGTH_PX := 400.0
 ## Somewhere else entirely, for the cases that want no second body in the way.
 const _OFFSCREEN := Vector2(0.0, -600.0)
+const _MOVEMENT_ACTIONS := ["move_left", "move_right", "move_up", "move_down"]
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -46,14 +50,15 @@ func before_test() -> void:
 	# Left to itself the square spends the real frames this suite waits out
 	# approaching and attacking, which moves the very body a roll is aimed at.
 	# Its movement component is frozen too: that is a child node with a
-	# `_physics_process` of its own, so stopping the square alone still leaves
-	# `move_and_slide` running underneath it.
+	# `_physics_process` of its own, so stopping the square alone would still
+	# leave `move_and_slide` running underneath it.
 	_enemy.set_physics_process(false)
 	_enemy.movement_component.set_physics_process(false)
 	_enemy.global_position = Vector2(_GAP_PX, 0.0)
 
 
 func after_test() -> void:
+	_release_movement()
 	EventSink.clear()
 
 
@@ -89,10 +94,19 @@ func test_a_dodging_actor_still_collides_with_a_wall() -> void:
 
 func test_a_dodge_that_ends_still_overlapping_is_pushed_to_the_nearest_clear_spot() -> void:
 	_player.verb_controller.verb_params.dodge.window_ms = _SHORT_WINDOW_MS
-	_enemy.global_position = Vector2(_OVERLAP_PX, 0.0)
+	# The direction a roll keeps is the velocity it already had when the window
+	# opened, so the body has to be under way before the press -- which is what
+	# a dodge in play is. Pressed from a standstill it is the case further down.
+	await _build_up_speed(_player, Vector2.RIGHT)
 	_player.verb_controller.resolve("dodge", {})
+	# Placed on the square and stopped there rather than driven into it: what
+	# this case is about is a window closing mid-overlap, and how many frames a
+	# 24px square needs to cross a 40px gap is not something a headless run pins
+	# down closely enough to build an assertion on.
+	_player.global_position = _enemy.global_position
+	_player.movement_component.hard_stop()
 
-	await _drive_through_window(_player, Vector2.RIGHT)
+	await _drive_through_window(_player, Vector2.ZERO)
 
 	(
 		assert_bool(_player.is_overlapping_actors())
@@ -168,30 +182,66 @@ func test_a_stationary_actor_that_never_moves_during_the_window_is_still_restore
 	assert_int(_player.collision_mask).is_equal(before)
 	(
 		assert_bool(_player.is_overlapping_actors())
-		. override_failure_message("a dodge pressed standing still left the body stuck inside another")
+		. override_failure_message("a dodge pressed standing still left the body wedged in another")
 		. is_false()
 	)
 
 
-## Holds `input_direction` across every physics frame of the window and a few
-## past it. Written against the deadline rather than a frame count because the
-## window is wall-clock and a headless frame is not a duration this suite
-## controls -- the same reason `test_dodge_trail.gd` waits on a real timer.
+## Holds a direction across every physics frame of the window and a few past it.
+## Written against the deadline rather than a frame count because the window is
+## wall-clock and a headless frame is not a duration this suite controls -- the
+## same reason `test_dodge_trail.gd` waits on a real timer.
 func _drive_through_window(actor: Actor, direction: Vector2) -> void:
 	var frames := 0
 	while actor.is_iframe_active() and frames < _MAX_DRIVE_FRAMES:
-		actor.movement_component.input_direction = direction
+		_hold_movement(actor, direction)
 		await get_tree().physics_frame
 		frames += 1
 	for _extra in _RESTORE_FRAMES:
-		actor.movement_component.input_direction = direction
+		_hold_movement(actor, direction)
 		await get_tree().physics_frame
+	_release_movement()
 	actor.movement_component.input_direction = Vector2.ZERO
 
 
-## A wall as the floor builder emits one: a bare `StaticBody2D` left on Godot's
-## default layer, which is what makes this an assertion about the shipped walls
-## rather than about a layer the suite chose for itself.
+## Frames of held movement before a verb is pressed, so the press lands on a body
+## that is already travelling.
+func _build_up_speed(actor: Actor, direction: Vector2) -> void:
+	for _frame in _RUN_UP_FRAMES:
+		_hold_movement(actor, direction)
+		await get_tree().physics_frame
+
+
+## Held on the `Input` singleton *and* written straight onto the component,
+## because which of the two a body listens to is not this suite's to decide:
+## `PlayerActor` re-reads `Input` every physics frame whenever it counts as the
+## local player -- overwriting a directly-written direction with the empty one a
+## headless run reports -- and every other body has no input path at all. Whether
+## a player counts as local turns on a multiplayer peer being up, which a suite
+## running beside the loopback ones cannot assume either way.
+func _hold_movement(actor: Actor, direction: Vector2) -> void:
+	actor.movement_component.input_direction = direction
+	_release_movement()
+	if direction.x > 0.0:
+		Input.action_press("move_right")
+	elif direction.x < 0.0:
+		Input.action_press("move_left")
+	if direction.y > 0.0:
+		Input.action_press("move_down")
+	elif direction.y < 0.0:
+		Input.action_press("move_up")
+
+
+## Pressed actions are global state, so every exit from a drive releases them --
+## including `after_test`, for a case that failed part way through one.
+func _release_movement() -> void:
+	for action: String in _MOVEMENT_ACTIONS:
+		Input.action_release(action)
+
+
+## A wall as the floor builder emits one: a bare `StaticBody2D` left on the
+## engine's default layer, which is what makes this an assertion about the
+## shipped walls rather than about a layer the suite chose for itself.
 func _add_wall(at: Vector2) -> StaticBody2D:
 	var wall: StaticBody2D = auto_free(StaticBody2D.new())
 	var shape := CollisionShape2D.new()
