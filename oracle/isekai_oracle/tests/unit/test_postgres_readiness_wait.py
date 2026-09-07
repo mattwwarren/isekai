@@ -19,8 +19,6 @@ import pytest
 
 from isekai_oracle.tests.conftest import POSTGRES_READY_LOG_LINE, wait_for_postgres_ready
 
-_READY_LINE = POSTGRES_READY_LOG_LINE.encode("utf-8")
-
 
 def _logs_with_occurrences(count: int) -> bytes:
     """Build fake `docker compose logs` output containing `count` ready lines."""
