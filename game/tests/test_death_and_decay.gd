@@ -370,12 +370,10 @@ func test_leaving_and_returning_to_your_own_corpse_recovers_it() -> void:
 		return
 
 	_player.global_position += Vector2(Arena.TILE_PX * 2.0, 0.0)
-	await get_tree().physics_frame
-	await get_tree().process_frame
+	await _settle_physics()
 
 	_player.global_position = corpse.global_position
-	await get_tree().physics_frame
-	await get_tree().process_frame
+	await _settle_physics()
 
 	(
 		assert_bool(_arena.corpse_ledger.recoverable_body(_player.actor_id) == null)
@@ -405,8 +403,7 @@ func test_recovering_your_own_corpse_from_a_distant_respawn_needs_no_leave_and_r
 		return
 
 	_player.global_position = corpse.global_position
-	await get_tree().physics_frame
-	await get_tree().process_frame
+	await _settle_physics()
 
 	(
 		assert_bool(_arena.corpse_ledger.recoverable_body(_player.actor_id) == null)
@@ -629,6 +626,22 @@ func _finish_death() -> void:
 	_arena.death_deadline_ms = Time.get_ticks_msec() - 1
 	await get_tree().physics_frame
 	await get_tree().process_frame
+
+
+## Godot's Area2D overlap detection (and the `body_entered`/`body_exited`
+## signals it drives) lags a real position change by a few physics ticks under
+## the headless runner, not one -- a single `physics_frame`/`process_frame`
+## pair is what `_finish_death()` needs for its own deadline-driven respawn,
+## but a test that teleports a player onto or off a trigger's tile and then
+## waits on the resulting signal needs several ticks of room for the broadphase
+## to catch up (#96).
+const _SETTLE_PHYSICS_TICKS := 5
+
+
+func _settle_physics() -> void:
+	for _tick in _SETTLE_PHYSICS_TICKS:
+		await get_tree().physics_frame
+		await get_tree().process_frame
 
 
 func _screen() -> DecayScreen:
