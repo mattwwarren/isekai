@@ -51,7 +51,7 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.motifs.loader import resolve_motif
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
-from isekai_oracle.services import credit_service, motif_tracker_service
+from isekai_oracle.services import credit_service, motif_tracker_service, stream_service
 from isekai_oracle.skills import validator
 
 LOGGER = logging.getLogger(__name__)
@@ -629,6 +629,24 @@ async def _grant(
         )
     )
     await session.commit()
+
+    # Only an evolution: a first grant reaches the tree viewer through the
+    # link's own dispatch (api/link.py), which skips its own 'grant' broadcast
+    # for a lineage-bearing skill precisely so the two do not draw the same
+    # node twice under two different event names. After the commit, so a
+    # viewer never sees a node the database does not yet hold.
+    #
+    # Read off the skill's own lineage rather than the job's parent_skill_id.
+    # `_work` builds that lineage from the parent it actually resolved, so the
+    # two agree except when the parent row has gone -- and a child with no
+    # parent to hang from is a root on the viewer's canvas, which is what the
+    # 'grant' shape already means.
+    if skill.lineage:
+        stream_service.broadcast(
+            crossing.actor,
+            "evolution",
+            {"actor": crossing.actor, "skill": skill.model_dump(mode="json", by_alias=True)},
+        )
     return True
 
 

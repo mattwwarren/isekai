@@ -44,7 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
@@ -78,6 +78,14 @@ WORLDS_FLOOR_PATH = re.compile(r"^/worlds/[^/]+/floors/\d+$")
 # /worlds/{world}/actors/{actor}/ does not inherit either one.
 WORLDS_ACTOR_DEATHS_PATH = re.compile(r"^/worlds/[^/]+/actors/[^/]+/deaths$")
 WORLDS_ACTOR_DECAY_PATH = re.compile(r"^/worlds/[^/]+/actors/[^/]+/decay$")
+# The tree viewer's three routes (RFC 0001 C5). Exempt for the same reason and
+# scoped the same way -- one exact pattern each. The viewer is a browser page
+# with no login of its own; like the game, it presents the shared secret
+# instead, which for the SSE route travels as a query parameter because
+# EventSource cannot set a header (require_isekai_token_query).
+WORLDS_ACTOR_SKILLS_PATH = re.compile(r"^/worlds/[^/]+/actors/[^/]+/skills$")
+WORLDS_ACTOR_STREAM_PATH = re.compile(r"^/worlds/[^/]+/actors/[^/]+/stream$")
+WORLDS_SKILL_PROVENANCE_PATH = re.compile(r"^/worlds/[^/]+/skills/[^/]+/provenance$")
 
 
 def is_exempt_path(path: str, known_prefixes: list[str]) -> bool:
@@ -94,6 +102,9 @@ def is_exempt_path(path: str, known_prefixes: list[str]) -> bool:
         or bool(WORLDS_FLOOR_PATH.match(path))
         or bool(WORLDS_ACTOR_DEATHS_PATH.match(path))
         or bool(WORLDS_ACTOR_DECAY_PATH.match(path))
+        or bool(WORLDS_ACTOR_SKILLS_PATH.match(path))
+        or bool(WORLDS_ACTOR_STREAM_PATH.match(path))
+        or bool(WORLDS_SKILL_PROVENANCE_PATH.match(path))
     )
 
 
@@ -1029,6 +1040,22 @@ async def get_user_from_headers(
     )
 
 
+def _check_isekai_token(value: str | None, *, mismatch_detail: str) -> None:
+    """The shared-secret comparison both ``require_isekai_token*`` functions apply.
+
+    Kept as one check rather than duplicated in each: a future change to the
+    comparison (e.g. constant-time), the logging shape, or the status code only
+    has one place to land instead of two that can quietly drift apart.
+    """
+    if not settings.oracle_token:
+        return
+    if value != settings.oracle_token:
+        context = get_logging_context()
+        context["error"] = "isekai token mismatch"
+        LOGGER.warning("isekai_token_validation_failed", extra=context)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=mismatch_detail)
+
+
 def require_isekai_token(x_isekai_token: Annotated[str | None, Header()] = None) -> None:
     """Reject a request whose X-Isekai-Token header does not match settings.oracle_token.
 
@@ -1042,17 +1069,26 @@ def require_isekai_token(x_isekai_token: Annotated[str | None, Header()] = None)
     same 401 path as a wrong one, rather than surfacing FastAPI's 422 and
     telling a caller which of the two mistakes they made.
     """
-    if not settings.oracle_token:
-        return
-    if x_isekai_token != settings.oracle_token:
-        context = get_logging_context()
-        context["error"] = "isekai token mismatch"
-        LOGGER.warning("isekai_token_validation_failed", extra=context)
-        msg = "Invalid or missing X-Isekai-Token header"
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=msg)
+    _check_isekai_token(x_isekai_token, mismatch_detail="Invalid or missing X-Isekai-Token header")
+
+
+def require_isekai_token_query(token: Annotated[str | None, Query()] = None) -> None:
+    """The same shared secret as require_isekai_token, read from the query string.
+
+    A second small function rather than a parameter on the first: FastAPI fixes
+    Header() versus Query() extraction when the dependency is declared, not when
+    it is called, so one function cannot serve both.
+
+    It exists for the tree viewer's SSE route, whose client is the browser's
+    EventSource -- and EventSource cannot set a request header at all. Every
+    other world route keeps the header form; this is the one place the wire
+    format leaves no choice.
+    """
+    _check_isekai_token(token, mismatch_detail="Invalid or missing token query parameter")
 
 
 # Type alias for dependency injection
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
 CurrentUserFromHeaders = Annotated[CurrentUser, Depends(get_user_from_headers)]
 IsekaiTokenDep = Annotated[None, Depends(require_isekai_token)]
+IsekaiTokenQueryDep = Annotated[None, Depends(require_isekai_token_query)]

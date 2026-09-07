@@ -25,51 +25,51 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
+from isekai_oracle.balance import check
+from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
 from isekai_oracle.floors.service import generate_floor, seed_for_world
+from isekai_oracle.invention import service
 from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.services import backfill_service, credit_service, link_service
+from isekai_oracle.services import backfill_service, credit_service, link_service, stream_service
+from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_event
+from isekai_oracle.tests.helpers.invention import StubClient, verdict
+from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire
 
-RECEIVE_TIMEOUT_S = 5.0
 
-
-class LinkSocket:
+class LinkSocket(AsgiConnection):
     """A websocket client for one link connection, spoken over raw ASGI."""
 
     def __init__(self, application: FastAPI, path: str, headers: dict[str, str]) -> None:
-        self._app = application
-        self._scope: dict[str, Any] = {
-            "type": "websocket",
-            "asgi": {"version": "3.0", "spec_version": "2.3"},
-            "http_version": "1.1",
-            "scheme": "ws",
-            "path": path,
-            "raw_path": path.encode(),
-            "query_string": b"",
-            "root_path": "",
-            "headers": [(name.lower().encode(), value.encode()) for name, value in headers.items()],
-            "client": ("linktest", 50000),
-            "server": ("testserver", 80),
-            "subprotocols": [],
-            "state": {},
-        }
-        # Typed as the ASGI callable's own message type, not dict, so the two
-        # queue methods can be handed straight to it as receive and send.
-        self._inbound: asyncio.Queue[MutableMapping[str, Any]] = asyncio.Queue()
-        self._outbound: asyncio.Queue[MutableMapping[str, Any]] = asyncio.Queue()
-        self._task: asyncio.Task[None] | None = None
+        super().__init__(
+            application,
+            {
+                "type": "websocket",
+                "asgi": {"version": "3.0", "spec_version": "2.3"},
+                "http_version": "1.1",
+                "scheme": "ws",
+                "path": path,
+                "raw_path": path.encode(),
+                "query_string": b"",
+                "root_path": "",
+                "headers": [(name.lower().encode(), value.encode()) for name, value in headers.items()],
+                "client": ("linktest", 50000),
+                "server": ("testserver", 80),
+                "subprotocols": [],
+                "state": {},
+            },
+        )
 
     async def __aenter__(self) -> LinkSocket:
-        await self._inbound.put({"type": "websocket.connect"})
-        self._task = asyncio.create_task(self._app(self._scope, self._inbound.get, self._outbound.put))
+        await self._start({"type": "websocket.connect"})
         return self
 
     async def __aexit__(
@@ -81,8 +81,7 @@ class LinkSocket:
                 await asyncio.wait_for(self._task, RECEIVE_TIMEOUT_S)
 
     async def receive(self) -> MutableMapping[str, Any]:
-        async with asyncio.timeout(RECEIVE_TIMEOUT_S):
-            return await self._outbound.get()
+        return await self._receive()
 
     async def accepted(self) -> bool:
         return bool((await self.receive())["type"] == "websocket.accept")
@@ -457,3 +456,87 @@ class TestRefreshFrame:
             second = await socket.receive_json()
 
         assert second["type"] == "ack"
+
+
+class TestGrantsReachTheViewer:
+    """The same dispatch that writes a grant into the socket also fans it out (C5).
+
+    Spied rather than driven through a second real connection: the SSE route
+    and this suite's ``LinkSocket`` would need two different transports, and
+    what is being pinned here is that the link's dispatch path calls the
+    fan-out at all -- ``test_stream_api`` owns what the stream then does with
+    it.
+    """
+
+    async def test_a_dispatched_grant_is_broadcast_to_the_actors_stream(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        broadcasts: list[tuple[str, str, dict[str, Any]]] = []
+        monkeypatch.setattr(
+            stream_service,
+            "broadcast",
+            lambda name, event, payload: broadcasts.append((name, event, payload)),
+        )
+        await _grant_row(session, actor, "skill:tide-step")
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            await socket.receive_json()
+            await socket.receive_json()
+
+        assert [(name, event) for name, event, _payload in broadcasts] == [(actor, "grant")]
+        payload = broadcasts[0][2]
+        assert payload["actor"] == actor
+        assert payload["skill"]["id"] == "skill:tide-step"
+
+    async def test_an_evolutions_grant_dispatch_does_not_rebroadcast_it(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Regression guard: an evolution reaches the tree viewer exactly once.
+
+        ``invention.service._grant`` broadcasts an evolved skill as 'evolution'
+        the moment it commits. ``link_service._grants()`` carries no generation
+        filter, so the same still-undelivered row is exactly what the next
+        ``hello`` frame's ``send_grants`` picks up -- this drives that real
+        sequence end to end, not just each broadcast site in isolation.
+        """
+        broadcasts: list[tuple[str, str, dict[str, Any]]] = []
+        monkeypatch.setattr(
+            stream_service,
+            "broadcast",
+            lambda name, event, payload: broadcasts.append((name, event, payload)),
+        )
+        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(ACCEPTED, 0.01))
+        monkeypatch.setattr(
+            service,
+            "default_model_client",
+            lambda: StubClient(json.dumps(make_skill_doc(None, name="Evolved Step"))),
+        )
+        parent = await grant_skill(actor, id="skill:evolve-parent")
+
+        await service.enqueue_evolution(session, parent, _fire(actor))
+        await service.drain_jobs()
+
+        assert [(name, event) for name, event, _payload in broadcasts] == [(actor, "evolution")]
+        evolved_id = broadcasts[0][2]["skill"]["id"]
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1))
+            with contextlib.suppress(TimeoutError):
+                while True:
+                    await socket.receive_json()
+
+        assert (actor, "grant", evolved_id) not in [
+            (name, event, payload["skill"]["id"]) for name, event, payload in broadcasts
+        ]

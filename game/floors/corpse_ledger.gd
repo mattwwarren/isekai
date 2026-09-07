@@ -14,20 +14,13 @@ extends Node
 ## `actor_id` -> `{currency, floor_index, position, node}`.
 var _bodies: Dictionary = {}
 
-## `actor_id` -> tick at which that player's most recent respawn placed them,
-## so `Body.touch()` can refuse a contact that is really just the respawn's
-## own teleport landing on the just-dropped corpse (#85) rather than a
-## genuine walk back onto it. Absent (-1) until that player's first respawn.
-var _respawned_at_tick: Dictionary = {}
-
-## Ticks once per physics frame on the authority — advanced only by
-## `Arena._physics_process()` calling `advance_tick()`, not by a
-## `CorpseLedger._physics_process()` of its own, so the ordering between an
-## advance and a same-tick `mark_respawned()` call can never depend on
-## Godot's sibling-node processing order between `Arena` and this node
-## (#85). Deterministic under gdUnit4's headless runner by construction,
-## not `Engine.get_physics_frames()`.
-var _tick: int = 0
+## `actor_id` -> whether that player must leave and re-enter their own corpse's
+## tile before `Body.touch()` will recover it, set by `mark_respawned` when a
+## respawn lands overlapping the just-dropped body (#96) rather than a genuine
+## walk back onto it. Cleared by `Body._on_body_exited` once the owner actually
+## leaves. Absent (`false`) for an actor with no corpse to overlap, or one
+## whose respawn landed clear of it.
+var _must_leave_first: Dictionary = {}
 
 
 ## The corpse `actor_id` left behind, currently recoverable, or null -- either
@@ -97,27 +90,32 @@ func _mount_body(actor_id: String, floor_root: Node2D, floor_index: int) -> void
 	_bodies[actor_id] = entry
 
 
-## The tick every `Body.touch()` call compares its toucher's
-## `respawned_at_tick()` against.
-func tick() -> int:
-	return _tick
+## Whether `actor_id` must leave and re-enter their own corpse's tile before
+## `Body.touch()` will recover it. `false` (not gated) for an actor with no
+## corpse pending, or whose last respawn landed clear of it.
+func must_leave_first(actor_id: String) -> bool:
+	return bool(_must_leave_first.get(actor_id, false))
 
 
-## Called once per physics frame by `Arena._physics_process()`, ahead of its
-## own death-delay check, so a respawn recorded in the same tick this
-## advances always sees the post-increment value.
-func advance_tick() -> void:
-	_tick += 1
+## Called by `Body._on_body_exited` once the owner's own body actually leaves
+## the corpse's tile, so the next walk back in is a genuine return rather than
+## the respawn's own landing.
+func clear_must_leave_first(actor_id: String) -> void:
+	_must_leave_first[actor_id] = false
 
 
-## The tick `actor_id` last respawned on, or -1 if it never has.
-func respawned_at_tick(actor_id: String) -> int:
-	return int(_respawned_at_tick.get(actor_id, -1))
-
-
-## Called by `Arena.respawn_after_death()` the instant a player is placed
-## back alive, so `Body.touch()`'s gate has a stamp: recovery is only safe
-## once `tick() > respawned_at_tick(actor_id)` — at least one physics frame
-## after this call's own tick.
-func mark_respawned(actor_id: String) -> void:
-	_respawned_at_tick[actor_id] = _tick
+## Called by `Arena.respawn_after_death()` once a player is placed back alive,
+## after `warp_to`/`place_at_entry` has already set their landing position —
+## so this reads where they actually are, not where they died. Gates recovery
+## only when the respawn itself lands overlapping the corpse this same player
+## just dropped (#96): a distant checkpoint respawn never needs a leave/re-enter
+## cycle, but a checkpoint-less death that respawns back onto the drop spot
+## does, or the respawn's own teleport would recover the body for free.
+func mark_respawned(player: PlayerActor) -> void:
+	var entry: Dictionary = _bodies.get(player.actor_id, {})
+	var overlapping := false
+	if not entry.is_empty():
+		var body_position: Vector2 = entry.get("position", Vector2.ZERO)
+		var overlap_distance := (Arena.TILE_PX * 0.5) + player.half_extent()
+		overlapping = player.global_position.distance_to(body_position) < overlap_distance
+	_must_leave_first[player.actor_id] = overlapping
