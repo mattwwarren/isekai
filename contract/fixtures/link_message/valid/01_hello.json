@@ -1,0 +1,8 @@
+{
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0
+  }
+}

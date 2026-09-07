@@ -146,6 +146,19 @@ verb_proficiency_updates_total = Counter(
     ["verb", "outcome"],
 )
 
+link_events_total = Counter(
+    "link_events_total",
+    "Total number of event envelopes ingested over the link",
+    ["world"],
+)
+
+link_event_roundtrip_ms = Histogram(
+    "link_event_roundtrip_ms",
+    "Milliseconds from an event envelope's receipt to its ack being sent",
+    ["world"],
+    buckets=[5, 10, 25, 50, 100, 250, 500, 1000],
+)
+
 # Credited fires only, never decay: this counts proficiency earned by play, so
 # folding decay adjustments in would make the total unreadable as either one.
 skill_proficiency_updates_total = Counter(

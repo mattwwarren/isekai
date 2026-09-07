@@ -24,6 +24,10 @@ func test_floor_fixtures() -> void:
 	_assert_fixture_verdicts("floor")
 
 
+func test_link_message_fixtures() -> void:
+	_assert_fixture_verdicts("link_message")
+
+
 func test_verb_enum_loaded_from_schema() -> void:
 	assert_array(ContractLoader.verbs()).has_size(13)
 
