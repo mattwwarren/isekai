@@ -44,6 +44,46 @@ func test_death_drops_a_body_holding_the_carried_currency() -> void:
 	assert_vector(corpse.global_position).is_equal_approx(Vector2(120.0, -40.0), Vector2.ONE)
 
 
+## The dropped corpse has to actually be seen at the death spot (#85) -- a
+## flattened rect standing in for the fallen body, with what it is carrying
+## shown above it, not an invisible trigger box.
+func test_a_dropped_body_draws_a_flattened_rect_with_the_currency_above_it() -> void:
+	_player.carried_currency = 42
+	_arena.handle_death(_player)
+
+	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
+	assert_bool(corpse != null).override_failure_message("no body was dropped").is_true()
+	if corpse == null:
+		return
+
+	var fill := corpse.get_node_or_null("Fill") as ColorRect
+	assert_bool(fill != null).override_failure_message("the body drew no fill rect").is_true()
+	if fill == null:
+		return
+	(
+		assert_bool(fill.size.x < Arena.TILE_PX and fill.size.y < Arena.TILE_PX)
+		. override_failure_message("the fill was not flattened smaller than the trigger box")
+		. is_true()
+	)
+	(
+		assert_bool(
+			(
+				fill.color.r < PlayerActor.COLOR_PLAYER.r
+				and fill.color.g < PlayerActor.COLOR_PLAYER.g
+				and fill.color.b < PlayerActor.COLOR_PLAYER.b
+			)
+		)
+		. override_failure_message("the corpse's colour was not muted from the living player's")
+		. is_true()
+	)
+
+	var label := corpse.get_node_or_null("CurrencyLabel") as Label
+	assert_bool(label != null).override_failure_message("the body drew no currency label").is_true()
+	if label == null:
+		return
+	assert_str(label.text).is_equal("42")
+
+
 ## Only this player's latest death is recoverable: a second corpse of their own
 ## would let them bank two runs' currency by dying carefully. (A different
 ## player's own pending body is a separate case -- see
@@ -70,24 +110,23 @@ func test_a_second_death_replaces_the_first_body() -> void:
 ## corpses they leave must be just as independent -- the second player's death
 ## must not free the first's still-unrecovered body (#17 cycle 3 MUST_FIX 2).
 ##
-## Both players die away from the entry room and neither has touched a
-## checkpoint, so `_finish_death()`'s `place_at_entry` respawn does not land
-## either of them back on a body -- it must not, or a respawn colliding with
-## your own just-dropped corpse would recover it for free and this test would
-## be unable to tell that apart from the cross-player bug it actually targets
-## (`Body.touch`'s own ownership guard is what's under test, not respawn
+## Both players die in the entry room `before_test`'s `floor_loader.load_floor(0)`
+## already placed them in -- the dead-owner and same-tick-as-respawn guards in
+## `Body.touch()` (#85) are what keep a respawn's own landing from recovering a
+## body for free now, so this test no longer needs to reposition either player
+## off the entry room to tell that apart from the cross-player bug it actually
+## targets (`Body.touch`'s own ownership guard is what's under test, not respawn
 ## placement).
 func test_two_players_deaths_do_not_free_each_others_bodies() -> void:
 	var other: PlayerActor = auto_free(TestSupport.make_player("player:other"))
-	other.global_position = Vector2(90.0, 10.0)
 	_arena.actors.add_child(other, true)
 
 	_player.carried_currency = 12
-	_player.global_position = Vector2(120.0, -40.0)
 	_arena.handle_death(_player)
 	await _finish_death()
 
 	other.carried_currency = 33
+	other.global_position = Vector2(90.0, 10.0)
 	_arena.handle_death(other)
 	await get_tree().process_frame
 
@@ -269,9 +308,61 @@ func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void
 	await _retire_floors()
 
 
+## A dead player cannot touch their own way back to what they just dropped
+## before the warp home has even happened (#85) -- the whole point of the
+## delay is that recovery costs the walk back, not the death itself.
+func test_a_dead_owner_cannot_recover_its_own_body_during_the_death_delay() -> void:
+	_player.carried_currency = 20
+	_arena.handle_death(_player)
+
+	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
+	assert_bool(corpse != null).is_true()
+	if corpse == null:
+		return
+
+	assert_bool(corpse.touch(_player)).is_false()
+
+	assert_int(_player.carried_currency).is_equal(0)
+	(
+		assert_bool(_arena.corpse_ledger.recoverable_body(_player.actor_id) != null)
+		. override_failure_message("the body was freed by the still-dead owner's touch")
+		. is_true()
+	)
+
+
+## The stale-event race `755f0a6` worked around by repositioning a test rather
+## than fixing the root cause (#85): a `body_entered` signal queued before the
+## respawn can still execute its deferred `touch()` on the very physics frame
+## the respawn lands, even though `is_dead` alone is already false by then.
+## Only the ledger-tick gate can catch this one.
+func test_a_just_respawned_owner_cannot_recover_the_same_physics_frame_as_the_respawn() -> void:
+	_player.carried_currency = 15
+	_arena.handle_death(_player)
+	await _finish_death()
+
+	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
+	assert_bool(corpse != null).is_true()
+	if corpse == null:
+		return
+
+	assert_bool(corpse.touch(_player)).is_false()
+
+	assert_int(_player.carried_currency).is_equal(0)
+	(
+		assert_bool(_arena.corpse_ledger.recoverable_body(_player.actor_id) != null)
+		. override_failure_message("the respawn's own landing recovered the body for free")
+		. is_true()
+	)
+
+
+## Recovery is unconditional once the owner is alive and at least one physics
+## frame past their own respawn -- the death delay and the same-frame respawn
+## guard are what gate it, not an unconditional walk-up (#85).
 func test_touching_the_body_returns_the_currency_it_holds() -> void:
 	_player.carried_currency = 17
 	_arena.handle_death(_player)
+	await _finish_death()
+	await get_tree().physics_frame
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
 	if corpse == null:
