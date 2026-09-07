@@ -84,8 +84,7 @@ func test_the_warp_home_waits_out_the_death_delay() -> void:
 
 	# Back-dating the deadline beats waiting out a real 1.5s, the same idiom the
 	# hit-stop suite uses: what is under test is "now >= deadline", not 1500ms.
-	_arena.death_deadline_ms = Time.get_ticks_msec() - 1
-	await get_tree().physics_frame
+	await _finish_death()
 
 	assert_bool(_player.is_dead).is_false()
 	assert_vector(_player.global_position).is_equal_approx(checkpoint.global_position, Vector2.ONE)
@@ -100,9 +99,7 @@ func test_a_death_before_any_checkpoint_sends_the_player_to_the_entry_room() -> 
 	_arena.handle_death(_player)
 	await _finish_death()
 
-	assert_vector(_player.global_position).is_equal_approx(
-		_arena.entry_room_center(), Vector2.ONE
-	)
+	assert_vector(_player.global_position).is_equal_approx(_arena.entry_room_center(), Vector2.ONE)
 
 
 ## Dying deep sends you back across floors, and the corpse waits where it fell.
@@ -127,6 +124,7 @@ func test_dying_on_a_deeper_floor_warps_back_to_the_last_checkpoint() -> void:
 	if corpses.is_empty():
 		return
 	assert_int((corpses[0] as Body).currency).is_equal(30)
+	await _retire_floors()
 
 
 func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void:
@@ -150,6 +148,7 @@ func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void
 		. override_failure_message("a hollow already killed was spawned again")
 		. not_contains([victim_id])
 	)
+	await _retire_floors()
 
 
 func test_touching_the_body_returns_the_currency_it_holds() -> void:
@@ -237,6 +236,7 @@ func test_the_warp_menu_can_send_the_player_to_another_floors_checkpoint() -> vo
 	assert_vector(_player.global_position).is_equal_approx(
 		_checkpoint().global_position, Vector2.ONE
 	)
+	await _retire_floors()
 
 
 ## The request shape only, the same split `test_floor_loader.gd` states for the
@@ -253,9 +253,21 @@ func test_the_decay_urls_escape_the_actor_id() -> void:
 	assert_array(DecayClient.build_headers("shh")).contains(["X-Isekai-Token: shh"])
 
 
+## A floor left behind is retired with `queue_free`, so a test that built more
+## than one has to give the frame that actually runs them — otherwise the whole
+## subtree survives the suite as orphans. The same trailing await
+## `test_descent_and_warp.gd` makes after a descent.
+func _retire_floors() -> void:
+	await get_tree().process_frame
+
+
+## `SceneTree.physics_frame` fires immediately *before* the step, so awaiting it
+## once resumes ahead of `Arena._physics_process`. The second await carries the
+## whole frame, deferred frees included.
 func _finish_death() -> void:
 	_arena.death_deadline_ms = Time.get_ticks_msec() - 1
 	await get_tree().physics_frame
+	await get_tree().process_frame
 
 
 func _screen() -> DecayScreen:

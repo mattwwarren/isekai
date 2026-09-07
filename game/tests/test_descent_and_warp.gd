@@ -83,9 +83,7 @@ func test_descending_puts_the_player_in_the_new_floors_entry_room() -> void:
 	assert_bool(_stairs().touch(_player)).is_true()
 
 	assert_int(_arena.floor_index).is_equal(1)
-	assert_vector(_player.global_position).is_equal_approx(
-		_arena.entry_room_center(), Vector2.ONE
-	)
+	assert_vector(_player.global_position).is_equal_approx(_arena.entry_room_center(), Vector2.ONE)
 	await get_tree().process_frame
 
 

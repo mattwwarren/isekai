@@ -292,7 +292,25 @@ func perception_multiplier() -> float:
 
 
 func take_damage(amount: float) -> void:
+	var was_alive := hp > 0.0
 	hp = maxf(0.0, hp - amount)
+	if was_alive and hp <= 0.0:
+		_on_death()
+
+
+## The one edge, not the state: a body already at zero being hit again is not a
+## second death, which is why this reads `was_alive` above rather than `hp <= 0`
+## alone.
+##
+## Routed to the arena rather than left as a no-op extension point, because both
+## halves of what a death means are the arena's: a player's death opens the
+## D-DEATH flow, and anything else's has to be remembered so it does not stand
+## back up when the floor is rebuilt. A body outside any arena — every bare unit
+## fixture — simply dies.
+func _on_death() -> void:
+	var arena := Arena.containing(self)
+	if arena != null:
+		arena.handle_death(self)
 
 
 ## Sibling bodies. B1's arena is one flat container, so an actor's neighbours
