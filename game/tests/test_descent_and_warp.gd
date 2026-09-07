@@ -156,6 +156,25 @@ func test_warping_moves_only_the_player_who_chose_it() -> void:
 	)
 
 
+## A second `warp_to` for the same player, before the first ever resolves (here
+## because both targets are floors the offline sandbox does not have, so each
+## load fails synchronously and leaves its entry pending), must replace the
+## stale entry rather than pile up beside it — the array this replaced a plain
+## `Dictionary` with lost that self-bounding property as a side effect, and an
+## oracle outage or a player mashing retry is exactly when it would show.
+func test_warping_twice_before_either_resolves_leaves_one_pending_entry() -> void:
+	var first_key := Arena.checkpoint_key(5, "room:0")
+	var second_key := Arena.checkpoint_key(6, "room:0")
+	_arena.visited_checkpoints[first_key] = true
+	_arena.visited_checkpoints[second_key] = true
+
+	assert_bool(_arena.warp_to(first_key, _player)).is_true()
+	assert_bool(_arena.warp_to(second_key, _player)).is_true()
+
+	assert_int(_arena._pending_respawn.size()).is_equal(1)
+	assert_int(int(_arena._pending_respawn[0]["floor"])).is_equal(6)
+
+
 func _clear_the_floor() -> void:
 	for child in _arena.actors.get_children():
 		if child is EnemySquare:

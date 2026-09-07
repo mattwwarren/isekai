@@ -298,6 +298,9 @@ func warp_to(key: String, player: PlayerActor) -> bool:
 		return false
 	if target_floor == floor_index:
 		return _place_at_checkpoint(player, key)
+	_pending_respawn = _pending_respawn.filter(
+		func(entry: Dictionary) -> bool: return entry["player"] != player
+	)
 	_pending_respawn.append({"floor": target_floor, "key": key, "player": player})
 	floor_loader.load_floor(target_floor)
 	return true
