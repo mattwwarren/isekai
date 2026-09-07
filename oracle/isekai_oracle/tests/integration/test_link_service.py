@@ -220,6 +220,33 @@ class TestAckCoverageGatesDelivery:
         assert first >= 1
 
 
+class TestReplayIdempotency:
+    async def test_a_replayed_batch_does_not_double_apply_motif_state(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The link buffer guarantees at-least-once delivery: a lost ack + reconnect
+        replays the identical batch (same event ids). The motif tracker and window
+        must see that as a no-op the second time, the same way credit already does.
+        """
+        enqueued: list[MotifCrossing] = []
+
+        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
+            enqueued.append(crossing)
+            return uuid4()
+
+        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
+
+        events = _crossing_run(actor)
+        await link_service.ingest_events(session, events)
+        assert len(enqueued) == 1
+        state_after_first = crowd_engine._tracker.get(actor, CROWD)
+
+        await link_service.ingest_events(session, events)
+
+        assert len(enqueued) == 1
+        assert crowd_engine._tracker.get(actor, CROWD) == state_after_first
+
+
 async def _no_enqueue(_session: AsyncSession, _crossing: MotifCrossing) -> UUID:
     """Stand in for the invention job runner: A5's pipeline is not what these tests pin."""
     return uuid4()

@@ -157,8 +157,16 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     if not events:
         return []
 
-    await credit_service.ingest(session, list(events))
-    crossings = await _require_engine().ingest_batch(session, events)
+    deltas = await credit_service.ingest(session, list(events))
+    # MotifEngine.ingest_batch has no event-id idempotency of its own -- it
+    # unconditionally folds every event it's given into the sliding window and
+    # the tracker score. The link buffer guarantees at-least-once delivery, so
+    # an ordinary reconnect replays an event credit_service.ingest already
+    # claimed; feeding it to the engine again would double-count it into a
+    # crossing. Restrict to the events credit_service actually credited.
+    credited_ids = {delta.event_id for delta in deltas}
+    credited_events = [event for event in events if event.id in credited_ids]
+    crossings = await _require_engine().ingest_batch(session, credited_events)
     for crossing in crossings:
         await invention_service.enqueue(session, crossing)
 
