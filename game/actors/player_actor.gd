@@ -307,12 +307,10 @@ func _watch_death_beat() -> void:
 		overlay.lift()
 
 
-## The floor the death happened on. A player outside any arena — every bare unit
-## fixture — reports floor 0, the same fallback `VerbController._floor_index`
-## makes for the same reason.
+## The floor the death happened on. `Arena.floor_index_of` is the one place
+## the arena-fallback rule lives; `VerbController._floor_index` shares it too.
 func _floor_index() -> int:
-	var arena := Arena.containing(self)
-	return 0 if arena == null else arena.floor_index
+	return Arena.floor_index_of(self)
 
 
 func is_decay_screen_open() -> bool:

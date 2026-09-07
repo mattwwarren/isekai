@@ -612,5 +612,4 @@ func _incoming_telegraph_tier() -> int:
 
 ## B3 wires real floors, so this is the floor the player is actually standing on.
 func _floor_index() -> int:
-	var arena := Arena.containing(_actor)
-	return 0 if arena == null else arena.floor_index
+	return Arena.floor_index_of(_actor)
