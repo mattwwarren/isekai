@@ -1,0 +1,39 @@
+{
+  "type": "grant",
+  "seq": 7,
+  "payload": {
+    "actor": "player:1",
+    "skill": {
+      "id": "skill:unspent-breath",
+      "name": "Unspent Breath",
+      "flavor": "Nobody taught it and nothing was spent; the guard simply stopped wanting to.",
+      "lineage": [],
+      "trigger": "motif:crowd-intimidate",
+      "effects": [
+        {
+          "target": "verb.intimidate.range",
+          "op": "add",
+          "value": 24.0,
+          "when": null,
+          "duration": "instant"
+        },
+        {
+          "form": "chain",
+          "from": "observe",
+          "to": "intimidate",
+          "window_ms": 900
+        }
+      ],
+      "costs": {},
+      "decay_class": "slow",
+      "provenance": {
+        "motif_id": "motif:crowd-intimidate",
+        "event_ids": [
+          "7c2e5b10-9a44-4f8e-b1d3-0c6a8f2e4d15"
+        ],
+        "prompt_hash": "sha256:1d9e4c7a2b60f358"
+      },
+      "proficiency": 0.0
+    }
+  }
+}

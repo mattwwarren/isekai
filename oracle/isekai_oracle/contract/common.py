@@ -9,7 +9,7 @@ from __future__ import annotations
 import enum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 
 class Verb(enum.StrEnum):
@@ -129,6 +129,35 @@ class ContractModel(BaseModel):
     """Contract documents are wire objects, not rows: unknown keys are a rejection."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_serializer(mode="wrap")
+    def _drop_optional_none(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """An unset optional field goes out absent, never as an explicit null.
+
+        The schema draws the distinction the Python type alone does not.
+        ``taught_by`` and ``costs.stamina`` are documented as *absent* when
+        unset -- no null branch, ``minLength: 1`` -- while ``when`` is
+        required-nullable: present and null, or the effect is malformed. So the
+        rule is field-aware rather than a blanket ``exclude_none``: it drops a
+        None only where the field carries a default, which is exactly the set
+        the schema leaves out of its ``required`` list.
+
+        It lives on the base rather than at each call site because every
+        surface that emits a contract document -- the link socket, the stored
+        ``skill_json``, the HTTP read through FastAPI's encoder -- needs the
+        same answer, and a rule re-derived per caller is a rule that will be
+        forgotten by one of them (#104).
+        """
+        data: dict[str, Any] = handler(self)
+        for name, field in type(self).model_fields.items():
+            if field.is_required():
+                continue
+            # by_alias decides which of the two spellings landed in the dump.
+            alias = field.alias or name
+            key = alias if alias in data else name
+            if data.get(key, ...) is None:
+                del data[key]
+        return data
 
 
 class AllCondition(ContractModel):

@@ -56,7 +56,9 @@ def parse_skill_document(
 
     An unset ``taught_by`` is dropped rather than written as an explicit null,
     which is what keeps every capture recorded before C4 valid against the
-    provenance shape.
+    provenance shape. That drop is ``ContractModel``'s, not this call's: it
+    used to be a local ``exclude_none=True`` here, which left every other
+    serializing call site emitting the null this one avoided (#104).
     """
     # strip_wrapper returns a brace-delimited slice, so json.loads yields a
     # mapping or raises -- there is no third case to guard against here.
@@ -65,6 +67,6 @@ def parse_skill_document(
     document["id"] = f"skill:{uuid4()}"
     document["trigger"] = provenance.motif_id
     document["lineage"] = list(lineage)
-    document["provenance"] = provenance.model_dump(mode="json", exclude_none=True)
+    document["provenance"] = provenance.model_dump(mode="json")
     document["proficiency"] = 0.0
     return document
