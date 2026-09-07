@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from isekai_oracle.contract.skill import Provenance, Skill
 from isekai_oracle.core.auth import IsekaiTokenDep
@@ -57,7 +57,7 @@ class SkillProvenance(Provenance):
     render against, before and after that lands.
     """
 
-    calls: list[dict[str, object]] = []
+    calls: list[dict[str, object]] = Field(default_factory=list)
 
 
 @router.get("/actors/{actor}/skills", response_model=ActorSkills)

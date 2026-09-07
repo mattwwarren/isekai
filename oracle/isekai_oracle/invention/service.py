@@ -334,9 +334,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             LOGGER.warning("invention_job_claim_lost", extra=context)
         return
 
-    granted = await _grant(
-        session, judged, crossing, outcome.skill, prompt_hash=prompt_hash, parent_skill_id=parent_skill_id
-    )
+    granted = await _grant(session, judged, crossing, outcome.skill, prompt_hash=prompt_hash)
     if granted:
         LOGGER.info(
             "skill_granted",
@@ -462,13 +460,7 @@ async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatu
 
 
 async def _grant(
-    session: AsyncSession,
-    judged: _JudgedJob,
-    crossing: MotifCrossing,
-    skill: Skill,
-    *,
-    prompt_hash: str,
-    parent_skill_id: str | None,
+    session: AsyncSession, judged: _JudgedJob, crossing: MotifCrossing, skill: Skill, *, prompt_hash: str
 ) -> bool:
     """Write the skill row and the job's ``granted`` status in one transaction, if the claim still holds.
 
@@ -480,11 +472,6 @@ async def _grant(
     skill behind it, are both worse than the whole thing failing and being
     re-driven; a lost race granting nothing is neither. Returns whether this
     call is the one that granted.
-
-    ``parent_skill_id`` is what makes this an evolution rather than a first
-    grant, and it is passed in rather than read back off the job row because
-    ``_work`` deliberately works off locals after its claim commit -- re-reading
-    the row here could pick up a redrive's state instead of this task's.
     """
     result = await session.execute(
         update(InventionJob)
@@ -519,7 +506,13 @@ async def _grant(
     # link's own dispatch (api/link.py), and broadcasting here too would draw
     # it twice. After the commit, so a viewer never sees a node the database
     # does not yet hold.
-    if parent_skill_id is not None:
+    #
+    # Read off the skill's own lineage rather than the job's parent_skill_id.
+    # `_work` builds that lineage from the parent it actually resolved, so the
+    # two agree except when the parent row has gone -- and a child with no
+    # parent to hang from is a root on the viewer's canvas, which is what the
+    # 'grant' shape already means.
+    if skill.lineage:
         stream_service.broadcast(
             crossing.actor,
             "evolution",

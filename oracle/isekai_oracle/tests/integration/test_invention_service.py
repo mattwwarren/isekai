@@ -680,9 +680,7 @@ def fresh_stream_state() -> Generator[None]:
 def recorded_broadcasts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     """Every ``(actor, event)`` the grant path fanned out to the tree viewer."""
     calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        stream_service, "broadcast", lambda actor, event, _payload: calls.append((actor, event))
-    )
+    monkeypatch.setattr(stream_service, "broadcast", lambda actor, event, _payload: calls.append((actor, event)))
     return calls
 
 

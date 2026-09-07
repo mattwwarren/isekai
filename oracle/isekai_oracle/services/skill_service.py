@@ -96,7 +96,9 @@ async def skills_for(session: AsyncSession, actor: str) -> list[Skill]:
     result = await session.execute(
         select(GrantedSkill).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
     )
-    skills = [Skill.model_validate({**row.skill_json, "proficiency": row.proficiency}) for row in result.scalars().all()]
+    skills = [
+        Skill.model_validate({**row.skill_json, "proficiency": row.proficiency}) for row in result.scalars().all()
+    ]
     LOGGER.info("skills_for_listed", extra={**get_logging_context(), "actor": actor, "skills": len(skills)})
     return skills
 
