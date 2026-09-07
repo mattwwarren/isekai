@@ -61,8 +61,10 @@ async def test_it_builds_a_non_default_floor_when_asked(session: AsyncSession) -
     """
     non_default_floor = 1
 
-    floor_id = await seed_floor.seed(settings.world_id, non_default_floor)
+    exit_code = await asyncio.to_thread(
+        seed_floor.main, ["--world", settings.world_id, "--floor", str(non_default_floor)]
+    )
 
+    assert exit_code == 0
     stored = await read_floor(session, settings.world_id, non_default_floor)
     assert stored is not None
-    assert stored.id == floor_id
