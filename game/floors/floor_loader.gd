@@ -18,6 +18,10 @@ signal floor_loaded(doc: Dictionary)
 ## Parse, transport, status, or validation — every failure arrives here, with a
 ## reason meant to be read on screen rather than only in a log.
 signal floor_load_failed(reason: String)
+## The same document, re-read because the oracle said it moved (C4). A second
+## signal rather than a second `floor_loaded`: rebuilding the floor would tear
+## down every body standing on it, and a refresh exists precisely to avoid that.
+signal refresh_loaded(doc: Dictionary)
 
 const LOCAL_FLOOR_PATH := "res://floors/local/floor_%d.json"
 ## How deep the bundled sandbox goes. Descending past it is a dead end, which is
@@ -30,6 +34,11 @@ var _oracle_token := ""
 var _http: HTTPRequest = null
 var _pending_floor := -1
 var _in_flight := false
+## A request node of its own, so a refresh cannot cancel a full floor load in
+## flight (`load_floor` cancels `_http` on every call). The two answer different
+## signals and must not be able to consume each other's reply.
+var _refresh_http: HTTPRequest = null
+var _pending_refresh_floor := -1
 
 
 func _ready() -> void:
@@ -69,6 +78,55 @@ func load_floor(floor: int) -> void:
 		_fail("cannot reach the oracle for floor %d (%d)" % [floor, error])
 		return
 	_in_flight = true
+
+
+## Re-reads a floor the oracle says has changed. Silent in the offline sandbox
+## and silent on failure: the floor already on screen is still playable, and a
+## refresh that did not land costs one stale persona until the next one — which
+## is a much smaller thing than an error banner over a fight in progress.
+func load_refresh(floor: int) -> void:
+	if _oracle_base_url.is_empty():
+		return
+	if _refresh_http == null:
+		# Built on first need rather than in `_ready`, unlike `_http`: a refresh
+		# only ever happens against a live oracle, so every offline run — the
+		# whole headless suite included — would otherwise carry a network node it
+		# never reaches. Same reasoning this class states for not being an
+		# autoload.
+		_refresh_http = HTTPRequest.new()
+		_refresh_http.name = "RefreshRequest"
+		add_child(_refresh_http)
+		_refresh_http.request_completed.connect(_on_refresh_completed)
+	elif _pending_refresh_floor >= 0:
+		_refresh_http.cancel_request()
+	_pending_refresh_floor = floor
+	var error := _refresh_http.request(
+		floor_url(_oracle_base_url, _world_id, floor), OracleHttp.build_headers(_oracle_token)
+	)
+	if error != OK:
+		_pending_refresh_floor = -1
+		push_warning("floors: could not refresh floor %d (%d)" % [floor, error])
+
+
+func _on_refresh_completed(
+	result: int, code: int, _headers: PackedStringArray, body: PackedByteArray
+) -> void:
+	var floor := _pending_refresh_floor
+	_pending_refresh_floor = -1
+	if result != HTTPRequest.RESULT_SUCCESS or code != OracleHttp.HTTP_OK:
+		push_warning("floors: refresh of floor %d did not land (%d/%d)" % [floor, result, code])
+		return
+	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
+	if not parsed is Dictionary:
+		push_warning("floors: refresh of floor %d is not a floor document" % floor)
+		return
+	# Validated on the same contract the full load is, for the same reason: a
+	# document the two sides disagree about must not reach the arena.
+	var errors := ContractLoader.validate("floor", parsed)
+	if not errors.is_empty():
+		push_warning("floors: refresh of floor %d violates the contract: %s" % [floor, errors[0]])
+		return
+	refresh_loaded.emit(parsed as Dictionary)
 
 
 ## `POST /worlds/{world}/floors/{floor}/entered` — the floor the player just

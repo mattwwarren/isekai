@@ -28,17 +28,31 @@ from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL, BalanceVerdict
+from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.effect import Effect
+from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import stream_service
 from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill_doc
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, make_crossing, verdict
+from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.invention import (
+    TEACHER_TEXT,
+    WORLD_FLAVOR,
+    StubClient,
+    _reload,
+    _run_one,
+    _serve,
+    make_crossing,
+    verdict,
+)
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire
 
@@ -58,19 +72,6 @@ def response_for(effects: Sequence[Effect] | None = None, **overrides: object) -
 
 def valid_response(**overrides: object) -> str:
     return response_for(None, **overrides)
-
-
-async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
-    session.expire_all()
-    job: InventionJob | None = await session.get(InventionJob, job_id)
-    assert job is not None
-    return job
-
-
-async def _run_one(session: AsyncSession, **crossing_overrides: object) -> UUID:
-    job_id = await service.enqueue(session, make_crossing(**crossing_overrides))
-    await service.drain_jobs()
-    return job_id
 
 
 async def _skill_count(session: AsyncSession, actor: str) -> int:
@@ -118,15 +119,6 @@ class _ParkedClient:
         self.started.set()
         await self.release.wait()
         return self._response
-
-
-class _Client(Protocol):
-    async def complete(self, prompt: str, /) -> str: ...
-
-
-def _serve[ClientT: _Client](monkeypatch: pytest.MonkeyPatch, client: ClientT) -> ClientT:
-    monkeypatch.setattr(service, "default_model_client", lambda: client)
-    return client
 
 
 class TestFixtureFlowToGrant:
@@ -339,11 +331,20 @@ class TestValidationRejection:
 
     @pytest.mark.asyncio
     async def test_unparseable_prose_is_rejected(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+        """One retry, then the same rejection: prose is the one refusal C2 asks again about.
+
+        A validation or balance refusal is a decision about a document the
+        model did produce, so asking twice gets the same answer. Prose with no
+        JSON in it is not a decision at all -- it is the model failing to
+        answer the question -- which is why this is the only judged outcome
+        that gets a second round (C2), and why it still ends ``rejected``.
+        """
         client = _serve(monkeypatch, StubClient("I would rather not invent a skill today."))
 
         job = await _reload(session, await _run_one(session))
 
-        assert client.calls == 1
+        assert client.calls == 2
+        assert job.attempts == 2
         assert job.status == JobStatus.REJECTED
         assert "unparseable" in (job.error or "")
 
@@ -739,3 +740,184 @@ class TestGrantsReachTheViewer:
         await service.drain_jobs()
 
         assert recorded_broadcasts == []
+
+
+TEACHER_MOTIF = "observe_then_persuade"
+BREAKER_MOTIF = "crowd_intimidate"
+TEACHER_PERSONA_ID = "persona:1:0"
+
+
+async def _tracker_pair(session: AsyncSession, actor: str, motif_id: str, score: float) -> None:
+    """A crossed ``motif_tracker_state`` row, the only source ``enqueue_taught`` may draw a motif from."""
+    session.add(MotifTrackerState(actor=actor, motif_id=motif_id, score=score, last_hit_t=1, crossed=True))
+    await session.commit()
+
+
+def _break_event(actor: str, teacher_persona_id: str = TEACHER_PERSONA_ID) -> Event:
+    return make_event(
+        actor=actor,
+        verb=Verb.PERSUADE,
+        outcome=Outcome.SUCCESS,
+        target=f"npc:{teacher_persona_id}",
+        ctx=make_ctx(social_break=SocialBreakState.YIELD, telegraph_tier=1),
+    )
+
+
+class TestEnqueueTaught:
+    """D-MOTIF: a taught skill's motif is a real crossed one, never a synthesised sentinel.
+
+    The teacher's own highest-scoring crossed motif first, the breaking player's
+    second, and nothing at all when neither has crossed anything -- an invented
+    motif id would be a third source D-MOTIF does not permit.
+    """
+
+    @pytest.mark.asyncio
+    async def test_it_uses_the_teachers_own_highest_crossed_motif(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
+        await _tracker_pair(session, actor, BREAKER_MOTIF, 99.0)
+
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.motif_id == TEACHER_MOTIF
+        assert job.crossing_json["motif_id"] == TEACHER_MOTIF
+        assert job.teacher_persona_id == TEACHER_PERSONA_ID
+        assert job.teacher_text == TEACHER_TEXT
+
+    @pytest.mark.asyncio
+    async def test_it_falls_back_to_the_breaking_players_motif(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """A persona that has crossed nothing still teaches -- from what the player just did."""
+        actor = actor_factory()
+        await _tracker_pair(session, actor, BREAKER_MOTIF, 5.0)
+
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+
+        assert job_id is not None
+        assert (await _reload(session, job_id)).motif_id == BREAKER_MOTIF
+
+    @pytest.mark.asyncio
+    async def test_the_enqueued_motif_always_resolves_as_a_shipped_motif(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """The whole point of the D-MOTIF fix: the prompt builder can look this id up."""
+        actor = actor_factory()
+        await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
+
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+
+        assert job_id is not None
+        assert shipped_motif((await _reload(session, job_id)).motif_id).id == TEACHER_MOTIF
+
+    @pytest.mark.asyncio
+    async def test_no_crossed_motif_on_either_side_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+
+        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+            job_id = await service.enqueue_taught(
+                session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT
+            )
+
+        assert job_id is None
+        assert await _job_rows_for(session, actor) == 0
+        skipped = next(r for r in records if r.getMessage() == "teaching_skipped_no_motif")
+        assert logged_text(skipped, "actor") == actor
+        assert logged_text(skipped, "teacher") == TEACHER_PERSONA_ID
+        assert logged_text(skipped, "break_state") == "yield"
+
+    @pytest.mark.asyncio
+    async def test_an_uncrossed_motif_is_not_a_motif_source(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """The discriminator for the skip above: rows exist, none of them crossed."""
+        actor = actor_factory()
+        session.add(MotifTrackerState(actor=actor, motif_id=BREAKER_MOTIF, score=99.0, last_hit_t=1, crossed=False))
+        await session.commit()
+
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+
+        assert job_id is None
+
+    @pytest.mark.asyncio
+    async def test_a_taught_job_grants_a_skill_naming_the_teacher(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        accept_both_tiers: list[int],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        assert accept_both_tiers is not None
+        _serve(monkeypatch, StubClient(valid_response(name="Hands In Sight")))
+        actor = actor_factory()
+        await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
+
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        await service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.skill_id is not None
+        granted = await session.get(GrantedSkill, job.skill_id)
+        assert granted is not None
+        assert Skill.model_validate(granted.skill_json).provenance.taught_by == TEACHER_PERSONA_ID
+
+    @pytest.mark.asyncio
+    async def test_an_ordinary_job_names_no_teacher(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The regression guard: a motif-driven grant is unchanged by the teaching path."""
+        assert accept_both_tiers is not None
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job = await _reload(session, await _run_one(session))
+
+        assert job.teacher_persona_id is None
+        assert job.skill_id is not None
+        granted = await session.get(GrantedSkill, job.skill_id)
+        assert granted is not None
+        assert Skill.model_validate(granted.skill_json).provenance.taught_by is None
+
+
+async def _job_rows_for(session: AsyncSession, actor: str) -> int:
+    result = await session.execute(
+        select(func.count()).select_from(InventionJob).where(col(InventionJob.actor) == actor)
+    )
+    return int(result.scalar_one())
+
+
+class TestTaughtSkillFromARecordedCapture:
+    """R5: the teaching prompt has a capture of its own, keyed by its own hash (D-LLM).
+
+    No stub anywhere: the capture is read off disk exactly as a live answer
+    would be, and the validator and both balance tiers run for real. That is
+    what makes "a taught skill is a real skill" a claim about the pipeline
+    rather than about a fixture the test itself wrote.
+    """
+
+    @pytest.mark.asyncio
+    async def test_the_recorded_capture_becomes_a_granted_taught_skill(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
+
+        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        await service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        granted = await session.get(GrantedSkill, job.skill_id or "")
+        assert granted is not None
+        skill = Skill.model_validate(granted.skill_json)
+        assert skill.provenance.taught_by == TEACHER_PERSONA_ID
+        assert skill.provenance.motif_id == TEACHER_MOTIF
+        assert skill.trigger == TEACHER_MOTIF

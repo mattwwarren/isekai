@@ -8,12 +8,12 @@ const ORACLE_URL := "http://oracle.invalid:8000"
 const WORLD := "world-1"
 const TICK := 1.0 / 60.0
 
-var _peer: StubPeer
+var _peer: TestSupport.StubPeer
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_peer = StubPeer.new()
+	_peer = TestSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 
 
@@ -78,7 +78,7 @@ func test_a_reconnect_sends_a_fresh_hello_carrying_what_it_has_applied() -> void
 	OracleLink.receive_frame(_ack_frame(3, 1))
 	_peer.drop()
 	OracleLink.poll(TICK)
-	_peer = StubPeer.new()
+	_peer = TestSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 
 	OracleLink.poll(OracleLink.BACKOFF_START_S)
@@ -136,7 +136,7 @@ func test_a_drop_mid_stream_loses_no_event_and_replays_it_after_reconnect() -> v
 
 	_peer.drop()
 	OracleLink.poll(TICK)
-	_peer = StubPeer.new()
+	_peer = TestSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 	OracleLink.poll(OracleLink.BACKOFF_START_S)
 	OracleLink.poll(TICK)
@@ -161,7 +161,7 @@ func test_an_ack_prunes_the_replay_after_a_drop() -> void:
 
 	_peer.drop()
 	OracleLink.poll(TICK)
-	_peer = StubPeer.new()
+	_peer = TestSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 	OracleLink.poll(OracleLink.BACKOFF_START_S)
 	OracleLink.poll(TICK)
@@ -280,47 +280,3 @@ func _first_of_type(envelopes: Array, type_name: String) -> Dictionary:
 		if envelope["type"] == type_name:
 			return envelope
 	return {}
-
-
-## A WebSocketPeer stand-in with only the surface OracleLink actually uses, so a
-## drop and a reconnect are a method call rather than a real socket teardown.
-class StubPeer:
-	extends RefCounted
-
-	var handshake_headers := PackedStringArray()
-	var url := ""
-	var sent: Array = []
-	var state := WebSocketPeer.STATE_CONNECTING
-
-	var _inbox: Array = []
-
-	func connect_to_url(target: String) -> int:
-		url = target
-		state = WebSocketPeer.STATE_OPEN
-		return OK
-
-	func poll() -> void:
-		pass
-
-	func get_ready_state() -> int:
-		return state
-
-	func get_available_packet_count() -> int:
-		return _inbox.size()
-
-	func get_packet() -> PackedByteArray:
-		var text: String = _inbox.pop_front()
-		return text.to_utf8_buffer()
-
-	func send_text(text: String) -> int:
-		sent.append(JSON.parse_string(text))
-		return OK
-
-	func close(_code: int = 1000, _reason: String = "") -> void:
-		state = WebSocketPeer.STATE_CLOSED
-
-	func deliver(document: Dictionary) -> void:
-		_inbox.append(JSON.stringify(document))
-
-	func drop() -> void:
-		state = WebSocketPeer.STATE_CLOSED

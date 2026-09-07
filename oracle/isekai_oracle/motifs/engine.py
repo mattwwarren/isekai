@@ -88,33 +88,43 @@ class MotifEngine:
         return self._max_window_ms
 
     def ingest(self, event: Event) -> IngestResult:
+        """Fold one event into every subject's windows: the actor, and anyone who watched.
+
+        An NPC runs the player's engine (D-NPC), so watching a pattern is how it
+        learns one -- ``event.observers`` names who was close enough to see, and
+        each of them accrues the event in windows of their own. The acting
+        actor's own path is unchanged: with no observers (every event written
+        before C4, and most since) ``_subjects`` is a one-element list and this
+        does exactly what it did before.
+        """
         crossings: list[MotifCrossing] = []
         hits: list[tuple[str, str]] = []
         fires: list[SkillFire] = []
-        for compiled in self._motifs:
-            motif = compiled.motif
-            window = self._windows.setdefault((event.actor, motif.id), deque())
-            _append_trimmed(window, event, motif.window_ms)
+        for subject in _subjects(event):
+            for compiled in self._motifs:
+                motif = compiled.motif
+                window = self._windows.setdefault((subject, motif.id), deque())
+                _append_trimmed(window, event, motif.window_ms)
 
-            self._tracker.tick(event.actor, motif, event.t_ms)
-            hit = compiled.evaluate(tuple(window))
-            if hit is None:
-                continue
-            hits.append((event.actor, motif.id))
-            fires.append(
-                SkillFire(
-                    actor=event.actor,
-                    motif_id=motif.id,
-                    event_ids=tuple(matched.id for matched in hit.events),
-                    t_ms=event.t_ms,
-                    event=event,
+                self._tracker.tick(subject, motif, event.t_ms)
+                hit = compiled.evaluate(tuple(window))
+                if hit is None:
+                    continue
+                hits.append((subject, motif.id))
+                fires.append(
+                    SkillFire(
+                        actor=subject,
+                        motif_id=motif.id,
+                        event_ids=tuple(matched.id for matched in hit.events),
+                        t_ms=event.t_ms,
+                        event=event,
+                    )
                 )
-            )
-            crossing = self._tracker.record_hit(event.actor, motif, hit, event.t_ms)
-            if crossing is not None:
-                crossings.append(crossing)
+                crossing = self._tracker.record_hit(subject, motif, hit, event.t_ms)
+                if crossing is not None:
+                    crossings.append(crossing)
 
-        _append_trimmed(self._persist_windows.setdefault(event.actor, deque()), event, self._max_window_ms)
+            _append_trimmed(self._persist_windows.setdefault(subject, deque()), event, self._max_window_ms)
         return IngestResult(crossings=crossings, hits=hits, fires=fires)
 
     def seed(self, states: dict[tuple[str, str], TrackedState]) -> None:
@@ -186,7 +196,10 @@ class MotifEngine:
             result = self.ingest(event)
             crossings.extend(result.crossings)
             hit_pairs.update(result.hits)
-            touched_actors.add(event.actor)
+            # The observers too, not just the actor: an observed event lands in
+            # their persisted windows (see `ingest`), and a window that is not
+            # written through is one a restart silently loses.
+            touched_actors.update(_subjects(event))
             fires.extend(result.fires)
             if on_fire is not None:
                 for fire in result.fires:
@@ -205,6 +218,21 @@ class MotifEngine:
             motif_tracker_service.log_persisted(sorted(hit_pairs))
         actor_window_service.log_persisted(written_windows)
         return crossings
+
+
+def _subjects(event: Event) -> list[str]:
+    """Everyone this event counts for: the actor, then each distinct observer.
+
+    Order is the actor first and observers in the order the game reported them,
+    so a replay of one stream produces one sequence of crossings. De-duplicated
+    because a body that somehow lists itself as its own observer must not have
+    the event folded into its windows twice.
+    """
+    subjects = [event.actor]
+    for observer in event.observers:
+        if observer not in subjects:
+            subjects.append(observer)
+    return subjects
 
 
 def _append_trimmed(window: deque[Event], event: Event, window_ms: int) -> None:

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 from collections.abc import AsyncGenerator, Callable, MutableMapping
 from http import HTTPStatus
 from types import TracebackType
@@ -19,17 +20,21 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlmodel import col
 
 from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
+from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.main import app
+from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.services import credit_service, link_service, stream_service
+from isekai_oracle.services import backfill_service, credit_service, link_service, stream_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_event
 
@@ -353,6 +358,107 @@ class TestGrantDelivery:
         assert grant["type"] == "grant"
         assert grant["payload"]["actor"] == actor
         assert grant["payload"]["skill"]["id"] == "skill:tide-step"
+
+
+class TestDeathFrame:
+    """R3: the game reports a death; the oracle schedules the replacement and acks."""
+
+    @staticmethod
+    def _death_frame(seq: int, actor: str, floor: int = 2, t_ms: int = 9000) -> dict[str, Any]:
+        return {
+            "type": "death",
+            "seq": seq,
+            "payload": {"actor": actor, "floor": floor, "killer": "player:1", "t_ms": t_ms},
+        }
+
+    async def test_a_death_frame_is_acked(self, open_link: Callable[..., LinkSocket]) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, "npc:persona:2:0"))
+
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+        assert reply["payload"]["seq"] == 1
+
+    async def test_a_death_frame_schedules_a_backfill_job(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        floor = await generate_floor(session, settings.world_id, 2, seed_for_world(settings.world_id))
+        dead = floor.personas[0]
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, f"npc:{dead.id}"))
+            assert (await socket.receive_json())["type"] == "ack"
+        await backfill_service.drain_jobs()
+
+        session.expire_all()
+        result = await session.execute(
+            select(func.count()).select_from(BackfillJob).where(col(BackfillJob.dead_persona_id) == dead.id)
+        )
+        assert int(result.scalar_one()) == 1
+
+    async def test_a_death_frame_missing_its_killer_closes_the_socket(
+        self, open_link: Callable[..., LinkSocket]
+    ) -> None:
+        """An off-contract frame is a policy violation, the same as any other."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(
+                {"type": "death", "seq": 1, "payload": {"actor": "npc:persona:2:0", "floor": 2, "t_ms": 1}}
+            )
+
+            closed = await socket.receive()
+
+        assert closed["type"] == "websocket.close"
+        assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
+
+
+class TestRefreshFrame:
+    """A refresh only ever flows oracle-to-game, matching ``grant``'s own direction rule."""
+
+    async def test_a_refresh_from_the_game_is_dropped_rather_than_acted_on(
+        self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            with caplog.at_level(logging.WARNING, logger="isekai_oracle.api.link"):
+                await socket.send({"type": "refresh", "seq": 1, "payload": {"floor": 2}})
+                await socket.send(_hello_frame(2))
+                # The hello's own reply is what proves the refresh was dropped
+                # rather than closing the connection under it.
+                reply = await socket.receive_json()
+
+        assert reply["type"] == "hello"
+        assert "link_unexpected_frame" in caplog.text
+
+    async def test_a_floor_due_for_a_refresh_is_pushed_alongside_the_next_ack(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        """Nothing pushes unsolicited, so delivery rides the next inbound frame's reply."""
+        link_service.mark_refresh_due(4)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        refreshes = [frame for frame in frames if frame["type"] == "refresh"]
+        assert [frame["payload"]["floor"] for frame in refreshes] == [4]
+
+    async def test_a_refresh_is_not_pushed_twice(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
+        link_service.mark_refresh_due(4)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            assert (await socket.receive_json())["type"] == "ack"
+            assert (await socket.receive_json())["type"] == "refresh"
+            await socket.send(_event_frame(2, actor, t_ms=1000))
+            second = await socket.receive_json()
+
+        assert second["type"] == "ack"
 
 
 class TestGrantsReachTheViewer:

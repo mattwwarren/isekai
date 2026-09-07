@@ -29,7 +29,7 @@
     },
     "rumors": {
       "type": "array",
-      "items": { "$ref": "#/$defs/rumor" }
+      "items": { "$ref": "rumor.json" }
     },
     "boss": { "$ref": "#/$defs/boss" },
     "checkpoint": {
@@ -124,21 +124,13 @@
           "type": "integer",
           "minimum": 0
         },
-        "hp_max": { "type": "integer", "minimum": 0 }
+        "hp_max": { "type": "integer", "minimum": 0 },
+        "retired": {
+          "description": "This persona was killed and has been replaced (C4). Retired in place rather than deleted, so a rumor naming them still has someone to name. Null or absent on a persona still standing -- null because the generator serialises the whole model, absent because a document written before C4 never carried the key.",
+          "type": ["boolean", "null"]
+        }
       },
       "required": ["id", "name", "room", "archetype", "text", "rumors", "disposition", "will_max", "hp_max"],
-      "additionalProperties": false
-    },
-    "rumor": {
-      "description": "A persisted rumor object: the seam for a future shared world (D-SCOPE).",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 1 },
-        "about": { "$ref": "common.json#/$defs/rumor_about" },
-        "subject": { "type": "string", "minLength": 1 },
-        "text": { "type": "string", "minLength": 1, "maxLength": 280 }
-      },
-      "required": ["id", "about", "subject", "text"],
       "additionalProperties": false
     },
     "boss": {

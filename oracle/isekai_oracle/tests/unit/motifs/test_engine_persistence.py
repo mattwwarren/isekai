@@ -60,12 +60,12 @@ def _window_times(engine: MotifEngine, actor: str, motif_id: str) -> list[int]:
     return [event.t_ms for event in engine._windows[(actor, motif_id)]]
 
 
-def _matching_event(actor: str = "player", t_ms: int = 0) -> Event:
-    return make_event(actor=actor, t_ms=t_ms, ctx=make_ctx(hp_pct=10.0))
+def _matching_event(actor: str = "player", t_ms: int = 0, **overrides: object) -> Event:
+    return make_event(actor=actor, t_ms=t_ms, ctx=make_ctx(hp_pct=10.0), **overrides)
 
 
-def _non_matching_event(actor: str = "player", t_ms: int = 0) -> Event:
-    return make_event(actor=actor, t_ms=t_ms, ctx=make_ctx(hp_pct=90.0))
+def _non_matching_event(actor: str = "player", t_ms: int = 0, **overrides: object) -> Event:
+    return make_event(actor=actor, t_ms=t_ms, ctx=make_ctx(hp_pct=90.0), **overrides)
 
 
 def test_ingest_reports_no_hits_for_an_event_that_matches_nothing() -> None:
@@ -253,3 +253,77 @@ class TestSkillFires:
 
         assert len(result.crossings) == 1
         assert len(result.fires) == 1
+
+
+class TestObserverWindows:
+    """R1: an event an NPC *watched* folds into that NPC's own windows too (D-NPC).
+
+    An NPC runs the player's engine, so watching a pattern is how it learns one.
+    The acting actor's own path is untouched -- every test above ingests events
+    with the default empty ``observers`` and still passes unmodified, which is
+    the regression guard for that half.
+    """
+
+    def test_an_observed_event_folds_into_the_observers_own_motif_window(self) -> None:
+        engine = MotifEngine([_motif()])
+
+        engine.ingest(_matching_event(t_ms=0, observers=["npc:1"]))
+
+        assert _window_times(engine, "npc:1", MOTIF_ID) == [0]
+
+    def test_an_observed_event_folds_into_the_observers_persisted_window(self) -> None:
+        engine = MotifEngine([_motif()])
+
+        engine.ingest(_matching_event(t_ms=0, observers=["npc:1"]))
+
+        assert [event.t_ms for event in engine.actor_windows(["npc:1"])["npc:1"]] == [0]
+
+    def test_an_observer_crosses_on_its_own_window_reaching_the_threshold(self) -> None:
+        engine = MotifEngine([_motif()])
+
+        engine.ingest(_matching_event(t_ms=0, observers=["npc:1"]))
+        result = engine.ingest(_matching_event(t_ms=100, observers=["npc:1"]))
+
+        crossed = {crossing.actor for crossing in result.crossings}
+        assert crossed == {"player", "npc:1"}
+
+    def test_an_observer_crossing_does_not_depend_on_the_actors_own_state(self) -> None:
+        """The observer watched two, the actor acted one each -- only the observer crosses."""
+        engine = MotifEngine([_motif()])
+
+        engine.ingest(_matching_event(actor="player:1", t_ms=0, observers=["npc:1"]))
+        result = engine.ingest(_matching_event(actor="player:2", t_ms=100, observers=["npc:1"]))
+
+        assert [crossing.actor for crossing in result.crossings] == ["npc:1"]
+
+    def test_an_observed_event_reports_the_observers_hit_as_well(self) -> None:
+        engine = MotifEngine([_motif()])
+
+        result = engine.ingest(_matching_event(observers=["npc:1"]))
+
+        assert sorted(result.hits) == [("npc:1", MOTIF_ID), ("player", MOTIF_ID)]
+
+    def test_an_event_that_matches_nothing_credits_no_observer(self) -> None:
+        engine = MotifEngine([_motif()])
+
+        result = engine.ingest(_non_matching_event(observers=["npc:1"]))
+
+        assert result.hits == []
+        assert result.crossings == []
+
+    def test_an_observer_that_is_also_the_actor_is_folded_once(self) -> None:
+        """A body cannot watch itself into a second window: the subjects are distinct."""
+        engine = MotifEngine([_motif()])
+
+        result = engine.ingest(_matching_event(actor="player", observers=["player"]))
+
+        assert result.hits == [("player", MOTIF_ID)]
+        assert _window_times(engine, "player", MOTIF_ID) == [0]
+
+    def test_no_observers_leaves_exactly_one_window_open(self) -> None:
+        """The regression guard, asserted directly: the empty case opens nothing extra."""
+        engine = MotifEngine([_motif()])
+
+        engine.ingest(_matching_event())
+
+        assert list(engine._windows) == [("player", MOTIF_ID)]

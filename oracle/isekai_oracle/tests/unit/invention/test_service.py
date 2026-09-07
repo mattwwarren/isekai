@@ -14,7 +14,7 @@ from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import service
 from isekai_oracle.invention.client import LiveModelClient, RecordedModelClient
-from isekai_oracle.tests.helpers.invention import StubClient, make_crossing, verdict
+from isekai_oracle.tests.helpers.invention import StubClient, _record_sleeps, make_crossing, verdict
 
 
 class TestBalanceTiers:
@@ -61,7 +61,7 @@ class TestCompleteWithRetry:
         waited = _record_sleeps(monkeypatch)
         client = StubClient("answered")
 
-        assert await service._complete_with_retry(client, "prompt") == ("answered", 1, None)
+        assert await service.complete_with_retry(client, "prompt") == ("answered", 1, None)
         assert waited == []
 
     @pytest.mark.asyncio
@@ -69,7 +69,7 @@ class TestCompleteWithRetry:
         waited = _record_sleeps(monkeypatch)
         client = StubClient(TimeoutError("first"), TimeoutError("second"), "answered")
 
-        raw, attempts, error = await service._complete_with_retry(client, "prompt")
+        raw, attempts, error = await service.complete_with_retry(client, "prompt")
 
         assert (raw, attempts, error) == ("answered", 3, None)
         assert waited == list(service.BACKOFF_SECONDS)
@@ -81,7 +81,7 @@ class TestCompleteWithRetry:
         _record_sleeps(monkeypatch)
         client = StubClient(TimeoutError("first"), TimeoutError("second"), TimeoutError("third"))
 
-        raw, attempts, error = await service._complete_with_retry(client, "prompt")
+        raw, attempts, error = await service.complete_with_retry(client, "prompt")
 
         assert raw is None
         assert attempts == service.MAX_ATTEMPTS == 3
@@ -90,6 +90,9 @@ class TestCompleteWithRetry:
 
     def test_there_is_one_backoff_for_every_gap_between_attempts(self) -> None:
         assert len(service.BACKOFF_SECONDS) == service.MAX_ATTEMPTS - 1
+
+    def test_the_backoff_matches_the_documented_policy(self) -> None:
+        assert service.BACKOFF_SECONDS == (1.0, 4.0)
 
 
 class TestCrossingSerialization:
@@ -122,13 +125,3 @@ class TestDefaultModelClient:
         Settings(ORACLE_MODEL_MODE="live", ORACLE_MODEL_BASE_URL=None)._validate_model_config(errors)
 
         assert errors == ["ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live"]
-
-
-def _record_sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    waited: list[float] = []
-
-    async def recording_sleep(seconds: float) -> None:
-        waited.append(seconds)
-
-    monkeypatch.setattr(service, "SLEEP", recording_sleep)
-    return waited

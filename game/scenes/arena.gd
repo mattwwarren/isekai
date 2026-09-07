@@ -22,10 +22,6 @@ const HOSTILE_ACTOR_KIND := "hostile"
 ## The one `actor_id` `_spawn_boss` ever uses. Spelled once so the dead-spawn
 ## record and the spawn that reads it cannot drift.
 const BOSS_ACTOR_ID := "enemy:boss"
-## The room a floor drops an arriving player into. A `room_kind` from
-## common.json, matched against the floor document rather than assumed to be
-## `rooms[0]` — the oracle names the entry, and index 0 only happens to be it.
-const ENTRY_ROOM_KIND := "entry"
 ## How long a death is held before the warp home (D-DEATH). Long enough to read
 ## as an ending rather than a stumble.
 const DEATH_DELAY_MS := 1500
@@ -49,34 +45,13 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 ## B3 wires real floors; every B1 Event reports the ground floor.
 @export var floor_index := 0
 
-## Every checkpoint the player has actually stood on, keyed by
-## `checkpoint_key(floor, room)` so two floors' checkpoint rooms cannot collide.
-## In memory on the listen server only: v0.1.0 has no save slots (D-SCOPE), and
-## a warp destination the server never watched the player reach is a warp to
-## somewhere they have not been.
-var visited_checkpoints: Dictionary = {}
-
 ## Wall-clock deadline for the warp home, the same convention `HitStop.until_ms`
 ## uses and public for the same reason: a suite back-dates it rather than waiting
 ## out a real 1.5s, since what is under test is `now >= deadline`.
 var death_deadline_ms := 0
 
 var _floor_cleared := false
-var _floor_root: Node2D = null
 var _floor_error := ""
-## The document and embedding the current floor was built from, kept so entry
-## placement and a pending respawn can read them after `build_floor` returns.
-var _floor_doc: Dictionary = {}
-var _room_centers: Dictionary = {}
-## The checkpoint most recently stood on, which is where a death sends the player
-## back to. One global rather than one per player, matching
-## `visited_checkpoints`' own existing shape: v0.1.0 has no per-player progress
-## at this layer (D-SCOPE).
-var _last_checkpoint_key := ""
-## Floor index -> set of `actor_id` already killed there, so a floor rebuilt on
-## the way back down does not stand its dead up again. Authority-only and in
-## memory, like every other piece of floor state here.
-var _dead_spawn_ids: Dictionary = {}
 ## Where each player is going once the floor they asked for has actually been
 ## built — the seam that makes a cross-floor warp one motion. An array rather
 ## than one slot: two players can die together on a floor deeper than their
@@ -90,18 +65,13 @@ var _death_armed := false
 ## lying there forever. They share one deadline, which a later death pushes out —
 ## the same "extend, never shorten" rule `HitStop.trigger` applies.
 var _dying_players: Array[PlayerActor] = []
-## Recoverable corpses, keyed by the `actor_id` of the player who died --
-## never a single shared slot (#17 cycle 3 MUST_FIX). Each node lives under the
-## floor's root and dies with it; the entry (`currency`/`floor_index`/
-## `position`/`node`) is the durable record that remounts it. Keying by
-## `actor_id` is what stops one player's death from freeing (and its currency
-## from crediting to) a different player's still-unrecovered body.
-var _bodies: Dictionary = {}
 
 @onready var actors: Node2D = $Actors
 @onready var spawner: MultiplayerSpawner = $ActorSpawner
 @onready var floor_loader: FloorLoader = $FloorLoader
 @onready var decay_client: DecayClient = $DecayClient
+@onready var floor_state: FloorState = $FloorState
+@onready var corpse_ledger: CorpseLedger = $CorpseLedger
 
 
 ## The `Arena` a node somewhere under a floor belongs to. A parent walk rather
@@ -116,14 +86,12 @@ static func containing(node: Node) -> Arena:
 	return null
 
 
-static func checkpoint_key(floor: int, room_id: String) -> String:
-	return "%d:%s" % [floor, room_id]
-
-
 func _ready() -> void:
 	floor_loader.floor_loaded.connect(build_floor)
+	floor_loader.refresh_loaded.connect(apply_refresh)
 	floor_loader.floor_load_failed.connect(_on_floor_load_failed)
 	decay_client.debt_received.connect(_on_debt_received)
+	OracleLink.refresh_requested.connect(_on_refresh_requested)
 	floor_clear.connect(_on_floor_clear)
 	## A plain `add_child` under `_spawnable_scenes` replicates the node but not
 	## a per-instance authority change — Godot only picks that up when the
@@ -191,24 +159,25 @@ func build_floor(doc: Dictionary) -> void:
 	_retire_current_floor()
 
 	var built := FloorBuilder.build(doc)
-	_floor_root = built["root"]
-	add_child(_floor_root)
+	var floor_root: Node2D = built["root"]
+	floor_state.floor_root = floor_root
+	add_child(floor_root)
 	# `add_child` appends, which would put the whole floor after `Actors` in the
 	# child list and so draw its room and corridor fills over every body on it —
 	# the player and the hollows are invisible until they walk into a gap. Slotted
 	# immediately ahead of `Actors` rather than at index 0: the real floor is
 	# meant to cover `FloorFill`/`FloorBorder`, the placeholder ground it
 	# replaces (D-FLOOR), and index 0 would bury it under them instead.
-	move_child(_floor_root, actors.get_index())
+	move_child(floor_root, actors.get_index())
 	var centers: Dictionary = built["room_centers"]
-	_floor_doc = doc
-	_room_centers = centers
+	floor_state.floor_doc = doc
+	floor_state.room_centers = centers
 
 	_dispatch_spawns(doc, centers)
 	var boss: Dictionary = doc["boss"]
 	_spawn_boss(centers.get(boss["room"], Vector2.ZERO), boss)
 	_place_triggers(doc, centers)
-	_mount_bodies()
+	corpse_ledger.mount_all(floor_root, floor_index)
 	# Every build places every player at the entry room first, then a pending
 	# respawn overrides the one player it names. That single application point is
 	# what makes descent, a warp-menu selection and a death home all one motion:
@@ -216,7 +185,7 @@ func build_floor(doc: Dictionary) -> void:
 	# new floor happened to build there — inside a wall, or off the map entirely.
 	for child in actors.get_children():
 		if child is PlayerActor:
-			place_at_entry(child as PlayerActor)
+			floor_state.place_at_entry(child as PlayerActor)
 	_apply_pending_respawn()
 	floor_loader.notify_entered(floor_index)
 
@@ -228,6 +197,7 @@ func build_floor(doc: Dictionary) -> void:
 ## told where anything went.
 func _dispatch_spawns(doc: Dictionary, centers: Dictionary) -> void:
 	var personas := _personas_by_id(doc)
+	var rumor_pool := _rumors_by_id(doc)
 	var spawns: Array = doc["spawns"]
 	for entry in spawns.size():
 		var spawn: Dictionary = spawns[entry]
@@ -237,18 +207,17 @@ func _dispatch_spawns(doc: Dictionary, centers: Dictionary) -> void:
 		for index in count:
 			var offset := (index - (count - 1) / 2.0) * TILE_PX
 			var at := center + Vector2(offset, 0.0)
-			var actor_id := "%s:%d:%d" % [room_id, entry, index]
 			var hostile := String(spawn["actor_kind"]) == HOSTILE_ACTOR_KIND
-			var full_id := "%s:%s" % ["enemy" if hostile else "npc", actor_id]
+			var full_id := _spawn_actor_id(spawn, room_id, entry, index, hostile)
 			# What was killed here stays killed. The floor document is the same
 			# on every descent, so without this the walk back down would be the
 			# same fight again.
-			if _is_spawn_dead(floor_index, full_id):
+			if floor_state.is_spawn_dead(floor_index, full_id):
 				continue
 			if hostile:
 				spawn_enemy(at, int(spawn["telegraph_tier"]), full_id)
 				continue
-			_spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id)
+			_spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id, rumor_pool)
 
 
 ## `boss.room` and the document's own top-level `checkpoint` field are both
@@ -259,24 +228,14 @@ func _place_triggers(doc: Dictionary, centers: Dictionary) -> void:
 	var stairs := Stairs.new()
 	stairs.name = "Stairs"
 	stairs.position = centers.get(doc["boss"]["room"], Vector2.ZERO)
-	_floor_root.add_child(stairs)
+	floor_state.floor_root.add_child(stairs)
 
 	var checkpoint_room := String(doc["checkpoint"])
 	var checkpoint := Checkpoint.new()
 	checkpoint.name = "Checkpoint"
 	checkpoint.room_id = checkpoint_room
 	checkpoint.position = centers.get(checkpoint_room, Vector2.ZERO)
-	_floor_root.add_child(checkpoint)
-
-
-## Marks a checkpoint room as somewhere the player has actually stood, which is
-## the only thing that makes it a warp destination.
-func record_checkpoint(room_id: String) -> void:
-	if not is_multiplayer_authority():
-		return
-	var key := checkpoint_key(floor_index, room_id)
-	visited_checkpoints[key] = true
-	_last_checkpoint_key = key
+	floor_state.floor_root.add_child(checkpoint)
 
 
 ## Teleports one player to any checkpoint they have actually stood on, on this
@@ -292,7 +251,7 @@ func record_checkpoint(room_id: String) -> void:
 func warp_to(key: String, player: PlayerActor) -> bool:
 	if not is_multiplayer_authority():
 		return false
-	if player == null or not visited_checkpoints.has(key):
+	if player == null or not floor_state.visited_checkpoints.has(key):
 		return false
 	var target_floor := floor_from_checkpoint_key(key)
 	if target_floor < 0:
@@ -307,8 +266,8 @@ func warp_to(key: String, player: PlayerActor) -> bool:
 	return true
 
 
-## The floor half of a `checkpoint_key`, or -1. Split on the first separator
-## only: a room id carries colons of its own, so `"2:room:0"` is floor 2's
+## The floor half of a `FloorState.checkpoint_key`, or -1. Split on the first
+## separator only: a room id carries colons of its own, so `"2:room:0"` is floor 2's
 ## `room:0` rather than three fields.
 static func floor_from_checkpoint_key(key: String) -> int:
 	var head := key.get_slice(":", 0)
@@ -316,10 +275,10 @@ static func floor_from_checkpoint_key(key: String) -> int:
 
 
 func _place_at_checkpoint(player: PlayerActor, key: String) -> bool:
-	if _floor_root == null:
+	if floor_state.floor_root == null:
 		return false
-	var checkpoint := _floor_root.get_node_or_null("Checkpoint") as Checkpoint
-	if checkpoint == null or checkpoint_key(floor_index, checkpoint.room_id) != key:
+	var checkpoint := floor_state.floor_root.get_node_or_null("Checkpoint") as Checkpoint
+	if checkpoint == null or FloorState.checkpoint_key(floor_index, checkpoint.room_id) != key:
 		return false
 	player.global_position = checkpoint.global_position
 	return true
@@ -340,23 +299,6 @@ func _apply_pending_respawn() -> void:
 	_pending_respawn = remaining
 
 
-## Where an arriving player stands: the centre of the room the document calls the
-## entry. Public so a suite can assert against it rather than re-deriving the
-## embedding, the same split every `FloorTrigger.touch` uses.
-func entry_room_center() -> Vector2:
-	for room: Dictionary in _floor_doc.get("rooms", []):
-		if String(room["kind"]) == ENTRY_ROOM_KIND:
-			return _room_centers.get(room["id"], Vector2.ZERO)
-	return Vector2.ZERO
-
-
-func place_at_entry(player: PlayerActor) -> bool:
-	if player == null or _floor_doc.is_empty():
-		return false
-	player.global_position = entry_room_center()
-	return true
-
-
 ## Death, from the killing blow to the body left behind (D-DEATH). Called by
 ## `Actor._on_death` for every body that falls, player or not: what a death means
 ## is the arena's, and the two meanings are different enough to branch here
@@ -365,13 +307,20 @@ func handle_death(actor: Actor) -> void:
 	if not is_multiplayer_authority() or actor == null:
 		return
 	if not actor is PlayerActor:
-		_record_dead_spawn(floor_index, actor.actor_id)
+		floor_state.record_dead_spawn(floor_index, actor.actor_id)
+		_report_persona_death(actor)
 		return
 	var player := actor as PlayerActor
 	if player.is_dead:
 		return
 	player.is_dead = true
-	_drop_body(player)
+	corpse_ledger.drop_body(
+		player.actor_id,
+		player.carried_currency,
+		floor_index,
+		player.global_position,
+		floor_state.floor_root
+	)
 	player.carried_currency = 0
 	death_deadline_ms = maxi(death_deadline_ms, Time.get_ticks_msec() + DEATH_DELAY_MS)
 	_death_armed = true
@@ -396,45 +345,29 @@ func respawn_after_death() -> void:
 		player.hp = player.hp_max
 		player.will = player.will_max
 		player.stamina_component.reset()
-		if _last_checkpoint_key.is_empty() or not warp_to(_last_checkpoint_key, player):
-			place_at_entry(player)
+		var home := floor_state.last_checkpoint_key
+		if home.is_empty() or not warp_to(home, player):
+			floor_state.place_at_entry(player)
 
 
-## Records that `actor_id` will not be standing here again. Keyed by floor rather
-## than global: two floors' spawns are named independently, so one floor's dead
-## must not silently thin another's roster.
-func _record_dead_spawn(floor: int, actor_id: String) -> void:
-	if actor_id.is_empty():
+## A persona-backed body that fell is the oracle's business: it owes the floor a
+## replacement (C4). Reported from here rather than from `Actor` because the
+## floor index is the arena's, and an anonymous body is deliberately silent —
+## there is no persona behind it to replace.
+func _report_persona_death(actor: Actor) -> void:
+	if actor.persona_id.is_empty():
 		return
-	var dead: Dictionary = _dead_spawn_ids.get(floor, {})
-	dead[actor_id] = true
-	_dead_spawn_ids[floor] = dead
-
-
-func _is_spawn_dead(floor: int, actor_id: String) -> bool:
-	return (_dead_spawn_ids.get(floor, {}) as Dictionary).has(actor_id)
-
-
-## The corpse `actor_id` left behind, currently recoverable, or null -- either
-## because that player has no pending body, or because someone else's touch
-## already recovered it.
-func recoverable_body(actor_id: String) -> Body:
-	var node: Variant = (_bodies.get(actor_id, {}) as Dictionary).get("node")
-	return node if node is Body and is_instance_valid(node) else null
-
-
-## Walking back to what you dropped. The whole point of the corpse is that the
-## walk is the risk, so recovery is unconditional once the player reaches it --
-## but only the player it belongs to: `body` must be the one keyed to `player`'s
-## own `actor_id`, or this is a no-op rather than a theft (#17 cycle 3 MUST_FIX).
-func recover_body(player: PlayerActor, body: Body) -> bool:
-	if not is_multiplayer_authority():
-		return false
-	if player == null or body == null or body != recoverable_body(player.actor_id):
-		return false
-	player.carried_currency += body.currency
-	_free_body(player.actor_id)
-	return true
+	(
+		EventSink
+		. submit_death(
+			{
+				"actor": actor.actor_id,
+				"floor": floor_index,
+				"killer": actor.last_killer_id,
+				"t_ms": Time.get_ticks_msec(),
+			}
+		)
+	)
 
 
 ## The debt the oracle stated, flattened onto the body it belongs to. Written as
@@ -470,49 +403,6 @@ func _on_floor_clear() -> void:
 			(child as PlayerActor).carried_currency += CURRENCY_PER_FLOOR * floor_index
 
 
-## A new death only ever replaces *that same player's* prior body -- another
-## dying player must never free this one's still-unrecovered corpse.
-func _drop_body(player: PlayerActor) -> void:
-	_free_body(player.actor_id)
-	_bodies[player.actor_id] = {
-		"currency": player.carried_currency,
-		"floor_index": floor_index,
-		"position": player.global_position,
-		"node": null,
-	}
-	_mount_body(player.actor_id)
-
-
-## Rebuilds every recoverable body's node on the floor it fell on. Called from
-## `build_floor`, which is what makes each body survive the descent that tore
-## its own floor down — the node is the floor's, the record is the arena's.
-func _mount_bodies() -> void:
-	for actor_id in _bodies.keys():
-		_mount_body(actor_id)
-
-
-func _mount_body(actor_id: String) -> void:
-	var entry: Dictionary = _bodies.get(actor_id, {})
-	if entry.is_empty() or _floor_root == null or int(entry["floor_index"]) != floor_index:
-		return
-	var body := Body.new()
-	body.name = "Body:%s" % actor_id
-	body.currency = int(entry["currency"])
-	body.owner_actor_id = actor_id
-	_floor_root.add_child(body)
-	body.global_position = entry["position"]
-	entry["node"] = body
-	_bodies[actor_id] = entry
-
-
-func _free_body(actor_id: String) -> void:
-	var entry: Dictionary = _bodies.get(actor_id, {})
-	var node: Variant = entry.get("node")
-	if node is Body and is_instance_valid(node):
-		(node as Body).queue_free()
-	_bodies.erase(actor_id)
-
-
 func _on_floor_load_failed(reason: String) -> void:
 	_floor_error = reason
 	_set_error_label("floor: %s" % reason)
@@ -539,11 +429,12 @@ func _retire_current_floor() -> void:
 		if child is Actor and not child is PlayerActor:
 			child.queue_free()
 			actors.remove_child(child)
-	if _floor_root == null:
+	var floor_root := floor_state.floor_root
+	if floor_root == null:
 		return
-	remove_child(_floor_root)
-	_floor_root.queue_free()
-	_floor_root = null
+	remove_child(floor_root)
+	floor_root.queue_free()
+	floor_state.floor_root = null
 
 
 func _personas_by_id(doc: Dictionary) -> Dictionary:
@@ -551,6 +442,82 @@ func _personas_by_id(doc: Dictionary) -> Dictionary:
 	for persona: Dictionary in doc["personas"]:
 		by_id[persona["id"]] = persona
 	return by_id
+
+
+## The floor's rumor pool, keyed for the id -> object resolution `NPCSquare`
+## does when a persona is applied (R4). Mirrors `_personas_by_id` exactly.
+func _rumors_by_id(doc: Dictionary) -> Dictionary:
+	var by_id: Dictionary = {}
+	for rumor: Dictionary in doc.get("rumors", []):
+		by_id[rumor["id"]] = rumor
+	return by_id
+
+
+## A persona-backed body is named after its persona, and an anonymous one after
+## where it stands. That is what lets the oracle map a death back to the persona
+## it has to replace (C4) — nothing else on the wire carries the link. An
+## anonymous body keeps the room/entry/index scheme, because it has no persona
+## to be named after.
+func _spawn_actor_id(
+	spawn: Dictionary, room_id: String, entry: int, index: int, hostile: bool
+) -> String:
+	var persona_id: Variant = spawn.get("persona_id")
+	if not hostile and persona_id != null and not String(persona_id).is_empty():
+		return _npc_actor_id(String(persona_id))
+	return "%s:%s:%d:%d" % ["enemy" if hostile else "npc", room_id, entry, index]
+
+
+## The one place that mints a persona-backed NPC's `actor_id`, so a change to
+## the composite's shape cannot land in `_spawn_actor_id` without also landing
+## in `apply_refresh` — both key off this exact string when matching against
+## `_dispatch_spawns`-minted bodies and the oracle's own death/teaching lookups.
+func _npc_actor_id(persona_id: String) -> String:
+	return "npc:%s" % persona_id
+
+
+## The oracle says this floor's document moved. Only the floor actually being
+## played is worth re-reading; a refresh for anywhere else is news about a place
+## nobody is standing.
+func _on_refresh_requested(floor: int) -> void:
+	if floor != floor_index:
+		return
+	floor_loader.load_refresh(floor)
+
+
+## Stands up the personas a refreshed document has gained, and nothing else.
+##
+## Deliberately not a rebuild: `build_floor` tears down every body on the floor,
+## which mid-fight would be far worse than a stale roster. A persona already
+## spawned is skipped, and one already killed stays dead — the same
+## `FloorState` dead-spawn record that survives a descent.
+func apply_refresh(doc: Dictionary) -> void:
+	if not is_multiplayer_authority() or int(doc["floor"]) != floor_index:
+		return
+	var personas := _personas_by_id(doc)
+	var rumor_pool := _rumors_by_id(doc)
+	var standing := _spawned_npc_ids()
+	var spawns: Array = doc["spawns"]
+	for entry in spawns.size():
+		var spawn: Dictionary = spawns[entry]
+		var persona_id: Variant = spawn.get("persona_id")
+		if persona_id == null or String(spawn["actor_kind"]) == HOSTILE_ACTOR_KIND:
+			continue
+		var full_id := _npc_actor_id(String(persona_id))
+		if standing.has(full_id) or floor_state.is_spawn_dead(floor_index, full_id):
+			continue
+		var center: Vector2 = floor_state.room_centers.get(String(spawn["room"]), Vector2.ZERO)
+		_spawn_npc(center, personas.get(persona_id, {}), full_id, rumor_pool)
+
+
+## Which NPC bodies are on the floor right now, read off the tree rather than
+## tracked in a field: the tree is the thing that would have to be wrong for a
+## duplicate to appear, so asking it directly cannot go stale.
+func _spawned_npc_ids() -> Dictionary:
+	var ids: Dictionary = {}
+	for child in actors.get_children():
+		if child is NPCSquare:
+			ids[(child as NPCSquare).actor_id] = true
+	return ids
 
 
 ## Fleeing and betraying take a square out of *your* fight, not off the floor:
@@ -634,14 +601,16 @@ func spawn_enemy(at: Vector2, tier: int = 0, actor_id: String = "") -> Actor:
 ## `actor_kind` and `persona_id` vary independently — and leaves `Actor`'s own
 ## defaults in place rather than dropping the spawn, which would silently
 ## under-populate a floor the document legitimately described.
-func _spawn_npc(at: Vector2, persona: Dictionary = {}, actor_id: String = "") -> Actor:
+func _spawn_npc(
+	at: Vector2, persona: Dictionary = {}, actor_id: String = "", rumor_pool: Dictionary = {}
+) -> Actor:
 	if not is_multiplayer_authority():
 		return null
 	var npc: NPCSquare = load(NPC_SCENE).instantiate()
 	npc.actor_id = _resolve_actor_id("npc:anonymous", actor_id)
 	npc.position = at
 	actors.add_child(npc, true)
-	npc.apply_persona(persona)
+	npc.apply_persona(persona, rumor_pool)
 	return npc
 
 
@@ -660,7 +629,7 @@ func _resolve_actor_id(default_prefix: String, actor_id: String) -> String:
 func _spawn_boss(at: Vector2, boss: Dictionary) -> Actor:
 	# The same rule the hollows get: a boss already put down does not stand back
 	# up because the player walked past on the way somewhere else.
-	if _is_spawn_dead(floor_index, BOSS_ACTOR_ID):
+	if floor_state.is_spawn_dead(floor_index, BOSS_ACTOR_ID):
 		return null
 	var enemy := spawn_enemy(at, int(boss["telegraph_tier"]) + BOSS_TIER_BONUS, BOSS_ACTOR_ID)
 	if enemy == null:

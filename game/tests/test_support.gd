@@ -229,6 +229,50 @@ static func make_skill(overrides: Dictionary = {}) -> Dictionary:
 	return skill
 
 
+## A WebSocketPeer stand-in with only the surface OracleLink actually uses, so a
+## drop and a reconnect are a method call rather than a real socket teardown.
+class StubPeer:
+	extends RefCounted
+
+	var handshake_headers := PackedStringArray()
+	var url := ""
+	var sent: Array = []
+	var state := WebSocketPeer.STATE_CONNECTING
+
+	var _inbox: Array = []
+
+	func connect_to_url(target: String) -> int:
+		url = target
+		state = WebSocketPeer.STATE_OPEN
+		return OK
+
+	func poll() -> void:
+		pass
+
+	func get_ready_state() -> int:
+		return state
+
+	func get_available_packet_count() -> int:
+		return _inbox.size()
+
+	func get_packet() -> PackedByteArray:
+		var text: String = _inbox.pop_front()
+		return text.to_utf8_buffer()
+
+	func send_text(text: String) -> int:
+		sent.append(JSON.parse_string(text))
+		return OK
+
+	func close(_code: int = 1000, _reason: String = "") -> void:
+		state = WebSocketPeer.STATE_CLOSED
+
+	func deliver(document: Dictionary) -> void:
+		_inbox.append(JSON.stringify(document))
+
+	func drop() -> void:
+		state = WebSocketPeer.STATE_CLOSED
+
+
 ## A real ENet loopback, not a mock: two independent SceneMultiplayer instances
 ## on disjoint roots of one SceneTree, so CI exercises the same replication path
 ## a second Godot instance would (D-AUTH). The port is whatever the OS hands

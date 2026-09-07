@@ -17,6 +17,8 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
+from isekai_oracle.contract.skill import Provenance
+
 _FENCE = re.compile(r"```(?:json)?\s*(?P<body>.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
 
@@ -36,29 +38,33 @@ def strip_wrapper(text: str) -> str:
 def parse_skill_document(
     raw: str,
     *,
-    motif_id: str,
-    event_ids: Sequence[str],
-    prompt_hash: str,
+    provenance: Provenance,
     lineage: Sequence[str] = (),
 ) -> dict[str, JsonValue]:
     """The model's document with the pipeline's own five fields written over the top.
+
+    ``provenance`` arrives as the contract model rather than as four loose
+    strings: it is the same document the skill will be validated against, so
+    building it here by hand would be a second definition of a shape that
+    already exists -- and four same-typed positional facts is exactly the
+    signature a caller silently transposes.
 
     ``lineage`` is the caller's, not the model's: an evolution passes its
     parent's ancestry plus the parent, and a first-generation grant passes
     nothing. Either way it is overwritten, because a model that invents a
     lineage is inventing a history the oracle already knows.
+
+    An unset ``taught_by`` is dropped rather than written as an explicit null,
+    which is what keeps every capture recorded before C4 valid against the
+    provenance shape.
     """
     # strip_wrapper returns a brace-delimited slice, so json.loads yields a
     # mapping or raises -- there is no third case to guard against here.
     parsed: dict[str, Any] = json.loads(strip_wrapper(raw))
     document: dict[str, JsonValue] = dict(parsed)
     document["id"] = f"skill:{uuid4()}"
-    document["trigger"] = motif_id
+    document["trigger"] = provenance.motif_id
     document["lineage"] = list(lineage)
-    document["provenance"] = {
-        "motif_id": motif_id,
-        "event_ids": list(event_ids),
-        "prompt_hash": prompt_hash,
-    }
+    document["provenance"] = provenance.model_dump(mode="json", exclude_none=True)
     document["proficiency"] = 0.0
     return document

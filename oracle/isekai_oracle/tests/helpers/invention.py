@@ -1,19 +1,37 @@
-"""Builders for the crossings and prompt inputs the invention pipeline runs on.
+"""Builders and drivers for the crossings the invention pipeline runs on.
 
 ``PROMPT_INPUT_DEFAULTS`` derives its attribute profile and world flavor from
 the same sources ``invention.service`` rebuilds them from, so a test's prompt
 and the service's prompt hash the same and one recorded fixture serves both.
+
+Two categories live here, not one. The builders (``make_crossing``,
+``make_prompt_input``, ``verdict``, ``StubClient``) are pure and synchronous.
+The drivers below them (``_run_one``, ``_reload``, ``_serve``,
+``_record_sleeps``) are async, open sessions, and monkeypatch
+``invention.service``. They sit here rather than in one suite's module because
+the unit and integration suites both need them and neither owns them; keeping
+one copy is what stops the two suites' idea of "run one job" from drifting
+apart. Importing ``invention.service`` from a test helper is safe in the one
+direction that matters: no module under ``invention/``, ``models/``, ``db/``,
+or ``core/`` imports anything from ``isekai_oracle.tests``.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import dataclasses
+from typing import Any, Protocol
+from uuid import UUID
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.balance.check import BalanceVerdict
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.domain.credit import attribute_means
+from isekai_oracle.invention import service
 from isekai_oracle.invention.prompt import PromptInput
+from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MotifCrossing
 
@@ -79,3 +97,69 @@ def make_prompt_input(
         world_flavor=world_flavor if world_flavor is not None else settings.world_flavor,
         parent=parent,
     )
+
+
+TEACHER_TEXT = "The lamplighter keeps her hands where you can see them."
+
+
+def make_teaching_prompt_input(*, teacher_text: str = TEACHER_TEXT, **overrides: object) -> PromptInput:
+    """``make_prompt_input`` with a teacher attached (C4).
+
+    A sibling rather than a sixth parameter: a teaching prompt differs from an
+    ordinary one in exactly this field, and every other default is shared by
+    construction because this delegates rather than restating them.
+    """
+    return dataclasses.replace(make_prompt_input(**overrides), teacher_text=teacher_text)  # type: ignore[arg-type]
+
+
+async def _make_job(session: AsyncSession, *, status: JobStatus, actor: str = "player:provenance") -> UUID:
+    """A persisted ``invention_job`` row in ``status``, so a ``model_call`` row's FK has a target."""
+    job = InventionJob(
+        actor=actor,
+        motif_id=DODGE_THEN_STRIKE,
+        crossing_json=service.crossing_to_json(make_crossing(actor=actor, motif_id=DODGE_THEN_STRIKE)),
+        status=status,
+    )
+    session.add(job)
+    await session.commit()
+    await session.refresh(job)
+    return job.id
+
+
+async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
+    session.expire_all()
+    job: InventionJob | None = await session.get(InventionJob, job_id)
+    assert job is not None
+    return job
+
+
+async def _run_one(session: AsyncSession, **crossing_overrides: object) -> UUID:
+    job_id = await service.enqueue(session, make_crossing(**crossing_overrides))
+    await service.drain_jobs()
+    return job_id
+
+
+class _Client(Protocol):
+    async def complete(self, prompt: str, /) -> str: ...
+
+
+def _serve[ClientT: _Client](monkeypatch: pytest.MonkeyPatch, client: ClientT) -> ClientT:
+    monkeypatch.setattr(service, "default_model_client", lambda: client)
+    return client
+
+
+def _record_sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Replace the service's backoff with one that records what it was asked to wait.
+
+    Distinct from the integration suite's ``no_backoff`` fixture, which is a
+    no-op ``instant()``: a test that asserts *which* backoffs ran -- or that
+    none did, as the malformed round requires -- needs the list, not the
+    silence.
+    """
+    waited: list[float] = []
+
+    async def recording_sleep(seconds: float) -> None:
+        waited.append(seconds)
+
+    monkeypatch.setattr(service, "SLEEP", recording_sleep)
+    return waited

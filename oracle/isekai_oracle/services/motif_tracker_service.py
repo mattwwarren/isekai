@@ -18,6 +18,7 @@ import logging
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db.locking import lock_or_create_rows
@@ -87,6 +88,30 @@ def log_persisted(pairs: list[tuple[str, str]]) -> None:
             "rows": len(pairs),
         },
     )
+
+
+async def highest_crossed(session: AsyncSession, actor: str) -> tuple[str, float] | None:
+    """The actor's highest-scoring *crossed* motif, or ``None`` if it has crossed nothing.
+
+    Query-time only -- it does not touch the in-memory ``MotifTracker`` -- which
+    is what lets ``invention.service.enqueue_taught`` ask about an NPC teacher's
+    state from a session that never touched that actor's own live engine. An NPC
+    accrues these rows exactly as a player does (D-NPC), keyed by the same raw
+    actor id the Event carried, so ``npc:<persona_id>`` is a legal argument here.
+
+    Unlocked, unlike everything else in this module: this is advisory context
+    for a job about to be enqueued, not a value any transaction's correctness
+    depends on. Ordered by score then id so an exact tie always picks the same
+    motif -- a taught skill's provenance has to be reproducible.
+    """
+    result = await session.execute(
+        select(MotifTrackerState.motif_id, MotifTrackerState.score)
+        .where(col(MotifTrackerState.actor) == actor, col(MotifTrackerState.crossed).is_(True))
+        .order_by(col(MotifTrackerState.score).desc(), col(MotifTrackerState.motif_id))
+        .limit(1)
+    )
+    row = result.first()
+    return None if row is None else (row.motif_id, row.score)
 
 
 async def load_all(session: AsyncSession) -> dict[tuple[str, str], TrackedState]:

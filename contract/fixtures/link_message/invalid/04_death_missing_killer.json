@@ -1,0 +1,10 @@
+{
+  "_reason": "`killer` is required: a death with nobody behind it cannot be attributed, and attribution is what the replacement persona's text is written from",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "npc:persona:3:0",
+    "floor": 3,
+    "t_ms": 318920
+  }
+}
