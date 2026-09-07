@@ -23,7 +23,7 @@ import type { ActorSkills, DecayDistribution, Skill, SkillGrant } from '@/api/ty
  * the seeded value comes from the oracle's `dormant` list, which is the row
  * flag itself and stays authoritative wherever it is available.
  */
-export const DORMANCY_FLOOR = 5
+export const DORMANCY_FLOOR = 15
 
 export interface TreeState {
   /** Every known skill by id. */
