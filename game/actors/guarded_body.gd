@@ -37,6 +37,19 @@ var _dodge_mask_dropped := false
 var _dodge_roll_direction := Vector2.ZERO
 
 
+## `MovementComponent`'s per-frame hook onto whatever the body underneath it
+## needs done before a move -- named for what it does, not what calls it, so
+## `MovementComponent` can reach it through `Node.has_method()` without ever
+## naming `GuardedBody`. `Actor` and every class beneath it already override
+## `_physics_process` for their own gameplay ticks without chaining back to a
+## base one (D-AUTH's per-body authority gating means each writes its own
+## guard), which rules out giving `GuardedBody` its own `_physics_process` --
+## it would silently never run on any of them. This hook has no such problem:
+## nothing below `GuardedBody` overrides it.
+func pre_move_step() -> void:
+	maybe_restore_dodge_collision()
+
+
 ## Opens the window *and* takes the body out of collision with other bodies for
 ## its length: a roll that stops dead against the square it rolled into reads as
 ## a stumble, not an evasion (#86).
@@ -53,10 +66,12 @@ func is_iframe_active() -> bool:
 	return iframe_remaining_ms() > 0
 
 
-## Driven from `MovementComponent._physics_process`, which is the one per-frame
-## hook already gated on this body being the process simulating it. Nothing
-## announces a closed window — it is a deadline, like every other clock on this
-## class — so the restore has to be a poll rather than a callback.
+## Driven from `pre_move_step()`, which `MovementComponent` calls ahead of its
+## own move for every body that answers to it, so the frame a window closes on
+## is already solid again rather than one more frame of rolling through
+## people. Nothing announces a closed window — it is a deadline, like every
+## other clock on this class — so the restore has to be a poll rather than a
+## callback.
 func maybe_restore_dodge_collision() -> void:
 	if not _dodge_mask_dropped or is_iframe_active():
 		return

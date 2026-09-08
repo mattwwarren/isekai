@@ -27,13 +27,14 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _body == null or not _body.is_multiplayer_authority():
 		return
-	# Ahead of the move, so the frame a dodge's window closes on is already
-	# solid again rather than one more frame of rolling through people. This is
-	# the only per-frame hook already gated on the process that simulates this
-	# body, which is why the poll lives here and not on the body itself.
-	var guarded := _body as GuardedBody
-	if guarded != null:
-		guarded.maybe_restore_dodge_collision()
+	# `has_method` rather than an `as GuardedBody` downcast: this component's
+	# own contract is a plain `CharacterBody2D` (D-MOVE), and a subclass-named
+	# check here would be exactly the coupling that contract exists to rule
+	# out (#86 cycle 3). Whatever the body needs done ahead of its move is its
+	# own business to expose, under a name generic enough for any body to
+	# answer to.
+	if _body.has_method("pre_move_step"):
+		_body.pre_move_step()
 	_body.velocity = step_velocity(_body.velocity, input_direction, delta)
 	_body.move_and_slide()
 
