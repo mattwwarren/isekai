@@ -24,6 +24,10 @@ var floor_root: Node2D = null
 ## placement and a pending respawn can read them after `build_floor` returns.
 var floor_doc: Dictionary = {}
 var room_centers: Dictionary = {}
+## The live geometry returned by `FloorBuilder`, keyed by room id. Camera
+## framing reads these rects rather than the placeholder arena constants once a
+## real floor is built (#69).
+var room_rects: Dictionary = {}
 ## Every checkpoint the player has actually stood on, keyed by
 ## `checkpoint_key(floor, room)` so two floors' checkpoint rooms cannot collide.
 ## In memory on the listen server only: a warp destination the server never

@@ -45,15 +45,23 @@ func _ready() -> void:
 ## number came off, so a reader can tell an hp number from a will one without
 ## having to infer it back out of the colour.
 func request(actor: Actor, amount: float, pool: String, color: Color) -> void:
+	_display(actor, "%d" % roundi(amount), pool, color, feedback_params.number_fade_ms)
+
+
+func request_text(actor: Actor, text: String, color: Color, duration_ms: int) -> void:
+	_display(actor, text, "death", color, duration_ms)
+
+
+func _display(actor: Actor, text: String, pool: String, color: Color, duration_ms: int) -> void:
 	if actor == null:
 		return
 	var label := _claim()
-	label.text = "%d" % roundi(amount)
+	label.text = text
 	label.set_meta("pool", pool)
 	label.add_theme_color_override("font_color", color)
 	label.position = actor.global_position + Vector2(0.0, -NUMBER_CLEARANCE_PX)
 	label.modulate.a = 1.0
-	_animate(label)
+	_animate(label, duration_ms)
 
 
 func live_count() -> int:
@@ -92,9 +100,9 @@ func _claim() -> Label:
 ## Drifts up and fades out, then retires the label back to the pool. The tween
 ## is kept so a recycle mid-flight can cancel it rather than let a dead tween
 ## keep writing to a label that has been handed to a newer hit.
-func _animate(label: Label) -> void:
+func _animate(label: Label, duration_ms: int) -> void:
 	var rise := Vector2(0.0, -feedback_params.number_drift_px)
-	var seconds := feedback_params.number_fade_ms / 1000.0
+	var seconds := duration_ms / 1000.0
 	var tween := create_tween()
 	tween.set_parallel(true)
 	tween.tween_property(label, "position", label.position + rise, seconds)

@@ -109,6 +109,20 @@ func test_the_boss_spawns_a_tier_above_with_a_larger_body() -> void:
 	assert_float(boss.half_extent()).is_equal_approx(BOSS_BODY_HALF_EXTENT_PX, 0.001)
 
 
+func test_camera_half_extents_follow_the_live_room_rect() -> void:
+	var doc := _fixture("01_basic.json")
+	_arena.build_floor(doc)
+	var built := FloorBuilder.build(doc)
+	auto_free(built["root"])
+	var centers: Dictionary = built["room_centers"]
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(player, true)
+	player.global_position = centers["room:3"]
+
+	var half_extents := _arena.current_room_half_extents_px()
+	assert_vector(half_extents).is_equal_approx(Vector2(192.0, 160.0), Vector2.ONE * 0.001)
+
+
 func _fixture(file_name: String) -> Dictionary:
 	var path := "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
 	var doc := TestSupport.make_floor_doc(path)

@@ -53,6 +53,10 @@ func configure(oracle_base_url: String, world_id: String, oracle_token: String) 
 	_oracle_token = oracle_token
 
 
+func is_configured() -> bool:
+	return not _oracle_base_url.is_empty()
+
+
 ## `POST /worlds/{world}/actors/{actor}/deaths` — the death just resolved, so the
 ## oracle states what it costs. The newest death is the one that matters: a
 ## second call cancels a request still in flight, for the reason

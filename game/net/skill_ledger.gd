@@ -16,6 +16,7 @@ extends Node
 
 ## R6: fires once a new grant is actually added — never on a duplicate/rejected one.
 signal skill_granted(actor_id: String, skill: Dictionary)
+signal skill_changed(actor_id: String, skill: Dictionary)
 
 const SYNCHRONIZER_NAME := "SkillSynchronizer"
 
@@ -66,6 +67,25 @@ func skills_for(actor: String) -> Array:
 		if entry["actor"] == actor:
 			out.append(entry)
 	return out
+
+
+func sacrifice_skill(actor: String, skill_id: String, amount: float) -> bool:
+	"""Offline rebirth's small analogue of oracle-owned selective decay."""
+	if amount <= 0.0:
+		return false
+	for index in skills.size():
+		var entry: Dictionary = skills[index]
+		if String(entry.get("actor", "")) != actor or String(entry.get("id", "")) != skill_id:
+			continue
+		var updated := entry.duplicate(true)
+		updated["proficiency"] = maxf(0.0, float(updated.get("proficiency", 0.0)) - amount)
+		skills[index] = updated
+		# Reassign so the synchronizer sees the change, matching apply_grant's
+		# append-by-replacement convention.
+		skills = skills.duplicate(true)
+		skill_changed.emit(actor, updated)
+		return true
+	return false
 
 
 func clear() -> void:

@@ -42,6 +42,7 @@ var _prev_hp := 0.0
 var _prev_will := 0.0
 var _prev_parry_at_ms := 0
 var _prev_stamina_gate_fail_at_ms := 0
+var _prev_death_words_stamp_at_ms := 0
 
 ## Wall-clock deadlines, the same convention the guard windows use. Kept as two
 ## independent pairs because R4 keeps the two channels apart: a strike whitens
@@ -70,6 +71,7 @@ func _ready() -> void:
 	_prev_will = _actor.will
 	_prev_parry_at_ms = _actor.last_parry_at_ms
 	_prev_stamina_gate_fail_at_ms = _actor.last_stamina_gate_fail_at_ms
+	_prev_death_words_stamp_at_ms = _actor.death_words_stamp_at_ms
 
 
 func _process(_delta: float) -> void:
@@ -85,6 +87,9 @@ func _process(_delta: float) -> void:
 	if _actor.last_stamina_gate_fail_at_ms != _prev_stamina_gate_fail_at_ms:
 		_prev_stamina_gate_fail_at_ms = _actor.last_stamina_gate_fail_at_ms
 		flash_stamina_bar(feedback_params.social_color(_actor.last_stamina_gate_fail_verb))
+	if _actor.death_words_stamp_at_ms != _prev_death_words_stamp_at_ms:
+		_prev_death_words_stamp_at_ms = _actor.death_words_stamp_at_ms
+		_say_last_words()
 	if hp_drop > 0.0:
 		_on_struck(hp_drop)
 	elif will_drop > 0.0:
@@ -134,6 +139,17 @@ func is_camera_shaking() -> bool:
 
 func camera_shake_magnitude_px() -> float:
 	return _camera_shake_px
+
+
+func _say_last_words() -> void:
+	if HitStop.is_headless_server() or _actor.persona_text.is_empty():
+		return
+	DamageNumbers.request_text(
+		_actor,
+		_actor.persona_text,
+		feedback_params.strike.number_color,
+		feedback_params.last_words_fade_ms
+	)
 
 
 func _on_struck(amount: float) -> void:

@@ -28,6 +28,13 @@ const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
 const CAMERA_SMOOTHING_SPEED := 8.0
 ## How much of the viewport's width the current room is framed to cover.
 const ROOM_FILL_FRACTION := 0.8
+## A room-sized camera is useful once rooms become larger than the viewport, but
+## the opening rooms are intentionally small. Without these bounds a 6x6 entry
+## room magnifies to nearly 5x and hides the adjacent approach that can carry a
+## hostile. Keep at least a normal 1:1 view while exploring, and never zoom so
+## far out that a large room becomes unreadable.
+const CAMERA_MIN_ZOOM := 0.75
+const CAMERA_MAX_ZOOM := 1.0
 ## How far ahead of the body the view sits, as a share of the viewport — so what
 ## the player is walking into is on screen before they reach it.
 const CAMERA_LEAD_FACTOR := 0.2
@@ -91,6 +98,9 @@ func _ready() -> void:
 		_attach_warp_menu()
 		_attach_decay_screen()
 		_attach_death_overlay()
+		_attach_run_event_screen()
+		_attach_rebirth_screen()
+		_attach_build_screen()
 
 
 func _physics_process(_delta: float) -> void:
@@ -99,13 +109,20 @@ func _physics_process(_delta: float) -> void:
 		return
 	_watch_decay_debt()
 	_watch_death_beat()
+	_update_camera_zoom()
 	# A player choosing what to lose is not also dodging, and neither is one who
 	# is dead. The gate is here rather than inside each poll so movement stops
 	# too: the body standing still is what makes either read as a pause rather
 	# than an overlay. `_death_beat_holding` outlives `is_dead` by the frames a
 	# cross-floor respawn spends loading, which is exactly the window where a
 	# still-frozen screen must not accept a movement key.
-	if is_dead or _death_beat_holding or is_decay_screen_open():
+	if (
+		is_dead
+		or _death_beat_holding
+		or is_decay_screen_open()
+		or is_run_event_screen_open()
+		or is_rebirth_screen_open()
+	):
 		movement_component.input_direction = Vector2.ZERO
 		return
 	social_menu_open = is_social_menu_held()
@@ -127,6 +144,19 @@ static func zoom_for_room_width(
 	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
 ) -> float:
 	return fill_fraction * viewport_width_px / room_width_px
+
+
+## The raw room-fit rule is still useful as a design measurement, but it cannot
+## be the live exploration rule: small entry rooms would make the player blind
+## to the next approach. The bounded value is what the camera actually uses.
+static func bounded_zoom_for_room_width(
+	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
+) -> float:
+	return clampf(
+		zoom_for_room_width(room_width_px, viewport_width_px, fill_fraction),
+		CAMERA_MIN_ZOOM,
+		CAMERA_MAX_ZOOM
+	)
 
 
 ## How far off centre the view sits, in world units. The lead is stated as a
@@ -169,6 +199,12 @@ func is_targetable() -> bool:
 	return not is_dead
 
 
+## A player's corpse remains for the death beat and stands back up, so it does
+## not use the short non-player fade.
+func death_fade_ms() -> float:
+	return 0.0
+
+
 ## Built here rather than baked into `player_actor.tscn`: the scene is
 ## replicated to every peer, so a camera in it would ride each remote copy too
 ## and which body the view followed would come down to spawn order.
@@ -179,12 +215,29 @@ func _attach_local_camera() -> void:
 	camera.position_smoothing_speed = CAMERA_SMOOTHING_SPEED
 	camera.zoom = (
 		Vector2.ONE
-		* zoom_for_room_width(_room_half_extents_px().x * 2.0, get_viewport_rect().size.x)
+		* bounded_zoom_for_room_width(_room_half_extents_px().x * 2.0, get_viewport_rect().size.x)
 	)
 	add_child(camera)
 	# Only ever after the camera is in the tree — a Camera2D cannot make itself
 	# current before it has a viewport to be current in.
 	camera.make_current()
+
+
+## Re-reads the room geometry every physics tick. The initial camera is attached
+## before the floor document is built, so its first zoom necessarily uses the
+## placeholder fallback; this is the live-floor handoff that closes #69.
+func _update_camera_zoom() -> void:
+	var camera := get_node_or_null("Camera2D") as Camera2D
+	if camera == null:
+		return
+	var room_width := _room_half_extents_px().x * 2.0
+	if room_width <= 0.0:
+		return
+	var viewport_width := get_viewport_rect().size.x
+	if viewport_width <= 0.0:
+		return
+	var zoom := bounded_zoom_for_room_width(room_width, viewport_width)
+	camera.zoom = Vector2.ONE * zoom
 
 
 ## Same reasoning as the camera above, for the same reason: a reveal that rode
@@ -270,12 +323,65 @@ func _attach_death_overlay() -> void:
 	add_child(layer)
 
 
+func _attach_run_event_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "RunEventLayer"
+	var screen := RunEventScreen.new()
+	screen.name = "RunEventScreen"
+	screen.arena = Arena.containing(self)
+	layer.add_child(screen)
+	add_child(layer)
+
+
+func _attach_rebirth_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "RebirthLayer"
+	var screen := RebirthScreen.new()
+	screen.name = "RebirthScreen"
+	screen.arena = Arena.containing(self)
+	layer.add_child(screen)
+	add_child(layer)
+
+
+func _attach_build_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "BuildLayer"
+	var screen := BuildScreen.new()
+	screen.name = "BuildScreen"
+	screen.arena = Arena.containing(self)
+	screen.player = self
+	layer.add_child(screen)
+	add_child(layer)
+
+
 func decay_screen() -> DecayScreen:
 	return get_node_or_null("DecayLayer/DecayScreen") as DecayScreen
 
 
 func death_overlay() -> DeathOverlay:
 	return get_node_or_null("DeathLayer/DeathOverlay") as DeathOverlay
+
+
+func run_event_screen() -> RunEventScreen:
+	return get_node_or_null("RunEventLayer/RunEventScreen") as RunEventScreen
+
+
+func rebirth_screen() -> RebirthScreen:
+	return get_node_or_null("RebirthLayer/RebirthScreen") as RebirthScreen
+
+
+func build_screen() -> BuildScreen:
+	return get_node_or_null("BuildLayer/BuildScreen") as BuildScreen
+
+
+func is_run_event_screen_open() -> bool:
+	var screen := run_event_screen()
+	return screen != null and screen.is_open()
+
+
+func is_rebirth_screen_open() -> bool:
+	var screen := rebirth_screen()
+	return screen != null and screen.is_open()
 
 
 ## The beat, as two edges rather than as a duration: the frame the death is

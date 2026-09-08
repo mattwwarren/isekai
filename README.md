@@ -24,6 +24,42 @@ Social verbs are combat verbs, so the game is beatable without a strike.
   to fire persuade, intimidate, deceive or soothe
 - **Tab** — warp menu
 
+## Run the mechanics playground
+
+For a local sandbox session, launch the game with a maxed-out player. This is
+development-only and does not change ordinary launches or the balance table:
+
+```
+godot --path game -- --max-stats --floor=3
+```
+
+`--max-stats` (or its shorter alias `--chaos`) makes every verb free and
+instant, gives strike/social verbs extreme reach and power, makes dodge/parry
+windows generous, and maxes movement, stealth, stamina, HP, will, and WIS.
+Use `--max=dodge,sneak,speed,strength` to combine only the dimensions you want;
+the available names are `dodge`, `sneak`, `speed`, `strength`, `social`, and
+`survival`. `--floor=0`, `--floor=1`, or `--floor=2` starts directly on a
+bundled floor. Any non-negative floor through `9999` is playable offline;
+floor 3 onward is generated from the run seed. For a repeatable test run:
+
+```
+godot --path game -- --max-stats --floor=3 --seed=42
+```
+
+Generated floors keep a connected room graph, checkpoint, boss, and an
+escalating hostile roster. Deeper floors can also contain a shop, firepit,
+social room, or miniboss. Walk into an event room and choose with `1`–`3` (or
+click): event choices buy run upgrades with points and embers, while the `B`
+panel shows those upgrades alongside skills invented by the oracle. A cleared
+floor pays more resources, so a build can specialize in dodge, sneak, speed,
+strength, social power, or survival rather than taking every bonus.
+
+Offline death is a rebirth choice after the death beat: spend an ember to keep
+the build intact, let one LLM skill lose proficiency, or take a scar for a
+per-run HP penalty. With `--oracle=<url>`, the live path keeps using the
+oracle-owned selective-decay screen and LLM skill ledger; the offline path is
+the fast mechanics playground and never calls a model.
+
 ## Run the demo
 
 Needs `docker`, `uv`, `npm`, and Godot 4.7.2 on your `PATH` (or `GODOT=` set to

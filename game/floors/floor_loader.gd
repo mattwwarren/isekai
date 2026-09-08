@@ -24,13 +24,16 @@ signal floor_load_failed(reason: String)
 signal refresh_loaded(doc: Dictionary)
 
 const LOCAL_FLOOR_PATH := "res://floors/local/floor_%d.json"
-## How deep the bundled sandbox goes. Descending past it is a dead end, which is
-## a floor load failure like any other rather than a special case.
+## The bundled fixtures cover the opening beats. Deeper offline floors are
+## generated from the same deterministic run seed, so the solo sandbox keeps
+## going without an oracle. Live runs still use the oracle for every floor.
 const LOCAL_FLOOR_COUNT := 3
+const LOCAL_GENERATED_FLOOR_MAX := 9999
 
 var _oracle_base_url := ""
 var _world_id := ""
 var _oracle_token := ""
+var _local_seed := 0
 var _http: HTTPRequest = null
 var _pending_floor := -1
 var _in_flight := false
@@ -51,10 +54,13 @@ func _ready() -> void:
 ## Called once at startup by `GameBootstrap`, from the launch args. An empty
 ## base URL is the offline sandbox; an empty token matches the oracle's own
 ## "the check is disabled" default rather than sending a header it would reject.
-func configure(oracle_base_url: String, world_id: String, oracle_token: String) -> void:
+func configure(
+	oracle_base_url: String, world_id: String, oracle_token: String, local_seed: int = 0
+) -> void:
 	_oracle_base_url = oracle_base_url
 	_world_id = world_id
 	_oracle_token = oracle_token
+	_local_seed = local_seed
 
 
 ## The newest floor asked for is the one that gets loaded. A second call while a
@@ -158,9 +164,16 @@ static func floor_url(base_url: String, world: String, floor: int) -> String:
 
 
 func _load_local(floor: int) -> void:
+	if floor < 0 or floor > LOCAL_GENERATED_FLOOR_MAX:
+		_fail("offline floor %d is outside the sandbox range" % floor)
+		return
 	var path := LOCAL_FLOOR_PATH % floor
 	if not FileAccess.file_exists(path):
-		_fail("no floor %d in the offline sandbox" % floor)
+		var seed := (
+			_local_seed if _local_seed != 0 else LocalFloorGenerator.seed_for_world(_world_id)
+		)
+		var generated := LocalFloorGenerator.build(_world_id, floor, seed)
+		_accept(generated, "generated offline floor %d" % floor)
 		return
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:

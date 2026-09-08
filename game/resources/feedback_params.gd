@@ -112,6 +112,7 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 @export var pool_cap: int = 8
 @export var number_drift_px: float = 16.0
 @export var number_fade_ms: int = 600
+@export var last_words_fade_ms: int = 400
 
 ## Near-black rather than black: the outline is what separates a bar from the
 ## arena floor behind it, and a pure black reads as a hole at this size.

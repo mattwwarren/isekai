@@ -18,6 +18,9 @@ func _ready() -> void:
 	box.size = Vector2(Arena.TILE_PX, Arena.TILE_PX)
 	shape.shape = box
 	add_child(shape)
+	# Actor bodies use their own collision bit, so triggers must listen for it
+	# explicitly rather than relying on Area2D's wall-only default.
+	collision_mask = PhysicsLayers.ACTOR_AND_WALL
 	body_entered.connect(_on_body_entered)
 
 

@@ -118,3 +118,27 @@ func test_a_bot_does_not_change_the_launch_mode() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--server", "--bot=dodge"]))
 	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.HEADLESS_SERVER)
 	assert_str(parsed["bot"]).is_equal("dodge")
+
+
+func test_playground_max_stats_selects_every_category_and_floor() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--max-stats", "--floor=2"]))
+	assert_array(parsed["max_categories"]).contains_exactly_in_any_order(
+		DebugLoadout.ALL_CATEGORIES
+	)
+	assert_int(parsed["floor"]).is_equal(2)
+
+
+func test_playground_max_flag_keeps_only_the_requested_categories() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--max=dodge, sneak, speed, dodge"])
+	)
+	assert_array(parsed["max_categories"]).is_equal(["dodge", "sneak", "speed"])
+
+
+func test_playground_seed_and_deep_floor_are_parsed() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--seed=4242", "--floor=9999", "--max=survival"])
+	)
+	assert_int(parsed["run_seed"]).is_equal(4242)
+	assert_int(parsed["floor"]).is_equal(9999)
+	assert_array(parsed["max_categories"]).is_equal(["survival"])

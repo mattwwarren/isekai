@@ -1,7 +1,9 @@
 """Floor generation: a seeded room graph, roster, personas, rumors, and a boss.
 
-The oracle produces floor N+1 while the player is on floor N; Godot only
-instantiates what arrives (RFC 0001 D-FLOOR).
+The live oracle produces floor N+1 while the player is on floor N. Godot only
+instantiates what arrives on that path; its offline sandbox has a deliberately
+small deterministic mirror so local mechanic tuning can continue without the
+service (RFC 0001 D-FLOOR).
 """
 
 from isekai_oracle.floors.curves import (
@@ -18,6 +20,7 @@ from isekai_oracle.floors.curves import (
     telegraph_tier,
 )
 from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.events import generate_events
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.layout import Layout, generate_layout, room_size
 from isekai_oracle.floors.persona_source import PersonaFlavor, PersonaSource, RecordedPersonaSource
@@ -38,6 +41,7 @@ __all__ = [
     "build_floor_document",
     "chamber_count",
     "extra_edges",
+    "generate_events",
     "generate_floor",
     "generate_layout",
     "generate_personas",
