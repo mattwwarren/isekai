@@ -69,7 +69,7 @@ func choose(option_id: String) -> bool:
 		return true
 	_awaiting_result = true
 	_set_buttons_disabled(true)
-	arena.request_rebirth_choice.rpc_id(1, player.actor_id, option_id)
+	arena.run_state._request_rebirth_choice.rpc_id(1, player.actor_id, option_id)
 	return true
 
 
@@ -165,11 +165,14 @@ func _status_text() -> String:
 		return _status_override
 	if arena == null:
 		return ""
-	return "Floor %d   •   %d point(s)   •   %d ember(s)" % [
-		arena.floor_index,
-		arena.run_state.upgrade_points,
-		arena.run_state.embers,
-	]
+	return (
+		"Floor %d   •   %d point(s)   •   %d ember(s)"
+		% [
+			arena.floor_index,
+			arena.run_state.upgrade_points,
+			arena.run_state.embers,
+		]
+	)
 
 
 func _set_buttons_disabled(disabled: bool) -> void:

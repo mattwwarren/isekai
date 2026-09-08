@@ -336,6 +336,183 @@ func apply_to_player(player: PlayerActor) -> void:
 	player.set_meta("run_scars", scars)
 
 
+@rpc("authority", "call_remote", "reliable")
+func _present_run_event(
+	target_peer_id: int, event: Dictionary, choices: Array, run_snapshot: Dictionary
+) -> void:
+	var player := _apply_run_snapshot(target_peer_id, run_snapshot)
+	if player == null:
+		return
+	var screen := player.run_event_screen()
+	if screen == null:
+		return
+	screen.open_event(event, choices, player)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_run_event_choice(actor_id: String, event_id: String, choice_id: String) -> void:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id <= 0:
+		return
+	var player := arena.actor_for_peer(sender_id)
+	var pending: Variant = arena._pending_run_events.get(sender_id)
+	if player == null or player.actor_id != actor_id or not pending is Dictionary:
+		return
+	var pending_event: Dictionary = pending as Dictionary
+	if String(pending_event.get("event_id", "")) != event_id:
+		_send_run_event_result(
+			sender_id, event_id, false, "That event is no longer waiting for a choice."
+		)
+		return
+	var event: Variant = pending_event.get("event", {})
+	if not event is Dictionary:
+		_send_run_event_result(sender_id, event_id, false, "That event is no longer available.")
+		return
+	var accepted := arena.complete_run_event(event as Dictionary, choice_id, player)
+	_send_run_event_result(
+		sender_id,
+		event_id,
+		accepted,
+		"That choice is no longer affordable or valid." if not accepted else "",
+	)
+
+
+func _send_run_event_result(
+	peer_id: int, event_id: String, accepted: bool, message: String
+) -> void:
+	if peer_id == multiplayer.get_unique_id() or not _peer_is_connected(peer_id):
+		return
+	_receive_run_event_result.rpc_id(peer_id, peer_id, event_id, accepted, message, snapshot())
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_run_event_result(
+	target_peer_id: int,
+	event_id: String,
+	accepted: bool,
+	message: String,
+	run_snapshot: Dictionary,
+) -> void:
+	var player := _apply_run_snapshot(target_peer_id, run_snapshot)
+	if player == null:
+		return
+	_refresh_build(player)
+	var screen := player.run_event_screen()
+	if screen != null:
+		screen.resolve_choice(event_id, accepted, message)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_run_state(target_peer_id: int, run_snapshot: Dictionary) -> void:
+	var player := _apply_run_snapshot(target_peer_id, run_snapshot)
+	if player == null:
+		return
+	_refresh_build(player)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_rebirth_choice(actor_id: String, option_id: String) -> void:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id <= 0:
+		return
+	var player := arena.actor_for_peer(sender_id)
+	if (
+		player == null
+		or player.actor_id != actor_id
+		or not arena._rebirth_waiting
+		or not arena._dying_players.has(player)
+	):
+		_send_rebirth_result(
+			sender_id, actor_id, false, "That rebirth choice is no longer available."
+		)
+		return
+	var accepted := arena.complete_rebirth(player, option_id)
+	_send_rebirth_result(
+		sender_id,
+		actor_id,
+		accepted,
+		"That rebirth choice is no longer valid." if not accepted else "",
+	)
+
+
+func _send_rebirth_result(peer_id: int, actor_id: String, accepted: bool, message: String) -> void:
+	if peer_id == multiplayer.get_unique_id() or not _peer_is_connected(peer_id):
+		return
+	_receive_rebirth_result.rpc_id(peer_id, peer_id, actor_id, accepted, message, snapshot())
+
+
+@rpc("authority", "call_remote", "reliable")
+func _present_rebirth(target_peer_id: int, options: Array, run_snapshot: Dictionary) -> void:
+	var player := _apply_run_snapshot(target_peer_id, run_snapshot)
+	if player == null:
+		return
+	var screen := player.rebirth_screen()
+	if screen == null:
+		return
+	screen.open(player, options)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_rebirth_result(
+	target_peer_id: int,
+	actor_id: String,
+	accepted: bool,
+	message: String,
+	run_snapshot: Dictionary,
+) -> void:
+	var player := _apply_run_snapshot(target_peer_id, run_snapshot, actor_id)
+	if player == null:
+		return
+	_refresh_build(player)
+	var screen := player.rebirth_screen()
+	if screen != null:
+		screen.resolve_choice(accepted, message)
+
+
+func _apply_run_snapshot(
+	target_peer_id: int, run_snapshot: Dictionary, expected_actor_id := ""
+) -> PlayerActor:
+	var arena := _arena()
+	if arena == null or target_peer_id != multiplayer.get_unique_id():
+		return null
+	var player := arena.actor_for_peer(target_peer_id)
+	if (
+		player == null
+		or (not expected_actor_id.is_empty() and player.actor_id != expected_actor_id)
+	):
+		return null
+	apply_snapshot(run_snapshot)
+	apply_to_player(player)
+	return player
+
+
+func _refresh_build(player: PlayerActor) -> void:
+	if player == null:
+		return
+	var build := player.build_screen()
+	if build != null:
+		build.refresh()
+
+
+func _arena() -> Arena:
+	return get_parent() as Arena
+
+
+func _peer_is_connected(peer_id: int) -> bool:
+	if peer_id == multiplayer.get_unique_id():
+		return true
+	if not multiplayer.has_multiplayer_peer():
+		return false
+	var scene_multiplayer := multiplayer as SceneMultiplayer
+	return scene_multiplayer != null and scene_multiplayer.get_peers().has(peer_id)
+
+
 func build_summary(player: PlayerActor) -> Array[String]:
 	var summary: Array[String] = []
 	for definition: Dictionary in UPGRADE_DEFS:

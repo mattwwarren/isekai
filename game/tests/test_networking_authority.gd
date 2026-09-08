@@ -74,7 +74,7 @@ func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() 
 
 	# The owner id is part of the request, but ownership is checked against the
 	# actual sender on the server before any resource can be spent.
-	_net.client_arena.request_run_event_choice.rpc_id(
+	_net.client_arena.run_state._request_run_event_choice.rpc_id(
 		1, "player:someone-else", String(event["id"]), "leave"
 	)
 	await get_tree().process_frame
@@ -82,8 +82,7 @@ func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() 
 
 	assert_bool(screen.choose("leave")).is_true()
 	await _net.pump_until(
-		func() -> bool:
-			return _net.server_arena.run_state.is_event_claimed(String(event["id"]))
+		func() -> bool: return _net.server_arena.run_state.is_event_claimed(String(event["id"]))
 	)
 	assert_bool(_net.server_arena.run_state.is_event_claimed(String(event["id"]))).is_true()
 	await _net.pump_until(func() -> bool: return not screen.is_open())

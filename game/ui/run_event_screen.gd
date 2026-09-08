@@ -69,14 +69,16 @@ func choose(choice_id: String) -> bool:
 		return true
 	_awaiting_result = true
 	_set_buttons_disabled(true)
-	arena.request_run_event_choice.rpc_id(
+	arena.run_state._request_run_event_choice.rpc_id(
 		1, player.actor_id, String(_event.get("id", "")), choice_id
 	)
 	return true
 
 
-func resolve_choice(accepted: bool, message: String = "") -> void:
+func resolve_choice(event_id: String, accepted: bool, message: String = "") -> void:
 	if not visible:
+		return
+	if String(_event.get("id", "")) != event_id:
 		return
 	if accepted:
 		close()
