@@ -14,6 +14,9 @@ var player: PlayerActor = null
 var _event: Dictionary = {}
 var _buttons: Dictionary = {}
 var _panel: ColorRect = null
+var _status_label: Label = null
+var _status_override := ""
+var _awaiting_result := false
 
 
 func _ready() -> void:
@@ -28,6 +31,8 @@ func _ready() -> void:
 func open_event(event: Dictionary, choices: Array, owner: PlayerActor) -> void:
 	_event = event.duplicate(true)
 	player = owner
+	_status_override = ""
+	_awaiting_result = false
 	visible = true
 	_rebuild(choices)
 
@@ -36,6 +41,9 @@ func close() -> void:
 	visible = false
 	_event = {}
 	_buttons.clear()
+	_status_label = null
+	_status_override = ""
+	_awaiting_result = false
 
 
 func is_open() -> bool:
@@ -50,12 +58,34 @@ func choices() -> Array:
 
 
 func choose(choice_id: String) -> bool:
-	if not visible or arena == null or player == null:
+	if not visible or arena == null or player == null or _awaiting_result:
 		return false
-	if not arena.complete_run_event(_event, choice_id, player):
+	if not _buttons.has(choice_id):
 		return false
-	close()
+	if arena.is_multiplayer_authority():
+		if not arena.complete_run_event(_event, choice_id, player):
+			return false
+		close()
+		return true
+	_awaiting_result = true
+	_set_buttons_disabled(true)
+	arena.request_run_event_choice.rpc_id(
+		1, player.actor_id, String(_event.get("id", "")), choice_id
+	)
 	return true
+
+
+func resolve_choice(accepted: bool, message: String = "") -> void:
+	if not visible:
+		return
+	if accepted:
+		close()
+		return
+	_awaiting_result = false
+	_set_buttons_disabled(false)
+	_status_override = message
+	if _status_label != null:
+		_status_label.text = _status_text()
 
 
 func _unhandled_input(input: InputEvent) -> void:
@@ -109,10 +139,10 @@ func _rebuild(choices: Array) -> void:
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_panel.add_child(text)
 
-	var status := _label(_status_text(), 14)
-	status.position = Vector2(28.0, 122.0)
-	status.size = Vector2(PANEL_SIZE.x - 56.0, 28.0)
-	_panel.add_child(status)
+	_status_label = _label(_status_text(), 14)
+	_status_label.position = Vector2(28.0, 122.0)
+	_status_label.size = Vector2(PANEL_SIZE.x - 56.0, 28.0)
+	_panel.add_child(_status_label)
 
 	var y := 162.0
 	for choice: Dictionary in choices:
@@ -134,6 +164,8 @@ func _rebuild(choices: Array) -> void:
 
 
 func _status_text() -> String:
+	if not _status_override.is_empty():
+		return _status_override
 	if arena == null:
 		return ""
 	return (
@@ -144,6 +176,11 @@ func _status_text() -> String:
 			arena.run_state.embers,
 		]
 	)
+
+
+func _set_buttons_disabled(disabled: bool) -> void:
+	for button: Button in _buttons.values():
+		button.disabled = disabled
 
 
 func _label(text: String, font_size: int) -> Label:

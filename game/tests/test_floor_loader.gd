@@ -54,7 +54,8 @@ func test_every_bundled_local_floor_is_numbered_for_its_own_slot() -> void:
 ## Descending past the bundled sandbox is a dead end, not a crash: the arena
 ## puts the reason on screen and keeps the floor it already has.
 func test_a_missing_local_floor_fails_visibly_rather_than_crashing() -> void:
-	_loader.load_floor(9999)
+	var out_of_range_floor := FloorLoader.LOCAL_GENERATED_FLOOR_MAX + 1
+	_loader.load_floor(out_of_range_floor)
 	assert_array(_loaded).is_empty()
 	assert_int(_failed.size()).is_equal(1)
 	assert_str(_failed[0]).is_not_empty()
@@ -63,7 +64,8 @@ func test_a_missing_local_floor_fails_visibly_rather_than_crashing() -> void:
 func test_a_failed_load_shows_an_error_label_on_the_arena() -> void:
 	var arena: Arena = auto_free(TestSupport.make_arena())
 	add_child(arena)
-	arena.floor_loader.load_floor(9999)
+	var out_of_range_floor := FloorLoader.LOCAL_GENERATED_FLOOR_MAX + 1
+	arena.floor_loader.load_floor(out_of_range_floor)
 	assert_str(arena.last_floor_error()).is_not_empty()
 	var label: Label = arena.get_node_or_null("FloorError")
 	assert_bool(label != null).override_failure_message("no error label on the arena").is_true()

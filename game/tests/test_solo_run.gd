@@ -83,6 +83,43 @@ func test_a_firepit_choice_restores_the_player_and_adds_a_build_upgrade() -> voi
 	assert_bool(_arena.run_state.is_event_claimed(event["id"])).is_true()
 
 
+func test_an_unaffordable_shop_can_always_be_left() -> void:
+	var event := {
+		"id": "event:test:shop",
+		"kind": "shop",
+		"title": "The Counter",
+		"text": "Nothing here is free.",
+	}
+	_arena.run_state.upgrade_points = 0
+	_arena.run_state.embers = 0
+
+	var choices := _arena.run_state.event_choices(event)
+	var leave: Dictionary = choices.back()
+	assert_str(String(leave["id"])).is_equal("leave")
+	assert_int(int(leave["cost_points"])).is_equal(0)
+	assert_int(int(leave["cost_embers"])).is_equal(0)
+	assert_bool(_arena.run_state.choose_event_option(event, "leave", null)).is_true()
+	assert_bool(_arena.run_state.is_event_claimed(event["id"])).is_true()
+
+
+func test_revisiting_a_cleared_floor_does_not_pay_the_reward_again() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:reward"))
+	_arena.actors.add_child(player, true)
+	_arena.floor_index = 3
+
+	_arena._on_floor_clear()
+	var points := _arena.run_state.upgrade_points
+	var embers := _arena.run_state.embers
+	var currency := player.carried_currency
+
+	_arena.build_floor(LocalFloorGenerator.build("world-1", 3, 12345))
+	_arena._on_floor_clear()
+
+	assert_int(_arena.run_state.upgrade_points).is_equal(points)
+	assert_int(_arena.run_state.embers).is_equal(embers)
+	assert_int(player.carried_currency).is_equal(currency)
+
+
 func test_rebirth_can_trade_an_llm_skill_for_a_return() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:rebirth"))
 	_arena.actors.add_child(player, true)

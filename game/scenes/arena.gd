@@ -63,6 +63,10 @@ var _floor_error := ""
 var _pending_respawn: Array[Dictionary] = []
 var _death_armed := false
 var _rebirth_waiting := false
+## Event choices are opened by the server and answered by the owning peer. The
+## copied document is the server's pending question; never trust an event or
+## choice sent back by a client to identify what it was shown.
+var _pending_run_events: Dictionary = {}
 ## Everyone waiting out the delay. A list rather than one body: two players can
 ## fall in the same fight, and the second one arriving must not leave the first
 ## lying there forever. They share one deadline, which a later death pushes out —
@@ -174,6 +178,7 @@ func build_floor(doc: Dictionary) -> void:
 	_set_error_label("")
 	floor_index = int(doc["floor"])
 	_floor_cleared = false
+	_pending_run_events.clear()
 	_retire_current_floor()
 
 	var built := FloorBuilder.build(doc)
@@ -209,6 +214,7 @@ func build_floor(doc: Dictionary) -> void:
 			floor_state.place_at_entry(child as PlayerActor)
 	_apply_pending_respawn()
 	floor_loader.notify_entered(floor_index)
+	_sync_run_state_to_all_players()
 
 
 ## Hostiles become `EnemySquare`s and everything else an `NPCSquare`; `count` is
@@ -299,10 +305,25 @@ func activate_run_event(event: Dictionary, player: PlayerActor) -> bool:
 	var event_room := String(event.get("room", ""))
 	if event_kind == "miniboss" and _event_room_has_hostile(event_room):
 		return false
-	var screen := player.run_event_screen()
-	if screen == null:
-		return false
-	screen.open_event(event, run_state.event_choices(event), player)
+	var peer_id := player.owner_peer_id
+	var choices := run_state.event_choices(event)
+	_pending_run_events[peer_id] = {
+		"event": event.duplicate(true),
+		"event_id": event_id,
+	}
+	if peer_id == multiplayer.get_unique_id():
+		var screen := player.run_event_screen()
+		if screen == null:
+			_pending_run_events.erase(peer_id)
+			return false
+		screen.open_event(event, choices, player)
+	else:
+		if not _peer_is_connected(peer_id):
+			_pending_run_events.erase(peer_id)
+			return false
+		present_run_event.rpc_id(
+			peer_id, peer_id, event.duplicate(true), choices, run_state.snapshot()
+		)
 	return true
 
 
@@ -311,10 +332,144 @@ func complete_run_event(event: Dictionary, choice_id: String, player: PlayerActo
 		return false
 	var accepted: bool = run_state.choose_event_option(event, choice_id, player)
 	if accepted:
+		_pending_run_events.erase(player.owner_peer_id)
 		var screen := player.build_screen()
 		if screen != null:
 			screen.refresh()
+		_sync_run_state_to_all_players()
 	return accepted
+
+
+## The server is the only peer allowed to decide which event a player sees, but
+## the answer belongs to the player who owns that body. The event document and
+## choice list therefore travel server -> owner, while this RPC carries only
+## stable ids back to the server. `complete_run_event` re-derives the choices
+## and costs before changing the run.
+@rpc("authority", "call_remote", "reliable")
+func present_run_event(
+	target_peer_id: int, event: Dictionary, choices: Array, run_snapshot: Dictionary
+) -> void:
+	if target_peer_id != multiplayer.get_unique_id():
+		return
+	var player := actor_for_peer(target_peer_id)
+	if player == null:
+		return
+	run_state.apply_snapshot(run_snapshot)
+	run_state.apply_to_player(player)
+	var screen := player.run_event_screen()
+	if screen == null:
+		return
+	screen.open_event(event, choices, player)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func request_run_event_choice(actor_id: String, event_id: String, choice_id: String) -> void:
+	if not is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id <= 0:
+		return
+	var player := actor_for_peer(sender_id)
+	var pending: Variant = _pending_run_events.get(sender_id)
+	if player == null or player.actor_id != actor_id or not pending is Dictionary:
+		return
+	var pending_event: Dictionary = pending as Dictionary
+	if String(pending_event.get("event_id", "")) != event_id:
+		_send_run_event_result(sender_id, event_id, false, "That event is no longer waiting for a choice.")
+		return
+	var event: Variant = pending_event.get("event", {})
+	if not event is Dictionary:
+		_send_run_event_result(sender_id, event_id, false, "That event is no longer available.")
+		return
+	var accepted := complete_run_event(event as Dictionary, choice_id, player)
+	_send_run_event_result(
+		sender_id,
+		event_id,
+		accepted,
+		"That choice is no longer affordable or valid." if not accepted else "",
+	)
+
+
+func _send_run_event_result(
+	peer_id: int, event_id: String, accepted: bool, message: String
+) -> void:
+	if peer_id == multiplayer.get_unique_id() or not _peer_is_connected(peer_id):
+		return
+	receive_run_event_result.rpc_id(
+		peer_id, peer_id, event_id, accepted, message, run_state.snapshot()
+	)
+
+
+@rpc("authority", "call_remote", "reliable")
+func receive_run_event_result(
+	target_peer_id: int,
+	event_id: String,
+	accepted: bool,
+	message: String,
+	run_snapshot: Dictionary,
+) -> void:
+	if target_peer_id != multiplayer.get_unique_id():
+		return
+	var player := actor_for_peer(target_peer_id)
+	if player == null:
+		return
+	run_state.apply_snapshot(run_snapshot)
+	run_state.apply_to_player(player)
+	var build := player.build_screen()
+	if build != null:
+		build.refresh()
+	var screen := player.run_event_screen()
+	if screen != null:
+		screen.resolve_choice(accepted, message)
+
+
+## RunState is intentionally a plain child of Arena, not a synchronizer: it is
+## shared authority-owned bookkeeping rather than a player-owned transform. Send
+## the authoritative snapshot to each owner whenever a choice changes it so the
+## remote build/event screens read the same resources and upgrade levels as the
+## server-side body.
+func _sync_run_state_to(player: PlayerActor) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var peer_id := player.owner_peer_id
+	if peer_id == multiplayer.get_unique_id():
+		run_state.apply_to_player(player)
+		var local_build := player.build_screen()
+		if local_build != null:
+			local_build.refresh()
+		return
+	if not _peer_is_connected(peer_id):
+		return
+	receive_run_state.rpc_id(peer_id, peer_id, run_state.snapshot())
+
+
+func _peer_is_connected(peer_id: int) -> bool:
+	if peer_id == multiplayer.get_unique_id():
+		return true
+	if not multiplayer.has_multiplayer_peer():
+		return false
+	var scene_multiplayer := multiplayer as SceneMultiplayer
+	return scene_multiplayer != null and scene_multiplayer.get_peers().has(peer_id)
+
+
+func _sync_run_state_to_all_players() -> void:
+	for child in actors.get_children():
+		if child is PlayerActor:
+			_sync_run_state_to(child as PlayerActor)
+
+
+@rpc("authority", "call_remote", "reliable")
+func receive_run_state(target_peer_id: int, run_snapshot: Dictionary) -> void:
+	if target_peer_id != multiplayer.get_unique_id():
+		return
+	var player := actor_for_peer(target_peer_id)
+	if player == null:
+		return
+	run_state.apply_snapshot(run_snapshot)
+	run_state.apply_to_player(player)
+	var build := player.build_screen()
+	if build != null:
+		build.refresh()
 
 
 func _event_room_has_hostile(room_id: String) -> bool:
@@ -431,19 +586,23 @@ func respawn_after_death() -> void:
 	var dying := _dying_players
 	_dying_players = []
 	for player in dying:
-		if player == null or not is_instance_valid(player):
-			continue
-		player.is_dead = false
-		player.hp = player.hp_max
-		player.will = player.will_max
-		player.stamina_component.reset()
-		var home := floor_state.last_checkpoint_key
-		if home.is_empty() or not warp_to(home, player):
-			floor_state.place_at_entry(player)
-		corpse_ledger.mark_respawned(player)
-		var screen := player.rebirth_screen()
-		if screen != null:
-			screen.close()
+		_respawn_player_after_death(player)
+
+
+func _respawn_player_after_death(player: PlayerActor) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	player.is_dead = false
+	player.hp = player.hp_max
+	player.will = player.will_max
+	player.stamina_component.reset()
+	var home := floor_state.last_checkpoint_key
+	if home.is_empty() or not warp_to(home, player):
+		floor_state.place_at_entry(player)
+	corpse_ledger.mark_respawned(player)
+	var screen := player.rebirth_screen()
+	if screen != null:
+		screen.close()
 
 
 func _open_rebirth_choices() -> void:
@@ -458,11 +617,14 @@ func _open_rebirth_choices() -> void:
 	for player in _dying_players:
 		if player == null or not is_instance_valid(player):
 			continue
-		var screen := player.rebirth_screen()
-		if screen == null:
-			complete_rebirth(player, "scar")
-		else:
-			screen.open(player)
+		var options := run_state.rebirth_options(player)
+		var peer_id := player.owner_peer_id
+		if peer_id == multiplayer.get_unique_id():
+			var screen := player.rebirth_screen()
+			if screen != null:
+				screen.open(player, options)
+		elif _peer_is_connected(peer_id):
+			present_rebirth.rpc_id(peer_id, peer_id, options, run_state.snapshot())
 
 
 func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
@@ -472,8 +634,93 @@ func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
 		return false
 	if not run_state.rebirth(player, option_id):
 		return false
-	respawn_after_death()
+	_dying_players.erase(player)
+	_respawn_player_after_death(player)
+	if _dying_players.is_empty():
+		_rebirth_waiting = false
+		_death_armed = false
+		death_deadline_ms = 0
+	_sync_run_state_to_all_players()
 	return true
+
+
+## Remote rebirth answers use the same owner check as decay distribution: the
+## sender must own the actor named in the request, and that actor must still be
+## waiting on this death. The server recomputes and validates the option through
+## `RunState.rebirth` before waking anyone up.
+@rpc("any_peer", "call_remote", "reliable")
+func request_rebirth_choice(actor_id: String, option_id: String) -> void:
+	if not is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id <= 0:
+		return
+	var player := actor_for_peer(sender_id)
+	if (
+		player == null
+		or player.actor_id != actor_id
+		or not _rebirth_waiting
+		or not _dying_players.has(player)
+	):
+		_send_rebirth_result(sender_id, actor_id, false, "That rebirth choice is no longer available.")
+		return
+	var accepted := complete_rebirth(player, option_id)
+	_send_rebirth_result(
+		sender_id,
+		actor_id,
+		accepted,
+		"That rebirth choice is no longer valid." if not accepted else "",
+	)
+
+
+func _send_rebirth_result(
+	peer_id: int, actor_id: String, accepted: bool, message: String
+) -> void:
+	if peer_id == multiplayer.get_unique_id() or not _peer_is_connected(peer_id):
+		return
+	receive_rebirth_result.rpc_id(
+		peer_id, peer_id, actor_id, accepted, message, run_state.snapshot()
+	)
+
+
+@rpc("authority", "call_remote", "reliable")
+func present_rebirth(
+	target_peer_id: int, options: Array, run_snapshot: Dictionary
+) -> void:
+	if target_peer_id != multiplayer.get_unique_id():
+		return
+	var player := actor_for_peer(target_peer_id)
+	if player == null:
+		return
+	run_state.apply_snapshot(run_snapshot)
+	run_state.apply_to_player(player)
+	var screen := player.rebirth_screen()
+	if screen == null:
+		return
+	screen.open(player, options)
+
+
+@rpc("authority", "call_remote", "reliable")
+func receive_rebirth_result(
+	target_peer_id: int,
+	actor_id: String,
+	accepted: bool,
+	message: String,
+	run_snapshot: Dictionary,
+) -> void:
+	if target_peer_id != multiplayer.get_unique_id():
+		return
+	var player := actor_for_peer(target_peer_id)
+	if player == null or player.actor_id != actor_id:
+		return
+	run_state.apply_snapshot(run_snapshot)
+	run_state.apply_to_player(player)
+	var build := player.build_screen()
+	if build != null:
+		build.refresh()
+	var screen := player.rebirth_screen()
+	if screen != null:
+		screen.resolve_choice(accepted, message)
 
 
 func _sweep_finished_fades() -> void:
@@ -540,10 +787,12 @@ func _player_by_actor_id(actor_id: String) -> PlayerActor:
 func _on_floor_clear() -> void:
 	if not is_multiplayer_authority():
 		return
-	run_state.on_floor_clear(floor_index, floor_state.floor_doc)
+	if not run_state.on_floor_clear(floor_index, floor_state.floor_doc):
+		return
 	for child in actors.get_children():
 		if child is PlayerActor:
 			(child as PlayerActor).carried_currency += CURRENCY_PER_FLOOR * floor_index
+	_sync_run_state_to_all_players()
 
 
 func _on_floor_load_failed(reason: String) -> void:
@@ -723,7 +972,13 @@ func spawn_player(peer_id: int) -> Actor:
 	var existing := actor_for_peer(peer_id)
 	if existing != null:
 		return existing
-	return spawner.spawn(peer_id) as Actor
+	var player := spawner.spawn(peer_id) as PlayerActor
+	# A peer can ask the server to spawn its body in the same frame the ENet
+	# connection reports ready. Defer the optional build snapshot until the peer
+	# has entered SceneMultiplayer's peer table; an RPC to that not-yet-known id
+	# is rejected by Godot even though the spawn itself is valid.
+	call_deferred("_sync_run_state_to", player)
+	return player
 
 
 ## `MultiplayerSpawner.spawn_function`: called with the same `peer_id` on
@@ -825,8 +1080,14 @@ func _spawn_boss(at: Vector2, boss: Dictionary) -> Actor:
 
 func despawn_player(peer_id: int) -> void:
 	var player := actor_for_peer(peer_id)
+	_pending_run_events.erase(peer_id)
 	if player != null:
+		_dying_players.erase(player)
 		player.queue_free()
+	if _rebirth_waiting and _dying_players.is_empty():
+		_rebirth_waiting = false
+		_death_armed = false
+		death_deadline_ms = 0
 
 
 func actor_for_peer(peer_id: int) -> PlayerActor:

@@ -46,6 +46,78 @@ func test_the_server_spawns_an_actor_the_client_can_see() -> void:
 	)
 
 
+func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.run_state.start_run(4242)
+	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var event := {
+		"id": "event:remote:shop",
+		"kind": "shop",
+		"title": "A remote counter",
+		"text": "Choose carefully.",
+	}
+	assert_bool(_net.server_arena.activate_run_event(event, server_actor)).is_true()
+
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	await _net.pump_until(
+		func() -> bool:
+			var screen := client_actor.run_event_screen()
+			return screen != null and screen.is_open()
+	)
+	var screen := client_actor.run_event_screen()
+	assert_bool(screen != null).is_true()
+	if screen == null:
+		return
+
+	# The owner id is part of the request, but ownership is checked against the
+	# actual sender on the server before any resource can be spent.
+	_net.client_arena.request_run_event_choice.rpc_id(
+		1, "player:someone-else", String(event["id"]), "leave"
+	)
+	await get_tree().process_frame
+	assert_bool(_net.server_arena.run_state.is_event_claimed(String(event["id"]))).is_false()
+
+	assert_bool(screen.choose("leave")).is_true()
+	await _net.pump_until(
+		func() -> bool:
+			return _net.server_arena.run_state.is_event_claimed(String(event["id"]))
+	)
+	assert_bool(_net.server_arena.run_state.is_event_claimed(String(event["id"]))).is_true()
+	await _net.pump_until(func() -> bool: return not screen.is_open())
+
+
+func test_a_remote_player_chooses_rebirth_instead_of_receiving_an_automatic_scar() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.run_state.start_run(5252)
+	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+
+	_net.server_arena.handle_death(server_actor)
+	_net.server_arena._open_rebirth_choices()
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	await _net.pump_until(
+		func() -> bool:
+			var screen := client_actor.rebirth_screen()
+			return screen != null and screen.is_open()
+	)
+	var screen := client_actor.rebirth_screen()
+	assert_bool(screen != null).is_true()
+	if screen == null:
+		return
+	assert_int(_net.server_arena.run_state.scars).is_equal(0)
+	assert_bool(screen.choose("scar")).is_true()
+	await _net.pump_until(func() -> bool: return not server_actor.is_dead)
+
+	assert_int(_net.server_arena.run_state.scars).is_equal(1)
+	assert_bool(server_actor.is_dead).is_false()
+	await _net.pump_until(func() -> bool: return not screen.is_open())
+
+
 ## D-AUTH gives a player's own body's position authority to the owning peer,
 ## not the server (see the split-authority test below) — so the authoritative
 ## write for a player's position now originates on the client, not the

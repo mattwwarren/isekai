@@ -59,6 +59,7 @@ var rebirths := 0
 var scars := 0
 var upgrade_levels: Dictionary = {}
 var claimed_events: Dictionary = {}
+var rewarded_floors: Dictionary = {}
 var active := false
 
 
@@ -75,6 +76,7 @@ func start_run(seed: int = 0) -> void:
 	scars = 0
 	upgrade_levels = {}
 	claimed_events = {}
+	rewarded_floors = {}
 	changed.emit()
 
 
@@ -87,7 +89,10 @@ func on_floor_built(floor: int) -> void:
 	changed.emit()
 
 
-func on_floor_clear(floor: int, floor_doc: Dictionary = {}) -> void:
+func on_floor_clear(floor: int, floor_doc: Dictionary = {}) -> bool:
+	if rewarded_floors.has(floor):
+		return false
+	rewarded_floors[floor] = true
 	var reward := 1 + floor / 3
 	var miniboss_bonus := 0
 	for event: Dictionary in floor_doc.get("events", []):
@@ -96,6 +101,7 @@ func on_floor_clear(floor: int, floor_doc: Dictionary = {}) -> void:
 	upgrade_points += reward + miniboss_bonus
 	embers += 1 + floor / 5 + miniboss_bonus
 	changed.emit()
+	return true
 
 
 func event_choices(event: Dictionary) -> Array:
@@ -110,8 +116,9 @@ func event_choices(event: Dictionary) -> Array:
 		pool[swap_index] = swapped
 
 	var choices: Array = []
+	var upgrade_limit := 2 if kind == "shop" else 3
 	for definition: Dictionary in pool:
-		if choices.size() >= 3:
+		if choices.size() >= upgrade_limit:
 			break
 		var category := String(definition["category"])
 		var level := int(upgrade_levels.get(String(definition["id"]), 0))
@@ -146,6 +153,21 @@ func event_choices(event: Dictionary) -> Array:
 				}
 			)
 		)
+	if kind == "shop":
+		(
+			choices
+			. append(
+				{
+					"id": "leave",
+					"name": "Leave",
+					"category": "survival",
+					"description": "Keep your resources and leave the shop.",
+					"level": 0,
+					"cost_points": 0,
+					"cost_embers": 0,
+				}
+			)
+		)
 	return choices
 
 
@@ -171,7 +193,7 @@ func choose_event_option(event: Dictionary, choice_id: String, player: PlayerAct
 		player.hp = player.hp_max
 		player.will = player.will_max
 		player.stamina_component.reset()
-	if choice_id != "rest":
+	if choice_id != "rest" and choice_id != "leave":
 		_apply_upgrade(choice_id, player)
 	changed.emit()
 	build_changed.emit()
@@ -184,6 +206,8 @@ func is_event_claimed(event_id: String) -> bool:
 
 func rebirth_options(player: PlayerActor) -> Array:
 	var options: Array = []
+	if player == null:
+		return options
 	if embers > 0:
 		(
 			options
@@ -196,11 +220,13 @@ func rebirth_options(player: PlayerActor) -> Array:
 			)
 		)
 	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
+		var skill_id := String(skill.get("id", ""))
+		var option_id := skill_id if skill_id.begins_with("skill:") else "skill:%s" % skill_id
 		(
 			options
 			. append(
 				{
-					"id": "skill:%s" % String(skill["id"]),
+					"id": option_id,
 					"name": "Let %s fade" % String(skill["name"]),
 					"description":
 					"Sacrifice %.0f proficiency from this skill." % OFFLINE_SKILL_DECAY,
@@ -224,19 +250,24 @@ func rebirth_options(player: PlayerActor) -> Array:
 func rebirth(player: PlayerActor, option_id: String) -> bool:
 	if player == null:
 		return false
+	var valid_option := false
+	for option: Dictionary in rebirth_options(player):
+		if String(option.get("id", "")) == option_id:
+			valid_option = true
+			break
+	if not valid_option:
+		return false
 	if option_id == "ember":
 		if embers <= 0:
 			return false
 		embers -= 1
 	elif option_id.begins_with("skill:"):
-		var skill_id := option_id
-		var exact_skill_id := false
+		var skill_id := option_id.trim_prefix("skill:")
 		for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
-			if String(skill.get("id", "")) == skill_id:
-				exact_skill_id = true
+			var stored_skill_id := String(skill.get("id", ""))
+			if stored_skill_id == option_id or stored_skill_id == skill_id:
+				skill_id = stored_skill_id
 				break
-		if not exact_skill_id:
-			skill_id = option_id.trim_prefix("skill:")
 		if not SkillLedger.sacrifice_skill(player.actor_id, skill_id, OFFLINE_SKILL_DECAY):
 			return false
 	elif option_id == "scar":
@@ -247,6 +278,44 @@ func rebirth(player: PlayerActor, option_id: String) -> bool:
 	apply_to_player(player)
 	changed.emit()
 	return true
+
+
+func snapshot() -> Dictionary:
+	return {
+		"run_seed": run_seed,
+		"current_floor": current_floor,
+		"embers": embers,
+		"upgrade_points": upgrade_points,
+		"rebirths": rebirths,
+		"scars": scars,
+		"upgrade_levels": upgrade_levels.duplicate(true),
+		"claimed_events": claimed_events.duplicate(true),
+		"rewarded_floors": rewarded_floors.duplicate(true),
+		"active": active,
+	}
+
+
+func apply_snapshot(state: Dictionary) -> void:
+	if state.is_empty():
+		return
+	run_seed = int(state.get("run_seed", run_seed))
+	current_floor = int(state.get("current_floor", current_floor))
+	embers = int(state.get("embers", embers))
+	upgrade_points = int(state.get("upgrade_points", upgrade_points))
+	rebirths = int(state.get("rebirths", rebirths))
+	scars = int(state.get("scars", scars))
+	var incoming_levels: Variant = state.get("upgrade_levels", upgrade_levels)
+	if incoming_levels is Dictionary:
+		upgrade_levels = (incoming_levels as Dictionary).duplicate(true)
+	var incoming_claims: Variant = state.get("claimed_events", claimed_events)
+	if incoming_claims is Dictionary:
+		claimed_events = (incoming_claims as Dictionary).duplicate(true)
+	var incoming_rewards: Variant = state.get("rewarded_floors", rewarded_floors)
+	if incoming_rewards is Dictionary:
+		rewarded_floors = (incoming_rewards as Dictionary).duplicate(true)
+	active = bool(state.get("active", active))
+	changed.emit()
+	build_changed.emit()
 
 
 func apply_to_player(player: PlayerActor) -> void:

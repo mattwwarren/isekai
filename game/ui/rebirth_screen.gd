@@ -12,6 +12,10 @@ const PANEL_COLOR := Color(0.14, 0.11, 0.15, 0.99)
 var arena: Arena = null
 var player: PlayerActor = null
 var _buttons: Dictionary = {}
+var _options_override: Array = []
+var _status_label: Label = null
+var _status_override := ""
+var _awaiting_result := false
 
 
 func _ready() -> void:
@@ -23,8 +27,11 @@ func _ready() -> void:
 		viewport.size_changed.connect(_fit_viewport)
 
 
-func open(owner: PlayerActor) -> void:
+func open(owner: PlayerActor, offered_options: Array = []) -> void:
 	player = owner
+	_options_override = offered_options.duplicate(true)
+	_status_override = ""
+	_awaiting_result = false
 	visible = true
 	_rebuild()
 
@@ -32,6 +39,10 @@ func open(owner: PlayerActor) -> void:
 func close() -> void:
 	visible = false
 	_buttons.clear()
+	_options_override.clear()
+	_status_label = null
+	_status_override = ""
+	_awaiting_result = false
 
 
 func is_open() -> bool:
@@ -41,16 +52,38 @@ func is_open() -> bool:
 func options() -> Array:
 	if arena == null or player == null:
 		return []
+	if not _options_override.is_empty():
+		return _options_override
 	return arena.run_state.rebirth_options(player)
 
 
 func choose(option_id: String) -> bool:
-	if not visible or arena == null or player == null:
+	if not visible or arena == null or player == null or _awaiting_result:
 		return false
-	if not arena.complete_rebirth(player, option_id):
+	if not _buttons.has(option_id):
 		return false
-	close()
+	if arena.is_multiplayer_authority():
+		if not arena.complete_rebirth(player, option_id):
+			return false
+		close()
+		return true
+	_awaiting_result = true
+	_set_buttons_disabled(true)
+	arena.request_rebirth_choice.rpc_id(1, player.actor_id, option_id)
 	return true
+
+
+func resolve_choice(accepted: bool, message: String = "") -> void:
+	if not visible:
+		return
+	if accepted:
+		close()
+		return
+	_awaiting_result = false
+	_set_buttons_disabled(false)
+	_status_override = message
+	if _status_label != null:
+		_status_label.text = _status_text()
 
 
 func _unhandled_input(input: InputEvent) -> void:
@@ -102,7 +135,12 @@ func _rebuild() -> void:
 	explanation.size = Vector2(PANEL_SIZE.x - 56.0, 36.0)
 	panel.add_child(explanation)
 
-	var y := 126.0
+	_status_label = _label(_status_text(), 13)
+	_status_label.position = Vector2(28.0, 108.0)
+	_status_label.size = Vector2(PANEL_SIZE.x - 56.0, 20.0)
+	panel.add_child(_status_label)
+
+	var y := 132.0
 	for option: Dictionary in options():
 		var id := String(option.get("id", ""))
 		var button := Button.new()
@@ -120,6 +158,23 @@ func _rebuild() -> void:
 	footer.position = Vector2(28.0, PANEL_SIZE.y - 36.0)
 	footer.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
 	panel.add_child(footer)
+
+
+func _status_text() -> String:
+	if not _status_override.is_empty():
+		return _status_override
+	if arena == null:
+		return ""
+	return "Floor %d   •   %d point(s)   •   %d ember(s)" % [
+		arena.floor_index,
+		arena.run_state.upgrade_points,
+		arena.run_state.embers,
+	]
+
+
+func _set_buttons_disabled(disabled: bool) -> void:
+	for button: Button in _buttons.values():
+		button.disabled = disabled
 
 
 func _label(text: String, font_size: int) -> Label:
