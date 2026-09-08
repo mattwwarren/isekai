@@ -32,10 +32,12 @@ const _GAP_PX := 40.0
 const _OVERLAP_PX := 8.0
 const _WALL_HALF_PX := 12.0
 const _WALL_LENGTH_PX := 400.0
-## Past the push-out's own single step (two 24px squares' combined half-extent,
-## `half_extent() * 2.0` == 24px) from the enemy's default `_GAP_PX` position --
-## close enough that an unchecked push-out step lands the body inside it.
-const _WALL_BEHIND_PUSH_OUT_X := 72.0
+## Centered on where the roll-direction push-out step lands from
+## `_wall_adjacent_overlap_start()` -- close enough that a push-out step along
+## the roll direction (two 24px squares' combined half-extent,
+## `half_extent() * 2.0` == 24px) lands inside the wall, forcing the fallback
+## direction to be the one that actually clears the overlap.
+const _WALL_BEHIND_PUSH_OUT_X := 64.0
 ## Somewhere else entirely, for the cases that want no second body in the way.
 const _OFFSCREEN := Vector2(0.0, -600.0)
 const _MOVEMENT_ACTIONS := ["move_left", "move_right", "move_up", "move_down"]
@@ -127,17 +129,33 @@ func test_a_dodge_that_ends_still_overlapping_is_pushed_to_the_nearest_clear_spo
 ## The push-out step only ever queried the ACTOR layer, so a body wedged
 ## against another one right in front of a wall could be pushed through it
 ## (#86). Sandwiches the enemy between the player's push direction and a wall
-## close enough that the push-out's single 24px step would land inside it if
-## the wall were never checked.
+## close enough that a push-out step along the roll direction lands inside it,
+## so the case only reads true if the fallback direction actually clears the
+## overlap on its own.
+##
+## Offset from the enemy rather than placed exactly on top of it: two bodies
+## at the same point read "away from the other" as `Vector2.RIGHT` by
+## default, which for a rightward roll would make the fallback direction
+## alias the primary one and leave the wall check untested (#86 cycle 3).
+## Offsetting the start makes "away" point left -- unmistakably a different
+## direction from the roll -- so this case actually exercises the fallback
+## path succeeding, rather than depending on `move_and_slide()`'s own
+## depenetration to make the assertion pass regardless of what the push-out
+## logic did.
 func test_a_dodge_push_out_does_not_cross_a_wall_behind_the_body_it_clears() -> void:
 	var wall := _add_wall(Vector2(_WALL_BEHIND_PUSH_OUT_X, 0.0))
 	_player.verb_controller.verb_params.dodge.window_ms = _SHORT_WINDOW_MS
 	await _build_up_speed(_player, Vector2.RIGHT)
 	_player.verb_controller.resolve("dodge", {})
-	_player.global_position = _enemy.global_position
+	_player.global_position = Vector2(_GAP_PX - _OVERLAP_PX, 0.0)
 	_player.movement_component.hard_stop()
 
-	await _drive_through_window(_player, Vector2.ZERO)
+	# Reads the outcome the instant the window's own restore frame runs,
+	# before any extra physics ticks give `move_and_slide()` room to shove the
+	# two bodies apart on its own -- which is what let this case pass before
+	# even while `_resolve_dodge_overlap()` logged a `push_warning` (#86 cycle
+	# 3 round 3).
+	await _drive_until_restore(_player, Vector2.ZERO)
 
 	(
 		assert_float(_player.global_position.x)
@@ -233,6 +251,23 @@ func _drive_through_window(actor: Actor, direction: Vector2) -> void:
 	for _extra in _RESTORE_FRAMES:
 		_hold_movement(actor, direction)
 		await get_tree().physics_frame
+	_release_movement()
+	actor.movement_component.input_direction = Vector2.ZERO
+
+
+## Like `_drive_through_window`, but stops one frame after the window closes
+## instead of driving `_RESTORE_FRAMES` further -- so an assertion right after
+## reads `_resolve_dodge_overlap()`'s own outcome on the restore frame, not
+## whatever `move_and_slide()` does to two still-overlapping bodies over the
+## next few frames on its own.
+func _drive_until_restore(actor: Actor, direction: Vector2) -> void:
+	var frames := 0
+	while actor.is_iframe_active() and frames < _MAX_DRIVE_FRAMES:
+		_hold_movement(actor, direction)
+		await get_tree().physics_frame
+		frames += 1
+	_hold_movement(actor, direction)
+	await get_tree().physics_frame
 	_release_movement()
 	actor.movement_component.input_direction = Vector2.ZERO
 
