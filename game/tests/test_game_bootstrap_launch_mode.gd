@@ -50,9 +50,7 @@ func test_realtime_flag_keeps_the_original_clock_for_playtest_bots() -> void:
 
 
 func test_turn_based_flag_can_restore_the_readable_battle_clock() -> void:
-	var parsed := GameBootstrap.parse_launch_mode(
-		PackedStringArray(["--realtime", "--turn-based"])
-	)
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--realtime", "--turn-based"]))
 	assert_bool(parsed["turn_based"]).is_true()
 
 

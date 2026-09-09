@@ -41,11 +41,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	var active := (
-		arena != null
-		and player != null
-		and arena.turn_controller.is_combat_for(player)
-	)
+	var active := arena != null and player != null and arena.turn_controller.is_combat_for(player)
 	if not active:
 		visible = false
 		_social_open = false
@@ -86,8 +82,7 @@ func refresh() -> void:
 		else:
 			intent = "YOUR TURN — choose an action"
 	_status.text = (
-		"TURN %d  •  %s  •  target: %s"
-		% [arena.turn_controller.turn_index, intent, target_name]
+		"TURN %d  •  %s  •  target: %s" % [arena.turn_controller.turn_index, intent, target_name]
 	)
 	for button: Button in _buttons.values():
 		button.disabled = not enabled

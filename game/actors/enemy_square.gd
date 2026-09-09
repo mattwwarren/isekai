@@ -123,9 +123,7 @@ func resolve_turn_attack() -> Dictionary:
 		cancel_turn_attack()
 		return {}
 	var shape := next_shape
-	var event := verb_controller.resolve_turn(
-		"strike", {"target": target, "shape": shape}
-	)
+	var event := verb_controller.resolve_turn("strike", {"target": target, "shape": shape})
 	next_shape = Attack.SHAPE_SWING if shape == Attack.SHAPE_SWEEP else Attack.SHAPE_SWEEP
 	current_tier = 0
 	_enter(State.IDLE)

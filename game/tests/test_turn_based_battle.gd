@@ -100,9 +100,7 @@ func test_action_panel_exposes_talk_and_each_social_verb_by_name() -> void:
 
 	assert_bool(menu.is_open()).is_true()
 	assert_array(menu.main_actions()).is_equal(["strike", "observe", "dodge", "block", "jump"])
-	assert_array(menu.social_actions()).is_equal(
-		["persuade", "intimidate", "deceive", "soothe"]
-	)
+	assert_array(menu.social_actions()).is_equal(["persuade", "intimidate", "deceive", "soothe"])
 
 	menu._toggle_social()
 	assert_bool(menu.is_talk_open()).is_true()

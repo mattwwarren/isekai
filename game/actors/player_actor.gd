@@ -133,9 +133,7 @@ func _physics_process(_delta: float) -> void:
 		movement_component.hard_stop()
 		return
 	var arena := Arena.containing(self)
-	var turn_based_combat := (
-		arena != null and arena.turn_controller.is_combat_for(self)
-	)
+	var turn_based_combat := arena != null and arena.turn_controller.is_combat_for(self)
 	if turn_based_combat:
 		if not arena.turn_controller.is_player_turn(self):
 			movement_component.input_direction = Vector2.ZERO
