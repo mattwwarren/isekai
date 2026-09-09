@@ -29,15 +29,14 @@ from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
-from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta
 from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import credit_service, link_service, mining_service
-from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.integration.conftest import GrantSkillFactory
 from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
 
 CROWD = "crowd_intimidate"
@@ -156,25 +155,6 @@ def _crossing_run(actor: str) -> list[Event]:
     ]
 
 
-async def _grant_row(session: AsyncSession, actor: str, skill_id: str) -> GrantedSkill:
-    row = GrantedSkill(
-        id=skill_id,
-        actor=actor,
-        skill_json=make_skill_doc(
-            id=skill_id,
-            name="Tide Step",
-            trigger=CROWD,
-            provenance={"motif_id": CROWD, "event_ids": ["event:1"], "prompt_hash": "sha256:8f1c0b2d4e6a7931"},
-        ),
-        motif_id=CROWD,
-        crossing_json={},
-        prompt_hash="sha256:8f1c0b2d4e6a7931",
-    )
-    session.add(row)
-    await session.commit()
-    return row
-
-
 @pytest.fixture(autouse=True)
 def fresh_link_state() -> Generator[None]:
     """The delivery cache is process-lifetime state; a test must not inherit another's."""
@@ -247,11 +227,16 @@ class TestPipelineOrder:
 
 class TestGrantsReturned:
     async def test_a_granted_skill_comes_back_as_an_actor_skill_pair(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         assert crowd_engine is not None
         monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
-        await _grant_row(session, actor, "skill:tide-step")
+        await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
 
         granted = await link_service.ingest_events(session, _crossing_run(actor))
 
@@ -259,11 +244,16 @@ class TestGrantsReturned:
         assert isinstance(granted[0][1], Skill)
 
     async def test_a_repeat_call_does_not_re_offer_a_grant_already_dispatched(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         assert crowd_engine is not None
         monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
-        await _grant_row(session, actor, "skill:tide-step")
+        await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
 
         first = await link_service.ingest_events(session, _crossing_run(actor))
         link_service.record_dispatch(actor, link_service.next_seq(), first[0][1].id)
@@ -276,12 +266,13 @@ class TestGrantsReturned:
         session: AsyncSession,
         crowd_engine: MotifEngine,
         actor_factory: Callable[[], str],
+        grant_skill: GrantSkillFactory,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         assert crowd_engine is not None
         monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
         mine, theirs = actor_factory(), actor_factory()
-        await _grant_row(session, theirs, "skill:their-step")
+        await grant_skill(theirs, id="skill:their-step", motif_id=CROWD)
 
         granted = await link_service.ingest_events(session, _crossing_run(mine))
 
@@ -290,11 +281,16 @@ class TestGrantsReturned:
 
 class TestAckCoverageGatesDelivery:
     async def test_a_dispatched_grant_is_not_sent_until_an_ack_covers_its_seq(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         assert crowd_engine is not None
         monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
-        await _grant_row(session, actor, "skill:tide-step")
+        await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
         await link_service.ingest_events(session, _crossing_run(actor))
         seq = link_service.next_seq()
         link_service.record_dispatch(actor, seq, "skill:tide-step")
@@ -306,11 +302,16 @@ class TestAckCoverageGatesDelivery:
         assert await link_service.undelivered_grants(session, [actor]) == []
 
     async def test_an_ack_short_of_the_grants_seq_leaves_it_undelivered(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         assert crowd_engine is not None
         monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
-        await _grant_row(session, actor, "skill:tide-step")
+        await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
         await link_service.ingest_events(session, _crossing_run(actor))
         earlier = link_service.next_seq()
         seq = link_service.next_seq()
@@ -604,10 +605,14 @@ class TestSkillsFiredCredit:
         return make_event(actor=actor, verb=Verb.DODGE, skills_fired=skill_ids)
 
     async def test_an_events_skills_fired_ids_credit_the_named_skills(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor: str,
+        grant_skill: GrantSkillFactory,
     ) -> None:
         assert crowd_engine is not None
-        skill = await _grant_row(session, actor, "skill:tide-step")
+        skill = await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
 
         await link_service.ingest_events(session, [self._fire_event(actor, ["skill:tide-step"])])
 
@@ -615,10 +620,14 @@ class TestSkillsFiredCredit:
         assert skill.use_count > 0.0
 
     async def test_an_event_with_no_skills_fired_credits_nothing_new_via_that_path(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor: str,
+        grant_skill: GrantSkillFactory,
     ) -> None:
         assert crowd_engine is not None
-        skill = await _grant_row(session, actor, "skill:tide-step")
+        skill = await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
 
         await link_service.ingest_events(session, [self._fire_event(actor, [])])
 
@@ -626,10 +635,14 @@ class TestSkillsFiredCredit:
         assert skill.use_count == pytest.approx(0.0)
 
     async def test_a_skill_id_this_world_never_granted_is_ignored_rather_than_an_error(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor: str,
+        grant_skill: GrantSkillFactory,
     ) -> None:
         assert crowd_engine is not None
-        skill = await _grant_row(session, actor, "skill:tide-step")
+        skill = await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
 
         await link_service.ingest_events(session, [self._fire_event(actor, ["skill:never-granted"])])
 
@@ -637,14 +650,18 @@ class TestSkillsFiredCredit:
         assert skill.use_count == pytest.approx(0.0)
 
     async def test_a_replayed_events_skills_fired_does_not_double_credit(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor: str,
+        grant_skill: GrantSkillFactory,
     ) -> None:
         """The link buffer is at-least-once: a lost ack replays the identical
         batch. ``credited_events`` is what keeps the second delivery from paying
         out again, the same filter the teaching step above already relies on.
         """
         assert crowd_engine is not None
-        skill = await _grant_row(session, actor, "skill:tide-step")
+        skill = await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
         events = [self._fire_event(actor, ["skill:tide-step"])]
 
         await link_service.ingest_events(session, events)
@@ -657,12 +674,16 @@ class TestSkillsFiredCredit:
         assert skill.use_count == pytest.approx(after_first)
 
     async def test_another_actors_grant_is_never_credited_by_this_actors_fire(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor_factory: Callable[[], str]
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor_factory: Callable[[], str],
+        grant_skill: GrantSkillFactory,
     ) -> None:
         assert crowd_engine is not None
         mine, theirs = actor_factory(), actor_factory()
-        my_skill = await _grant_row(session, mine, "skill:mine")
-        their_skill = await _grant_row(session, theirs, "skill:theirs")
+        my_skill = await grant_skill(mine, id="skill:mine", motif_id=CROWD)
+        their_skill = await grant_skill(theirs, id="skill:theirs", motif_id=CROWD)
 
         await link_service.ingest_events(session, [self._fire_event(mine, ["skill:mine", "skill:theirs"])])
 
@@ -672,7 +693,11 @@ class TestSkillsFiredCredit:
         assert their_skill.use_count == pytest.approx(0.0)
 
     async def test_naming_a_skill_the_firing_actor_does_not_own_credits_nothing(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor_factory: Callable[[], str]
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor_factory: Callable[[], str],
+        grant_skill: GrantSkillFactory,
     ) -> None:
         """A fire is keyed on ``(actor, motif_id)``, so an id belonging to
         somebody else would otherwise resolve to *this* actor's own skill on the
@@ -680,8 +705,8 @@ class TestSkillsFiredCredit:
         """
         assert crowd_engine is not None
         mine, theirs = actor_factory(), actor_factory()
-        my_skill = await _grant_row(session, mine, "skill:mine")
-        await _grant_row(session, theirs, "skill:theirs")
+        my_skill = await grant_skill(mine, id="skill:mine", motif_id=CROWD)
+        await grant_skill(theirs, id="skill:theirs", motif_id=CROWD)
 
         await link_service.ingest_events(session, [self._fire_event(mine, ["skill:theirs"])])
 
