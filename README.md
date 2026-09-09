@@ -107,16 +107,21 @@ Both desktop clients can connect with `--connect`; the same binaries can host a
 listen server with `-- --server`. CI repeats both exports on every pull request
 and push to `main`, then uploads them as the `desktop-builds` artifact.
 
-The Android preset uses the prebuilt APK template, arm64, landscape, the Godot
-4.7.2 default minimum SDK, and Internet permission. Set the Android-only
-project-setting override before exporting so a phone can join a LAN or
-WireGuard host without a command line:
+The Android preset is intentionally export-only, using the prebuilt APK
+template, arm64, landscape, the Godot 4.7.2 default minimum SDK, and Internet
+permission. Set the Android-only project-setting override before exporting so a
+phone can join a LAN or WireGuard host without a command line:
 
 ```
 [isekai]
 default_connect_host.android="192.168.1.50"
 default_connect_port.android=7777
 ```
+
+Android export also needs a compatible Java SDK and Android SDK with
+`platform-tools` and `build-tools` configured in Godot's Editor Settings; the
+prebuilt template avoids a Gradle build but Godot still uses those signing
+tools.
 
 Keep a personal address out of commits. For a local debug APK, configure a
 debug keystore outside the repository and pass its values through

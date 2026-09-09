@@ -34,6 +34,7 @@ func test_android_preset_is_a_landscape_arm64_client_with_network_access() -> vo
 	var config := _load_presets()
 	assert_str(config.get_value("preset.2", "name", "")).is_equal("Android")
 	assert_str(config.get_value("preset.2", "platform", "")).is_equal("Android")
+	assert_bool(bool(config.get_value("preset.2", "runnable", true))).is_false()
 	(
 		assert_bool(bool(config.get_value("preset.2.options", "architectures/arm64-v8a", false)))
 		. is_true()
