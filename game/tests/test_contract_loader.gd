@@ -112,6 +112,7 @@ func test_enums_mirror_the_schema() -> void:
 		["condition_op", ContractLoader.condition_ops()],
 		["effect_form", ContractLoader.effect_forms()],
 		["room_kind", ContractLoader.room_kinds()],
+		["floor_event_kind", ContractLoader.floor_event_kinds()],
 		["actor_kind", ContractLoader.actor_kinds()],
 		["rumor_about", ContractLoader.rumor_abouts()],
 	]

@@ -18,6 +18,7 @@ const DEFAULT_WORLD_ID := "world-1"
 ## a suite can assert the defaults without loading the bot.
 const DEFAULT_BOT_FRAMES := 3600
 const DEFAULT_BOT_SEED := 1
+const DEFAULT_RUN_SEED := 0
 const BOT_SCRIPT := "res://tools/bot/dodge_bot.gd"
 const DODGE_BOT := "dodge"
 const ORACLE_TOKEN_ENV := "ISEKAI_ORACLE_TOKEN"
@@ -25,6 +26,7 @@ const ORACLE_TOKEN_ENV := "ISEKAI_ORACLE_TOKEN"
 var arena: Arena = null
 
 var _mode := LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
+var _debug_categories: Array = []
 
 
 ## Pure so the three modes can be asserted without binding a socket.
@@ -43,7 +45,9 @@ var _mode := LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
 ## `--bot=<name>` attaches a scripted player to whatever mode was chosen rather
 ## than being a mode of its own — the C6 loop is a headless server that also
 ## drives its own body — with `--bot-frames=` and `--bot-seed=` fixing how long
-## it plays and how it breaks its own ties.
+## it plays and how it breaks its own ties. `--max-stats` is the local
+## playground shortcut; `--max=` accepts a comma-separated subset, `--floor=`
+## starts at a selected floor and `--seed=` makes an offline run reproducible.
 static func parse_launch_mode(
 	args: PackedStringArray, environment_token: String = ""
 ) -> Dictionary:
@@ -57,6 +61,10 @@ static func parse_launch_mode(
 		"bot": "",
 		"bot_frames": DEFAULT_BOT_FRAMES,
 		"bot_seed": DEFAULT_BOT_SEED,
+		"run_seed": DEFAULT_RUN_SEED,
+		"max_categories": [],
+		"floor": 0,
+		"turn_based": true,
 	}
 	for arg in args:
 		if arg == "--server":
@@ -83,6 +91,18 @@ static func parse_launch_mode(
 			parsed["bot_seed"] = int(arg.trim_prefix("--bot-seed="))
 		elif arg.begins_with("--bot="):
 			parsed["bot"] = arg.trim_prefix("--bot=")
+		elif arg.begins_with("--seed="):
+			parsed["run_seed"] = int(arg.trim_prefix("--seed="))
+		elif arg == "--max-stats" or arg == "--chaos":
+			parsed["max_categories"] = DebugLoadout.ALL_CATEGORIES.duplicate()
+		elif arg.begins_with("--max="):
+			parsed["max_categories"] = DebugLoadout.parse_categories(arg.trim_prefix("--max="))
+		elif arg.begins_with("--floor="):
+			parsed["floor"] = int(arg.trim_prefix("--floor="))
+		elif arg == "--turn-based":
+			parsed["turn_based"] = true
+		elif arg == "--realtime":
+			parsed["turn_based"] = false
 	return parsed
 
 
@@ -100,9 +120,15 @@ func _ready() -> void:
 		OS.get_cmdline_user_args(), OS.get_environment(ORACLE_TOKEN_ENV)
 	)
 	_mode = parsed["mode"]
+	_debug_categories = parsed["max_categories"]
 	arena = load(ARENA_SCENE).instantiate()
 	add_child(arena)
-	arena.floor_loader.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
+	arena.turn_controller.enabled = bool(parsed["turn_based"])
+	arena.run_state.start_run(int(parsed["run_seed"]))
+	arena.floor_index = maxi(0, int(parsed["floor"]))
+	arena.floor_loader.configure(
+		parsed["oracle"], parsed["world"], parsed["oracle_token"], arena.run_state.run_seed
+	)
 	# The same oracle, world and token: a floor and a decay debt are two questions
 	# for one service, so a launch that reaches one reaches both.
 	arena.decay_client.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
@@ -135,6 +161,7 @@ func _start_bot(parsed: Dictionary) -> void:
 	if body == null:
 		push_error("bot: no body to drive")
 		return
+	_apply_debug_loadout(body)
 	var bot: Node = load(BOT_SCRIPT).new()
 	bot.name = "DodgeBot"
 	bot.actor = body
@@ -157,7 +184,7 @@ func _start_server(port: int) -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	if _mode == LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT:
-		arena.spawn_player(multiplayer.get_unique_id())
+		_apply_debug_loadout(arena.spawn_player(multiplayer.get_unique_id()))
 
 
 func _start_client(host: String, port: int) -> void:
@@ -170,8 +197,25 @@ func _start_client(host: String, port: int) -> void:
 
 
 func _on_peer_connected(peer_id: int) -> void:
+	# The playground loadout is a local host/bot convenience. Do not silently
+	# grant it to a remote player whose client was not launched with the flag.
 	arena.spawn_player(peer_id)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	arena.despawn_player(peer_id)
+
+
+## Opt-in only. This is deliberately applied after the body has spawned, since
+## each actor/component duplicates its resources in `_ready()` and a debug
+## mutation before that point would be overwritten by the duplicate.
+func _apply_debug_loadout(body: Actor) -> void:
+	if body == null or _debug_categories.is_empty() or not body is PlayerActor:
+		return
+	var active := DebugLoadout.apply(body as PlayerActor, _debug_categories)
+	print(
+		(
+			"PLAYGROUND_MAX categories=%s floor=%d"
+			% [DebugLoadout.display_name(active), arena.floor_index]
+		)
+	)

@@ -173,6 +173,8 @@ def _fill_missing_fields(
     future reader which rooms or personas gained values.
     """
     changed = False
+    events_missing = "events" not in document
+    changed = changed or events_missing
     filled_room_ids: list[str] = []
     filled_persona_ids: list[str] = []
 
@@ -202,8 +204,19 @@ def _fill_missing_fields(
         "filled_room_ids": filled_room_ids,
         "filled_persona_ids": filled_persona_ids,
         "boss_filled": boss_filled,
+        "events_filled": events_missing,
     }
-    return {**document, "rooms": rooms, "personas": people, "boss": boss}, True, delta
+    return (
+        {
+            **document,
+            "rooms": rooms,
+            "personas": people,
+            "boss": boss,
+            "events": document.get("events", []),
+        },
+        True,
+        delta,
+    )
 
 
 async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:

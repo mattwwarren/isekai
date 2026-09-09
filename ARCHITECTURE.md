@@ -33,8 +33,11 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ### D-FLOOR — Oracle generates one floor ahead
 Floor documents are data: a seeded room graph, roster, NPC personas, and a
-boss. The oracle produces floor N+1 while the player is on floor N. Godot only
-instantiates floor documents; it never generates them.
+boss. In a connected run the oracle produces floor N+1 while the player is on
+floor N, and Godot only instantiates the validated document. The local
+mechanics playground has a deliberately bounded, deterministic mirror for
+floor 3 onward so it remains playable without an oracle; that mirror is not an
+online source of truth and is never used when `--oracle` is configured.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ### D-NPC — NPCs run the player's engine
@@ -151,6 +154,10 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 Death computes a decay debt scaled by floor depth. The player chooses how to
 distribute that debt across skills, or resets instead. Skills that fall below
 a floor go dormant and re-earn proficiency faster than normal.
+In the offline mechanics playground, where no oracle can own that debt, the
+same fork is represented by spending an ember, sacrificing proficiency from one
+LLM skill, or taking a per-run scar; the connected path keeps the oracle-owned
+decay flow above.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ## Project scope & identity

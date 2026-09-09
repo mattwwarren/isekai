@@ -101,6 +101,9 @@ properties/26/replication_mode = 1
 properties/27/path = NodePath(".:last_skill_stamina_gate_fail_id")
 properties/27/spawn = true
 properties/27/replication_mode = 1
+properties/28/path = NodePath(".:death_words_stamp_at_ms")
+properties/28/spawn = true
+properties/28/replication_mode = 1
 
 [node name="NPCSquare" type="CharacterBody2D" unique_id=465637882]
 script = ExtResource("1_npc01")

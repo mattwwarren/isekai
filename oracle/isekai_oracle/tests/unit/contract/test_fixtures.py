@@ -127,6 +127,7 @@ MIRRORED_ENUMS = [
     (common.MotifKind, "motif_kind"),
     (common.ConditionOp, "condition_op"),
     (common.RoomKind, "room_kind"),
+    (common.FloorEventKind, "floor_event_kind"),
     (common.ActorKind, "actor_kind"),
     (common.RumorAbout, "rumor_about"),
 ]

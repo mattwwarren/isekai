@@ -19,6 +19,14 @@ func before_test() -> void:
 	_player = auto_free(TestSupport.make_player())
 	_arena.actors.add_child(_player, true)
 	_player.global_position = Vector2.ZERO
+	# The evaluator now refuses to clear the empty pre-load arena. Load the real
+	# opening floor, then remove its fixture actors so these tests still control
+	# the exact hostile set they are asserting on.
+	_arena.floor_loader.load_floor(0)
+	for child in _arena.actors.get_children():
+		if child is not PlayerActor:
+			_arena.actors.remove_child(child)
+			child.free()
 
 
 func after_test() -> void:

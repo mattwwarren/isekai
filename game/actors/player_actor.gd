@@ -22,12 +22,23 @@ const WEDGE_ANGLES := {
 ## nothing a cancel rather than a coin flip between two wedges.
 const SOCIAL_AIM_DEAD_ZONE := 0.2
 const RECONCILE_EPSILON := 24.0
+## One board-sized step makes WASD a legible movement decision while a hostile
+## is engaged. Outside battle, the existing acceleration/friction movement stays
+## untouched.
+const TURN_MOVE_STEP_PX := 32.0
 ## Whose square this is has to be legible at a glance, so the player's fill is
 ## an identity rather than a disposition reading like every other body's.
 const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
 const CAMERA_SMOOTHING_SPEED := 8.0
 ## How much of the viewport's width the current room is framed to cover.
 const ROOM_FILL_FRACTION := 0.8
+## A room-sized camera is useful once rooms become larger than the viewport, but
+## the opening rooms are intentionally small. Without these bounds a 6x6 entry
+## room magnifies to nearly 5x and hides the adjacent approach that can carry a
+## hostile. Keep at least a normal 1:1 view while exploring, and never zoom so
+## far out that a large room becomes unreadable.
+const CAMERA_MIN_ZOOM := 0.75
+const CAMERA_MAX_ZOOM := 1.0
 ## How far ahead of the body the view sits, as a share of the viewport — so what
 ## the player is walking into is on screen before they reach it.
 const CAMERA_LEAD_FACTOR := 0.2
@@ -71,6 +82,7 @@ var decay_seq := 0
 
 var _predicted_position := Vector2.ZERO
 var _social_wedge := ""
+var _turn_move_held := false
 var _decay_seq_seen := 0
 ## Open from the frame the death is noticed until the frame the respawn has
 ## actually moved the body. Local to the owning peer: the beat is a screen, and
@@ -91,6 +103,10 @@ func _ready() -> void:
 		_attach_warp_menu()
 		_attach_decay_screen()
 		_attach_death_overlay()
+		_attach_run_event_screen()
+		_attach_rebirth_screen()
+		_attach_build_screen()
+		_attach_battle_action_menu()
 
 
 func _physics_process(_delta: float) -> void:
@@ -99,15 +115,48 @@ func _physics_process(_delta: float) -> void:
 		return
 	_watch_decay_debt()
 	_watch_death_beat()
+	_update_camera_zoom()
 	# A player choosing what to lose is not also dodging, and neither is one who
 	# is dead. The gate is here rather than inside each poll so movement stops
 	# too: the body standing still is what makes either read as a pause rather
 	# than an overlay. `_death_beat_holding` outlives `is_dead` by the frames a
 	# cross-floor respawn spends loading, which is exactly the window where a
 	# still-frozen screen must not accept a movement key.
-	if is_dead or _death_beat_holding or is_decay_screen_open():
+	if (
+		is_dead
+		or _death_beat_holding
+		or is_decay_screen_open()
+		or is_run_event_screen_open()
+		or is_rebirth_screen_open()
+	):
 		movement_component.input_direction = Vector2.ZERO
+		movement_component.hard_stop()
 		return
+	var arena := Arena.containing(self)
+	var turn_based_combat := arena != null and arena.turn_controller.is_combat_for(self)
+	if turn_based_combat:
+		if not arena.turn_controller.is_player_turn(self):
+			movement_component.input_direction = Vector2.ZERO
+			movement_component.hard_stop()
+			return
+		# The radial is the real-time control. The action panel below it is the
+		# readable turn-based control, so never let a held Q leave a stale wedge.
+		social_menu_open = false
+		movement_component.input_direction = Vector2.ZERO
+		if _poll_turn_move():
+			_predicted_position = position
+			return
+		var battle_menu := battle_action_menu()
+		# The visible buttons own their mouse/key actions. Skipping the low-level
+		# polling while the panel is present prevents a left click on Strike from
+		# resolving once through the button and once through InputMap.
+		if battle_menu != null and battle_menu.is_open():
+			_predicted_position = position
+			return
+		_poll_verbs(true)
+		_predicted_position = position
+		return
+	_turn_move_held = false
 	social_menu_open = is_social_menu_held()
 	var direction := Vector2.ZERO if social_menu_open else _movement_input()
 	movement_component.input_direction = direction
@@ -127,6 +176,19 @@ static func zoom_for_room_width(
 	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
 ) -> float:
 	return fill_fraction * viewport_width_px / room_width_px
+
+
+## The raw room-fit rule is still useful as a design measurement, but it cannot
+## be the live exploration rule: small entry rooms would make the player blind
+## to the next approach. The bounded value is what the camera actually uses.
+static func bounded_zoom_for_room_width(
+	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
+) -> float:
+	return clampf(
+		zoom_for_room_width(room_width_px, viewport_width_px, fill_fraction),
+		CAMERA_MIN_ZOOM,
+		CAMERA_MAX_ZOOM
+	)
 
 
 ## How far off centre the view sits, in world units. The lead is stated as a
@@ -169,6 +231,12 @@ func is_targetable() -> bool:
 	return not is_dead
 
 
+## A player's corpse remains for the death beat and stands back up, so it does
+## not use the short non-player fade.
+func death_fade_ms() -> float:
+	return 0.0
+
+
 ## Built here rather than baked into `player_actor.tscn`: the scene is
 ## replicated to every peer, so a camera in it would ride each remote copy too
 ## and which body the view followed would come down to spawn order.
@@ -179,12 +247,29 @@ func _attach_local_camera() -> void:
 	camera.position_smoothing_speed = CAMERA_SMOOTHING_SPEED
 	camera.zoom = (
 		Vector2.ONE
-		* zoom_for_room_width(_room_half_extents_px().x * 2.0, get_viewport_rect().size.x)
+		* bounded_zoom_for_room_width(_room_half_extents_px().x * 2.0, get_viewport_rect().size.x)
 	)
 	add_child(camera)
 	# Only ever after the camera is in the tree — a Camera2D cannot make itself
 	# current before it has a viewport to be current in.
 	camera.make_current()
+
+
+## Re-reads the room geometry every physics tick. The initial camera is attached
+## before the floor document is built, so its first zoom necessarily uses the
+## placeholder fallback; this is the live-floor handoff that closes #69.
+func _update_camera_zoom() -> void:
+	var camera := get_node_or_null("Camera2D") as Camera2D
+	if camera == null:
+		return
+	var room_width := _room_half_extents_px().x * 2.0
+	if room_width <= 0.0:
+		return
+	var viewport_width := get_viewport_rect().size.x
+	if viewport_width <= 0.0:
+		return
+	var zoom := bounded_zoom_for_room_width(room_width, viewport_width)
+	camera.zoom = Vector2.ONE * zoom
 
 
 ## Same reasoning as the camera above, for the same reason: a reveal that rode
@@ -270,12 +355,83 @@ func _attach_death_overlay() -> void:
 	add_child(layer)
 
 
+func _attach_run_event_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "RunEventLayer"
+	var screen := RunEventScreen.new()
+	screen.name = "RunEventScreen"
+	screen.arena = Arena.containing(self)
+	layer.add_child(screen)
+	add_child(layer)
+
+
+func _attach_rebirth_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "RebirthLayer"
+	var screen := RebirthScreen.new()
+	screen.name = "RebirthScreen"
+	screen.arena = Arena.containing(self)
+	layer.add_child(screen)
+	add_child(layer)
+
+
+func _attach_build_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "BuildLayer"
+	var screen := BuildScreen.new()
+	screen.name = "BuildScreen"
+	screen.arena = Arena.containing(self)
+	screen.player = self
+	layer.add_child(screen)
+	add_child(layer)
+
+
+## The readable battle controls live on a CanvasLayer for the same reason as
+## BuildScreen: a panel parented directly to this square would move with the
+## camera. It is attached only to the local player, never to replicated copies.
+func _attach_battle_action_menu() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "BattleActionLayer"
+	var menu := BattleActionMenu.new()
+	menu.name = "BattleActionMenu"
+	menu.arena = Arena.containing(self)
+	menu.player = self
+	layer.add_child(menu)
+	add_child(layer)
+
+
 func decay_screen() -> DecayScreen:
 	return get_node_or_null("DecayLayer/DecayScreen") as DecayScreen
 
 
 func death_overlay() -> DeathOverlay:
 	return get_node_or_null("DeathLayer/DeathOverlay") as DeathOverlay
+
+
+func run_event_screen() -> RunEventScreen:
+	return get_node_or_null("RunEventLayer/RunEventScreen") as RunEventScreen
+
+
+func rebirth_screen() -> RebirthScreen:
+	return get_node_or_null("RebirthLayer/RebirthScreen") as RebirthScreen
+
+
+func build_screen() -> BuildScreen:
+	return get_node_or_null("BuildLayer/BuildScreen") as BuildScreen
+
+
+func battle_action_menu() -> BattleActionMenu:
+	return get_node_or_null("BattleActionLayer/BattleActionMenu") as BattleActionMenu
+
+
+func is_run_event_screen_open() -> bool:
+	var screen := run_event_screen()
+	return screen != null and screen.is_open()
+
+
+func is_rebirth_screen_open() -> bool:
+	var screen := rebirth_screen()
+	return screen != null and screen.is_open()
 
 
 ## The beat, as two edges rather than as a duration: the frame the death is
@@ -403,7 +559,44 @@ func _movement_input() -> Vector2:
 	return Input.get_vector("move_left", "move_right", "move_up", "move_down")
 
 
-func _poll_verbs() -> void:
+## One discrete move during turn-based combat. The held-direction latch makes a
+## key press one action even if the player keeps it down while the enemy response
+## and its next telegraph are being shown.
+func _poll_turn_move() -> bool:
+	var direction := _movement_input()
+	if direction.is_zero_approx():
+		_turn_move_held = false
+		return false
+	if _turn_move_held:
+		return false
+	_turn_move_held = true
+	facing_direction = direction.normalized()
+	movement_component.turn_step(direction, TURN_MOVE_STEP_PX)
+	var arena := Arena.containing(self)
+	if arena != null:
+		arena.turn_controller.player_move_resolved(self)
+	return true
+
+
+func request_battle_action(verb: String) -> void:
+	if not VerbController.TARGETED_VERBS.has(verb):
+		if verb not in ["dodge", "block", "jump"]:
+			return
+	var aim := {}
+	if VerbController.TARGETED_VERBS.has(verb):
+		if multiplayer.has_multiplayer_peer():
+			aim["target_path"] = _aimed_target_path(verb)
+		else:
+			# Unit fixtures have no SceneMultiplayer path resolver. Keep the same
+			# target query, but pass its object directly to the local authority.
+			aim["target"] = aimed_target_for_verb(verb)
+	if multiplayer.has_multiplayer_peer():
+		verb_controller.request_verb.rpc_id(1, verb, aim)
+	else:
+		verb_controller.resolve(verb, aim)
+
+
+func _poll_verbs(skip_social := false) -> void:
 	if Input.is_action_just_pressed("dodge"):
 		open_iframes(verb_controller.verb_params.dodge.window_ms)
 		# The same predicted dual-write as the i-frames beside it, for the same
@@ -412,19 +605,20 @@ func _poll_verbs() -> void:
 		# write lands moments later and may re-arm the trail once; that is the
 		# existing D-AUTH prediction exception, not new state to suppress it.
 		last_dodge_at_ms = Time.get_ticks_msec()
-		verb_controller.request_verb.rpc_id(1, "dodge", {})
+		request_battle_action("dodge")
 	if Input.is_action_just_pressed("jump"):
-		verb_controller.request_verb.rpc_id(1, "jump", {})
+		request_battle_action("jump")
 	if Input.is_action_just_pressed("strike"):
-		verb_controller.request_verb.rpc_id(1, "strike", {"target_path": _aimed_target_path()})
+		request_battle_action("strike")
 	if Input.is_action_just_pressed("block"):
-		verb_controller.request_verb.rpc_id(1, "block", {})
+		request_battle_action("block")
 	elif Input.is_action_just_released("block"):
 		verb_controller.release_block.rpc_id(1)
 	if Input.is_action_just_pressed("observe"):
-		verb_controller.request_verb.rpc_id(1, "observe", {"target_path": _aimed_target_path()})
+		request_battle_action("observe")
 	_poll_stance()
-	_poll_social()
+	if not skip_social:
+		_poll_social()
 
 
 func _poll_stance() -> void:
@@ -446,7 +640,7 @@ func _poll_social() -> void:
 	var fired := update_social_aim(_movement_input())
 	if fired.is_empty():
 		return
-	verb_controller.request_verb.rpc_id(1, fired, {"target_path": _aimed_target_path()})
+	request_battle_action(fired)
 
 
 ## The radial as one step: while the menu is held the aim only moves the
@@ -476,12 +670,22 @@ func is_social_menu_visible() -> bool:
 	return social_menu_open
 
 
-## The nearest body inside strike range, by path so the authority resolves the
-## reference rather than trusting a client-supplied one.
-func _aimed_target_path() -> NodePath:
-	var reach: float = verb_controller.verb_params.strike.range
+## The nearest body inside the chosen verb's own range, by path so the
+## authority resolves the reference rather than trusting a client-supplied one.
+## The old helper always used strike.range, which made the social verbs appear
+## unusable anywhere beyond melee even though their table ranges are larger.
+func _aimed_target_path(verb := "strike") -> NodePath:
+	var spec := verb_controller.verb_params.get_spec(verb)
+	var reach := verb_controller.verb_params.strike.range if spec == null else spec.range
 	var nearest := nearest_peer_in_range(reach)
 	return NodePath() if nearest == null else nearest.get_path()
+
+
+func aimed_target_for_verb(verb: String) -> Actor:
+	var spec := verb_controller.verb_params.get_spec(verb)
+	if spec == null:
+		return null
+	return nearest_peer_in_range(spec.range)
 
 
 ## The authority's position is the truth; prediction only survives while it

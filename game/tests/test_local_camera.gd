@@ -50,10 +50,12 @@ func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
 	# Read off the live viewport rather than the project's 1152x648 default, so
 	# the assertion tracks what the engine actually reports.
 	var viewport_width := camera.get_viewport().get_visible_rect().size.x
-	var expected := PlayerActor.zoom_for_room_width(Arena.FLOOR_HALF_WIDTH_PX * 2.0, viewport_width)
+	var arena := Arena.containing(client_actor)
+	var room_width := arena.current_room_half_extents_px().x * 2.0
+	var expected := PlayerActor.bounded_zoom_for_room_width(room_width, viewport_width)
 	(
 		assert_vector(camera.zoom)
-		. override_failure_message("the camera should be zoomed to fit the room, not pinned at 1.0")
+		. override_failure_message("the camera should use the bounded live room framing rule")
 		. is_equal_approx(Vector2.ONE * expected, Vector2.ONE * 0.001)
 	)
 
@@ -82,6 +84,23 @@ func test_zoom_for_room_width_scales_with_room_size() -> void:
 		assert_float(large_room)
 		. override_failure_message("a larger room has to zoom out, not in")
 		. is_less(default_room)
+	)
+
+
+func test_bounded_zoom_keeps_small_rooms_from_hiding_the_approach() -> void:
+	var viewport_width := 1152.0
+	var entry_room := PlayerActor.bounded_zoom_for_room_width(192.0, viewport_width)
+	var oversized_room := PlayerActor.bounded_zoom_for_room_width(4000.0, viewport_width)
+
+	(
+		assert_float(entry_room)
+		. override_failure_message("a small entry room must not magnify away its approach")
+		. is_equal_approx(PlayerActor.CAMERA_MAX_ZOOM, 0.001)
+	)
+	(
+		assert_float(oversized_room)
+		. override_failure_message("an oversized room must respect the minimum exploration zoom")
+		. is_equal_approx(PlayerActor.CAMERA_MIN_ZOOM, 0.001)
 	)
 
 
@@ -149,11 +168,15 @@ func test_the_camera_lead_is_eased_rather_than_snapped() -> void:
 	# `get_screen_center_position()` toward it on the idle/process side, so a
 	# sample needs both legs to see the ease actually progress.
 	var distances_to_target: Array[float] = []
-	for _step in 3:
+	# Two samples are enough to distinguish easing from a snap or a stall. A
+	# longer network-backed sample can include a replicated position correction,
+	# which changes the target independently of camera smoothing.
+	for _step in 2:
 		await get_tree().physics_frame
 		await get_tree().process_frame
 		var target := client_player.global_position + camera.position
-		distances_to_target.append(camera.get_screen_center_position().distance_to(target))
+		var distance := camera.get_screen_center_position().distance_to(target)
+		distances_to_target.append(distance)
 
 	(
 		assert_float(distances_to_target[0])
@@ -161,18 +184,12 @@ func test_the_camera_lead_is_eased_rather_than_snapped() -> void:
 		. is_greater(0.0)
 	)
 	for i in range(1, distances_to_target.size()):
-		(
-			assert_float(distances_to_target[i])
-			. override_failure_message(
-				(
-					(
-						"frame %d should ease closer to the lead than frame %d did — a snap "
-						+ "would clear the whole distance on one frame, a stall would repeat it"
-					)
-					% [i, i - 1]
-				)
-			)
-			. is_less(distances_to_target[i - 1])
+		var message := (
+			"frame %d should ease closer to the lead than frame %d did — a snap would "
+			+ "clear the whole distance on one frame, a stall would repeat it" % [i, i - 1]
+		)
+		assert_float(distances_to_target[i]).override_failure_message(message).is_less(
+			distances_to_target[i - 1]
 		)
 
 

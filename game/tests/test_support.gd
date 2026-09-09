@@ -82,6 +82,22 @@ static func add_npc_to_arena(
 	return npc
 
 
+## One small persona document for tests that need a real death line without
+## duplicating the floor contract shape in each suite.
+static func make_persona(persona_id: String, name: String) -> Dictionary:
+	return {
+		"id": persona_id,
+		"name": name,
+		"room": "room:0",
+		"archetype": "lamplighter",
+		"text": "%s keeps the lamps." % name,
+		"rumors": [],
+		"disposition": 0.0,
+		"will_max": 40,
+		"hp_max": 40,
+	}
+
+
 ## The read+parse `test_contract_loader.gd` already does for its own fixtures,
 ## promoted here so the three floor suites do not each hand-roll fixture I/O.
 ## Returns an empty dictionary when the path is unreadable or not an object —

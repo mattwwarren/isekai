@@ -36,6 +36,11 @@
       "description": "Room id the player warps back to on death (D-DEATH).",
       "type": "string",
       "minLength": 1
+    },
+    "events": {
+      "description": "Seeded opportunities or complications on this floor.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/floor_event" }
     }
   },
   "required": [
@@ -143,6 +148,18 @@
         "will_max": { "type": "integer", "minimum": 0 }
       },
       "required": ["room", "archetype", "telegraph_tier", "hp_max", "will_max"],
+      "additionalProperties": false
+    },
+    "floor_event": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "room": { "type": "string", "minLength": 1 },
+        "kind": { "$ref": "common.json#/$defs/floor_event_kind" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 280 }
+      },
+      "required": ["id", "room", "kind", "title", "text"],
       "additionalProperties": false
     }
   }

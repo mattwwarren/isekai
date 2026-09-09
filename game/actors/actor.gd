@@ -85,6 +85,13 @@ var last_parry_at_ms := 0
 ## Who landed the killing blow, stamped by `take_damage` for the arena to report
 ## up the link. Meaningful only once this body is down.
 var last_killer_id := ""
+## Replicated edge that tells every peer when a persona's death line should be
+## shown. Anonymous bodies leave it at zero and never display a line.
+var death_words_stamp_at_ms := 0
+## Frame-time accumulator for the short non-player death fade. It is shared by
+## the alpha calculation and Arena's cleanup sweep so capture mode and real time
+## agree on when the body disappears.
+var death_fade_elapsed_ms := 0.0
 
 ## The verb-telegraphy breadcrumbs, replicated for the same reason
 ## `last_hit_from_position` is: the visuals are drawn on every peer, and a verb
@@ -163,6 +170,10 @@ func _ready() -> void:
 	if actor_id.is_empty():
 		actor_id = "actor:%d" % get_instance_id()
 	feedback_params = feedback_params.duplicate(true)
+	# Actors get their own collision bit so a dodge can drop body-to-body
+	# collision without also dropping collision with the room walls.
+	collision_layer = PhysicsLayers.ACTOR
+	collision_mask = PhysicsLayers.ACTOR_AND_WALL
 	# Starting the animation already settled on the HP the body spawned with,
 	# so a square that opens on less than full HP does not play a hit it never
 	# took on its first frame.
@@ -177,9 +188,26 @@ func _ready() -> void:
 ## every peer's business, but only the authority is allowed to tick the
 ## gameplay state underneath it (D-AUTH). Splitting them means a remote body
 ## still draws its replicated disposition, height and stamina correctly.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_advance_death_fade(delta)
 	_update_body_visual()
 	_update_bars()
+
+
+## Non-player bodies fade before Arena frees them. Players override this with
+## zero because their corpse remains visible through the death beat.
+func death_fade_ms() -> float:
+	return float(Arena.NPC_DEATH_FADE_MS)
+
+
+func _advance_death_fade(delta: float) -> void:
+	var span := death_fade_ms()
+	if hp > 0.0 or span <= 0.0:
+		death_fade_elapsed_ms = 0.0
+		modulate.a = 1.0
+		return
+	death_fade_elapsed_ms += delta * 1000.0
+	modulate.a = 1.0 - clampf(death_fade_elapsed_ms / span, 0.0, 1.0)
 
 
 ## The three disposition bands, as fills. Overridden by anything whose colour
@@ -214,16 +242,6 @@ func disposition_kind() -> String:
 	if disposition > 0.3:
 		return DISPOSITION_FRIENDLY
 	return DISPOSITION_NEUTRAL
-
-
-## Half the body's width, read off the collision shape rather than a literal, so
-## a change to the square's size carries every range gate with it.
-func half_extent() -> float:
-	var shape_node := get_node_or_null("CollisionShape2D") as CollisionShape2D
-	if shape_node == null:
-		return 0.0
-	var rect := shape_node.shape as RectangleShape2D
-	return 0.0 if rect == null else rect.size.x * 0.5
 
 
 ## Reach beyond touching. B1 measured origin to origin, which meant a 48px
@@ -284,7 +302,7 @@ func _on_break_entered() -> void:
 ## `peers()` below, which is the one lens every target search, attention line and
 ## observer roll already looks through.
 func is_targetable() -> bool:
-	return true
+	return hp > 0.0
 
 
 func has_rumor() -> bool:

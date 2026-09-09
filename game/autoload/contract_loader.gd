@@ -41,6 +41,7 @@ var _condition_ops: Array = []
 var _effect_forms: Array = []
 var _duration_strings: Array = []
 var _room_kinds: Array = []
+var _floor_event_kinds: Array = []
 var _actor_kinds: Array = []
 var _rumor_abouts: Array = []
 var _social_break_states: Array = []
@@ -110,6 +111,11 @@ func room_kinds() -> Array:
 	return _room_kinds
 
 
+func floor_event_kinds() -> Array:
+	_ensure_loaded()
+	return _floor_event_kinds
+
+
 func actor_kinds() -> Array:
 	_ensure_loaded()
 	return _actor_kinds
@@ -152,6 +158,7 @@ func _ensure_loaded() -> void:
 	_rumor_abouts = _schema_enum(schema, "rumor_about")
 	_social_break_states = _schema_enum(schema, "social_break_state")
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
+	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
 
 
 func _resolve_contract_dir() -> String:
@@ -560,7 +567,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		"boss",
 		"checkpoint",
 	]
-	if not _check_shape(doc, required, [], where, errors):
+	if not _check_shape(doc, required, ["events"], where, errors):
 		return
 	_check_non_empty_string(doc, "id", where, errors)
 	_check_non_empty_string(doc, "world", where, errors)
@@ -572,6 +579,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 	_validate_spawns(doc, where, errors)
 	_validate_personas(doc, where, errors)
 	_validate_rumors(doc, where, errors)
+	_validate_floor_events(doc, where, errors)
 	if doc.has("boss"):
 		_validate_boss(doc["boss"], "%s.boss" % where, errors)
 
@@ -712,6 +720,28 @@ func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
 	_check_integer(boss, "telegraph_tier", 0.0, where, errors)
 	_check_integer(boss, "hp_max", 0.0, where, errors)
 	_check_integer(boss, "will_max", 0.0, where, errors)
+
+
+func _validate_floor_events(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("events"):
+		return
+	var events: Variant = doc["events"]
+	if typeof(events) != TYPE_ARRAY:
+		errors.append("%s.events: expected an array" % where)
+		return
+	var required := ["id", "room", "kind", "title", "text"]
+	for index in events.size():
+		var event_where := "%s.events[%d]" % [where, index]
+		var event: Variant = events[index]
+		if not _check_shape(event, required, [], event_where, errors):
+			continue
+		_check_non_empty_string(event, "id", event_where, errors)
+		_check_non_empty_string(event, "room", event_where, errors)
+		_check_enum(event, "kind", _floor_event_kinds, event_where, errors)
+		_check_non_empty_string(event, "title", event_where, errors)
+		_check_bounded_string(event, "title", 60, event_where, errors)
+		_check_non_empty_string(event, "text", event_where, errors)
+		_check_bounded_string(event, "text", 280, event_where, errors)
 
 
 ## What a death costs, and the skills the debt may be taken from (D-DEATH). The
