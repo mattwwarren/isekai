@@ -47,7 +47,12 @@ class MembershipBase(SQLModel):
     role: MembershipRole = Field(
         default=MembershipRole.MEMBER,
         sa_column=sa.Column(
-            sa.Enum(MembershipRole, name="membership_role", native_enum=False),
+            sa.Enum(
+                MembershipRole,
+                name="membership_role",
+                native_enum=False,
+                values_callable=lambda enum_cls: [member.value for member in enum_cls],
+            ),
             nullable=False,
             server_default=MembershipRole.MEMBER.value,
         ),
