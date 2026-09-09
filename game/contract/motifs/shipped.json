@@ -1,0 +1,171 @@
+{
+  "crowd_intimidate": {
+    "decay_half_life_s": 180.0,
+    "id": "crowd_intimidate",
+    "kind": "context",
+    "pattern": {
+      "verb": "intimidate",
+      "where": {
+        "field": "enemies_in_range",
+        "op": "ge",
+        "value": 3
+      }
+    },
+    "threshold": 6.0,
+    "window_ms": 1000
+  },
+  "deceive_after_soothe": {
+    "decay_half_life_s": 300.0,
+    "id": "deceive_after_soothe",
+    "kind": "social",
+    "pattern": {
+      "max_gap_ms": 6000,
+      "same_target": true,
+      "steps": [
+        {
+          "verb": "soothe"
+        },
+        {
+          "verb": "deceive"
+        }
+      ]
+    },
+    "threshold": 5.0,
+    "window_ms": 12000
+  },
+  "dodge_burst": {
+    "decay_half_life_s": 90.0,
+    "id": "dodge_burst",
+    "kind": "frequency",
+    "pattern": {
+      "count": 3,
+      "span_ms": 2000,
+      "verb": "dodge"
+    },
+    "threshold": 10.0,
+    "window_ms": 2000
+  },
+  "dodge_low_hp": {
+    "decay_half_life_s": 180.0,
+    "id": "dodge_low_hp",
+    "kind": "context",
+    "pattern": {
+      "verb": "dodge",
+      "where": {
+        "field": "hp_pct",
+        "op": "lt",
+        "value": 25
+      }
+    },
+    "threshold": 8.0,
+    "window_ms": 1000
+  },
+  "dodge_then_strike": {
+    "decay_half_life_s": 120.0,
+    "id": "dodge_then_strike",
+    "kind": "sequence",
+    "pattern": {
+      "max_gap_ms": 500,
+      "steps": [
+        {
+          "verb": "dodge"
+        },
+        {
+          "verb": "strike"
+        }
+      ]
+    },
+    "threshold": 12.0,
+    "window_ms": 2000
+  },
+  "jump_over_sweep": {
+    "decay_half_life_s": 120.0,
+    "id": "jump_over_sweep",
+    "kind": "context",
+    "pattern": {
+      "outcome": "success",
+      "verb": "jump",
+      "where": {
+        "field": "telegraph_tier",
+        "op": "ge",
+        "value": 1
+      }
+    },
+    "threshold": 8.0,
+    "window_ms": 1000
+  },
+  "observe_then_intimidate": {
+    "decay_half_life_s": 240.0,
+    "id": "observe_then_intimidate",
+    "kind": "social",
+    "pattern": {
+      "max_gap_ms": 4000,
+      "same_target": true,
+      "steps": [
+        {
+          "verb": "observe"
+        },
+        {
+          "verb": "intimidate"
+        }
+      ]
+    },
+    "threshold": 6.0,
+    "window_ms": 8000
+  },
+  "observe_then_persuade": {
+    "decay_half_life_s": 240.0,
+    "id": "observe_then_persuade",
+    "kind": "social",
+    "pattern": {
+      "max_gap_ms": 4000,
+      "same_target": true,
+      "steps": [
+        {
+          "verb": "observe"
+        },
+        {
+          "verb": "persuade"
+        }
+      ]
+    },
+    "threshold": 6.0,
+    "window_ms": 8000
+  },
+  "parry_then_strike": {
+    "decay_half_life_s": 120.0,
+    "id": "parry_then_strike",
+    "kind": "sequence",
+    "pattern": {
+      "max_gap_ms": 700,
+      "steps": [
+        {
+          "verb": "parry"
+        },
+        {
+          "verb": "strike"
+        }
+      ]
+    },
+    "threshold": 8.0,
+    "window_ms": 2000
+  },
+  "sneak_observe": {
+    "decay_half_life_s": 200.0,
+    "id": "sneak_observe",
+    "kind": "sequence",
+    "pattern": {
+      "max_gap_ms": 1500,
+      "steps": [
+        {
+          "verb": "sneak"
+        },
+        {
+          "verb": "observe"
+        }
+      ]
+    },
+    "threshold": 10.0,
+    "window_ms": 3000
+  }
+}
