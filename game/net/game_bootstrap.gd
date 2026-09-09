@@ -21,6 +21,7 @@ const DEFAULT_BOT_SEED := 1
 const DEFAULT_RUN_SEED := 0
 const BOT_SCRIPT := "res://tools/bot/dodge_bot.gd"
 const DODGE_BOT := "dodge"
+const ORACLE_TOKEN_ENV := "ISEKAI_ORACLE_TOKEN"
 
 var arena: Arena = null
 
@@ -36,20 +37,27 @@ var _debug_categories: Array = []
 ## `X-Isekai-Token` both floor routes require. An empty token is the oracle's
 ## own "the check is disabled" value, which is its default locally.
 ##
+## `ISEKAI_ORACLE_TOKEN` supplies the token when the CLI does not. It is passed
+## in separately so this parser stays pure and deterministic in tests. A
+## `--oracle-token=<token>` argument is applied afterward, so the CLI wins even
+## when it is explicitly empty.
+##
 ## `--bot=<name>` attaches a scripted player to whatever mode was chosen rather
 ## than being a mode of its own — the C6 loop is a headless server that also
 ## drives its own body — with `--bot-frames=` and `--bot-seed=` fixing how long
 ## it plays and how it breaks its own ties. `--max-stats` is the local
 ## playground shortcut; `--max=` accepts a comma-separated subset, `--floor=`
 ## starts at a selected floor and `--seed=` makes an offline run reproducible.
-static func parse_launch_mode(args: PackedStringArray) -> Dictionary:
+static func parse_launch_mode(
+	args: PackedStringArray, environment_token: String = ""
+) -> Dictionary:
 	var parsed := {
 		"mode": LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT,
 		"host": "127.0.0.1",
 		"port": DEFAULT_PORT,
 		"oracle": "",
 		"world": DEFAULT_WORLD_ID,
-		"oracle_token": "",
+		"oracle_token": environment_token,
 		"bot": "",
 		"bot_frames": DEFAULT_BOT_FRAMES,
 		"bot_seed": DEFAULT_BOT_SEED,
@@ -108,7 +116,9 @@ static func _parse_endpoint(endpoint: String, into: Dictionary) -> void:
 
 
 func _ready() -> void:
-	var parsed := parse_launch_mode(OS.get_cmdline_user_args())
+	var parsed := parse_launch_mode(
+		OS.get_cmdline_user_args(), OS.get_environment(ORACLE_TOKEN_ENV)
+	)
 	_mode = parsed["mode"]
 	_debug_categories = parsed["max_categories"]
 	arena = load(ARENA_SCENE).instantiate()

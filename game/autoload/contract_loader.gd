@@ -26,6 +26,7 @@ const EDGE_LEN := 2
 ## importing the domain tunable: a wire shape that reads a balance constant makes
 ## retuning the balance a breaking protocol change.
 const DECAY_DEBT_CAP := 60.0
+const CONTRACT_ROOT_SETTING := "isekai/contract_root"
 
 var _loaded := false
 var _contract_dir := ""
@@ -52,7 +53,7 @@ func _ready() -> void:
 
 func contract_dir() -> String:
 	_ensure_loaded()
-	return "%s/contract" % _contract_dir
+	return _contract_dir
 
 
 func verbs() -> Array:
@@ -137,11 +138,8 @@ func _ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	# globalize_path("res://") returns a trailing-slash path, so the first
-	# get_base_dir() only strips that slash; the second climbs from the game/
-	# project dir up to the repo root where contract/ lives.
-	_contract_dir = ProjectSettings.globalize_path("res://").get_base_dir().get_base_dir()
-	var schema_path := "%s/contract/schema/common.json" % _contract_dir
+	_contract_dir = _resolve_contract_dir()
+	var schema_path := "%s/schema/common.json" % _contract_dir
 	var schema: Variant = read_json(schema_path)
 	if typeof(schema) != TYPE_DICTIONARY or not schema.has("$defs"):
 		push_error("contract: cannot read the shared vocabulary at %s" % schema_path)
@@ -161,6 +159,25 @@ func _ensure_loaded() -> void:
 	_social_break_states = _schema_enum(schema, "social_break_state")
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
 	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
+
+
+func _resolve_contract_dir() -> String:
+	var configured_root := String(ProjectSettings.get_setting(CONTRACT_ROOT_SETTING, ""))
+	if not configured_root.is_empty():
+		return ProjectSettings.globalize_path(configured_root)
+	# globalize_path("res://") returns a trailing-slash path, so the first
+	# get_base_dir() only strips that slash; the second climbs from the game/
+	# project dir up to the repo root where contract/ lives.
+	var fallback := (
+		"%s/contract" % ProjectSettings.globalize_path("res://").get_base_dir().get_base_dir()
+	)
+	push_warning(
+		(
+			"contract: %s is unset; falling back to the sibling contract directory at %s"
+			% [CONTRACT_ROOT_SETTING, fallback]
+		)
+	)
+	return fallback
 
 
 ## Returns an empty array when the document is legal, one message per violation

@@ -77,6 +77,25 @@ func test_oracle_arguments_are_parsed() -> void:
 	assert_str(parsed["oracle_token"]).is_equal("secret")
 
 
+func test_oracle_token_falls_back_to_the_environment() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]), "environment-secret")
+	assert_str(parsed["oracle_token"]).is_equal("environment-secret")
+
+
+func test_cli_oracle_token_takes_precedence_over_the_environment() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--oracle-token=cli-secret"]), "environment-secret"
+	)
+	assert_str(parsed["oracle_token"]).is_equal("cli-secret")
+
+
+func test_an_empty_cli_oracle_token_can_disable_the_environment_token() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--oracle-token="]), "environment-secret"
+	)
+	assert_str(parsed["oracle_token"]).is_equal("")
+
+
 ## `--oracle-token=` begins with `--oracle`, so a prefix test written in the
 ## wrong order would swallow it into the base URL.
 func test_oracle_token_is_not_swallowed_by_the_oracle_url_prefix() -> void:
