@@ -158,6 +158,25 @@ func test_a_killed_enemy_stays_in_the_tree_until_the_fade_elapses_then_frees() -
 	)
 
 
+## A client receives the hp drop and runs the same local frame clock, but it is
+## not the authority that handled the death and therefore never gets the
+## authority's `_dying_non_players` append. The local sweep must discover that
+## replicated corpse itself and free it when its own drawn fade has finished.
+func test_a_non_authority_arena_frees_a_replicated_dead_enemy_after_its_fade() -> void:
+	_arena.set_multiplayer_authority(2)
+	_enemy.take_damage(_KILLING_BLOW, "server:1")
+	_enemy.death_fade_elapsed_ms = _enemy.death_fade_ms()
+
+	await get_tree().physics_frame
+	await get_tree().process_frame
+
+	(
+		assert_bool(is_instance_valid(_enemy))
+		. override_failure_message("a client-side corpse remained after its local fade")
+		. is_false()
+	)
+
+
 ## What "fade" has to mean to be worth the name: the body is *drawn* leaving,
 ## not held at full strength and then cut. An operator capture of the first
 ## implementation found the square fully drawn on one frame and gone two frames
