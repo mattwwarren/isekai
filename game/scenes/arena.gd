@@ -128,17 +128,20 @@ func _ready() -> void:
 ## outcome (D-AUTH) — a client that decided its own floor was clear would be
 ## announcing an ending the server had not reached.
 func _physics_process(_delta: float) -> void:
-	if not is_multiplayer_authority():
-		return
-	evaluate_floor_clear()
-	# Polled against a deadline rather than awaited on a `Timer`, the same shape
-	# `HitStop` uses: a per-frame comparison is already exact, and it is the only
-	# version a suite can test by back-dating the deadline.
-	if _death_armed and Time.get_ticks_msec() >= death_deadline_ms:
-		if decay_client.is_configured():
-			respawn_after_death()
-		else:
-			_open_rebirth_choices()
+	if is_multiplayer_authority():
+		evaluate_floor_clear()
+		# Polled against a deadline rather than awaited on a `Timer`, the same shape
+		# `HitStop` uses: a per-frame comparison is already exact, and it is the only
+		# version a suite can test by back-dating the deadline.
+		if _death_armed and Time.get_ticks_msec() >= death_deadline_ms:
+			if decay_client.is_configured():
+				respawn_after_death()
+			else:
+				_open_rebirth_choices()
+	# The authority decides when a body dies, but each peer owns its own drawing
+	# clock and therefore its own visual cleanup. A replicated hp drop is enough
+	# for a client to discover the corpse; it must not wait for the authority's
+	# despawn packet or the fade would be a server-side timing accident.
 	_sweep_finished_fades()
 
 
@@ -579,6 +582,15 @@ func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
 
 
 func _sweep_finished_fades() -> void:
+	# A client can receive a replicated hp drop without running the authority's
+	# `handle_death`, so discover remote corpses from the tree before measuring
+	# their local fade clock.
+	for child in actors.get_children():
+		if child is not Actor or child is PlayerActor:
+			continue
+		var actor := child as Actor
+		if actor.hp <= 0.0 and not _dying_non_players.has(actor):
+			_dying_non_players.append(actor)
 	var waiting: Array[Actor] = []
 	for held: Variant in _dying_non_players:
 		if not is_instance_valid(held):

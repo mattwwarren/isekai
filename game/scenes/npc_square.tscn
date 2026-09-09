@@ -12,10 +12,12 @@ size = Vector2(24, 24)
 
 ; The same eleven properties `enemy_square.tscn` replicates, minus nothing —
 ; an NPC is still a body a verb resolves against, so every field a verb reads or
-; writes has to reach an observing client. `persona_text` is the twelfth and the
-; only addition: it is what an observer's own screen has to be able to show
-; without asking the server for it again. `EnemySquare`'s own config is left
-; alone, since hostiles and bosses never carry persona text.
+; writes has to reach an observing client. `persona_text` is the twelfth and
+; `death_words_stamp_at_ms` the last: the first is what an observer's own screen
+; has to be able to show without asking the server for it again, and the second
+; is the breadcrumb that tells it when to show it (#90). `EnemySquare`'s own
+; config is left alone, since hostiles and bosses never carry persona text and
+; so never have last words to stamp.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_npc01"]
 properties/0/path = NodePath(".:position")
 properties/0/spawn = true

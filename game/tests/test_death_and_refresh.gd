@@ -182,7 +182,7 @@ func _record_refresh(floor: int) -> void:
 func _spawn_persona_npc(persona_id: String, at: Vector2 = Vector2.ZERO) -> NPCSquare:
 	return auto_free(
 		TestSupport.add_npc_to_arena(
-			_arena, "npc:%s" % persona_id, at, _persona(persona_id, "Oreni")
+			_arena, "npc:%s" % persona_id, at, TestSupport.make_persona(persona_id, "Oreni")
 		)
 	)
 
@@ -201,20 +201,6 @@ func _npc_named(actor_id: String) -> NPCSquare:
 		if child is NPCSquare and (child as NPCSquare).actor_id == actor_id:
 			return child as NPCSquare
 	return null
-
-
-func _persona(persona_id: String, name: String) -> Dictionary:
-	return {
-		"id": persona_id,
-		"name": name,
-		"room": "room:0",
-		"archetype": "lamplighter",
-		"text": "%s keeps the lamps." % name,
-		"rumors": [],
-		"disposition": 0.0,
-		"will_max": 40,
-		"hp_max": 40,
-	}
 
 
 func _spawn(persona_id: String) -> Dictionary:
@@ -241,7 +227,7 @@ func _floor_doc() -> Dictionary:
 		],
 		"edges": [["room:0", "room:1"]],
 		"spawns": [_spawn("persona:0:0")],
-		"personas": [_persona("persona:0:0", "Oreni")],
+		"personas": [TestSupport.make_persona("persona:0:0", "Oreni")],
 		"rumors": [],
 		"boss":
 		{
@@ -258,7 +244,7 @@ func _floor_doc() -> Dictionary:
 func _floor_doc_with_replacement() -> Dictionary:
 	var doc := _floor_doc()
 	var personas: Array = doc["personas"]
-	personas.append(_persona("persona:0:1", "Vess"))
+	personas.append(TestSupport.make_persona("persona:0:1", "Vess"))
 	var spawns: Array = doc["spawns"]
 	spawns.append(_spawn("persona:0:1"))
 	return doc
