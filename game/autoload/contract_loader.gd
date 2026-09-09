@@ -26,6 +26,8 @@ const EDGE_LEN := 2
 ## importing the domain tunable: a wire shape that reads a balance constant makes
 ## retuning the balance a breaking protocol change.
 const DECAY_DEBT_CAP := 60.0
+const CONTRACT_ROOT_SETTING := "isekai/contract_root"
+const BUNDLED_CONTRACT_DIR := "res://contract"
 
 var _loaded := false
 var _contract_dir := ""
@@ -40,6 +42,7 @@ var _condition_ops: Array = []
 var _effect_forms: Array = []
 var _duration_strings: Array = []
 var _room_kinds: Array = []
+var _floor_event_kinds: Array = []
 var _actor_kinds: Array = []
 var _rumor_abouts: Array = []
 var _social_break_states: Array = []
@@ -51,7 +54,7 @@ func _ready() -> void:
 
 func contract_dir() -> String:
 	_ensure_loaded()
-	return "%s/contract" % _contract_dir
+	return _contract_dir
 
 
 func verbs() -> Array:
@@ -109,6 +112,11 @@ func room_kinds() -> Array:
 	return _room_kinds
 
 
+func floor_event_kinds() -> Array:
+	_ensure_loaded()
+	return _floor_event_kinds
+
+
 func actor_kinds() -> Array:
 	_ensure_loaded()
 	return _actor_kinds
@@ -131,11 +139,8 @@ func _ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	# globalize_path("res://") returns a trailing-slash path, so the first
-	# get_base_dir() only strips that slash; the second climbs from the game/
-	# project dir up to the repo root where contract/ lives.
-	_contract_dir = ProjectSettings.globalize_path("res://").get_base_dir().get_base_dir()
-	var schema_path := "%s/contract/schema/common.json" % _contract_dir
+	_contract_dir = _resolve_contract_dir()
+	var schema_path := "%s/schema/common.json" % _contract_dir
 	var schema: Variant = read_json(schema_path)
 	if typeof(schema) != TYPE_DICTIONARY or not schema.has("$defs"):
 		push_error("contract: cannot read the shared vocabulary at %s" % schema_path)
@@ -154,6 +159,31 @@ func _ensure_loaded() -> void:
 	_rumor_abouts = _schema_enum(schema, "rumor_about")
 	_social_break_states = _schema_enum(schema, "social_break_state")
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
+	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
+
+
+func _resolve_contract_dir() -> String:
+	var configured_root := String(ProjectSettings.get_setting(CONTRACT_ROOT_SETTING, ""))
+	if not configured_root.is_empty():
+		return ProjectSettings.globalize_path(configured_root)
+	# globalize_path("res://") returns a trailing-slash path, so the first
+	# get_base_dir() only strips that slash; the second climbs from the game/
+	# project dir up to the repo root where contract/ lives.
+	var fallback := (
+		"%s/contract" % ProjectSettings.globalize_path("res://").get_base_dir().get_base_dir()
+	)
+	if not FileAccess.file_exists("%s/schema/common.json" % fallback):
+		# Desktop and Android exports cannot reach the repository sibling. The
+		# small runtime payload under res://contract is kept byte-for-byte in
+		# sync with the canonical root contract by CI before it is packaged.
+		return BUNDLED_CONTRACT_DIR
+	push_warning(
+		(
+			"contract: %s is unset; falling back to the sibling contract directory at %s"
+			% [CONTRACT_ROOT_SETTING, fallback]
+		)
+	)
+	return fallback
 
 
 ## Returns an empty array when the document is legal, one message per violation
@@ -543,7 +573,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		"boss",
 		"checkpoint",
 	]
-	if not _check_shape(doc, required, [], where, errors):
+	if not _check_shape(doc, required, ["events"], where, errors):
 		return
 	_check_non_empty_string(doc, "id", where, errors)
 	_check_non_empty_string(doc, "world", where, errors)
@@ -555,6 +585,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 	_validate_spawns(doc, where, errors)
 	_validate_personas(doc, where, errors)
 	_validate_rumors(doc, where, errors)
+	_validate_floor_events(doc, where, errors)
 	if doc.has("boss"):
 		_validate_boss(doc["boss"], "%s.boss" % where, errors)
 
@@ -695,6 +726,28 @@ func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
 	_check_integer(boss, "telegraph_tier", 0.0, where, errors)
 	_check_integer(boss, "hp_max", 0.0, where, errors)
 	_check_integer(boss, "will_max", 0.0, where, errors)
+
+
+func _validate_floor_events(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("events"):
+		return
+	var events: Variant = doc["events"]
+	if typeof(events) != TYPE_ARRAY:
+		errors.append("%s.events: expected an array" % where)
+		return
+	var required := ["id", "room", "kind", "title", "text"]
+	for index in events.size():
+		var event_where := "%s.events[%d]" % [where, index]
+		var event: Variant = events[index]
+		if not _check_shape(event, required, [], event_where, errors):
+			continue
+		_check_non_empty_string(event, "id", event_where, errors)
+		_check_non_empty_string(event, "room", event_where, errors)
+		_check_enum(event, "kind", _floor_event_kinds, event_where, errors)
+		_check_non_empty_string(event, "title", event_where, errors)
+		_check_bounded_string(event, "title", 60, event_where, errors)
+		_check_non_empty_string(event, "text", event_where, errors)
+		_check_bounded_string(event, "text", 280, event_where, errors)
 
 
 ## What a death costs, and the skills the debt may be taken from (D-DEATH). The

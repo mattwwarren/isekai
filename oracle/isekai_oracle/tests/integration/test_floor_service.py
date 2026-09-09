@@ -198,6 +198,7 @@ class TestReadFloor:
 
         assert read is not None
         assert all(room.w >= 1 and room.h >= 1 for room in read.rooms)
+        assert read.events == []
         assert read.boss.hp_max == curves.boss_hp_max(3)
         assert read.boss.will_max == curves.boss_will_max(3)
         assert "floor_document_filled" in logged_events(records)
@@ -206,6 +207,7 @@ class TestReadFloor:
         assert getattr(fill_record, "filled_room_ids", None) == [room.id for room in read.rooms]
         assert getattr(fill_record, "filled_persona_ids", None) == []
         assert getattr(fill_record, "boss_filled", None) is True
+        assert getattr(fill_record, "events_filled", None) is True
 
     @pytest.mark.asyncio
     async def test_the_fill_is_persisted_not_merely_returned(
@@ -220,6 +222,7 @@ class TestReadFloor:
         assert all("w" in room and "h" in room for room in stored["rooms"])
         assert "hp_max" in stored["boss"]
         assert "will_max" in stored["boss"]
+        assert stored["events"] == []
 
     @pytest.mark.asyncio
     async def test_leaves_already_present_fields_byte_identical(

@@ -9,6 +9,7 @@ func test_no_arguments_is_a_listen_server_with_a_local_client() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]))
 	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT)
 	assert_int(parsed["port"]).is_equal(GameBootstrap.DEFAULT_PORT)
+	assert_bool(parsed["turn_based"]).is_true()
 
 
 func test_server_flag_is_a_headless_server() -> void:
@@ -40,6 +41,24 @@ func test_server_flag_carries_an_explicit_port() -> void:
 func test_unrecognised_arguments_are_ignored() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--verbose", "nonsense"]))
 	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT)
+	assert_bool(parsed["turn_based"]).is_true()
+	assert_bool(parsed["touch"]).is_false()
+
+
+func test_touch_flag_is_parsed_without_changing_the_launch_mode() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--touch"]))
+	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT)
+	assert_bool(parsed["touch"]).is_true()
+
+
+func test_realtime_flag_keeps_the_original_clock_for_playtest_bots() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--realtime"]))
+	assert_bool(parsed["turn_based"]).is_false()
+
+
+func test_turn_based_flag_can_restore_the_readable_battle_clock() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--realtime", "--turn-based"]))
+	assert_bool(parsed["turn_based"]).is_true()
 
 
 ## No oracle configured is the offline sandbox: an empty base URL, an empty
@@ -63,9 +82,101 @@ func test_oracle_arguments_are_parsed() -> void:
 	assert_str(parsed["oracle_token"]).is_equal("secret")
 
 
+func test_oracle_token_falls_back_to_the_environment() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]), "environment-secret")
+	assert_str(parsed["oracle_token"]).is_equal("environment-secret")
+
+
+func test_cli_oracle_token_takes_precedence_over_the_environment() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--oracle-token=cli-secret"]), "environment-secret"
+	)
+	assert_str(parsed["oracle_token"]).is_equal("cli-secret")
+
+
+func test_an_empty_cli_oracle_token_can_disable_the_environment_token() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--oracle-token="]), "environment-secret"
+	)
+	assert_str(parsed["oracle_token"]).is_equal("")
+
+
 ## `--oracle-token=` begins with `--oracle`, so a prefix test written in the
 ## wrong order would swallow it into the base URL.
 func test_oracle_token_is_not_swallowed_by_the_oracle_url_prefix() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--oracle-token=secret"]))
 	assert_str(parsed["oracle"]).is_equal("")
 	assert_str(parsed["oracle_token"]).is_equal("secret")
+
+
+## No bot is the ordinary launch: an empty name, and the C6 loop's own defaults
+## standing by for the run that does ask for one.
+func test_bot_arguments_default_to_no_bot() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]))
+	assert_str(parsed["bot"]).is_equal("")
+	assert_int(parsed["bot_frames"]).is_equal(GameBootstrap.DEFAULT_BOT_FRAMES)
+	assert_int(parsed["bot_seed"]).is_equal(GameBootstrap.DEFAULT_BOT_SEED)
+
+
+## The two constants are restated independently (see `DEFAULT_BOT_FRAMES`'s own
+## comment), so nothing else catches them drifting apart if one changes alone.
+func test_default_bot_frames_matches_dodge_bots_own_default() -> void:
+	assert_int(GameBootstrap.DEFAULT_BOT_FRAMES).is_equal(DodgeBot.DEFAULT_FRAMES)
+
+
+## The same drift guard as above, for the sibling constant duplicated for the
+## identical reason.
+func test_default_bot_seed_matches_dodge_bots_own_default() -> void:
+	assert_int(GameBootstrap.DEFAULT_BOT_SEED).is_equal(DodgeBot.DEFAULT_SEED)
+
+
+func test_bot_arguments_are_parsed() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--bot=dodge", "--bot-frames=900", "--bot-seed=7"])
+	)
+	assert_str(parsed["bot"]).is_equal("dodge")
+	assert_int(parsed["bot_frames"]).is_equal(900)
+	assert_int(parsed["bot_seed"]).is_equal(7)
+
+
+## `--bot-frames=` and `--bot-seed=` both begin with `--bot`, the same prefix
+## hazard `--oracle-token=` has against `--oracle=`.
+func test_bot_frames_and_seed_are_not_swallowed_by_the_bot_name_prefix() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--bot-frames=120", "--bot-seed=3"])
+	)
+	assert_str(parsed["bot"]).is_equal("")
+	assert_int(parsed["bot_frames"]).is_equal(120)
+	assert_int(parsed["bot_seed"]).is_equal(3)
+
+
+## The bot rides on top of a launch mode rather than being one: the C6 loop is a
+## headless server that also happens to drive its own player.
+func test_a_bot_does_not_change_the_launch_mode() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--server", "--bot=dodge"]))
+	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.HEADLESS_SERVER)
+	assert_str(parsed["bot"]).is_equal("dodge")
+
+
+func test_playground_max_stats_selects_every_category_and_floor() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--max-stats", "--floor=2"]))
+	assert_array(parsed["max_categories"]).contains_exactly_in_any_order(
+		DebugLoadout.ALL_CATEGORIES
+	)
+	assert_int(parsed["floor"]).is_equal(2)
+
+
+func test_playground_max_flag_keeps_only_the_requested_categories() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--max=dodge, sneak, speed, dodge"])
+	)
+	assert_array(parsed["max_categories"]).is_equal(["dodge", "sneak", "speed"])
+
+
+func test_playground_seed_and_deep_floor_are_parsed() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--seed=4242", "--floor=9999", "--max=survival"])
+	)
+	assert_int(parsed["run_seed"]).is_equal(4242)
+	assert_int(parsed["floor"]).is_equal(9999)
+	assert_array(parsed["max_categories"]).is_equal(["survival"])

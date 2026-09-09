@@ -13,27 +13,75 @@ const ARENA_SCENE := "res://scenes/arena.tscn"
 ## Matches the oracle's own `world_id` default, so the offline sandbox and a
 ## locally-run oracle agree about which world they are talking about.
 const DEFAULT_WORLD_ID := "world-1"
+## The C6 loop's defaults, restated here rather than reached for through
+## `DodgeBot` so `parse_launch_mode` stays a pure function of its arguments and
+## a suite can assert the defaults without loading the bot.
+const DEFAULT_BOT_FRAMES := 3600
+const DEFAULT_BOT_SEED := 1
+const DEFAULT_RUN_SEED := 0
+const BOT_SCRIPT := "res://tools/bot/dodge_bot.gd"
+const DODGE_BOT := "dodge"
+const ORACLE_TOKEN_ENV := "ISEKAI_ORACLE_TOKEN"
+const DEFAULT_CONNECT_HOST_SETTING := "isekai/default_connect_host"
+const DEFAULT_CONNECT_PORT_SETTING := "isekai/default_connect_port"
 
 var arena: Arena = null
 
 var _mode := LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
+var _debug_categories: Array = []
 
 
 ## Pure so the three modes can be asserted without binding a socket.
 ## `--server` is headless; `--connect=<host>[:<port>]` joins an existing one;
-## nothing at all is a listen server that also plays. `--oracle=<url>` points
-## floor loading at a running oracle — with no oracle, floors come from the
-## bundled offline sandbox instead — and `--oracle-token=<token>` carries the
-## `X-Isekai-Token` both floor routes require. An empty token is the oracle's
-## own "the check is disabled" value, which is its default locally.
-static func parse_launch_mode(args: PackedStringArray) -> Dictionary:
+## nothing at all is a listen server that also plays, unless the platform-aware
+## `isekai/default_connect_host` setting supplies a host for a packaged client.
+## `--oracle=<url>` points floor loading at a running oracle — with no oracle,
+## floors come from the bundled offline sandbox instead — and
+## `--oracle-token=<token>` carries the `X-Isekai-Token` both floor routes
+## require. An empty token is the oracle's own "the check is disabled" value,
+## which is its default locally.
+##
+## `ISEKAI_ORACLE_TOKEN` supplies the token when the CLI does not. It is passed
+## in separately so this parser stays pure and deterministic in tests. A
+## `--oracle-token=<token>` argument is applied afterward, so the CLI wins even
+## when it is explicitly empty.
+##
+## `--touch` opts a desktop into the local touch-control overlay; a phone also
+## enables that overlay from its display server's touchscreen capability.
+##
+## `--bot=<name>` attaches a scripted player to whatever mode was chosen rather
+## than being a mode of its own — the C6 loop is a headless server that also
+## drives its own body — with `--bot-frames=` and `--bot-seed=` fixing how long
+## it plays and how it breaks its own ties. `--max-stats` is the local
+## playground shortcut; `--max=` accepts a comma-separated subset, `--floor=`
+## starts at a selected floor and `--seed=` makes an offline run reproducible.
+static func parse_launch_mode(
+	args: PackedStringArray,
+	environment_token: String = "",
+	default_connect_host: String = "",
+	default_connect_port: int = DEFAULT_PORT
+) -> Dictionary:
+	var has_default_connect := not default_connect_host.is_empty()
 	var parsed := {
-		"mode": LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT,
-		"host": "127.0.0.1",
-		"port": DEFAULT_PORT,
+		"mode":
+		(
+			LaunchMode.REMOTE_CLIENT
+			if has_default_connect
+			else LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
+		),
+		"host": default_connect_host if has_default_connect else "127.0.0.1",
+		"port": default_connect_port,
 		"oracle": "",
 		"world": DEFAULT_WORLD_ID,
-		"oracle_token": "",
+		"oracle_token": environment_token,
+		"bot": "",
+		"bot_frames": DEFAULT_BOT_FRAMES,
+		"bot_seed": DEFAULT_BOT_SEED,
+		"run_seed": DEFAULT_RUN_SEED,
+		"max_categories": [],
+		"floor": 0,
+		"turn_based": true,
+		"touch": false,
 	}
 	for arg in args:
 		if arg == "--server":
@@ -51,6 +99,29 @@ static func parse_launch_mode(args: PackedStringArray) -> Dictionary:
 			parsed["oracle"] = arg.trim_prefix("--oracle=")
 		elif arg.begins_with("--world="):
 			parsed["world"] = arg.trim_prefix("--world=")
+		# Both tested before `--bot=`, the same prefix hazard `--oracle-token=`
+		# has against `--oracle=`: the shorter one matched first would swallow
+		# `-frames=900` into the bot's name.
+		elif arg.begins_with("--bot-frames="):
+			parsed["bot_frames"] = int(arg.trim_prefix("--bot-frames="))
+		elif arg.begins_with("--bot-seed="):
+			parsed["bot_seed"] = int(arg.trim_prefix("--bot-seed="))
+		elif arg.begins_with("--bot="):
+			parsed["bot"] = arg.trim_prefix("--bot=")
+		elif arg.begins_with("--seed="):
+			parsed["run_seed"] = int(arg.trim_prefix("--seed="))
+		elif arg == "--max-stats" or arg == "--chaos":
+			parsed["max_categories"] = DebugLoadout.ALL_CATEGORIES.duplicate()
+		elif arg.begins_with("--max="):
+			parsed["max_categories"] = DebugLoadout.parse_categories(arg.trim_prefix("--max="))
+		elif arg.begins_with("--floor="):
+			parsed["floor"] = int(arg.trim_prefix("--floor="))
+		elif arg == "--turn-based":
+			parsed["turn_based"] = true
+		elif arg == "--realtime":
+			parsed["turn_based"] = false
+		elif arg == "--touch":
+			parsed["touch"] = true
 	return parsed
 
 
@@ -64,11 +135,29 @@ static func _parse_endpoint(endpoint: String, into: Dictionary) -> void:
 
 
 func _ready() -> void:
-	var parsed := parse_launch_mode(OS.get_cmdline_user_args())
+	var default_connect_host := (
+		String(ProjectSettings.get_setting_with_override(DEFAULT_CONNECT_HOST_SETTING))
+		. strip_edges()
+	)
+	var default_connect_port := int(
+		ProjectSettings.get_setting_with_override(DEFAULT_CONNECT_PORT_SETTING)
+	)
+	var parsed := parse_launch_mode(
+		OS.get_cmdline_user_args(),
+		OS.get_environment(ORACLE_TOKEN_ENV),
+		default_connect_host,
+		default_connect_port
+	)
 	_mode = parsed["mode"]
+	_debug_categories = parsed["max_categories"]
 	arena = load(ARENA_SCENE).instantiate()
 	add_child(arena)
-	arena.floor_loader.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
+	arena.turn_controller.enabled = bool(parsed["turn_based"])
+	arena.run_state.start_run(int(parsed["run_seed"]))
+	arena.floor_index = maxi(0, int(parsed["floor"]))
+	arena.floor_loader.configure(
+		parsed["oracle"], parsed["world"], parsed["oracle_token"], arena.run_state.run_seed
+	)
 	# The same oracle, world and token: a floor and a decay debt are two questions
 	# for one service, so a launch that reaches one reaches both.
 	arena.decay_client.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
@@ -83,6 +172,31 @@ func _ready() -> void:
 	# only the authority emits events (D-AUTH), and a joining peer receives
 	# granted skills by replication rather than over a socket of its own.
 	OracleLink.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
+	# After the link, and never on a remote client (the early return above): the
+	# bot's whole purpose is to make events the authority emits and sends up.
+	if parsed["bot"] != "":
+		_start_bot(parsed)
+
+
+## The scripted player of the C6 first-loop demo. It drives a real body through
+## the real input actions, so `--server --bot=dodge` has to spawn one — a
+## headless server otherwise has no local player at all, which is exactly the
+## difference between it and the listen server.
+func _start_bot(parsed: Dictionary) -> void:
+	if String(parsed["bot"]) != DODGE_BOT:
+		push_error("bot: %s is not a bot this build knows" % parsed["bot"])
+		return
+	var body := arena.spawn_player(multiplayer.get_unique_id())
+	if body == null:
+		push_error("bot: no body to drive")
+		return
+	_apply_debug_loadout(body)
+	var bot: Node = load(BOT_SCRIPT).new()
+	bot.name = "DodgeBot"
+	bot.actor = body
+	bot.frame_count = int(parsed["bot_frames"])
+	bot.seed_value = int(parsed["bot_seed"])
+	add_child(bot)
 
 
 func is_headless_server() -> bool:
@@ -99,7 +213,7 @@ func _start_server(port: int) -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	if _mode == LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT:
-		arena.spawn_player(multiplayer.get_unique_id())
+		_apply_debug_loadout(arena.spawn_player(multiplayer.get_unique_id()))
 
 
 func _start_client(host: String, port: int) -> void:
@@ -112,8 +226,25 @@ func _start_client(host: String, port: int) -> void:
 
 
 func _on_peer_connected(peer_id: int) -> void:
+	# The playground loadout is a local host/bot convenience. Do not silently
+	# grant it to a remote player whose client was not launched with the flag.
 	arena.spawn_player(peer_id)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	arena.despawn_player(peer_id)
+
+
+## Opt-in only. This is deliberately applied after the body has spawned, since
+## each actor/component duplicates its resources in `_ready()` and a debug
+## mutation before that point would be overwritten by the duplicate.
+func _apply_debug_loadout(body: Actor) -> void:
+	if body == null or _debug_categories.is_empty() or not body is PlayerActor:
+		return
+	var active := DebugLoadout.apply(body as PlayerActor, _debug_categories)
+	print(
+		(
+			"PLAYGROUND_MAX categories=%s floor=%d"
+			% [DebugLoadout.display_name(active), arena.floor_index]
+		)
+	)

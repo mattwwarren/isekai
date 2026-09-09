@@ -68,6 +68,11 @@ class Settings(BaseSettings):
     oracle_model_name: str = Field(default="qwen3.8-27b", alias="ORACLE_MODEL_NAME")
     oracle_model_timeout_s: float = Field(default=60.0, gt=0, alias="ORACLE_MODEL_TIMEOUT_S")
     oracle_model_temperature: float = Field(default=0.7, ge=0, alias="ORACLE_MODEL_TEMPERATURE")
+    oracle_demo_mode: bool = Field(
+        default=False,
+        alias="ORACLE_DEMO_MODE",
+        description="Enable demo-only recorded fixture fallbacks that ordinary runs keep disabled",
+    )
 
     shutdown_drain_timeout_s: float = Field(
         default=5.0,

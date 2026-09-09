@@ -70,6 +70,10 @@ func _physics_process(delta: float) -> void:
 func request_verb(verb: String, aim: Dictionary) -> void:
 	if not is_multiplayer_authority():
 		return
+	var arena := Arena.containing(_actor)
+	if _actor is PlayerActor and arena != null:
+		if not arena.turn_controller.can_player_act(_actor as PlayerActor):
+			return
 	resolve(verb, aim)
 
 
@@ -99,6 +103,18 @@ func release_stance(verb: String) -> void:
 ## Returns the emitted Event so a caller can assert on it; the Event has
 ## already been handed to the sink by the time this returns.
 func resolve(verb: String, aim: Dictionary) -> Dictionary:
+	return _resolve(verb, aim, false)
+
+
+## Enemy responses in the turn-based playground are one decision apart rather
+## than one wall-clock cooldown apart. They still pay stamina and emit the same
+## contract Event; only the old real-time cooldown gate is bypassed for this
+## internal authority call.
+func resolve_turn(verb: String, aim: Dictionary) -> Dictionary:
+	return _resolve(verb, aim, true)
+
+
+func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionary:
 	var spec := verb_params.get_spec(verb)
 	if spec == null:
 		push_error("verb: %s is outside the fixed thirteen" % verb)
@@ -119,7 +135,7 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 	# reaches `follow` without spending any will at all. Diffing the deadline is
 	# the one reading that catches every verb, including that one.
 	var break_deadline_before := 0 if target == null else target.will_break_until_ms
-	var outcome := _gate(verb, effective, target)
+	var outcome := _gate(verb, effective, target, ignore_cooldown)
 	if outcome == "success":
 		outcome = _apply(verb, effective, target, aim, skill_stamina_cost)
 	elif verb in SOCIAL_VERBS:
@@ -129,6 +145,9 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
 	EventSink.submit(event)
 	_record(verb)
+	var arena := Arena.containing(_actor)
+	if _actor is PlayerActor and arena != null:
+		arena.turn_controller.player_action_resolved(_actor as PlayerActor, verb)
 	return event
 
 
@@ -245,10 +264,10 @@ func _target_for(verb: String, aim: Dictionary) -> Actor:
 	return target
 
 
-func _gate(verb: String, spec: VerbSpec, target: Actor) -> String:
+func _gate(verb: String, spec: VerbSpec, target: Actor, ignore_cooldown := false) -> String:
 	if (
 		_is_staggered()
-		or _on_cooldown(verb)
+		or (not ignore_cooldown and _on_cooldown(verb))
 		or _lacks_stamina(verb, spec)
 		or _out_of_range(verb, spec, target)
 	):

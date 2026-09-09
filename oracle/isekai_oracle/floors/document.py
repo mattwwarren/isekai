@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from isekai_oracle.contract.floor import Floor
-from isekai_oracle.floors import layout, personas, roster, rumors
+from isekai_oracle.floors import events, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import PersonaSource
 
 
@@ -17,6 +17,7 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
     hostiles, boss = roster.generate_roster(floor, seed, graph)
     pool = rumors.generate_rumor_pool(floor, seed, boss.archetype, graph.rooms)
     people, persona_spawns = personas.generate_personas(floor, seed, graph.rooms, persona_source, pool)
+    floor_events = events.generate_events(floor, seed, graph)
 
     return Floor(
         id=f"floor:{world}:{floor}",
@@ -30,4 +31,5 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
         rumors=pool,
         boss=boss,
         checkpoint=graph.checkpoint_room,
+        events=floor_events,
     )

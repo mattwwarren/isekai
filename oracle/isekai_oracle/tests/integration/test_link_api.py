@@ -34,7 +34,6 @@ from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
-from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import backfill_service, credit_service, link_service, stream_service
@@ -134,29 +133,6 @@ def open_link(link_app: FastAPI) -> Callable[..., LinkSocket]:
 @pytest.fixture
 def actor(actor_factory: Callable[[], str]) -> str:
     return actor_factory()
-
-
-async def _grant_row(session: AsyncSession, actor: str, skill_id: str) -> None:
-    session.add(
-        GrantedSkill(
-            id=skill_id,
-            actor=actor,
-            skill_json=make_skill_doc(
-                id=skill_id,
-                name="Tide Step",
-                trigger="crowd_intimidate",
-                provenance={
-                    "motif_id": "crowd_intimidate",
-                    "event_ids": ["event:1"],
-                    "prompt_hash": "sha256:8f1c0b2d4e6a7931",
-                },
-            ),
-            motif_id="crowd_intimidate",
-            crossing_json={},
-            prompt_hash="sha256:8f1c0b2d4e6a7931",
-        )
-    )
-    await session.commit()
 
 
 def _event_frame(seq: int, actor: str, t_ms: int = 0) -> dict[str, Any]:
@@ -260,9 +236,13 @@ class TestEventRoundTrip:
 
 class TestGrantDelivery:
     async def test_a_hello_resends_every_grant_no_ack_has_covered(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
     ) -> None:
-        await _grant_row(session, actor, "skill:tide-step")
+        await grant_skill(actor, id="skill:tide-step", motif_id="crowd_intimidate")
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -284,9 +264,13 @@ class TestGrantDelivery:
         assert resent["seq"] > first_grant["seq"]
 
     async def test_an_ack_covering_the_grants_seq_stops_the_resend(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
     ) -> None:
-        await _grant_row(session, actor, "skill:tide-step")
+        await grant_skill(actor, id="skill:tide-step", motif_id="crowd_intimidate")
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -302,12 +286,16 @@ class TestGrantDelivery:
         assert reply["type"] == "hello"
 
     async def test_a_hello_with_a_real_last_ack_stops_the_resend(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
     ) -> None:
         """The ``last_ack`` here comes from a grant seq actually observed over the
         wire, not a hand-built AckMessage -- exercising the HelloMessage branch's
         own ``apply_ack`` call, symmetric to the game's own receive_frame()."""
-        await _grant_row(session, actor, "skill:tide-step")
+        await grant_skill(actor, id="skill:tide-step", motif_id="crowd_intimidate")
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -325,9 +313,13 @@ class TestGrantDelivery:
         assert reply["type"] == "hello"
 
     async def test_a_grant_is_not_marked_delivered_at_dispatch(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
     ) -> None:
-        await _grant_row(session, actor, "skill:tide-step")
+        await grant_skill(actor, id="skill:tide-step", motif_id="crowd_intimidate")
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -338,13 +330,17 @@ class TestGrantDelivery:
         assert await link_service.undelivered_grants(session, [actor]) != []
 
     async def test_a_hello_alone_resends_a_grant_from_before_a_restart(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
     ) -> None:
         """No event has ever been ingested for ``actor`` in this process -- the
         shape of a hello landing right after a restart, when ``_STATE.delivery``
         is empty. Actor discovery has to come from Postgres, not that map."""
         link_service.reset()
-        await _grant_row(session, actor, "skill:tide-step")
+        await grant_skill(actor, id="skill:tide-step", motif_id="crowd_intimidate")
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -473,6 +469,7 @@ class TestGrantsReachTheViewer:
         open_link: Callable[..., LinkSocket],
         session: AsyncSession,
         actor: str,
+        grant_skill: GrantSkillFactory,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         broadcasts: list[tuple[str, str, dict[str, Any]]] = []
@@ -481,7 +478,7 @@ class TestGrantsReachTheViewer:
             "broadcast",
             lambda name, event, payload: broadcasts.append((name, event, payload)),
         )
-        await _grant_row(session, actor, "skill:tide-step")
+        await grant_skill(actor, id="skill:tide-step", motif_id="crowd_intimidate")
 
         async with open_link() as socket:
             assert await socket.accepted()

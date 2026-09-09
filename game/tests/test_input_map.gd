@@ -14,6 +14,7 @@ const EXPECTED_KEYS := {
 	"crouch": KEY_C,
 	"sneak": KEY_ALT,
 	"social_menu": KEY_Q,
+	"talk": KEY_T,
 	"observe": KEY_E,
 }
 

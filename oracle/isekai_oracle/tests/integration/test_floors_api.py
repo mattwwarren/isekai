@@ -105,6 +105,7 @@ async def test_get_fills_in_a_legacy_document_missing_new_fields(
     assert response.status_code == HTTPStatus.OK
     body = response.json()
     assert all("w" in room and "h" in room for room in body["rooms"])
+    assert body["events"] == []
     assert "hp_max" in body["boss"]
     assert "will_max" in body["boss"]
 

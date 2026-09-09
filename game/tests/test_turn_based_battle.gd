@@ -1,0 +1,121 @@
+extends GdUnitTestSuite
+
+## The turn-based playground is deliberately a layer over the existing verb
+## engine. These cases pin the seams that make it useful for design discovery:
+## social range starts a fight, an enemy tell waits for a response, and the
+## action panel names the social choices instead of hiding them in a radial.
+
+var _arena: Arena
+var _player: PlayerActor
+var _enemy: EnemySquare
+
+
+func before_test() -> void:
+	EventSink.clear()
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	_arena.turn_controller.enabled = true
+	_player = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(_player, true)
+	_enemy = auto_free(TestSupport.make_enemy())
+	_arena.actors.add_child(_enemy, true)
+	_player.global_position = Vector2.ZERO
+	_enemy.global_position = Vector2(40.0, 0.0)
+
+
+func after_test() -> void:
+	EventSink.clear()
+
+
+func test_social_range_starts_battle_before_melee_range() -> void:
+	_enemy.global_position = Vector2(180.0, 0.0)
+
+	(
+		assert_bool(_arena.turn_controller.is_combat_for(_player))
+		. override_failure_message("social combat should start before a target reaches melee")
+		. is_true()
+	)
+	assert_object(_player.aimed_target_for_verb("persuade")).is_same(_enemy)
+	assert_object(_player.aimed_target_for_verb("strike")).is_null()
+
+
+func test_beginning_battle_prepares_a_visible_enemy_tell() -> void:
+	assert_bool(_arena.turn_controller.is_player_turn(_player)).is_true()
+
+	assert_int(_arena.turn_controller.turn_index).is_equal(1)
+	assert_int(_arena.turn_controller.pending_attack_count(_player)).is_equal(1)
+	assert_bool(_enemy.has_pending_turn_attack()).is_true()
+	assert_int(_enemy.state).is_equal(EnemySquare.State.TELEGRAPH)
+	assert_float(_enemy.telegraph_progress()).is_equal_approx(0.0, 0.001)
+
+
+func test_the_enemy_stays_frozen_until_the_player_answers() -> void:
+	_arena.turn_controller.begin_battle(_player)
+	_enemy.movement_component.input_direction = Vector2.LEFT
+
+	_enemy._physics_process(2.0)
+
+	assert_int(_enemy.state).is_equal(EnemySquare.State.TELEGRAPH)
+	assert_float(_enemy.telegraph_progress()).is_equal_approx(0.0, 0.001)
+	assert_vector(_enemy.velocity).is_equal(Vector2.ZERO)
+
+
+func test_dodge_answers_the_pending_tell_before_the_next_one_is_prepared() -> void:
+	_arena.turn_controller.begin_battle(_player)
+	var before_hp := _player.hp
+
+	_player.verb_controller.resolve("dodge", {})
+
+	(
+		assert_float(_player.hp)
+		. override_failure_message("a turn dodge should answer the already-visible strike")
+		. is_equal_approx(before_hp, 0.001)
+	)
+	assert_int(_arena.turn_controller.turn_index).is_equal(2)
+	assert_int(_arena.turn_controller.pending_attack_count(_player)).is_equal(1)
+	assert_array(EventSink.events()).has_size(2)
+	assert_str(EventSink.events()[0]["verb"]).is_equal("dodge")
+	assert_str(EventSink.events()[1]["verb"]).is_equal("strike")
+
+
+func test_social_action_changes_will_then_allows_the_enemy_response() -> void:
+	_arena.turn_controller.begin_battle(_player)
+	var before_will := _enemy.will
+	var before_hp := _player.hp
+
+	_player.verb_controller.resolve("intimidate", {"target": _enemy})
+
+	assert_float(_enemy.will).is_less(before_will)
+	assert_float(_player.hp).is_less(before_hp)
+	assert_int(_arena.turn_controller.turn_index).is_equal(2)
+
+
+func test_action_panel_exposes_talk_and_each_social_verb_by_name() -> void:
+	var menu := auto_free(BattleActionMenu.new()) as BattleActionMenu
+	menu.arena = _arena
+	menu.player = _player
+	add_child(menu)
+	_arena.turn_controller.begin_battle(_player)
+	menu._process(0.0)
+
+	assert_bool(menu.is_open()).is_true()
+	assert_array(menu.main_actions()).is_equal(["strike", "observe", "dodge", "block", "jump"])
+	assert_array(menu.social_actions()).is_equal(["persuade", "intimidate", "deceive", "soothe"])
+
+	menu._toggle_social()
+	assert_bool(menu.is_talk_open()).is_true()
+
+
+func test_talk_panel_uses_the_social_range_when_it_requests_a_target() -> void:
+	var menu := auto_free(BattleActionMenu.new()) as BattleActionMenu
+	menu.arena = _arena
+	menu.player = _player
+	add_child(menu)
+	_arena.turn_controller.begin_battle(_player)
+	_enemy.global_position = Vector2(180.0, 0.0)
+
+	menu._choose("persuade")
+
+	assert_array(EventSink.events()).has_size(2)
+	assert_str(EventSink.events()[0]["verb"]).is_equal("persuade")
+	assert_str(EventSink.events()[0]["outcome"]).is_equal("success")

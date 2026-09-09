@@ -68,6 +68,27 @@ func test_unknown_doc_type_is_rejected() -> void:
 	assert_array(ContractLoader.validate("nonexistent", {})).is_not_empty()
 
 
+func test_contract_root_defaults_to_the_sibling_contract_directory() -> void:
+	var loader: Node = ContractLoader.get_script().new()
+	var expected: String = (
+		"%s/contract" % ProjectSettings.globalize_path("res://").get_base_dir().get_base_dir()
+	)
+	var resolved: String = String(loader.call("_resolve_contract_dir"))
+	loader.free()
+	assert_str(resolved).is_equal(expected)
+
+
+func test_contract_root_setting_overrides_the_fallback() -> void:
+	var previous: Variant = ProjectSettings.get_setting(ContractLoader.CONTRACT_ROOT_SETTING, "")
+	var configured := "/tmp/isekai-contract-root"
+	ProjectSettings.set_setting(ContractLoader.CONTRACT_ROOT_SETTING, configured)
+	var loader: Node = ContractLoader.get_script().new()
+	var resolved: String = String(loader.call("_resolve_contract_dir"))
+	loader.free()
+	ProjectSettings.set_setting(ContractLoader.CONTRACT_ROOT_SETTING, previous)
+	assert_str(resolved).is_equal(configured)
+
+
 ## Game-side mirror of the oracle's MIRRORED_ENUMS parametrized test
 ## (test_fixtures.py): common.json's $defs is the source of truth, so every
 ## loaded vocabulary array must report the same member set as its schema enum.
@@ -91,6 +112,7 @@ func test_enums_mirror_the_schema() -> void:
 		["condition_op", ContractLoader.condition_ops()],
 		["effect_form", ContractLoader.effect_forms()],
 		["room_kind", ContractLoader.room_kinds()],
+		["floor_event_kind", ContractLoader.floor_event_kinds()],
 		["actor_kind", ContractLoader.actor_kinds()],
 		["rumor_about", ContractLoader.rumor_abouts()],
 	]

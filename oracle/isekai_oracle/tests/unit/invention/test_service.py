@@ -108,8 +108,21 @@ class TestCrossingSerialization:
 class TestDefaultModelClient:
     def test_recorded_mode_never_builds_a_live_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
+        monkeypatch.setattr(settings, "oracle_demo_mode", False)
 
-        assert isinstance(service.default_model_client(), RecordedModelClient)
+        client = service.default_model_client()
+
+        assert isinstance(client, RecordedModelClient)
+        assert client.allow_by_motif_fallback is False
+
+    def test_demo_recorded_mode_enables_the_motif_fallback(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
+        monkeypatch.setattr(settings, "oracle_demo_mode", True)
+
+        client = service.default_model_client()
+
+        assert isinstance(client, RecordedModelClient)
+        assert client.allow_by_motif_fallback is True
 
     def test_live_mode_builds_the_live_client_from_settings(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oracle_model_mode", "live")

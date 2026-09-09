@@ -25,12 +25,7 @@ const BOSS_ACTOR_ID := "enemy:boss"
 ## How long a death is held before the warp home (D-DEATH). Long enough to read
 ## as an ending rather than a stumble.
 const DEATH_DELAY_MS := 1500
-## How long a fallen enemy or NPC is drawn fading out for before its node is
-## freed (#90). Long enough for the killing blow's own feedback to land on a body
-## that is still there, and for a persona's last words to be read — deliberately
-## far shorter than the player's beat above, which is an ending rather than a
-## clean-up. Read by `Actor.death_fade_ms()`, which both the fade's own alpha and
-## the free at the end of it are measured against.
+## How long a fallen enemy or NPC remains in the room while fading.
 const NPC_DEATH_FADE_MS := 400
 ## Granted to every player standing when a floor is called clear. Floor 0
 ## therefore pays nothing, which is the literal consequence of the rule.
@@ -58,6 +53,7 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 var death_deadline_ms := 0
 
 var _floor_cleared := false
+var _floor_loaded := false
 var _floor_error := ""
 ## Where each player is going once the floor they asked for has actually been
 ## built — the seam that makes a cross-floor warp one motion. An array rather
@@ -67,17 +63,16 @@ var _floor_error := ""
 ## either floor load resolves.
 var _pending_respawn: Array[Dictionary] = []
 var _death_armed := false
+var _rebirth_waiting := false
+## Event choices are opened by the server and answered by the owning peer. The
+## copied document is the server's pending question; never trust an event or
+## choice sent back by a client to identify what it was shown.
+var _pending_run_events: Dictionary = {}
 ## Everyone waiting out the delay. A list rather than one body: two players can
 ## fall in the same fight, and the second one arriving must not leave the first
 ## lying there forever. They share one deadline, which a later death pushes out —
 ## the same "extend, never shorten" rule `HitStop.trigger` applies.
 var _dying_players: Array[PlayerActor] = []
-## Every fallen non-player body waiting out its fade. Each one is measured
-## against its own `Actor.death_fade_elapsed_ms` rather than against a shared
-## deadline: co-dying players are held together on purpose so they respawn
-## together, whereas two kills a second apart are unrelated events, and one
-## shared deadline would make the first corpse linger until the second one's fade
-## also finished.
 var _dying_non_players: Array[Actor] = []
 
 @onready var actors: Node2D = $Actors
@@ -86,6 +81,8 @@ var _dying_non_players: Array[Actor] = []
 @onready var decay_client: DecayClient = $DecayClient
 @onready var floor_state: FloorState = $FloorState
 @onready var corpse_ledger: CorpseLedger = $CorpseLedger
+@onready var run_state: RunState = $RunState
+@onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 
 
 ## The `Arena` a node somewhere under a floor belongs to. A parent walk rather
@@ -137,7 +134,10 @@ func _physics_process(_delta: float) -> void:
 		# `HitStop` uses: a per-frame comparison is already exact, and it is the only
 		# version a suite can test by back-dating the deadline.
 		if _death_armed and Time.get_ticks_msec() >= death_deadline_ms:
-			respawn_after_death()
+			if decay_client.is_configured():
+				respawn_after_death()
+			else:
+				_open_rebirth_choices()
 	# The authority decides when a body dies, but each peer owns its own drawing
 	# clock and therefore its own visual cleanup. A replicated hp drop is enough
 	# for a client to discover the corpse; it must not wait for the authority's
@@ -150,6 +150,8 @@ func _physics_process(_delta: float) -> void:
 ## counting just as surely as one killed. Public and delta-free so a suite can
 ## decide when the check runs, the same split `EnemySquare.tick()` uses.
 func evaluate_floor_clear() -> bool:
+	if not _floor_loaded:
+		return false
 	if _floor_cleared:
 		return true
 	for child in actors.get_children():
@@ -167,6 +169,10 @@ func is_floor_cleared() -> bool:
 	return _floor_cleared
 
 
+func is_floor_loaded() -> bool:
+	return _floor_loaded
+
+
 ## The reason the last floor load failed, or empty. Also on screen — see
 ## `_on_floor_load_failed` — but returned here so a suite asserts the same
 ## string the player reads.
@@ -181,8 +187,11 @@ func last_floor_error() -> String:
 func build_floor(doc: Dictionary) -> void:
 	_floor_error = ""
 	_set_error_label("")
+	_floor_loaded = false
+	turn_controller._end_battle()
 	floor_index = int(doc["floor"])
 	_floor_cleared = false
+	_cancel_pending_run_events()
 	_retire_current_floor()
 
 	var built := FloorBuilder.build(doc)
@@ -199,11 +208,14 @@ func build_floor(doc: Dictionary) -> void:
 	var centers: Dictionary = built["room_centers"]
 	floor_state.floor_doc = doc
 	floor_state.room_centers = centers
+	floor_state.room_rects = built["room_rects"]
+	run_state.on_floor_built(floor_index)
 
 	_dispatch_spawns(doc, centers)
 	var boss: Dictionary = doc["boss"]
 	_spawn_boss(centers.get(boss["room"], Vector2.ZERO), boss)
 	_place_triggers(doc, centers)
+	_place_events(doc, centers)
 	corpse_ledger.mount_all(floor_root, floor_index)
 	# Every build places every player at the entry room first, then a pending
 	# respawn overrides the one player it names. That single application point is
@@ -214,7 +226,9 @@ func build_floor(doc: Dictionary) -> void:
 		if child is PlayerActor:
 			floor_state.place_at_entry(child as PlayerActor)
 	_apply_pending_respawn()
+	_floor_loaded = true
 	floor_loader.notify_entered(floor_index)
+	_sync_run_state_to_all_players()
 
 
 ## Hostiles become `EnemySquare`s and everything else an `NPCSquare`; `count` is
@@ -263,6 +277,143 @@ func _place_triggers(doc: Dictionary, centers: Dictionary) -> void:
 	checkpoint.room_id = checkpoint_room
 	checkpoint.position = centers.get(checkpoint_room, Vector2.ZERO)
 	floor_state.floor_root.add_child(checkpoint)
+
+
+func _place_events(doc: Dictionary, centers: Dictionary) -> void:
+	for event: Dictionary in doc.get("events", []):
+		var event_id := String(event.get("id", ""))
+		var room_id := String(event.get("room", ""))
+		var position: Vector2 = centers.get(room_id, Vector2.ZERO)
+		if String(event.get("kind", "")) == "miniboss":
+			_spawn_miniboss(position, event)
+		var trigger := RunEventTrigger.new()
+		trigger.name = "Event:%s" % event_id.replace(":", "-")
+		trigger.position = position
+		trigger.configure(event)
+		floor_state.floor_root.add_child(trigger)
+
+
+func _spawn_miniboss(at: Vector2, event: Dictionary) -> Actor:
+	var event_id := String(event.get("id", ""))
+	var actor_id := "enemy:miniboss:%s" % event_id
+	if floor_state.is_spawn_dead(floor_index, actor_id):
+		return null
+	var enemy := spawn_enemy(at + Vector2(52.0, 0.0), mini(floor_index / 3 + 1, 6), actor_id)
+	if enemy == null:
+		return null
+	enemy.hp_max = 80.0 + floor_index * 20.0
+	enemy.hp = enemy.hp_max
+	enemy.will_max = 60.0 + floor_index * 10.0
+	enemy.will = enemy.will_max
+	(enemy as EnemySquare).resize_body(30.0)
+	return enemy
+
+
+func activate_run_event(event: Dictionary, player: PlayerActor) -> bool:
+	if not is_multiplayer_authority() or player == null or player.is_dead:
+		return false
+	var event_id := String(event.get("id", ""))
+	if event_id.is_empty() or run_state.is_event_claimed(event_id):
+		return false
+	var event_room := String(event.get("room", ""))
+	if _event_room_has_hostile(event_room):
+		return false
+	var peer_id := player.owner_peer_id
+	var choices := run_state.event_choices(event)
+	_pending_run_events[peer_id] = {
+		"event": event.duplicate(true),
+		"event_id": event_id,
+	}
+	if peer_id == multiplayer.get_unique_id():
+		var screen := player.run_event_screen()
+		if screen == null:
+			_pending_run_events.erase(peer_id)
+			return false
+		screen.open_event(event, choices, player)
+	else:
+		if not run_state._peer_is_connected(peer_id):
+			_pending_run_events.erase(peer_id)
+			return false
+		run_state._present_run_event.rpc_id(
+			peer_id, peer_id, event.duplicate(true), choices, run_state.snapshot()
+		)
+	return true
+
+
+func complete_run_event(event: Dictionary, choice_id: String, player: PlayerActor) -> bool:
+	if not is_multiplayer_authority() or player == null:
+		return false
+	var pending: Variant = _pending_run_events.get(player.owner_peer_id)
+	if not pending is Dictionary:
+		return false
+	var pending_event: Variant = (pending as Dictionary).get("event", {})
+	var event_id := String(event.get("id", ""))
+	if (
+		event_id.is_empty()
+		or String((pending as Dictionary).get("event_id", "")) != event_id
+		or not pending_event is Dictionary
+	):
+		return false
+	var accepted: bool = run_state.choose_event_option(
+		pending_event as Dictionary, choice_id, player
+	)
+	if accepted:
+		_pending_run_events.erase(player.owner_peer_id)
+		run_state._refresh_build(player)
+		_sync_run_state_to_all_players()
+	return accepted
+
+
+func _sync_run_state_to(player: PlayerActor) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var peer_id := player.owner_peer_id
+	if peer_id == multiplayer.get_unique_id():
+		run_state.apply_to_player(player)
+		run_state._refresh_build(player)
+		return
+	if not run_state._peer_is_connected(peer_id):
+		return
+	run_state._receive_run_state.rpc_id(peer_id, peer_id, run_state.snapshot())
+
+
+func _sync_run_state_to_all_players() -> void:
+	for child in actors.get_children():
+		if child is PlayerActor:
+			_sync_run_state_to(child as PlayerActor)
+
+
+func _event_room_has_hostile(room_id: String) -> bool:
+	if not floor_state.room_rects.has(room_id):
+		return false
+	var rect: Rect2 = floor_state.room_rects.get(room_id, Rect2())
+	for child in actors.get_children():
+		if child is Actor and rect.has_point((child as Actor).global_position):
+			if _is_standing_hostile(child as Actor):
+				return true
+	return false
+
+
+func _cancel_pending_run_events() -> void:
+	for peer_variant: Variant in _pending_run_events.keys():
+		_cancel_run_event_for_peer(int(peer_variant))
+
+
+func _cancel_run_event_for_peer(peer_id: int) -> void:
+	var pending: Variant = _pending_run_events.get(peer_id)
+	var event_id := ""
+	if pending is Dictionary:
+		event_id = String((pending as Dictionary).get("event_id", ""))
+	_pending_run_events.erase(peer_id)
+	if peer_id == multiplayer.get_unique_id():
+		var local_player := actor_for_peer(peer_id)
+		if local_player != null:
+			var local_screen := local_player.run_event_screen()
+			if local_screen != null:
+				local_screen.cancel_event(event_id)
+		return
+	if run_state._peer_is_connected(peer_id):
+		run_state._cancel_run_event.rpc_id(peer_id, peer_id, event_id)
 
 
 ## Teleports one player to any checkpoint they have actually stood on, on this
@@ -335,9 +486,6 @@ func handle_death(actor: Actor) -> void:
 		return
 	if not actor is PlayerActor:
 		floor_state.record_dead_spawn(floor_index, actor.actor_id)
-		# Before the fade is armed, never after: the C4 frame is built out of the
-		# body's own `actor_id`, and the free at the end of the fade takes that
-		# with it.
 		_report_persona_death(actor)
 		if not actor.persona_text.is_empty():
 			actor.death_words_stamp_at_ms = Time.get_ticks_msec()
@@ -346,6 +494,7 @@ func handle_death(actor: Actor) -> void:
 	var player := actor as PlayerActor
 	if player.is_dead:
 		return
+	_cancel_run_event_for_peer(player.owner_peer_id)
 	player.is_dead = true
 	corpse_ledger.drop_body(
 		player.actor_id,
@@ -368,38 +517,74 @@ func respawn_after_death() -> void:
 	if not is_multiplayer_authority():
 		return
 	_death_armed = false
+	_rebirth_waiting = false
 	death_deadline_ms = 0
 	var dying := _dying_players
 	_dying_players = []
 	for player in dying:
+		_respawn_player_after_death(player)
+
+
+func _respawn_player_after_death(player: PlayerActor) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	player.is_dead = false
+	player.hp = player.hp_max
+	player.will = player.will_max
+	player.stamina_component.reset()
+	var home := floor_state.last_checkpoint_key
+	if home.is_empty() or not warp_to(home, player):
+		floor_state.place_at_entry(player)
+	corpse_ledger.mark_respawned(player)
+	_cancel_run_event_for_peer(player.owner_peer_id)
+	var screen := player.rebirth_screen()
+	if screen != null:
+		screen.close()
+
+
+func _open_rebirth_choices() -> void:
+	if _rebirth_waiting:
+		return
+	if not run_state.is_active():
+		respawn_after_death()
+		return
+	_death_armed = false
+	_rebirth_waiting = true
+	death_deadline_ms = 0
+	for player in _dying_players:
 		if player == null or not is_instance_valid(player):
 			continue
-		player.is_dead = false
-		player.hp = player.hp_max
-		player.will = player.will_max
-		player.stamina_component.reset()
-		var home := floor_state.last_checkpoint_key
-		if home.is_empty() or not warp_to(home, player):
-			floor_state.place_at_entry(player)
-		corpse_ledger.mark_respawned(player)
+		var options := run_state.rebirth_options(player)
+		var peer_id := player.owner_peer_id
+		if peer_id == multiplayer.get_unique_id():
+			var screen := player.rebirth_screen()
+			if screen != null:
+				screen.open(player, options)
+		elif run_state._peer_is_connected(peer_id):
+			run_state._present_rebirth.rpc_id(peer_id, peer_id, options, run_state.snapshot())
 
 
-## The free at the far end of each corpse's fade. Every body is measured against
-## its own `death_fade_elapsed_ms`, so a body killed a second later never holds
-## an earlier one in the room past its own beat.
-##
-## Against that accumulator rather than a wall-clock deadline because it is the
-## very counter the body's own alpha is drawn from (`Actor._advance_death_fade`):
-## one clock for the leaving and the free means the node cannot be taken out from
-## under a fade that has not finished being drawn, which is exactly what a
-## wall-clock deadline did under `--write-movie`'s fixed frame delta (#90 round
-## 2).
-##
-## `queue_free` then `remove_child`, the same order `_retire_current_floor`
-## already uses. A body the floor change tore down mid-fade is dropped rather
-## than freed twice — read back as a `Variant` first, because assigning an
-## already-freed object to an `Actor`-typed local is itself an error.
+func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
+	if not is_multiplayer_authority() or not _rebirth_waiting:
+		return false
+	if not _dying_players.has(player):
+		return false
+	if not run_state.rebirth(player, option_id):
+		return false
+	_dying_players.erase(player)
+	_respawn_player_after_death(player)
+	if _dying_players.is_empty():
+		_rebirth_waiting = false
+		_death_armed = false
+		death_deadline_ms = 0
+	_sync_run_state_to_all_players()
+	return true
+
+
 func _sweep_finished_fades() -> void:
+	# A client can receive a replicated hp drop without running the authority's
+	# `handle_death`, so discover remote corpses from the tree before measuring
+	# their local fade clock.
 	for child in actors.get_children():
 		if child is not Actor or child is PlayerActor:
 			continue
@@ -469,13 +654,20 @@ func _player_by_actor_id(actor_id: String) -> PlayerActor:
 func _on_floor_clear() -> void:
 	if not is_multiplayer_authority():
 		return
+	if not _floor_loaded:
+		return
+	if not run_state.on_floor_clear(floor_index, floor_state.floor_doc):
+		return
 	for child in actors.get_children():
 		if child is PlayerActor:
 			(child as PlayerActor).carried_currency += CURRENCY_PER_FLOOR * floor_index
+	_sync_run_state_to_all_players()
 
 
 func _on_floor_load_failed(reason: String) -> void:
 	_floor_error = reason
+	if floor_state.floor_root == null:
+		_floor_loaded = false
 	_set_error_label("floor: %s" % reason)
 
 
@@ -502,10 +694,13 @@ func _retire_current_floor() -> void:
 			actors.remove_child(child)
 	var floor_root := floor_state.floor_root
 	if floor_root == null:
+		floor_state.room_rects = {}
 		return
 	remove_child(floor_root)
 	floor_root.queue_free()
 	floor_state.floor_root = null
+	floor_state.room_rects = {}
+	_floor_loaded = false
 
 
 func _personas_by_id(doc: Dictionary) -> Dictionary:
@@ -598,11 +793,57 @@ func _is_standing_hostile(actor: Actor) -> bool:
 	return actor.hp > 0.0 and actor.disposition_kind() == Actor.DISPOSITION_HOSTILE
 
 
+## The camera's no-floor framing rectangle. It keeps the pre-descent view stable
+## while the arena is still showing its placeholder ground.
+static func placeholder_floor_rect() -> Rect2:
+	return Rect2(
+		Vector2(-FLOOR_HALF_WIDTH_PX, -FLOOR_HALF_HEIGHT_PX),
+		Vector2(FLOOR_HALF_WIDTH_PX * 2.0, FLOOR_HALF_HEIGHT_PX * 2.0)
+	)
+
+
+## Whether a live floor has replaced the placeholder ground. Camera limits use
+## this separately from `current_room_rect_px`: an empty room lookup is a
+## corridor sentinel, while an empty room table is the valid no-floor case.
+func has_floor() -> bool:
+	return not floor_state.room_rects.is_empty()
+
+
+## The room rectangle the camera should frame at `position`. A floorless arena
+## returns the placeholder rectangle; a live floor returns only a containing room
+## and uses an empty rectangle as the explicit corridor sentinel.
+func current_room_rect_px(position: Vector2) -> Rect2:
+	if floor_state.room_rects.is_empty():
+		return placeholder_floor_rect()
+	for room_id: String in floor_state.room_rects:
+		var candidate: Rect2 = floor_state.room_rects[room_id]
+		if candidate.has_point(position):
+			return candidate
+	return Rect2()
+
+
 ## Half-extents of the room the camera should be framing. The one seam the zoom
 ## rule reads, so B3 has a single place to answer with a live room rect.
 func current_room_half_extents_px() -> Vector2:
-	# TODO(#69): rewire to the live room rect once B3 (FloorBuilder) merges.
+	var player := _local_player_for_camera()
+	var position := floor_state.entry_room_center()
+	if player != null:
+		position = player.global_position
+	var room := current_room_rect_px(position)
+	if room.size.x > 0.0 and room.size.y > 0.0:
+		return room.size * 0.5
 	return Vector2(FLOOR_HALF_WIDTH_PX, FLOOR_HALF_HEIGHT_PX)
+
+
+func _local_player_for_camera() -> PlayerActor:
+	var peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
+	var owned := actor_for_peer(peer_id)
+	if owned != null:
+		return owned
+	for child in actors.get_children():
+		if child is PlayerActor:
+			return child as PlayerActor
+	return null
 
 
 ## Only the authority spawns. A client reaches the same node through
@@ -613,7 +854,13 @@ func spawn_player(peer_id: int) -> Actor:
 	var existing := actor_for_peer(peer_id)
 	if existing != null:
 		return existing
-	return spawner.spawn(peer_id) as Actor
+	var player := spawner.spawn(peer_id) as PlayerActor
+	# A peer can ask the server to spawn its body in the same frame the ENet
+	# connection reports ready. Defer the optional build snapshot until the peer
+	# has entered SceneMultiplayer's peer table; an RPC to that not-yet-known id
+	# is rejected by Godot even though the spawn itself is valid.
+	call_deferred("_sync_run_state_to", player)
+	return player
 
 
 ## `MultiplayerSpawner.spawn_function`: called with the same `peer_id` on
@@ -715,8 +962,14 @@ func _spawn_boss(at: Vector2, boss: Dictionary) -> Actor:
 
 func despawn_player(peer_id: int) -> void:
 	var player := actor_for_peer(peer_id)
+	_cancel_run_event_for_peer(peer_id)
 	if player != null:
+		_dying_players.erase(player)
 		player.queue_free()
+	if _rebirth_waiting and _dying_players.is_empty():
+		_rebirth_waiting = false
+		_death_armed = false
+		death_deadline_ms = 0
 
 
 func actor_for_peer(peer_id: int) -> PlayerActor:

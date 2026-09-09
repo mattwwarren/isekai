@@ -85,23 +85,12 @@ var last_parry_at_ms := 0
 ## Who landed the killing blow, stamped by `take_damage` for the arena to report
 ## up the link. Meaningful only once this body is down.
 var last_killer_id := ""
-
-## When this body's own `persona_text` became its last words. Replicated for the
-## same reason every breadcrumb below is: the line is drawn on every peer, and
-## the death that earned it resolves on exactly one of them (#90). Stamped by
-## `Arena.handle_death` and diffed by `HitFeedbackComponent`, never read as a
-## duration — a body with no persona text never carries one at all.
+## Replicated edge that tells every peer when a persona's death line should be
+## shown. Anonymous bodies leave it at zero and never display a line.
 var death_words_stamp_at_ms := 0
-
-## How far into its own fade this fallen body is, in milliseconds of frame time.
-## Accumulated from `_process`'s delta rather than read off `Time.get_ticks_msec`
-## on purpose: under `--write-movie` the engine advances a fixed delta per frame
-## while the wall clock runs at whatever speed the recorder can write PNGs, so a
-## wall-clock span expires in a couple of recorded frames and the fade a capture
-## is meant to show never appears (#90 round 2). Public and plain so a suite can
-## put a body at the end of its span the same way `test_death_and_decay.gd`
-## back-dates the player beat's own deadline. Reset the moment a body is standing
-## again, so nothing carries a stale span into a second death.
+## Frame-time accumulator for the short non-player death fade. It is shared by
+## the alpha calculation and Arena's cleanup sweep so capture mode and real time
+## agree on when the body disappears.
 var death_fade_elapsed_ms := 0.0
 
 ## The verb-telegraphy breadcrumbs, replicated for the same reason
@@ -181,6 +170,10 @@ func _ready() -> void:
 	if actor_id.is_empty():
 		actor_id = "actor:%d" % get_instance_id()
 	feedback_params = feedback_params.duplicate(true)
+	# Actors get their own collision bit so a dodge can drop body-to-body
+	# collision without also dropping collision with the room walls.
+	collision_layer = PhysicsLayers.ACTOR
+	collision_mask = PhysicsLayers.ACTOR_AND_WALL
 	# Starting the animation already settled on the HP the body spawned with,
 	# so a square that opens on less than full HP does not play a hit it never
 	# took on its first frame.
@@ -201,20 +194,12 @@ func _process(delta: float) -> void:
 	_update_bars()
 
 
-## How long this body is drawn leaving for, in milliseconds, or zero for a body
-## that does not fade at all. A fallen enemy or NPC is cleaned up, so it fades
-## out and its node is freed at the far end (#90); a player's corpse is an
-## ending it stands back up from (#83), so `PlayerActor` returns zero and keeps
-## its bars readable for the whole death beat.
+## Non-player bodies fade before Arena frees them. Players override this with
+## zero because their corpse remains visible through the death beat.
 func death_fade_ms() -> float:
 	return float(Arena.NPC_DEATH_FADE_MS)
 
 
-## The fade itself, run on every peer off the replicated `hp` rather than told to
-## start by the authority -- the same shape `_update_body_visual` already uses,
-## and the only one that draws the same leaving on a client as on the server
-## (D-AUTH). `Arena._sweep_finished_fades` frees against this very accumulator,
-## so the body cannot vanish before the alpha it is drawn at reaches zero.
 func _advance_death_fade(delta: float) -> void:
 	var span := death_fade_ms()
 	if hp > 0.0 or span <= 0.0:
@@ -257,16 +242,6 @@ func disposition_kind() -> String:
 	if disposition > 0.3:
 		return DISPOSITION_FRIENDLY
 	return DISPOSITION_NEUTRAL
-
-
-## Half the body's width, read off the collision shape rather than a literal, so
-## a change to the square's size carries every range gate with it.
-func half_extent() -> float:
-	var shape_node := get_node_or_null("CollisionShape2D") as CollisionShape2D
-	if shape_node == null:
-		return 0.0
-	var rect := shape_node.shape as RectangleShape2D
-	return 0.0 if rect == null else rect.size.x * 0.5
 
 
 ## Reach beyond touching. B1 measured origin to origin, which meant a 48px
@@ -321,14 +296,11 @@ func _on_break_entered() -> void:
 	pass
 
 
-## Whether a verb may reach this body at all. A body that has fallen is not one:
-## an enemy or an NPC leaves the target set on the killing blow and stays out of
-## it for the fade it is freed after (#90), the same inert rule the player's own
-## corpse follows for the length of the death delay (#83) — `PlayerActor`
-## overrides this only because its corpse outlives the hp reading, standing back
-## up at full HP once the warp home lands. Read by `peers()` below, which is the
-## one lens every target search, attention line and observer roll already looks
-## through.
+## Whether a verb may reach this body at all. Plain `true` here — an ordinary
+## body is always a legal target — and overridden by `PlayerActor`, whose corpse
+## has to leave the target set for the length of the death delay (#83). Read by
+## `peers()` below, which is the one lens every target search, attention line and
+## observer roll already looks through.
 func is_targetable() -> bool:
 	return hp > 0.0
 

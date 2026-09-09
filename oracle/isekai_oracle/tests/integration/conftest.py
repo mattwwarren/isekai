@@ -53,12 +53,19 @@ def grant_skill(session: AsyncSession) -> Callable[..., Awaitable[GrantedSkill]]
     two JSON columns. Keyword overrides set columns directly, which is how a
     test pins a proficiency, a lineage, or an ``evolved_at`` it wants to assert
     against.
+
+    ``motif_id`` is the one override that is *not* a column write: it is popped
+    out and steered into the crossing instead, so the trigger, the provenance
+    and the column all name the same motif the way a real grant does. Popping it
+    is also what stops it colliding with the ``motif_id=`` keyword the
+    ``GrantedSkill`` call below already binds.
     """
 
     async def _make(actor: str, **overrides: object) -> GrantedSkill:
         skill_id = str(overrides.pop("id", "") or f"skill:{uuid4()}")
         lineage = [str(parent) for parent in cast("Sequence[object]", overrides.pop("lineage", ()))]
-        crossing = make_crossing(actor=actor)
+        motif_id = overrides.pop("motif_id", None)
+        crossing = make_crossing(actor=actor, **({"motif_id": motif_id} if motif_id is not None else {}))
         skill = make_skill(
             id=skill_id,
             lineage=lineage,

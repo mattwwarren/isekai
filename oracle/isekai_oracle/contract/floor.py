@@ -6,7 +6,13 @@ from typing import Annotated
 
 from pydantic import Field
 
-from isekai_oracle.contract.common import ActorKind, ContractModel, NonEmptyStr, RoomKind
+from isekai_oracle.contract.common import (
+    ActorKind,
+    ContractModel,
+    FloorEventKind,
+    NonEmptyStr,
+    RoomKind,
+)
 from isekai_oracle.contract.rumor import Rumor
 
 PERSONA_NAME_MAX_LEN = 40
@@ -57,7 +63,17 @@ class Boss(ContractModel):
     will_max: Annotated[int, Field(ge=0)]
 
 
-__all__ = ["Boss", "Edge", "Floor", "Persona", "Room", "Rumor", "Spawn"]
+class FloorEvent(ContractModel):
+    """A non-combat opportunity or complication on a generated floor."""
+
+    id: NonEmptyStr
+    room: NonEmptyStr
+    kind: FloorEventKind
+    title: Annotated[str, Field(min_length=1, max_length=60)]
+    text: Annotated[str, Field(min_length=1, max_length=280)]
+
+
+__all__ = ["Boss", "Edge", "Floor", "FloorEvent", "Persona", "Room", "Rumor", "Spawn"]
 
 
 class Floor(ContractModel):
@@ -72,6 +88,7 @@ class Floor(ContractModel):
     rumors: list[Rumor]
     boss: Boss
     checkpoint: NonEmptyStr
+    events: list[FloorEvent] = Field(default_factory=list)
 
     def persona(self, persona_id: str) -> Persona | None:
         """The persona named ``persona_id``, or ``None`` if this document has none by that id."""

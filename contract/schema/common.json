@@ -55,6 +55,11 @@
       "type": "string",
       "enum": ["entry", "chamber", "checkpoint", "boss"]
     },
+    "floor_event_kind": {
+      "description": "A seeded opportunity or complication placed on a generated floor.",
+      "type": "string",
+      "enum": ["shop", "firepit", "social", "miniboss"]
+    },
     "actor_kind": {
       "description": "What a spawn is to the player before any social verb lands (D-SOCIAL).",
       "type": "string",

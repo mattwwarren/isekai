@@ -75,6 +75,15 @@ class RoomKind(enum.StrEnum):
     BOSS = "boss"
 
 
+class FloorEventKind(enum.StrEnum):
+    """A seeded opportunity or complication placed on a generated floor."""
+
+    SHOP = "shop"
+    FIREPIT = "firepit"
+    SOCIAL = "social"
+    MINIBOSS = "miniboss"
+
+
 class ActorKind(enum.StrEnum):
     HOSTILE = "hostile"
     NEUTRAL = "neutral"

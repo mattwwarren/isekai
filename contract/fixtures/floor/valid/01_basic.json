@@ -33,5 +33,14 @@
     "hp_max": 120,
     "will_max": 100
   },
-  "checkpoint": "room:2"
+  "checkpoint": "room:2",
+  "events": [
+    {
+      "id": "event:world-1:0:0",
+      "room": "room:1",
+      "kind": "shop",
+      "title": "The Quiet Counter",
+      "text": "A small counter waits in the chamber."
+    }
+  ]
 }

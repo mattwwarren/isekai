@@ -141,16 +141,8 @@ func camera_shake_magnitude_px() -> float:
 	return _camera_shake_px
 
 
-## The one line a persona ever gets to say for itself, on the one occasion a
-## player will read it: the fade its body is freed after (#90). Armed off the
-## replicated stamp above rather than called from `Arena.handle_death`, for the
-## reason this whole component exists — a death resolves on the authority alone,
-## and the line has to reach every peer watching the body fall.
-##
-## Skipped on a headless server for the same reason `_on_struck` skips the
-## number below it: there is no screen to float it over.
 func _say_last_words() -> void:
-	if HitStop.is_headless_server():
+	if HitStop.is_headless_server() or _actor.persona_text.is_empty():
 		return
 	DamageNumbers.request_text(
 		_actor,

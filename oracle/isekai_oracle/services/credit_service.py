@@ -91,13 +91,15 @@ async def _lock_rows(session: AsyncSession, pairs: list[tuple[str, Verb]]) -> di
     return {(row.actor, row.verb): row for row in result.scalars().all()}
 
 
-async def _lock_actor_progress_rows(session: AsyncSession, actors: set[str]) -> dict[str, ActorProgress]:
-    """Lock every actor's progress row, sorted by ``actor``, creating it first.
+async def _select_actor_progress_rows(
+    session: AsyncSession, actors: set[str], *, for_update: bool
+) -> dict[str, ActorProgress]:
+    """Create and select actor progress rows, optionally holding their locks.
 
-    Sorted internally for the same reason ``_lock_rows`` is, and taken before
-    it: ``db/LOCK_ORDER.md`` ranks ``actor_progress`` ahead of
-    ``verb_proficiency`` so two transactions touching both cannot form the
-    circular wait a Postgres deadlock needs.
+    The production ingest path asks for ``FOR UPDATE``; the concurrency test
+    that isolates the following ``verb_proficiency`` lock uses the same query
+    shape without that clause. Keeping the insert, sort, and refresh behavior
+    here prevents the test double from drifting away from the code it models.
     """
     if not actors:
         return {}
@@ -107,14 +109,24 @@ async def _lock_actor_progress_rows(session: AsyncSession, actors: set[str]) -> 
         .values([{"actor": actor} for actor in sorted_actors])
         .on_conflict_do_nothing(index_elements=["actor"])
     )
-    result = await session.execute(
-        select(ActorProgress)
-        .where(col(ActorProgress.actor).in_(sorted_actors))
-        .order_by(col(ActorProgress.actor))
-        .with_for_update()
-        .execution_options(populate_existing=True)
+    statement = (
+        select(ActorProgress).where(col(ActorProgress.actor).in_(sorted_actors)).order_by(col(ActorProgress.actor))
     )
+    if for_update:
+        statement = statement.with_for_update()
+    result = await session.execute(statement.execution_options(populate_existing=True))
     return {row.actor: row for row in result.scalars().all()}
+
+
+async def _lock_actor_progress_rows(session: AsyncSession, actors: set[str]) -> dict[str, ActorProgress]:
+    """Lock every actor's progress row, sorted by ``actor``, creating it first.
+
+    Sorted internally for the same reason ``_lock_rows`` is, and taken before
+    it: ``db/LOCK_ORDER.md`` ranks ``actor_progress`` ahead of
+    ``verb_proficiency`` so two transactions touching both cannot form the
+    circular wait a Postgres deadlock needs.
+    """
+    return await _select_actor_progress_rows(session, actors, for_update=True)
 
 
 def _advance_progress(rows: dict[str, ActorProgress], events: list[Event]) -> list[int]:

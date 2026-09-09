@@ -24,6 +24,7 @@ var _elapsed_ms := 0.0
 var _telegraph_target: Actor = null
 var _telegraph_filled := false
 var _has_intimidated := false
+var _turn_attack_pending := false
 
 @onready var _telegraph_bar: ProgressBar = $TelegraphBar
 @onready var _windup_preview: WindupPreview = $WindupPreview
@@ -38,6 +39,11 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
+		return
+	var arena := Arena.containing(self)
+	if arena != null and arena.turn_controller.should_pause_enemy(self):
+		_stop_moving()
+		movement_component.hard_stop()
 		return
 	tick(delta)
 
@@ -84,6 +90,52 @@ func begin_telegraph(telegraph_tier: int, target: Actor) -> void:
 	_telegraph_target = target
 	aim_at(target)
 	_enter(State.TELEGRAPH)
+
+
+## A turn-based response is a visible intent rather than a wall-clock attack.
+## The player gets one action to answer the tell; `resolve_turn_attack()` lands
+## it after that action, preserving the existing strike/parry/dodge rules.
+func prepare_turn_attack(target: Actor) -> bool:
+	if (
+		target == null
+		or not is_targetable()
+		or is_will_broken()
+		or disposition_kind() != Actor.DISPOSITION_HOSTILE
+		or not _in_strike_range(target)
+	):
+		return false
+	aim_at(target)
+	_turn_attack_pending = true
+	begin_telegraph(tier, target)
+	return true
+
+
+func has_pending_turn_attack() -> bool:
+	return _turn_attack_pending
+
+
+func resolve_turn_attack() -> Dictionary:
+	if not _turn_attack_pending:
+		return {}
+	_turn_attack_pending = false
+	var target := _telegraph_target
+	if target == null or not target.is_targetable():
+		cancel_turn_attack()
+		return {}
+	var shape := next_shape
+	var event := verb_controller.resolve_turn("strike", {"target": target, "shape": shape})
+	next_shape = Attack.SHAPE_SWING if shape == Attack.SHAPE_SWEEP else Attack.SHAPE_SWEEP
+	current_tier = 0
+	_enter(State.IDLE)
+	_telegraph_target = null
+	return event
+
+
+func cancel_turn_attack() -> void:
+	_turn_attack_pending = false
+	_telegraph_target = null
+	if state == State.TELEGRAPH:
+		_enter(State.IDLE)
 
 
 ## `attention_id` is what an observer's attention line reads, so it has to move
@@ -229,7 +281,7 @@ func windup_outline_rect() -> Rect2:
 func is_in_attack_flash() -> bool:
 	if state != State.TELEGRAPH:
 		return false
-	return _telegraph_remaining_ms() <= feedback_params.windup_flash_window_ms
+	return telegraph_remaining_ms() <= feedback_params.windup_flash_window_ms
 
 
 ## A boss has to read as a different kind of fight before it swings, and the
@@ -366,7 +418,9 @@ func _nearest_opponent_at(reach: float) -> Actor:
 	return nearest_peer_in_range(reach, func(other: Actor) -> bool: return other is EnemySquare)
 
 
-func _telegraph_remaining_ms() -> float:
+## Remaining wind-up in milliseconds. The bot reads this instead of reaching
+## through the enemy's telegraph resource and mutable tier state.
+func telegraph_remaining_ms() -> float:
 	return maxf(0.0, telegraph_params.ms_for_tier(current_tier) - _elapsed_ms)
 
 

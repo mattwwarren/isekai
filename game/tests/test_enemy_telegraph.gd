@@ -70,6 +70,18 @@ func test_the_tier_is_readable_while_telegraphing() -> void:
 	)
 
 
+func test_remaining_telegraph_time_is_readable_through_the_public_api() -> void:
+	_enemy.begin_telegraph(1, _player)
+	var span_ms := float(_enemy.telegraph_params.ms_for_tier(1))
+	_enemy.tick(0.05)
+
+	(
+		assert_float(_enemy.telegraph_remaining_ms())
+		. override_failure_message("the public remaining-time read drifted from the telegraph")
+		. is_equal_approx(span_ms - 50.0, 0.001)
+	)
+
+
 func test_the_telegraph_resolves_into_a_strike() -> void:
 	_enemy.begin_telegraph(0, _player)
 	_enemy.tick(_enemy.telegraph_params.ms_for_tier(0) / 1000.0)

@@ -43,6 +43,26 @@ const _SCHEDULE := {
 	305: ["jump", true],
 	307: ["jump", false],
 }
+## The turn-based panel owns keyboard input while it is visible. The capture
+## still drives the real menu path in that mode, rather than pressing an action
+## underneath the panel and letting `PlayerActor` deliberately ignore it.
+const _BATTLE_MENU_KEYS := {
+	"strike": KEY_1,
+	"observe": KEY_2,
+	"dodge": KEY_3,
+	"block": KEY_4,
+	"jump": KEY_5,
+	"social_menu": KEY_T,
+}
+## The old schedule aims the social radial with directions. Preserve that
+## readable intent when the turn panel is open by selecting the same four
+## wedges in their panel order: up, right, down, left.
+const _SOCIAL_MENU_DIRECTION_KEYS := {
+	"move_up": KEY_1,
+	"move_right": KEY_2,
+	"move_down": KEY_3,
+	"move_left": KEY_4,
+}
 ## Late enough that every scheduled action has resolved and its cooldown has
 ## run, so the tally describes a finished run rather than one still in flight.
 const _REPORT_FRAME := 360
@@ -57,9 +77,8 @@ const _DEATH_TAIL_MARGIN_FRAMES := 45
 ## literal so a future tune of the delay carries this along with it instead of
 ## quietly falling out of step (#83 round 3).
 const _DEATH_TAIL_FRAMES := Arena.DEATH_DELAY_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
-## The same derivation for the shorter beat a killed enemy gets (#90): the fade
-## it is left standing for, converted to frames, plus the same margin either side
-## so the capture opens before the blow lands and closes after the body is gone.
+## The same tail for an enemy/NPC death fade, so a capture can show the body
+## leaving rather than stopping at the killing frame.
 const _KILL_TAIL_FRAMES := Arena.NPC_DEATH_FADE_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
 
 var _frame: int = 0
@@ -67,8 +86,8 @@ var _frame: int = 0
 ## the ordinary capture is unchanged: a death is worth recording on its own
 ## (#83), not worth appending to every future frame dump.
 var _death_frame: int = -1
-## Frame to kill the nearest enemy on, or -1. The same opt-in for the other half
-## of the death rule: what the *room* does with a body that falls (#90).
+## Frame to kill the nearest enemy on, or -1. Opt-in for capturing the room's
+## non-player fade and persona last-words path.
 var _kill_enemy_frame: int = -1
 
 
@@ -85,10 +104,7 @@ func _process(_delta: float) -> void:
 	if _SCHEDULE.has(_frame):
 		var action: Array = _SCHEDULE[_frame]
 		var name: String = action[0]
-		if bool(action[1]):
-			Input.action_press(name)
-		else:
-			Input.action_release(name)
+		dispatch_action(name, bool(action[1]))
 	if _frame == _death_frame:
 		_kill_player()
 	if _frame == _kill_enemy_frame:
@@ -98,14 +114,51 @@ func _process(_delta: float) -> void:
 		get_tree().quit()
 
 
-## Whichever scripted death was asked for pushes the report out far enough to
-## record its own tail; an ordinary capture keeps the schedule's own end.
 func _report_frame() -> int:
 	if _death_frame >= 0:
 		return _death_frame + _DEATH_TAIL_FRAMES
 	if _kill_enemy_frame >= 0:
 		return _kill_enemy_frame + _KILL_TAIL_FRAMES
 	return _REPORT_FRAME
+
+
+## Dispatches one scheduled edge through the same surface a player is using.
+## Real-time input remains an Input action; an open turn panel receives the
+## physical key event that its `_unhandled_input` handler documents.
+func dispatch_action(action: String, pressed: bool) -> void:
+	var menu := _battle_action_menu()
+	var key := menu_key_for(action, menu != null and menu.is_talk_open())
+	if menu != null and menu.is_open() and key != KEY_NONE:
+		Input.parse_input_event(menu_event_for(action, pressed, menu.is_talk_open()))
+		return
+	if pressed:
+		Input.action_press(action)
+	else:
+		Input.action_release(action)
+
+
+func _battle_action_menu() -> BattleActionMenu:
+	var menus := get_tree().root.find_children("*", "BattleActionMenu", true, false)
+	return null if menus.is_empty() else menus[0] as BattleActionMenu
+
+
+static func menu_key_for(action: String, social_open := false) -> int:
+	if social_open:
+		return int(_SOCIAL_MENU_DIRECTION_KEYS.get(action, KEY_NONE))
+	return int(_BATTLE_MENU_KEYS.get(action, KEY_NONE))
+
+
+static func menu_event_for(action: String, pressed: bool, social_open := false) -> InputEventKey:
+	return _key_event(menu_key_for(action, social_open), pressed)
+
+
+static func _key_event(key: int, pressed: bool) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.physical_keycode = key
+	event.pressed = pressed
+	event.echo = false
+	return event
 
 
 ## Straight through `take_damage`, not `Arena.handle_death`, so the capture
@@ -120,9 +173,9 @@ func _kill_player() -> void:
 	player.take_damage(player.hp_max * 2.0, "play:driver")
 
 
-## The same real chain, against the first hollow the floor stood up: the bar
-## empties, the hit feedback plays on a body that is still there, and the fade
-## and the free are what the frames after this one record.
+## The same real chain against the first hollow on the floor: HP feedback,
+## persona last words when applicable, fade, and final cleanup all happen in
+## the captured frames.
 func _kill_enemy() -> void:
 	var found := get_tree().root.find_children("*", "EnemySquare", true, false)
 	if found.is_empty():
@@ -132,8 +185,7 @@ func _kill_enemy() -> void:
 	enemy.take_damage(enemy.hp_max * 2.0, "play:driver")
 
 
-## One line the capture wrapper can grep: how many Events landed, and how they
-## split across verb/outcome pairs.
+## One line the capture wrapper can grep: total Events plus verb/outcome counts.
 func _report() -> void:
 	var verbs: Dictionary = {}
 	var total: int = 0

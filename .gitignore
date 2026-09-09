@@ -12,6 +12,9 @@ game/.godot/*
 export.cfg
 export_credentials.cfg
 *.tmp
+*.keystore
+*.jks
+.secrets/
 
 # Imported translations (automatically generated from CSV files)
 *.translation
