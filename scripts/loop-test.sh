@@ -29,21 +29,10 @@ HEALTH_TRIES="${HEALTH_TRIES:-60}"
 # A database of the loop's own, not the container's `app`: that one is where a
 # dev session's half-finished experiments live, and a test that shares state
 # with them is a test that can be poisoned by one.
-LOOP_DB_NAME="${LOOP_DB_NAME:-isekai_loop}"
-
-ORACLE_PID=""
-
-# The whole process group, not just the pid: `uv run` execs a child, and killing
-# only the wrapper leaves uvicorn holding the port so the next run cannot bind.
-cleanup() {
-  if [ -n "${ORACLE_PID}" ]; then
-    kill -TERM -- "-${ORACLE_PID}" 2>/dev/null || true
-    wait "${ORACLE_PID}" 2>/dev/null || true
-  fi
-}
-# On failure too, or a red run leaks the oracle it started and the next one
-# cannot bind the port.
-trap cleanup EXIT INT TERM
+# shellcheck source=scripts/lib/oracle.sh
+. "${REPO_ROOT}/scripts/lib/oracle.sh"
+isekai_oracle_install_cleanup_trap
+isekai_require_ci_skip_db_up
 
 if [ "${SKIP_DB_UP:-0}" != "1" ]; then
   "${REPO_ROOT}/scripts/db-up.sh"
@@ -69,26 +58,10 @@ fi
 export DATABASE_URL
 echo "loop: oracle database ${DATABASE_URL}"
 
-cd "${REPO_ROOT}/oracle"
-uv sync --frozen
-isekai_require_repo_revision
-uv run alembic upgrade head
-# Nothing triggers floor 0's generation on its own -- entering a floor builds the
-# one below it -- so a game pointed at a fresh oracle would 404 and build nothing.
-ISEKAI_WORLD_ID="${WORLD}" uv run python -m isekai_oracle.demo.seed_floor --world "${WORLD}" --floor 0
+isekai_oracle_bootstrap "${WORLD}"
 
 echo "loop: starting the oracle in recorded mode on ${ORACLE_URL}"
-ORACLE_DEMO_MODE=1 ORACLE_MODEL_MODE=recorded ORACLE_TOKEN="${ORACLE_TOKEN}" ISEKAI_WORLD_ID="${WORLD}" \
-  setsid uv run uvicorn isekai_oracle.main:app --host 127.0.0.1 --port "${ORACLE_PORT}" &
-ORACLE_PID=$!
-
-for _ in $(seq "${HEALTH_TRIES}"); do
-  if curl -fsS "${ORACLE_URL}/health" >/dev/null 2>&1; then
-    break
-  fi
-  sleep 1
-done
-curl -fsS "${ORACLE_URL}/health" >/dev/null
+isekai_oracle_start recorded
 
 echo "loop: driving the dodge bot for ${BOT_FRAMES} frames"
 cd "${REPO_ROOT}"
@@ -96,7 +69,7 @@ cd "${REPO_ROOT}"
 # window in this codebase is measured in real milliseconds, so a run that
 # simulates faster than the clock would compress an hour of play into a second
 # and refuse every verb it pressed.
-"${GODOT}" --headless --path game --max-fps 60 -- \
+isekai_run_foreground "${GODOT}" --headless --path game --max-fps 60 -- \
   --server \
   --realtime \
   --bot=dodge \

@@ -34,19 +34,9 @@ WORLD="${WORLD:-world-1}"
 VIEWER_PORT="${VIEWER_PORT:-5174}"
 HEALTH_TRIES="${HEALTH_TRIES:-60}"
 
-ORACLE_PID=""
-VIEWER_PID=""
-
-# Process groups, not bare pids: `uv run` and `npm run` each exec a child, and
-# killing only the wrapper leaves the port held.
-cleanup() {
-  for pid in "${ORACLE_PID}" "${VIEWER_PID}"; do
-    if [ -n "${pid}" ]; then
-      kill -TERM -- "-${pid}" 2>/dev/null || true
-    fi
-  done
-}
-trap cleanup EXIT INT TERM
+# shellcheck source=scripts/lib/oracle.sh
+. "${REPO_ROOT}/scripts/lib/oracle.sh"
+isekai_oracle_install_cleanup_trap
 
 "${REPO_ROOT}/scripts/db-up.sh"
 # Derived from the container that just came up, not left to the oracle's
@@ -58,29 +48,10 @@ DATABASE_URL="$(isekai_db_url)"
 export DATABASE_URL
 echo "demo: oracle database ${DATABASE_URL}"
 
-cd "${REPO_ROOT}/oracle"
-uv sync --frozen
-isekai_require_repo_revision
-uv run alembic upgrade head
-# Entering a floor builds the one below it, so nothing builds floor 0 unless
-# somebody asks for it first.
-ISEKAI_WORLD_ID="${WORLD}" uv run python -m isekai_oracle.demo.seed_floor --world "${WORLD}" --floor 0
+isekai_oracle_bootstrap "${WORLD}"
 
 echo "demo: oracle in live mode against ${MODEL_BASE_URL}"
-ORACLE_DEMO_MODE=1 ORACLE_MODEL_MODE=live \
-ORACLE_MODEL_BASE_URL="${MODEL_BASE_URL}" \
-ORACLE_TOKEN="${ORACLE_TOKEN}" \
-ISEKAI_WORLD_ID="${WORLD}" \
-  setsid uv run uvicorn isekai_oracle.main:app --host 127.0.0.1 --port "${ORACLE_PORT}" &
-ORACLE_PID=$!
-
-for _ in $(seq "${HEALTH_TRIES}"); do
-  if curl -fsS "${ORACLE_URL}/health" >/dev/null 2>&1; then
-    break
-  fi
-  sleep 1
-done
-curl -fsS "${ORACLE_URL}/health" >/dev/null
+isekai_oracle_start live "${MODEL_BASE_URL}"
 
 cd "${REPO_ROOT}/viewer"
 npm ci
@@ -89,6 +60,7 @@ npm ci
 VITE_API_URL="${ORACLE_URL}" VITE_ISEKAI_TOKEN="${ORACLE_TOKEN}" \
   setsid npm run dev -- --port "${VIEWER_PORT}" &
 VIEWER_PID=$!
+isekai_register_process_group "${VIEWER_PID}"
 
 cat <<EOF
 
@@ -118,7 +90,7 @@ EOF
 cd "${REPO_ROOT}"
 # No --server: a listen server is a server that also plays, which is the one
 # you want in front of you.
-"${GODOT}" --path game -- \
+isekai_run_foreground "${GODOT}" --path game -- \
   "--oracle=${ORACLE_URL}" \
   "--oracle-token=${ORACLE_TOKEN}" \
   "--world=${WORLD}"

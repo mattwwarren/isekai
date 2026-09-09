@@ -20,6 +20,7 @@ DB_IMAGE="${DB_IMAGE:-postgres:15}"
 DB_USER="${DB_USER:-app}"
 DB_PASSWORD="${DB_PASSWORD:-app}"
 DB_NAME="${DB_NAME:-app}"
+LOOP_DB_NAME="${LOOP_DB_NAME:-isekai_loop}"
 # Overridable: a dev box often already has something on 5432. Only the host
 # side moves; the container still listens on 5432.
 HOST_PORT="${HOST_PORT:-5432}"
@@ -63,6 +64,70 @@ isekai_announce_upgrade() {
   uv run alembic heads 2>/dev/null | sed 's/^/  target revision: /' >&2 || true
 }
 
+isekai_error() {
+  printf 'error: %s\n' "$*" >&2
+}
+
+isekai_require_ci_skip_db_up() {
+  if [ "${SKIP_DB_UP:-0}" = "1" ] && [ "${CI:-}" != "true" ]; then
+    isekai_error "SKIP_DB_UP=1 is only supported in CI; refusing an unmanaged database outside CI"
+    return 1
+  fi
+}
+
+# Parse the only URL shape this repository's scripts produce. Keeping the
+# parser here makes the host/port checks below operate on the URL itself rather
+# than on a substring that could accidentally include credentials or a query.
+isekai_parse_database_url() {
+  local url authority host_port_db host_port database_host database_port database_name
+
+  url="${DATABASE_URL:-}"
+  case "${url}" in
+    postgresql+asyncpg://*/*) ;;
+    *)
+      isekai_error "DATABASE_URL '${url:-<unset>}' is not a postgresql+asyncpg URL with a database name"
+      return 1
+      ;;
+  esac
+
+  authority="${url#postgresql+asyncpg://}"
+  if [[ "${authority}" != *"@"* || "${authority%@*}" == *"@"* ]]; then
+    isekai_error "DATABASE_URL '${url}' must contain one userinfo separator"
+    return 1
+  fi
+
+  host_port_db="${authority##*@}"
+  host_port="${host_port_db%%/*}"
+  database_name="${host_port_db#*/}"
+  if [[ "${host_port_db}" != */* || "${database_name}" == */* || "${host_port}" != *:* ]]; then
+    isekai_error "DATABASE_URL '${url}' has an invalid host, port, or database name"
+    return 1
+  fi
+
+  database_host="${host_port%:*}"
+  database_port="${host_port##*:}"
+  if [ -z "${database_host}" ] || [ -z "${database_port}" ] || [ -z "${database_name}" ]; then
+    isekai_error "DATABASE_URL '${url}' has an empty host, port, or database name"
+    return 1
+  fi
+  if [[ "${database_name}" == *[\?\#]* ]]; then
+    isekai_error "DATABASE_URL '${url}' must not include a query or fragment"
+    return 1
+  fi
+  if ! [[ "${database_port}" =~ ^[0-9]+$ ]] || [ "${database_port}" -lt 1 ] || [ "${database_port}" -gt 65535 ]; then
+    isekai_error "DATABASE_URL '${url}' has an invalid port '${database_port}'"
+    return 1
+  fi
+
+  ISEKAI_DATABASE_HOST="${database_host}"
+  ISEKAI_DATABASE_PORT="${database_port}"
+  ISEKAI_DATABASE_NAME="${database_name}"
+}
+
+isekai_repo_revision_ids() {
+  uv run python -c 'from alembic.config import Config; from alembic.script import ScriptDirectory; script = ScriptDirectory.from_config(Config("alembic.ini")); print("\n".join(revision.revision for revision in script.walk_revisions()))'
+}
+
 # Refuse a database whose migration history is not this repo's.
 #
 # This is the guard on the failure above, and it has to run *before* the first
@@ -74,28 +139,27 @@ isekai_announce_upgrade() {
 # Run it from `oracle/` (alembic resolves its config from the CWD) with
 # `DATABASE_URL` already exported.
 isekai_require_repo_revision() {
-  local versions_dir current known revision
-  versions_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/oracle/alembic/versions"
+  local current known revision
+
+  isekai_require_ci_skip_db_up || return 1
 
   # stdout only: alembic's own INFO lines go to stderr (`alembic.ini`'s console
   # handler), and letting them through keeps the failure readable.
   if ! current="$(uv run alembic current)"; then
-    cat >&2 <<EOF
-error: could not read the migration history at ${DATABASE_URL:-<unset>}
-       Either nothing is listening there, or that database belongs to another
-       project and alembic cannot resolve the revision it is at. Check
-       HOST_PORT and DATABASE_URL before running this again.
-EOF
+    isekai_error "could not read the migration history at ${DATABASE_URL:-<unset>}; either nothing is listening there or that database belongs to another project; check HOST_PORT and DATABASE_URL"
     return 1
   fi
 
-  known="$(grep -hoE "^revision(: str)? *= *['\"][^'\"]+" "${versions_dir}"/*.py | sed -E "s/.*['\"]//")"
+  if ! known="$(isekai_repo_revision_ids)"; then
+    isekai_error "could not enumerate this repo's Alembic revisions"
+    return 1
+  fi
 
   # The second line of the same check. Alembic refusing to resolve the revision
   # is what actually catches a stranger's database today (the branch above), but
   # that is a behaviour of `alembic current`, not a promise it makes; this asks
   # the question the ticket asks -- is the reported revision one of ours -- of
-  # the files on disk, where the answer cannot change under us.
+  # Alembic's own revision map.
   #
   # A database with no `alembic_version` table prints nothing. That is *also*
   # what a stranger's Postgres that has simply never run alembic prints -- the
@@ -105,11 +169,7 @@ EOF
     [ -n "${revision}" ] || continue
     saw_revision=1
     if ! printf '%s\n' "${known}" | grep -qxF "${revision}"; then
-      cat >&2 <<EOF
-error: ${DATABASE_URL:-<unset>} is at revision '${revision}', which this repo
-       does not contain. That database belongs to something else. Refusing to
-       migrate it -- check HOST_PORT and DATABASE_URL.
-EOF
+      isekai_error "${DATABASE_URL:-<unset>} is at revision '${revision}', which this repo does not contain; refusing to migrate it; check HOST_PORT and DATABASE_URL"
       return 1
     fi
   done <<<"${current}"
@@ -130,50 +190,30 @@ EOF
 # as a cheap first filter, then falls back to the one thing coincidence can't
 # produce: the label `db-up.sh` stamps on the container it actually creates.
 isekai_require_fresh_target() {
-  local url db port host host_port_db
-  url="${DATABASE_URL:-}"
-  host_port_db="${url#*://}"
-  host_port_db="${host_port_db#*@}"
-  db="${host_port_db##*/}"
-  host="${host_port_db%%/*}"
-  host="${host%%:*}"
-  port="${host_port_db%%/*}"
-  port="${port##*:}"
+  local url expected_port label
 
-  case "${db}" in
-    "${DB_NAME}" | "${LOOP_DB_NAME:-isekai_loop}") ;;
+  url="${DATABASE_URL:-}"
+  isekai_parse_database_url || return 1
+  isekai_require_ci_skip_db_up || return 1
+
+  case "${ISEKAI_DATABASE_NAME}" in
+    "${DB_NAME}" | "${LOOP_DB_NAME}") ;;
     *)
-      cat >&2 <<EOF
-error: ${url:-<unset>} has no migration history, and its database name
-       '${db}' is not one this repo manages (expected '${DB_NAME}' or
-       '${LOOP_DB_NAME:-isekai_loop}'). Refusing to migrate an unstamped
-       database that may belong to something else -- check DATABASE_URL.
-EOF
+      isekai_error "${url:-<unset>} has no migration history, and database '${ISEKAI_DATABASE_NAME}' is not managed by this repo (expected '${DB_NAME}' or '${LOOP_DB_NAME}')"
       return 1
       ;;
   esac
 
   # `isekai_db_url` never emits any other host -- docker publishes on IPv4, so
   # this is the one address this tooling itself could ever have produced.
-  # Anything else did not come from `db-up.sh`, no matter what port or
-  # database name it also happens to carry.
-  if [ "${host}" != "127.0.0.1" ]; then
-    cat >&2 <<EOF
-error: ${url:-<unset>} has no migration history, and its host '${host}' is
-       not 127.0.0.1, the only host this repo's own tooling ever connects
-       through. Refusing to migrate an unstamped database that may belong to
-       something else -- check DATABASE_URL.
-EOF
+  if [ "${ISEKAI_DATABASE_HOST}" != "127.0.0.1" ]; then
+    isekai_error "${url:-<unset>} has no migration history, and host '${ISEKAI_DATABASE_HOST}' is not 127.0.0.1, the only host this tooling uses"
     return 1
   fi
 
-  if [ "${port}" != "$(isekai_db_port)" ]; then
-    cat >&2 <<EOF
-error: ${url:-<unset>} has no migration history, and its port (${port}) does
-       not match ${DB_CONTAINER_NAME}'s published port ($(isekai_db_port)).
-       Refusing to migrate an unstamped database that may belong to something
-       else -- check HOST_PORT and DATABASE_URL.
-EOF
+  expected_port="$(isekai_db_port)"
+  if [ "${ISEKAI_DATABASE_PORT}" != "${expected_port}" ]; then
+    isekai_error "${url:-<unset>} has no migration history, and port ${ISEKAI_DATABASE_PORT} does not match ${DB_CONTAINER_NAME}'s published port ${expected_port}"
     return 1
   fi
 
@@ -193,27 +233,13 @@ EOF
   # anything else with no container under this name is refused, not waved
   # through.
   if docker inspect "${DB_CONTAINER_NAME}" >/dev/null 2>&1; then
-    local label
     label="$(docker inspect --format "{{index .Config.Labels \"${DB_LABEL_KEY}\"}}" "${DB_CONTAINER_NAME}" 2>/dev/null)"
     if [ "${label}" != "${DB_LABEL_VALUE}" ]; then
-      cat >&2 <<EOF
-error: ${url:-<unset>} has no migration history, and the container named
-       '${DB_CONTAINER_NAME}' is missing the '${DB_LABEL_KEY}' label
-       db-up.sh stamps on the ones it creates. Refusing to migrate an
-       unstamped database behind a container this repo did not create --
-       recreate it with db-up.sh, or check DATABASE_URL.
-EOF
+      isekai_error "${url:-<unset>} has no migration history, and container '${DB_CONTAINER_NAME}' is missing the '${DB_LABEL_KEY}=${DB_LABEL_VALUE}' label; refusing an unstamped database"
       return 1
     fi
   elif [ "${SKIP_DB_UP:-0}" != "1" ]; then
-    cat >&2 <<EOF
-error: ${url:-<unset>} has no migration history, and no container named
-       '${DB_CONTAINER_NAME}' exists to check the '${DB_LABEL_KEY}' label
-       against. Refusing to migrate an unstamped database with nothing to
-       prove db-up.sh ever created it -- run db-up.sh, or set SKIP_DB_UP=1
-       only when DATABASE_URL is known to point at CI's own service
-       container.
-EOF
+    isekai_error "${url:-<unset>} has no migration history, and no container named '${DB_CONTAINER_NAME}' exists to prove db-up.sh created it; run db-up.sh or use the declared CI service-container path"
     return 1
   fi
 }
