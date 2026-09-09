@@ -46,6 +46,14 @@ func close() -> void:
 	_awaiting_result = false
 
 
+func cancel_event(event_id: String = "") -> void:
+	if not visible:
+		return
+	if not event_id.is_empty() and String(_event.get("id", "")) != event_id:
+		return
+	close()
+
+
 func is_open() -> bool:
 	return visible
 

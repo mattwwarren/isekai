@@ -20,6 +20,19 @@ func after_test() -> void:
 	SkillLedger.clear()
 
 
+func test_a_run_cannot_clear_or_collect_rewards_before_its_first_floor_loads() -> void:
+	var points := _arena.run_state.upgrade_points
+	var embers := _arena.run_state.embers
+
+	assert_bool(_arena.is_floor_loaded()).is_false()
+	assert_bool(_arena.evaluate_floor_clear()).is_false()
+	_arena._on_floor_clear()
+
+	assert_bool(_arena.is_floor_cleared()).is_false()
+	assert_int(_arena.run_state.upgrade_points).is_equal(points)
+	assert_int(_arena.run_state.embers).is_equal(embers)
+
+
 func test_generated_offline_floors_are_valid_and_scale_beyond_floor_two() -> void:
 	var shallow := LocalFloorGenerator.build("world-1", 3, 12345)
 	var deep := LocalFloorGenerator.build("world-1", 12, 12345)
@@ -59,6 +72,36 @@ func test_floor_loader_generates_floor_three_when_no_local_json_exists() -> void
 	assert_int(_arena.floor_index).is_equal(3)
 	assert_str(_arena.last_floor_error()).is_empty()
 	assert_bool(_arena.floor_state.floor_doc.has("events")).is_true()
+
+
+func test_an_event_waits_until_its_room_is_safe() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:event-safety"))
+	_arena.actors.add_child(player, true)
+	var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	doc["events"] = [
+		{
+			"id": "event:test:safety",
+			"room": "room:1",
+			"kind": "shop",
+			"title": "The Quiet Counter",
+			"text": "A small counter waits in the chamber.",
+		}
+	]
+	_arena.build_floor(doc)
+	var event: Dictionary = doc["events"][0]
+
+	assert_bool(_arena._event_room_has_hostile(String(event["room"]))).is_true()
+	assert_bool(_arena.activate_run_event(event, player)).is_false()
+
+	for child in _arena.actors.get_children():
+		if (
+			child is EnemySquare
+			and _arena.floor_state.room_rects[String(event["room"])].has_point(
+				(child as EnemySquare).global_position
+			)
+		):
+			(child as EnemySquare).hp = 0.0
+	assert_bool(_arena._event_room_has_hostile(String(event["room"]))).is_false()
 
 
 func test_a_firepit_choice_restores_the_player_and_adds_a_build_upgrade() -> void:
@@ -105,7 +148,7 @@ func test_an_unaffordable_shop_can_always_be_left() -> void:
 func test_revisiting_a_cleared_floor_does_not_pay_the_reward_again() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:reward"))
 	_arena.actors.add_child(player, true)
-	_arena.floor_index = 3
+	_arena.build_floor(LocalFloorGenerator.build("world-1", 3, 12345))
 
 	_arena._on_floor_clear()
 	var points := _arena.run_state.upgrade_points
@@ -114,6 +157,7 @@ func test_revisiting_a_cleared_floor_does_not_pay_the_reward_again() -> void:
 
 	_arena.build_floor(LocalFloorGenerator.build("world-1", 3, 12345))
 	_arena._on_floor_clear()
+	await get_tree().process_frame
 
 	assert_int(_arena.run_state.upgrade_points).is_equal(points)
 	assert_int(_arena.run_state.embers).is_equal(embers)

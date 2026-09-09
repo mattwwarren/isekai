@@ -88,6 +88,92 @@ func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() 
 	await _net.pump_until(func() -> bool: return not screen.is_open())
 
 
+func test_a_non_miniboss_event_waits_for_a_hostile_room_to_clear() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	_net.server_arena.run_state.start_run(4243)
+	var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	doc["events"] = [
+		{
+			"id": "event:test:network-safety",
+			"room": "room:1",
+			"kind": "shop",
+			"title": "The Quiet Counter",
+			"text": "A small counter waits in the chamber.",
+		}
+	]
+	_net.server_arena.build_floor(doc)
+	var server_actor := _net.server_arena.spawn_player(1) as PlayerActor
+	var event: Dictionary = doc["events"][0]
+
+	assert_bool(_net.server_arena.activate_run_event(event, server_actor)).is_false()
+
+
+func test_a_remote_event_is_cancelled_when_the_server_rebuilds_the_floor() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.run_state.start_run(4244)
+	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var event := {
+		"id": "event:remote:cancelled",
+		"kind": "shop",
+		"room": "room:missing",
+		"title": "A remote counter",
+		"text": "Choose carefully.",
+	}
+	assert_bool(_net.server_arena.activate_run_event(event, server_actor)).is_true()
+
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	await _net.pump_until(
+		func() -> bool:
+			var screen := client_actor.run_event_screen()
+			return screen != null and screen.is_open()
+	)
+	var screen := client_actor.run_event_screen()
+	assert_bool(screen != null).is_true()
+	if screen == null:
+		return
+
+	_net.server_arena.build_floor(TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0))
+	await _net.pump_until(func() -> bool: return not screen.is_open())
+	assert_bool(screen.is_open()).is_false()
+
+
+func test_a_remote_event_request_after_server_cancellation_closes_the_screen() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.run_state.start_run(4245)
+	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var event := {
+		"id": "event:remote:invalidated",
+		"kind": "shop",
+		"room": "room:missing",
+		"title": "A remote counter",
+		"text": "Choose carefully.",
+	}
+	assert_bool(_net.server_arena.activate_run_event(event, server_actor)).is_true()
+
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	await _net.pump_until(
+		func() -> bool:
+			var screen := client_actor.run_event_screen()
+			return screen != null and screen.is_open()
+	)
+	var screen := client_actor.run_event_screen()
+	assert_bool(screen != null).is_true()
+	if screen == null:
+		return
+
+	_net.server_arena._pending_run_events.erase(peer_id)
+	assert_bool(screen.choose("leave")).is_true()
+	await _net.pump_until(func() -> bool: return not screen.is_open())
+	assert_bool(screen.is_open()).is_false()
+
+
 func test_a_remote_player_chooses_rebirth_instead_of_receiving_an_automatic_scar() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)

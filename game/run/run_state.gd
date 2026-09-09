@@ -359,17 +359,19 @@ func _request_run_event_choice(actor_id: String, event_id: String, choice_id: St
 		return
 	var player := arena.actor_for_peer(sender_id)
 	var pending: Variant = arena._pending_run_events.get(sender_id)
-	if player == null or player.actor_id != actor_id or not pending is Dictionary:
+	if player == null or not pending is Dictionary:
+		_send_run_event_cancel(sender_id, event_id)
+		return
+	if player.actor_id != actor_id:
+		_send_run_event_result(sender_id, event_id, false, "That player does not own this body.")
 		return
 	var pending_event: Dictionary = pending as Dictionary
 	if String(pending_event.get("event_id", "")) != event_id:
-		_send_run_event_result(
-			sender_id, event_id, false, "That event is no longer waiting for a choice."
-		)
+		_send_run_event_cancel(sender_id, event_id)
 		return
 	var event: Variant = pending_event.get("event", {})
 	if not event is Dictionary:
-		_send_run_event_result(sender_id, event_id, false, "That event is no longer available.")
+		_send_run_event_cancel(sender_id, event_id)
 		return
 	var accepted := arena.complete_run_event(event as Dictionary, choice_id, player)
 	_send_run_event_result(
@@ -386,6 +388,25 @@ func _send_run_event_result(
 	if peer_id == multiplayer.get_unique_id() or not _peer_is_connected(peer_id):
 		return
 	_receive_run_event_result.rpc_id(peer_id, peer_id, event_id, accepted, message, snapshot())
+
+
+func _send_run_event_cancel(peer_id: int, event_id: String) -> void:
+	if peer_id == multiplayer.get_unique_id() or not _peer_is_connected(peer_id):
+		return
+	_cancel_run_event.rpc_id(peer_id, peer_id, event_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _cancel_run_event(target_peer_id: int, event_id: String) -> void:
+	var arena := _arena()
+	if arena == null or target_peer_id != multiplayer.get_unique_id():
+		return
+	var player := arena.actor_for_peer(target_peer_id)
+	if player == null:
+		return
+	var screen := player.run_event_screen()
+	if screen != null:
+		screen.cancel_event(event_id)
 
 
 @rpc("authority", "call_remote", "reliable")

@@ -53,6 +53,7 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 var death_deadline_ms := 0
 
 var _floor_cleared := false
+var _floor_loaded := false
 var _floor_error := ""
 ## Where each player is going once the floor they asked for has actually been
 ## built — the seam that makes a cross-floor warp one motion. An array rather
@@ -145,6 +146,8 @@ func _physics_process(_delta: float) -> void:
 ## counting just as surely as one killed. Public and delta-free so a suite can
 ## decide when the check runs, the same split `EnemySquare.tick()` uses.
 func evaluate_floor_clear() -> bool:
+	if not _floor_loaded:
+		return false
 	if _floor_cleared:
 		return true
 	for child in actors.get_children():
@@ -162,6 +165,10 @@ func is_floor_cleared() -> bool:
 	return _floor_cleared
 
 
+func is_floor_loaded() -> bool:
+	return _floor_loaded
+
+
 ## The reason the last floor load failed, or empty. Also on screen — see
 ## `_on_floor_load_failed` — but returned here so a suite asserts the same
 ## string the player reads.
@@ -176,9 +183,10 @@ func last_floor_error() -> String:
 func build_floor(doc: Dictionary) -> void:
 	_floor_error = ""
 	_set_error_label("")
+	_floor_loaded = false
 	floor_index = int(doc["floor"])
 	_floor_cleared = false
-	_pending_run_events.clear()
+	_cancel_pending_run_events()
 	_retire_current_floor()
 
 	var built := FloorBuilder.build(doc)
@@ -213,6 +221,7 @@ func build_floor(doc: Dictionary) -> void:
 		if child is PlayerActor:
 			floor_state.place_at_entry(child as PlayerActor)
 	_apply_pending_respawn()
+	_floor_loaded = true
 	floor_loader.notify_entered(floor_index)
 	_sync_run_state_to_all_players()
 
@@ -296,14 +305,13 @@ func _spawn_miniboss(at: Vector2, event: Dictionary) -> Actor:
 
 
 func activate_run_event(event: Dictionary, player: PlayerActor) -> bool:
-	if not is_multiplayer_authority() or player == null:
+	if not is_multiplayer_authority() or player == null or player.is_dead:
 		return false
 	var event_id := String(event.get("id", ""))
 	if event_id.is_empty() or run_state.is_event_claimed(event_id):
 		return false
-	var event_kind := String(event.get("kind", ""))
 	var event_room := String(event.get("room", ""))
-	if event_kind == "miniboss" and _event_room_has_hostile(event_room):
+	if _event_room_has_hostile(event_room):
 		return false
 	var peer_id := player.owner_peer_id
 	var choices := run_state.event_choices(event)
@@ -330,7 +338,20 @@ func activate_run_event(event: Dictionary, player: PlayerActor) -> bool:
 func complete_run_event(event: Dictionary, choice_id: String, player: PlayerActor) -> bool:
 	if not is_multiplayer_authority() or player == null:
 		return false
-	var accepted: bool = run_state.choose_event_option(event, choice_id, player)
+	var pending: Variant = _pending_run_events.get(player.owner_peer_id)
+	if not pending is Dictionary:
+		return false
+	var pending_event: Variant = (pending as Dictionary).get("event", {})
+	var event_id := String(event.get("id", ""))
+	if (
+		event_id.is_empty()
+		or String((pending as Dictionary).get("event_id", "")) != event_id
+		or not pending_event is Dictionary
+	):
+		return false
+	var accepted: bool = run_state.choose_event_option(
+		pending_event as Dictionary, choice_id, player
+	)
 	if accepted:
 		_pending_run_events.erase(player.owner_peer_id)
 		run_state._refresh_build(player)
@@ -358,12 +379,36 @@ func _sync_run_state_to_all_players() -> void:
 
 
 func _event_room_has_hostile(room_id: String) -> bool:
+	if not floor_state.room_rects.has(room_id):
+		return false
 	var rect: Rect2 = floor_state.room_rects.get(room_id, Rect2())
 	for child in actors.get_children():
-		if child is EnemySquare and rect.has_point((child as EnemySquare).global_position):
+		if child is Actor and rect.has_point((child as Actor).global_position):
 			if _is_standing_hostile(child as Actor):
 				return true
 	return false
+
+
+func _cancel_pending_run_events() -> void:
+	for peer_variant: Variant in _pending_run_events.keys():
+		_cancel_run_event_for_peer(int(peer_variant))
+
+
+func _cancel_run_event_for_peer(peer_id: int) -> void:
+	var pending: Variant = _pending_run_events.get(peer_id)
+	var event_id := ""
+	if pending is Dictionary:
+		event_id = String((pending as Dictionary).get("event_id", ""))
+	_pending_run_events.erase(peer_id)
+	if peer_id == multiplayer.get_unique_id():
+		var local_player := actor_for_peer(peer_id)
+		if local_player != null:
+			var local_screen := local_player.run_event_screen()
+			if local_screen != null:
+				local_screen.cancel_event(event_id)
+		return
+	if run_state._peer_is_connected(peer_id):
+		run_state._cancel_run_event.rpc_id(peer_id, peer_id, event_id)
 
 
 ## Teleports one player to any checkpoint they have actually stood on, on this
@@ -444,6 +489,7 @@ func handle_death(actor: Actor) -> void:
 	var player := actor as PlayerActor
 	if player.is_dead:
 		return
+	_cancel_run_event_for_peer(player.owner_peer_id)
 	player.is_dead = true
 	corpse_ledger.drop_body(
 		player.actor_id,
@@ -485,6 +531,7 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	if home.is_empty() or not warp_to(home, player):
 		floor_state.place_at_entry(player)
 	corpse_ledger.mark_respawned(player)
+	_cancel_run_event_for_peer(player.owner_peer_id)
 	var screen := player.rebirth_screen()
 	if screen != null:
 		screen.close()
@@ -593,6 +640,8 @@ func _player_by_actor_id(actor_id: String) -> PlayerActor:
 func _on_floor_clear() -> void:
 	if not is_multiplayer_authority():
 		return
+	if not _floor_loaded:
+		return
 	if not run_state.on_floor_clear(floor_index, floor_state.floor_doc):
 		return
 	for child in actors.get_children():
@@ -603,6 +652,8 @@ func _on_floor_clear() -> void:
 
 func _on_floor_load_failed(reason: String) -> void:
 	_floor_error = reason
+	if floor_state.floor_root == null:
+		_floor_loaded = false
 	_set_error_label("floor: %s" % reason)
 
 
@@ -635,6 +686,7 @@ func _retire_current_floor() -> void:
 	floor_root.queue_free()
 	floor_state.floor_root = null
 	floor_state.room_rects = {}
+	_floor_loaded = false
 
 
 func _personas_by_id(doc: Dictionary) -> Dictionary:
@@ -886,7 +938,7 @@ func _spawn_boss(at: Vector2, boss: Dictionary) -> Actor:
 
 func despawn_player(peer_id: int) -> void:
 	var player := actor_for_peer(peer_id)
-	_pending_run_events.erase(peer_id)
+	_cancel_run_event_for_peer(peer_id)
 	if player != null:
 		_dying_players.erase(player)
 		player.queue_free()
