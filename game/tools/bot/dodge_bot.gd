@@ -58,27 +58,7 @@ const HOLD_FRAMES := 2
 ## How near the two axes have to be before the seeded generator breaks the tie.
 ## Below this the bot simply closes on the wider gap, which is not a choice.
 const AXIS_TIE_PX := 8.0
-## Where the bot takes its body before the sparring square arrives. The floor
-## puts the entry room's personas at that room's centre and puts the player
-## there too, and a square picks the nearest opponent of *any* kind — so a
-## partner spawned on top of that crowd spends the run killing NPCs. Both
-## offsets stay well inside the 6x6-tile entry room's 96px half-extent (see the
-## oracle's `floors/layout.ENTRY_SIZE`).
-const SPARRING_CLEARANCE := Vector2(-64.0, 0.0)
-## Where the sparring square is put, in pixels from the body it is there to
-## fight. Inside strike range, so the first tell arrives without an approach.
-const SPARRING_OFFSET := Vector2(0.0, 48.0)
-const SPARRING_ACTOR_ID := "enemy:sparring"
-## A killed square is not removed from the arena — it stays at zero hp, and the
-## floor only remembers that it died — so the bot both skips corpses when it
-## looks for something to fight and waits this long before standing a fresh
-## partner up, rather than spawning one on the frame the last blow landed.
-const RESPAWN_DELAY_FRAMES := 60
-
 var actor: Actor = null
-## Optional. With one, the bot spawns itself a sparring square once the floor is
-## up; without one — every unit test — it only reads what is already there.
-var arena: Arena = null
 var frame_count := DEFAULT_FRAMES
 var seed_value := DEFAULT_SEED
 
@@ -87,8 +67,6 @@ var _frame := 0
 var _held := ""
 var _release_frame := 0
 var _ready_frame: Dictionary[String, int] = {}
-var _sparring_count := 0
-var _next_spawn_frame := 0
 
 
 func _ready() -> void:
@@ -108,10 +86,12 @@ func _process(_delta: float) -> void:
 func step() -> String:
 	_frame += 1
 	_release_expired()
-	_ensure_sparring_partner()
 	if actor == null or _held != "":
 		return ""
-	var verb := choose_action()
+	# Read the floor's already-dispatched enemy once. Both decisions below use
+	# this snapshot so one frame does not scan every actor three times.
+	var enemy := nearest_enemy()
+	var verb := choose_action(enemy)
 	if verb != "":
 		_press(verb, HOLD_FRAMES)
 		_ready_frame[verb] = _frame + cooldown_frames(verb)
@@ -119,25 +99,29 @@ func step() -> String:
 	# One frame's worth: a movement press is re-decided every frame, and the
 	# release at the top of the next `step()` lands before any physics tick
 	# reads the action, so a sustained walk reads as held rather than as tapping.
-	var move := choose_move()
+	var move := choose_move(enemy)
 	if move != "":
 		_press(move, 1)
 	return move
 
 
 ## The verb this frame asks for, or "". Pure: reads state and decides, presses
-## nothing, so a suite can assert the read without owning the input stack.
-func choose_action() -> String:
-	var enemy := nearest_enemy()
-	if enemy == null:
+## nothing, so a suite can assert the read without owning the input stack. A
+## caller that already found the nearest enemy may pass it to avoid another
+## actor scan.
+func choose_action(enemy: EnemySquare = null) -> String:
+	var target := enemy
+	if target == null:
+		target = nearest_enemy()
+	if target == null:
 		return ""
-	if _swing_is_imminent(enemy) and _off_cooldown("dodge") and _can_afford("dodge"):
+	if _swing_is_imminent(target) and _off_cooldown("dodge") and _can_afford("dodge"):
 		return "dodge"
 	# A strike is only taken with a roll still in the tank. Without the reserve
 	# the bot spends the bar between tells and then eats the swing on an empty
 	# one, which is a run full of refused dodges rather than dodge-heavy play.
 	if (
-		actor.edge_distance_to(enemy) <= _reach("strike")
+		actor.edge_distance_to(target) <= _reach("strike")
 		and _off_cooldown("strike")
 		and _can_afford("strike", _cost("dodge"))
 	):
@@ -146,12 +130,15 @@ func choose_action() -> String:
 
 
 ## The move action that closes on the square, or "" when there is nothing to
-## close on or the bot is already in reach.
-func choose_move() -> String:
-	var enemy := nearest_enemy()
-	if enemy == null or actor.edge_distance_to(enemy) <= _reach("strike"):
+## close on or the bot is already in reach. It accepts the same cached target as
+## `choose_action` when called from `step`.
+func choose_move(enemy: EnemySquare = null) -> String:
+	var target := enemy
+	if target == null:
+		target = nearest_enemy()
+	if target == null or actor.edge_distance_to(target) <= _reach("strike"):
 		return ""
-	var toward := enemy.global_position - actor.global_position
+	var toward := target.global_position - actor.global_position
 	if _axes_are_tied(toward):
 		return _horizontal(toward) if _rng.randi() % 2 == 0 else _vertical(toward)
 	return _horizontal(toward) if absf(toward.x) > absf(toward.y) else _vertical(toward)
@@ -159,9 +146,11 @@ func choose_move() -> String:
 
 ## Whether the square's blow is about to land on this body, which is the one
 ## moment a roll is worth its 22 stamina.
-func swing_is_imminent() -> bool:
-	var enemy := nearest_enemy()
-	return enemy != null and _swing_is_imminent(enemy)
+func swing_is_imminent(enemy: EnemySquare = null) -> bool:
+	var target := enemy
+	if target == null:
+		target = nearest_enemy()
+	return target != null and _swing_is_imminent(target)
 
 
 ## The nearest living hostile square the bot can see. Squares only: an NPC is
@@ -182,26 +171,6 @@ func cooldown_frames(verb: String) -> int:
 	return int(ceil(spec.cooldown_ms / 1000.0 * PHYSICS_FPS))
 
 
-## Floor generation puts hostiles in chambers and the player in the entry room
-## (see the oracle's `floors/roster.generate_roster`), so a bot that only ever
-## read the floor would have nothing to dodge without solving pathfinding
-## first. One square beside the player is the fight this loop is about, stood
-## back up whenever the last one falls: twelve crossings of `dodge_then_strike`
-## is more play than one square's hp bar survives.
-func _ensure_sparring_partner() -> void:
-	if arena == null or actor == null or _frame < _next_spawn_frame:
-		return
-	if arena.floor_state.floor_doc.is_empty() or nearest_enemy() != null:
-		return
-	if _sparring_count == 0:
-		actor.global_position += SPARRING_CLEARANCE
-	_sparring_count += 1
-	_next_spawn_frame = _frame + RESPAWN_DELAY_FRAMES
-	arena.spawn_enemy(
-		actor.global_position + SPARRING_OFFSET, 0, "%s:%d" % [SPARRING_ACTOR_ID, _sparring_count]
-	)
-
-
 ## `nearest_peer_in_range`'s `exclude`: true means skip this one. Corpses are
 ## skipped along with everything that is not a square, because a killed body
 ## stays in the arena and would otherwise read as a fight still in progress.
@@ -212,8 +181,7 @@ func _is_not_a_live_square(peer: Actor) -> bool:
 func _swing_is_imminent(enemy: EnemySquare) -> bool:
 	if not enemy.is_telegraphing_at(actor):
 		return false
-	var span := float(enemy.telegraph_params.ms_for_tier(enemy.current_tier))
-	return span * (1.0 - enemy.telegraph_progress()) <= DODGE_LEAD_MS
+	return enemy.telegraph_remaining_ms() <= DODGE_LEAD_MS
 
 
 func _off_cooldown(verb: String) -> bool:

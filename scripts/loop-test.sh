@@ -78,7 +78,7 @@ uv run alembic upgrade head
 ISEKAI_WORLD_ID="${WORLD}" uv run python -m isekai_oracle.demo.seed_floor --world "${WORLD}" --floor 0
 
 echo "loop: starting the oracle in recorded mode on ${ORACLE_URL}"
-ORACLE_MODEL_MODE=recorded ORACLE_TOKEN="${ORACLE_TOKEN}" ISEKAI_WORLD_ID="${WORLD}" \
+ORACLE_DEMO_MODE=1 ORACLE_MODEL_MODE=recorded ORACLE_TOKEN="${ORACLE_TOKEN}" ISEKAI_WORLD_ID="${WORLD}" \
   setsid uv run uvicorn isekai_oracle.main:app --host 127.0.0.1 --port "${ORACLE_PORT}" &
 ORACLE_PID=$!
 

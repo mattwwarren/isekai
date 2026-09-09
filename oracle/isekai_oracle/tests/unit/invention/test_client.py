@@ -77,7 +77,7 @@ class TestRecordedModelClient:
 
     @pytest.mark.asyncio
     async def test_it_falls_back_to_the_motif_capture_when_the_hash_has_none(self, tmp_path: Path) -> None:
-        """The demo loop's whole reason for existing: play nobody recorded still grants a skill.
+        """The explicitly enabled demo loop can play nobody recorded and still grant a skill.
 
         A live run's prompt carries that run's attribute profile and skill list,
         so its hash is one no fixture can have been written for in advance. The
@@ -85,7 +85,9 @@ class TestRecordedModelClient:
         """
         _write_by_motif_fixture(tmp_path, DODGE_BURST, '{"name": "Panic Roll"}')
 
-        assert await RecordedModelClient(tmp_path).complete(_real_prompt()) == '{"name": "Panic Roll"}'
+        client = RecordedModelClient(tmp_path, allow_by_motif_fallback=True)
+
+        assert await client.complete(_real_prompt()) == '{"name": "Panic Roll"}'
 
     @pytest.mark.asyncio
     async def test_the_exact_hash_still_wins_over_the_motif_fallback(self, tmp_path: Path) -> None:
@@ -93,7 +95,18 @@ class TestRecordedModelClient:
         _write_fixture(tmp_path, prompt, "the exact capture")
         _write_by_motif_fixture(tmp_path, DODGE_BURST, "the fallback")
 
-        assert await RecordedModelClient(tmp_path).complete(prompt) == "the exact capture"
+        client = RecordedModelClient(tmp_path, allow_by_motif_fallback=True)
+
+        assert await client.complete(prompt) == "the exact capture"
+
+    @pytest.mark.asyncio
+    async def test_the_motif_capture_is_ignored_without_demo_opt_in(self, tmp_path: Path) -> None:
+        prompt = _real_prompt()
+        expected = hashlib.sha256(prompt.encode()).hexdigest()[:16]
+        _write_by_motif_fixture(tmp_path, DODGE_BURST, "the demo-only fallback")
+
+        with pytest.raises(FixtureMissingError, match=expected):
+            await RecordedModelClient(tmp_path).complete(prompt)
 
     @pytest.mark.asyncio
     async def test_with_neither_capture_it_still_names_the_hash_not_the_motif(self, tmp_path: Path) -> None:

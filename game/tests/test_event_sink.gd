@@ -54,3 +54,13 @@ func test_the_ring_buffer_drops_the_oldest() -> void:
 	assert_array(events).has_size(EventSink.RING_SIZE)
 	assert_str(events[0]["id"]).is_equal("event-10")
 	assert_str(events[-1]["id"]).is_equal("event-%d" % (overflow - 1))
+
+
+func test_play_events_line_reports_the_total_and_verb_outcome_counts() -> void:
+	EventSink.submit(TestSupport.make_event({"id": "first", "verb": "observe"}))
+	EventSink.submit(TestSupport.make_event({"id": "second", "verb": "dodge"}))
+	EventSink.submit(TestSupport.make_event({"id": "third", "verb": "observe"}))
+
+	assert_str(EventSink.play_events_line()).is_equal(
+		'PLAY_EVENTS total=3 verbs={ "observe/success": 2, "dodge/success": 1 }'
+	)

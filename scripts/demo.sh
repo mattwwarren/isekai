@@ -67,7 +67,7 @@ uv run alembic upgrade head
 ISEKAI_WORLD_ID="${WORLD}" uv run python -m isekai_oracle.demo.seed_floor --world "${WORLD}" --floor 0
 
 echo "demo: oracle in live mode against ${MODEL_BASE_URL}"
-ORACLE_MODEL_MODE=live \
+ORACLE_DEMO_MODE=1 ORACLE_MODEL_MODE=live \
 ORACLE_MODEL_BASE_URL="${MODEL_BASE_URL}" \
 ORACLE_TOKEN="${ORACLE_TOKEN}" \
 ISEKAI_WORLD_ID="${WORLD}" \

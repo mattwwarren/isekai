@@ -154,3 +154,42 @@ func test_two_runs_with_the_same_seed_press_the_same_sequence() -> void:
 
 	assert_array(first_sequence).is_equal(second_sequence)
 	assert_bool(first_sequence.has("move_down") and first_sequence.has("move_right")).is_true()
+
+
+func test_it_reads_an_existing_floor_spawn_without_inventing_a_sparring_partner() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var path := "%s/fixtures/floor/valid/01_basic.json" % ContractLoader.contract_dir()
+	var doc := TestSupport.make_floor_doc(path)
+	arena.build_floor(doc)
+
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:floor"))
+	arena.actors.add_child(player, true)
+	player.global_position = arena.floor_state.room_centers["room:0"]
+	var bot: DodgeBot = auto_free(_make_bot(player))
+	var enemies_before := _enemy_count(arena)
+
+	var enemy := bot.nearest_enemy()
+	assert_object(enemy).is_not_null()
+	if enemy == null:
+		return
+	assert_bool(String(enemy.actor_id).begins_with("enemy:room:")).is_true()
+	bot.step()
+
+	assert_int(_enemy_count(arena)).is_equal(enemies_before)
+	assert_bool(_has_actor_id(arena, "enemy:sparring")).is_false()
+
+
+func _enemy_count(arena: Arena) -> int:
+	var count := 0
+	for child in arena.actors.get_children():
+		if child is EnemySquare:
+			count += 1
+	return count
+
+
+func _has_actor_id(arena: Arena, actor_id: String) -> bool:
+	for child in arena.actors.get_children():
+		if child is Actor and String((child as Actor).actor_id) == actor_id:
+			return true
+	return false

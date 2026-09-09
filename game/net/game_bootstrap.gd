@@ -138,7 +138,6 @@ func _start_bot(parsed: Dictionary) -> void:
 	var bot: Node = load(BOT_SCRIPT).new()
 	bot.name = "DodgeBot"
 	bot.actor = body
-	bot.arena = arena
 	bot.frame_count = int(parsed["bot_frames"])
 	bot.seed_value = int(parsed["bot_seed"])
 	add_child(bot)

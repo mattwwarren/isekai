@@ -117,7 +117,7 @@ def crossing_from_json(document: dict[str, Any]) -> MotifCrossing:
 def default_model_client() -> ModelClient:
     if settings.oracle_model_mode == "live":
         return LiveModelClient.from_settings(settings)
-    return RecordedModelClient()
+    return RecordedModelClient(allow_by_motif_fallback=settings.oracle_demo_mode)
 
 
 def balance_tiers(crossing: MotifCrossing) -> tuple[int, int]:
