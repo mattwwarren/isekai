@@ -216,6 +216,13 @@ jobs:
       - name: Import Godot project
         run: godot --headless --path game --import
 
+      # A clean .godot cache needs both editor and runtime initialization
+      # before Godot 4.7.2 can perform its first headless export reliably.
+      - name: Warm up Godot before exporting
+        run: |
+          godot --headless --path game --editor --quit
+          godot --headless --path game -s smoke_test.gd
+
       - name: Export Linux client
         run: |
           mkdir -p "$RUNNER_TEMP/isekai-exports"
