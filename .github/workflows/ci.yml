@@ -196,7 +196,19 @@ jobs:
       # including these desktop exports. Start the bridge so that background
       # device discovery cannot abort the headless exporter.
       - name: Start Android debug bridge
-        run: adb start-server
+        run: |
+          for adb_path in \
+            "${ANDROID_HOME:-}/platform-tools/adb" \
+            "${ANDROID_SDK_ROOT:-}/platform-tools/adb" \
+            "/usr/local/lib/android/sdk/platform-tools/adb"; do
+            if [[ -x "$adb_path" ]]; then
+              echo "Starting Android debug bridge at $adb_path"
+              "$adb_path" start-server
+              exit 0
+            fi
+          done
+          echo "Could not find adb in the configured Android SDK" >&2
+          exit 1
 
       # The release bundle is large, so cache only the two templates this job
       # exports after extracting them from the official TPZ archive.
