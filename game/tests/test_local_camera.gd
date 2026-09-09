@@ -60,6 +60,32 @@ func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
 	)
 
 
+func test_camera_starts_at_its_first_lead_target() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var client_player: PlayerActor = client_actor as PlayerActor
+	var camera: Camera2D = client_player.get_node("Camera2D")
+	var expected := PlayerActor.camera_lead_offset(
+		client_player.facing_direction, camera.get_viewport().get_visible_rect().size, camera.zoom
+	)
+	var expected_center := client_player.global_position + expected
+
+	# The regression appeared when the first physics tick moved the target from
+	# the body's centre to the lead while smoothing was still catching up. Sample
+	# the rendered camera after that tick so this checks the visible startup, not
+	# only the target property initialized by _attach_local_camera().
+	await get_tree().physics_frame
+	await get_tree().process_frame
+
+	(
+		assert_vector(camera.get_screen_center_position())
+		. override_failure_message(
+			"the first visible frame should already use the camera lead, not animate into it"
+		)
+		. is_equal_approx(expected_center, Vector2.ONE * 0.001)
+	)
+
+
 ## The rule is "the current room fills the view", so a wider room has to be seen
 ## through a *wider* lens — a smaller zoom, since Godot 4's `Camera2D.zoom`
 ## magnifies. A rule that zoomed in on a bigger room would show less of it, which

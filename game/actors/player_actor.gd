@@ -249,10 +249,16 @@ func _attach_local_camera() -> void:
 		Vector2.ONE
 		* bounded_zoom_for_room_width(_room_half_extents_px().x * 2.0, get_viewport_rect().size.x)
 	)
+	# Seed the smoothed camera at its first target. Leaving this at the default
+	# zero makes the first physics tick animate from the player to the look-ahead
+	# position, which looks like the player launches toward a screen corner before
+	# any input has been received.
+	camera.position = camera_lead_offset(facing_direction, get_viewport_rect().size, camera.zoom)
 	add_child(camera)
 	# Only ever after the camera is in the tree — a Camera2D cannot make itself
 	# current before it has a viewport to be current in.
 	camera.make_current()
+	camera.reset_smoothing()
 
 
 ## Re-reads the room geometry every physics tick. The initial camera is attached

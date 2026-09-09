@@ -89,8 +89,11 @@ EOF
 
 cd "${REPO_ROOT}"
 # No --server: a listen server is a server that also plays, which is the one
-# you want in front of you.
+# you want in front of you. The live first-loop demo uses the continuous combat
+# clock; the turn-based mechanics playground remains the default for direct
+# launches and can still be selected there with --turn-based.
 isekai_run_foreground "${GODOT}" --path game -- \
   "--oracle=${ORACLE_URL}" \
   "--oracle-token=${ORACLE_TOKEN}" \
-  "--world=${WORLD}"
+  "--world=${WORLD}" \
+  --realtime
