@@ -258,6 +258,12 @@ func _attach_local_camera() -> void:
 	# current before it has a viewport to be current in.
 	camera.make_current()
 	_apply_camera_room_framing(camera)
+	# Seed the smoothed camera at its first target. Leaving this at the default
+	# zero makes the first physics tick animate from the player to the look-ahead
+	# position, which looks like the player launches toward a screen corner before
+	# any input has been received.
+	camera.position = camera_lead_offset(facing_direction, get_viewport_rect().size, camera.zoom)
+	camera.reset_smoothing()
 
 
 ## Re-reads the room geometry every physics tick. The initial camera is attached
