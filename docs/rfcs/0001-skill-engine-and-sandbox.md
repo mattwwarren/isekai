@@ -414,6 +414,10 @@ engine independently. Wave 3 joins them.
 - **Depends on:** C1, C2, C3, C4, C5
 - **Context:** Prove the premise: a bot dodges a lot, a skill with a model-given name appears. Scripted end to end with recorded fixtures in CI and a documented live run against LM Studio.
 - **Scope:** D-GEN, D-TEST
+- **Demo surface:** `scripts/demo.sh`, `scripts/loop-test.sh`,
+  `oracle/isekai_oracle/demo/seed_floor.py`, and
+  `oracle/isekai_oracle/tests/integration/test_demo_seed_floor.py` are part of
+  the C6 loop surface alongside the game bot and oracle.
 - **Acceptance:**
   - A headless Godot bot script drives dodge-heavy play against telegraphing enemies for a fixed duration and emits events to a running oracle.
   - In recorded mode the run ends with at least one granted skill whose trigger is a dodge motif; the test asserts its presence and provenance.

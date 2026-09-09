@@ -229,7 +229,7 @@ func windup_outline_rect() -> Rect2:
 func is_in_attack_flash() -> bool:
 	if state != State.TELEGRAPH:
 		return false
-	return _telegraph_remaining_ms() <= feedback_params.windup_flash_window_ms
+	return telegraph_remaining_ms() <= feedback_params.windup_flash_window_ms
 
 
 ## A boss has to read as a different kind of fight before it swings, and the
@@ -366,7 +366,9 @@ func _nearest_opponent_at(reach: float) -> Actor:
 	return nearest_peer_in_range(reach, func(other: Actor) -> bool: return other is EnemySquare)
 
 
-func _telegraph_remaining_ms() -> float:
+## Remaining wind-up in milliseconds. The bot reads this instead of reaching
+## through the enemy's telegraph resource and mutable tier state.
+func telegraph_remaining_ms() -> float:
 	return maxf(0.0, telegraph_params.ms_for_tier(current_tier) - _elapsed_ms)
 
 

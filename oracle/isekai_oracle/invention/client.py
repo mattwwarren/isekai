@@ -6,12 +6,12 @@ the moment the prompt builder changes -- a missing fixture naming its hash is
 the intended failure, not an inconvenience to route around.
 
 Behind that exact key sits one deliberate loosening, and only one: a capture
-filed under the motif the prompt is about (RFC 0001 C6). The demo loop plays a
-live game against a recorded oracle, so its prompts carry that run's own
-attribute profile and skill list and hash to something nobody could have
-recorded in advance. Without the fallback the loop can only ever fail; with it
-the loop grants the skill that pattern earns, and an exact capture still wins
-wherever one exists.
+filed under the motif the prompt is about (RFC 0001 C6). It is opt-in because
+ordinary recorded clients must fail closed when a prompt has no exact capture;
+only the demo loop plays a game whose prompt carries that run's own attribute
+profile and skill list and hashes to something nobody could have recorded in
+advance. In that explicitly enabled mode the loop grants the skill that pattern
+earns, and an exact capture still wins wherever one exists.
 """
 
 from __future__ import annotations
@@ -82,8 +82,9 @@ class ModelClient(Protocol):
 class RecordedModelClient:
     """A completion read off disk, keyed by the prompt that would have produced it."""
 
-    def __init__(self, directory: Path | None = None) -> None:
+    def __init__(self, directory: Path | None = None, *, allow_by_motif_fallback: bool = False) -> None:
         self._directory = directory or FIXTURE_DIR
+        self.allow_by_motif_fallback = allow_by_motif_fallback
 
     async def complete(self, prompt: str) -> str:
         key = prompt_key(prompt)
@@ -91,19 +92,20 @@ class RecordedModelClient:
         if path.is_file():
             return _read_response(path)
 
-        motif_id = motif_id_in(prompt)
-        fallback = self._by_motif(motif_id)
-        if fallback is not None:
-            LOGGER.info(
-                "recorded_fallback_by_motif",
-                extra={
-                    **get_logging_context(),
-                    "motif_id": motif_id,
-                    "prompt_hash": key,
-                    "fixture_path": str(fallback),
-                },
-            )
-            return _read_response(fallback)
+        if self.allow_by_motif_fallback:
+            motif_id = motif_id_in(prompt)
+            fallback = self._by_motif(motif_id)
+            if fallback is not None:
+                LOGGER.info(
+                    "recorded_fallback_by_motif",
+                    extra={
+                        **get_logging_context(),
+                        "motif_id": motif_id,
+                        "prompt_hash": key,
+                        "fixture_path": str(fallback),
+                    },
+                )
+                return _read_response(fallback)
 
         msg = f"no recorded invention capture for prompt hash {key} in {self._directory}"
         raise FixtureMissingError(msg)

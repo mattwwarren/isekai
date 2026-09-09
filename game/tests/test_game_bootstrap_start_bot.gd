@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
-# `_start_bot()` wiring: the wired fields (`actor`, `arena`, `frame_count`,
-# `seed_value`) and its two `push_error` guards get no coverage from
+# `_start_bot()` wiring: the wired fields (`actor`, `frame_count`, `seed_value`)
+# and its two `push_error` guards get no coverage from
 # `test_game_bootstrap_launch_mode.gd`, which only asserts the pure argument
 # parser. A real `NetLoopback` peer, not a bare `Arena`, because
 # `spawn_player()` routes through `MultiplayerSpawner.spawn()`, which needs an
@@ -38,7 +38,6 @@ func test_start_bot_spawns_a_dodge_bot_wired_from_parsed_arguments() -> void:
 		. override_failure_message("--bot=dodge did not add a DodgeBot child")
 		. is_not_null()
 	)
-	assert_object(bot.arena).is_same(_net.server_arena)
 	assert_object(bot.actor).is_not_null()
 	assert_int(bot.frame_count).is_equal(42)
 	assert_int(bot.seed_value).is_equal(9)
