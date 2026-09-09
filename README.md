@@ -83,6 +83,55 @@ per-run HP penalty. With `--oracle=<url>`, the live path keeps using the
 oracle-owned selective-decay screen and LLM skill ledger; the offline path is
 the fast mechanics playground and never calls a model.
 
+## Export a build
+
+`game/export_presets.cfg` contains Linux x86_64, Windows x86_64, and Android
+presets. Install the matching Godot 4.7.2 export templates before exporting;
+the command-line exporter looks under
+`~/.local/share/godot/export_templates/4.7.2.stable/`. The editor's **Manage
+Export Templates** dialog can install the official template bundle.
+
+Exported clients include the small runtime contract payload under
+`game/contract`; CI checks that it stays synchronized with the canonical root
+`contract/` directory.
+
+Then export either desktop client (the output directory must already exist):
+
+```
+mkdir -p builds
+godot --headless --path game --export-release "Linux" builds/isekai-linux.x86_64
+godot --headless --path game --export-release "Windows Desktop" builds/isekai-windows.exe
+```
+
+Both desktop clients can connect with `--connect`; the same binaries can host a
+listen server with `-- --server`. CI repeats both exports on every pull request
+and push to `main`, then uploads them as the `desktop-builds` artifact.
+
+The Android preset uses the prebuilt APK template, arm64, landscape, the Godot
+4.7.2 default minimum SDK, and Internet permission. Set the Android-only
+project-setting override before exporting so a phone can join a LAN or
+WireGuard host without a command line:
+
+```
+[isekai]
+default_connect_host.android="192.168.1.50"
+default_connect_port.android=7777
+```
+
+Keep a personal address out of commits. For a local debug APK, configure a
+debug keystore outside the repository and pass its values through
+`GODOT_ANDROID_KEYSTORE_DEBUG_PATH`,
+`GODOT_ANDROID_KEYSTORE_DEBUG_USER`, and
+`GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD`, then run:
+
+```
+mkdir -p builds
+godot --headless --path game --export-debug "Android" builds/isekai-debug.apk
+```
+
+CI or another build host may create the same keystore from a secret before
+running that command; no keystore or signing credential belongs in the repo.
+
 ## Run the demo
 
 Needs `docker`, `uv`, `npm`, and Godot 4.7.2 on your `PATH` (or `GODOT=` set to

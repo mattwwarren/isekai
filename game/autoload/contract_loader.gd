@@ -27,6 +27,7 @@ const EDGE_LEN := 2
 ## retuning the balance a breaking protocol change.
 const DECAY_DEBT_CAP := 60.0
 const CONTRACT_ROOT_SETTING := "isekai/contract_root"
+const BUNDLED_CONTRACT_DIR := "res://contract"
 
 var _loaded := false
 var _contract_dir := ""
@@ -171,6 +172,11 @@ func _resolve_contract_dir() -> String:
 	var fallback := (
 		"%s/contract" % ProjectSettings.globalize_path("res://").get_base_dir().get_base_dir()
 	)
+	if not FileAccess.file_exists("%s/schema/common.json" % fallback):
+		# Desktop and Android exports cannot reach the repository sibling. The
+		# small runtime payload under res://contract is kept byte-for-byte in
+		# sync with the canonical root contract by CI before it is packaged.
+		return BUNDLED_CONTRACT_DIR
 	push_warning(
 		(
 			"contract: %s is unset; falling back to the sibling contract directory at %s"

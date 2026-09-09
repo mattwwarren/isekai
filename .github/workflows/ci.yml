@@ -10,6 +10,7 @@ permissions:
 
 env:
   GODOT_VERSION: 4.7.2-stable
+  GODOT_TEMPLATES_VERSION: 4.7.2.stable
   GDTOOLKIT_VERSION: 4.5.0
 
 jobs:
@@ -132,6 +133,11 @@ jobs:
           uv tool install "gdtoolkit==${GDTOOLKIT_VERSION}"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Verify bundled runtime contract
+        run: |
+          ./scripts/sync-game-contract.sh
+          git diff --exit-code -- game/contract
+
       - name: gdlint
         run: |
           find game -name '*.gd' -not -path 'game/tests/*' -not -path 'game/addons/*' | xargs gdlint
@@ -158,6 +164,74 @@ jobs:
         with:
           name: game-contract-results
           path: game/reports/contract-results.json
+
+  exports:
+    name: exports
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-bin
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Download Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-bin
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot-bin
+          mv ~/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64 ~/godot-bin/godot
+          chmod +x ~/godot-bin/godot
+
+      - name: Add Godot to PATH
+        run: echo "$HOME/godot-bin" >> "$GITHUB_PATH"
+
+      # The release bundle is large, so cache only the two templates this job
+      # exports after extracting them from the official TPZ archive.
+      - name: Cache desktop export templates
+        id: export-templates-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATES_VERSION }}
+          key: godot-export-templates-${{ env.GODOT_VERSION }}-desktop-release
+
+      - name: Download desktop export templates
+        if: steps.export-templates-cache.outputs.cache-hit != 'true'
+        run: |
+          template_dir="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_VERSION}"
+          mkdir -p "$template_dir"
+          curl -fsSL -o /tmp/godot-export-templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -p /tmp/godot-export-templates.tpz templates/linux_release.x86_64 > "$template_dir/linux_release.x86_64"
+          unzip -p /tmp/godot-export-templates.tpz templates/windows_release_x86_64.exe > "$template_dir/windows_release_x86_64.exe"
+          printf '%s\n' "$GODOT_TEMPLATES_VERSION" > "$template_dir/version.txt"
+          chmod +x "$template_dir/linux_release.x86_64"
+
+      - name: Import Godot project
+        run: godot --headless --path game --import
+
+      - name: Export Linux client
+        run: |
+          mkdir -p "$RUNNER_TEMP/isekai-exports"
+          godot --headless --path game --export-release "Linux" \
+            "$RUNNER_TEMP/isekai-exports/isekai-linux.x86_64"
+
+      - name: Export Windows client
+        run: |
+          godot --headless --path game --export-release "Windows Desktop" \
+            "$RUNNER_TEMP/isekai-exports/isekai-windows.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-builds-${{ github.sha }}
+          path: ${{ runner.temp }}/isekai-exports
+          if-no-files-found: error
 
   loop:
     name: loop
