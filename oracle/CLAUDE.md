@@ -110,6 +110,12 @@ per instance in v0.1.0), `LOG_LEVEL`, `ORACLE_TOKEN` (see Floors above). Copy
 Alembic lives at `oracle/alembic/`, run via `uv run alembic upgrade head`.
 Never use `create_all`/`drop_all`.
 
+SQLModel enum columns store the enum's contract values, not Python member names.
+Use SQLAlchemy's `values_callable` with `member.value` when defining an enum
+column, and keep hand-written migrations on the same lowercase values. The
+Alembic autogenerator compares the resulting `VARCHAR` shape but does not catch
+this value-level mismatch.
+
 ## Local dev note
 
 Do not `pre-commit install` here — the repo uses worktrees and the hook
