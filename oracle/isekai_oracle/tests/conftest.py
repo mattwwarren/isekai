@@ -72,8 +72,19 @@ POSTGRES_READY_LOG_COUNT = 2
 # =============================================================================
 
 
+def coordination_root(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> Path:
+    """Return one coordination directory per pytest invocation.
+
+    Under xdist, workers get child basetemp directories and must share their
+    parent's coordination files. Without xdist, pytest's basetemp itself is
+    the invocation-specific directory; its parent is reused by later runs.
+    """
+    base_tmp = tmp_path_factory.getbasetemp()
+    return base_tmp.parent if worker_id != "master" else base_tmp
+
+
 @pytest.fixture(scope="session")
-def docker_compose_project_name(tmp_path_factory: pytest.TempPathFactory) -> str:
+def docker_compose_project_name(tmp_path_factory: pytest.TempPathFactory, worker_id: str) -> str:
     """Generate a consistent Docker project name shared across all xdist workers.
 
     By default, pytest-docker uses os.getpid() for the project name, which causes
@@ -85,12 +96,13 @@ def docker_compose_project_name(tmp_path_factory: pytest.TempPathFactory) -> str
 
     Args:
         tmp_path_factory: pytest temp path factory for cross-worker coordination
+        worker_id: xdist worker ID used to choose the shared coordination root
 
     Returns:
         A consistent project name like "pytest_abc123" shared across all workers
     """
-    # Get root tmp dir shared across workers
-    root_tmp = tmp_path_factory.getbasetemp().parent
+    # Get a per-invocation directory shared across workers.
+    root_tmp = coordination_root(tmp_path_factory, worker_id)
     lock_file = root_tmp / "docker_project.lock"
     name_file = root_tmp / "docker_project_name.txt"
 
@@ -146,6 +158,7 @@ def docker_services(  # noqa: PLR0913 - pytest fixture params can't be restructu
     docker_setup: str,
     docker_cleanup: str,
     tmp_path_factory: pytest.TempPathFactory,
+    worker_id: str,
 ) -> Generator[Services]:
     """Start Docker Compose services with xdist-safe coordination.
 
@@ -163,14 +176,15 @@ def docker_services(  # noqa: PLR0913 - pytest fixture params can't be restructu
         docker_setup: Docker setup command (e.g., "up --build --wait")
         docker_cleanup: Docker cleanup command (e.g., "down -v")
         tmp_path_factory: pytest temp path factory for cross-worker coordination
+        worker_id: xdist worker ID used to choose the shared coordination root
 
     Yields:
         Services object from pytest-docker for port lookups
     """
     docker_compose = DockerComposeExecutor(docker_compose_command, docker_compose_file, docker_compose_project_name)
 
-    # Get root tmp dir shared across workers
-    root_tmp = tmp_path_factory.getbasetemp().parent
+    # Get a per-invocation directory shared across workers.
+    root_tmp = coordination_root(tmp_path_factory, worker_id)
     lock_file = root_tmp / "docker_startup.lock"
     ready_file = root_tmp / "docker_ready.txt"
     refcount_file = root_tmp / "docker_refcount.txt"
@@ -209,6 +223,8 @@ def docker_services(  # noqa: PLR0913 - pytest fixture params can't be restructu
             # Clean up marker files for next test run
             ready_file.unlink(missing_ok=True)
             refcount_file.unlink(missing_ok=True)
+            (root_tmp / "docker_project_name.txt").unlink(missing_ok=True)
+            (root_tmp / "postgres_port.txt").unlink(missing_ok=True)
 
 
 # =============================================================================
@@ -305,8 +321,8 @@ def database_url(
     Yields:
         Database URL for test Postgres instance
     """
-    # Get root tmp dir shared across workers for coordination files
-    root_tmp = tmp_path_factory.getbasetemp().parent
+    # Get a per-invocation directory shared across workers for coordination files.
+    root_tmp = coordination_root(tmp_path_factory, worker_id)
     lock_file = root_tmp / "postgres.lock"
     port_file = root_tmp / "postgres_port.txt"
 

@@ -73,7 +73,8 @@ cat <<EOF
   Controls: WASD move, Shift sprint, Space jump, Ctrl dodge, C crouch,
             Alt sneak, hold Q (or middle mouse) for the social radial and aim
             with WASD, E observe, left mouse strike, right mouse block
-            (a tight release is a parry), Tab warp menu.
+            (a tight release is a parry), Tab warp menu. Add --touch after the
+            game's -- separator to preview the mobile controls on a desktop.
 
   What to expect: roll through a square's swings and answer each one with a
   strike, a dozen times or so. The oracle notices "dodge, then strike" as a

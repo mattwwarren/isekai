@@ -16,7 +16,6 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, func, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
@@ -99,18 +98,11 @@ async def _unlocked_progress_rows(session: AsyncSession, actors: set[str]) -> di
     ``actor_progress`` is locked first and held to commit, so two same-actor
     ingest calls are already fully serialized before either reaches
     ``verb_proficiency``. Dropping that one lock is what lets a test observe
-    ``verb_proficiency`` contention at all; everything else stays real.
+    ``verb_proficiency`` contention at all; everything else stays real. The
+    insert and select are shared with production so this test double cannot
+    drift in batching or refresh behavior.
     """
-    if not actors:
-        return {}
-    sorted_actors = sorted(actors)
-    await session.execute(
-        pg_insert(ActorProgress)
-        .values([{"actor": actor} for actor in sorted_actors])
-        .on_conflict_do_nothing(index_elements=["actor"])
-    )
-    result = await session.execute(select(ActorProgress).where(col(ActorProgress.actor).in_(sorted_actors)))
-    return {row.actor: row for row in result.scalars().all()}
+    return await credit_service._select_actor_progress_rows(session, actors, for_update=False)
 
 
 async def _row(session: AsyncSession, actor: str, verb: Verb) -> VerbProficiency | None:
@@ -327,29 +319,40 @@ class TestIngestOrdering:
 
 class TestIngestBatching:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("actor_count", "verbs"),
+        [
+            pytest.param(1, (Verb.DODGE,), id="one-pair"),
+            pytest.param(BATCH_ACTORS, BATCH_VERBS, id="forty-pairs"),
+        ],
+    )
     async def test_statement_count_is_bounded_independent_of_pair_count(
         self,
         session: AsyncSession,
         engine: AsyncEngine,
         actor_factory: Callable[[], str],
+        actor_count: int,
+        verbs: tuple[Verb, ...],
     ) -> None:
-        """Performance Reviewer (issue #7 Stage 3, deferred): no per-event or per-pair round trips.
+        """No per-event or per-pair round trips as the batch grows.
 
         ``floor=0`` holds every actor at their starting depth, so the
         post-commit floor fan-out contributes no statements of its own and the
-        count is ingest's alone.
+        count is ingest's alone. Testing one and forty distinct pairs makes the
+        statement-count independence explicit instead of relying on one fixed
+        batch shape.
         """
-        actors = [actor_factory() for _ in range(BATCH_ACTORS)]
+        actors = [actor_factory() for _ in range(actor_count)]
         ctx = make_ctx(floor=0)
         events = [
             make_event(actor=actor, verb=verb, t_ms=1000 * repeat, ctx=ctx)
             for repeat in range(BATCH_REPEATS)
             for actor in actors
-            for verb in BATCH_VERBS
+            for verb in verbs
         ]
 
-        assert len(events) == BATCH_ACTORS * len(BATCH_VERBS) * BATCH_REPEATS
-        assert len({(one.actor, one.verb) for one in events}) == BATCH_ACTORS * len(BATCH_VERBS)
+        assert len(events) == actor_count * len(verbs) * BATCH_REPEATS
+        assert len({(one.actor, one.verb) for one in events}) == actor_count * len(verbs)
 
         with _capture_statements(engine) as log:
             deltas = await ingest(session, events)
@@ -394,16 +397,11 @@ class TestIngestConcurrentCredit:
         async with session_maker() as session_1, session_maker() as session_2:
             fired = gate.event_for(await session_2.connection(), statement_contains=PROFICIENCY_SELECT_MARKER)
             lock_rows = credit_service._lock_rows
-
-            async def _gated_lock_rows(
-                session: AsyncSession, pairs: list[tuple[str, Verb]]
-            ) -> dict[tuple[str, Verb], VerbProficiency]:
-                rows = await lock_rows(session, pairs)
-                if session is session_1:
-                    await fired.wait()
-                return rows
-
-            monkeypatch.setattr(credit_service, "_lock_rows", _gated_lock_rows)
+            monkeypatch.setattr(
+                credit_service,
+                "_lock_rows",
+                gate.wrap(lock_rows, pause_session=session_1, until=fired),
+            )
             try:
                 await asyncio.wait_for(
                     asyncio.gather(ingest(session_1, [event_1]), ingest(session_2, [event_2])),
@@ -480,7 +478,10 @@ class TestIngestLockOrdering:
         with ``asyncio.gather`` alone leaves it to the event loop whether they
         ever overlap, so the test passed just as happily when they did not.
         Session 1 now holds its locks until session 2's own lock statement is
-        in flight, so the two provably contend.
+        in flight, so the two provably contend. The assertion on the two lock
+        SELECTs is the kill-check for the old per-pair implementation: it
+        emitted four SELECTs for these two-pair batches instead of one per
+        batch.
         """
         actor = actor_factory()
         # Both rows are created and committed first, so the contention observed
@@ -512,24 +513,21 @@ class TestIngestLockOrdering:
         async with session_maker() as session_1, session_maker() as session_2:
             fired = gate.event_for(await session_2.connection(), statement_contains=PROFICIENCY_SELECT_MARKER)
             lock_rows = credit_service._lock_rows
-
-            async def _gated_lock_rows(
-                session: AsyncSession, pairs: list[tuple[str, Verb]]
-            ) -> dict[tuple[str, Verb], VerbProficiency]:
-                rows = await lock_rows(session, pairs)
-                if session is session_1:
-                    await fired.wait()
-                return rows
-
-            monkeypatch.setattr(credit_service, "_lock_rows", _gated_lock_rows)
+            monkeypatch.setattr(
+                credit_service,
+                "_lock_rows",
+                gate.wrap(lock_rows, pause_session=session_1, until=fired),
+            )
             try:
-                deltas_1, deltas_2 = await asyncio.wait_for(
-                    asyncio.gather(ingest(session_1, batch_1), ingest(session_2, batch_2)),
-                    timeout=GATE_TIMEOUT_SECONDS,
-                )
+                with _capture_statements(engine) as log:
+                    deltas_1, deltas_2 = await asyncio.wait_for(
+                        asyncio.gather(ingest(session_1, batch_1), ingest(session_2, batch_2)),
+                        timeout=GATE_TIMEOUT_SECONDS,
+                    )
             finally:
                 gate.remove_all()
 
+        assert len(log.matching(PROFICIENCY_SELECT_MARKER)) == 2, log.statements
         assert len(deltas_1) == 2
         assert len(deltas_2) == 2
 
@@ -596,14 +594,11 @@ class TestIngestLedgerClaimOrdering:
         async with session_maker() as session_1, session_maker() as session_2:
             fired = gate.event_for(await session_2.connection(), statement_contains=LEDGER_STATEMENT_MARKER)
             claim_events = credit_service._claim_events
-
-            async def _gated_claim_events(session: AsyncSession, event_ids: set[str]) -> dict[str, bool]:
-                claimed = await claim_events(session, event_ids)
-                if session is session_1:
-                    await fired.wait()
-                return claimed
-
-            monkeypatch.setattr(credit_service, "_claim_events", _gated_claim_events)
+            monkeypatch.setattr(
+                credit_service,
+                "_claim_events",
+                gate.wrap(claim_events, pause_session=session_1, until=fired),
+            )
             try:
                 deltas_1, deltas_2 = await asyncio.wait_for(
                     asyncio.gather(ingest(session_1, batch_1), ingest(session_2, batch_2)),

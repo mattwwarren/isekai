@@ -22,6 +22,8 @@ const DEFAULT_RUN_SEED := 0
 const BOT_SCRIPT := "res://tools/bot/dodge_bot.gd"
 const DODGE_BOT := "dodge"
 const ORACLE_TOKEN_ENV := "ISEKAI_ORACLE_TOKEN"
+const DEFAULT_CONNECT_HOST_SETTING := "isekai/default_connect_host"
+const DEFAULT_CONNECT_PORT_SETTING := "isekai/default_connect_port"
 
 var arena: Arena = null
 
@@ -31,16 +33,21 @@ var _debug_categories: Array = []
 
 ## Pure so the three modes can be asserted without binding a socket.
 ## `--server` is headless; `--connect=<host>[:<port>]` joins an existing one;
-## nothing at all is a listen server that also plays. `--oracle=<url>` points
-## floor loading at a running oracle — with no oracle, floors come from the
-## bundled offline sandbox instead — and `--oracle-token=<token>` carries the
-## `X-Isekai-Token` both floor routes require. An empty token is the oracle's
-## own "the check is disabled" value, which is its default locally.
+## nothing at all is a listen server that also plays, unless the platform-aware
+## `isekai/default_connect_host` setting supplies a host for a packaged client.
+## `--oracle=<url>` points floor loading at a running oracle — with no oracle,
+## floors come from the bundled offline sandbox instead — and
+## `--oracle-token=<token>` carries the `X-Isekai-Token` both floor routes
+## require. An empty token is the oracle's own "the check is disabled" value,
+## which is its default locally.
 ##
 ## `ISEKAI_ORACLE_TOKEN` supplies the token when the CLI does not. It is passed
 ## in separately so this parser stays pure and deterministic in tests. A
 ## `--oracle-token=<token>` argument is applied afterward, so the CLI wins even
 ## when it is explicitly empty.
+##
+## `--touch` opts a desktop into the local touch-control overlay; a phone also
+## enables that overlay from its display server's touchscreen capability.
 ##
 ## `--bot=<name>` attaches a scripted player to whatever mode was chosen rather
 ## than being a mode of its own — the C6 loop is a headless server that also
@@ -49,12 +56,21 @@ var _debug_categories: Array = []
 ## playground shortcut; `--max=` accepts a comma-separated subset, `--floor=`
 ## starts at a selected floor and `--seed=` makes an offline run reproducible.
 static func parse_launch_mode(
-	args: PackedStringArray, environment_token: String = ""
+	args: PackedStringArray,
+	environment_token: String = "",
+	default_connect_host: String = "",
+	default_connect_port: int = DEFAULT_PORT
 ) -> Dictionary:
+	var has_default_connect := not default_connect_host.is_empty()
 	var parsed := {
-		"mode": LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT,
-		"host": "127.0.0.1",
-		"port": DEFAULT_PORT,
+		"mode":
+		(
+			LaunchMode.REMOTE_CLIENT
+			if has_default_connect
+			else LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
+		),
+		"host": default_connect_host if has_default_connect else "127.0.0.1",
+		"port": default_connect_port,
 		"oracle": "",
 		"world": DEFAULT_WORLD_ID,
 		"oracle_token": environment_token,
@@ -65,6 +81,7 @@ static func parse_launch_mode(
 		"max_categories": [],
 		"floor": 0,
 		"turn_based": true,
+		"touch": false,
 	}
 	for arg in args:
 		if arg == "--server":
@@ -103,6 +120,8 @@ static func parse_launch_mode(
 			parsed["turn_based"] = true
 		elif arg == "--realtime":
 			parsed["turn_based"] = false
+		elif arg == "--touch":
+			parsed["touch"] = true
 	return parsed
 
 
@@ -116,8 +135,18 @@ static func _parse_endpoint(endpoint: String, into: Dictionary) -> void:
 
 
 func _ready() -> void:
+	var default_connect_host := (
+		String(ProjectSettings.get_setting_with_override(DEFAULT_CONNECT_HOST_SETTING))
+		. strip_edges()
+	)
+	var default_connect_port := int(
+		ProjectSettings.get_setting_with_override(DEFAULT_CONNECT_PORT_SETTING)
+	)
 	var parsed := parse_launch_mode(
-		OS.get_cmdline_user_args(), OS.get_environment(ORACLE_TOKEN_ENV)
+		OS.get_cmdline_user_args(),
+		OS.get_environment(ORACLE_TOKEN_ENV),
+		default_connect_host,
+		default_connect_port
 	)
 	_mode = parsed["mode"]
 	_debug_categories = parsed["max_categories"]

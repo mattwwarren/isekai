@@ -17,11 +17,15 @@ substitutes for the connection check.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from typing import ParamSpec, TypeVar
 
 from sqlalchemy import event
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
+
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
 
 
 class StatementGate:
@@ -59,6 +63,29 @@ class StatementGate:
         event.listen(self._engine.sync_engine, "before_cursor_execute", _on_execute)
         self._listeners.append(_on_execute)
         return gate
+
+    def wrap(
+        self,
+        function: Callable[_P, Awaitable[_T]],
+        *,
+        pause_session: AsyncSession,
+        until: asyncio.Event,
+    ) -> Callable[_P, Awaitable[_T]]:
+        """Pause ``function`` after it returns for one selected session.
+
+        The wrapped database helper must take its ``AsyncSession`` as the
+        first positional argument. ``until`` is normally an :meth:`event_for`
+        event for the other session, making the selected transaction stay open
+        until the competing statement is in flight.
+        """
+
+        async def _wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _T:
+            result = await function(*args, **kwargs)
+            if args and args[0] is pause_session:
+                await until.wait()
+            return result
+
+        return _wrapped
 
     def remove_all(self) -> None:
         """Detach every listener registered through :meth:`event_for`.

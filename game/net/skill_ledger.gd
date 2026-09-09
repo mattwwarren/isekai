@@ -97,10 +97,12 @@ func _install_synchronizer() -> void:
 	var config := SceneReplicationConfig.new()
 	config.add_property(property)
 	config.property_set_spawn(property, true)
-	# ALWAYS, the same mode every property in `player_actor.tscn` uses: the
-	# ledger is small and changes rarely, so per-frame sync costs nothing and
-	# does not depend on change detection noticing a rebound Array.
-	config.property_set_replication_mode(property, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
+	# Grants and proficiency changes reassign the Array, so on-change delivery
+	# sends the ledger only when one of those changes happens. Reconnects still
+	# receive the current value because spawn replication remains enabled above.
+	config.property_set_replication_mode(
+		property, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE
+	)
 	var synchronizer := MultiplayerSynchronizer.new()
 	synchronizer.name = SYNCHRONIZER_NAME
 	synchronizer.root_path = NodePath("..")

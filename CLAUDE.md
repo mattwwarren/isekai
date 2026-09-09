@@ -50,8 +50,13 @@ cross-cutting config.
   it in the foreground with a timeout, never in the background. After merging
   main into a branch, run `godot --headless --path game --import` once first,
   or a new `class_name` from the merge fails to resolve.
-- Playtest capture (a scripted run, as frames — needs a display, not headless):
-  `godot --path game res://tools/play/play_main.tscn --write-movie <dir>/f.png --fixed-fps 30 --quit-after 420`
+- Playtest capture (a scripted run, as frames) needs a display-backed renderer;
+  never combine `--headless` with `--write-movie`. Godot 4.7.2's dummy renderer
+  crashes in the movie writer with `texture_2d_get: Parameter "t" is null`,
+  even for a minimal project. On a desktop display, use:
+  `godot --rendering-method gl_compatibility --path game res://tools/play/play_main.tscn --write-movie <dir>/f.png --fixed-fps 30 --quit-after 420`
+  In displayless CI, wrap the same command with Xvfb:
+  `xvfb-run -a godot --rendering-method gl_compatibility --path game res://tools/play/play_main.tscn --write-movie <dir>/f.png --fixed-fps 30 --quit-after 420`
 - Oracle: `uv`, `ruff check`, `mypy --strict`, `pytest`. Postgres in a local
   docker container per the template's quickstart. Run every gate from the
   `oracle/` root (`uv run ruff format --check .`, `uv run ruff check .`), never

@@ -47,6 +47,7 @@ func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
 	assert_float(camera.position_smoothing_speed).is_equal_approx(
 		PlayerActor.CAMERA_SMOOTHING_SPEED, 0.001
 	)
+	assert_bool(camera.limit_smoothed).is_true()
 	# Read off the live viewport rather than the project's 1152x648 default, so
 	# the assertion tracks what the engine actually reports.
 	var viewport_width := camera.get_viewport().get_visible_rect().size.x
@@ -58,6 +59,100 @@ func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
 		. override_failure_message("the camera should use the bounded live room framing rule")
 		. is_equal_approx(Vector2.ONE * expected, Vector2.ONE * 0.001)
 	)
+	_assert_camera_limits_released(camera)
+
+
+func test_camera_room_rect_has_placeholder_and_corridor_outcomes() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var arena := _net.client_arena
+	var placeholder: Rect2 = arena.current_room_rect_px(Vector2.ZERO)
+	assert_vector(placeholder.position).is_equal_approx(
+		Vector2(-480.0, -256.0), Vector2.ONE * 0.001
+	)
+	assert_vector(placeholder.size).is_equal_approx(Vector2(960.0, 512.0), Vector2.ONE * 0.001)
+
+	var doc := _camera_floor_doc(40, 24)
+	await _build_camera_floor(doc, true)
+	var room_rect: Rect2 = arena.floor_state.room_rects["room:0"]
+	var live: Rect2 = arena.current_room_rect_px(room_rect.get_center())
+	assert_vector(live.position).is_equal_approx(room_rect.position, Vector2.ONE * 0.001)
+	assert_vector(live.size).is_equal_approx(room_rect.size, Vector2.ONE * 0.001)
+	var corridor: Rect2 = arena.current_room_rect_px(Vector2(10000.0, 10000.0))
+	assert_bool(corridor == Rect2()).is_true()
+
+
+func test_camera_zoom_changes_when_descent_enters_a_wider_room() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var camera: Camera2D = client_actor.get_node("Camera2D")
+	var viewport_width := camera.get_viewport().get_visible_rect().size.x
+
+	await _build_camera_floor(_camera_floor_doc(1, 1), true)
+	await _settle_camera()
+	var entry_zoom := camera.zoom.x
+
+	var wide_doc := _camera_floor_doc(40, 24)
+	await _build_camera_floor(wide_doc, true)
+	await _settle_camera()
+	var wide_zoom := camera.zoom.x
+
+	assert_float(entry_zoom).is_equal_approx(
+		PlayerActor.bounded_zoom_for_room_width(1.0 * Arena.TILE_PX, viewport_width), 0.001
+	)
+	assert_float(wide_zoom).is_equal_approx(
+		PlayerActor.bounded_zoom_for_room_width(40.0 * Arena.TILE_PX, viewport_width), 0.001
+	)
+	assert_float(wide_zoom).is_less(entry_zoom)
+
+
+func test_camera_limits_clamp_the_live_rooms_right_wall() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var client_player: PlayerActor = client_actor as PlayerActor
+	var camera: Camera2D = client_player.get_node("Camera2D")
+	await _build_camera_floor(_camera_floor_doc(40, 24), true)
+	var room_rect: Rect2 = _net.client_arena.floor_state.room_rects["room:0"]
+	var wall_position := Vector2(room_rect.end.x - 64.0, room_rect.get_center().y)
+	var server_player: PlayerActor = (
+		_net.server_arena.actor_for_peer(client_player.owner_peer_id) as PlayerActor
+	)
+	server_player.movement_component.set_physics_process(false)
+	client_player.movement_component.set_physics_process(false)
+	server_player.global_position = wall_position
+	server_player.velocity = Vector2.ZERO
+	client_player.global_position = wall_position
+	client_player.velocity = Vector2.ZERO
+	client_player.facing_direction = Vector2.RIGHT
+	await _settle_camera(60)
+
+	var viewport := camera.get_viewport().get_visible_rect().size
+	var right_screen_edge := (
+		camera.get_screen_center_position().x + viewport.x * 0.5 / camera.zoom.x
+	)
+	assert_int(camera.limit_left).is_equal(int(room_rect.position.x))
+	assert_int(camera.limit_right).is_equal(int(room_rect.end.x))
+	assert_int(camera.limit_top).is_equal(int(room_rect.position.y))
+	assert_int(camera.limit_bottom).is_equal(int(room_rect.end.y))
+	assert_float(right_screen_edge).is_less_equal(room_rect.end.x)
+
+
+func test_camera_releases_limits_and_keeps_zoom_in_a_corridor() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var client_player: PlayerActor = client_actor as PlayerActor
+	var camera: Camera2D = client_player.get_node("Camera2D")
+	await _build_camera_floor(_camera_floor_doc(40, 24), true)
+	var room_rect: Rect2 = _net.client_arena.floor_state.room_rects["room:0"]
+	client_player.global_position = room_rect.get_center()
+	await _settle_camera()
+	var room_zoom := camera.zoom
+
+	client_player.global_position = room_rect.end + Vector2(100.0, 100.0)
+	await _settle_camera()
+
+	_assert_camera_limits_released(camera)
+	assert_vector(camera.zoom).is_equal_approx(room_zoom, Vector2.ONE * 0.001)
 
 
 func test_camera_starts_at_its_first_lead_target() -> void:
@@ -211,8 +306,11 @@ func test_the_camera_lead_is_eased_rather_than_snapped() -> void:
 	)
 	for i in range(1, distances_to_target.size()):
 		var message := (
-			"frame %d should ease closer to the lead than frame %d did — a snap would "
-			+ "clear the whole distance on one frame, a stall would repeat it" % [i, i - 1]
+			(
+				"frame %d should ease closer to the lead than frame %d did — a snap would "
+				+ "clear the whole distance on one frame, a stall would repeat it"
+			)
+			% [i, i - 1]
 		)
 		assert_float(distances_to_target[i]).override_failure_message(message).is_less(
 			distances_to_target[i - 1]
@@ -252,3 +350,49 @@ func _assert_spawned(client_actor: Actor) -> void:
 		. override_failure_message("NetLoopback failed to spawn a client-owned player")
 		. is_not_null()
 	)
+
+
+func _assert_camera_limits_released(camera: Camera2D) -> void:
+	var defaults := Camera2D.new()
+	assert_int(camera.limit_left).is_equal(defaults.limit_left)
+	assert_int(camera.limit_right).is_equal(defaults.limit_right)
+	assert_int(camera.limit_top).is_equal(defaults.limit_top)
+	assert_int(camera.limit_bottom).is_equal(defaults.limit_bottom)
+	defaults.free()
+
+
+func _camera_floor_doc(room_width: int, room_height: int) -> Dictionary:
+	var path := "%s/fixtures/floor/valid/01_basic.json" % ContractLoader.contract_dir()
+	var doc := TestSupport.make_floor_doc(path)
+	assert_bool(doc.is_empty()).override_failure_message("cannot read %s" % path).is_false()
+	doc["rooms"] = [
+		{"id": "room:0", "kind": "entry", "depth": 0, "w": room_width, "h": room_height},
+		{"id": "room:1", "kind": "boss", "depth": 1, "w": 1, "h": 1},
+	]
+	doc["edges"] = [["room:0", "room:1"]]
+	doc["spawns"] = []
+	doc["boss"] = {
+		"room": "room:1",
+		"archetype": "the-warden",
+		"telegraph_tier": 1,
+		"hp_max": 120,
+		"will_max": 100,
+	}
+	doc["checkpoint"] = "room:0"
+	doc["events"] = []
+	return doc
+
+
+func _build_camera_floor(doc: Dictionary, suppress_boss := false) -> void:
+	if suppress_boss:
+		_net.server_arena.floor_state.record_dead_spawn(int(doc["floor"]), Arena.BOSS_ACTOR_ID)
+		_net.client_arena.floor_state.record_dead_spawn(int(doc["floor"]), Arena.BOSS_ACTOR_ID)
+	_net.server_arena.build_floor(doc.duplicate(true))
+	_net.client_arena.build_floor(doc.duplicate(true))
+	await get_tree().process_frame
+
+
+func _settle_camera(frames: int = 8) -> void:
+	for _step in frames:
+		await get_tree().physics_frame
+		await get_tree().process_frame
