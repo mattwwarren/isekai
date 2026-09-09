@@ -82,6 +82,19 @@ jobs:
       - name: build
         run: npm run build
 
+  scripts:
+    name: scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh scripts/lib/*.sh
+
+      - name: database guard tests
+        run: bash scripts/test-db-url.sh
+
   game:
     name: game
     runs-on: ubuntu-latest
