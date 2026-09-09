@@ -21,6 +21,9 @@ const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
 
 var arena: Arena = null
 var player: PlayerActor = null
+## Touch mode supplies its own action surface and uses PlayerActor's existing
+## Input poll, so this panel must not also resolve a mouse/key action.
+var touch_controls_active := false
 
 var _panel: ColorRect = null
 var _status: Label = null
@@ -41,6 +44,10 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	if touch_controls_active:
+		visible = false
+		_social_open = false
+		return
 	var active := arena != null and player != null and arena.turn_controller.is_combat_for(player)
 	if not active:
 		visible = false

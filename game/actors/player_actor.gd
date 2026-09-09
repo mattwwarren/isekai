@@ -107,6 +107,7 @@ func _ready() -> void:
 		_attach_rebirth_screen()
 		_attach_build_screen()
 		_attach_battle_action_menu()
+		_attach_touch_controls()
 
 
 func _physics_process(_delta: float) -> void:
@@ -134,26 +135,31 @@ func _physics_process(_delta: float) -> void:
 		return
 	var arena := Arena.containing(self)
 	var turn_based_combat := arena != null and arena.turn_controller.is_combat_for(self)
+	var touch_controls := _touch_controls()
+	var touch_enabled := touch_controls != null
 	if turn_based_combat:
 		if not arena.turn_controller.is_player_turn(self):
 			movement_component.input_direction = Vector2.ZERO
 			movement_component.hard_stop()
 			return
-		# The radial is the real-time control. The action panel below it is the
-		# readable turn-based control, so never let a held Q leave a stale wedge.
-		social_menu_open = false
+		# The action panel is the readable turn-based control for keyboard/mouse.
+		# Touch opts into the same action poll as real-time input, including the
+		# radial, because its CanvasLayer replaces that panel on a small screen.
+		social_menu_open = touch_enabled and is_social_menu_held()
 		movement_component.input_direction = Vector2.ZERO
-		if _poll_turn_move():
+		if not social_menu_open and _poll_turn_move():
 			_predicted_position = position
 			return
 		var battle_menu := battle_action_menu()
 		# The visible buttons own their mouse/key actions. Skipping the low-level
 		# polling while the panel is present prevents a left click on Strike from
-		# resolving once through the button and once through InputMap.
-		if battle_menu != null and battle_menu.is_open():
+		# resolving once through the button and once through InputMap. Touch mode
+		# hides that panel and deliberately uses this same poll instead.
+		if not touch_enabled and battle_menu != null and battle_menu.is_open():
 			_predicted_position = position
 			return
-		_poll_verbs(true)
+		_update_touch_facing()
+		_poll_verbs(not touch_enabled)
 		_predicted_position = position
 		return
 	_turn_move_held = false
@@ -162,6 +168,7 @@ func _physics_process(_delta: float) -> void:
 	movement_component.input_direction = direction
 	if not direction.is_zero_approx():
 		facing_direction = direction.normalized()
+	_update_touch_facing()
 	_update_camera_lead()
 	_poll_verbs()
 	_predicted_position = position
@@ -425,6 +432,27 @@ func _attach_battle_action_menu() -> void:
 	add_child(layer)
 
 
+## Touch is an opt-in local surface: a desktop needs `--touch`, while a phone
+## advertises itself through the display server. Like the camera and every
+## other local UI, this is attached after the replicated player exists and
+## never appears on a remote mirror.
+func _attach_touch_controls() -> void:
+	if not TouchControls.should_show(
+		DisplayServer.is_touchscreen_available(), OS.get_cmdline_user_args()
+	):
+		return
+	var layer := CanvasLayer.new()
+	layer.name = "TouchControlsLayer"
+	var controls := TouchControls.new()
+	controls.name = "TouchControls"
+	controls.player = self
+	layer.add_child(controls)
+	add_child(layer)
+	var battle_menu := battle_action_menu()
+	if battle_menu != null:
+		battle_menu.touch_controls_active = true
+
+
 func decay_screen() -> DecayScreen:
 	return get_node_or_null("DecayLayer/DecayScreen") as DecayScreen
 
@@ -447,6 +475,23 @@ func build_screen() -> BuildScreen:
 
 func battle_action_menu() -> BattleActionMenu:
 	return get_node_or_null("BattleActionLayer/BattleActionMenu") as BattleActionMenu
+
+
+func _touch_controls() -> TouchControls:
+	return get_node_or_null("TouchControlsLayer/TouchControls") as TouchControls
+
+
+## The touch layer never mutates the replicated actor. It only keeps the latest
+## aim reading; the owning player copies that reading into the same facing field
+## keyboard movement already updates, so strike input still travels through the
+## existing poll and authority request path.
+func _update_touch_facing() -> void:
+	var controls := _touch_controls()
+	if controls == null:
+		return
+	var direction := controls.strike_aim_direction()
+	if not direction.is_zero_approx():
+		facing_direction = direction
 
 
 func is_run_event_screen_open() -> bool:
