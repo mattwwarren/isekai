@@ -56,6 +56,7 @@ static func parse_launch_mode(args: PackedStringArray) -> Dictionary:
 		"run_seed": DEFAULT_RUN_SEED,
 		"max_categories": [],
 		"floor": 0,
+		"turn_based": true,
 	}
 	for arg in args:
 		if arg == "--server":
@@ -90,6 +91,10 @@ static func parse_launch_mode(args: PackedStringArray) -> Dictionary:
 			parsed["max_categories"] = DebugLoadout.parse_categories(arg.trim_prefix("--max="))
 		elif arg.begins_with("--floor="):
 			parsed["floor"] = int(arg.trim_prefix("--floor="))
+		elif arg == "--turn-based":
+			parsed["turn_based"] = true
+		elif arg == "--realtime":
+			parsed["turn_based"] = false
 	return parsed
 
 
@@ -108,6 +113,7 @@ func _ready() -> void:
 	_debug_categories = parsed["max_categories"]
 	arena = load(ARENA_SCENE).instantiate()
 	add_child(arena)
+	arena.turn_controller.enabled = bool(parsed["turn_based"])
 	arena.run_state.start_run(int(parsed["run_seed"]))
 	arena.floor_index = maxi(0, int(parsed["floor"]))
 	arena.floor_loader.configure(

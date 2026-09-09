@@ -1,4 +1,4 @@
-[gd_scene format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://floors/floor_state.gd" id="4_flst1"]
 [ext_resource type="Script" path="res://floors/corpse_ledger.gd" id="5_crpl1"]
 [ext_resource type="Script" path="res://run/run_state.gd" id="6_run01"]
+[ext_resource type="Script" path="res://combat/turn_based_combat.gd" id="7_turn01"]
 
 [node name="Arena" type="Node2D" unique_id=955626646]
 script = ExtResource("1_e05a3")
@@ -63,3 +64,6 @@ script = ExtResource("6_run01")
 
 [node name="CorpseLedger" type="Node" parent="." unique_id=1327581440]
 script = ExtResource("5_crpl1")
+
+[node name="TurnBasedCombat" type="Node" parent="." unique_id=1327581442]
+script = ExtResource("7_turn01")

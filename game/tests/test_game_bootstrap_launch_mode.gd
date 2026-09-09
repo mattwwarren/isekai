@@ -9,6 +9,7 @@ func test_no_arguments_is_a_listen_server_with_a_local_client() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]))
 	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT)
 	assert_int(parsed["port"]).is_equal(GameBootstrap.DEFAULT_PORT)
+	assert_bool(parsed["turn_based"]).is_true()
 
 
 func test_server_flag_is_a_headless_server() -> void:
@@ -40,6 +41,19 @@ func test_server_flag_carries_an_explicit_port() -> void:
 func test_unrecognised_arguments_are_ignored() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--verbose", "nonsense"]))
 	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT)
+	assert_bool(parsed["turn_based"]).is_true()
+
+
+func test_realtime_flag_keeps_the_original_clock_for_playtest_bots() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--realtime"]))
+	assert_bool(parsed["turn_based"]).is_false()
+
+
+func test_turn_based_flag_can_restore_the_readable_battle_clock() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--realtime", "--turn-based"])
+	)
+	assert_bool(parsed["turn_based"]).is_true()
 
 
 ## No oracle configured is the offline sandbox: an empty base URL, an empty

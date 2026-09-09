@@ -1,0 +1,242 @@
+class_name TurnBasedCombat
+extends Node
+
+## Authority-owned pause-at-decision clock for the mechanics playground. The
+## existing verb controller still resolves every effect and emits every Event;
+## this node only decides when a player gets a choice and when a telegraphed
+## enemy response lands.
+
+signal phase_changed(phase: Phase, turn_number: int)
+
+enum Phase { PLAYER, ENEMY }
+
+const TURN_ACTIONS := [
+	"dodge",
+	"strike",
+	"observe",
+	"persuade",
+	"intimidate",
+	"deceive",
+	"soothe",
+	"block",
+	"jump",
+]
+
+@export var enabled := false
+
+var phase := Phase.PLAYER
+var turn_index := 0
+
+var _arena: Arena = null
+var _turn_player: PlayerActor = null
+var _battle_started := false
+var _pending_attacks: Array[EnemySquare] = []
+
+
+func _ready() -> void:
+	_arena = get_parent() as Arena
+
+
+func _physics_process(_delta: float) -> void:
+	if not is_multiplayer_authority():
+		return
+	if _battle_started and not is_combat_for(_turn_player):
+		_end_battle()
+
+
+## The player's readable battle radius is the widest targeted verb available to
+## that build. Observe can start a decision at 260px and a social upgrade that
+## changes reach remains a future single-point change.
+func reach_px(player: PlayerActor) -> float:
+	if player == null or player.verb_controller == null:
+		return 0.0
+	var reach := 0.0
+	for verb: String in VerbController.TARGETED_VERBS:
+		var spec := player.verb_controller.verb_params.get_spec(verb)
+		if spec != null:
+			reach = maxf(reach, spec.range)
+	return reach
+
+
+## A fight begins when a hostile body is inside one of the player's targeted
+## verb ranges. Enemies outside that radius continue their ordinary approach;
+## once the choice is in reach, the real-time FSM yields to the decision clock.
+func is_combat_for(player: PlayerActor) -> bool:
+	if not enabled or player == null or not is_instance_valid(player):
+		return false
+	if not player.is_targetable():
+		return false
+	var reach := reach_px(player)
+	for child in _arena.actors.get_children():
+		if child is Actor and _is_standing_hostile(child as Actor):
+			if player.edge_distance_to(child as Actor) <= reach:
+				return true
+	return false
+
+
+## The enemy's movement child continues to tick after its parent returns, so
+## `EnemySquare` asks this method before every real-time step and hard-stops both
+## the FSM and stale velocity while a battle waits on a choice.
+func should_pause_enemy(enemy: EnemySquare) -> bool:
+	if not enabled or enemy == null or not _is_standing_hostile(enemy):
+		return false
+	for child in _arena.actors.get_children():
+		if child is PlayerActor:
+			var player := child as PlayerActor
+			if is_combat_for(player):
+				return player.edge_distance_to(enemy) <= reach_px(player)
+	return false
+
+
+func is_player_turn(player: PlayerActor) -> bool:
+	if not enabled or not is_combat_for(player):
+		return true
+	# The server owns the phase. A remote client can render and click its local
+	# panel, but it must wait for the authoritative verb/move result rather than
+	# inventing a second turn clock in its replicated copy.
+	if not is_multiplayer_authority():
+		return true
+	if not _battle_started or _turn_player != player:
+		_begin_battle(player)
+	return phase == Phase.PLAYER
+
+
+## The authoritative request path uses the same phase read as the local panel.
+## A non-authority copy cannot know the server's exact phase, so it may submit a
+## request; the server accepts it only while this player's turn is open.
+func can_player_act(player: PlayerActor) -> bool:
+	if not enabled or not is_combat_for(player):
+		return true
+	if not is_multiplayer_authority():
+		return true
+	return is_player_turn(player)
+
+
+func pending_attack_count(player: PlayerActor) -> int:
+	if player != _turn_player or not _battle_started:
+		return 0
+	return _pending_attacks.size()
+
+
+func begin_battle(player: PlayerActor) -> void:
+	_begin_battle(player)
+
+
+func _begin_battle(player: PlayerActor) -> void:
+	if not is_multiplayer_authority() or not enabled or player == null:
+		return
+	if _battle_started and _turn_player == player:
+		return
+	_end_battle()
+	_turn_player = player
+	_battle_started = true
+	phase = Phase.PLAYER
+	turn_index = 1
+	_prepare_attacks(player)
+	phase_changed.emit(phase, turn_index)
+
+
+## Called by `VerbController` after a player action has been recorded. The
+## action applies first, then already-telegraphed enemy responses land, which
+## makes Dodge/Block a readable answer instead of a race against wall time.
+func player_action_resolved(player: PlayerActor, verb: String) -> void:
+	if (
+		not is_multiplayer_authority()
+		or not enabled
+		or not _battle_started
+		or player != _turn_player
+		or phase != Phase.PLAYER
+		or not TURN_ACTIONS.has(verb)
+	):
+		return
+	phase = Phase.ENEMY
+	phase_changed.emit(phase, turn_index)
+	_resolve_pending_attacks(player)
+	if player.is_dead or not is_combat_for(player):
+		_end_battle()
+		return
+	turn_index += 1
+	_prepare_attacks(player)
+	phase = Phase.PLAYER
+	phase_changed.emit(phase, turn_index)
+
+
+## Movement has no contract Event today, but it is still a decision in this
+## experiment and therefore gives nearby enemies their response. Remote players
+## predict the step locally and send only this authority-owned turn advance.
+func player_move_resolved(player: PlayerActor) -> void:
+	if not is_multiplayer_authority():
+		if multiplayer.has_multiplayer_peer():
+			request_player_move.rpc_id(1, player.actor_id)
+		return
+	_finish_player_move(player)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_player_move(actor_id: String) -> void:
+	if not is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id == 0:
+		sender_id = multiplayer.get_unique_id()
+	var player := _arena.actor_for_peer(sender_id) as PlayerActor
+	if player == null or player.actor_id != actor_id:
+		return
+	_finish_player_move(player)
+
+
+func _finish_player_move(player: PlayerActor) -> void:
+	if not _battle_started or player != _turn_player or phase != Phase.PLAYER:
+		return
+	phase = Phase.ENEMY
+	phase_changed.emit(phase, turn_index)
+	_resolve_pending_attacks(player)
+	if player.is_dead or not is_combat_for(player):
+		_end_battle()
+		return
+	turn_index += 1
+	_prepare_attacks(player)
+	phase = Phase.PLAYER
+	phase_changed.emit(phase, turn_index)
+
+
+func _prepare_attacks(player: PlayerActor) -> void:
+	_pending_attacks.clear()
+	if player == null or player.is_dead:
+		return
+	for child in _arena.actors.get_children():
+		if not child is EnemySquare:
+			continue
+		var enemy := child as EnemySquare
+		if not _is_standing_hostile(enemy):
+			continue
+		if enemy.prepare_turn_attack(player):
+			_pending_attacks.append(enemy)
+
+
+func _resolve_pending_attacks(player: PlayerActor) -> void:
+	var attacks := _pending_attacks.duplicate()
+	_pending_attacks.clear()
+	for enemy: EnemySquare in attacks:
+		if is_instance_valid(enemy):
+			enemy.resolve_turn_attack()
+	# Block is a decision in this mode, not a held real-time stance. Its one
+	# response has happened; release it before the next panel choice.
+	if player != null and player.blocking:
+		player.blocking = false
+		player.block_press_time_ms = -1
+
+
+func _end_battle() -> void:
+	for enemy: EnemySquare in _pending_attacks:
+		if is_instance_valid(enemy):
+			enemy.cancel_turn_attack()
+	_pending_attacks.clear()
+	_turn_player = null
+	_battle_started = false
+	turn_index = 0
+	phase = Phase.PLAYER
+
+
+func _is_standing_hostile(actor: Actor) -> bool:
+	return actor.hp > 0.0 and actor.disposition_kind() == Actor.DISPOSITION_HOSTILE

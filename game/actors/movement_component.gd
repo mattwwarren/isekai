@@ -41,6 +41,19 @@ func hard_stop() -> void:
 		_body.velocity = Vector2.ZERO
 
 
+## A single collision-aware board step for the turn-based combat experiment.
+## Keeping it here means walls still answer movement instead of a UI action
+## teleporting the body through them, while the continuous path below remains
+## unchanged for exploration and `--realtime`.
+func turn_step(direction: Vector2, distance_px: float) -> bool:
+	if _body == null or not _body.is_multiplayer_authority() or direction.is_zero_approx():
+		return false
+	hard_stop()
+	var before := _body.global_position
+	_body.move_and_collide(direction.normalized() * distance_px)
+	return _body.global_position.distance_to(before) > 0.001
+
+
 func max_speed() -> float:
 	var ceiling := movement_params.walk_max_speed
 	match mode:

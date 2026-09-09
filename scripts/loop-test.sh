@@ -98,6 +98,7 @@ cd "${REPO_ROOT}"
 # and refuse every verb it pressed.
 "${GODOT}" --headless --path game --max-fps 60 -- \
   --server \
+  --realtime \
   --bot=dodge \
   "--bot-frames=${BOT_FRAMES}" \
   "--bot-seed=${BOT_SEED}" \

@@ -82,6 +82,7 @@ var _dying_non_players: Array[Actor] = []
 @onready var floor_state: FloorState = $FloorState
 @onready var corpse_ledger: CorpseLedger = $CorpseLedger
 @onready var run_state: RunState = $RunState
+@onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 
 
 ## The `Arena` a node somewhere under a floor belongs to. A parent walk rather
@@ -184,6 +185,7 @@ func build_floor(doc: Dictionary) -> void:
 	_floor_error = ""
 	_set_error_label("")
 	_floor_loaded = false
+	turn_controller._end_battle()
 	floor_index = int(doc["floor"])
 	_floor_cleared = false
 	_cancel_pending_run_events()
