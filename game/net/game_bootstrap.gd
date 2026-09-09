@@ -42,6 +42,9 @@ var _debug_categories: Array = []
 ## `--oracle-token=<token>` argument is applied afterward, so the CLI wins even
 ## when it is explicitly empty.
 ##
+## `--touch` opts a desktop into the local touch-control overlay; a phone also
+## enables that overlay from its display server's touchscreen capability.
+##
 ## `--bot=<name>` attaches a scripted player to whatever mode was chosen rather
 ## than being a mode of its own — the C6 loop is a headless server that also
 ## drives its own body — with `--bot-frames=` and `--bot-seed=` fixing how long
@@ -65,6 +68,7 @@ static func parse_launch_mode(
 		"max_categories": [],
 		"floor": 0,
 		"turn_based": true,
+		"touch": false,
 	}
 	for arg in args:
 		if arg == "--server":
@@ -103,6 +107,8 @@ static func parse_launch_mode(
 			parsed["turn_based"] = true
 		elif arg == "--realtime":
 			parsed["turn_based"] = false
+		elif arg == "--touch":
+			parsed["touch"] = true
 	return parsed
 
 

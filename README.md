@@ -25,6 +25,8 @@ Social verbs are combat verbs, so the game is beatable without a strike.
 - **T** (or click Talk) — open the readable battle action panel and choose a
   social verb by name
 - **Tab** — warp menu
+- **Touchscreen** — virtual stick and action buttons; use `--touch` on a desktop
+  to preview the mobile controls
 
 Battle starts in the turn-based mechanics playground: once a hostile enters a
 targeted-verb range, its tell waits for your decision, and WASD moves one board
@@ -42,6 +44,15 @@ development-only and does not change ordinary launches or the balance table:
 ```
 godot --path game -- --max-stats --floor=3
 ```
+
+Add `--touch` after the `--` separator to show the mobile controls on a desktop:
+
+```
+godot --path game -- --touch
+```
+
+When touch mode is active during a turn-based fight, its buttons replace the
+readable action panel and still use the same local input-action poll.
 
 Add `--realtime` to play the legacy continuous combat loop.
 
