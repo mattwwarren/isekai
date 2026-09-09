@@ -781,36 +781,46 @@ func _is_standing_hostile(actor: Actor) -> bool:
 	return actor.hp > 0.0 and actor.disposition_kind() == Actor.DISPOSITION_HOSTILE
 
 
-## Half-extents of the room the camera should be framing. The one seam the zoom
-## rule reads, so B3 has a single place to answer with a live room rect.
-func current_room_half_extents_px() -> Vector2:
-	if not floor_state.room_rects.is_empty():
-		var player := _local_player_for_camera()
-		var position := floor_state.entry_room_center()
-		if player != null:
-			position = player.global_position
-		var room := _room_rect_at(position)
-		if room.size.x > 0.0 and room.size.y > 0.0:
-			return room.size * 0.5
-	return Vector2(FLOOR_HALF_WIDTH_PX, FLOOR_HALF_HEIGHT_PX)
+## The camera's no-floor framing rectangle. It keeps the pre-descent view stable
+## while the arena is still showing its placeholder ground.
+static func placeholder_floor_rect() -> Rect2:
+	return Rect2(
+		Vector2(-FLOOR_HALF_WIDTH_PX, -FLOOR_HALF_HEIGHT_PX),
+		Vector2(FLOOR_HALF_WIDTH_PX * 2.0, FLOOR_HALF_HEIGHT_PX * 2.0)
+	)
 
 
-## Returns the room containing `position`, or the nearest room when the player
-## is in a corridor. Nearest-room fallback keeps the camera framed throughout a
-## transition instead of snapping back to the placeholder floor for a few
-## frames at every doorway.
-func _room_rect_at(position: Vector2) -> Rect2:
-	var nearest := Rect2()
-	var nearest_distance := INF
+## Whether a live floor has replaced the placeholder ground. Camera limits use
+## this separately from `current_room_rect_px`: an empty room lookup is a
+## corridor sentinel, while an empty room table is the valid no-floor case.
+func has_floor() -> bool:
+	return not floor_state.room_rects.is_empty()
+
+
+## The room rectangle the camera should frame at `position`. A floorless arena
+## returns the placeholder rectangle; a live floor returns only a containing room
+## and uses an empty rectangle as the explicit corridor sentinel.
+func current_room_rect_px(position: Vector2) -> Rect2:
+	if floor_state.room_rects.is_empty():
+		return placeholder_floor_rect()
 	for room_id: String in floor_state.room_rects:
 		var candidate: Rect2 = floor_state.room_rects[room_id]
 		if candidate.has_point(position):
 			return candidate
-		var distance := candidate.get_center().distance_squared_to(position)
-		if distance < nearest_distance:
-			nearest_distance = distance
-			nearest = candidate
-	return nearest
+	return Rect2()
+
+
+## Half-extents of the room the camera should be framing. The one seam the zoom
+## rule reads, so B3 has a single place to answer with a live room rect.
+func current_room_half_extents_px() -> Vector2:
+	var player := _local_player_for_camera()
+	var position := floor_state.entry_room_center()
+	if player != null:
+		position = player.global_position
+	var room := current_room_rect_px(position)
+	if room.size.x > 0.0 and room.size.y > 0.0:
+		return room.size * 0.5
+	return Vector2(FLOOR_HALF_WIDTH_PX, FLOOR_HALF_HEIGHT_PX)
 
 
 func _local_player_for_camera() -> PlayerActor:

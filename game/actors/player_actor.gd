@@ -115,7 +115,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	_watch_decay_debt()
 	_watch_death_beat()
-	_update_camera_zoom()
+	_update_camera_room_framing()
 	# A player choosing what to lose is not also dodging, and neither is one who
 	# is dead. The gate is here rather than inside each poll so movement stops
 	# too: the body standing still is what makes either read as a pause rather
@@ -245,31 +245,56 @@ func _attach_local_camera() -> void:
 	camera.name = "Camera2D"
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = CAMERA_SMOOTHING_SPEED
-	camera.zoom = (
-		Vector2.ONE
-		* bounded_zoom_for_room_width(_room_half_extents_px().x * 2.0, get_viewport_rect().size.x)
-	)
+	camera.limit_smoothed = true
 	add_child(camera)
 	# Only ever after the camera is in the tree — a Camera2D cannot make itself
 	# current before it has a viewport to be current in.
 	camera.make_current()
+	_apply_camera_room_framing(camera)
 
 
 ## Re-reads the room geometry every physics tick. The initial camera is attached
-## before the floor document is built, so its first zoom necessarily uses the
-## placeholder fallback; this is the live-floor handoff that closes #69.
-func _update_camera_zoom() -> void:
+## before the floor document is built, so its first framing uses the placeholder
+## fallback; this is the live-floor handoff that closes #69.
+func _update_camera_room_framing() -> void:
 	var camera := get_node_or_null("Camera2D") as Camera2D
 	if camera == null:
 		return
-	var room_width := _room_half_extents_px().x * 2.0
-	if room_width <= 0.0:
+	_apply_camera_room_framing(camera)
+
+
+## A containing live room owns both zoom and limits. The placeholder and the
+## corridor sentinel intentionally release limits, and the sentinel leaves
+## zoom untouched so a doorway transition does not cause a visible zoom snap.
+func _apply_camera_room_framing(camera: Camera2D) -> void:
+	var room := _room_rect_px()
+	if room == Rect2():
+		_release_camera_limits(camera)
 		return
+
 	var viewport_width := get_viewport_rect().size.x
-	if viewport_width <= 0.0:
-		return
-	var zoom := bounded_zoom_for_room_width(room_width, viewport_width)
-	camera.zoom = Vector2.ONE * zoom
+	if viewport_width > 0.0:
+		var zoom := bounded_zoom_for_room_width(room.size.x, viewport_width)
+		camera.zoom = Vector2.ONE * zoom
+
+	var arena := Arena.containing(self)
+	if arena != null and arena.has_floor():
+		camera.limit_left = int(room.position.x)
+		camera.limit_right = int(room.end.x)
+		camera.limit_top = int(room.position.y)
+		camera.limit_bottom = int(room.end.y)
+	else:
+		_release_camera_limits(camera)
+
+
+## Godot's Camera2D defaults are intentionally very far away rather than
+## literally infinite. Restore those defaults whenever no live room owns the
+## camera, so a placeholder or corridor cannot inherit an old room's walls.
+func _release_camera_limits(camera: Camera2D) -> void:
+	camera.limit_left = -10000000
+	camera.limit_right = 10000000
+	camera.limit_top = -10000000
+	camera.limit_bottom = 10000000
 
 
 ## Same reasoning as the camera above, for the same reason: a reveal that rode
@@ -296,14 +321,14 @@ func _attach_social_radial() -> void:
 ## The room the camera is framing. Walks up for the `Arena` rather than taking a
 ## reference: a body is spawned under `Actors` by the spawner, which hands it no
 ## arena of its own. A player standing outside any arena — every bare unit-test
-## fixture — falls back to B1's floor, which is what the constants describe.
-func _room_half_extents_px() -> Vector2:
+## fixture — falls back to B1's placeholder floor.
+func _room_rect_px() -> Rect2:
 	var node := get_parent()
 	while node != null:
 		if node is Arena:
-			return (node as Arena).current_room_half_extents_px()
+			return (node as Arena).current_room_rect_px(global_position)
 		node = node.get_parent()
-	return Vector2(Arena.FLOOR_HALF_WIDTH_PX, Arena.FLOOR_HALF_HEIGHT_PX)
+	return Arena.placeholder_floor_rect()
 
 
 ## Written into the camera's own `position` rather than eased by hand: the camera
