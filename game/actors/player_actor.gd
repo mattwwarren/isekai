@@ -81,6 +81,11 @@ var decay_skills: Array = []
 var decay_seq := 0
 
 var _predicted_position := Vector2.ZERO
+## Instance id of the floor whose camera framing has already been shown. The
+## player is spawned before the first floor arrives, so the placeholder-to-live
+## handoff needs one explicit smoothing reset; the same applies when a descent
+## replaces the floor root with a new one.
+var _camera_floor_root_id := 0
 var _social_wedge := ""
 var _turn_move_held := false
 var _decay_seq_seen := 0
@@ -114,6 +119,7 @@ func _physics_process(_delta: float) -> void:
 	if not is_local_player():
 		_reconcile()
 		return
+	var arena := Arena.containing(self)
 	_watch_decay_debt()
 	_watch_death_beat()
 	_update_camera_room_framing()
@@ -129,11 +135,17 @@ func _physics_process(_delta: float) -> void:
 		or is_decay_screen_open()
 		or is_run_event_screen_open()
 		or is_rebirth_screen_open()
+		or (arena != null and not arena.is_floor_loaded())
 	):
 		movement_component.input_direction = Vector2.ZERO
 		movement_component.hard_stop()
+		# A listen server creates the player before FloorLoader finishes. The
+		# placeholder is drawn ground only, with no collision bodies underneath it,
+		# so accepting input in this window sends the body into the void. Keep the
+		# body and its predicted copy still until a real floor owns the position.
+		_update_camera_lead()
+		_predicted_position = position
 		return
-	var arena := Arena.containing(self)
 	var turn_based_combat := arena != null and arena.turn_controller.is_combat_for(self)
 	var touch_controls := _touch_controls()
 	var touch_enabled := touch_controls != null
@@ -264,6 +276,7 @@ func _attach_local_camera() -> void:
 	# any input has been received.
 	camera.position = camera_lead_offset(facing_direction, get_viewport_rect().size, camera.zoom)
 	camera.reset_smoothing()
+	_camera_floor_root_id = _current_floor_root_id()
 
 
 ## Re-reads the room geometry every physics tick. The initial camera is attached
@@ -273,7 +286,19 @@ func _update_camera_room_framing() -> void:
 	var camera := get_node_or_null("Camera2D") as Camera2D
 	if camera == null:
 		return
+	var floor_root_id := _current_floor_root_id()
+	var floor_handoff := floor_root_id != 0 and floor_root_id != _camera_floor_root_id
 	_apply_camera_room_framing(camera)
+	if floor_root_id == 0:
+		_camera_floor_root_id = 0
+		return
+	_camera_floor_root_id = floor_root_id
+	if floor_handoff:
+		# `_attach_local_camera()` seeded the placeholder target. Once the actual
+		# room changes zoom and limits, seed that new target too or smoothing makes
+		# the player appear to launch during the floor handoff.
+		_update_camera_lead()
+		camera.reset_smoothing()
 
 
 ## A containing live room owns both zoom and limits. The placeholder and the
@@ -342,6 +367,13 @@ func _room_rect_px() -> Rect2:
 			return (node as Arena).current_room_rect_px(global_position)
 		node = node.get_parent()
 	return Arena.placeholder_floor_rect()
+
+
+func _current_floor_root_id() -> int:
+	var arena := Arena.containing(self)
+	if arena == null or not arena.is_floor_loaded() or arena.floor_state.floor_root == null:
+		return 0
+	return arena.floor_state.floor_root.get_instance_id()
 
 
 ## Written into the camera's own `position` rather than eased by hand: the camera

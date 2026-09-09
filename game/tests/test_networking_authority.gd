@@ -247,6 +247,9 @@ func test_a_non_host_peers_own_body_is_its_own_movement_authority() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	_net.server_arena.build_floor(floor_doc)
+	_net.client_arena.build_floor(floor_doc)
 	_net.server_arena.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
