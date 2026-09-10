@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The first loop, live, with you playing it (RFC 0001 C6).
 #
-# Starts Postgres, the oracle in *live* mode against a real model, the game as a
-# listen server you can play, and the tree viewer. Then you dodge, and a skill
-# with a name the model chose appears.
+# Starts Postgres, the oracle in *live* mode against a real model, and the tree
+# viewer. It deliberately leaves the Godot host/client launch to you, so the
+# service stack does not claim port 7777 or open a second game window.
 #
 # Usage:
 #   scripts/demo.sh http://<lm-studio-host>:1234/v1
@@ -64,11 +64,21 @@ isekai_register_process_group "${VIEWER_PID}"
 
 cat <<EOF
 
-  異世界 — first loop, live
+  異世界 — first loop services, live
   ---------------------------------------------------------------
   Oracle   ${ORACLE_URL}   (live, ${MODEL_BASE_URL})
   Viewer   http://localhost:${VIEWER_PORT}/worlds/${WORLD}/actors/player:1
-  Join     ${GODOT} --path game -- --connect=<this machine's address>
+
+  Start host (turn-based, no debug max loadout):
+    ${GODOT} --path game -- \
+      --oracle=${ORACLE_URL} --oracle-token=${ORACLE_TOKEN} \
+      --world=${WORLD} --turn-based
+
+  Join from this machine:
+    ${GODOT} --path game -- --connect=127.0.0.1:7777
+
+  Join from another machine:
+    ${GODOT} --path game -- --connect=<host-ip>:7777
 
   Controls: WASD move, Shift sprint, Space jump, Ctrl dodge, C crouch,
             Alt sneak, hold Q (or middle mouse) for the social radial and aim
@@ -83,18 +93,12 @@ cat <<EOF
   the viewer above with the name and the flavour line the model wrote, and the
   node's panel shows the events that earned it.
 
-  Ctrl-C in the game window stops the game; Ctrl-C here stops the oracle and
-  the viewer.
+  Ctrl-C here stops the oracle and the viewer.
 
 EOF
 
 cd "${REPO_ROOT}"
-# No --server: a listen server is a server that also plays, which is the one
-# you want in front of you. The live first-loop demo uses the continuous combat
-# clock; the turn-based mechanics playground remains the default for direct
-# launches and can still be selected there with --turn-based.
-isekai_run_foreground "${GODOT}" --path game -- \
-  "--oracle=${ORACLE_URL}" \
-  "--oracle-token=${ORACLE_TOKEN}" \
-  "--world=${WORLD}" \
-  --realtime
+# Keep the service stack alive while the player starts the host and any clients
+# in separate terminals. The foreground helper gives the normal cleanup trap a
+# process to stop when Ctrl-C is pressed here.
+isekai_run_foreground tail -f /dev/null
