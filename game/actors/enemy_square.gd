@@ -41,7 +41,12 @@ func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
 	var arena := Arena.containing(self)
-	if arena != null and arena.turn_controller.should_pause_enemy(self):
+	if (
+		arena != null
+		and (
+			arena.run_state.pending_level_ups > 0 or arena.turn_controller.should_pause_enemy(self)
+		)
+	):
 		_stop_moving()
 		movement_component.hard_stop()
 		return
@@ -115,7 +120,8 @@ func has_pending_turn_attack() -> bool:
 
 
 func resolve_turn_attack() -> Dictionary:
-	if not _turn_attack_pending:
+	if not _turn_attack_pending or not is_targetable():
+		cancel_turn_attack()
 		return {}
 	_turn_attack_pending = false
 	var target := _telegraph_target

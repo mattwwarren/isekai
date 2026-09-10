@@ -73,9 +73,11 @@ Generated floors keep a connected room graph, checkpoint, boss, and an
 escalating hostile roster. Deeper floors can also contain a shop, firepit,
 social room, or miniboss. Walk into an event room and choose with `1`–`3` (or
 click): event choices buy run upgrades with points and embers, while the `B`
-panel shows those upgrades alongside skills invented by the oracle. A cleared
-floor pays more resources, so a build can specialize in dodge, sneak, speed,
-strength, social power, or survival rather than taking every bonus.
+panel shows those upgrades alongside skills invented by the oracle. Defeating
+hostiles and clearing floors also award XP; when the meter fills, combat pauses
+on a level-up choice with three seeded upgrade options. A cleared floor pays
+more resources, so a build can specialize in dodge, sneak, speed, strength,
+social power, or survival rather than taking every bonus.
 
 Offline death is a rebirth choice after the death beat: spend an ember to keep
 the build intact, let one LLM skill lose proficiency, or take a scar for a

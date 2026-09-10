@@ -49,7 +49,8 @@ func _process(_delta: float) -> void:
 		_social_open = false
 		return
 	var active := arena != null and player != null and arena.turn_controller.is_combat_for(player)
-	if not active:
+	var level_up_paused := arena != null and arena.run_state.pending_level_ups > 0
+	if not active or level_up_paused:
 		visible = false
 		_social_open = false
 		return
@@ -195,7 +196,12 @@ func _toggle_social(open := true) -> void:
 
 
 func _choose(verb: String) -> void:
-	if arena == null or player == null or not arena.turn_controller.is_player_turn(player):
+	if (
+		arena == null
+		or player == null
+		or arena.run_state.pending_level_ups > 0
+		or not arena.turn_controller.is_player_turn(player)
+	):
 		return
 	_social_open = false
 	_social_row.visible = false

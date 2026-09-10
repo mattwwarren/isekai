@@ -370,6 +370,7 @@ func _sync_run_state_to(player: PlayerActor) -> void:
 	var peer_id := player.owner_peer_id
 	if peer_id == multiplayer.get_unique_id():
 		run_state.apply_to_player(player)
+		run_state._reconcile_level_up_screen(player)
 		run_state._refresh_build(player)
 		return
 	if not run_state._peer_is_connected(peer_id):
@@ -485,6 +486,7 @@ func handle_death(actor: Actor) -> void:
 	if not is_multiplayer_authority() or actor == null:
 		return
 	if not actor is PlayerActor:
+		run_state._record_hostile_defeat(actor, floor_index)
 		floor_state.record_dead_spawn(floor_index, actor.actor_id)
 		_report_persona_death(actor)
 		if not actor.persona_text.is_empty():
@@ -494,6 +496,9 @@ func handle_death(actor: Actor) -> void:
 	var player := actor as PlayerActor
 	if player.is_dead:
 		return
+	var level_up_screen := player._level_up_screen()
+	if level_up_screen != null:
+		level_up_screen.close()
 	_cancel_run_event_for_peer(player.owner_peer_id)
 	player.is_dead = true
 	corpse_ledger.drop_body(
@@ -523,6 +528,7 @@ func respawn_after_death() -> void:
 	_dying_players = []
 	for player in dying:
 		_respawn_player_after_death(player)
+	run_state._present_level_up_screens()
 
 
 func _respawn_player_after_death(player: PlayerActor) -> void:
@@ -578,6 +584,7 @@ func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
 		_death_armed = false
 		death_deadline_ms = 0
 	_sync_run_state_to_all_players()
+	run_state._present_level_up_screens()
 	return true
 
 
@@ -662,6 +669,7 @@ func _on_floor_clear() -> void:
 		if child is PlayerActor:
 			(child as PlayerActor).carried_currency += CURRENCY_PER_FLOOR * floor_index
 	_sync_run_state_to_all_players()
+	run_state._present_level_up_screens()
 
 
 func _on_floor_load_failed(reason: String) -> void:

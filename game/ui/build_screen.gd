@@ -36,9 +36,12 @@ func refresh() -> void:
 		"BUILD",
 		"",
 		(
-			"Floor %d   •   %d point(s)   •   %d ember(s)"
+			"Floor %d   •   Level %d   •   %d/%d XP   •   %d point(s)   •   %d ember(s)"
 			% [
 				arena.floor_index,
+				arena.run_state.level,
+				arena.run_state.experience,
+				arena.run_state.xp_to_next_level(),
 				arena.run_state.upgrade_points,
 				arena.run_state.embers,
 			]

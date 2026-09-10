@@ -60,6 +60,43 @@ func test_the_enemy_stays_frozen_until_the_player_answers() -> void:
 	assert_vector(_enemy.velocity).is_equal(Vector2.ZERO)
 
 
+func test_a_pending_level_up_freezes_enemy_motion_until_the_choice_is_made() -> void:
+	_arena.turn_controller.enabled = false
+	_enemy.state = EnemySquare.State.APPROACH
+	_enemy.movement_component.input_direction = Vector2.RIGHT
+	_arena.run_state.pending_level_ups = 1
+
+	_enemy._physics_process(2.0)
+
+	assert_int(_enemy.state).is_equal(EnemySquare.State.APPROACH)
+	assert_vector(_enemy.velocity).is_equal(Vector2.ZERO)
+
+
+func test_a_pending_level_up_blocks_the_action_menu_and_verb_path() -> void:
+	var menu := auto_free(BattleActionMenu.new()) as BattleActionMenu
+	menu.arena = _arena
+	menu.player = _player
+	add_child(menu)
+	_arena.run_state.pending_level_ups = 1
+
+	menu._process(0.0)
+
+	assert_bool(menu.is_open()).is_false()
+	assert_bool(_arena.turn_controller.can_player_act(_player)).is_false()
+	assert_dict(_player.verb_controller.resolve("dodge", {})).is_empty()
+	assert_array(EventSink.events()).is_empty()
+
+
+func test_a_dead_enemy_cannot_land_its_pending_turn_attack() -> void:
+	_arena.turn_controller.begin_battle(_player)
+	_enemy.hp = 0.0
+
+	_player.verb_controller.resolve("dodge", {})
+
+	assert_array(EventSink.events()).has_size(1)
+	assert_int(_arena.turn_controller.pending_attack_count(_player)).is_equal(0)
+
+
 func test_dodge_answers_the_pending_tell_before_the_next_one_is_prepared() -> void:
 	_arena.turn_controller.begin_battle(_player)
 	var before_hp := _player.hp

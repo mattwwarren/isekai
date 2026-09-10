@@ -103,6 +103,10 @@ func release_stance(verb: String) -> void:
 ## Returns the emitted Event so a caller can assert on it; the Event has
 ## already been handed to the sink by the time this returns.
 func resolve(verb: String, aim: Dictionary) -> Dictionary:
+	if _actor is PlayerActor:
+		var arena := Arena.containing(_actor)
+		if arena != null and not arena.turn_controller.can_player_act(_actor as PlayerActor):
+			return {}
 	return _resolve(verb, aim, false)
 
 
@@ -346,8 +350,17 @@ func _apply(
 		_actor.stamina_component.spend(skill_stamina_cost)
 	_actor.cooldowns[verb] = Time.get_ticks_msec() + spec.cooldown_ms
 	if verb in SOCIAL_VERBS:
+		var was_hostile := target != null and target.disposition_kind() == Actor.DISPOSITION_HOSTILE
 		var social_outcome := _social(verb, spec, target)
 		_stamp_social(verb, social_outcome, target)
+		if (
+			was_hostile
+			and target != null
+			and target.disposition_kind() != Actor.DISPOSITION_HOSTILE
+		):
+			var arena := Arena.containing(_actor)
+			if arena != null:
+				arena.run_state._record_hostile_defeat(target, arena.floor_index, true)
 		return social_outcome
 	var outcome := "success"
 	match verb:
