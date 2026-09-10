@@ -27,6 +27,15 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _body == null or not _body.is_multiplayer_authority():
 		return
+	# A listen server spawns actors before FloorLoader finishes. The placeholder
+	# has no collision bodies, so moving during this window sends the actor out of
+	# the arena. Keep the actual mover gated here because child physics callbacks
+	# can run before the owning actor's callback.
+	var arena := Arena.containing(_body)
+	if arena != null and not arena.is_floor_loaded():
+		input_direction = Vector2.ZERO
+		hard_stop()
+		return
 	if _body.has_method("pre_move_step"):
 		_body.pre_move_step()
 	_body.velocity = step_velocity(_body.velocity, input_direction, delta)

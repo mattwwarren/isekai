@@ -181,6 +181,61 @@ func test_camera_starts_at_its_first_lead_target() -> void:
 	)
 
 
+func test_camera_resets_when_the_first_floor_replaces_the_placeholder() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var client_player: PlayerActor = client_actor as PlayerActor
+	var camera: Camera2D = client_player.get_node("Camera2D")
+	assert_bool(_net.client_arena.is_floor_loaded()).is_false()
+	client_player.movement_component.set_physics_process(false)
+	client_player.velocity = Vector2.ZERO
+	client_player.global_position = Vector2.ZERO
+
+	# A large room keeps the camera limits wider than the viewport, isolating the
+	# startup handoff from the separate small-entry-room framing rule.
+	await _build_camera_floor(_camera_floor_doc(80, 80), true)
+	await get_tree().physics_frame
+	await get_tree().process_frame
+
+	var expected := (
+		client_player.global_position
+		+ (
+			PlayerActor
+			. camera_lead_offset(
+				client_player.facing_direction,
+				camera.get_viewport().get_visible_rect().size,
+				camera.zoom,
+			)
+		)
+	)
+	(
+		assert_vector(camera.get_screen_center_position())
+		. override_failure_message(
+			"the first live floor frame should not ease from placeholder framing"
+		)
+		. is_equal_approx(expected, Vector2.ONE * 0.001)
+	)
+
+
+func test_local_player_waits_for_the_first_floor_before_moving() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var client_player: PlayerActor = client_actor as PlayerActor
+	assert_bool(_net.client_arena.is_floor_loaded()).is_false()
+
+	Input.action_press("move_left")
+	await get_tree().physics_frame
+	Input.action_release("move_left")
+	await get_tree().process_frame
+
+	(
+		assert_vector(client_player.global_position)
+		. override_failure_message("a player must not move across the floorless placeholder")
+		. is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
+	)
+	assert_vector(client_player.velocity).is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
+
+
 ## The rule is "the current room fills the view", so a wider room has to be seen
 ## through a *wider* lens — a smaller zoom, since Godot 4's `Camera2D.zoom`
 ## magnifies. A rule that zoomed in on a bigger room would show less of it, which
