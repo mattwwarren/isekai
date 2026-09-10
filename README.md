@@ -151,16 +151,31 @@ scripts/demo.sh http://<lm-studio-host>:1234/v1
 The base URL is required and has no default: that host is on DHCP and moves, so
 a hardcoded address would be a wrong answer that looks like a working one.
 
-It starts Postgres, the oracle in live mode against your model, the game as a
-listen server you can play, and the tree viewer at
-`http://localhost:5174/worlds/world-1/actors/player:1`.
+It starts Postgres, the oracle in live mode against your model, and the tree
+viewer at `http://localhost:5174/worlds/world-1/actors/player:1`. It leaves
+Godot to a separate terminal so the service stack does not claim the game port
+or open a second game window.
 
-Then play: roll through a square's swings and answer each one with a strike, a
-dozen times or so. The oracle notices "dodge, then strike" as a pattern, asks
-the model for a skill that comes out of it, checks the answer against the
-Effect grammar and the balance band, and grants it. It shows up in the viewer
-with the name and flavour line the model wrote, and the node's panel shows the
-events that earned it.
+Start the turn-based host it prints, or use the default demo values directly:
+
+```
+godot --path game -- \
+  --oracle=http://127.0.0.1:8000 --oracle-token=demo-token \
+  --world=world-1 --turn-based
+```
+
+Then join from another terminal on the same machine with:
+
+```
+godot --path game -- --connect=127.0.0.1:7777
+```
+
+Roll through a square's swings and answer each one with a strike, a dozen
+times or so. The oracle notices "dodge, then strike" as a pattern, asks the
+model for a skill that comes out of it, checks the answer against the Effect
+grammar and the balance band, and grants it. It shows up in the viewer with the
+name and flavour line the model wrote, and the node's panel shows the events
+that earned it.
 
 A friend on your network joins the same run with:
 
