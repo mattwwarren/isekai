@@ -229,6 +229,7 @@ func _on_peer_connected(peer_id: int) -> void:
 	# The playground loadout is a local host/bot convenience. Do not silently
 	# grant it to a remote player whose client was not launched with the flag.
 	arena.spawn_player(peer_id)
+	arena.sync_floor_to_peer(peer_id)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:

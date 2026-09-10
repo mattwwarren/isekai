@@ -77,7 +77,13 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 	var centers: Dictionary = {}
 	for room_id: String in rects:
 		centers[room_id] = (rects[room_id] as Rect2).get_center()
-	return {"root": root, "room_centers": centers, "room_rects": rects, "door_gaps": door_gaps}
+	return {
+		"root": root,
+		"room_centers": centers,
+		"room_rects": rects,
+		"floor_rect": _floor_rect(rects, corridors),
+		"door_gaps": door_gaps,
+	}
 
 
 ## Node names cannot carry `:`, and every room id does. The plan's
@@ -335,6 +341,23 @@ static func _new_group(corridors: Node2D, group_name: String) -> Node2D:
 
 static func _add_segment(group: Node2D, rect: Rect2) -> void:
 	group.add_child(_fill(rect, CORRIDOR_FILL_COLOR, "Segment%d" % group.get_child_count()))
+
+
+static func _floor_rect(rects: Dictionary, corridors: Node2D) -> Rect2:
+	var bounds := Rect2()
+	var has_bounds := false
+	for room_id: String in rects:
+		var room: Rect2 = rects[room_id]
+		bounds = room if not has_bounds else bounds.merge(room)
+		has_bounds = true
+	for group in corridors.get_children():
+		for segment in group.get_children():
+			if not segment is ColorRect:
+				continue
+			var corridor := Rect2(group.position + segment.position, segment.size)
+			bounds = corridor if not has_bounds else bounds.merge(corridor)
+			has_bounds = true
+	return bounds
 
 
 ## `wall_openings` composite key for `room_id`'s `side` wall — the one place

@@ -29,7 +29,7 @@ const TURN_MOVE_STEP_PX := 32.0
 ## Whose square this is has to be legible at a glance, so the player's fill is
 ## an identity rather than a disposition reading like every other body's.
 const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
-const CAMERA_SMOOTHING_SPEED := 8.0
+const CAMERA_SMOOTHING_SPEED := 60.0
 ## How much of the viewport's width the current room is framed to cover.
 const ROOM_FILL_FRACTION := 0.8
 ## A room-sized camera is useful once rooms become larger than the viewport, but
@@ -39,6 +39,15 @@ const ROOM_FILL_FRACTION := 0.8
 ## far out that a large room becomes unreadable.
 const CAMERA_MIN_ZOOM := 0.75
 const CAMERA_MAX_ZOOM := 1.0
+## Let the camera begin following a doorway before the body crosses the room's
+## exact edge. The corridor is three tiles wide, so half its width gives the
+## player room to step through without the room clamp pinning the view behind
+## them for one frame.
+const CAMERA_ROOM_LIMIT_MARGIN_PX := Arena.TILE_PX * 1.5
+## Reset the eased target before the body reaches the literal screen edge. A
+## few pixels of slack covers a physics/network correction between the physics
+## and rendered frames without making ordinary movement look unsmoothed.
+const CAMERA_BODY_SCREEN_MARGIN_PX := 4.0
 ## How far ahead of the body the view sits, as a share of the viewport — so what
 ## the player is walking into is on screen before they reach it.
 const CAMERA_LEAD_FACTOR := 0.2
@@ -81,6 +90,7 @@ var decay_skills: Array = []
 var decay_seq := 0
 
 var _predicted_position := Vector2.ZERO
+var _camera_room_rect := Rect2()
 ## Instance id of the floor whose camera framing has already been shown. The
 ## player is spawned before the first floor arrives, so the placeholder-to-live
 ## handoff needs one explicit smoothing reset; the same applies when a descent
@@ -114,6 +124,12 @@ func _ready() -> void:
 		_attach_level_up_screen()
 		_attach_battle_action_menu()
 		_attach_touch_controls()
+
+
+func _process(delta: float) -> void:
+	super(delta)
+	if is_local_player():
+		_keep_camera_body_visible()
 
 
 func _physics_process(_delta: float) -> void:
@@ -266,7 +282,10 @@ func _attach_local_camera() -> void:
 	camera.name = "Camera2D"
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = CAMERA_SMOOTHING_SPEED
-	camera.limit_smoothed = true
+	# Room limits may be released or widened by a doorway crossing in the same
+	# physics tick as movement. Smooth the follow target, but apply the limit
+	# change immediately so a stale room edge cannot strand the body off-screen.
+	camera.limit_smoothed = false
 	add_child(camera)
 	# Only ever after the camera is in the tree — a Camera2D cannot make itself
 	# current before it has a viewport to be current in.
@@ -279,6 +298,7 @@ func _attach_local_camera() -> void:
 	camera.position = camera_lead_offset(facing_direction, get_viewport_rect().size, camera.zoom)
 	camera.reset_smoothing()
 	_camera_floor_root_id = _current_floor_root_id()
+	_camera_room_rect = _room_rect_px()
 
 
 ## Re-reads the room geometry every physics tick. The initial camera is attached
@@ -290,17 +310,54 @@ func _update_camera_room_framing() -> void:
 		return
 	var floor_root_id := _current_floor_root_id()
 	var floor_handoff := floor_root_id != 0 and floor_root_id != _camera_floor_root_id
+	var room := _room_rect_px()
+	var room_transition := room != _camera_room_rect
 	_apply_camera_room_framing(camera)
 	if floor_root_id == 0:
 		_camera_floor_root_id = 0
-		return
-	_camera_floor_root_id = floor_root_id
-	if floor_handoff:
+	else:
+		_camera_floor_root_id = floor_root_id
+	_camera_room_rect = room
+	if floor_handoff or room_transition:
 		# `_attach_local_camera()` seeded the placeholder target. Once the actual
-		# room changes zoom and limits, seed that new target too or smoothing makes
-		# the player appear to launch during the floor handoff.
+		# room changes zoom and limits — or a body crosses a room/corridor boundary
+		# — seed that new target too or smoothing makes the player appear to launch
+		# during the handoff.
 		_update_camera_lead()
 		camera.reset_smoothing()
+
+
+## Movement runs in a child physics callback, after PlayerActor's own callback.
+## Re-read the room after the body has actually crossed a doorway so the camera
+## releases/restores its limits in the same frame as the movement, rather than
+## spending one rendered frame clamped to the room the body just left.
+func post_move_step() -> void:
+	if not is_local_player():
+		return
+	_update_camera_room_framing()
+	_update_camera_lead()
+	_keep_camera_body_visible()
+
+
+func _keep_camera_body_visible() -> void:
+	var camera := get_node_or_null("Camera2D") as Camera2D
+	if camera == null:
+		return
+	var half_view := get_viewport_rect().size * 0.5 / camera.zoom
+	var offset := global_position - camera.get_screen_center_position()
+	var safe_half_view := half_view - Vector2.ONE * (half_extent() + CAMERA_BODY_SCREEN_MARGIN_PX)
+	# A large movement step or a network correction can cross the safe edge in
+	# one physics tick. Cut only in that emergency; ordinary movement keeps the
+	# eased follow and the player never spends a rendered frame off-screen.
+	if (
+		absf(offset.x) > safe_half_view.x
+		or absf(offset.y) > safe_half_view.y
+	):
+		_update_camera_lead()
+		camera.make_current()
+		camera.align()
+		camera.reset_smoothing()
+		camera.force_update_scroll()
 
 
 ## A containing live room owns both zoom and limits. The placeholder and the
@@ -319,12 +376,52 @@ func _apply_camera_room_framing(camera: Camera2D) -> void:
 
 	var arena := Arena.containing(self)
 	if arena != null and arena.has_floor():
-		camera.limit_left = int(room.position.x)
-		camera.limit_right = int(room.end.x)
-		camera.limit_top = int(room.position.y)
-		camera.limit_bottom = int(room.end.y)
+		var limits := camera_limit_rect(
+			room, get_viewport_rect().size, camera.zoom, arena.floor_state.floor_rect
+		)
+		camera.limit_left = int(limits.position.x)
+		camera.limit_right = int(limits.end.x)
+		camera.limit_top = int(limits.position.y)
+		camera.limit_bottom = int(limits.end.y)
 	else:
 		_release_camera_limits(camera)
+
+
+## Camera2D behaves undefinedly when a room's limits are smaller than the
+## visible world. Small entry rooms still use the normal exploration zoom, so
+## give their limits a viewport-sized envelope centred on the room; this keeps
+## the camera valid while leaving the actual room geometry and doorway margin
+## unchanged for larger rooms.
+static func camera_limit_rect(
+	room: Rect2, viewport_size: Vector2, zoom: Vector2, floor_bounds := Rect2()
+) -> Rect2:
+	var margin := Vector2.ONE * CAMERA_ROOM_LIMIT_MARGIN_PX
+	var minimum_half_view := viewport_size * 0.5 / zoom
+	var minimum_span := minimum_half_view * 2.0
+	var min_corner := room.position - margin
+	var max_corner := room.end + margin
+	var room_center := room.get_center()
+	if max_corner.x - min_corner.x < minimum_span.x:
+		var center_x := room_center.x
+		if floor_bounds.size.x >= minimum_span.x:
+			center_x = clampf(
+				center_x,
+				floor_bounds.position.x + minimum_half_view.x,
+				floor_bounds.end.x - minimum_half_view.x
+			)
+		min_corner.x = center_x - minimum_half_view.x
+		max_corner.x = center_x + minimum_half_view.x
+	if max_corner.y - min_corner.y < minimum_span.y:
+		var center_y := room_center.y
+		if floor_bounds.size.y >= minimum_span.y:
+			center_y = clampf(
+				center_y,
+				floor_bounds.position.y + minimum_half_view.y,
+				floor_bounds.end.y - minimum_half_view.y
+			)
+		min_corner.y = center_y - minimum_half_view.y
+		max_corner.y = center_y + minimum_half_view.y
+	return Rect2(min_corner, max_corner - min_corner)
 
 
 ## Godot's Camera2D defaults are intentionally very far away rather than

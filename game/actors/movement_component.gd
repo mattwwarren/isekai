@@ -40,6 +40,8 @@ func _physics_process(delta: float) -> void:
 		_body.pre_move_step()
 	_body.velocity = step_velocity(_body.velocity, input_direction, delta)
 	_body.move_and_slide()
+	if _body.has_method("post_move_step"):
+		_body.post_move_step()
 
 
 ## Zeroing `input_direction` only stops the body accelerating — friction still
@@ -60,6 +62,8 @@ func turn_step(direction: Vector2, distance_px: float) -> bool:
 	hard_stop()
 	var before := _body.global_position
 	_body.move_and_collide(direction.normalized() * distance_px)
+	if _body.has_method("post_move_step"):
+		_body.post_move_step()
 	return _body.global_position.distance_to(before) > 0.001
 
 
