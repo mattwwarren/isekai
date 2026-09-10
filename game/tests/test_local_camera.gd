@@ -244,7 +244,9 @@ func test_camera_keeps_a_moving_player_on_screen_through_rooms() -> void:
 	_assert_spawned(client_actor)
 	var client_player: PlayerActor = client_actor as PlayerActor
 	var camera: Camera2D = client_player.get_node("Camera2D")
-	var server_player := _net.server_arena.actor_for_peer(client_player.owner_peer_id) as PlayerActor
+	var server_player := (
+		_net.server_arena.actor_for_peer(client_player.owner_peer_id) as PlayerActor
+	)
 	# NetLoopback puts both simulated worlds in one physics space; keep the
 	# server mirror from physically pushing the client mirror during this camera
 	# regression. Real host/client processes do not share a physics server.
@@ -271,26 +273,30 @@ func test_camera_keeps_a_moving_player_on_screen_through_rooms() -> void:
 		(
 			assert_float(absf(offset.x))
 			. override_failure_message(
-				"continuous movement must not carry the player off-screen body=%s camera=%s offset=%s half=%s"
-				% [
-					client_player.global_position,
-					camera.get_screen_center_position(),
-					offset,
-					half_view,
-				]
+				(
+					"continuous movement must not carry the player off-screen body=%s camera=%s offset=%s half=%s"
+					% [
+						client_player.global_position,
+						camera.get_screen_center_position(),
+						offset,
+						half_view,
+					]
+				)
 			)
 			. is_less_equal(half_view.x - body_half_extent)
 		)
 		(
 			assert_float(absf(offset.y))
 			. override_failure_message(
-				"continuous movement must not carry the player off-screen body=%s camera=%s offset=%s half=%s"
-				% [
-					client_player.global_position,
-					camera.get_screen_center_position(),
-					offset,
-					half_view,
-				]
+				(
+					"continuous movement must not carry the player off-screen body=%s camera=%s offset=%s half=%s"
+					% [
+						client_player.global_position,
+						camera.get_screen_center_position(),
+						offset,
+						half_view,
+					]
+				)
 			)
 			. is_less_equal(half_view.y - body_half_extent)
 		)
@@ -385,9 +391,20 @@ func test_small_room_limits_expand_to_fit_a_large_viewport() -> void:
 
 	assert_float(limits.size.x).is_greater_equal(viewport.x)
 	assert_float(limits.size.y).is_greater_equal(viewport.y)
-	assert_vector(limits.position).is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
-	assert_vector(limits.get_center()).is_equal_approx(
-		Vector2(viewport.x * 0.5, viewport.y * 0.5), Vector2.ONE * 0.001
+	var margin := PlayerActor.CAMERA_ROOM_LIMIT_MARGIN_PX
+	(
+		assert_vector(limits.position)
+		. is_equal_approx(
+			Vector2(-margin, -margin),
+			Vector2.ONE * 0.001,
+		)
+	)
+	(
+		assert_vector(limits.get_center())
+		. is_equal_approx(
+			floor_bounds.position + viewport * 0.5 - Vector2.ONE * margin,
+			Vector2.ONE * 0.001,
+		)
 	)
 
 
@@ -560,8 +577,10 @@ func _build_camera_floor(doc: Dictionary, suppress_boss := false) -> void:
 		func() -> bool:
 			return (
 				_net.client_arena.is_floor_loaded()
-				and String(_net.client_arena.floor_state.floor_doc.get("id", ""))
+				and (
+					String(_net.client_arena.floor_state.floor_doc.get("id", ""))
 					== String(doc.get("id", ""))
+				)
 			)
 	)
 
