@@ -1,0 +1,206 @@
+class_name LevelUpScreen
+extends Control
+
+## A short, local decision at the end of a progression threshold. The choices
+## reuse RunState's sampled upgrades, so leveling makes the run legible without
+## turning the game's usage-based skill system into a fixed class tree.
+
+const PANEL_SIZE := Vector2(760.0, 350.0)
+const BACKDROP := Color(0.02, 0.02, 0.04, 0.82)
+const PANEL_COLOR := Color(0.11, 0.12, 0.17, 0.99)
+const ACCENT := Color(0.84, 0.67, 0.3, 1.0)
+
+var arena: Arena = null
+var player: PlayerActor = null
+var _choices_override: Array = []
+var _buttons: Dictionary = {}
+var _status_label: Label = null
+var _status_override := ""
+var _awaiting_result := false
+
+
+func _ready() -> void:
+	visible = false
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_fit_viewport()
+	var viewport := get_viewport()
+	if viewport != null:
+		viewport.size_changed.connect(_fit_viewport)
+
+
+func open(owner: PlayerActor, offered_choices: Array = []) -> void:
+	player = owner
+	_choices_override = offered_choices.duplicate(true)
+	_status_override = ""
+	_awaiting_result = false
+	visible = true
+	_rebuild()
+
+
+func close() -> void:
+	visible = false
+	_choices_override.clear()
+	_buttons.clear()
+	_status_label = null
+	_status_override = ""
+	_awaiting_result = false
+
+
+func is_open() -> bool:
+	return visible
+
+
+func choices() -> Array:
+	if not _choices_override.is_empty():
+		return _choices_override
+	if arena == null:
+		return []
+	return arena.run_state.level_up_choices()
+
+
+func choose(choice_id: String) -> bool:
+	if not visible or arena == null or player == null or _awaiting_result:
+		return false
+	if not _buttons.has(choice_id):
+		return false
+	if arena.is_multiplayer_authority():
+		if not arena.run_state._complete_level_up(player, choice_id):
+			return false
+		resolve_choice(true)
+		return true
+	_awaiting_result = true
+	_set_buttons_disabled(true)
+	arena.run_state._request_level_up_choice.rpc_id(1, player.actor_id, choice_id)
+	return true
+
+
+func resolve_choice(accepted: bool, message: String = "") -> void:
+	if not visible:
+		return
+	if accepted:
+		if arena != null and arena.run_state.pending_level_ups > 0:
+			_choices_override.clear()
+			_status_override = ""
+			_awaiting_result = false
+			_rebuild()
+			return
+		close()
+		return
+	_awaiting_result = false
+	_set_buttons_disabled(false)
+	_status_override = message
+	if _status_label != null:
+		_status_label.text = _status_text()
+
+
+func _unhandled_input(input: InputEvent) -> void:
+	if not visible or not input is InputEventKey or not (input as InputEventKey).pressed:
+		return
+	var key := (input as InputEventKey).physical_keycode
+	if key < KEY_1 or key > KEY_9:
+		return
+	var ids: Array = _buttons.keys()
+	var index := key - KEY_1
+	if index >= 0 and index < ids.size():
+		choose(String(ids[index]))
+		get_viewport().set_input_as_handled()
+
+
+func _fit_viewport() -> void:
+	position = Vector2.ZERO
+	size = get_viewport_rect().size
+
+
+func _rebuild() -> void:
+	for child in get_children():
+		remove_child(child)
+		child.queue_free()
+	_buttons.clear()
+
+	var backdrop := ColorRect.new()
+	backdrop.name = "Backdrop"
+	backdrop.color = BACKDROP
+	backdrop.size = size
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(backdrop)
+
+	var panel := ColorRect.new()
+	panel.name = "Panel"
+	panel.color = PANEL_COLOR
+	panel.size = PANEL_SIZE
+	panel.position = (size - PANEL_SIZE) * 0.5
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(panel)
+
+	var title := _label("Level up", 30)
+	title.position = Vector2(28.0, 18.0)
+	title.size = Vector2(PANEL_SIZE.x - 56.0, 42.0)
+	title.add_theme_color_override("font_color", ACCENT)
+	panel.add_child(title)
+
+	var explanation := _label(
+		"Your play has changed you. Choose one upgrade to carry into the next fight.", 16
+	)
+	explanation.position = Vector2(28.0, 62.0)
+	explanation.size = Vector2(PANEL_SIZE.x - 56.0, 28.0)
+	panel.add_child(explanation)
+
+	_status_label = _label(_status_text(), 13)
+	_status_label.position = Vector2(28.0, 96.0)
+	_status_label.size = Vector2(PANEL_SIZE.x - 56.0, 24.0)
+	panel.add_child(_status_label)
+
+	var y := 132.0
+	for choice: Dictionary in choices():
+		var id := String(choice.get("id", ""))
+		var next_level := int(choice.get("next_level", int(choice.get("level", 0)) + 1))
+		var button := Button.new()
+		button.name = "Choice_%s" % id
+		button.text = (
+			"%s  Lv.%d  —  %s"
+			% [
+				choice.get("name", id),
+				next_level,
+				choice.get("description", ""),
+			]
+		)
+		button.position = Vector2(28.0, y)
+		button.size = Vector2(PANEL_SIZE.x - 56.0, 44.0)
+		button.pressed.connect(choose.bind(id))
+		panel.add_child(button)
+		_buttons[id] = button
+		y += 50.0
+
+	var hint := _label("Press 1–%d or click." % max(1, _buttons.size()), 13)
+	hint.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
+	hint.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
+	panel.add_child(hint)
+
+
+func _status_text() -> String:
+	if not _status_override.is_empty():
+		return _status_override
+	if arena == null:
+		return ""
+	return (
+		"Level %d   •   %d/%d XP   •   %d reward(s) waiting"
+		% [
+			arena.run_state.level,
+			arena.run_state.experience,
+			arena.run_state.xp_to_next_level(),
+			arena.run_state.pending_level_ups,
+		]
+	)
+
+
+func _set_buttons_disabled(disabled: bool) -> void:
+	for button: Button in _buttons.values():
+		button.disabled = disabled
+
+
+func _label(text: String, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return label

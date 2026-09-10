@@ -111,6 +111,7 @@ func _ready() -> void:
 		_attach_run_event_screen()
 		_attach_rebirth_screen()
 		_attach_build_screen()
+		_attach_level_up_screen()
 		_attach_battle_action_menu()
 		_attach_touch_controls()
 
@@ -135,6 +136,7 @@ func _physics_process(_delta: float) -> void:
 		or is_decay_screen_open()
 		or is_run_event_screen_open()
 		or is_rebirth_screen_open()
+		or _is_level_up_screen_open()
 		or (arena != null and not arena.is_floor_loaded())
 	):
 		movement_component.input_direction = Vector2.ZERO
@@ -456,6 +458,17 @@ func _attach_build_screen() -> void:
 	add_child(layer)
 
 
+func _attach_level_up_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "LevelUpLayer"
+	var screen := LevelUpScreen.new()
+	screen.name = "LevelUpScreen"
+	screen.arena = Arena.containing(self)
+	screen.player = self
+	layer.add_child(screen)
+	add_child(layer)
+
+
 ## The readable battle controls live on a CanvasLayer for the same reason as
 ## BuildScreen: a panel parented directly to this square would move with the
 ## camera. It is attached only to the local player, never to replicated copies.
@@ -511,6 +524,10 @@ func build_screen() -> BuildScreen:
 	return get_node_or_null("BuildLayer/BuildScreen") as BuildScreen
 
 
+func _level_up_screen() -> LevelUpScreen:
+	return get_node_or_null("LevelUpLayer/LevelUpScreen") as LevelUpScreen
+
+
 func battle_action_menu() -> BattleActionMenu:
 	return get_node_or_null("BattleActionLayer/BattleActionMenu") as BattleActionMenu
 
@@ -539,6 +556,11 @@ func is_run_event_screen_open() -> bool:
 
 func is_rebirth_screen_open() -> bool:
 	var screen := rebirth_screen()
+	return screen != null and screen.is_open()
+
+
+func _is_level_up_screen_open() -> bool:
+	var screen := _level_up_screen()
 	return screen != null and screen.is_open()
 
 
@@ -687,6 +709,9 @@ func _poll_turn_move() -> bool:
 
 
 func request_battle_action(verb: String) -> void:
+	var arena := Arena.containing(self)
+	if is_dead or (arena != null and arena.run_state.pending_level_ups > 0):
+		return
 	if not VerbController.TARGETED_VERBS.has(verb):
 		if verb not in ["dodge", "block", "jump"]:
 			return

@@ -89,6 +89,8 @@ func should_pause_enemy(enemy: EnemySquare) -> bool:
 
 
 func is_player_turn(player: PlayerActor) -> bool:
+	if player == null or player.is_dead or _level_up_paused():
+		return false
 	if not enabled or not is_combat_for(player):
 		return true
 	# The server owns the phase. A remote client can render and click its local
@@ -105,11 +107,17 @@ func is_player_turn(player: PlayerActor) -> bool:
 ## A non-authority copy cannot know the server's exact phase, so it may submit a
 ## request; the server accepts it only while this player's turn is open.
 func can_player_act(player: PlayerActor) -> bool:
+	if player == null or player.is_dead or _level_up_paused():
+		return false
 	if not enabled or not is_combat_for(player):
 		return true
 	if not is_multiplayer_authority():
 		return true
 	return is_player_turn(player)
+
+
+func _level_up_paused() -> bool:
+	return _arena != null and _arena.run_state.pending_level_ups > 0
 
 
 func pending_attack_count(player: PlayerActor) -> int:
@@ -186,7 +194,7 @@ func request_player_move(actor_id: String) -> void:
 
 
 func _finish_player_move(player: PlayerActor) -> void:
-	if not _battle_started or player != _turn_player or phase != Phase.PLAYER:
+	if _level_up_paused() or not _battle_started or player != _turn_player or phase != Phase.PLAYER:
 		return
 	phase = Phase.ENEMY
 	phase_changed.emit(phase, turn_index)
@@ -218,7 +226,7 @@ func _resolve_pending_attacks(player: PlayerActor) -> void:
 	var attacks := _pending_attacks.duplicate()
 	_pending_attacks.clear()
 	for enemy: EnemySquare in attacks:
-		if is_instance_valid(enemy):
+		if is_instance_valid(enemy) and enemy.is_targetable():
 			enemy.resolve_turn_attack()
 	# Block is a decision in this mode, not a held real-time stance. Its one
 	# response has happened; release it before the next panel choice.
