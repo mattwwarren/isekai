@@ -11,10 +11,12 @@ var _net: TestSupport.NetLoopback
 
 func before_test() -> void:
 	EventSink.clear()
+	_clear_movement_input()
 	_net = TestSupport.NetLoopback.new(get_tree())
 
 
 func after_test() -> void:
+	_clear_movement_input()
 	_net.teardown()
 	EventSink.clear()
 
@@ -47,7 +49,7 @@ func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
 	assert_float(camera.position_smoothing_speed).is_equal_approx(
 		PlayerActor.CAMERA_SMOOTHING_SPEED, 0.001
 	)
-	assert_bool(camera.limit_smoothed).is_true()
+	assert_bool(camera.limit_smoothed).is_false()
 	# Read off the live viewport rather than the project's 1152x648 default, so
 	# the assertion tracks what the engine actually reports.
 	var viewport_width := camera.get_viewport().get_visible_rect().size.x
@@ -130,10 +132,11 @@ func test_camera_limits_clamp_the_live_rooms_right_wall() -> void:
 	var right_screen_edge := (
 		camera.get_screen_center_position().x + viewport.x * 0.5 / camera.zoom.x
 	)
-	assert_int(camera.limit_left).is_equal(int(room_rect.position.x))
-	assert_int(camera.limit_right).is_equal(int(room_rect.end.x))
-	assert_int(camera.limit_top).is_equal(int(room_rect.position.y))
-	assert_int(camera.limit_bottom).is_equal(int(room_rect.end.y))
+	var margin := PlayerActor.CAMERA_ROOM_LIMIT_MARGIN_PX
+	assert_int(camera.limit_left).is_equal(int(room_rect.position.x - margin))
+	assert_int(camera.limit_right).is_equal(int(room_rect.end.x + margin))
+	assert_int(camera.limit_top).is_equal(int(room_rect.position.y - margin))
+	assert_int(camera.limit_bottom).is_equal(int(room_rect.end.y + margin))
 	assert_float(right_screen_edge).is_less_equal(room_rect.end.x)
 
 
@@ -236,6 +239,100 @@ func test_local_player_waits_for_the_first_floor_before_moving() -> void:
 	assert_vector(client_player.velocity).is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
 
 
+func test_camera_keeps_a_moving_player_on_screen_through_rooms() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var client_player: PlayerActor = client_actor as PlayerActor
+	var camera: Camera2D = client_player.get_node("Camera2D")
+	var server_player := _net.server_arena.actor_for_peer(client_player.owner_peer_id) as PlayerActor
+	# NetLoopback puts both simulated worlds in one physics space; keep the
+	# server mirror from physically pushing the client mirror during this camera
+	# regression. Real host/client processes do not share a physics server.
+	server_player.collision_layer = 0
+	server_player.collision_mask = 0
+	client_player.collision_layer = 0
+	client_player.collision_mask = 0
+	# This assertion follows the local movement/camera pair. Do not let the
+	# loopback's second copy feed a position correction into the body while the
+	# camera is being measured; the separate-process authority path has its own
+	# networking regression below.
+	client_player.get_node("PredictedStateSynchronizer").process_mode = Node.PROCESS_MODE_DISABLED
+	server_player.get_node("PredictedStateSynchronizer").process_mode = Node.PROCESS_MODE_DISABLED
+	await _build_camera_floor(_camera_floor_doc(6, 6), true)
+	client_player.facing_direction = Vector2.RIGHT
+	Input.action_press("move_right")
+	var viewport := camera.get_viewport().get_visible_rect().size
+	var body_half_extent := client_player.half_extent()
+	for _step in 120:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		var half_view := viewport * 0.5 / camera.zoom
+		var offset := client_player.global_position - camera.get_screen_center_position()
+		(
+			assert_float(absf(offset.x))
+			. override_failure_message(
+				"continuous movement must not carry the player off-screen body=%s camera=%s offset=%s half=%s"
+				% [
+					client_player.global_position,
+					camera.get_screen_center_position(),
+					offset,
+					half_view,
+				]
+			)
+			. is_less_equal(half_view.x - body_half_extent)
+		)
+		(
+			assert_float(absf(offset.y))
+			. override_failure_message(
+				"continuous movement must not carry the player off-screen body=%s camera=%s offset=%s half=%s"
+				% [
+					client_player.global_position,
+					camera.get_screen_center_position(),
+					offset,
+					half_view,
+				]
+			)
+			. is_less_equal(half_view.y - body_half_extent)
+		)
+	Input.action_release("move_right")
+
+
+func test_turn_based_steps_keep_the_host_player_on_screen_at_a_doorway() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var host_player := _net.server_arena.spawn_player(1) as PlayerActor
+	_assert_spawned(host_player)
+	var camera: Camera2D = host_player.get_node("Camera2D")
+	var doc := _camera_floor_doc(6, 6)
+	await _build_camera_floor(doc, true)
+	var enemy := _net.server_arena.spawn_enemy(host_player.global_position + Vector2(200.0, 0.0))
+	enemy.collision_layer = 0
+	enemy.collision_mask = 0
+	_net.server_arena.turn_controller.enabled = true
+	_net.server_arena.turn_controller.begin_battle(host_player)
+	var viewport := camera.get_viewport().get_visible_rect().size
+	var body_half_extent := host_player.half_extent()
+
+	for _step in 4:
+		Input.action_press("move_right")
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		Input.action_release("move_right")
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		var half_view := viewport * 0.5 / camera.zoom
+		var offset := host_player.global_position - camera.get_screen_center_position()
+		assert_float(absf(offset.x)).is_less_equal(half_view.x - body_half_extent)
+		assert_float(absf(offset.y)).is_less_equal(half_view.y - body_half_extent)
+
+
+func _clear_movement_input() -> void:
+	Input.action_release("move_left")
+	Input.action_release("move_right")
+	Input.action_release("move_up")
+	Input.action_release("move_down")
+
+
 ## The rule is "the current room fills the view", so a wider room has to be seen
 ## through a *wider* lens — a smaller zoom, since Godot 4's `Camera2D.zoom`
 ## magnifies. A rule that zoomed in on a bigger room would show less of it, which
@@ -277,6 +374,20 @@ func test_bounded_zoom_keeps_small_rooms_from_hiding_the_approach() -> void:
 		assert_float(oversized_room)
 		. override_failure_message("an oversized room must respect the minimum exploration zoom")
 		. is_equal_approx(PlayerActor.CAMERA_MIN_ZOOM, 0.001)
+	)
+
+
+func test_small_room_limits_expand_to_fit_a_large_viewport() -> void:
+	var room := Rect2(Vector2.ZERO, Vector2(6.0, 6.0) * Arena.TILE_PX)
+	var viewport := Vector2(1152.0, 648.0)
+	var floor_bounds := Rect2(Vector2.ZERO, Vector2(1600.0, 1000.0))
+	var limits := PlayerActor.camera_limit_rect(room, viewport, Vector2.ONE, floor_bounds)
+
+	assert_float(limits.size.x).is_greater_equal(viewport.x)
+	assert_float(limits.size.y).is_greater_equal(viewport.y)
+	assert_vector(limits.position).is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
+	assert_vector(limits.get_center()).is_equal_approx(
+		Vector2(viewport.x * 0.5, viewport.y * 0.5), Vector2.ONE * 0.001
 	)
 
 
@@ -442,9 +553,17 @@ func _build_camera_floor(doc: Dictionary, suppress_boss := false) -> void:
 	if suppress_boss:
 		_net.server_arena.floor_state.record_dead_spawn(int(doc["floor"]), Arena.BOSS_ACTOR_ID)
 		_net.client_arena.floor_state.record_dead_spawn(int(doc["floor"]), Arena.BOSS_ACTOR_ID)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
 	_net.server_arena.build_floor(doc.duplicate(true))
-	_net.client_arena.build_floor(doc.duplicate(true))
-	await get_tree().process_frame
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				_net.client_arena.is_floor_loaded()
+				and String(_net.client_arena.floor_state.floor_doc.get("id", ""))
+					== String(doc.get("id", ""))
+			)
+	)
 
 
 func _settle_camera(frames: int = 8) -> void:

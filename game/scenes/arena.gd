@@ -209,7 +209,13 @@ func build_floor(doc: Dictionary) -> void:
 	floor_state.floor_doc = doc
 	floor_state.room_centers = centers
 	floor_state.room_rects = built["room_rects"]
+	floor_state.floor_rect = built["floor_rect"]
 	run_state.on_floor_built(floor_index)
+	# Send the authoritative document before the server dispatches its replicated
+	# floor actors. A joining client can build the geometry first, then receive
+	# the same enemy/NPC spawn packets in order rather than briefly moving on the
+	# placeholder or deleting a spawn that arrived ahead of the document.
+	_sync_floor_to_all_peers()
 
 	_dispatch_spawns(doc, centers)
 	var boss: Dictionary = doc["boss"]
@@ -227,8 +233,47 @@ func build_floor(doc: Dictionary) -> void:
 			floor_state.place_at_entry(child as PlayerActor)
 	_apply_pending_respawn()
 	_floor_loaded = true
-	floor_loader.notify_entered(floor_index)
-	_sync_run_state_to_all_players()
+	if not multiplayer.has_multiplayer_peer() or is_multiplayer_authority():
+		floor_loader.notify_entered(floor_index)
+	if not multiplayer.has_multiplayer_peer() or is_multiplayer_authority():
+		_sync_run_state_to_all_players()
+
+
+## The floor document is authoritative world state, not a client-side oracle
+## request. Send it before the matching MultiplayerSpawner packets so a remote
+## player gets collision geometry and room framing before it is allowed to move.
+func sync_floor_to_peer(peer_id: int) -> void:
+	if (
+		not multiplayer.has_multiplayer_peer()
+		or not is_multiplayer_authority()
+		or peer_id <= 0
+		or peer_id == multiplayer.get_unique_id()
+		or floor_state.floor_doc.is_empty()
+	):
+		return
+	_receive_floor_document.rpc_id(
+		peer_id, peer_id, floor_state.floor_doc.duplicate(true)
+	)
+
+
+func _sync_floor_to_all_peers() -> void:
+	if not multiplayer.has_multiplayer_peer() or not is_multiplayer_authority():
+		return
+	for peer_id in multiplayer.get_peers():
+		sync_floor_to_peer(int(peer_id))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_floor_document(target_peer_id: int, doc: Dictionary) -> void:
+	if is_multiplayer_authority() or target_peer_id != multiplayer.get_unique_id():
+		return
+	if _floor_loaded and floor_state.floor_doc == doc:
+		return
+	var errors := ContractLoader.validate("floor", doc)
+	if not errors.is_empty():
+		push_error("net: server sent an invalid floor document: %s" % str(errors))
+		return
+	build_floor(doc)
 
 
 ## Hostiles become `EnemySquare`s and everything else an `NPCSquare`; `count` is
@@ -703,11 +748,13 @@ func _retire_current_floor() -> void:
 	var floor_root := floor_state.floor_root
 	if floor_root == null:
 		floor_state.room_rects = {}
+		floor_state.floor_rect = Rect2()
 		return
 	remove_child(floor_root)
 	floor_root.queue_free()
 	floor_state.floor_root = null
 	floor_state.room_rects = {}
+	floor_state.floor_rect = Rect2()
 	_floor_loaded = false
 
 

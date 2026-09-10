@@ -28,6 +28,10 @@ var room_centers: Dictionary = {}
 ## framing reads these rects rather than the placeholder arena constants once a
 ## real floor is built (#69).
 var room_rects: Dictionary = {}
+## The union of the rooms and corridors in the current floor. Small rooms can
+## need a viewport-sized camera envelope, but that envelope should stay inside
+## the generated floor whenever the floor is large enough to contain it.
+var floor_rect := Rect2()
 ## Every checkpoint the player has actually stood on, keyed by
 ## `checkpoint_key(floor, room)` so two floors' checkpoint rooms cannot collide.
 ## In memory on the listen server only: a warp destination the server never

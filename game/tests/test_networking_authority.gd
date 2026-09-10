@@ -46,6 +46,40 @@ func test_the_server_spawns_an_actor_the_client_can_see() -> void:
 	)
 
 
+func test_the_server_floor_document_reaches_a_remote_client_before_play_starts() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	floor_doc["spawns"] = []
+	floor_doc["events"] = []
+	_net.server_arena.build_floor(floor_doc)
+
+	await _net.pump_until(func() -> bool: return _net.client_arena.is_floor_loaded())
+	assert_bool(_net.client_arena.is_floor_loaded()).is_true()
+	var client_floor_id := String(_net.client_arena.floor_state.floor_doc.get("id", ""))
+	(
+		assert_str(client_floor_id)
+		. override_failure_message(
+			"the remote floor should retain the authoritative document, got %s"
+			% [_net.client_arena.floor_state.floor_doc]
+		)
+		. is_equal(String(floor_doc.get("id", "")))
+	)
+
+	_net.server_arena.spawn_player(peer_id)
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var client_player := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	assert_object(client_player).is_not_null()
+	if client_player == null:
+		return
+	assert_bool(_net.client_arena.is_floor_loaded()).is_true()
+	assert_vector(client_player.global_position).is_equal_approx(
+		_net.client_arena.floor_state.entry_room_center(), Vector2.ONE * 0.001
+	)
+
+
 func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
