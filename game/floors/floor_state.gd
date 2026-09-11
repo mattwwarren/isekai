@@ -28,9 +28,9 @@ var room_centers: Dictionary = {}
 ## framing reads these rects rather than the placeholder arena constants once a
 ## real floor is built (#69).
 var room_rects: Dictionary = {}
-## The union of the rooms and corridors in the current floor. Small rooms can
-## need a viewport-sized camera envelope; when the generated floor can contain
-## that view, camera_limit_rect keeps the envelope from drifting past its edge.
+## The union of the rooms and corridors in the current floor. It is used for
+## containment and diagnostics; a small room's camera envelope may extend past
+## the floor edge so the local body never disappears from the viewport.
 var floor_rect := Rect2()
 ## Every checkpoint the player has actually stood on, keyed by
 ## `checkpoint_key(floor, room)` so two floors' checkpoint rooms cannot collide.

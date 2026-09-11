@@ -376,9 +376,7 @@ func _apply_camera_room_framing(camera: Camera2D) -> void:
 
 	var arena := Arena.containing(self)
 	if arena != null and arena.has_floor():
-		var limits := camera_limit_rect(
-			room, get_viewport_rect().size, camera.zoom, arena.floor_state.floor_rect
-		)
+		var limits := camera_limit_rect(room, get_viewport_rect().size, camera.zoom)
 		camera.limit_left = int(limits.position.x)
 		camera.limit_right = int(limits.end.x)
 		camera.limit_top = int(limits.position.y)
@@ -393,9 +391,14 @@ func _apply_camera_room_framing(camera: Camera2D) -> void:
 ## keeps the room visible while still letting the camera follow a player to a
 ## wall; an envelope centred on the room would pin the camera there and make a
 ## corner walk look like the player left the floor.
-static func camera_limit_rect(
-	room: Rect2, viewport_size: Vector2, zoom: Vector2, floor_bounds := Rect2()
-) -> Rect2:
+##
+## The floor bounds are deliberately not used to clamp that envelope. A live
+## floor can be wider than the viewport while its entry room still sits at the
+## floor edge. Clamping the viewport to the floor in that case moves the camera
+## away from the player before the player has moved, which looks exactly like a
+## zero-input launch into the void. Showing a little edge void is preferable to
+## losing the local body from the screen.
+static func camera_limit_rect(room: Rect2, viewport_size: Vector2, zoom: Vector2) -> Rect2:
 	var margin := Vector2.ONE * CAMERA_ROOM_LIMIT_MARGIN_PX
 	var minimum_half_view := viewport_size * 0.5 / zoom
 	var minimum_span := minimum_half_view * 2.0
@@ -403,36 +406,12 @@ static func camera_limit_rect(
 	var max_corner := room.end + margin
 	for axis in 2:
 		var room_span := max_corner[axis] - min_corner[axis]
-		if floor_bounds.size[axis] <= 0.0:
-			# No floor bounds are available to constrain this caller. Expand a room
-			# smaller than the viewport without collapsing the camera to its centre.
-			if room_span < minimum_span[axis]:
-				min_corner[axis] = room.position[axis] - margin[axis] - minimum_half_view[axis]
-				max_corner[axis] = room.end[axis] + margin[axis] + minimum_half_view[axis]
-			continue
-		if floor_bounds.size[axis] < minimum_span[axis]:
-			# The whole generated floor fits inside the viewport on this axis. Pin
-			# the view to the floor midpoint instead of the entry room, so a room at
-			# the floor edge does not make the viewport stare into the void.
-			var floor_center := floor_bounds.get_center()[axis]
-			min_corner[axis] = floor_center - minimum_half_view[axis]
-			max_corner[axis] = floor_center + minimum_half_view[axis]
-			continue
-		# Keep the requested room envelope inside the generated floor wherever
-		# the floor can contain a full viewport. The margin leaves a few pixels of
-		# screen slack at a room-edge wall.
-		min_corner[axis] = maxf(min_corner[axis], floor_bounds.position[axis] - margin[axis])
-		max_corner[axis] = minf(max_corner[axis], floor_bounds.end[axis] + margin[axis])
-		room_span = max_corner[axis] - min_corner[axis]
 		if room_span < minimum_span[axis]:
-			# Clamping an edge room can leave too little space for the viewport.
-			# Move the minimum-size envelope toward the room centre, then clamp that
-			# centre to the floor's valid camera range instead of expanding into void.
-			var floor_center_min := floor_bounds.position[axis] + minimum_half_view[axis] - margin[axis]
-			var floor_center_max := floor_bounds.end[axis] - minimum_half_view[axis] + margin[axis]
-			var center := clampf(room.get_center()[axis], floor_center_min, floor_center_max)
-			min_corner[axis] = center - minimum_half_view[axis]
-			max_corner[axis] = center + minimum_half_view[axis]
+			# Let the camera centre travel across the whole room envelope. This
+			# deliberately permits edge void so a body at the entry room's edge is
+			# still visible on a floor wider than the viewport.
+			min_corner[axis] = room.position[axis] - margin[axis] - minimum_half_view[axis]
+			max_corner[axis] = room.end[axis] + margin[axis] + minimum_half_view[axis]
 	return Rect2(min_corner, max_corner - min_corner)
 
 
