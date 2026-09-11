@@ -38,6 +38,19 @@ const CURRENCY_PER_FLOOR := 10
 ## `FloorFill`/`FloorBorder` offsets in `arena.tscn` by hand — the same
 ## convention `Body`'s 24x24 offsets already follow in the actor scenes.
 const TILE_PX := 32.0
+## An entry room can carry neutral social spawns. Keep those bodies one tile off
+## the arrival point so the player's first physics tick does not resolve an
+## overlap and look like unsolicited movement.
+const ENTRY_SPAWN_OFFSETS := [
+	Vector2(0.0, TILE_PX),
+	Vector2(-TILE_PX, TILE_PX),
+	Vector2(TILE_PX, TILE_PX),
+	Vector2(0.0, TILE_PX * 2.0),
+	Vector2(-TILE_PX * 2.0, TILE_PX),
+	Vector2(TILE_PX * 2.0, TILE_PX),
+	Vector2(-TILE_PX, TILE_PX * 2.0),
+	Vector2(TILE_PX, TILE_PX * 2.0),
+]
 ## Half-extents keep the border (one tile wider on each side, see `arena.tscn`)
 ## inside the 1152x648 viewport's visible half-extents at the camera's fixed
 ## zoom of 1.0 (576px / 324px) — 640/384 put the border off-screen entirely.
@@ -219,7 +232,8 @@ func build_floor(doc: Dictionary) -> void:
 
 	_dispatch_spawns(doc, centers)
 	var boss: Dictionary = doc["boss"]
-	_spawn_boss(centers.get(boss["room"], Vector2.ZERO), boss)
+	var boss_room := String(boss["room"])
+	_spawn_boss(_spawn_position_for_room(boss_room, centers.get(boss_room, Vector2.ZERO)), boss)
 	_place_triggers(doc, centers)
 	_place_events(doc, centers)
 	corpse_ledger.mount_all(floor_root, floor_index)
@@ -278,13 +292,14 @@ func _receive_floor_document(target_peer_id: int, doc: Dictionary) -> void:
 
 ## Hostiles become `EnemySquare`s and everything else an `NPCSquare`; `count` is
 ## per entry, not per floor, so a document that asks for two bodies gets two.
-## They stand in a row centred on the room a tile apart — a fixed rule rather
-## than a scattered one, so both peers of a listen server agree without being
-## told where anything went.
+## Non-entry bodies stand in a row centred on their room a tile apart. Entry
+## bodies use the safe candidate row below so they cannot overlap the arriving
+## player; both rules are fixed, so peers agree without exchanging positions.
 func _dispatch_spawns(doc: Dictionary, centers: Dictionary) -> void:
 	var personas := _personas_by_id(doc)
 	var rumor_pool := _rumors_by_id(doc)
 	var spawns: Array = doc["spawns"]
+	var entry_room_id := _entry_room_id(doc)
 	for entry in spawns.size():
 		var spawn: Dictionary = spawns[entry]
 		var room_id := String(spawn["room"])
@@ -293,6 +308,8 @@ func _dispatch_spawns(doc: Dictionary, centers: Dictionary) -> void:
 		for index in count:
 			var offset := (index - (count - 1) / 2.0) * TILE_PX
 			var at := center + Vector2(offset, 0.0)
+			if room_id == entry_room_id:
+				at = _spawn_position_for_room(room_id, center)
 			var hostile := String(spawn["actor_kind"]) == HOSTILE_ACTOR_KIND
 			var full_id := _spawn_actor_id(spawn, room_id, entry, index, hostile)
 			# What was killed here stays killed. The floor document is the same
@@ -827,7 +844,41 @@ func apply_refresh(doc: Dictionary) -> void:
 		if standing.has(full_id) or floor_state.is_spawn_dead(floor_index, full_id):
 			continue
 		var center: Vector2 = floor_state.room_centers.get(String(spawn["room"]), Vector2.ZERO)
-		_spawn_npc(center, personas.get(persona_id, {}), full_id, rumor_pool)
+		var room_id := String(spawn["room"])
+		_spawn_npc(
+			_spawn_position_for_room(room_id, center),
+			personas.get(persona_id, {}),
+			full_id,
+			rumor_pool
+		)
+
+
+func _entry_room_id(doc: Dictionary) -> String:
+	for room: Dictionary in doc.get("rooms", []):
+		if String(room.get("kind", "")) == FloorState.ENTRY_ROOM_KIND:
+			return String(room["id"])
+	return ""
+
+
+## Entry placement is a safe-room concern rather than the generic centred row:
+## the player arrives at the centre, and CharacterBody2D collision resolution
+## moves an overlapping player even when its input and velocity are both zero.
+## Pick deterministic tile-spaced candidates so multiple social spawns in the
+## same entry room stay separate from the player and from one another.
+func _spawn_position_for_room(room_id: String, center: Vector2) -> Vector2:
+	var entry_room_id := _entry_room_id(floor_state.floor_doc)
+	if room_id != entry_room_id:
+		return center
+	for offset: Vector2 in ENTRY_SPAWN_OFFSETS:
+		var candidate := center + offset
+		var clear := true
+		for child in actors.get_children():
+			if child is Actor and (child as Actor).global_position.distance_to(candidate) < TILE_PX:
+				clear = false
+				break
+		if clear:
+			return candidate
+	return center + ENTRY_SPAWN_OFFSETS[0]
 
 
 ## Which NPC bodies are on the floor right now, read off the tree rather than

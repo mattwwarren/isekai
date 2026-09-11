@@ -92,6 +92,36 @@ func test_a_null_persona_neutral_spawn_keeps_the_actor_defaults() -> void:
 	assert_str(npc.persona_text).is_empty()
 
 
+func test_entry_neutral_spawns_do_not_push_an_idle_player_out_of_their_start() -> void:
+	var doc := _fixture("03_with_personas_and_rumors.json")
+	doc["personas"] = []
+	doc["spawns"] = [_entry_neutral_spawn(), _entry_neutral_spawn()]
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(player, true)
+
+	_arena.build_floor(doc)
+	var entry := _arena.floor_state.entry_room_center()
+	for _step in 30:
+		await get_tree().physics_frame
+
+	assert_vector(player.global_position).is_equal_approx(entry, Vector2.ONE * 0.001)
+	assert_vector(player.velocity).is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
+	assert_int(player.get_slide_collision_count()).is_equal(0)
+	var entry_npcs: Array[NPCSquare] = []
+	for child in _arena.actors.get_children():
+		if child is NPCSquare:
+			var npc := child as NPCSquare
+			entry_npcs.append(npc)
+			assert_float(npc.global_position.distance_to(entry)).is_greater_equal(Arena.TILE_PX)
+	for left_index in entry_npcs.size():
+		for right_index in range(left_index + 1, entry_npcs.size()):
+			assert_float(
+				entry_npcs[left_index].global_position.distance_to(
+					entry_npcs[right_index].global_position
+				)
+			).is_greater_equal(Arena.TILE_PX)
+
+
 ## One tier above the floor's own hostiles, and a visibly bigger body — the
 ## boss has to read as a different kind of fight before it swings.
 func test_the_boss_spawns_a_tier_above_with_a_larger_body() -> void:
@@ -160,3 +190,14 @@ func _npc_with_text(text: String) -> NPCSquare:
 		if child is NPCSquare and String(child.persona_text) == text:
 			return child
 	return null
+
+
+func _entry_neutral_spawn() -> Dictionary:
+	return {
+		"room": "room:0",
+		"actor_kind": "neutral",
+		"archetype": "npc",
+		"telegraph_tier": 0,
+		"count": 1,
+		"persona_id": null,
+	}

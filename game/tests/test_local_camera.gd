@@ -386,23 +386,23 @@ func test_bounded_zoom_keeps_small_rooms_from_hiding_the_approach() -> void:
 func test_small_room_limits_expand_to_fit_a_large_viewport() -> void:
 	var room := Rect2(Vector2.ZERO, Vector2(6.0, 6.0) * Arena.TILE_PX)
 	var viewport := Vector2(1152.0, 648.0)
-	var floor_bounds := Rect2(Vector2.ZERO, Vector2(1600.0, 1000.0))
-	var limits := PlayerActor.camera_limit_rect(room, viewport, Vector2.ONE, floor_bounds)
+	var limits := PlayerActor.camera_limit_rect(room, viewport, Vector2.ONE)
 
 	assert_float(limits.size.x).is_greater_equal(viewport.x)
 	assert_float(limits.size.y).is_greater_equal(viewport.y)
 	var margin := PlayerActor.CAMERA_ROOM_LIMIT_MARGIN_PX
+	var half_view := viewport * 0.5
 	(
 		assert_vector(limits.position)
 		. is_equal_approx(
-			Vector2(-margin, -margin),
+			room.position - Vector2.ONE * margin - half_view,
 			Vector2.ONE * 0.001,
 		)
 	)
 	(
 		assert_vector(limits.get_center())
 		. is_equal_approx(
-			floor_bounds.position + viewport * 0.5 - Vector2.ONE * margin,
+			room.get_center(),
 			Vector2.ONE * 0.001,
 		)
 	)

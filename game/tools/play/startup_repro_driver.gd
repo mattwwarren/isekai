@@ -85,22 +85,19 @@ func _wait_for_floor() -> void:
 				load_displacement.length() > POSITION_EPSILON_PX
 				and _player.global_position.distance_to(expected_entry) > POSITION_EPSILON_PX
 			):
-				_fail(
-					(
-						"player moved during floor load: delta=%s pos=%s expected_entry=%s "
-						+ (
-							"velocity=%s input=%s actions=%s"
-							% [
-								load_displacement,
-								_player.global_position,
-								expected_entry,
-								_player.velocity,
-								_player.movement_component.input_direction,
-								_movement_action_state(),
-							]
-						)
-					)
+				var load_failure := (
+					"player moved during floor load: delta=%s pos=%s expected_entry=%s"
+					% [load_displacement, _player.global_position, expected_entry]
 				)
+				load_failure += (
+					" velocity=%s input=%s actions=%s"
+					% [
+						_player.velocity,
+						_player.movement_component.input_direction,
+						_movement_action_state(),
+					]
+				)
+				_fail(load_failure)
 				_finish()
 				return
 		# The entry placement is the only expected startup relocation. All later
