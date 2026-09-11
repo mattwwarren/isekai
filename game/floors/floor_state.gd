@@ -29,8 +29,8 @@ var room_centers: Dictionary = {}
 ## real floor is built (#69).
 var room_rects: Dictionary = {}
 ## The union of the rooms and corridors in the current floor. Small rooms can
-## need a viewport-sized camera envelope, but that envelope should stay inside
-## the generated floor whenever the floor is large enough to contain it.
+## need a viewport-sized camera envelope; when the generated floor can contain
+## that view, camera_limit_rect keeps the envelope from drifting past its edge.
 var floor_rect := Rect2()
 ## Every checkpoint the player has actually stood on, keyed by
 ## `checkpoint_key(floor, room)` so two floors' checkpoint rooms cannot collide.

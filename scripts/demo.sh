@@ -58,9 +58,17 @@ npm ci
 # The viewer carries the same shared secret, as a query parameter: the stream's
 # client is an EventSource and cannot set a header (see `src/api/skills.ts`).
 VITE_API_URL="${ORACLE_URL}" VITE_ISEKAI_TOKEN="${ORACLE_TOKEN}" \
-  setsid npm run dev -- --port "${VIEWER_PORT}" &
+  setsid npm run dev -- --port "${VIEWER_PORT}" --strictPort &
 VIEWER_PID=$!
 isekai_register_process_group "${VIEWER_PID}"
+# Vite otherwise silently picks 5175, 5176, ... when the requested port is
+# busy, while the banner still points at VIEWER_PORT. Fail at the source and
+# tell the caller which variable to change rather than advertising a stale URL.
+sleep 1
+if ! kill -0 "${VIEWER_PID}" 2>/dev/null; then
+  echo "demo: viewer could not bind port ${VIEWER_PORT}; set VIEWER_PORT=<free-port> and retry" >&2
+  exit 1
+fi
 
 cat <<EOF
 
