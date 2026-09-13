@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.link_message import MAX_OFFER_CANDIDATES
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
@@ -42,8 +43,8 @@ from isekai_oracle.services import credit_service, link_service, motif_tracker_s
 
 LOGGER = logging.getLogger(__name__)
 
-TOP_K_MOTIFS = 3
-"""How many candidates one level-up may invent. Three is the wire contract's own
+TOP_K_MOTIFS = MAX_OFFER_CANDIDATES
+"""How many candidates one level-up may invent. Aliases the wire contract's own
 cap (``contract/schema/link_message.json``): a menu the player reads at a
 level-up, not a catalogue."""
 
