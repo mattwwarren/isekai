@@ -8,10 +8,9 @@
 # The game job's "Verify bundled runtime contract", "gdlint" and
 # "gdformat --check" steps run as single-quoted `bash -c` scripts on purpose,
 # so REPO_ROOT expands inside the child (via its exported value) rather than
-# here -- gdformat --check's also keeps its `git ls-files` file-list command
-# substitution inside the `bash -c` string so shellcheck's SC2046
-# (word-splitting) check, which does not parse into `bash -c` string
-# arguments, never has to be suppressed for it.
+# here. Both .gd file-selection steps pipe `git ls-files -z` into
+# `xargs -0 -r` rather than using command substitution, avoiding the
+# word-splitting hazard shellcheck's SC2046 would otherwise flag.
 # shellcheck disable=SC2016
 set -euo pipefail
 
@@ -94,7 +93,7 @@ run_game_job() {
       # inside the bash -c child via its exported REPO_ROOT, not here.
       run_step game "Verify bundled runtime contract" -- bash -c '"${REPO_ROOT}/scripts/sync-game-contract.sh" && git -C "${REPO_ROOT}" diff --exit-code -- game/contract' &&
       run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/tests/*" ":!game/addons/*" | xargs -0 -r gdlint && cd "${REPO_ROOT}/game/tests" && gdlint .' &&
-      run_step game "gdformat --check" -- bash -c 'gdformat --check $(git -C "${REPO_ROOT}" ls-files -- "game/*.gd")' &&
+      run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check' &&
       run_step game "Import Godot project" -- "${GODOT}" --headless --path game --import &&
       run_step game "Headless smoke script" -- "${GODOT}" --headless --path game -s smoke_test.gd &&
       run_step game "gdUnit4" -- "${GODOT}" --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests &&
