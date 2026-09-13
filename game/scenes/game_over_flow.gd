@@ -118,7 +118,7 @@ func respawn_after_death() -> void:
 	_dying_players = []
 	for player in dying:
 		_respawn_player_after_death(player)
-	arena.run_state._present_level_up_screens()
+	arena.run_level_up._present_level_up_screens()
 
 
 func _respawn_player_after_death(player: PlayerActor) -> void:
@@ -188,7 +188,7 @@ func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
 		_death_armed = false
 		death_deadline_ms = 0
 	arena._sync_run_state_to_all_players()
-	arena.run_state._present_level_up_screens()
+	arena.run_level_up._present_level_up_screens()
 	return true
 
 

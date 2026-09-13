@@ -78,6 +78,7 @@ var _pending_run_events: Dictionary = {}
 @onready var corpse_ledger: CorpseLedger = $CorpseLedger
 @onready var run_state: RunState = $RunState
 @onready var run_rebirth: RunRebirth = $RunRebirth
+@onready var run_level_up: RunLevelUp = $RunLevelUp
 @onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 @onready var conversation_client: ConversationClient = $ConversationClient
 @onready var conversation_flow: ConversationFlow = $ConversationFlow
@@ -433,7 +434,7 @@ func _sync_run_state_to(player: PlayerActor) -> void:
 	var peer_id := player.owner_peer_id
 	if peer_id == multiplayer.get_unique_id():
 		run_state.apply_to_player(player)
-		run_state._reconcile_level_up_screen(player)
+		run_level_up._reconcile_level_up_screen(player)
 		run_state._refresh_build(player)
 		return
 	if not run_state._peer_is_connected(peer_id):
@@ -582,7 +583,7 @@ func _on_floor_clear() -> void:
 		if child is PlayerActor:
 			(child as PlayerActor).carried_currency += CURRENCY_PER_FLOOR * floor_index
 	_sync_run_state_to_all_players()
-	run_state._present_level_up_screens()
+	run_level_up._present_level_up_screens()
 
 
 func _on_floor_load_failed(reason: String) -> void:

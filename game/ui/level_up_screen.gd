@@ -55,7 +55,7 @@ func choices() -> Array:
 		return _choices_override
 	if arena == null:
 		return []
-	return arena.run_state.level_up_choices()
+	return arena.run_level_up.level_up_choices()
 
 
 func choose(choice_id: String) -> bool:
@@ -64,13 +64,13 @@ func choose(choice_id: String) -> bool:
 	if not _buttons.has(choice_id):
 		return false
 	if arena.is_multiplayer_authority():
-		if not arena.run_state._complete_level_up(player, choice_id):
+		if not arena.run_level_up._complete_level_up(player, choice_id):
 			return false
 		resolve_choice(true)
 		return true
 	_awaiting_result = true
 	_set_buttons_disabled(true)
-	arena.run_state._request_level_up_choice.rpc_id(1, player.actor_id, choice_id)
+	arena.run_level_up._request_level_up_choice.rpc_id(1, player.actor_id, choice_id)
 	return true
 
 
@@ -187,7 +187,7 @@ func _status_text() -> String:
 		% [
 			arena.run_state.level,
 			arena.run_state.experience,
-			arena.run_state.xp_to_next_level(),
+			arena.run_level_up.xp_to_next_level(),
 			arena.run_state.pending_level_ups,
 		]
 	)
