@@ -40,7 +40,9 @@ cross-cutting config.
 Every Actions job fails under the free-tier billing gate (#134), and this
 repo has no branch protection. Until #134 closes, the merge gate is a green
 `scripts/ci-local.sh` run from a worktree that already contains the merge
-with main, pasted as its summary line into the PR body.
+with main, pasted as its summary line into the PR body. `scripts/ci-local.sh`
+requires `shellcheck` on PATH; provision it with `uv tool install
+shellcheck-py`.
 
 ## Toolchain
 
