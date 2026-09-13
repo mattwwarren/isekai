@@ -77,6 +77,7 @@ var _pending_run_events: Dictionary = {}
 @onready var floor_state: FloorState = $FloorState
 @onready var corpse_ledger: CorpseLedger = $CorpseLedger
 @onready var run_state: RunState = $RunState
+@onready var run_rebirth: RunRebirth = $RunRebirth
 @onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 @onready var conversation_client: ConversationClient = $ConversationClient
 @onready var conversation_flow: ConversationFlow = $ConversationFlow

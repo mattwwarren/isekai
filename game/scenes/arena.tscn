@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://net/conversation_client.gd" id="8_conv01"]
 [ext_resource type="Script" path="res://scenes/conversation_flow.gd" id="9_cflw1"]
 [ext_resource type="Script" path="res://scenes/game_over_flow.gd" id="10_gof01"]
+[ext_resource type="Script" path="res://run/run_rebirth.gd" id="11_rreb1"]
 
 [node name="Arena" type="Node2D" unique_id=955626646]
 script = ExtResource("1_e05a3")
@@ -64,6 +65,12 @@ script = ExtResource("4_flst1")
 
 [node name="RunState" type="Node" parent="." unique_id=1327581441]
 script = ExtResource("6_run01")
+
+; A flat sibling of RunState rather than a child of it: what rebirth costs is
+; spent against the run's counters, but every other extracted component sits at
+; this level and a two-tier shape would buy nothing.
+[node name="RunRebirth" type="Node" parent="." unique_id=1327581446]
+script = ExtResource("11_rreb1")
 
 [node name="CorpseLedger" type="Node" parent="." unique_id=1327581440]
 script = ExtResource("5_crpl1")

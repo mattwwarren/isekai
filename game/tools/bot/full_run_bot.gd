@@ -403,7 +403,7 @@ func _choose_rebirth() -> void:
 	var screen := actor.screens.rebirth_screen()
 	if screen == null or not screen.is_open():
 		return
-	var options := _arena.run_state.rebirth_options(actor)
+	var options := _arena.run_rebirth.rebirth_options(actor)
 	var option_id := "scar"
 	for option: Dictionary in options:
 		if String(option.get("id", "")) == "ember":

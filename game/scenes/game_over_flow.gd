@@ -150,7 +150,7 @@ func _open_rebirth_choices() -> void:
 	for player in _dying_players:
 		if player == null or not is_instance_valid(player):
 			continue
-		var options := arena.run_state.rebirth_options(player)
+		var options := arena.run_rebirth.rebirth_options(player)
 		if options.is_empty():
 			end_game(player)
 			return
@@ -160,7 +160,7 @@ func _open_rebirth_choices() -> void:
 			if screen != null:
 				screen.open(player, options)
 		elif arena.run_state._peer_is_connected(peer_id):
-			arena.run_state._present_rebirth.rpc_id(
+			arena.run_rebirth._present_rebirth.rpc_id(
 				peer_id, peer_id, options, arena.run_state.snapshot()
 			)
 
@@ -177,7 +177,7 @@ func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
 		return false
 	if not _dying_players.has(player):
 		return false
-	if not arena.run_state.rebirth(player, option_id):
+	if not arena.run_rebirth.rebirth(player, option_id):
 		return false
 	_dying_players.erase(player)
 	_respawn_player_after_death(player)

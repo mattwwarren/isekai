@@ -54,7 +54,7 @@ func options() -> Array:
 		return []
 	if not _options_override.is_empty():
 		return _options_override
-	return arena.run_state.rebirth_options(player)
+	return arena.run_rebirth.rebirth_options(player)
 
 
 func choose(option_id: String) -> bool:
@@ -69,7 +69,7 @@ func choose(option_id: String) -> bool:
 		return true
 	_awaiting_result = true
 	_set_buttons_disabled(true)
-	arena.run_state._request_rebirth_choice.rpc_id(1, player.actor_id, option_id)
+	arena.run_rebirth._request_rebirth_choice.rpc_id(1, player.actor_id, option_id)
 	return true
 
 
