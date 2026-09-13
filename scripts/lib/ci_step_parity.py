@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Detects drift between `.github/workflows/ci.yml` and `scripts/ci-local.sh`.
+
+The two cannot be diffed line-for-line: the game job mixes GHA-bootstrap-only
+steps (installing Godot, adding it to PATH) that a local run assumes are
+already present, and `ci-local.sh` folds in the `contract` job's checks as
+extra tail steps ci.yml runs as a separate job. So this compares ordered step
+*names* per job, after excluding a job's declared bootstrap-only steps from
+ci.yml and appending a job's declared extra local steps to the expectation.
+
+Depends on PyYAML, which is not a project dependency anywhere in this repo --
+run via `uv tool run --with pyyaml python3 scripts/lib/ci_step_parity.py`,
+mirroring the ephemeral-tool-fetch pattern ci.yml's own `contract` job uses
+for `ruff`/`mypy` against `contract/scripts`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CI_YAML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+DEFAULT_CI_LOCAL_SH = REPO_ROOT / "scripts" / "ci-local.sh"
+DEFAULT_JOBS = ("oracle", "viewer", "scripts", "game")
+
+# ci.yml steps that exist only to prepare the GitHub Actions runner itself.
+# ci-local.sh assumes a developer machine already has these tools, so they
+# have no local equivalent to check parity against.
+BOOTSTRAP_ONLY_STEPS: dict[str, set[str]] = {
+    "game": {"Download Godot", "Add Godot to PATH", "Install gdtoolkit"},
+}
+
+# Steps ci-local.sh legitimately runs beyond its own ci.yml job -- folded in
+# from the `contract` job, which ci.yml runs separately after both `oracle`
+# and `game` complete.
+EXTRA_LOCAL_STEPS: dict[str, list[str]] = {
+    "game": [
+        "contract/scripts ruff check",
+        "contract/scripts mypy --strict",
+        "drift detector unit test",
+        "fixture matrix diff",
+    ],
+}
+
+_RUN_STEP_RE = re.compile(r'^\s*run_step\s+(\w+)\s+"([^"]+)"')
+
+
+def extract_ci_yaml_steps(ci_yaml_path: Path, jobs: tuple[str, ...] = DEFAULT_JOBS) -> dict[str, list[str]]:
+    """Ordered run-bearing step names per job, minus that job's bootstrap-only steps."""
+    workflow = yaml.safe_load(ci_yaml_path.read_text())
+    all_jobs = workflow.get("jobs", {})
+
+    result: dict[str, list[str]] = {}
+    for job in jobs:
+        skip = BOOTSTRAP_ONLY_STEPS.get(job, set())
+        steps: list[str] = []
+        for step in all_jobs.get(job, {}).get("steps", []):
+            if "run" not in step:
+                continue
+            name = step.get("name")
+            if name is None or name in skip:
+                continue
+            steps.append(name)
+        result[job] = steps
+    return result
+
+
+def extract_local_steps(ci_local_sh_path: Path) -> dict[str, list[str]]:
+    """Ordered step labels per job from `run_step <job> "<label>"` call sites."""
+    result: dict[str, list[str]] = {}
+    for line in ci_local_sh_path.read_text().splitlines():
+        match = _RUN_STEP_RE.match(line)
+        if match is None:
+            continue
+        job, label = match.group(1), match.group(2)
+        result.setdefault(job, []).append(label)
+    return result
+
+
+def diff_job_steps(job: str, ci_steps: list[str], local_steps: list[str]) -> str | None:
+    """None when local_steps == ci_steps + EXTRA_LOCAL_STEPS[job], in order; else a mismatch string."""
+    expected = [*ci_steps, *EXTRA_LOCAL_STEPS.get(job, [])]
+    if local_steps == expected:
+        return None
+
+    missing = [step for step in expected if step not in local_steps]
+    if missing:
+        return f"{job}: missing step(s) {missing!r}; expected {expected!r}, got {local_steps!r}"
+
+    extra = [step for step in local_steps if step not in expected]
+    if extra:
+        return f"{job}: unexpected step(s) {extra!r}; expected {expected!r}, got {local_steps!r}"
+
+    return f"{job}: steps out of order; expected {expected!r}, got {local_steps!r}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ci_yaml", nargs="?", type=Path, default=DEFAULT_CI_YAML)
+    parser.add_argument("ci_local_sh", nargs="?", type=Path, default=DEFAULT_CI_LOCAL_SH)
+    parser.add_argument("--job", default=None, help="restrict the check to a single job (for testing)")
+    args = parser.parse_args(argv)
+
+    jobs = (args.job,) if args.job else DEFAULT_JOBS
+
+    ci_steps_by_job = extract_ci_yaml_steps(args.ci_yaml, jobs=jobs)
+    local_steps_by_job = extract_local_steps(args.ci_local_sh)
+
+    mismatches = []
+    for job in jobs:
+        mismatch = diff_job_steps(job, ci_steps_by_job.get(job, []), local_steps_by_job.get(job, []))
+        if mismatch is not None:
+            mismatches.append(mismatch)
+
+    if mismatches:
+        for mismatch in mismatches:
+            print(f"ci step parity: MISMATCH {mismatch}", file=sys.stderr)
+        return 1
+
+    print("ci step parity: PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
