@@ -140,7 +140,7 @@ func test_hp_bar_reads_empty_immediately_after_the_killing_blow() -> void:
 
 ## `PlayerActor._watch_death_beat()` is the client-side half of the same beat:
 ## the overlay opening, holding, and lifting on the local peer alone. Read
-## through `death_overlay()` rather than built by hand -- `_ready()` already
+## through `screens.death_overlay()` rather than built by hand -- `_ready()` already
 ## attaches the real one, since this fixture's `_player` reads as its own
 ## local player (no multiplayer peer in a bare test tree, so
 ## `is_local_player()` is vacuously true) the same way `test_local_camera.gd`'s
@@ -148,7 +148,7 @@ func test_hp_bar_reads_empty_immediately_after_the_killing_blow() -> void:
 ## `_watch_death_beat()` is called directly rather than through
 ## `_physics_process()`, which this fixture never drives.
 func test_death_beat_opens_and_holds_on_death() -> void:
-	var overlay := _player.death_overlay()
+	var overlay := _player.screens.death_overlay()
 
 	_player.is_dead = true
 	_player._watch_death_beat()
@@ -183,7 +183,7 @@ func test_death_beat_lifts_once_the_respawn_clears_the_epsilon() -> void:
 ## `is_dead` -- so ordinary sub-pixel drift while still dead must not lift the
 ## overlay and re-arm input mid-corpse (round-3 SHOULD_FIX).
 func test_sub_epsilon_jitter_does_not_lift_the_overlay_while_still_dead() -> void:
-	var overlay := _player.death_overlay()
+	var overlay := _player.screens.death_overlay()
 	_player.is_dead = true
 	_player._watch_death_beat()
 

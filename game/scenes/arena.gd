@@ -412,7 +412,7 @@ func activate_run_event(event: Dictionary, player: PlayerActor) -> bool:
 		"event_id": event_id,
 	}
 	if peer_id == multiplayer.get_unique_id():
-		var screen := player.run_event_screen()
+		var screen := player.screens.run_event_screen()
 		if screen == null:
 			_pending_run_events.erase(peer_id)
 			return false
@@ -586,7 +586,7 @@ func _deliver_conversation_result(
 	if history_value is Array:
 		history = history_value
 	if peer_id == multiplayer.get_unique_id():
-		var screen := player.conversation_screen()
+		var screen := player.screens.conversation_screen()
 		if screen != null:
 			screen.receive_result(client_request_id, persona_id, persona_name, response, history, reason)
 		return
@@ -621,7 +621,7 @@ func _receive_conversation_result(
 	var player := actor_for_peer(target_peer_id)
 	if player == null:
 		return
-	var screen := player.conversation_screen()
+	var screen := player.screens.conversation_screen()
 	if screen != null:
 		screen.receive_result(client_request_id, persona_id, persona_name, response, history, reason)
 
@@ -638,7 +638,7 @@ func _cancel_pending_conversations() -> void:
 	_pending_conversations.clear()
 	for child in actors.get_children():
 		if child is PlayerActor:
-			var screen := (child as PlayerActor).conversation_screen()
+			var screen := (child as PlayerActor).screens.conversation_screen()
 			if screen != null:
 				screen.close()
 
@@ -654,7 +654,7 @@ func _cancel_conversations_for_peer(peer_id: int) -> void:
 		_pending_conversations.erase(request_id)
 	var player := actor_for_peer(peer_id)
 	if player != null:
-		var screen := player.conversation_screen()
+		var screen := player.screens.conversation_screen()
 		if screen != null:
 			screen.close()
 
@@ -704,7 +704,7 @@ func _cancel_run_event_for_peer(peer_id: int) -> void:
 	if peer_id == multiplayer.get_unique_id():
 		var local_player := actor_for_peer(peer_id)
 		if local_player != null:
-			var local_screen := local_player.run_event_screen()
+			var local_screen := local_player.screens.run_event_screen()
 			if local_screen != null:
 				local_screen.cancel_event(event_id)
 		return
@@ -865,7 +865,7 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 		floor_state.place_at_entry(player)
 	corpse_ledger.mark_respawned(player)
 	_cancel_run_event_for_peer(player.owner_peer_id)
-	var screen := player.rebirth_screen()
+	var screen := player.screens.rebirth_screen()
 	if screen != null:
 		screen.close()
 
@@ -888,7 +888,7 @@ func _open_rebirth_choices() -> void:
 			return
 		var peer_id := player.owner_peer_id
 		if peer_id == multiplayer.get_unique_id():
-			var screen := player.rebirth_screen()
+			var screen := player.screens.rebirth_screen()
 			if screen != null:
 				screen.open(player, options)
 		elif run_state._peer_is_connected(peer_id):
@@ -1379,6 +1379,6 @@ func _cancel_conversations_for_npc(npc_actor_id: String) -> void:
 		_pending_conversations.erase(request_id)
 		var player := actor_for_peer(int(pending.get("peer_id", 0)))
 		if player != null:
-			var screen := player.conversation_screen()
+			var screen := player.screens.conversation_screen()
 			if screen != null:
 				screen.close()

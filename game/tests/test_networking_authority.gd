@@ -98,10 +98,10 @@ func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() 
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.run_event_screen()
+			var screen := client_actor.screens.run_event_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.run_event_screen()
+	var screen := client_actor.screens.run_event_screen()
 	assert_bool(screen != null).is_true()
 	if screen == null:
 		return
@@ -162,10 +162,10 @@ func test_a_remote_event_is_cancelled_when_the_server_rebuilds_the_floor() -> vo
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.run_event_screen()
+			var screen := client_actor.screens.run_event_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.run_event_screen()
+	var screen := client_actor.screens.run_event_screen()
 	assert_bool(screen != null).is_true()
 	if screen == null:
 		return
@@ -194,10 +194,10 @@ func test_a_remote_event_request_after_server_cancellation_closes_the_screen() -
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.run_event_screen()
+			var screen := client_actor.screens.run_event_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.run_event_screen()
+	var screen := client_actor.screens.run_event_screen()
 	assert_bool(screen != null).is_true()
 	if screen == null:
 		return
@@ -221,10 +221,10 @@ func test_a_remote_player_chooses_rebirth_instead_of_receiving_an_automatic_scar
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.rebirth_screen()
+			var screen := client_actor.screens.rebirth_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.rebirth_screen()
+	var screen := client_actor.screens.rebirth_screen()
 	assert_bool(screen != null).is_true()
 	if screen == null:
 		return
@@ -254,10 +254,10 @@ func test_game_over_state_reaches_a_remote_player() -> void:
 	assert_bool(_net.client_arena.run_state.is_active()).is_false()
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.game_over_screen()
+			var screen := client_actor.screens.game_over_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.game_over_screen()
+	var screen := client_actor.screens.game_over_screen()
 	assert_bool(screen != null).is_true()
 	if screen != null:
 		assert_bool(screen.is_open()).is_true()

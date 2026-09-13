@@ -111,6 +111,7 @@ var _death_beat_holding := false
 var _death_spot := Vector2.ZERO
 var _game_over_seen := false
 
+@onready var screens: PlayerScreens = $PlayerScreens
 @onready var _facing_tick: ColorRect = $VisualOffset/FacingTick
 
 
@@ -159,10 +160,10 @@ func _physics_process(_delta: float) -> void:
 		is_game_over
 		or is_dead
 		or _death_beat_holding
-		or is_decay_screen_open()
-		or is_run_event_screen_open()
-		or is_rebirth_screen_open()
-		or is_conversation_screen_open()
+		or screens.is_decay_screen_open()
+		or screens.is_run_event_screen_open()
+		or screens.is_rebirth_screen_open()
+		or screens.is_conversation_screen_open()
 		or _is_level_up_screen_open()
 		or (arena != null and not arena.is_floor_loaded())
 	):
@@ -191,7 +192,7 @@ func _physics_process(_delta: float) -> void:
 		if not social_menu_open and _poll_turn_move():
 			_predicted_position = position
 			return
-		var battle_menu := battle_action_menu()
+		var battle_menu := screens.battle_action_menu()
 		# The visible buttons own their mouse/key actions. Skipping the low-level
 		# polling while the panel is present prevents a left click on Strike from
 		# resolving once through the button and once through InputMap. Touch mode
@@ -365,10 +366,7 @@ func _keep_camera_body_visible() -> void:
 	# A large movement step or a network correction can cross the safe edge in
 	# one physics tick. Cut only in that emergency; ordinary movement keeps the
 	# eased follow and the player never spends a rendered frame off-screen.
-	if (
-		absf(offset.x) > safe_half_view.x
-		or absf(offset.y) > safe_half_view.y
-	):
+	if absf(offset.x) > safe_half_view.x or absf(offset.y) > safe_half_view.y:
 		_update_camera_lead()
 		camera.make_current()
 		camera.align()
@@ -627,45 +625,13 @@ func _attach_touch_controls() -> void:
 	controls.player = self
 	layer.add_child(controls)
 	add_child(layer)
-	var battle_menu := battle_action_menu()
+	var battle_menu := screens.battle_action_menu()
 	if battle_menu != null:
 		battle_menu.touch_controls_active = true
 
 
-func decay_screen() -> DecayScreen:
-	return get_node_or_null("DecayLayer/DecayScreen") as DecayScreen
-
-
-func death_overlay() -> DeathOverlay:
-	return get_node_or_null("DeathLayer/DeathOverlay") as DeathOverlay
-
-
-func run_event_screen() -> RunEventScreen:
-	return get_node_or_null("RunEventLayer/RunEventScreen") as RunEventScreen
-
-
-func rebirth_screen() -> RebirthScreen:
-	return get_node_or_null("RebirthLayer/RebirthScreen") as RebirthScreen
-
-
-func build_screen() -> BuildScreen:
-	return get_node_or_null("BuildLayer/BuildScreen") as BuildScreen
-
-
 func _level_up_screen() -> LevelUpScreen:
 	return get_node_or_null("LevelUpLayer/LevelUpScreen") as LevelUpScreen
-
-
-func battle_action_menu() -> BattleActionMenu:
-	return get_node_or_null("BattleActionLayer/BattleActionMenu") as BattleActionMenu
-
-
-func conversation_screen() -> ConversationScreen:
-	return get_node_or_null("ConversationLayer/ConversationScreen") as ConversationScreen
-
-
-func game_over_screen() -> GameOverScreen:
-	return get_node_or_null("GameOverLayer/GameOverScreen") as GameOverScreen
 
 
 func _touch_controls() -> TouchControls:
@@ -685,26 +651,6 @@ func _update_touch_facing() -> void:
 		facing_direction = direction
 
 
-func is_run_event_screen_open() -> bool:
-	var screen := run_event_screen()
-	return screen != null and screen.is_open()
-
-
-func is_rebirth_screen_open() -> bool:
-	var screen := rebirth_screen()
-	return screen != null and screen.is_open()
-
-
-func is_conversation_screen_open() -> bool:
-	var screen := conversation_screen()
-	return screen != null and screen.is_open()
-
-
-func is_game_over_screen_open() -> bool:
-	var screen := game_over_screen()
-	return screen != null and screen.is_open()
-
-
 func _is_level_up_screen_open() -> bool:
 	var screen := _level_up_screen()
 	return screen != null and screen.is_open()
@@ -722,7 +668,7 @@ func _is_level_up_screen_open() -> bool:
 func _watch_death_beat() -> void:
 	if is_game_over:
 		return
-	var overlay := death_overlay()
+	var overlay := screens.death_overlay()
 	if overlay == null:
 		return
 	if is_dead and not _death_beat_holding:
@@ -745,7 +691,7 @@ func _watch_death_beat() -> void:
 ## explains it. Closing the lower decision surfaces here also handles a run
 ## ending because another player exhausted the shared run's last resource.
 func _watch_game_over() -> void:
-	var screen := game_over_screen()
+	var screen := screens.game_over_screen()
 	if not is_game_over:
 		if _game_over_seen:
 			_game_over_seen = false
@@ -756,13 +702,13 @@ func _watch_game_over() -> void:
 		return
 	_game_over_seen = true
 	_death_beat_holding = false
-	var overlay := death_overlay()
+	var overlay := screens.death_overlay()
 	if overlay != null:
 		overlay.lift()
-	var decay := decay_screen()
+	var decay := screens.decay_screen()
 	if decay != null:
 		decay.visible = false
-	var rebirth := rebirth_screen()
+	var rebirth := screens.rebirth_screen()
 	if rebirth != null:
 		rebirth.close()
 	var level_up := _level_up_screen()
@@ -778,18 +724,13 @@ func _floor_index() -> int:
 	return Arena.floor_index_of(self)
 
 
-func is_decay_screen_open() -> bool:
-	var screen := decay_screen()
-	return screen != null and screen.visible
-
-
 ## The debt is replicated, not signalled: `Arena` writes the fields and bumps the
 ## counter on the authority, and the owning peer notices the counter moved.
 func _watch_decay_debt() -> void:
 	if decay_seq == _decay_seq_seen:
 		return
 	_decay_seq_seen = decay_seq
-	var screen := decay_screen()
+	var screen := screens.decay_screen()
 	if screen == null:
 		return
 	(
@@ -1035,7 +976,7 @@ func open_conversation(target: NPCSquare = null) -> bool:
 		or edge_distance_to(npc) > Arena.CONVERSATION_RANGE_PX
 	):
 		return false
-	var screen := conversation_screen()
+	var screen := screens.conversation_screen()
 	return screen != null and screen.open(npc, self)
 
 

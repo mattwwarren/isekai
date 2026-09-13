@@ -378,7 +378,7 @@ func _handle_level_up() -> bool:
 
 
 func _handle_event_screen() -> bool:
-	var screen := actor.run_event_screen()
+	var screen := actor.screens.run_event_screen()
 	if screen == null or not screen.is_open():
 		return false
 	var event := screen.current_event()
@@ -400,7 +400,7 @@ func _handle_event_screen() -> bool:
 
 
 func _choose_rebirth() -> void:
-	var screen := actor.rebirth_screen()
+	var screen := actor.screens.rebirth_screen()
 	if screen == null or not screen.is_open():
 		return
 	var options := _arena.run_state.rebirth_options(actor)

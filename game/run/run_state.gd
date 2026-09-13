@@ -562,7 +562,7 @@ func _present_run_event(
 	var player := _apply_run_snapshot(target_peer_id, run_snapshot)
 	if player == null:
 		return
-	var screen := player.run_event_screen()
+	var screen := player.screens.run_event_screen()
 	if screen == null:
 		return
 	screen.open_event(event, choices, player)
@@ -623,7 +623,7 @@ func _cancel_run_event(target_peer_id: int, event_id: String) -> void:
 	var player := arena.actor_for_peer(target_peer_id)
 	if player == null:
 		return
-	var screen := player.run_event_screen()
+	var screen := player.screens.run_event_screen()
 	if screen != null:
 		screen.cancel_event(event_id)
 
@@ -640,7 +640,7 @@ func _receive_run_event_result(
 	if player == null:
 		return
 	_refresh_build(player)
-	var screen := player.run_event_screen()
+	var screen := player.screens.run_event_screen()
 	if screen != null:
 		screen.resolve_choice(event_id, accepted, message)
 
@@ -748,7 +748,7 @@ func _present_rebirth(target_peer_id: int, options: Array, run_snapshot: Diction
 	var player := _apply_run_snapshot(target_peer_id, run_snapshot)
 	if player == null:
 		return
-	var screen := player.rebirth_screen()
+	var screen := player.screens.rebirth_screen()
 	if screen == null:
 		return
 	screen.open(player, options)
@@ -766,7 +766,7 @@ func _receive_rebirth_result(
 	if player == null:
 		return
 	_refresh_build(player)
-	var screen := player.rebirth_screen()
+	var screen := player.screens.rebirth_screen()
 	if screen != null:
 		screen.resolve_choice(accepted, message)
 
@@ -800,7 +800,7 @@ func _reconcile_level_up_screen(player: PlayerActor) -> void:
 func _refresh_build(player: PlayerActor) -> void:
 	if player == null:
 		return
-	var build := player.build_screen()
+	var build := player.screens.build_screen()
 	if build != null:
 		build.refresh()
 

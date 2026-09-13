@@ -48,7 +48,7 @@ func test_conversation_headers_carry_json_content_type_and_the_shared_secret() -
 func test_the_nearest_named_npc_opens_a_local_conversation_screen() -> void:
 	assert_object(_player.nearest_conversation_target()).is_same(_npc)
 	assert_bool(_player.open_conversation()).is_true()
-	assert_bool(_player.is_conversation_screen_open()).is_true()
+	assert_bool(_player.screens.is_conversation_screen_open()).is_true()
 
 
 func test_a_far_npc_is_not_a_conversation_target() -> void:
@@ -60,7 +60,7 @@ func test_a_far_npc_is_not_a_conversation_target() -> void:
 
 func test_a_conversation_without_an_oracle_is_rejected_by_the_authority() -> void:
 	assert_bool(_player.open_conversation()).is_true()
-	var screen := _player.conversation_screen()
+	var screen := _player.screens.conversation_screen()
 	assert_object(screen).is_not_null()
 	if screen == null:
 		return

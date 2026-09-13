@@ -38,7 +38,7 @@ func test_a_positive_debt_with_no_skills_ends_the_run() -> void:
 	assert_bool(_player.is_targetable()).is_false()
 	_player._attach_game_over_screen()
 	_player._watch_game_over()
-	assert_bool(_player.is_game_over_screen_open()).is_true()
+	assert_bool(_player.screens.is_game_over_screen_open()).is_true()
 
 
 func test_a_debt_with_a_skill_keeps_the_decay_decision_alive() -> void:

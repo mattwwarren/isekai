@@ -242,7 +242,7 @@ func test_active_run_opens_rebirth_choices_and_returns_with_a_scar() -> void:
 	await get_tree().physics_frame
 	await get_tree().process_frame
 
-	var screen := player.rebirth_screen()
+	var screen := player.screens.rebirth_screen()
 	assert_bool(screen != null).is_true()
 	if screen == null:
 		return
