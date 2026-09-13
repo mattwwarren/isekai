@@ -30,10 +30,6 @@ const NPC_DEATH_FADE_MS := 400
 ## Granted to every player standing when a floor is called clear. Floor 0
 ## therefore pays nothing, which is the literal consequence of the rule.
 const CURRENCY_PER_FLOOR := 10
-## A conversation is a close-range interaction, not a remote command. The
-## edge-to-edge check lives on the authority beside every other action gate.
-const CONVERSATION_RANGE_PX := 160.0
-const MAX_CONVERSATION_MESSAGE_LENGTH := 500
 const GAME_OVER_NO_SACRIFICE := "There is nothing left to sacrifice."
 
 ## The placeholder ground: 40x24 tiles centred on the origin, which is also
@@ -86,8 +82,6 @@ var _rebirth_waiting := false
 ## copied document is the server's pending question; never trust an event or
 ## choice sent back by a client to identify what it was shown.
 var _pending_run_events: Dictionary = {}
-var _pending_conversations: Dictionary = {}
-var _conversation_sequence := 0
 ## Everyone waiting out the delay. A list rather than one body: two players can
 ## fall in the same fight, and the second one arriving must not leave the first
 ## lying there forever. They share one deadline, which a later death pushes out —
@@ -104,6 +98,7 @@ var _dying_non_players: Array[Actor] = []
 @onready var run_state: RunState = $RunState
 @onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 @onready var conversation_client: ConversationClient = $ConversationClient
+@onready var conversation_flow: ConversationFlow = $ConversationFlow
 
 
 ## The `Arena` a node somewhere under a floor belongs to. A parent walk rather
@@ -132,7 +127,7 @@ func _ready() -> void:
 	floor_loader.refresh_loaded.connect(apply_refresh)
 	floor_loader.floor_load_failed.connect(_on_floor_load_failed)
 	decay_client.debt_received.connect(_on_debt_received)
-	conversation_client.conversation_completed.connect(_on_conversation_completed)
+	conversation_client.conversation_completed.connect(conversation_flow._on_conversation_completed)
 	OracleLink.refresh_requested.connect(_on_refresh_requested)
 	floor_clear.connect(_on_floor_clear)
 	## A plain `add_child` under `_spawnable_scenes` replicates the node but not
@@ -222,7 +217,7 @@ func build_floor(doc: Dictionary) -> void:
 	turn_controller._end_battle()
 	floor_index = int(doc["floor"])
 	_floor_cleared = false
-	_cancel_pending_conversations()
+	conversation_flow._cancel_pending_conversations()
 	_cancel_pending_run_events()
 	_retire_current_floor()
 
@@ -284,9 +279,7 @@ func sync_floor_to_peer(peer_id: int) -> void:
 		or floor_state.floor_doc.is_empty()
 	):
 		return
-	_receive_floor_document.rpc_id(
-		peer_id, peer_id, floor_state.floor_doc.duplicate(true)
-	)
+	_receive_floor_document.rpc_id(peer_id, peer_id, floor_state.floor_doc.duplicate(true))
 
 
 func _sync_floor_to_all_peers() -> void:
@@ -451,214 +444,6 @@ func complete_run_event(event: Dictionary, choice_id: String, player: PlayerActo
 	return accepted
 
 
-## Start one model-backed turn after the authority has checked the body, target,
-## range and message. The client request id is only a correlation token for the
-## owning screen; it never identifies the player or target on the server.
-func begin_conversation(
-	player: PlayerActor, npc: NPCSquare, message: String, client_request_id: String = ""
-) -> bool:
-	if not is_multiplayer_authority() or player == null:
-		return false
-	var peer_id := player.owner_peer_id
-	if npc == null:
-		_deliver_conversation_result(
-			peer_id, client_request_id, "", "", {}, "that conversation target is no longer here"
-		)
-		return false
-	var clean_message := message.strip_edges()
-	var failure := ""
-	if (
-		player.get_parent() != actors
-		or npc.get_parent() != actors
-		or player.is_dead
-		or player.is_game_over
-	):
-		failure = "that conversation target is no longer here"
-	elif not npc.is_targetable() or npc.persona_id.is_empty():
-		failure = "that NPC has nothing to say"
-	elif player.edge_distance_to(npc) > CONVERSATION_RANGE_PX:
-		failure = "move closer to the NPC before speaking"
-	elif clean_message.is_empty() or clean_message.length() > MAX_CONVERSATION_MESSAGE_LENGTH:
-		failure = "your message must contain 1-%d characters" % MAX_CONVERSATION_MESSAGE_LENGTH
-	elif _conversation_pending_for_peer(peer_id):
-		failure = "the NPC is still considering your last question"
-	elif not conversation_client.is_configured():
-		failure = "conversation needs a live Oracle"
-	if not failure.is_empty():
-		_deliver_conversation_result(
-			peer_id,
-			client_request_id,
-			npc.actor_id,
-			npc.persona_id,
-			{},
-			failure
-		)
-		return false
-
-	_conversation_sequence += 1
-	var request_id := "conversation:%d" % _conversation_sequence
-	_pending_conversations[request_id] = {
-		"peer_id": peer_id,
-		"client_request_id": client_request_id,
-		"player_actor_id": player.actor_id,
-		"npc_actor_id": npc.actor_id,
-		"persona_id": npc.persona_id,
-		"persona_name": npc.persona_name,
-	}
-	var payload := {
-		"actor": player.actor_id,
-		"floor": floor_index,
-		"persona_id": npc.persona_id,
-		"message": clean_message,
-	}
-	if conversation_client.request(request_id, payload):
-		return true
-	if not _pending_conversations.has(request_id):
-		# ConversationClient can emit a synchronous transport failure after its
-		# HTTPRequest rejects the request immediately. Its callback already
-		# delivered that reason, so do not send a second result below.
-		return false
-	_pending_conversations.erase(request_id)
-	_deliver_conversation_result(
-		peer_id,
-		client_request_id,
-		npc.actor_id,
-		npc.persona_id,
-		{},
-		"could not start the conversation request"
-	)
-	return false
-
-
-## A remote player never gets to choose which player body the HTTP request uses.
-## The sender owns exactly one body, and the target is resolved from this
-## server's actor tree before `begin_conversation` sees it.
-@rpc("any_peer", "call_remote", "reliable")
-func request_conversation(
-	player_actor_id: String, npc_actor_id: String, message: String, client_request_id: String
-) -> void:
-	if not is_multiplayer_authority():
-		return
-	var sender_id := multiplayer.get_remote_sender_id()
-	if sender_id <= 0:
-		return
-	var player := actor_for_peer(sender_id)
-	if player == null or player.actor_id != player_actor_id:
-		return
-	var npc := actor_for_id(npc_actor_id) as NPCSquare
-	begin_conversation(player, npc, message, client_request_id)
-
-
-func _on_conversation_completed(request_id: String, document: Dictionary, reason: String) -> void:
-	var pending: Variant = _pending_conversations.get(request_id)
-	if not pending is Dictionary:
-		return
-	_pending_conversations.erase(request_id)
-	var entry := pending as Dictionary
-	_deliver_conversation_result(
-		int(entry["peer_id"]),
-		String(entry.get("client_request_id", "")),
-		String(entry["npc_actor_id"]),
-		String(entry.get("persona_id", "")),
-		document,
-		reason
-	)
-
-
-func _deliver_conversation_result(
-	peer_id: int,
-	client_request_id: String,
-	npc_actor_id: String,
-	persona_id: String,
-	document: Dictionary,
-	reason: String
-) -> void:
-	var player := actor_for_peer(peer_id)
-	if player == null:
-		return
-	var persona_name := String(document.get("persona_name", ""))
-	if persona_name.is_empty():
-		var npc := actor_for_id(npc_actor_id) as NPCSquare
-		persona_name = "" if npc == null else npc.persona_name
-	var response := String(document.get("response", ""))
-	var history: Array = []
-	var history_value: Variant = document.get("history", [])
-	if history_value is Array:
-		history = history_value
-	if peer_id == multiplayer.get_unique_id():
-		var screen := player.screens.conversation_screen()
-		if screen != null:
-			screen.receive_result(client_request_id, persona_id, persona_name, response, history, reason)
-		return
-	if not run_state._peer_is_connected(peer_id):
-		return
-	_receive_conversation_result.rpc_id(
-		peer_id,
-		peer_id,
-		client_request_id,
-		npc_actor_id,
-		persona_id,
-		persona_name,
-		response,
-		history,
-		reason
-	)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _receive_conversation_result(
-	target_peer_id: int,
-	client_request_id: String,
-	_npc_actor_id: String,
-	persona_id: String,
-	persona_name: String,
-	response: String,
-	history: Array,
-	reason: String
-) -> void:
-	if is_multiplayer_authority() or target_peer_id != multiplayer.get_unique_id():
-		return
-	var player := actor_for_peer(target_peer_id)
-	if player == null:
-		return
-	var screen := player.screens.conversation_screen()
-	if screen != null:
-		screen.receive_result(client_request_id, persona_id, persona_name, response, history, reason)
-
-
-func _conversation_pending_for_peer(peer_id: int) -> bool:
-	for pending: Variant in _pending_conversations.values():
-		if pending is Dictionary and int((pending as Dictionary).get("peer_id", 0)) == peer_id:
-			return true
-	return false
-
-
-func _cancel_pending_conversations() -> void:
-	conversation_client.cancel_all()
-	_pending_conversations.clear()
-	for child in actors.get_children():
-		if child is PlayerActor:
-			var screen := (child as PlayerActor).screens.conversation_screen()
-			if screen != null:
-				screen.close()
-
-
-func _cancel_conversations_for_peer(peer_id: int) -> void:
-	var request_ids: Array[String] = []
-	for request_id: String in _pending_conversations:
-		var pending: Variant = _pending_conversations[request_id]
-		if pending is Dictionary and int((pending as Dictionary).get("peer_id", 0)) == peer_id:
-			request_ids.append(request_id)
-	for request_id: String in request_ids:
-		conversation_client.cancel(request_id)
-		_pending_conversations.erase(request_id)
-	var player := actor_for_peer(peer_id)
-	if player != null:
-		var screen := player.screens.conversation_screen()
-		if screen != null:
-			screen.close()
-
-
 func _sync_run_state_to(player: PlayerActor) -> void:
 	if player == null or not is_instance_valid(player):
 		return
@@ -781,7 +566,7 @@ func handle_death(actor: Actor) -> void:
 	if not is_multiplayer_authority() or actor == null:
 		return
 	if not actor is PlayerActor:
-		_cancel_conversations_for_npc(actor.actor_id)
+		conversation_flow._cancel_conversations_for_npc(actor.actor_id)
 		run_state._record_hostile_defeat(actor, floor_index)
 		floor_state.record_dead_spawn(floor_index, actor.actor_id)
 		_report_persona_death(actor)
@@ -795,7 +580,7 @@ func handle_death(actor: Actor) -> void:
 	var level_up_screen := player._level_up_screen()
 	if level_up_screen != null:
 		level_up_screen.close()
-	_cancel_conversations_for_peer(player.owner_peer_id)
+	conversation_flow._cancel_conversations_for_peer(player.owner_peer_id)
 	_cancel_run_event_for_peer(player.owner_peer_id)
 	player.is_dead = true
 	corpse_ledger.drop_body(
@@ -825,7 +610,7 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 	death_deadline_ms = 0
 	turn_controller._end_battle()
 	_dying_players.clear()
-	_cancel_pending_conversations()
+	conversation_flow._cancel_pending_conversations()
 	_cancel_pending_run_events()
 	for child in actors.get_children():
 		if not child is PlayerActor:
@@ -1342,7 +1127,7 @@ func _spawn_boss(at: Vector2, boss: Dictionary) -> Actor:
 
 func despawn_player(peer_id: int) -> void:
 	var player := actor_for_peer(peer_id)
-	_cancel_conversations_for_peer(peer_id)
+	conversation_flow._cancel_conversations_for_peer(peer_id)
 	_cancel_run_event_for_peer(peer_id)
 	if player != null:
 		_dying_players.erase(player)
@@ -1365,20 +1150,3 @@ func actor_for_id(actor_id: String) -> Actor:
 		if child is Actor and (child as Actor).actor_id == actor_id:
 			return child as Actor
 	return null
-
-
-func _cancel_conversations_for_npc(npc_actor_id: String) -> void:
-	var request_ids: Array[String] = []
-	for request_id: String in _pending_conversations:
-		var pending: Variant = _pending_conversations[request_id]
-		if pending is Dictionary and String((pending as Dictionary).get("npc_actor_id", "")) == npc_actor_id:
-			request_ids.append(request_id)
-	for request_id: String in request_ids:
-		var pending := _pending_conversations.get(request_id, {}) as Dictionary
-		conversation_client.cancel(request_id)
-		_pending_conversations.erase(request_id)
-		var player := actor_for_peer(int(pending.get("peer_id", 0)))
-		if player != null:
-			var screen := player.screens.conversation_screen()
-			if screen != null:
-				screen.close()

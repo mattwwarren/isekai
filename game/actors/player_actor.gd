@@ -948,7 +948,7 @@ func aimed_target_for_verb(verb: String) -> Actor:
 
 func nearest_conversation_target() -> NPCSquare:
 	var nearest: NPCSquare = null
-	var best := Arena.CONVERSATION_RANGE_PX
+	var best := ConversationFlow.CONVERSATION_RANGE_PX
 	for peer in peers():
 		if not peer is NPCSquare:
 			continue
@@ -973,7 +973,7 @@ func open_conversation(target: NPCSquare = null) -> bool:
 		npc.get_parent() != arena.actors
 		or not npc.is_targetable()
 		or npc.persona_id.is_empty()
-		or edge_distance_to(npc) > Arena.CONVERSATION_RANGE_PX
+		or edge_distance_to(npc) > ConversationFlow.CONVERSATION_RANGE_PX
 	):
 		return false
 	var screen := screens.conversation_screen()
