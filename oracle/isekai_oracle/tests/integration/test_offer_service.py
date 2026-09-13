@@ -427,3 +427,36 @@ class TestChoice:
         by_id = {job.id: job for job in await _jobs(session, "offer:race")}
         assert {by_id[chosen.id].status, by_id[other.id].status} == {JobStatus.GRANTED, JobStatus.DECLINED}
         assert await _skill_count(session, actor) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_lost_grant_is_logged_and_the_audit_stays_truthful(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``offer_resolved`` must log what actually landed, not what was merely chosen.
+
+        Kill-check: revert ``granted_skill_id = chosen.skill_id`` (and its
+        ``else`` branch) back to logging ``chosen.skill_id`` unconditionally --
+        both assertions on the terminal record go red.
+        """
+        actor = actor_factory()
+        chosen, _other = await self._offer_two(session, actor, "offer:lost", monkeypatch)
+
+        async def lost_grant(_session: AsyncSession, _job: InventionJob) -> bool:
+            return False
+
+        monkeypatch.setattr(invention_service, "grant_offer_candidate", lost_grant)
+
+        with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+            await offer_service.resolve_offer_choice(
+                session, offer_id="offer:lost", skill_id=chosen.skill_id, declined=False
+            )
+
+        assert "offer_grant_lost" in logged_events(records)
+        lost = next(r for r in records if r.getMessage() == "offer_grant_lost")
+        assert logged_text(lost, "offer_id") == "offer:lost"
+        assert logged_text(lost, "skill_id") == chosen.skill_id
+        assert logged_text(lost, "actor") == actor
+
+        resolved = next(r for r in records if r.getMessage() == "offer_resolved")
+        assert resolved.__dict__["skill_id"] is None
+        assert await _skill_count(session, actor) == 0
