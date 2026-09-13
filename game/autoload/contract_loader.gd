@@ -11,9 +11,20 @@ extends Node
 ## Not in common.json's $defs — local to the convert-effect shape, not part
 ## of the shared cross-side vocabulary, so there is nothing to load here.
 const CONVERT_POOLS := ["hp", "will"]
-## Same: the link envelope's six types live in link_message.json, not in the
+## Same: the link envelope's nine types live in link_message.json, not in the
 ## shared vocabulary, because nothing but the link speaks them.
-const LINK_MESSAGE_TYPES := ["hello", "event", "ack", "grant", "death", "refresh"]
+const LINK_MESSAGE_TYPES := [
+	"hello",
+	"event",
+	"ack",
+	"grant",
+	"death",
+	"refresh",
+	"offer_request",
+	"offer",
+	"offer_choice",
+]
+const MAX_OFFER_CANDIDATES := 3
 const LAST_VERBS_LEN := 3
 const PCT_MAX := 100.0
 const NAME_MAX_LEN := 40
@@ -844,6 +855,12 @@ func _validate_link_message(doc: Variant, where: String, errors: Array) -> void:
 			_validate_link_death(payload, payload_where, errors)
 		"refresh":
 			_validate_link_refresh(payload, payload_where, errors)
+		"offer_request":
+			_validate_link_offer_request(payload, payload_where, errors)
+		"offer":
+			_validate_link_offer(payload, payload_where, errors)
+		"offer_choice":
+			_validate_link_offer_choice(payload, payload_where, errors)
 
 
 func _validate_link_hello(payload: Variant, where: String, errors: Array) -> void:
@@ -884,6 +901,53 @@ func _validate_link_grant(payload: Variant, where: String, errors: Array) -> voi
 	_check_non_empty_string(payload, "actor", where, errors)
 	if payload.has("skill"):
 		_validate_skill(payload["skill"], "%s.skill" % where, errors)
+
+
+## The actor reached a level and wants candidates to pick from (#141).
+func _validate_link_offer_request(payload: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(payload, ["actor", "level", "offer_id", "prefetch"], [], where, errors):
+		return
+	_check_non_empty_string(payload, "actor", where, errors)
+	_check_integer(payload, "level", 1.0, where, errors)
+	_check_non_empty_string(payload, "offer_id", where, errors)
+	_check_bool(payload, "prefetch", where, errors)
+
+
+## The candidates one offer_request produced. `exhausted` is true exactly when
+## there are none, so an empty offer reads as an answer rather than a gap.
+func _validate_link_offer(payload: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(payload, ["offer_id", "candidates", "exhausted"], [], where, errors):
+		return
+	_check_non_empty_string(payload, "offer_id", where, errors)
+	_check_bool(payload, "exhausted", where, errors)
+	if not payload.has("candidates"):
+		return
+	var candidates: Variant = payload["candidates"]
+	if typeof(candidates) != TYPE_ARRAY:
+		errors.append("%s.candidates: expected an array" % where)
+		return
+	if candidates.size() > MAX_OFFER_CANDIDATES:
+		errors.append("%s.candidates: at most %d candidates" % [where, MAX_OFFER_CANDIDATES])
+	for index in candidates.size():
+		_validate_skill(candidates[index], "%s.candidates[%d]" % [where, index], errors)
+	if typeof(payload.get("exhausted")) != TYPE_BOOL:
+		return
+	if payload["exhausted"] != candidates.is_empty():
+		errors.append("%s: exhausted is true exactly when candidates is empty" % where)
+
+
+## Exactly one outcome for an offer: the skill taken, or a decline.
+func _validate_link_offer_choice(payload: Variant, where: String, errors: Array) -> void:
+	if not _check_shape(payload, ["offer_id"], ["skill_id", "declined"], where, errors):
+		return
+	_check_non_empty_string(payload, "offer_id", where, errors)
+	_check_non_empty_string(payload, "skill_id", where, errors)
+	_check_bool(payload, "declined", where, errors)
+	var declined: Variant = payload.get("declined", false)
+	if typeof(declined) != TYPE_BOOL:
+		return
+	if payload.has("skill_id") == declined:
+		errors.append("%s: names either skill_id or declined, never both and never neither" % where)
 
 
 ## Returns true whenever doc is a Dictionary, even if required-key errors were
