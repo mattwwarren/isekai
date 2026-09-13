@@ -37,7 +37,7 @@ func test_death_drops_a_body_holding_the_carried_currency() -> void:
 	_player.carried_currency = 42
 	_player.global_position = Vector2(120.0, -40.0)
 
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 
 	assert_bool(_player.is_dead).is_true()
 	(
@@ -58,7 +58,7 @@ func test_death_drops_a_body_holding_the_carried_currency() -> void:
 ## shown above it, not an invisible trigger box.
 func test_a_dropped_body_draws_a_flattened_rect_with_the_currency_above_it() -> void:
 	_player.carried_currency = 42
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).override_failure_message("no body was dropped").is_true()
@@ -99,12 +99,12 @@ func test_a_dropped_body_draws_a_flattened_rect_with_the_currency_above_it() -> 
 ## `test_two_players_deaths_do_not_free_each_others_bodies` below.)
 func test_a_second_death_replaces_the_first_body() -> void:
 	_player.carried_currency = 10
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 
 	_player.carried_currency = 25
 	_player.global_position = Vector2(80.0, 0.0)
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await get_tree().process_frame
 
 	var corpses := _corpses()
@@ -130,11 +130,11 @@ func test_two_players_deaths_do_not_free_each_others_bodies() -> void:
 	_arena.actors.add_child(other, true)
 
 	_player.carried_currency = 12
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 
 	other.carried_currency = 33
-	_arena.handle_death(other)
+	_arena.game_over.handle_death(other)
 	await get_tree().process_frame
 
 	var mine := _arena.corpse_ledger.recoverable_body(_player.actor_id)
@@ -166,7 +166,7 @@ func test_touching_someone_elses_body_does_not_steal_it() -> void:
 	_arena.actors.add_child(other, true)
 
 	_player.carried_currency = 50
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
 	if corpse == null:
@@ -196,7 +196,7 @@ func test_the_warp_home_waits_out_the_death_delay() -> void:
 	_player.hp = 0.0
 	_player.will = 10.0
 
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 
 	assert_bool(_player.is_dead).is_true()
 	(
@@ -219,7 +219,7 @@ func test_the_warp_home_waits_out_the_death_delay() -> void:
 func test_a_death_before_any_checkpoint_sends_the_player_to_the_entry_room() -> void:
 	_player.global_position = Vector2(300.0, 200.0)
 
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 
 	assert_vector(_player.global_position).is_equal_approx(
@@ -235,7 +235,7 @@ func test_dying_on_a_deeper_floor_warps_back_to_the_last_checkpoint() -> void:
 	_player.carried_currency = 30
 	_player.global_position = Vector2(200.0, 60.0)
 
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 
 	assert_int(_arena.floor_index).is_equal(0)
@@ -301,7 +301,7 @@ func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void
 	var victim_id := victim.actor_id
 	victim.take_damage(victim.hp_max * 2.0)
 
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 	_arena.floor_loader.load_floor(1)
 
@@ -320,7 +320,7 @@ func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void
 ## delay is that recovery costs the walk back, not the death itself.
 func test_a_dead_owner_cannot_recover_its_own_body_during_the_death_delay() -> void:
 	_player.carried_currency = 20
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
@@ -344,7 +344,7 @@ func test_a_dead_owner_cannot_recover_its_own_body_during_the_death_delay() -> v
 ## come back, not just wake up on top of it (#96).
 func test_respawning_onto_your_own_corpse_does_not_recover_it() -> void:
 	_player.carried_currency = 15
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
@@ -370,7 +370,7 @@ func test_respawning_onto_your_own_corpse_does_not_recover_it() -> void:
 ## direct `touch()` call.
 func test_leaving_and_returning_to_your_own_corpse_recovers_it() -> void:
 	_player.carried_currency = 15
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
@@ -403,7 +403,7 @@ func test_recovering_your_own_corpse_from_a_distant_respawn_needs_no_leave_and_r
 	_player.carried_currency = 18
 	_player.global_position = Vector2(200.0, 60.0)
 
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
@@ -435,7 +435,7 @@ func test_touching_the_body_returns_the_currency_it_holds() -> void:
 	_checkpoint().touch(_player)
 	_player.carried_currency = 17
 	_player.global_position = Vector2(200.0, 60.0)
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 	# `_finish_death()`'s own comment: `physics_frame` fires *before* the step, so
 	# a lone await resumes ahead of `Arena._physics_process` -- pairing it with
@@ -469,7 +469,7 @@ func test_a_death_a_distribution_and_a_corpse_recovery_chain_together() -> void:
 	_player.carried_currency = 40
 	_player.global_position = Vector2(150.0, -20.0)
 
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
@@ -764,7 +764,7 @@ func test_a_death_with_no_oracle_still_sends_the_player_home() -> void:
 	_checkpoint().touch(_player)
 	_player.global_position = Vector2(250.0, 0.0)
 
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	await _finish_death()
 
 	assert_int(_arena.decay_client.unconfigured_skips).is_equal(1)
@@ -818,7 +818,7 @@ func _retire_floors() -> void:
 ## once resumes ahead of `Arena._physics_process`. The second await carries the
 ## whole frame, deferred frees included.
 func _finish_death() -> void:
-	_arena.death_deadline_ms = Time.get_ticks_msec() - 1
+	_arena.game_over.death_deadline_ms = Time.get_ticks_msec() - 1
 	await get_tree().physics_frame
 	await get_tree().process_frame
 

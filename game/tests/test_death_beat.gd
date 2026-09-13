@@ -41,7 +41,7 @@ func test_a_dead_player_is_not_targetable() -> void:
 		. is_true()
 	)
 
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 
 	(
 		assert_bool(_player.is_targetable())
@@ -60,7 +60,7 @@ func test_a_dead_players_target_search_excludes_it() -> void:
 		. is_true()
 	)
 
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 
 	(
 		assert_bool(_enemy.nearest_peer_in_range(reach) == _player)
@@ -73,7 +73,7 @@ func test_a_dead_players_target_search_excludes_it() -> void:
 ## cached before the killing blow -- so the target search dropping the corpse
 ## is not enough on its own. The verb itself has to refuse the stale reference.
 func test_no_verb_resolves_against_a_dead_player_with_a_stale_target() -> void:
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 	var hp_before := _player.hp
 
 	var outcome := _enemy_resolves("strike", {"target": _player, "shape": Attack.SHAPE_SWING})
@@ -90,7 +90,7 @@ func test_no_verb_resolves_against_a_dead_player_with_a_stale_target() -> void:
 ## names its target by path, so a corpse refused by reference but still
 ## reachable by path would go on collecting attention lines.
 func test_observe_fails_against_a_dead_player_by_path() -> void:
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 
 	var outcome := _enemy_resolves("observe", {"target_path": _player.get_path()})
 
@@ -110,7 +110,7 @@ func test_observe_fails_against_a_dead_player_by_path() -> void:
 ## a witness. A corpse witnessing the fight it just left would go on feeding the
 ## oracle observations from a body that is not there.
 func test_a_dead_player_is_not_an_observer_of_a_nearby_event() -> void:
-	_arena.handle_death(_player)
+	_arena.game_over.handle_death(_player)
 
 	var observers := _enemy_observers("dodge", {})
 

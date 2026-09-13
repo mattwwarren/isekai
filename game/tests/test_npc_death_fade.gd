@@ -351,7 +351,7 @@ func _settle() -> void:
 ## it once resumes ahead of `Arena._physics_process`; the second await carries
 ## the whole frame, deferred frees included.
 func _finish_fade() -> void:
-	for actor: Actor in _arena._dying_non_players:
+	for actor: Actor in _arena.game_over._dying_non_players:
 		actor.death_fade_elapsed_ms = actor.death_fade_ms()
 	await get_tree().physics_frame
 	await get_tree().process_frame

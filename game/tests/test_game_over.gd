@@ -32,7 +32,7 @@ func test_a_positive_debt_with_no_skills_ends_the_run() -> void:
 	)
 
 	assert_bool(_player.is_game_over).is_true()
-	assert_str(_player.game_over_reason).is_equal(Arena.GAME_OVER_NO_SACRIFICE)
+	assert_str(_player.game_over_reason).is_equal(GameOverFlow.GAME_OVER_NO_SACRIFICE)
 	assert_bool(_arena.run_state.is_active()).is_false()
 	assert_bool(_arena.evaluate_floor_clear()).is_false()
 	assert_bool(_player.is_targetable()).is_false()
@@ -65,7 +65,7 @@ func test_game_over_screen_is_terminal_and_offers_a_new_run() -> void:
 	add_child(auto_free(layer))
 	var screen := GameOverScreen.new()
 	layer.add_child(auto_free(screen))
-	screen.open(null, Arena.GAME_OVER_NO_SACRIFICE, 3)
+	screen.open(null, GameOverFlow.GAME_OVER_NO_SACRIFICE, 3)
 
 	assert_bool(screen.is_open()).is_true()
 	var panel := screen.get_node_or_null("Panel") as ColorRect

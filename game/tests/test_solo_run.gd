@@ -228,7 +228,7 @@ func test_rebirth_can_trade_an_llm_skill_for_a_return() -> void:
 		)
 	)
 
-	assert_bool(_arena.run_state.rebirth(player, "skill:rebirth")).is_true()
+	assert_bool(_arena.run_rebirth.rebirth(player, "skill:rebirth")).is_true()
 	var skill: Dictionary = SkillLedger.skills_for(player.actor_id)[0]
 	assert_float(skill["proficiency"]).is_equal_approx(25.0, 0.001)
 	assert_int(_arena.run_state.rebirths).is_equal(1)
@@ -237,8 +237,8 @@ func test_rebirth_can_trade_an_llm_skill_for_a_return() -> void:
 func test_active_run_opens_rebirth_choices_and_returns_with_a_scar() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:rebirth-ui"))
 	_arena.actors.add_child(player, true)
-	_arena.handle_death(player)
-	_arena.death_deadline_ms = Time.get_ticks_msec() - 1
+	_arena.game_over.handle_death(player)
+	_arena.game_over.death_deadline_ms = Time.get_ticks_msec() - 1
 	await get_tree().physics_frame
 	await get_tree().process_frame
 
@@ -247,6 +247,6 @@ func test_active_run_opens_rebirth_choices_and_returns_with_a_scar() -> void:
 	if screen == null:
 		return
 	assert_bool(screen.is_open()).is_true()
-	assert_bool(_arena.complete_rebirth(player, "scar")).is_true()
+	assert_bool(_arena.game_over.complete_rebirth(player, "scar")).is_true()
 	assert_bool(player.is_dead).is_false()
 	assert_int(_arena.run_state.scars).is_equal(1)

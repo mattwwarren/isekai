@@ -52,7 +52,7 @@ func test_the_nearest_named_npc_opens_a_local_conversation_screen() -> void:
 
 
 func test_a_far_npc_is_not_a_conversation_target() -> void:
-	_npc.global_position = Vector2(Arena.CONVERSATION_RANGE_PX + _player.half_extent() + _npc.half_extent() + 1.0, 0.0)
+	_npc.global_position = Vector2(ConversationFlow.CONVERSATION_RANGE_PX + _player.half_extent() + _npc.half_extent() + 1.0, 0.0)
 
 	assert_object(_player.nearest_conversation_target()).is_null()
 	assert_bool(_player.open_conversation()).is_false()

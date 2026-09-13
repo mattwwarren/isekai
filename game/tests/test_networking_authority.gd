@@ -216,8 +216,8 @@ func test_a_remote_player_chooses_rebirth_instead_of_receiving_an_automatic_scar
 	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
-	_net.server_arena.handle_death(server_actor)
-	_net.server_arena._open_rebirth_choices()
+	_net.server_arena.game_over.handle_death(server_actor)
+	_net.server_arena.game_over._open_rebirth_choices()
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	await _net.pump_until(
 		func() -> bool:
@@ -246,11 +246,11 @@ func test_game_over_state_reaches_a_remote_player() -> void:
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 
-	_net.server_arena.end_game(server_actor)
+	_net.server_arena.game_over.end_game(server_actor)
 	await _net.pump_until(func() -> bool: return client_actor.is_game_over)
 
 	assert_bool(client_actor.is_game_over).is_true()
-	assert_str(client_actor.game_over_reason).is_equal(Arena.GAME_OVER_NO_SACRIFICE)
+	assert_str(client_actor.game_over_reason).is_equal(GameOverFlow.GAME_OVER_NO_SACRIFICE)
 	assert_bool(_net.client_arena.run_state.is_active()).is_false()
 	await _net.pump_until(
 		func() -> bool:
