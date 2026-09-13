@@ -88,7 +88,9 @@ func submit_text() -> bool:
 		_set_controls_disabled(false)
 		_set_status("No arena is connected.")
 		return false
-	arena.request_conversation.rpc_id(1, player.actor_id, _npc.actor_id, message, _pending_request_id)
+	arena.request_conversation.rpc_id(
+		1, player.actor_id, _npc.actor_id, message, _pending_request_id
+	)
 	return true
 
 
@@ -113,7 +115,9 @@ func receive_result(
 	var copied: Array[Dictionary] = []
 	for entry: Variant in history:
 		if entry is Dictionary:
-			copied.append({"role": String(entry.get("role", "")), "content": String(entry.get("content", ""))})
+			copied.append(
+				{"role": String(entry.get("role", "")), "content": String(entry.get("content", ""))}
+			)
 	if copied.is_empty() and not response.is_empty():
 		copied = _history.duplicate(true)
 		copied.append({"role": "npc", "content": response})
@@ -167,7 +171,9 @@ func _rebuild() -> void:
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_panel)
 
-	var title := _label(_npc.persona_name if not _npc.persona_name.is_empty() else "NPC", 28, NPC_COLOR)
+	var title := _label(
+		_npc.persona_name if not _npc.persona_name.is_empty() else "NPC", 28, NPC_COLOR
+	)
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 38.0)
 	_panel.add_child(title)
