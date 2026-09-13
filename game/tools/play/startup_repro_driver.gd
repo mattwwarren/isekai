@@ -166,7 +166,7 @@ func _trace(label: String) -> void:
 		print("PLAY_REPRO %s player=missing arena=missing" % label)
 		return
 	var camera := _player.get_node_or_null("Camera2D") as Camera2D
-	var room := _player._room_rect_px()
+	var room := _player.camera_rig._room_rect_px()
 	var floor_rect := _arena.floor_state.floor_rect
 	var camera_center := camera.get_screen_center_position() if camera != null else Vector2.INF
 	var camera_zoom := camera.zoom if camera != null else Vector2.ZERO
