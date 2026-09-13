@@ -58,6 +58,10 @@ func is_open() -> bool:
 	return visible
 
 
+func current_event() -> Dictionary:
+	return _event.duplicate(true)
+
+
 func choices() -> Array:
 	var out: Array = []
 	for button: Button in _buttons.values():

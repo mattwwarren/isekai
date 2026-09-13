@@ -115,6 +115,7 @@ func test_bot_arguments_default_to_no_bot() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]))
 	assert_str(parsed["bot"]).is_equal("")
 	assert_int(parsed["bot_frames"]).is_equal(GameBootstrap.DEFAULT_BOT_FRAMES)
+	assert_bool(parsed["bot_frames_explicit"]).is_false()
 	assert_int(parsed["bot_seed"]).is_equal(GameBootstrap.DEFAULT_BOT_SEED)
 
 
@@ -136,7 +137,21 @@ func test_bot_arguments_are_parsed() -> void:
 	)
 	assert_str(parsed["bot"]).is_equal("dodge")
 	assert_int(parsed["bot_frames"]).is_equal(900)
+	assert_bool(parsed["bot_frames_explicit"]).is_true()
 	assert_int(parsed["bot_seed"]).is_equal(7)
+
+
+func test_full_run_bot_arguments_include_a_bounded_floor_count() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--bot=full-run", "--run-floors=5"])
+	)
+	assert_str(parsed["bot"]).is_equal(GameBootstrap.FULL_RUN_BOT)
+	assert_int(parsed["run_floors"]).is_equal(5)
+
+
+func test_run_floor_count_is_clamped_to_one() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--run-floors=0"]))
+	assert_int(parsed["run_floors"]).is_equal(1)
 
 
 ## `--bot-frames=` and `--bot-seed=` both begin with `--bot`, the same prefix

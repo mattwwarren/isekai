@@ -4,7 +4,6 @@ extends FloorTrigger
 ## The way down, and the only one. Built in code by `Arena._place_triggers` at
 ## the boss room's centre; the trigger scaffolding itself is `FloorTrigger`'s.
 
-
 ## Descent is the authority's call like every other floor-state decision
 ## (D-AUTH) — a client that decided it had descended would be announcing a floor
 ## the server has not built.
@@ -12,8 +11,27 @@ extends FloorTrigger
 ## Returns whether the touch actually descended: while anything hostile still
 ## stands the stairs are inert, because the floor's ending is the fight, not the
 ## walk to the door.
+var _descended := false
+
+
+## A player can arrive before the last hostile falls. Polling the overlap after
+## the clear keeps the stairs usable without requiring the player to step away
+## and back into the one-tile trigger, and gives headless gameplay drivers the
+## same interaction a human gets by standing on the exit.
+func _physics_process(_delta: float) -> void:
+	if _descended or not is_inside_tree() or not is_multiplayer_authority():
+		return
+	var arena := Arena.containing(self)
+	if arena == null or not arena.is_floor_cleared():
+		return
+	for body: Node2D in get_overlapping_bodies():
+		if touch(body):
+			_descended = true
+			return
+
+
 func touch(body: Node2D) -> bool:
-	if not is_multiplayer_authority():
+	if not is_inside_tree() or not is_multiplayer_authority():
 		return false
 	if not body is PlayerActor:
 		return false
