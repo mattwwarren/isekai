@@ -150,6 +150,26 @@ class ExtractLocalStepsTests(TmpFileTestCase):
         self.assertEqual(steps, {"fixture": ["Step One", "Step Two", "Extra Step"]})
 
 
+class IterRunStepCallsTests(TmpFileTestCase):
+    """Shared generator both extract_local_steps and
+    extract_game_gd_selection_commands consume (isekai#144 fix-cycle-2
+    SHOULD_FIX)."""
+
+    def test_yields_job_label_line_tuples_ignoring_comments(self) -> None:
+        ci_local_sh = self.write("ci-local.sh", FIXTURE_CI_LOCAL_MATCHED)
+
+        calls = list(ci_step_parity._iter_run_step_calls(ci_local_sh))
+
+        self.assertEqual(
+            calls,
+            [
+                ("fixture", "Step One", 'run_step fixture "Step One" -- echo one'),
+                ("fixture", "Step Two", 'run_step fixture "Step Two" -- echo two'),
+                ("fixture", "Extra Step", 'run_step fixture "Extra Step" -- echo extra'),
+            ],
+        )
+
+
 class DiffJobStepsTests(unittest.TestCase):
     def test_none_when_matched(self) -> None:
         with mock.patch.dict(ci_step_parity.EXTRA_LOCAL_STEPS, FIXTURE_EXTRA, clear=True):

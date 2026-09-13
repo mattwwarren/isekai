@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import yaml
@@ -66,14 +67,20 @@ def extract_ci_yaml_steps(ci_yaml_path: Path, jobs: tuple[str, ...] = DEFAULT_JO
     return result
 
 
-def extract_local_steps(ci_local_sh_path: Path) -> dict[str, list[str]]:
-    """Ordered step labels per job from `run_step <job> "<label>"` call sites."""
-    result: dict[str, list[str]] = {}
-    for line in ci_local_sh_path.read_text().splitlines():
+def _iter_run_step_calls(path: Path) -> Iterator[tuple[str, str, str]]:
+    """Yields `(job, label, line)` for each `run_step <job> "<label>"` call site."""
+    for line in path.read_text().splitlines():
         match = _RUN_STEP_RE.match(line)
         if match is None:
             continue
         job, label = match.group(1), match.group(2)
+        yield job, label, line
+
+
+def extract_local_steps(ci_local_sh_path: Path) -> dict[str, list[str]]:
+    """Ordered step labels per job from `run_step <job> "<label>"` call sites."""
+    result: dict[str, list[str]] = {}
+    for job, label, _line in _iter_run_step_calls(ci_local_sh_path):
         result.setdefault(job, []).append(label)
     return result
 
@@ -90,11 +97,7 @@ def extract_game_gd_selection_commands(
     shell parsing.
     """
     result: dict[str, str] = {}
-    for line in ci_local_sh_path.read_text().splitlines():
-        match = _RUN_STEP_RE.match(line)
-        if match is None:
-            continue
-        job, label = match.group(1), match.group(2)
+    for job, label, line in _iter_run_step_calls(ci_local_sh_path):
         if job != "game" or label not in labels:
             continue
         result[label] = line.strip().removesuffix("&&").strip()
