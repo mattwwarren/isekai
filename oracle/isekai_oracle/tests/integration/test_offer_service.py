@@ -13,6 +13,7 @@ D-LLM: every client below is a stub. No test reaches a model.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable
@@ -25,6 +26,7 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import Verb
+from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
@@ -396,3 +398,32 @@ class TestChoice:
         by_id = {job.id: job for job in await _jobs(session, "offer:closed")}
         assert by_id[chosen.id].status == JobStatus.GRANTED
         assert by_id[other.id].status == JobStatus.DECLINED
+
+    @pytest.mark.asyncio
+    async def test_two_concurrent_choices_grant_exactly_one(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Two genuinely concurrent resolutions, each requesting a different candidate.
+
+        The sequential ``test_choosing_twice_grants_once`` above proves the
+        idempotency guard works on retry, not that the lock actually keeps two
+        overlapping transactions from each reading "not yet resolved" and
+        granting different candidates -- this is the race that guard cannot
+        reach. Kill-check: comment out ``_lock_offer``'s call in
+        ``resolve_offer_choice`` and this goes red (both candidates ``GRANTED``,
+        or a lost update leaving neither in a terminal state).
+        """
+        actor = actor_factory()
+        chosen, other = await self._offer_two(session, actor, "offer:race", monkeypatch)
+
+        async def choose(skill_id: str | None) -> None:
+            async with db_session.async_session_maker() as other_session:
+                await offer_service.resolve_offer_choice(
+                    other_session, offer_id="offer:race", skill_id=skill_id, declined=False
+                )
+
+        await asyncio.gather(choose(chosen.skill_id), choose(other.skill_id))
+
+        by_id = {job.id: job for job in await _jobs(session, "offer:race")}
+        assert {by_id[chosen.id].status, by_id[other.id].status} == {JobStatus.GRANTED, JobStatus.DECLINED}
+        assert await _skill_count(session, actor) == 1
