@@ -47,6 +47,34 @@ func test_start_bot_spawns_a_dodge_bot_wired_from_parsed_arguments() -> void:
 	bootstrap.free()
 
 
+func test_start_bot_spawns_the_full_run_bot_with_its_floor_bound() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var bootstrap: GameBootstrap = GameBootstrap.new()
+	_net.server_root.add_child(bootstrap)
+	bootstrap.arena = _net.server_arena
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--bot=full-run", "--bot-frames=90", "--run-floors=4"])
+	)
+
+	bootstrap._start_bot(parsed)
+
+	var bot := bootstrap.get_node_or_null("FullRunBot") as FullRunBot
+	(
+		assert_object(bot)
+		. override_failure_message("--bot=full-run did not add a FullRunBot child")
+		. is_not_null()
+	)
+	if bot == null:
+		bootstrap.free()
+		return
+	assert_object(bot.actor).is_not_null()
+	assert_int(bot.frame_count).is_equal(90)
+	assert_int(bot.seed_value).is_equal(GameBootstrap.DEFAULT_BOT_SEED)
+	assert_int(bot.floors_to_clear).is_equal(4)
+	bootstrap.free()
+
+
 ## The prefix hazard `--bot-frames=`/`--bot-seed=` are guarded against on the
 ## parse side; this is the wiring side's own guard, for a name the build does
 ## not recognise at all.

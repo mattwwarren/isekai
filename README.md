@@ -121,6 +121,26 @@ decay but the player has no skill left to sacrifice, the run ends on a game-over
 screen with a new-run restart. The offline path is the fast mechanics
 playground and never calls a model.
 
+To play a bounded run as an integration test, use the deterministic strong-arm
+bot. It walks the generated room graph, fights with the real strike verb,
+chooses strength when affordable, resolves events, reaches the stairs, and
+loads the next floor:
+
+```
+scripts/gameplay-test.sh
+```
+
+The script starts at generated floor 3, clears one floor for two seeds, and
+replays each seed to compare the deterministic route and choices. Adjust the
+scope without changing the game code, for example:
+
+```
+START_FLOOR=0 RUN_FLOORS=3 SEEDS="42" scripts/gameplay-test.sh
+```
+
+`REPLAY=0` runs each seed once. Conversation remains a separate recorded-oracle
+test because free-form model output is not a deterministic gameplay action.
+
 ## Export a build
 
 `game/export_presets.cfg` contains Linux x86_64, Windows x86_64, and Android

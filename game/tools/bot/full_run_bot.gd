@@ -1,0 +1,661 @@
+class_name FullRunBot
+extends Node
+
+## A deterministic, bounded player for the game's integration path.
+##
+## This is intentionally a policy bot rather than a test-only shortcut. It
+## walks the room graph using the geometry `FloorBuilder` produced, attacks
+## through `PlayerActor.request_battle_action()`, accepts the real event and
+## level-up screens, and lets stairs perform the floor transition. The current
+## policy is deliberately blunt: visit every room, spend every legal fight on
+## strike, and prefer the strength upgrade. That is the useful assertion for
+## this slice of the game — the run can be completed by a reproducible path
+## even while conversation remains a separate, model-backed test surface.
+
+const DEFAULT_FRAMES := 18000
+const DEFAULT_SEED := 1
+const DEFAULT_FLOORS := 3
+const ROOM_EPSILON_PX := 64.0
+const TRIGGER_EPSILON_PX := 36.0
+const AXIS_TIE_PX := 8.0
+const DODGE_LEAD_MS := 180.0
+
+const MOVE_ACTIONS: Array[String] = [
+	"move_left",
+	"move_right",
+	"move_up",
+	"move_down",
+]
+
+var actor: PlayerActor = null
+var frame_count := DEFAULT_FRAMES
+var seed_value := DEFAULT_SEED
+var floors_to_clear := DEFAULT_FLOORS
+
+var _rng := RandomNumberGenerator.new()
+var _frame := 0
+var _arena: Arena = null
+var _start_floor := -1
+var _last_floor := -1
+var _target_rooms: Array[String] = []
+var _target_index := 0
+var _route: Array[String] = []
+var _route_index := 0
+var _bot_room_id := ""
+var _boss_room_id := ""
+var _cleared_floors: Dictionary = {}
+var _floors_cleared := 0
+var _final_clear_floor := -1
+var _events_completed := 0
+var _level_ups := 0
+var _deaths := 0
+var _path: Array[String] = []
+var _upgrades: Array[String] = []
+var _event_choices: Array[String] = []
+var _was_dead := false
+var _finished := false
+
+
+func _ready() -> void:
+	_rng.seed = seed_value
+	floors_to_clear = maxi(1, floors_to_clear)
+
+
+func _process(_delta: float) -> void:
+	if _finished:
+		return
+	_frame += 1
+	if _frame > frame_count:
+		_finish(false, "timeout")
+		return
+	if not _prepare_frame():
+		return
+	_observe_floor_clears()
+	_print_progress()
+	if actor.is_game_over:
+		_finish(false, "game-over:%s" % actor.game_over_reason)
+		return
+	_play_frame()
+
+
+func _prepare_frame() -> bool:
+	if actor == null:
+		_finish(false, "no-player")
+		return false
+	_arena = Arena.containing(actor)
+	if _arena == null:
+		_finish(false, "no-arena")
+		return false
+	if _start_floor < 0:
+		_start_floor = _arena.floor_index
+	if not _arena.is_floor_loaded():
+		_release_movement()
+		return false
+	if _arena.floor_index != _last_floor:
+		_begin_floor()
+	return true
+
+
+func _print_progress() -> void:
+	if _frame % 120 != 0:
+		return
+	print(
+		(
+			"FULL_RUN_PROGRESS frame=%d floor=%d pos=%s hp=%.1f pending=%d target=%s waypoint=%s"
+			% [
+				_frame,
+				_arena.floor_index,
+				str(actor.global_position),
+				actor.hp,
+				_arena.run_state.pending_level_ups,
+				_target_rooms[_target_index] if _target_index < _target_rooms.size() else "done",
+				_route[_route_index] if _route_index < _route.size() else "done",
+			]
+		)
+	)
+
+
+func _play_frame() -> void:
+	if actor.is_dead:
+		_was_dead = true
+		_release_movement()
+		_choose_rebirth()
+		return
+	if _was_dead:
+		_was_dead = false
+		_replan_from_current_position()
+	if _handle_level_up():
+		_release_movement()
+		return
+	if _handle_event_screen():
+		_release_movement()
+		return
+	if _floors_cleared >= floors_to_clear:
+		# A clear is not the end of the playable path: make the bot actually
+		# reach the boss-room exit so the integration run covers stairs and floor
+		# loading too. If the trigger already loaded the next floor, the clear has
+		# necessarily completed its descent and the bounded run can finish.
+		if _arena.floor_index != _final_clear_floor:
+			_finish(true, "floors-cleared")
+		else:
+			_walk_to_stairs()
+		return
+	if _arena.is_floor_cleared():
+		_walk_to_stairs()
+		return
+	_play_current_floor()
+
+
+## The room path is a pure graph walk. It first uses the tree edges whose
+## centers the builder placed in a straight line; loop edges are kept as a
+## fallback for hand-authored documents whose embedding does not expose that
+## invariant. This means generated floors provide enough information to play
+## without hard-coding their room count or layout.
+static func room_route(
+	floor_doc: Dictionary, room_centers: Dictionary, start_id: String, goal_id: String
+) -> Array[String]:
+	if start_id.is_empty() or goal_id.is_empty() or not room_centers.has(start_id):
+		return []
+	if not room_centers.has(goal_id):
+		return []
+	if start_id == goal_id:
+		return [start_id]
+	var aligned := _room_adjacency(floor_doc, room_centers, true)
+	var route := _bfs(aligned, start_id, goal_id)
+	if not route.is_empty():
+		return route
+	return _bfs(_room_adjacency(floor_doc, room_centers, false), start_id, goal_id)
+
+
+## The policy visits the entry, every non-boss room in document order, then the
+## boss. Walking every room is intentionally a little wasteful: it verifies
+## that a generated floor's graph, corridors, spawns, events and ending are all
+## reachable without embedding a second list of expected rooms in CI.
+static func run_room_ids(floor_doc: Dictionary) -> Array[String]:
+	var entry_id := ""
+	var boss_id := String((floor_doc.get("boss", {}) as Dictionary).get("room", ""))
+	var ordinary: Array[String] = []
+	for room: Dictionary in floor_doc.get("rooms", []):
+		var room_id := String(room.get("id", ""))
+		if room_id.is_empty():
+			continue
+		if String(room.get("kind", "")) == FloorState.ENTRY_ROOM_KIND:
+			entry_id = room_id
+		elif room_id != boss_id:
+			ordinary.append(room_id)
+	var result: Array[String] = []
+	if not entry_id.is_empty():
+		result.append(entry_id)
+	result.append_array(ordinary)
+	if not boss_id.is_empty() and not result.has(boss_id):
+		result.append(boss_id)
+	return result
+
+
+## Select the strength branch when it is actually legal, otherwise take the
+## first affordable option. Shop choices arrive before the first floor reward,
+## so a strong-arm bot must be able to leave a shop rather than deadlock on a
+## choice it cannot pay for.
+static func preferred_choice(choices: Array, points: int, embers: int) -> String:
+	var fallback := ""
+	for choice: Dictionary in choices:
+		var id := String(choice.get("id", ""))
+		if fallback.is_empty():
+			fallback = id
+		var affordable := (
+			points >= int(choice.get("cost_points", 0))
+			and embers >= int(choice.get("cost_embers", 0))
+		)
+		if affordable and String(choice.get("category", "")) == "strength":
+			return id
+	for choice: Dictionary in choices:
+		var affordable := (
+			points >= int(choice.get("cost_points", 0))
+			and embers >= int(choice.get("cost_embers", 0))
+		)
+		if affordable:
+			return String(choice.get("id", ""))
+	return fallback
+
+
+func _begin_floor() -> void:
+	_last_floor = _arena.floor_index
+	_boss_room_id = String(
+		(_arena.floor_state.floor_doc.get("boss", {}) as Dictionary).get("room", "")
+	)
+	_target_rooms = run_room_ids(_arena.floor_state.floor_doc)
+	_target_index = 0
+	_route.clear()
+	_route_index = 0
+	_bot_room_id = _entry_room_id()
+	_path.append("floor:%d" % _arena.floor_index)
+	print(
+		(
+			"FULL_RUN_FLOOR floor=%d rooms=%d boss=%s"
+			% [_arena.floor_index, _target_rooms.size(), _boss_room_id]
+		)
+	)
+	_replan_from_current_position()
+
+
+func _replan_from_current_position() -> void:
+	if _arena == null or _target_rooms.is_empty():
+		return
+	var nearest := _nearest_room_id(actor.global_position)
+	if not nearest.is_empty():
+		_bot_room_id = nearest
+	_route.clear()
+	_route_index = 0
+
+
+func _play_current_floor() -> void:
+	if _target_index >= _target_rooms.size():
+		# The room list is exhaustive. If something is still standing, route to
+		# its room rather than silently declaring a generated floor unplayable.
+		var remaining := _nearest_hostile()
+		if remaining != null:
+			var room_id := _room_for_position(remaining.global_position)
+			if not room_id.is_empty():
+				_target_rooms.append(room_id)
+				_route.clear()
+				_route_index = 0
+				return
+		_finish(false, "floor-not-clear")
+		return
+	var target_room := _target_rooms[_target_index]
+	if _route.is_empty() or String(_route.back()) != target_room:
+		_set_route_to(target_room)
+		if _route.is_empty():
+			_finish(false, "no-route:%s:%s" % [_bot_room_id, target_room])
+			return
+	if not _walk_route():
+		# A hostile can stand at an intermediate doorway, not only in the room
+		# being targeted. Clear a reachable blocker while the route is incomplete;
+		# this does not turn the bot into a room-wide sweep because the target must
+		# already be inside the real strike range.
+		var nearby_enemy := _nearest_hostile_in_range()
+		if nearby_enemy != null:
+			_fight(nearby_enemy)
+		return
+
+	var enemy := _hostile_in_room(target_room)
+	if enemy != null:
+		_fight(enemy)
+		return
+	var event := _unclaimed_event_in_room(target_room)
+	if not event.is_empty():
+		if not _at_trigger(target_room):
+			_drive_to(_arena.floor_state.room_centers[target_room])
+		else:
+			# RunEventTrigger polls the real Area2D. Hold still for it to open the
+			# real screen on the next physics pass.
+			_release_movement()
+		return
+	if _target_index < _target_rooms.size() and _at_room(target_room):
+		_record_room(target_room)
+		_target_index += 1
+		_route.clear()
+		_route_index = 0
+
+
+func _walk_to_stairs() -> void:
+	if _boss_room_id.is_empty():
+		_finish(false, "floor-clear-without-boss")
+		return
+	if _route.is_empty() or String(_route.back()) != _boss_room_id:
+		_set_route_to(_boss_room_id)
+		if _route.is_empty():
+			_finish(false, "no-stairs-route:%s" % _boss_room_id)
+			return
+	if not _walk_route():
+		return
+	var stairs_center: Vector2 = _arena.floor_state.room_centers.get(_boss_room_id, Vector2.ZERO)
+	if actor.global_position.distance_to(stairs_center) > TRIGGER_EPSILON_PX:
+		_drive_to(stairs_center)
+	else:
+		_release_movement()
+
+
+func _walk_route() -> bool:
+	if _route_index >= _route.size():
+		return true
+	var waypoint := String(_route[_route_index])
+	var center: Vector2 = _arena.floor_state.room_centers.get(waypoint, Vector2.ZERO)
+	if not _at_room(waypoint):
+		_drive_to(center)
+		return false
+	_bot_room_id = waypoint
+	if not _path.has("%d:%s" % [_arena.floor_index, waypoint]):
+		_path.append("%d:%s" % [_arena.floor_index, waypoint])
+	_route_index += 1
+	return _route_index >= _route.size()
+
+
+func _set_route_to(target_room: String) -> void:
+	var start_room := _bot_room_id
+	if start_room.is_empty():
+		start_room = _nearest_room_id(actor.global_position)
+	_route = room_route(
+		_arena.floor_state.floor_doc, _arena.floor_state.room_centers, start_room, target_room
+	)
+	_route_index = 0
+
+
+func _fight(enemy: EnemySquare) -> void:
+	var incoming := _imminent_enemy()
+	if incoming != null:
+		actor.request_battle_action("dodge")
+		return
+	var reach := actor.verb_controller.verb_params.strike.range
+	if actor.edge_distance_to(enemy) <= reach:
+		actor.request_battle_action("strike", enemy)
+		return
+	_drive_to(enemy.global_position)
+
+
+func _handle_level_up() -> bool:
+	if _arena.run_state.pending_level_ups <= 0:
+		return false
+	var choices := _arena.run_state.level_up_choices()
+	var choice_id := preferred_choice(
+		choices, _arena.run_state.upgrade_points, _arena.run_state.embers
+	)
+	if choice_id.is_empty():
+		return true
+	var screen := actor._level_up_screen()
+	var accepted := false
+	if screen != null and screen.is_open():
+		accepted = screen.choose(choice_id)
+	else:
+		# The fallback keeps the headless server usable if a custom player scene
+		# omits the visual layer; the ordinary scene always exercises the screen.
+		accepted = _arena.run_state.choose_level_up(choice_id, actor)
+	if accepted:
+		_level_ups += 1
+		if choice_id != "rest":
+			_upgrades.append(choice_id)
+	return true
+
+
+func _handle_event_screen() -> bool:
+	var screen := actor.run_event_screen()
+	if screen == null or not screen.is_open():
+		return false
+	var event := screen.current_event()
+	if event.is_empty():
+		event = _active_event()
+	if event.is_empty():
+		return true
+	var choices := _arena.run_state.event_choices(event)
+	var choice_id := preferred_choice(
+		choices, _arena.run_state.upgrade_points, _arena.run_state.embers
+	)
+	if choice_id.is_empty():
+		return true
+	if screen.choose(choice_id):
+		_events_completed += 1
+		_event_choices.append(choice_id)
+		return true
+	return true
+
+
+func _choose_rebirth() -> void:
+	var screen := actor.rebirth_screen()
+	if screen == null or not screen.is_open():
+		return
+	var options := _arena.run_state.rebirth_options(actor)
+	var option_id := "scar"
+	for option: Dictionary in options:
+		if String(option.get("id", "")) == "ember":
+			option_id = "ember"
+			break
+	if screen.choose(option_id):
+		_deaths += 1
+
+
+func _observe_floor_clears() -> void:
+	if _arena == null:
+		return
+	for floor_variant: Variant in _arena.run_state.rewarded_floors.keys():
+		var floor := int(floor_variant)
+		if _cleared_floors.has(floor):
+			continue
+		_cleared_floors[floor] = true
+		_floors_cleared += 1
+		if _floors_cleared >= floors_to_clear:
+			_final_clear_floor = floor
+		print("FULL_RUN_CLEAR floor=%d count=%d" % [floor, _floors_cleared])
+
+
+func _at_room(room_id: String) -> bool:
+	var center: Vector2 = _arena.floor_state.room_centers.get(room_id, Vector2.ZERO)
+	return actor.global_position.distance_to(center) <= ROOM_EPSILON_PX
+
+
+func _at_trigger(room_id: String) -> bool:
+	var center: Vector2 = _arena.floor_state.room_centers.get(room_id, Vector2.ZERO)
+	return actor.global_position.distance_to(center) <= TRIGGER_EPSILON_PX
+
+
+func _drive_to(destination: Vector2) -> void:
+	var delta := destination - actor.global_position
+	if delta.length() <= TRIGGER_EPSILON_PX:
+		_release_movement()
+		return
+	var direction := Vector2.ZERO
+	if absf(delta.x) > AXIS_TIE_PX and absf(delta.y) > AXIS_TIE_PX:
+		# Align the smaller offset first. A body that was stopped at a doorway
+		# can be slightly off the corridor's centerline; taking the long axis
+		# first would drive into the wall and wait forever.
+		if absf(delta.x) < absf(delta.y):
+			direction.x = signf(delta.x)
+		else:
+			direction.y = signf(delta.y)
+	elif absf(delta.x) > absf(delta.y) + AXIS_TIE_PX:
+		direction.x = signf(delta.x)
+	elif absf(delta.y) > absf(delta.x) + AXIS_TIE_PX:
+		direction.y = signf(delta.y)
+	else:
+		# A diagonal is only used for a genuine tie. The graph's tree edges are
+		# axis-aligned, so this is mostly a deterministic fallback for a custom
+		# document or a body that was pushed off a corridor by combat.
+		direction = delta.normalized()
+	_release_movement()
+	if direction.x < 0.0:
+		Input.action_press("move_left")
+	elif direction.x > 0.0:
+		Input.action_press("move_right")
+	if direction.y < 0.0:
+		Input.action_press("move_up")
+	elif direction.y > 0.0:
+		Input.action_press("move_down")
+
+
+func _release_movement() -> void:
+	for action in MOVE_ACTIONS:
+		Input.action_release(action)
+
+
+func _hostile_in_room(room_id: String) -> EnemySquare:
+	var rect: Rect2 = _arena.floor_state.room_rects.get(room_id, Rect2())
+	for child in _arena.actors.get_children():
+		if not child is EnemySquare:
+			continue
+		var enemy := child as EnemySquare
+		if enemy.is_targetable() and enemy.disposition_kind() == Actor.DISPOSITION_HOSTILE:
+			if rect.has_point(enemy.global_position):
+				return enemy
+	return null
+
+
+func _nearest_hostile_in_range() -> EnemySquare:
+	var nearest: EnemySquare = null
+	var best := actor.verb_controller.verb_params.strike.range
+	for child in _arena.actors.get_children():
+		if not child is EnemySquare:
+			continue
+		var enemy := child as EnemySquare
+		if not enemy.is_targetable() or enemy.disposition_kind() != Actor.DISPOSITION_HOSTILE:
+			continue
+		var distance := actor.edge_distance_to(enemy)
+		if distance <= best:
+			best = distance
+			nearest = enemy
+	return nearest
+
+
+func _nearest_hostile() -> EnemySquare:
+	var nearest: EnemySquare = null
+	var best := INF
+	for child in _arena.actors.get_children():
+		if not child is EnemySquare:
+			continue
+		var enemy := child as EnemySquare
+		if not enemy.is_targetable() or enemy.disposition_kind() != Actor.DISPOSITION_HOSTILE:
+			continue
+		var distance := actor.global_position.distance_to(enemy.global_position)
+		if distance < best:
+			best = distance
+			nearest = enemy
+	return nearest
+
+
+func _imminent_enemy() -> EnemySquare:
+	for child in _arena.actors.get_children():
+		if not child is EnemySquare:
+			continue
+		var enemy := child as EnemySquare
+		if (
+			enemy.is_targetable()
+			and enemy.disposition_kind() == Actor.DISPOSITION_HOSTILE
+			and enemy.is_telegraphing_at(actor)
+			and enemy.telegraph_remaining_ms() <= DODGE_LEAD_MS
+		):
+			return enemy
+	return null
+
+
+func _unclaimed_event_in_room(room_id: String) -> Dictionary:
+	for event: Dictionary in _arena.floor_state.floor_doc.get("events", []):
+		if String(event.get("room", "")) != room_id:
+			continue
+		if not _arena.run_state.is_event_claimed(String(event.get("id", ""))):
+			return event
+	return {}
+
+
+func _active_event() -> Dictionary:
+	for event: Dictionary in _arena.floor_state.floor_doc.get("events", []):
+		if _arena.run_state.is_event_claimed(String(event.get("id", ""))):
+			continue
+		if _arena.run_state.event_choices(event).size() > 0:
+			return event
+	return {}
+
+
+func _entry_room_id() -> String:
+	for room: Dictionary in _arena.floor_state.floor_doc.get("rooms", []):
+		if String(room.get("kind", "")) == FloorState.ENTRY_ROOM_KIND:
+			return String(room.get("id", ""))
+	return ""
+
+
+func _nearest_room_id(position: Vector2) -> String:
+	var nearest := ""
+	var best := INF
+	for room_id: String in _arena.floor_state.room_centers:
+		var distance: float = position.distance_to(_arena.floor_state.room_centers[room_id])
+		if distance < best:
+			best = distance
+			nearest = room_id
+	return nearest
+
+
+func _room_for_position(position: Vector2) -> String:
+	for room_id: String in _arena.floor_state.room_rects:
+		if (_arena.floor_state.room_rects[room_id] as Rect2).has_point(position):
+			return room_id
+	return _nearest_room_id(position)
+
+
+func _record_room(room_id: String) -> void:
+	var marker := "%d:%s" % [_arena.floor_index, room_id]
+	if not _path.has(marker):
+		_path.append(marker)
+
+
+static func _room_adjacency(
+	floor_doc: Dictionary, centers: Dictionary, aligned_only: bool
+) -> Dictionary:
+	var adjacency: Dictionary = {}
+	for room: Dictionary in floor_doc.get("rooms", []):
+		adjacency[String(room.get("id", ""))] = []
+	for edge: Array in floor_doc.get("edges", []):
+		if edge.size() < 2:
+			continue
+		var left := String(edge[0])
+		var right := String(edge[1])
+		if not centers.has(left) or not centers.has(right):
+			continue
+		if aligned_only:
+			var left_center: Vector2 = centers[left]
+			var right_center: Vector2 = centers[right]
+			if not (
+				is_equal_approx(left_center.x, right_center.x)
+				or is_equal_approx(left_center.y, right_center.y)
+			):
+				continue
+		(adjacency[left] as Array).append(right)
+		(adjacency[right] as Array).append(left)
+	return adjacency
+
+
+static func _bfs(adjacency: Dictionary, start_id: String, goal_id: String) -> Array[String]:
+	if not adjacency.has(start_id) or not adjacency.has(goal_id):
+		return []
+	var queue: Array[String] = [start_id]
+	var previous: Dictionary = {start_id: ""}
+	var head := 0
+	while head < queue.size():
+		var current := queue[head]
+		head += 1
+		if current == goal_id:
+			break
+		for next: String in adjacency.get(current, []):
+			if previous.has(next):
+				continue
+			previous[next] = current
+			queue.append(next)
+	if not previous.has(goal_id):
+		return []
+	var result: Array[String] = []
+	var cursor := goal_id
+	while not cursor.is_empty():
+		result.push_front(cursor)
+		cursor = String(previous[cursor])
+	return result
+
+
+func _finish(success: bool, reason: String) -> void:
+	if _finished:
+		return
+	_finished = true
+	_release_movement()
+	var status := "passed" if success else "failed"
+	var result := {
+		"status": status,
+		"reason": reason,
+		"seed": _arena.run_state.run_seed if _arena != null else 0,
+		"start_floor": _start_floor,
+		"floors": _floors_cleared,
+		"target_floors": floors_to_clear,
+		"deaths": _deaths,
+		"events": _events_completed,
+		"event_choices": _event_choices,
+		"level_ups": _level_ups,
+		"upgrades": _upgrades,
+		"path": _path,
+		"frames": _frame,
+	}
+	print("FULL_RUN_RESULT %s" % JSON.stringify(result))
+	get_tree().quit(0 if success else 1)

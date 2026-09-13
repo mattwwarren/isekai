@@ -112,8 +112,10 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 ### D-SIM — Two simulators with different jobs
 The oracle's balance check is a seeded stat-level Monte Carlo over verb
 parameters, not a spatial replay, and its job is to catch degenerate numbers.
-A Godot headless bot harness exists separately to catch feel, and is a later
-ticket, never a grant gate.
+The Godot headless full-run harness now separately walks the real room graph and
+plays a bounded strong-arm descent to catch spatial reachability, collision,
+combat, event, progression, stairs, and floor-loading regressions. It is a
+mechanics integration gate, never a grant gate.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ## Testing
@@ -121,8 +123,9 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 ### D-TEST — Three test layers
 Python is tested with pytest over the engine against recorded model fixtures.
 Godot is tested with gdUnit4 headless on the official 4.7.2 binary, falling
-back to GUT only if gdUnit4 lacks 4.7 support. The contract layer is tested by
-golden fixtures round-tripped by both sides in CI.
+back to GUT only if gdUnit4 lacks 4.7 support. The gameplay integration script
+also runs the deterministic Godot player over generated floors. The contract
+layer is tested by golden fixtures round-tripped by both sides in CI.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ### D-LLM — One model, recorded in tests

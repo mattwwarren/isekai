@@ -263,7 +263,12 @@ static func wedge_for_input(vector: Vector2) -> String:
 
 
 func is_local_player() -> bool:
-	return multiplayer.has_multiplayer_peer() and multiplayer.get_unique_id() == owner_peer_id
+	# A headless offline run has no ENet peer, but it still has one authoritative
+	# player. Treat that body as local so the same movement, overlays and camera
+	# path are exercised by the sandbox and by the networked listen server.
+	if not multiplayer.has_multiplayer_peer():
+		return is_multiplayer_authority()
+	return multiplayer.get_unique_id() == owner_peer_id
 
 
 func body_color() -> Color:
@@ -882,7 +887,7 @@ func _poll_turn_move() -> bool:
 	return true
 
 
-func request_battle_action(verb: String) -> void:
+func request_battle_action(verb: String, target: Actor = null) -> void:
 	var arena := Arena.containing(self)
 	if is_dead or is_game_over or (arena != null and arena.run_state.pending_level_ups > 0):
 		return
@@ -892,11 +897,14 @@ func request_battle_action(verb: String) -> void:
 	var aim := {}
 	if VerbController.TARGETED_VERBS.has(verb):
 		if multiplayer.has_multiplayer_peer():
-			aim["target_path"] = _aimed_target_path(verb)
+			if target != null:
+				aim["target_path"] = target.get_path()
+			else:
+				aim["target_path"] = _aimed_target_path(verb)
 		else:
 			# Unit fixtures have no SceneMultiplayer path resolver. Keep the same
 			# target query, but pass its object directly to the local authority.
-			aim["target"] = aimed_target_for_verb(verb)
+			aim["target"] = target if target != null else aimed_target_for_verb(verb)
 	if multiplayer.has_multiplayer_peer():
 		verb_controller.request_verb.rpc_id(1, verb, aim)
 	else:
