@@ -360,3 +360,23 @@ class TestChoice:
             )
 
         assert await _skill_count(session, actor) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_request_after_the_choice_is_resolved_is_a_true_noop(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A repeat ``offer_request`` for a closed menu delivers nothing new -- not even an empty, exhausted frame."""
+        actor = actor_factory()
+        chosen, other = await self._offer_two(session, actor, "offer:closed", monkeypatch)
+        await offer_service.resolve_offer_choice(
+            session, offer_id="offer:closed", skill_id=chosen.skill_id, declined=False
+        )
+        _delivered()
+
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:closed", prefetch=False)
+        await _settle()
+
+        assert _delivered() == []
+        by_id = {job.id: job for job in await _jobs(session, "offer:closed")}
+        assert by_id[chosen.id].status == JobStatus.GRANTED
+        assert by_id[other.id].status == JobStatus.DECLINED

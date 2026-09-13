@@ -61,6 +61,10 @@ row to watch."""
 
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
 
+_RESOLVED_STATUSES = frozenset({JobStatus.GRANTED, JobStatus.DECLINED})
+"""A choice already made for this ``offer_id``. Once any candidate lands here,
+the menu is closed and a repeat request has nothing left to do."""
+
 
 async def drain_offers() -> None:
     """Wait for every collection to finish. For shutdown, and for tests that assert on one."""
@@ -74,9 +78,13 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     Safe to repeat. A second request for an ``offer_id`` that already has rows
     re-collects those rows rather than inventing a second set, which is what
     makes a prefetch followed by the real ask cost one round of model calls
-    instead of two.
+    instead of two. A request for an ``offer_id`` whose choice is already
+    resolved (``GRANTED``/``DECLINED``) is a true no-op -- the menu is closed,
+    so there is nothing left to collect or deliver.
     """
     existing = await _candidate_jobs(session, offer_id)
+    if any(job.status in _RESOLVED_STATUSES for job in existing):
+        return
     if existing:
         job_ids = [job.id for job in existing]
     else:
