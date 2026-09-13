@@ -24,6 +24,8 @@ full rationale behind a decision.
   events. Server-authoritative from the first commit (D-AUTH).
 - `viewer/` — browser skill-tree viewer (from `react-template`; not started).
 - `docs/rfcs/` — RFCs in the `cw sprint` format (`TEMPLATE.md`).
+- `docs/lore/` — the world bible. Reference material for screens, personas,
+  and oracle prompts; never a contract, never a gate.
 
 Each subdir keeps its own tooling; nothing at the repo root but docs and
 cross-cutting config.

@@ -29,6 +29,12 @@ const ORACLE_TOKEN_ENV := "ISEKAI_ORACLE_TOKEN"
 const DEFAULT_CONNECT_HOST_SETTING := "isekai/default_connect_host"
 const DEFAULT_CONNECT_PORT_SETTING := "isekai/default_connect_port"
 
+## Set by a tool main before it hands control to `main.tscn` (see
+## `tools/play/play_main.gd`). A static rather than an argument because the
+## drivers cannot add to `OS.get_cmdline_user_args()`, and it has to survive the
+## `change_scene_to_file` that creates this node.
+static var suppress_intro := false
+
 var arena: Arena = null
 
 var _mode := LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
@@ -61,6 +67,9 @@ var _debug_categories: Array = []
 ## starts at a selected floor and `--seed=` makes an offline run reproducible.
 ## `--bot=full-run` (also `--bot=strongarm`) drives a bounded descent through
 ## the actual floor graph; `--run-floors=` controls how many floors it clears.
+##
+## `--skip-intro` drops the opening cards and the First Loan, for a launch that
+## wants the mechanics playground and not the run's first decision.
 static func parse_launch_mode(
 	args: PackedStringArray,
 	environment_token: String = "",
@@ -90,6 +99,7 @@ static func parse_launch_mode(
 		"floor": 0,
 		"turn_based": true,
 		"touch": false,
+		"skip_intro": false,
 	}
 	for arg in args:
 		if arg == "--server":
@@ -133,7 +143,23 @@ static func parse_launch_mode(
 			parsed["turn_based"] = false
 		elif arg == "--touch":
 			parsed["touch"] = true
+		elif arg == "--skip-intro":
+			parsed["skip_intro"] = true
 	return parsed
+
+
+## Whether this launch asks for the First Loan. Pure, and separate from
+## `parse_launch_mode`, because three of the four conditions are not arguments:
+## a scripted body, a headless server with no body at all, and a tool main that
+## needs the game to start moving have nobody to answer the question, and an
+## unanswered modal would hang each of them rather than stopping at a decision.
+static func origin_armed(parsed: Dictionary, suppressed: bool) -> bool:
+	return (
+		not suppressed
+		and not bool(parsed.get("skip_intro", false))
+		and String(parsed.get("bot", "")).is_empty()
+		and int(parsed.get("mode", LaunchMode.HEADLESS_SERVER)) != LaunchMode.HEADLESS_SERVER
+	)
 
 
 static func _parse_endpoint(endpoint: String, into: Dictionary) -> void:
@@ -164,7 +190,7 @@ func _ready() -> void:
 	arena = load(ARENA_SCENE).instantiate()
 	add_child(arena)
 	arena.turn_controller.enabled = bool(parsed["turn_based"])
-	arena.run_state.start_run(int(parsed["run_seed"]))
+	arena.run_state.start_run(int(parsed["run_seed"]), origin_armed(parsed, suppress_intro))
 	arena.floor_index = maxi(0, int(parsed["floor"]))
 	arena.floor_loader.configure(
 		parsed["oracle"], parsed["world"], parsed["oracle_token"], arena.run_state.run_seed

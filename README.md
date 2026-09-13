@@ -9,6 +9,28 @@ and no skill points: the model never invents a verb, only skills and effects
 inside a grammar the oracle validates and balances before anything is granted.
 Social verbs are combat verbs, so the game is beatable without a strike.
 
+## The opening
+
+A launch that has somebody to ask starts on two silent-film cards — *There is
+but one truth. Death is infinite and impermanent.* / *We become one to vanquish
+evil. What we do from now on is entirely our own.* — and then asks for the
+**First Loan**: one leaning (the shape of the body the dead lend you) and one
+borrowed rite (a named figure that is not yours yet). Any press moves a card on;
+the loan is answered with `1`–`6` twice, and `Backspace` goes back to the first
+half.
+
+The leaning spends the first level of an ordinary run upgrade, so the starting
+boost and every later level-up use one vocabulary. The borrowed rite is granted
+as a real skill document through the same validation an oracle grant passes, at
+zero proficiency — it fires only when you make its figure yourself, and only
+reaches its authored strength once you have. See
+[docs/lore/0001-the-one-truth.md](docs/lore/0001-the-one-truth.md) for what any
+of that means, and `contract/origins/shipped.json` for the offer itself.
+
+Add `--skip-intro` to launch straight into the run. A scripted launch — any
+`--bot=`, `--server`, or a tool driver — is never asked, because it has nobody
+to answer with.
+
 ## The controls
 
 - **WASD** — move
@@ -89,6 +111,12 @@ path that exposed the camera issue, add `--repro-drive`.
 If `5174` is already occupied, set `VIEWER_PORT` to a free port before running
 the demo; the viewer now fails loudly instead of silently moving to another
 port while printing the old URL.
+
+Add `--skip-intro` to drop the opening cards and the First Loan:
+
+```
+godot --path game -- --skip-intro --floor=3
+```
 
 `--max-stats` (or its shorter alias `--chaos`) makes every verb free and
 instant, gives strike/social verbs extreme reach and power, makes dodge/parry

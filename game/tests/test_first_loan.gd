@@ -1,0 +1,254 @@
+extends GdUnitTestSuite
+
+## The opening: two silent-film cards, then the First Loan, then the run. The
+## body is frozen across the whole of it, the loan is applied as one decision,
+## and a launch with nobody to answer the question is never asked it.
+
+var _arena: Arena
+var _player: PlayerActor
+
+
+func before_test() -> void:
+	SkillLedger.clear()
+	GameBootstrap.suppress_intro = false
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	# Armed before the body exists, the way a real launch does it: `start_run`
+	# runs in `GameBootstrap._ready()` and the player is spawned after it.
+	_arena.run_state.start_run(20260913, true)
+	_player = auto_free(TestSupport.make_player("player:loan"))
+	_arena.actors.add_child(_player, true)
+
+
+## Both surfaces rebuild their panel in place and hand the old one to
+## `queue_free`, which only runs on an idle frame. A suite that never yields
+## would count every discarded label as an orphan, so one frame is spent here
+## letting the tree finish what the screens asked for.
+func after_test() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	SkillLedger.clear()
+	GameBootstrap.suppress_intro = false
+
+
+func test_the_cards_are_the_two_lines_the_lore_reads() -> void:
+	assert_int(IntroSequence.CARDS.size()).is_equal(2)
+	assert_str(String(IntroSequence.CARDS[0])).is_equal(
+		"There is but one truth.\nDeath is infinite and impermanent."
+	)
+	assert_str(String(IntroSequence.CARDS[1])).is_equal(
+		"We become one to vanquish evil.\nWhat we do from now on is entirely our own."
+	)
+
+
+## The iris opens, holds, and shuts, and the ink follows it in and out. Asserted
+## through the pure stage function so the curve is checked without a viewport.
+func test_a_card_irises_in_holds_and_irises_out() -> void:
+	var opening := IntroSequence.stage_for(0.0)
+	assert_float(float(opening["iris"])).is_equal_approx(IntroSequence.IRIS_SHUT, 0.001)
+	assert_float(float(opening["ink"])).is_equal_approx(0.0, 0.001)
+
+	var held := IntroSequence.stage_for(IntroSequence.IRIS_IN_S + IntroSequence.HOLD_S * 0.5)
+	assert_float(float(held["iris"])).is_equal_approx(IntroSequence.IRIS_OPEN, 0.001)
+	assert_float(float(held["ink"])).is_equal_approx(1.0, 0.001)
+
+	var shut := IntroSequence.stage_for(IntroSequence.CARD_S)
+	assert_float(float(shut["iris"])).is_equal_approx(IntroSequence.IRIS_SHUT, 0.001)
+	assert_float(float(shut["ink"])).is_equal_approx(0.0, 0.001)
+
+
+func test_the_cards_roll_on_their_own_clock() -> void:
+	var intro: IntroSequence = auto_free(IntroSequence.new())
+	add_child(intro)
+	intro.play()
+
+	assert_int(intro.card_index).is_equal(0)
+	assert_bool(intro.tick(IntroSequence.CARD_S)).is_true()
+	assert_int(intro.card_index).is_equal(1)
+	assert_bool(intro.tick(IntroSequence.CARD_S)).is_false()
+	assert_bool(intro.is_playing()).is_false()
+
+
+## Two presses clear the opening: enough control to move past a thesis on a
+## ninth run, not so little that one stray key eats it.
+func test_a_press_advances_one_card_and_the_last_one_finishes() -> void:
+	var intro: IntroSequence = auto_free(IntroSequence.new())
+	add_child(intro)
+	intro.play()
+
+	assert_bool(intro.advance()).is_true()
+	assert_int(intro.card_index).is_equal(1)
+	assert_bool(intro.is_playing()).is_true()
+	assert_bool(intro.advance()).is_true()
+	assert_bool(intro.is_playing()).is_false()
+	assert_bool(intro.advance()).is_false()
+
+
+func test_an_armed_run_opens_the_cards_and_freezes_the_body() -> void:
+	assert_bool(_arena.run_state.origin_pending).is_true()
+	var intro := _player._intro_sequence()
+	assert_object(intro).is_not_null()
+	assert_bool(intro.is_playing()).is_true()
+	assert_bool(_player._is_origin_open()).is_true()
+
+	_player.movement_component.input_direction = Vector2.RIGHT
+	_player._physics_process(1.0 / 60.0)
+	assert_vector(_player.movement_component.input_direction).is_equal(Vector2.ZERO)
+
+
+func test_the_cards_hand_off_to_the_loan() -> void:
+	var intro := _player._intro_sequence()
+	intro.advance()
+	intro.advance()
+
+	var screen := _player._origin_screen()
+	assert_object(screen).is_not_null()
+	assert_bool(screen.is_open()).is_true()
+	assert_bool(_player._is_origin_open()).is_true()
+	assert_array(screen.choices()).is_equal(OriginCatalog.leanings())
+
+
+func test_the_loan_is_one_decision_in_two_halves() -> void:
+	var screen := _open_loan()
+	var leaning: Dictionary = OriginCatalog.leanings()[0]
+	var rite: Dictionary = OriginCatalog.rites()[0]
+
+	assert_bool(screen.choose(String(leaning["id"]))).is_true()
+	# Half an answer changes nothing: the body is still unlent and the run is
+	# still owed a loan.
+	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_array(SkillLedger.skills_for(_player.actor_id)).is_empty()
+	assert_array(screen.choices()).is_equal(OriginCatalog.rites())
+
+	assert_bool(screen.choose(String(rite["id"]))).is_true()
+	assert_bool(screen.is_open()).is_false()
+	assert_bool(_arena.run_state.origin_pending).is_false()
+	assert_str(_arena.run_state.origin_leaning).is_equal(String(leaning["id"]))
+	assert_str(_arena.run_state.origin_rite).is_equal(String(rite["id"]))
+
+
+func test_the_leaning_spends_an_ordinary_run_upgrade() -> void:
+	var screen := _open_loan()
+	var leaning: Dictionary = OriginCatalog.leaning_for("leaning:heavy")
+	var before := _player.verb_controller.verb_params.strike.power
+
+	screen.choose(String(leaning["id"]))
+	screen.choose("skill:loan:borrowed-step")
+
+	assert_int(int(_arena.run_state.upgrade_levels.get(String(leaning["upgrade"]), 0))).is_equal(1)
+	assert_float(_player.verb_controller.verb_params.strike.power).is_greater(before)
+
+
+## The borrowed rite goes through `SkillLedger.apply_grant`, so the one authored
+## skill in the game is validated exactly the way an oracle grant is (D-GEN).
+func test_the_rite_is_granted_as_a_contract_skill() -> void:
+	var screen := _open_loan()
+	screen.choose("leaning:swift")
+	screen.choose("skill:loan:borrowed-step")
+
+	var held: Array = SkillLedger.skills_for(_player.actor_id)
+	assert_array(held).has_size(1)
+	var granted: Dictionary = held[0]
+	assert_str(String(granted["id"])).is_equal("skill:loan:borrowed-step")
+	assert_str(String(granted["trigger"])).is_equal("dodge_burst")
+	assert_float(float(granted["proficiency"])).is_equal(0.0)
+	assert_str(String(granted["provenance"]["taught_by"])).is_not_empty()
+
+
+func test_an_unknown_half_is_refused_and_leaves_the_run_owed() -> void:
+	_open_loan()
+
+	var unknown_leaning := _arena.run_state.choose_origin(
+		_player, "leaning:nothing", "skill:loan:nothing"
+	)
+	var unknown_rite := _arena.run_state.choose_origin(
+		_player, "leaning:swift", "skill:loan:nothing"
+	)
+	assert_bool(unknown_leaning).is_false()
+	assert_bool(unknown_rite).is_false()
+	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_array(SkillLedger.skills).is_empty()
+
+
+func test_the_loan_is_taken_once() -> void:
+	var screen := _open_loan()
+	screen.choose("leaning:swift")
+	screen.choose("skill:loan:borrowed-step")
+
+	(
+		assert_bool(
+			_arena.run_state.choose_origin(_player, "leaning:heavy", "skill:loan:debt-collected")
+		)
+		. is_false()
+	)
+	assert_array(SkillLedger.skills_for(_player.actor_id)).has_size(1)
+
+
+func test_going_back_reopens_the_body_question() -> void:
+	var screen := _open_loan()
+	screen.choose("leaning:swift")
+	assert_bool(screen.back()).is_true()
+	assert_array(screen.choices()).is_equal(OriginCatalog.leanings())
+	assert_bool(screen.back()).is_false()
+
+
+func test_the_taken_loan_reads_on_the_build_panel() -> void:
+	var screen := _open_loan()
+	screen.choose("leaning:swift")
+	screen.choose("skill:loan:borrowed-step")
+
+	assert_array(_arena.run_state.build_summary(_player)).contains(
+		[OriginScreen.summary_line("leaning:swift", "skill:loan:borrowed-step")]
+	)
+	assert_str(OriginScreen.summary_line("", "")).is_equal("No loan taken")
+
+
+func test_the_loan_travels_in_the_run_snapshot() -> void:
+	var screen := _open_loan()
+	screen.choose("leaning:swift")
+	screen.choose("skill:loan:borrowed-step")
+	var snapshot := _arena.run_state.snapshot()
+
+	var mirror: RunState = auto_free(RunState.new())
+	mirror.apply_snapshot(snapshot)
+	assert_bool(mirror.origin_pending).is_false()
+	assert_str(mirror.origin_leaning).is_equal("leaning:swift")
+	assert_str(mirror.origin_rite).is_equal("skill:loan:borrowed-step")
+
+
+## Every scripted launch has nobody to answer the question, and an unanswered
+## modal would hang each of them rather than stopping at a decision.
+func test_only_a_launch_with_somebody_to_ask_is_armed() -> void:
+	var interactive := GameBootstrap.parse_launch_mode(PackedStringArray([]))
+	assert_bool(GameBootstrap.origin_armed(interactive, false)).is_true()
+	assert_bool(GameBootstrap.origin_armed(interactive, true)).is_false()
+
+	var skipped := GameBootstrap.parse_launch_mode(PackedStringArray(["--skip-intro"]))
+	assert_bool(bool(skipped["skip_intro"])).is_true()
+	assert_bool(GameBootstrap.origin_armed(skipped, false)).is_false()
+
+	var bot := GameBootstrap.parse_launch_mode(PackedStringArray(["--bot=full-run"]))
+	assert_bool(GameBootstrap.origin_armed(bot, false)).is_false()
+
+	var server := GameBootstrap.parse_launch_mode(PackedStringArray(["--server"]))
+	assert_bool(GameBootstrap.origin_armed(server, false)).is_false()
+
+
+func test_an_unarmed_run_never_shows_the_opening() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(20260913)
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:no-loan"))
+	arena.actors.add_child(player, true)
+
+	assert_bool(arena.run_state.origin_pending).is_false()
+	assert_object(player._intro_sequence()).is_null()
+	assert_bool(player._is_origin_open()).is_false()
+
+
+## Drives the opening to the point the loan is actually being asked for.
+func _open_loan() -> OriginScreen:
+	var intro := _player._intro_sequence()
+	intro.advance()
+	intro.advance()
+	return _player._origin_screen()
