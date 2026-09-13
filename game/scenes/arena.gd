@@ -782,7 +782,9 @@ func handle_death(actor: Actor) -> void:
 		return
 	if not actor is PlayerActor:
 		_cancel_conversations_for_npc(actor.actor_id)
-		run_state._record_hostile_defeat(actor, floor_index)
+		run_state._record_hostile_defeat(
+			actor, floor_index, false, actor_for_id(actor.last_killer_id)
+		)
 		floor_state.record_dead_spawn(floor_index, actor.actor_id)
 		_report_persona_death(actor)
 		if not actor.persona_text.is_empty():
