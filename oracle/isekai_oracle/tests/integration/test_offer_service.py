@@ -290,7 +290,20 @@ class TestChoice:
     async def _offer_two(
         self, session: AsyncSession, actor: str, offer_id: str, monkeypatch: pytest.MonkeyPatch
     ) -> list[InventionJob]:
-        serve(monkeypatch, StubClient(valid_response()))
+        """Two candidates with distinct skill ids, so a choice actually discriminates between them.
+
+        A shared ``StubClient(valid_response())`` would hand both candidates
+        the identical default ``skill_id``, and a choice test built on that
+        would pass even if the matching logic in ``resolve_offer_choice``
+        picked the wrong row.
+        """
+        serve(
+            monkeypatch,
+            StubClient(
+                json.dumps(make_skill_doc(None, id=f"skill:{offer_id}:a")),
+                json.dumps(make_skill_doc(None, id=f"skill:{offer_id}:b")),
+            ),
+        )
         await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
         await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
         await offer_service.request_offer(session, actor=actor, level=4, offer_id=offer_id, prefetch=False)
@@ -354,12 +367,15 @@ class TestChoice:
         actor = actor_factory()
         chosen, _other = await self._offer_two(session, actor, "offer:twice", monkeypatch)
 
-        for _ in range(2):
-            await offer_service.resolve_offer_choice(
-                session, offer_id="offer:twice", skill_id=chosen.skill_id, declined=False
-            )
+        with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+            for _ in range(2):
+                await offer_service.resolve_offer_choice(
+                    session, offer_id="offer:twice", skill_id=chosen.skill_id, declined=False
+                )
 
         assert await _skill_count(session, actor) == 1
+        assert "offer_choice_unknown_skill" not in logged_events(records)
+        assert "offer_choice_already_resolved" in logged_events(records)
 
     @pytest.mark.asyncio
     async def test_a_request_after_the_choice_is_resolved_is_a_true_noop(
