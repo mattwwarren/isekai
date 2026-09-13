@@ -1,10 +1,15 @@
 # Architecture
 
-This document restates the `## Resolved decisions` from
-[RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md) as standing principles,
-grouped by concern, for use in plan review. It mints no new decisions — every
-principle below traces to a `D-*` id already approved in RFC 0001. A gap found
-here belongs in a new RFC, not invented in this file.
+This document restates the `## Resolved decisions` of every approved RFC as
+standing principles, grouped by concern, for use in plan review. It mints no new
+decisions — every principle below traces to a `D-*` id already approved in an
+RFC, and each one names which. A gap found here belongs in a new RFC, not
+invented in this file.
+
+Approved and restated below: [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md) and
+[RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md). When an RFC is approved, its decisions are
+added here in the same pass; a decision that is not here is not yet the
+contract.
 
 ## Process split
 
@@ -118,6 +123,51 @@ combat, event, progression, stairs, and floor-loading regressions. It is a
 mechanics integration gate, never a grant gate.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
+## World and voice
+
+### D-TRUTH — The one truth is the verb set
+The Thirteen are the world's only law, are never extended, and are never
+presented to a player as skills. Every in-world explanation of what a body can
+do resolves to them. This restates D-VERBS and D-GEN in the world's voice and
+mints no mechanic of its own.
+See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+
+### D-CHORUS — The dead are the engine's diegesis
+Events are what the dead can see; motifs are figures they notice; invention is
+them naming one; provenance is the figure and the moments it came from; embers
+are one of them paying a death for you. The model is never a designer outside
+the world handing out powers. Teaching is the exception on that list: it is done
+by a *standing* — anyone below still drawing breath — whose will breaks under a
+social verb (C4), not by the dead. Every clause names a system that already
+exists.
+See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+
+### D-ROTE — The antagonist is the designed tree
+The Rote is one shape that wants to be the shape of everyone: this project's own
+motivation section made into a villain, which is what makes it generatable.
+Its account of a deep floor — no figures, one shape repeated in every body — is
+how the Chorus describes such a floor, not a property the floor generator is
+asserted to have. It is deliberately not called "the Pattern", because the
+invention prompt already spends that word on the player's own motif.
+See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+
+### D-LORE — Lore is imitable, never obeyable
+`docs/lore/` is prose, is not a contract, and gates nothing. Prompts may quote
+it; no prompt may turn a lore claim into a constraint the pipeline enforces, and
+no lore document may reject a document. A model that wanders off register
+produces a worse name, not a validation failure. `world_flavor` remains the base
+setting text a model is conditioned on; lore extends it and never silently
+replaces it.
+See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+
+### D-CARD — The world speaks on the card; the game speaks on the screen
+The opening is a silent-film intertitle: black ground, iris, serif type, a reel
+flicker, no art and no audio (D-SCOPE). It states and never explains. Every
+surface after it — the loan, the build panel, the decay screen — is visibly UI
+and explains without stating. Keeping that line clean is what lets the card stay
+two sentences long.
+See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+
 ## Testing
 
 ### D-TEST — Three test layers
@@ -170,6 +220,34 @@ the authority ends the run and replicates a game-over state rather than opening
 an unanswerable decision screen.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
+### D-LOAN — The origin is the one authored skill, authored to be replaced
+The run offers one leaning and one borrowed rite before floor zero. The leaning
+occupies the first level of an ordinary run upgrade and costs no upgrade point,
+so the origin and every later level-up share one vocabulary. The rite is a whole
+Skill document granted through the ordinary grant path at proficiency zero on a
+shipped motif trigger, so it only fires when the player makes the lender's
+figure and only reaches its authored strength once they have earned it. Nothing
+else in the game grants an authored skill, and a player who outgrows the loan
+never receives another authored one.
+See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+
+### D-SEED — An authored starting skill is inside D-GEN and outside D-SCOPE
+D-GEN bounds what a model may invent and how any skill must express itself; it
+does not say the game may ship no skill document. The lent rite passes the same
+grammar validation an oracle grant passes, so nothing outside the Effect grammar
+is ever applied. D-SCOPE excludes *player-declared* skills; the player picks from
+a shipped list and authors nothing. The loan is the only exception of its kind,
+and widening it needs a new RFC.
+See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+
+### D-ASK — Only a launch with somebody to answer is asked
+The opening and the loan are armed for an interactive listen-server launch and
+for nothing else: a bot, a server, a remote client, a tool driver, or
+`--skip-intro` starts a run with no loan, which is a legal run rather than a
+broken one. A body whose run has not begun is also not targetable, so a frozen
+body is never attacked by something it has no legal answer to.
+See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+
 ## Project scope & identity
 
 ### D-NAME — isekai
@@ -182,5 +260,8 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 Excluded from this milestone: items and inventory beyond carried currency,
 crafting, art, audio, save slots, player-declared skills, sliding, and shared
 world between players. Rumor objects are persisted now because they are the
-seam for a future shared world, but nothing travels between players yet.
+seam for a future shared world, but nothing travels between players yet. RFC
+0002 is reserved for that shared world and is not yet written;
+`docs/lore/0001-the-one-truth.md` carries a `## Reserved ground` section stating
+what such an RFC may assume without committing this milestone to any of it.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).

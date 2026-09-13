@@ -132,6 +132,7 @@ func _ready() -> void:
 		_attach_conversation_screen()
 		_attach_touch_controls()
 		_attach_game_over_screen()
+		_attach_origin_flow()
 
 
 func _process(delta: float) -> void:
@@ -146,6 +147,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	var arena := Arena.containing(self)
 	_watch_game_over()
+	_watch_origin_abandoned()
 	_watch_decay_debt()
 	_watch_death_beat()
 	_update_camera_room_framing()
@@ -164,6 +166,7 @@ func _physics_process(_delta: float) -> void:
 		or is_rebirth_screen_open()
 		or is_conversation_screen_open()
 		or _is_level_up_screen_open()
+		or _is_origin_open()
 		or (arena != null and not arena.is_floor_loaded())
 	):
 		movement_component.input_direction = Vector2.ZERO
@@ -280,8 +283,19 @@ func body_color() -> Color:
 ## attention line and observer roll drops the dead player without knowing what a
 ## death is, and `VerbController._target_for()` refuses the two aim shapes that
 ## name a target without searching.
+## A body whose run has not begun is not in the fight yet. Read off the
+## authority-owned `RunState.origin_pending` rather than off the local screens,
+## so every peer answers this the same way -- `EnemySquare.prepare_turn_attack`,
+## `TurnBasedCombat.is_combat_for` and `VerbController`'s aim filter all ask it,
+## and a frozen body inside an aggro radius would otherwise be hit by an enemy
+## it is not allowed to answer.
 func is_targetable() -> bool:
-	return not is_dead and not is_game_over
+	return not is_dead and not is_game_over and not _run_not_begun()
+
+
+func _run_not_begun() -> bool:
+	var arena := Arena.containing(self)
+	return arena != null and arena.run_state.origin_pending
 
 
 ## A player's corpse remains for the death beat and stands back up, so it does
@@ -365,10 +379,7 @@ func _keep_camera_body_visible() -> void:
 	# A large movement step or a network correction can cross the safe edge in
 	# one physics tick. Cut only in that emergency; ordinary movement keeps the
 	# eased follow and the player never spends a rendered frame off-screen.
-	if (
-		absf(offset.x) > safe_half_view.x
-		or absf(offset.y) > safe_half_view.y
-	):
+	if absf(offset.x) > safe_half_view.x or absf(offset.y) > safe_half_view.y:
 		_update_camera_lead()
 		camera.make_current()
 		camera.align()
@@ -545,6 +556,65 @@ func _attach_game_over_screen() -> void:
 	add_child(layer)
 
 
+## The opening cards and the First Loan, in that order and only once per run.
+## `RunState.origin_pending` is the only thing that says the loan is still owed,
+## so a body that joins a run already under way gets neither surface — and
+## neither does a launch that never armed one (a bot, a capture driver, a
+## headless server, or `--skip-intro`).
+##
+## Authority-only: the loan is a durable run decision (D-AUTH), and a client
+## that cannot commit the answer must not be shown the question.
+##
+## On its own high `CanvasLayer` for the reason the game-over screen is on one:
+## the run has not started yet, so nothing underneath may be reachable. The
+## intro is added after the screen so the cards draw over it while they play.
+func _attach_origin_flow() -> void:
+	var arena := Arena.containing(self)
+	if arena == null or not arena.is_multiplayer_authority() or not arena.run_state.origin_pending:
+		return
+	var layer := CanvasLayer.new()
+	layer.name = "OriginLayer"
+	layer.layer = 90
+	var screen := OriginScreen.new()
+	screen.name = "OriginScreen"
+	screen.arena = arena
+	screen.player = self
+	layer.add_child(screen)
+	var intro := IntroSequence.new()
+	intro.name = "IntroSequence"
+	intro.finished.connect(_on_intro_finished)
+	layer.add_child(intro)
+	add_child(layer)
+	intro.play()
+
+
+func _on_intro_finished() -> void:
+	var screen := _origin_screen()
+	if screen != null:
+		screen.open(self)
+
+
+## A body that goes down before it answered gives the loan up. `is_targetable`
+## should make this unreachable -- nothing may attack a run that has not begun --
+## so this is the second line rather than the first: a question nobody can answer
+## must still stop being asked, or every screen behind it stays unreachable.
+func _watch_origin_abandoned() -> void:
+	if not is_dead and not is_game_over:
+		return
+	var layer := get_node_or_null("OriginLayer")
+	if layer == null:
+		return
+	var intro := _intro_sequence()
+	if intro != null and intro.is_playing():
+		intro.skip()
+	var screen := _origin_screen()
+	if screen != null and screen.is_open():
+		screen.close()
+	var arena := Arena.containing(self)
+	if arena != null and arena.is_multiplayer_authority():
+		arena.run_state.forgo_origin()
+
+
 func _attach_run_event_screen() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "RunEventLayer"
@@ -656,6 +726,14 @@ func _level_up_screen() -> LevelUpScreen:
 	return get_node_or_null("LevelUpLayer/LevelUpScreen") as LevelUpScreen
 
 
+func _intro_sequence() -> IntroSequence:
+	return get_node_or_null("OriginLayer/IntroSequence") as IntroSequence
+
+
+func _origin_screen() -> OriginScreen:
+	return get_node_or_null("OriginLayer/OriginScreen") as OriginScreen
+
+
 func battle_action_menu() -> BattleActionMenu:
 	return get_node_or_null("BattleActionLayer/BattleActionMenu") as BattleActionMenu
 
@@ -702,6 +780,17 @@ func is_conversation_screen_open() -> bool:
 
 func is_game_over_screen_open() -> bool:
 	var screen := game_over_screen()
+	return screen != null and screen.is_open()
+
+
+## True from the first opening card until the loan is taken. One predicate for
+## both surfaces because the body is frozen for the same reason throughout: the
+## run has not begun.
+func _is_origin_open() -> bool:
+	var intro := _intro_sequence()
+	if intro != null and intro.is_playing():
+		return true
+	var screen := _origin_screen()
 	return screen != null and screen.is_open()
 
 
