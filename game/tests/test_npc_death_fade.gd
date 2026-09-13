@@ -344,7 +344,7 @@ func _settle() -> void:
 
 
 ## Each corpse carries its own fade counter, advanced by the frame clock and
-## freed against by `Arena._sweep_finished_fades` -- so putting it past its span
+## freed against by `GameOverFlow._sweep_finished_fades` -- so putting it past its span
 ## is the same back-datable convention `test_death_and_decay.gd._finish_death()`
 ## uses on the player beat's deadline, and the fade is asserted rather than
 ## waited out. `physics_frame` fires immediately *before* the step, so awaiting

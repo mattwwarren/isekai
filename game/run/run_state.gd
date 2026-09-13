@@ -323,7 +323,13 @@ func level_up_choices() -> Array:
 
 
 func choose_level_up(choice_id: String, player: PlayerActor) -> bool:
-	if not active or pending_level_ups <= 0 or player == null or player.is_dead or player.is_game_over:
+	if (
+		not active
+		or pending_level_ups <= 0
+		or player == null
+		or player.is_dead
+		or player.is_game_over
+	):
 		return false
 	var selected: Dictionary = {}
 	for choice: Dictionary in level_up_choices():
@@ -721,14 +727,14 @@ func _request_rebirth_choice(actor_id: String, option_id: String) -> void:
 	if (
 		player == null
 		or player.actor_id != actor_id
-		or not arena._rebirth_waiting
-		or not arena._dying_players.has(player)
+		or not arena.game_over._rebirth_waiting
+		or not arena.game_over._dying_players.has(player)
 	):
 		_send_rebirth_result(
 			sender_id, actor_id, false, "That rebirth choice is no longer available."
 		)
 		return
-	var accepted := arena.complete_rebirth(player, option_id)
+	var accepted := arena.game_over.complete_rebirth(player, option_id)
 	_send_rebirth_result(
 		sender_id,
 		actor_id,

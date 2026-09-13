@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://combat/turn_based_combat.gd" id="7_turn01"]
 [ext_resource type="Script" path="res://net/conversation_client.gd" id="8_conv01"]
 [ext_resource type="Script" path="res://scenes/conversation_flow.gd" id="9_cflw1"]
+[ext_resource type="Script" path="res://scenes/game_over_flow.gd" id="10_gof01"]
 
 [node name="Arena" type="Node2D" unique_id=955626646]
 script = ExtResource("1_e05a3")
@@ -77,3 +78,6 @@ script = ExtResource("8_conv01")
 ; HTTP request, the other owns who may ask and where the answer is delivered.
 [node name="ConversationFlow" type="Node" parent="." unique_id=1327581444]
 script = ExtResource("9_cflw1")
+
+[node name="GameOverFlow" type="Node" parent="." unique_id=1327581445]
+script = ExtResource("10_gof01")

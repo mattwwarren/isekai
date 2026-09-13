@@ -22,15 +22,9 @@ const HOSTILE_ACTOR_KIND := "hostile"
 ## The one `actor_id` `_spawn_boss` ever uses. Spelled once so the dead-spawn
 ## record and the spawn that reads it cannot drift.
 const BOSS_ACTOR_ID := "enemy:boss"
-## How long a death is held before the warp home (D-DEATH). Long enough to read
-## as an ending rather than a stumble.
-const DEATH_DELAY_MS := 1500
-## How long a fallen enemy or NPC remains in the room while fading.
-const NPC_DEATH_FADE_MS := 400
 ## Granted to every player standing when a floor is called clear. Floor 0
 ## therefore pays nothing, which is the literal consequence of the rule.
 const CURRENCY_PER_FLOOR := 10
-const GAME_OVER_NO_SACRIFICE := "There is nothing left to sacrifice."
 
 ## The placeholder ground: 40x24 tiles centred on the origin, which is also
 ## where `spawn_player` leaves a body. B3's real floors (D-FLOOR) replace the
@@ -61,33 +55,20 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 ## B3 wires real floors; every B1 Event reports the ground floor.
 @export var floor_index := 0
 
-## Wall-clock deadline for the warp home, the same convention `HitStop.until_ms`
-## uses and public for the same reason: a suite back-dates it rather than waiting
-## out a real 1.5s, since what is under test is `now >= deadline`.
-var death_deadline_ms := 0
-
 var _floor_cleared := false
 var _floor_loaded := false
 var _floor_error := ""
 ## Where each player is going once the floor they asked for has actually been
 ## built — the seam that makes a cross-floor warp one motion. An array rather
 ## than one slot: two players can die together on a floor deeper than their
-## shared checkpoint (see `_dying_players`), and each needs its own entry in
+## shared checkpoint (see `GameOverFlow._dying_players`), and each needs its own entry in
 ## flight, or the second `warp_to()` call would overwrite the first's before
 ## either floor load resolves.
 var _pending_respawn: Array[Dictionary] = []
-var _death_armed := false
-var _rebirth_waiting := false
 ## Event choices are opened by the server and answered by the owning peer. The
 ## copied document is the server's pending question; never trust an event or
 ## choice sent back by a client to identify what it was shown.
 var _pending_run_events: Dictionary = {}
-## Everyone waiting out the delay. A list rather than one body: two players can
-## fall in the same fight, and the second one arriving must not leave the first
-## lying there forever. They share one deadline, which a later death pushes out —
-## the same "extend, never shorten" rule `HitStop.trigger` applies.
-var _dying_players: Array[PlayerActor] = []
-var _dying_non_players: Array[Actor] = []
 
 @onready var actors: Node2D = $Actors
 @onready var spawner: MultiplayerSpawner = $ActorSpawner
@@ -99,6 +80,7 @@ var _dying_non_players: Array[Actor] = []
 @onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 @onready var conversation_client: ConversationClient = $ConversationClient
 @onready var conversation_flow: ConversationFlow = $ConversationFlow
+@onready var game_over: GameOverFlow = $GameOverFlow
 
 
 ## The `Arena` a node somewhere under a floor belongs to. A parent walk rather
@@ -150,16 +132,16 @@ func _physics_process(_delta: float) -> void:
 		# Polled against a deadline rather than awaited on a `Timer`, the same shape
 		# `HitStop` uses: a per-frame comparison is already exact, and it is the only
 		# version a suite can test by back-dating the deadline.
-		if _death_armed and Time.get_ticks_msec() >= death_deadline_ms:
+		if game_over._death_armed and Time.get_ticks_msec() >= game_over.death_deadline_ms:
 			if decay_client.is_configured():
-				respawn_after_death()
+				game_over.respawn_after_death()
 			else:
-				_open_rebirth_choices()
+				game_over._open_rebirth_choices()
 	# The authority decides when a body dies, but each peer owns its own drawing
 	# clock and therefore its own visual cleanup. A replicated hp drop is enough
 	# for a client to discover the corpse; it must not wait for the authority's
 	# despawn packet or the fade would be a server-side timing accident.
-	_sweep_finished_fades()
+	game_over._sweep_finished_fades()
 
 
 ## "Every hostile dead or non-hostile" (D-SOCIAL) — which is what makes the
@@ -558,197 +540,6 @@ func _apply_pending_respawn() -> void:
 	_pending_respawn = remaining
 
 
-## Death, from the killing blow to the body left behind (D-DEATH). Called by
-## `Actor._on_death` for every body that falls, player or not: what a death means
-## is the arena's, and the two meanings are different enough to branch here
-## rather than to spread the arena's own state across two subtypes.
-func handle_death(actor: Actor) -> void:
-	if not is_multiplayer_authority() or actor == null:
-		return
-	if not actor is PlayerActor:
-		conversation_flow._cancel_conversations_for_npc(actor.actor_id)
-		run_state._record_hostile_defeat(actor, floor_index)
-		floor_state.record_dead_spawn(floor_index, actor.actor_id)
-		_report_persona_death(actor)
-		if not actor.persona_text.is_empty():
-			actor.death_words_stamp_at_ms = Time.get_ticks_msec()
-		_dying_non_players.append(actor)
-		return
-	var player := actor as PlayerActor
-	if player.is_dead or player.is_game_over:
-		return
-	var level_up_screen := player._level_up_screen()
-	if level_up_screen != null:
-		level_up_screen.close()
-	conversation_flow._cancel_conversations_for_peer(player.owner_peer_id)
-	_cancel_run_event_for_peer(player.owner_peer_id)
-	player.is_dead = true
-	corpse_ledger.drop_body(
-		player.actor_id,
-		player.carried_currency,
-		floor_index,
-		player.global_position,
-		floor_state.floor_root
-	)
-	player.carried_currency = 0
-	death_deadline_ms = maxi(death_deadline_ms, Time.get_ticks_msec() + DEATH_DELAY_MS)
-	_death_armed = true
-	_dying_players.append(player)
-	decay_client.record_death(player.actor_id, floor_index)
-
-
-## A live death with no legal sacrifice is terminal. The run belongs to the
-## arena, so all player copies receive the same end state and no peer can keep
-## advancing the shared floor after the debt has become impossible to settle.
-func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
-	if not is_multiplayer_authority() or player == null:
-		return
-	if player.is_game_over and not run_state.is_active():
-		return
-	_death_armed = false
-	_rebirth_waiting = false
-	death_deadline_ms = 0
-	turn_controller._end_battle()
-	_dying_players.clear()
-	conversation_flow._cancel_pending_conversations()
-	_cancel_pending_run_events()
-	for child in actors.get_children():
-		if not child is PlayerActor:
-			continue
-		var target := child as PlayerActor
-		target.is_game_over = true
-		target.game_over_reason = reason
-	run_state.end_run()
-	_sync_run_state_to_all_players()
-
-
-## The warp home, once the death has been held its full beat. Public and
-## delta-free like `evaluate_floor_clear`, but driven only by `_physics_process`:
-## calling it directly is what skipping the delay looks like.
-func respawn_after_death() -> void:
-	if not is_multiplayer_authority():
-		return
-	_death_armed = false
-	_rebirth_waiting = false
-	death_deadline_ms = 0
-	var dying := _dying_players
-	_dying_players = []
-	for player in dying:
-		_respawn_player_after_death(player)
-	run_state._present_level_up_screens()
-
-
-func _respawn_player_after_death(player: PlayerActor) -> void:
-	if player == null or not is_instance_valid(player):
-		return
-	player.is_dead = false
-	player.hp = player.hp_max
-	player.will = player.will_max
-	player.stamina_component.reset()
-	var home := floor_state.last_checkpoint_key
-	if home.is_empty() or not warp_to(home, player):
-		floor_state.place_at_entry(player)
-	corpse_ledger.mark_respawned(player)
-	_cancel_run_event_for_peer(player.owner_peer_id)
-	var screen := player.screens.rebirth_screen()
-	if screen != null:
-		screen.close()
-
-
-func _open_rebirth_choices() -> void:
-	if _rebirth_waiting:
-		return
-	if not run_state.is_active():
-		respawn_after_death()
-		return
-	_death_armed = false
-	_rebirth_waiting = true
-	death_deadline_ms = 0
-	for player in _dying_players:
-		if player == null or not is_instance_valid(player):
-			continue
-		var options := run_state.rebirth_options(player)
-		if options.is_empty():
-			end_game(player)
-			return
-		var peer_id := player.owner_peer_id
-		if peer_id == multiplayer.get_unique_id():
-			var screen := player.screens.rebirth_screen()
-			if screen != null:
-				screen.open(player, options)
-		elif run_state._peer_is_connected(peer_id):
-			run_state._present_rebirth.rpc_id(peer_id, peer_id, options, run_state.snapshot())
-
-
-func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
-	if (
-		not is_multiplayer_authority()
-		or not _rebirth_waiting
-		or not run_state.is_active()
-		or player == null
-		or player.is_game_over
-	):
-		return false
-	if not _dying_players.has(player):
-		return false
-	if not run_state.rebirth(player, option_id):
-		return false
-	_dying_players.erase(player)
-	_respawn_player_after_death(player)
-	if _dying_players.is_empty():
-		_rebirth_waiting = false
-		_death_armed = false
-		death_deadline_ms = 0
-	_sync_run_state_to_all_players()
-	run_state._present_level_up_screens()
-	return true
-
-
-func _sweep_finished_fades() -> void:
-	# A client can receive a replicated hp drop without running the authority's
-	# `handle_death`, so discover remote corpses from the tree before measuring
-	# their local fade clock.
-	for child in actors.get_children():
-		if child is not Actor or child is PlayerActor:
-			continue
-		var actor := child as Actor
-		if actor.hp <= 0.0 and not _dying_non_players.has(actor):
-			_dying_non_players.append(actor)
-	var waiting: Array[Actor] = []
-	for held: Variant in _dying_non_players:
-		if not is_instance_valid(held):
-			continue
-		var actor := held as Actor
-		if actor.get_parent() != actors:
-			continue
-		if actor.death_fade_elapsed_ms < actor.death_fade_ms():
-			waiting.append(actor)
-			continue
-		actor.queue_free()
-		actors.remove_child(actor)
-	_dying_non_players = waiting
-
-
-## A persona-backed body that fell is the oracle's business: it owes the floor a
-## replacement (C4). Reported from here rather than from `Actor` because the
-## floor index is the arena's, and an anonymous body is deliberately silent —
-## there is no persona behind it to replace.
-func _report_persona_death(actor: Actor) -> void:
-	if actor.persona_id.is_empty():
-		return
-	(
-		EventSink
-		. submit_death(
-			{
-				"actor": actor.actor_id,
-				"floor": floor_index,
-				"killer": actor.last_killer_id,
-				"t_ms": Time.get_ticks_msec(),
-			}
-		)
-	)
-
-
 ## The debt the oracle stated, flattened onto the body it belongs to. Written as
 ## replicated state rather than pushed as an RPC, so a client that reconnects
 ## mid-decision still receives the question.
@@ -761,7 +552,7 @@ func _on_debt_received(doc: Dictionary) -> void:
 	var pending_decay := float(doc["pending_decay"])
 	var skills: Array = doc["skills"]
 	if pending_decay > 0.0 and skills.is_empty():
-		end_game(player)
+		game_over.end_game(player)
 		return
 	player.decay_pending = float(doc["pending_decay"])
 	player.decay_floor = int(doc["floor"])
@@ -1130,12 +921,12 @@ func despawn_player(peer_id: int) -> void:
 	conversation_flow._cancel_conversations_for_peer(peer_id)
 	_cancel_run_event_for_peer(peer_id)
 	if player != null:
-		_dying_players.erase(player)
+		game_over._dying_players.erase(player)
 		player.queue_free()
-	if _rebirth_waiting and _dying_players.is_empty():
-		_rebirth_waiting = false
-		_death_armed = false
-		death_deadline_ms = 0
+	if game_over._rebirth_waiting and game_over._dying_players.is_empty():
+		game_over._rebirth_waiting = false
+		game_over._death_armed = false
+		game_over.death_deadline_ms = 0
 
 
 func actor_for_peer(peer_id: int) -> PlayerActor:

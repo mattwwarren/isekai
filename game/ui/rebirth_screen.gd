@@ -63,7 +63,7 @@ func choose(option_id: String) -> bool:
 	if not _buttons.has(option_id):
 		return false
 	if arena.is_multiplayer_authority():
-		if not arena.complete_rebirth(player, option_id):
+		if not arena.game_over.complete_rebirth(player, option_id):
 			return false
 		close()
 		return true
