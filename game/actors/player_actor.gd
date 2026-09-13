@@ -147,6 +147,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	var arena := Arena.containing(self)
 	_watch_game_over()
+	_watch_origin_abandoned()
 	_watch_decay_debt()
 	_watch_death_beat()
 	_update_camera_room_framing()
@@ -282,8 +283,19 @@ func body_color() -> Color:
 ## attention line and observer roll drops the dead player without knowing what a
 ## death is, and `VerbController._target_for()` refuses the two aim shapes that
 ## name a target without searching.
+## A body whose run has not begun is not in the fight yet. Read off the
+## authority-owned `RunState.origin_pending` rather than off the local screens,
+## so every peer answers this the same way -- `EnemySquare.prepare_turn_attack`,
+## `TurnBasedCombat.is_combat_for` and `VerbController`'s aim filter all ask it,
+## and a frozen body inside an aggro radius would otherwise be hit by an enemy
+## it is not allowed to answer.
 func is_targetable() -> bool:
-	return not is_dead and not is_game_over
+	return not is_dead and not is_game_over and not _run_not_begun()
+
+
+func _run_not_begun() -> bool:
+	var arena := Arena.containing(self)
+	return arena != null and arena.run_state.origin_pending
 
 
 ## A player's corpse remains for the death beat and stands back up, so it does
@@ -580,6 +592,27 @@ func _on_intro_finished() -> void:
 	var screen := _origin_screen()
 	if screen != null:
 		screen.open(self)
+
+
+## A body that goes down before it answered gives the loan up. `is_targetable`
+## should make this unreachable -- nothing may attack a run that has not begun --
+## so this is the second line rather than the first: a question nobody can answer
+## must still stop being asked, or every screen behind it stays unreachable.
+func _watch_origin_abandoned() -> void:
+	if not is_dead and not is_game_over:
+		return
+	var layer := get_node_or_null("OriginLayer")
+	if layer == null:
+		return
+	var intro := _intro_sequence()
+	if intro != null and intro.is_playing():
+		intro.skip()
+	var screen := _origin_screen()
+	if screen != null and screen.is_open():
+		screen.close()
+	var arena := Arena.containing(self)
+	if arena != null and arena.is_multiplayer_authority():
+		arena.run_state.forgo_origin()
 
 
 func _attach_run_event_screen() -> void:

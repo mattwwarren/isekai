@@ -44,6 +44,21 @@ func rite_for(rite_id: String) -> Dictionary:
 	return _entry_for(rites(), rite_id)
 
 
+## The one line a loan reads as, for the build panel and the screen's status
+## row. Lives here rather than on `OriginScreen` so `RunState` can describe its
+## own state without reaching into `ui/`, and tolerates an unknown half so a
+## caller holding a stale id gets a degraded line rather than a crash.
+func summary_line(leaning_id: String, rite_id: String) -> String:
+	if leaning_id.is_empty():
+		return "No loan taken"
+	var leaning := leaning_for(leaning_id)
+	var rite := rite_for(rite_id)
+	var leaning_name := String(leaning.get("name", leaning_id))
+	if rite.is_empty():
+		return "Loan: %s" % leaning_name
+	return "Loan: %s, carrying %s" % [leaning_name, String(rite.get("name", rite_id))]
+
+
 ## Whether a loan can be offered at all. False when the payload is missing or
 ## either list is empty, which is the one condition `RunState` treats as "this
 ## launch has no origin step" rather than as a failure.

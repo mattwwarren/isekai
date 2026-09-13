@@ -320,7 +320,23 @@ func choose_origin(player: PlayerActor, leaning_id: String, rite_id: String) -> 
 	origin_leaning = leaning_id
 	origin_rite = rite_id
 	origin_pending = false
-	print("origin: %s took %s" % [player.actor_id, OriginScreen.summary_line(leaning_id, rite_id)])
+	print("origin: %s took %s" % [player.actor_id, OriginCatalog.summary_line(leaning_id, rite_id)])
+	arena._sync_run_state_to_all_players()
+	changed.emit()
+	build_changed.emit()
+	return true
+
+
+## Gives up a loan that can no longer be taken, so the run stops being owed one.
+## Without this a body that goes down while the question is open leaves
+## `origin_pending` true forever, and every later answer to it is refused —
+## which is a decision nobody can make rather than a decision nobody made.
+func forgo_origin() -> bool:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority() or not origin_pending:
+		return false
+	origin_pending = false
+	print("origin: forgone; the run begins with nothing lent")
 	arena._sync_run_state_to_all_players()
 	changed.emit()
 	build_changed.emit()
@@ -899,7 +915,7 @@ func build_summary(player: PlayerActor) -> Array[String]:
 	var summary: Array[String] = []
 	summary.append("Level %d  •  %d/%d XP" % [level, experience, xp_to_next_level()])
 	if not origin_leaning.is_empty():
-		summary.append(OriginScreen.summary_line(origin_leaning, origin_rite))
+		summary.append(OriginCatalog.summary_line(origin_leaning, origin_rite))
 	if pending_level_ups > 0:
 		summary.append("Choose %d level-up reward(s)" % pending_level_ups)
 	for definition: Dictionary in UPGRADE_DEFS:

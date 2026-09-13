@@ -25,7 +25,8 @@ as a real skill document through the same validation an oracle grant passes, at
 zero proficiency — it fires only when you make its figure yourself, and only
 reaches its authored strength once you have. See
 [docs/lore/0001-the-one-truth.md](docs/lore/0001-the-one-truth.md) for what any
-of that means, and `contract/origins/shipped.json` for the offer itself.
+of that means, [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md) for why it
+works this way, and `contract/origins/shipped.json` for the offer itself.
 
 Add `--skip-intro` to launch straight into the run. A scripted launch — any
 `--bot=`, `--server`, or a tool driver — is never asked, because it has nobody

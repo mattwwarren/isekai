@@ -198,9 +198,9 @@ func test_the_taken_loan_reads_on_the_build_panel() -> void:
 	screen.choose("skill:loan:borrowed-step")
 
 	assert_array(_arena.run_state.build_summary(_player)).contains(
-		[OriginScreen.summary_line("leaning:swift", "skill:loan:borrowed-step")]
+		[OriginCatalog.summary_line("leaning:swift", "skill:loan:borrowed-step")]
 	)
-	assert_str(OriginScreen.summary_line("", "")).is_equal("No loan taken")
+	assert_str(OriginCatalog.summary_line("", "")).is_equal("No loan taken")
 
 
 func test_the_loan_travels_in_the_run_snapshot() -> void:
@@ -233,6 +233,12 @@ func test_only_a_launch_with_somebody_to_ask_is_armed() -> void:
 	var server := GameBootstrap.parse_launch_mode(PackedStringArray(["--server"]))
 	assert_bool(GameBootstrap.origin_armed(server, false)).is_false()
 
+	# A remote client owns no run: the loan is the authority's to ask, and a
+	# client that armed one would hold a true `origin_pending` -- and so an
+	# untargetable body -- until the first run-state sync corrected it.
+	var client := GameBootstrap.parse_launch_mode(PackedStringArray(["--connect=127.0.0.1"]))
+	assert_bool(GameBootstrap.origin_armed(client, false)).is_false()
+
 
 func test_an_unarmed_run_never_shows_the_opening() -> void:
 	var arena: Arena = auto_free(TestSupport.make_arena())
@@ -244,6 +250,107 @@ func test_an_unarmed_run_never_shows_the_opening() -> void:
 	assert_bool(arena.run_state.origin_pending).is_false()
 	assert_object(player._intro_sequence()).is_null()
 	assert_bool(player._is_origin_open()).is_false()
+
+
+## Nothing may attack a run that has not begun. The body is frozen for the whole
+## opening, so a hostile that could reach it would be hitting someone with no
+## legal answer -- and on a `--floor=3` launch there are hostiles on the floor
+## before the first card has finished.
+func test_a_run_that_has_not_begun_is_not_in_the_fight() -> void:
+	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_bool(_player.is_targetable()).is_false()
+
+	var screen := _open_loan()
+	screen.choose("leaning:swift")
+	screen.choose("skill:loan:borrowed-step")
+	assert_bool(_player.is_targetable()).is_true()
+
+
+## The soft lock this pins: the screen is the last local layer attached, so it
+## sees `1`-`9` before `RebirthScreen` does. A digit it did nothing with must not
+## be marked handled, or the screens behind it can never be answered.
+func test_a_digit_the_screen_refuses_is_left_for_the_screens_behind() -> void:
+	var screen := _open_loan()
+	var viewport := get_viewport()
+	assert_bool(viewport.is_input_handled()).is_false()
+
+	var unused_digit := InputEventKey.new()
+	unused_digit.pressed = true
+	unused_digit.physical_keycode = KEY_9
+	screen._unhandled_input(unused_digit)
+	assert_bool(viewport.is_input_handled()).is_false()
+
+
+## One decision taken once per run must not be spent by one held key.
+func test_an_auto_repeat_echo_does_not_spend_the_loan() -> void:
+	var screen := _open_loan()
+	var press := InputEventKey.new()
+	press.pressed = true
+	press.physical_keycode = KEY_1
+	screen._unhandled_input(press)
+	assert_bool(_arena.run_state.origin_pending).is_true()
+
+	var echo := InputEventKey.new()
+	echo.pressed = true
+	echo.echo = true
+	echo.physical_keycode = KEY_1
+	screen._unhandled_input(echo)
+	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_bool(screen.is_open()).is_true()
+
+
+## A question nobody can answer has to stop being asked. `is_targetable` should
+## make this unreachable; if it is ever reached, the run gives the loan up
+## rather than staying owed one it must refuse forever.
+func test_a_body_that_goes_down_forgoes_the_loan() -> void:
+	_open_loan()
+	_player.is_dead = true
+	_player._physics_process(1.0 / 60.0)
+
+	assert_bool(_arena.run_state.origin_pending).is_false()
+	assert_bool(_player._is_origin_open()).is_false()
+	assert_str(_arena.run_state.origin_leaning).is_empty()
+	assert_array(SkillLedger.skills).is_empty()
+
+
+## The loan belongs to the run and is answered by the authority (D-AUTH). A body
+## on a peer that is not the authority is never shown the question.
+func test_a_body_that_is_not_the_authority_is_never_asked() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(20260913, true)
+	arena.set_multiplayer_authority(multiplayer.get_unique_id() + 1)
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:remote"))
+	arena.actors.add_child(player, true)
+
+	assert_bool(arena.run_state.origin_pending).is_true()
+	assert_object(player._intro_sequence()).is_null()
+	assert_bool(player._is_origin_open()).is_false()
+
+
+## The two tool mains hand control to `main.tscn`, where they cannot add a launch
+## argument -- the static is the only thing keeping a capture or a startup trace
+## off an unanswerable modal. Asserted against the source rather than by running
+## them: their `_ready` boots the real game with `change_scene_to_file`, so a
+## suite that instantiated one would tear down its own scene tree mid-run. A
+## shallow guard against the line being deleted is worth more here than no guard.
+func test_the_tool_mains_suppress_the_opening() -> void:
+	for script_path: String in [
+		"res://tools/play/play_main.gd", "res://tools/play/startup_repro_main.gd"
+	]:
+		var source := FileAccess.get_file_as_string(script_path)
+		(
+			assert_str(source)
+			. override_failure_message("%s no longer suppresses the opening" % script_path)
+			. contains("GameBootstrap.suppress_intro = true")
+		)
+
+
+func test_a_loan_line_survives_a_half_it_cannot_resolve() -> void:
+	assert_str(OriginCatalog.summary_line("", "")).is_equal("No loan taken")
+	assert_str(OriginCatalog.summary_line("leaning:swift", "skill:loan:gone")).is_equal(
+		"Loan: Swift"
+	)
 
 
 ## Drives the opening to the point the loan is actually being asked for.

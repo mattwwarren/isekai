@@ -23,4 +23,9 @@ floor before it.
 ## Documents
 
 - [0001 — The One Truth](0001-the-one-truth.md) — the cosmology, the vocabulary,
-  and the line-by-line reading of the opening interstitial.
+  the line-by-line reading of the opening interstitial, and the reserved ground a
+  future shared world may assume.
+
+The decisions this material is held to live in
+[RFC 0003](../rfcs/0003-origin-and-the-first-loan.md) and are restated in
+[ARCHITECTURE.md](../../ARCHITECTURE.md) under `## World and voice`.

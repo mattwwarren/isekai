@@ -1,7 +1,7 @@
-# RFC 0002 — Origin, lore, and the First Loan
+# RFC 0003 — Origin, lore, and the First Loan
 
 **Date:** 2026-09-13
-**Status:** proposed
+**Status:** approved design
 **Project:** isekai (異世界)
 **Milestone:** _(filled by `/sprint-buildout`)_
 **Issues:** _(filled by `/sprint-buildout`)_
@@ -27,7 +27,7 @@ truth (D-VERBS, D-GEN). Death is infinite and impermanent is selective decay
 teach, which is the in-world account of every system the oracle owns (D-NPC,
 D-CREDIT, D-MOTIF). *What we do from now on is entirely our own* is the
 generation boundary said as a release. The antagonist falls out of the same
-reading: **the Pattern**, one shape that wants to be everyone's, which is the
+reading: **the Rote**, one shape that wants to be everyone's, which is the
 designed skill tree the project exists to argue against.
 
 The card ends into the **First Loan**: the run's one authored decision, taken
@@ -36,22 +36,30 @@ to read. A leaning (the shape of a body one of the dead had) and a borrowed rite
 (one named figure, still carrying their name) — offered so they can be outgrown.
 
 The opening card, the First Loan screen, the shipped offer, and the run-state
-plumbing have landed on `claude/game-lore-intro-sequence-s1vcic`; see
-[References](#references). The tickets below are what that slice does not do:
-carry the register into generation, and give the loan a life after floor zero.
+plumbing have landed; see [References](#references) for where each piece lives.
+The tickets below are what that slice does not do: carry the register into
+generation, and give the loan a life after floor zero.
+
+Shared world between players is deliberately absent here. RFC 0001 reserved RFC
+0002 for it, that number is still free, and the lore document carries a
+`## Reserved ground` section stating what a shared world may assume without
+committing this milestone to any of it.
 
 ## Motivation
 
 Three concrete gaps, all of them visible in the code today.
 
-**Generated content has no register to imitate.** `invention/prompt.py` asks a
-model to name and flavor a skill with no vocabulary, no cosmology, and no voice
-to match. Nothing is wrong with any single result; the problem is that the
-twentieth one does not sound like it came from the same place as the first, and
-a tree assembled out of twenty unrelated registers reads as output rather than
-as a world. Lore fixes this without becoming a second contract, because a model
-that fails lore fails nothing — only the Effect grammar can fail validation
-(D-GEN).
+**The register that exists is three sentences wide, and nothing extends it.**
+`core/config.py`'s `world_flavor` already conditions the invention prompt — "a
+stack of stone floors under a city that has forgotten it. Light comes from lamps
+someone else lit" — and `conversation_service.py` already passes the same text
+into NPC dialogue. It is good, and it is all there is. Three sentences will
+condition a skill name; they will not make the twentieth invented skill sound
+like it came from the same place as the first, and they say nothing at all about
+what death, the dead, or the descent's antagonist are. A tree assembled out of
+twenty unrelated registers reads as output rather than as a world. Lore extends
+`world_flavor` without becoming a second contract, because a model that fails
+lore fails nothing — only the Effect grammar can fail validation (D-GEN).
 
 **A new player has nothing to invent from.** Invention needs events; a player at
 the mouth of floor zero has none. Today the run answers that by starting with
@@ -81,11 +89,20 @@ wanders off register produces a worse name, not a validation failure. No lore
 document ever gains the power to reject anything, and no prompt is allowed to
 turn a lore claim into a constraint the pipeline enforces.
 
-Carrying the register into generation means three touch points, in this order of
-value: the invention prompt (a skill's name and flavor), floor generation (what
-a floor and its rooms are called), and persona backfill (how one of the dead
-speaks). Each is a snapshot-tested prompt change against recorded fixtures, so
-none of it can reach a model in CI (D-LLM).
+Carrying the register into generation means four touch points, in this order of
+value: the invention prompt (a skill's name and flavor), NPC conversation (where
+a player hears the most words of the world's voice, and which already reads the
+same `world_flavor`), floor generation (what a floor and its rooms are called),
+and persona backfill (how a named body on a floor speaks). Each is a
+snapshot-tested prompt change against recorded fixtures, so none of it can reach
+a model in CI (D-LLM).
+
+Two constraints bound all four. `world_flavor` stays the base text and stays
+overridable through `ISEKAI_WORLD_FLAVOR`; lore extends it and never replaces it
+silently. And a recorded capture is keyed by the hash of the prompt that
+produced it, so any prompt edit re-keys every fixture — the by-motif fallback in
+`invention/client.py` is what absorbs that, and a ticket that changes a prompt
+has to say so.
 
 ### Epic VI — The First Loan
 
@@ -120,14 +137,15 @@ close in spirit and not quite the same claim.
 |------|----------------|------------------|
 | 0 (seams) | L1 — lore register in the invention prompt | O1 — scripted origin and a capture of the opening |
 | 1 | L2 — floors and personas in the Chorus's voice | O2 — a borrowed rite evolves · O3 — provenance for a lent skill |
-| 2 | — | O4 — a joining peer and the run's loan |
+| 2 | — | O4 — a joining peer and the run's loan · O5 — the leaning reaches the oracle |
 
 ## Resolved decisions
 
 - **D-TRUTH — The one truth is the verb set.** The Thirteen are the world's only law, are never extended, and are never presented as skills. Every in-world explanation of what a body can do resolves to them. This is D-VERBS and D-GEN stated in the world's voice, and it mints no new mechanic.
 - **D-CHORUS — The dead are the engine's diegesis.** Events are what the dead can see; motifs are figures they notice; invention is them naming one; provenance is which of them watched; embers are one of them paying a death for you; teaching is one of them broken into handing a figure over. The model is never a designer outside the world handing out powers. No system is invented here — every clause names one that already exists.
-- **D-PATTERN — The antagonist is the designed tree.** The Pattern is one shape that wants to be the shape of everyone, and a floor it holds contains no figures, only one figure repeated in every body. It is the project's own motivation section made into a villain, which is what makes it generatable: every new floor is another argument for the same claim.
-- **D-LOAN — The origin is the one authored skill, and it is authored to be replaced.** The run offers one leaning and one borrowed rite before floor zero. The leaning spends the first level of an ordinary run upgrade so the origin and every later level-up share one vocabulary and one categorical signal to the oracle. The rite is a whole Skill document granted through the ordinary grant path at proficiency zero, triggered by a shipped motif. Nothing else in the game grants an authored skill, and a player who outgrows the loan never receives another.
+- **D-ROTE — The antagonist is the designed tree.** The Rote is one shape that wants to be the shape of everyone: the project's own motivation section made into a villain, which is what makes it generatable, since every new floor is another argument for the same claim. "A floor it holds has no figures, only one repeated in every body" is how the Chorus *describes* a deep floor, not a property the floor generator is asserted to have — no ticket here implements convergent hollows, and the description stands whether or not one ever does. The name is deliberately not "the Pattern": `invention/prompt.py` already spends "the pattern they played" on the player's own motif, and one word cannot mean a thing and its opposite in the same prompt.
+- **D-LOAN — The origin is the one authored skill, and it is authored to be replaced.** The run offers one leaning and one borrowed rite before floor zero. The leaning occupies the first level of an ordinary run upgrade — it costs no upgrade point, the same as a level-up reward — so the origin and every later level-up share one vocabulary, and so the oracle *can* later be given one categorical signal for biasing early invention (O5; nothing sends it today). The rite is a whole Skill document granted through the ordinary grant path at proficiency zero, triggered by a shipped motif. Nothing else in the game grants an authored skill, and a player who outgrows the loan never receives another authored one.
+- **D-SEED — An authored starting skill is inside D-GEN and outside D-SCOPE's exclusion.** D-GEN bounds what a *model* may invent and how any skill must express itself; it does not say the game may ship no skill document. The lent rite is validated by the same grammar an oracle grant is validated by, so nothing outside the Effect grammar is ever applied and D-GEN is untouched. D-SCOPE excludes *player-declared* skills: the player picks from a shipped list and authors nothing, so that exclusion is untouched too. This decision exists so a plan reviewer does not have to reconstruct the argument, and it is the only exception — widening it needs a new RFC.
 - **D-CARD — The world speaks on the card; the game speaks on the screen.** The opening is a silent-film intertitle: black ground, iris, serif type, a reel flicker, no art and no audio (D-SCOPE). It states and never explains. Every surface after it — the loan, the build panel, the decay screen — is visibly UI and explains without stating. Keeping that line clean is what lets the card stay two sentences long.
 - **D-LORE — Lore is imitable, never obeyable.** `docs/lore/` is prose, is not a contract, and gates nothing. Prompts may quote it; no prompt may turn a lore claim into a constraint the pipeline enforces, and no lore document may reject a document. A model that wanders off register produces a worse name, not a validation failure.
 - **D-ASK — Only a launch with somebody to answer is asked.** The opening and the loan are armed for an interactive launch and for nothing else: a `--bot=`, a `--server`, a tool driver, or `--skip-intro` starts a run with no loan, which is a legal run rather than a broken one. An unanswered modal would hang every scripted path the project tests with.
@@ -140,13 +158,15 @@ close in spirit and not quite the same claim.
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** none
-- **Context:** `oracle/isekai_oracle/invention/prompt.py` asks a model to name and flavor a skill with no vocabulary and no voice, so results do not sound like one another or like any other text in the game. The vocabulary and writing rules in `docs/lore/0001-the-one-truth.md` are written to be imitated; this ticket carries them into the prompt without letting them gate anything.
-- **Scope:** D-LORE, D-CHORUS, D-TRUTH
+- **Context:** `core/config.py`'s `world_flavor` conditions the invention prompt on three sentences of setting and nothing else — no vocabulary for death, the dead, or the antagonist, so invented names do not sound like one another across a tree. The vocabulary and writing rules in `docs/lore/0001-the-one-truth.md` are written to be imitated; this ticket carries them in as an extension of `world_flavor`, never as a replacement and never as a gate.
+- **Scope:** D-LORE, D-CHORUS, D-TRUTH, D-SEED
 - **Acceptance:**
-  - The invention prompt carries the Chorus's vocabulary and the five writing rules from `docs/lore/0001-the-one-truth.md`, as register guidance rather than as constraints.
+  - A decision is recorded here: lore extends `world_flavor`, is injected beside it, or replaces its default — with the reason, and with `ISEKAI_WORLD_FLAVOR` still able to override whatever ships.
+  - The invention prompt carries the Chorus's vocabulary and the writing rules from `docs/lore/0001-the-one-truth.md` as register guidance, and the prompt contains exactly one section describing the world, not two that disagree.
+  - The flavor register is settled one way: existing recorded flavors are present-tense aphorisms while the shipped lent rites are Chorus-voiced anecdotes, and the ticket picks which one invented skills use.
+  - The prompt edit re-keys every recorded capture, since a capture is keyed by prompt hash (D-LLM); the ticket states how the by-motif fallback in `invention/client.py` absorbs that, and CI still passes with no test reaching a model.
   - `oracle/isekai_oracle/tests/fixtures/invention/prompt_snapshot.txt` is updated and the snapshot test pins the new prompt.
   - No validation path gains a lore check: a name or flavor that ignores the register still passes, and only Effect-grammar and clamp violations reject (D-GEN, D-LORE).
-  - Recorded invention fixtures still round-trip; no test reaches a model (D-LLM).
 
 ### L2 — Floors and personas in the Chorus's voice
 
@@ -155,7 +175,7 @@ close in spirit and not quite the same claim.
 - **Sprint:** 1
 - **Depends on:** L1
 - **Context:** A floor document carries a room graph and a persona roster but nothing that makes floor seven sound like the same world as floor three. Lore 0001 says floors are named by the Chorus's account of what happened on them and that a persona speaks "I" while the Chorus speaks "we"; both are generation inputs the floor generator and persona backfill can take today.
-- **Scope:** D-CHORUS, D-LORE, D-PATTERN
+- **Scope:** D-CHORUS, D-LORE, D-ROTE
 - **Acceptance:**
   - Floor generation names a floor and its rooms from the provenance of what happened there, in the register L1 established.
   - Persona backfill produces first-person voice; nothing Chorus-voiced says "I" and no persona says "we" of the dead.
@@ -168,7 +188,7 @@ close in spirit and not quite the same claim.
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** none
-- **Context:** The loan can only be taken by a person clicking, so no bot, capture, or integration run ever exercises one and the opening has never been looked at as frames. `GameBootstrap` already parses the flags a scripted launch needs and `tools/play/play_main.gd` already suppresses the opening; a `--origin=<leaning>:<rite>` argument gives a scripted run a loan without a screen.
+- **Context:** The loan can only be taken by a person clicking, so no bot, capture, or integration run ever exercises one and the opening has never been looked at as frames. `GameBootstrap` already parses the flags a scripted launch needs and `game/tools/play/play_main.gd` already suppresses the opening; a `--origin=<leaning>:<rite>` argument gives a scripted run a loan without a screen.
 - **Scope:** D-LOAN, D-ASK, D-CARD
 - **Acceptance:**
   - `--origin=<leaning-id>:<rite-id>` applies a loan to the local body at launch, is parsed by the pure `parse_launch_mode`, and is refused loudly when either half is unknown.
@@ -210,7 +230,7 @@ close in spirit and not quite the same claim.
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** O1
-- **Context:** The loan is a property of the run rather than of a body, and it is answered only by the authority's local player. A peer joining over `--connect=` therefore inherits a run whose loan is already taken and is never offered one, and a headless server arms no loan at all, so a client of one has no loan available. The right answer is not obvious and it is the one deliberate gap in the landed slice.
+- **Context:** This is in-run co-presence on one authority, which D-AUTH has supported since the first commit — not the shared world D-SCOPE excludes and RFC 0002 is reserved for; nothing here travels between runs. The loan is a property of the run and is answered only by the authority's local player, so a peer joining over `--connect=` inherits a run whose loan is already taken and is never offered one, and a server arms no loan at all, so a client of one has none available. The right answer is not obvious and it is the one deliberate gap in the landed slice.
 - **Scope:** D-LOAN, D-ASK, D-AUTH
 - **Acceptance:**
   - A decision is recorded: the loan is per-run and inherited, or per-body and asked of each joining peer.
@@ -218,13 +238,29 @@ close in spirit and not quite the same claim.
   - A two-peer gdUnit4 case covers a peer joining before and after the loan is taken.
   - A headless server launched with `--server` reaches a state where its remote client can play, loan or no loan.
 
+### O5 — The leaning reaches the oracle
+
+- **Epic:** VI
+- **Wave:** 2
+- **Sprint:** 2
+- **Depends on:** none
+- **Context:** D-LOAN's stated reason for asking for a stat boost before a skill is that it hands the oracle one categorical signal — dodge, sneak, speed, strength, social, survival — for biasing what it invents early, while the player has few events to read. Today `origin_leaning` never leaves the game: it is in the run-state snapshot and nothing else, so the justification is a claim rather than a capability.
+- **Scope:** D-LOAN, D-SPLIT, D-CREDIT
+- **Acceptance:**
+  - The chosen leaning reaches the oracle over the existing link rather than through a new endpoint, and is persisted with the actor.
+  - Early invention is biased toward the leaning's dimension in a way a unit test can pin at a stated strength, and the bias decays as real events accumulate so it cannot outweigh what the player actually did (D-CREDIT).
+  - A run with no loan behaves exactly as it does today; the bias is absent rather than defaulted.
+  - No test reaches a model (D-LLM).
+
 ## References
 
 - `docs/lore/0001-the-one-truth.md` — the cosmology, the vocabulary, the writing rules, and the line-by-line reading of the opening.
 - `contract/origins/shipped.json` — the shipped offer: six leanings and six borrowed rites, each a whole Skill document.
+- `contract/fixtures/skill/valid/05_lent.json` — one lent rite in the golden fixtures, so the authored shape is judged by both validators in the CI drift matrix.
 - `game/ui/intro_sequence.gd` — the two cards, as a testable state machine with a pure stage curve.
 - `game/ui/origin_screen.gd` — the loan, as one decision in two halves.
 - `game/run/run_state.gd:choose_origin` — where the loan is applied: an ordinary upgrade level plus an ordinary grant.
+- `game/actors/player_actor.gd:is_targetable` — why nothing may attack a body whose run has not begun.
 - `game/net/game_bootstrap.gd:origin_armed` — which launches are asked at all (D-ASK).
 - `oracle/isekai_oracle/invention/prompt.py` — L1's target.
 

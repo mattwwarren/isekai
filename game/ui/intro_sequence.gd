@@ -45,6 +45,7 @@ var elapsed_s := 0.0
 
 var _text: Label = null
 var _iris: TextureRect = null
+var _ground: ColorRect = null
 var _rng := RandomNumberGenerator.new()
 var _finished := false
 
@@ -82,6 +83,13 @@ func play() -> void:
 
 func is_playing() -> bool:
 	return visible and not _finished
+
+
+## Ends the sequence wherever it is, without emitting a card it never showed.
+## Used when the opening is overtaken by something that outranks it.
+func skip() -> void:
+	if is_playing():
+		_finish()
 
 
 ## One card forward. The last card ends the sequence, so two presses clear the
@@ -149,6 +157,8 @@ func _finish() -> void:
 func _fit_viewport() -> void:
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
+	if _ground != null:
+		_ground.size = size
 	if _iris != null:
 		_iris.size = size
 	if _text != null:
@@ -190,6 +200,7 @@ func _rebuild() -> void:
 	ground.size = size
 	ground.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(ground)
+	_ground = ground
 
 	_text = Label.new()
 	_text.name = "Card"

@@ -30,20 +30,8 @@ var _leaning_id := ""
 var _buttons: Dictionary = {}
 var _status_label: Label = null
 var _status_override := ""
-
-
-## The one line a chosen loan reads as, for the build panel and the status row.
-## Static so the wording has a single home and a suite can assert it without a
-## screen: an empty leaning means the loan was never taken.
-static func summary_line(leaning_id: String, rite_id: String) -> String:
-	if leaning_id.is_empty():
-		return "No loan taken"
-	var leaning := OriginCatalog.leaning_for(leaning_id)
-	var rite := OriginCatalog.rite_for(rite_id)
-	var leaning_name := String(leaning.get("name", leaning_id))
-	if rite.is_empty():
-		return "Loan: %s" % leaning_name
-	return "Loan: %s, carrying %s" % [leaning_name, String(rite.get("name", rite_id))]
+var _backdrop: ColorRect = null
+var _panel: ColorRect = null
 
 
 func _ready() -> void:
@@ -68,6 +56,8 @@ func close() -> void:
 	visible = false
 	_buttons.clear()
 	_status_label = null
+	_backdrop = null
+	_panel = null
 	_status_override = ""
 
 
@@ -117,10 +107,22 @@ func back() -> bool:
 	return true
 
 
+## Marks an event handled only when this screen actually consumed it. Doing it
+## unconditionally is what turns a refused loan into a soft lock: this screen is
+## the last local layer attached, so it sees `1`-`9` before `RebirthScreen` and
+## `LevelUpScreen` do, and swallowing a digit it did nothing with would leave
+## those screens unanswerable.
+##
+## An auto-repeat echo is not a press, for the reason `IntroSequence` says: the
+## loan is two answers taken once per run, and a held `1` would otherwise spend
+## both halves before the key came back up.
 func _unhandled_input(input: InputEvent) -> void:
-	if not visible or not input is InputEventKey or not (input as InputEventKey).pressed:
+	if not visible or not input is InputEventKey:
 		return
-	var key := (input as InputEventKey).physical_keycode
+	var key_event := input as InputEventKey
+	if not key_event.pressed or key_event.is_echo():
+		return
+	var key := key_event.physical_keycode
 	if key == KEY_BACKSPACE:
 		if back():
 			get_viewport().set_input_as_handled()
@@ -129,14 +131,19 @@ func _unhandled_input(input: InputEvent) -> void:
 		return
 	var ids: Array = _buttons.keys()
 	var index := key - KEY_1
-	if index >= 0 and index < ids.size():
-		choose(String(ids[index]))
+	if index < 0 or index >= ids.size():
+		return
+	if choose(String(ids[index])):
 		get_viewport().set_input_as_handled()
 
 
 func _fit_viewport() -> void:
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
+	if _backdrop != null:
+		_backdrop.size = size
+	if _panel != null:
+		_panel.position = (size - PANEL_SIZE) * 0.5
 
 
 func _rebuild() -> void:
@@ -151,6 +158,7 @@ func _rebuild() -> void:
 	backdrop.size = size
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
+	_backdrop = backdrop
 
 	var panel := ColorRect.new()
 	panel.name = "Panel"
@@ -159,6 +167,7 @@ func _rebuild() -> void:
 	panel.position = (size - PANEL_SIZE) * 0.5
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(panel)
+	_panel = panel
 
 	var title := _label("The First Loan", 30, ACCENT)
 	title.position = Vector2(28.0, 18.0)

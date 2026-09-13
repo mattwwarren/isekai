@@ -19,8 +19,8 @@ invented that the engine cannot enforce, and no mechanic is left unspoken.**
 |---|---|
 | *There is but one truth.* | The Thirteen. A fixed verb set, never extended (D-VERBS, D-GEN). |
 | *Death is infinite and impermanent.* | Selective decay, embers, scars, rebirth (D-DEATH). |
-| *We become one to vanquish evil.* | The Chorus: dead actors persist as personas who watch, teach, and pay (D-NPC). |
-| *What we do from now on is entirely our own.* | Every skill is invented from the player's own events (D-GEN, D-CREDIT). |
+| *We become one to vanquish evil.* | The Chorus: the dead persist, watch, pay, and refill the floor (D-NPC, D-CREDIT, D-MOTIF). |
+| *What we do from now on is entirely our own.* | Every skill is invented from the player's own events (D-GEN). |
 
 The interstitial is the game's thesis read aloud before the player has done
 anything. It should be legible on a second run as a promise the game kept.
@@ -29,13 +29,31 @@ anything. It should be legible on a second run as a promise the game kept.
 
 ## Cosmology
 
+### The ground this stands on
+
+One paragraph of this world already exists and already reaches a model: the
+`world_flavor` setting in `oracle/isekai_oracle/core/config.py`, emitted as the
+invention prompt's `## The world` section and pinned in the recorded snapshot.
+
+> The descent is a stack of stone floors under a city that has forgotten it.
+> Light comes from lamps someone else lit. Nothing down here was built for you,
+> and most of what lives here would rather be left alone than fought.
+
+Everything below extends that paragraph and contradicts none of it. *Lamps
+someone else lit* is the Chorus before anyone named it; *a city that has
+forgotten it* is why nobody above is coming; *would rather be left alone than
+fought* is D-SOCIAL in one clause. Where this document could be read as
+disagreeing with `world_flavor`, `world_flavor` wins — it is the text a model
+has actually been conditioned on, and every recorded fixture was captured
+against it.
+
 ### The one truth
 
 There is exactly one law below, and it is not moral. It is that a body can do
 **thirteen things** and nothing else: dodge, strike, block, parry, sprint, jump,
 crouch, sneak, observe, persuade, intimidate, deceive, soothe.
 
-These are called **the Thirteen**, or **the Motions**. They are not learned and
+These are called **the Thirteen**. They are not learned and
 cannot be taught, because they are not skills — they are the shape of having a
 body in this place. A descender who has never moved before can already do all
 thirteen, badly.
@@ -71,6 +89,11 @@ the decay debt, and the player chooses where it lands.
 player's hearing — always *we*, because the Chorus is the voice of the
 interstitial and it is speaking about itself.
 
+Today every descender's Chorus is their own: the dead you carry are the ones who
+died on your runs. That is a fact about **reach**, not about what the Chorus is.
+Nothing in this cosmology partitions the dead by whose run ended them, and the
+reserved ground below depends on it staying that way.
+
 A descender is not one person. A body that walks below is carrying everyone who
 died in front of it. The deeper the floor, the more of them there are, and the
 more of them are **watching what you do**. That is the in-world account of every
@@ -83,16 +106,22 @@ system the oracle owns:
 - **The Chorus names.** A figure watched long enough gets a name and a flavor
   from the people who watched it. A named figure is a **Rite**. Rites are why
   skills have names nobody chose in advance.
-- **The Chorus remembers who watched.** Every Rite records which of them saw the
-  figure it came from. That is `provenance`.
+- **The Chorus remembers what it was watching.** A Rite records the figure it
+  came from and the moments that made it — `provenance` carries the motif and
+  the event ids, and names a teacher when there was one. *Which* of the dead
+  were in earshot is a property of the moments rather than of the Rite: an
+  Event carries an observer list, a Skill does not.
 - **The Chorus pays.** An **ember** is one of the dead agreeing to absorb a
   death for you, so that nothing of yours goes quiet. Burn an ember and someone
   who died here takes the toll instead.
-- **A scar** is a death nobody was willing to pay for. It does not fade.
-- **The Chorus teaches.** A person below whose will breaks can be made to hand
-  over a figure of their own. That skill is stamped with their name
-  (`provenance.taught_by`) and it is the one honest way to get something you did
-  not earn by doing.
+- **A scar** is a death nobody was willing to pay for. It does not fade
+  before the run does.
+- **The standing teach, under pressure.** A **standing** is anyone below still
+  drawing breath — hostile, neutral, or friendly — and one whose will breaks can
+  be made to hand over a figure of their own. That skill is stamped with their
+  name (`provenance.taught_by`). This is the one thing on the list the Chorus
+  does not do: the dead cannot teach, and a standing who does is not yet one of
+  them.
 
 > The Chorus is the reason a generative skill system is *diegetic* rather than a
 > system bolted to a fiction. The model is not a designer sitting outside the
@@ -101,26 +130,28 @@ system the oracle owns:
 
 ### To vanquish evil
 
-The evil below is called **the Pattern**.
+The evil below is called **the Rote**.
 
-The Pattern is not a monster and not a god. It is a shape — one shape — that
-wants to be the shape of everyone. It is the oldest thing in the Descent, and
-what it wants is not death; it is **agreement**. It wants every descender to
-move the same way, because a body that moves in the Pattern's shape is the
-Pattern, wearing someone.
+The Rote is not a monster and not a god. It is a shape — one shape — that wants
+to be the shape of everyone. A figure is repetition that meant something; the
+Rote is repetition that means nothing and wants everything. It is the oldest
+thing in the Descent, and what it wants is not death, it is **agreement**: every
+descender moving the same way, because a body that moves in the Rote's shape is
+the Rote, wearing someone.
 
-You can tell how far a floor has fallen to it by how alike its hollows are. A
-floor the Pattern holds has no figures in it — only one figure, repeated, in
-every body. That is why the deep hollows telegraph identically and why nothing
-they do has a name.
+The Chorus tells a floor's grip by how alike its hollows are: a floor the Rote
+holds has no figures in it, only one figure repeated in every body, and nothing
+those bodies do has a name. That is how the dead describe a deep floor. Whether
+a generated floor is built to bear the description out is a mechanic nobody has
+written yet, and the description stands either way.
 
 A figure is proof that a body is still its own. A Rite is a figure that survived
-being watched. **This is the war**: the Pattern imposes a shape; the Chorus
+being watched. **This is the war**: the Rote imposes a shape; the Chorus
 observes one. Same grammar, opposite direction.
 
-> The Pattern is the designed skill tree, made into a villain. The RFC's
+> The Rote is the designed skill tree, made into a villain. The RFC's
 > motivation section says point-based trees are "designed once and explored by
-> everyone"; the Pattern is what that sounds like from inside. Lore that argues
+> everyone"; the Rote is what that sounds like from inside. Lore that argues
 > for its own architecture tends to hold up under generation, because every
 > generated floor is a new argument for the same claim.
 
@@ -129,8 +160,8 @@ observes one. Same grammar, opposite direction.
 The last line is the only one addressed to the player rather than about the
 world, and it is a release, not a promise of help.
 
-The Chorus can watch, name, pay, and teach. It cannot act. Nothing below will
-give a descender a plan, a build, or a next step, because none of the dead
+The Chorus can watch, name, and pay. It cannot act. **None of the dead** will
+give a descender a plan, a build, or a next step, because none of them
 completed one. Whatever shape a run takes was made by moving, and the Chorus's
 entire contribution is that it was paying attention when you did.
 
@@ -169,6 +200,49 @@ something you did rather than something you were handed.
 
 ---
 
+## Reserved ground: the shared world
+
+Nothing in this section is implemented and nothing in it should be built from
+yet. It is written down because the lore above is already shaped for it, and a
+claim left implicit now is a claim that has to be walked back later. Shared world
+between players is out of scope for v0.1.0 (D-SCOPE) and has its own RFC number
+reserved — RFC 0002 — since RFC 0001 was written.
+
+**The opening card is already a shared-world sentence.** *We become one to
+vanquish evil* means, today, that you carry your own dead. It will mean, later,
+that the dead are not sorted by whose run ended them. Both readings are true of
+the same words, which is why the card never needs revising — but the widening
+should be a decision someone made, not a reinterpretation someone noticed.
+
+**What the cosmology already licenses, unchanged:**
+
+- The Descent is a place, not an instance. The dead "stay exactly where they
+  fell, at the depth they reached" — per-location memory, shared geography.
+- A floor is named by what happened on it, and refills itself out of its own
+  memory. Neither sentence says *whose* memory.
+- The Rote is a population-scale antagonist. "It wants every descender to move
+  the same way" is a threat that is only *observable* once there are descenders
+  to compare — convergent builds across players would be the villain's thesis
+  made visible instead of asserted. The antagonist was written for a shared
+  world without anyone deciding it would be.
+- A rumor is already an object rather than a line, already carries `about:
+  player` as a category, and is already described in the oracle's own source as
+  the seam for this.
+
+**The cheapest first surface is the First Loan.** A borrowed rite is already a
+figure that carries the name of a dead descender, stamped in
+`provenance.taught_by`. In a shared world that name is a real player who died on
+that floor, and nothing else changes: not the card, not the screen, not the
+grant path, not the contract. *Your first skill was someone else's last one.*
+
+**What a shared world must not be allowed to break:** the fourth line. "What we
+do from now on is entirely our own" is the whole thesis, and a shared world that
+lets one descender hand another a build would spend it. The constraint that
+protects it is already scoped narrowly and on purpose — **none of the dead**
+completes a plan for you, and a standing teaches only one figure, only under
+pressure, only stamped with their name. A living descender who could do more
+than a standing can would be the line worth refusing.
+
 ## Places and register
 
 - **The Descent** — the whole stack. Never "the dungeon," never "the labyrinth."
@@ -177,12 +251,19 @@ something you did rather than something you were handed.
   Chorus's own account of them, which is why no two runs name a floor alike.
 - **A checkpoint** — a place where enough of the Chorus stands that a body can
   be put back together. Not holy, not safe; just crowded.
-- **A hollow** — a hostile body the Pattern holds. Hollows have no figures.
-- **A persona** — one of the dead, named, with a way of speaking. Personas are
-  backfilled from what actually happened on the floor they died on, so a floor's
-  dead talk about that floor's events.
-- **A rumor** — one thing a Chorus says that another Chorus hears. Nothing
-  travels between descenders yet; a rumor is the seam where it will.
+- **A hollow** — a hostile body the Rote holds. Hollows have no figures.
+- **A standing** — anyone below still drawing breath. The word exists because
+  the Thirteen include four ways of talking, and most of what you do below you
+  do to someone who is still alive.
+- **A persona** — a standing with a name and a way of speaking. When one of them
+  falls, the floor does not return them; it produces someone new, and what that
+  person knows is drawn from what actually happened there. The Descent refills
+  itself out of its own memory, which is why a floor's people talk about that
+  floor's events.
+- **A rumor** — something a standing knows about this place and can be talked or
+  frightened out of. A rumor is an object rather than a line of dialogue because
+  it is meant to travel further than one conversation one day. Nothing travels
+  between descenders yet; a rumor is the seam where it will.
 
 ### Writing rules
 
@@ -193,8 +274,10 @@ something you did rather than something you were handed.
    "Death is a toll" belongs on a screen. "We become one" belongs on a card.
 3. **Concrete nouns, no abstractions.** Hands, lamps, stairs, breath, the floor.
    Not fate, essence, or destiny.
-4. **No numbers in flavor.** A Rite's flavor says what someone did. The effect
-   says how much.
+4. **No effect magnitudes in flavor.** Counted things are fine and often good —
+   two floors, four hollows off a stairwell, the fifth one. What never appears is
+   a number the effect owns: no milliseconds, no percentages, no power values. A
+   Rite's flavor says what someone did; the effect says how much.
 5. **Short.** Two sentences is a card. Four is a speech.
 
 ---

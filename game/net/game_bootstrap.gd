@@ -150,15 +150,22 @@ static func parse_launch_mode(
 
 ## Whether this launch asks for the First Loan. Pure, and separate from
 ## `parse_launch_mode`, because three of the four conditions are not arguments:
-## a scripted body, a headless server with no body at all, and a tool main that
-## needs the game to start moving have nobody to answer the question, and an
-## unanswered modal would hang each of them rather than stopping at a decision.
+## a scripted body, a server with no body at all, and a tool main that needs the
+## game to start moving have nobody to answer the question, and an unanswered
+## modal would hang each of them rather than stopping at a decision.
+##
+## The mode test is for the listen server specifically rather than "not
+## headless". A remote client owns no run: the loan is the authority's to ask
+## and its snapshot is what every peer reads, so a client that armed one would
+## hold a true `origin_pending` -- and therefore an untargetable body -- for the
+## window before the first run-state sync corrected it.
 static func origin_armed(parsed: Dictionary, suppressed: bool) -> bool:
+	var mode := int(parsed.get("mode", LaunchMode.HEADLESS_SERVER))
 	return (
 		not suppressed
 		and not bool(parsed.get("skip_intro", false))
 		and String(parsed.get("bot", "")).is_empty()
-		and int(parsed.get("mode", LaunchMode.HEADLESS_SERVER)) != LaunchMode.HEADLESS_SERVER
+		and mode == LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
 	)
 
 
