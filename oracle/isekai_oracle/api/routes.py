@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from isekai_oracle.api import (
+    conversation,
     decay,
     documents,
     floors,
@@ -28,3 +29,4 @@ router.include_router(organizations.router)
 router.include_router(users.router)
 router.include_router(memberships.router)
 router.include_router(documents.router)
+router.include_router(conversation.router)

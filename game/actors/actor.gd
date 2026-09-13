@@ -48,6 +48,7 @@ const DISPOSITION_FRIENDLY := "friendly"
 ## lets the oracle map a death back to the persona it has to replace (C4) —
 ## `Arena` mints this body's `actor_id` as `npc:<persona_id>` from it.
 @export var persona_id := ""
+@export var persona_name := ""
 ## The line this body has to say for itself, copied verbatim off the floor's
 ## persona (D-FLOOR). Empty for every anonymous body, which is most of them.
 @export var persona_text := ""

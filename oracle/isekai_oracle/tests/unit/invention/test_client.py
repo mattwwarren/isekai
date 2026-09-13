@@ -177,5 +177,36 @@ class TestLiveModelClient:
         monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
         client = LiveModelClient(base_url="http://192.0.2.10:1234/v1", model="qwen3.8-27b")
 
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(httpx.HTTPStatusError, match="model unloaded"):
             await client.complete(PROMPT)
+
+    @pytest.mark.asyncio
+    async def test_request_options_are_sent_without_overriding_protocol_fields(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured: dict[str, Any] = {}
+
+        async def fake_post(_self: httpx.AsyncClient, url: str, **kwargs: object) -> httpx.Response:
+            captured["json"] = kwargs["json"]
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": "line"}}]},
+                request=httpx.Request("POST", url),
+            )
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        client = LiveModelClient(
+            base_url="http://192.0.2.10:1234/v1",
+            model="qwen3.8-27b",
+            request_options={
+                "max_tokens": 256,
+                "chat_template_kwargs": {"enable_thinking": False},
+                "model": "wrong-model",
+            },
+        )
+
+        assert await client.complete(PROMPT) == "line"
+        assert captured["json"]["model"] == "qwen3.8-27b"
+        assert captured["json"]["messages"] == [{"role": "user", "content": PROMPT}]
+        assert captured["json"]["max_tokens"] == 256
+        assert captured["json"]["chat_template_kwargs"] == {"enable_thinking": False}

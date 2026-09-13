@@ -77,6 +77,11 @@ var carried_currency := 0
 ## True between the killing blow and the warp home. Server-owned like every other
 ## reading of what a verb decided.
 var is_dead := false
+## A terminal run state, also server-owned. Unlike `is_dead`, this is not cleared
+## by the next death beat: it is the replicated latch that opens the local game
+## over screen and keeps every gameplay action disabled until a restart.
+var is_game_over := false
+var game_over_reason := ""
 
 ## The last `decay_debt` the oracle stated, flattened onto the body so it reaches
 ## the owning peer through the same synchronizer everything else does.
@@ -104,6 +109,7 @@ var _decay_seq_seen := 0
 ## `is_dead` is the replicated state it watches.
 var _death_beat_holding := false
 var _death_spot := Vector2.ZERO
+var _game_over_seen := false
 
 @onready var _facing_tick: ColorRect = $VisualOffset/FacingTick
 
@@ -123,7 +129,9 @@ func _ready() -> void:
 		_attach_build_screen()
 		_attach_level_up_screen()
 		_attach_battle_action_menu()
+		_attach_conversation_screen()
 		_attach_touch_controls()
+		_attach_game_over_screen()
 
 
 func _process(delta: float) -> void:
@@ -137,6 +145,7 @@ func _physics_process(_delta: float) -> void:
 		_reconcile()
 		return
 	var arena := Arena.containing(self)
+	_watch_game_over()
 	_watch_decay_debt()
 	_watch_death_beat()
 	_update_camera_room_framing()
@@ -147,11 +156,13 @@ func _physics_process(_delta: float) -> void:
 	# cross-floor respawn spends loading, which is exactly the window where a
 	# still-frozen screen must not accept a movement key.
 	if (
-		is_dead
+		is_game_over
+		or is_dead
 		or _death_beat_holding
 		or is_decay_screen_open()
 		or is_run_event_screen_open()
 		or is_rebirth_screen_open()
+		or is_conversation_screen_open()
 		or _is_level_up_screen_open()
 		or (arena != null and not arena.is_floor_loaded())
 	):
@@ -265,7 +276,7 @@ func body_color() -> Color:
 ## death is, and `VerbController._target_for()` refuses the two aim shapes that
 ## name a target without searching.
 func is_targetable() -> bool:
-	return not is_dead
+	return not is_dead and not is_game_over
 
 
 ## A player's corpse remains for the death beat and stands back up, so it does
@@ -515,6 +526,20 @@ func _attach_death_overlay() -> void:
 	add_child(layer)
 
 
+## Last in the local UI stack and on an explicit high CanvasLayer: game over is
+## terminal, so a lower build, combat, decay, or conversation surface cannot
+## remain interactive underneath it.
+func _attach_game_over_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "GameOverLayer"
+	layer.layer = 100
+	var screen := GameOverScreen.new()
+	screen.name = "GameOverScreen"
+	screen.arena = Arena.containing(self)
+	layer.add_child(screen)
+	add_child(layer)
+
+
 func _attach_run_event_screen() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "RunEventLayer"
@@ -571,6 +596,16 @@ func _attach_battle_action_menu() -> void:
 	add_child(layer)
 
 
+func _attach_conversation_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "ConversationLayer"
+	var screen := ConversationScreen.new()
+	screen.name = "ConversationScreen"
+	screen.arena = Arena.containing(self)
+	layer.add_child(screen)
+	add_child(layer)
+
+
 ## Touch is an opt-in local surface: a desktop needs `--touch`, while a phone
 ## advertises itself through the display server. Like the camera and every
 ## other local UI, this is attached after the replicated player exists and
@@ -620,6 +655,14 @@ func battle_action_menu() -> BattleActionMenu:
 	return get_node_or_null("BattleActionLayer/BattleActionMenu") as BattleActionMenu
 
 
+func conversation_screen() -> ConversationScreen:
+	return get_node_or_null("ConversationLayer/ConversationScreen") as ConversationScreen
+
+
+func game_over_screen() -> GameOverScreen:
+	return get_node_or_null("GameOverLayer/GameOverScreen") as GameOverScreen
+
+
 func _touch_controls() -> TouchControls:
 	return get_node_or_null("TouchControlsLayer/TouchControls") as TouchControls
 
@@ -647,6 +690,16 @@ func is_rebirth_screen_open() -> bool:
 	return screen != null and screen.is_open()
 
 
+func is_conversation_screen_open() -> bool:
+	var screen := conversation_screen()
+	return screen != null and screen.is_open()
+
+
+func is_game_over_screen_open() -> bool:
+	var screen := game_over_screen()
+	return screen != null and screen.is_open()
+
+
 func _is_level_up_screen_open() -> bool:
 	var screen := _level_up_screen()
 	return screen != null and screen.is_open()
@@ -662,6 +715,8 @@ func _is_level_up_screen_open() -> bool:
 ## what makes ordinary movement read as a follow, and letting it interpolate
 ## across a respawn would fly the view over the whole floor instead of cutting.
 func _watch_death_beat() -> void:
+	if is_game_over:
+		return
 	var overlay := death_overlay()
 	if overlay == null:
 		return
@@ -679,6 +734,37 @@ func _watch_death_beat() -> void:
 		if camera != null:
 			camera.reset_smoothing()
 		overlay.lift()
+
+
+## The authority flips the replicated latch; this peer owns the screen that
+## explains it. Closing the lower decision surfaces here also handles a run
+## ending because another player exhausted the shared run's last resource.
+func _watch_game_over() -> void:
+	var screen := game_over_screen()
+	if not is_game_over:
+		if _game_over_seen:
+			_game_over_seen = false
+			if screen != null:
+				screen.close()
+		return
+	if _game_over_seen:
+		return
+	_game_over_seen = true
+	_death_beat_holding = false
+	var overlay := death_overlay()
+	if overlay != null:
+		overlay.lift()
+	var decay := decay_screen()
+	if decay != null:
+		decay.visible = false
+	var rebirth := rebirth_screen()
+	if rebirth != null:
+		rebirth.close()
+	var level_up := _level_up_screen()
+	if level_up != null:
+		level_up.close()
+	if screen != null:
+		screen.open(self, game_over_reason, _floor_index())
 
 
 ## The floor the death happened on. `Arena.floor_index_of` is the one place
@@ -734,7 +820,7 @@ func _on_distribution_ready(distribution: Dictionary) -> void:
 @rpc("any_peer", "call_local", "reliable")
 func submit_decay(distribution: Dictionary) -> void:
 	var arena := Arena.containing(self)
-	if arena == null or not arena.is_multiplayer_authority():
+	if is_game_over or arena == null or not arena.is_multiplayer_authority():
 		return
 	# `call_local` also runs this on the caller's own machine, where no RPC is
 	# actually in flight and `get_remote_sender_id()` reads 0 -- treat that as
@@ -753,8 +839,8 @@ func _update_body_visual() -> void:
 	# The corpse look is the `Body` node the death already drops at this spot —
 	# a flattened, muted rect — so the swap is this square getting out of its
 	# way rather than a second corpse colour to keep in step with it (#83).
-	_body.visible = not is_dead
-	_facing_tick.visible = not is_dead
+	_body.visible = not is_dead and not is_game_over
+	_facing_tick.visible = not is_dead and not is_game_over
 	# Half the body's own size, so the tick sits on the edge it points at even
 	# if the body's dimensions ever change — no separate constant to drift.
 	var facing_tick_radius_px := _body.size.x * 0.5
@@ -798,7 +884,7 @@ func _poll_turn_move() -> bool:
 
 func request_battle_action(verb: String) -> void:
 	var arena := Arena.containing(self)
-	if is_dead or (arena != null and arena.run_state.pending_level_ups > 0):
+	if is_dead or is_game_over or (arena != null and arena.run_state.pending_level_ups > 0):
 		return
 	if not VerbController.TARGETED_VERBS.has(verb):
 		if verb not in ["dodge", "block", "jump"]:
@@ -818,6 +904,8 @@ func request_battle_action(verb: String) -> void:
 
 
 func _poll_verbs(skip_social := false) -> void:
+	if Input.is_action_just_pressed("talk") and open_conversation():
+		return
 	if Input.is_action_just_pressed("dodge"):
 		open_iframes(verb_controller.verb_params.dodge.window_ms)
 		# The same predicted dual-write as the i-frames beside it, for the same
@@ -907,6 +995,40 @@ func aimed_target_for_verb(verb: String) -> Actor:
 	if spec == null:
 		return null
 	return nearest_peer_in_range(spec.range)
+
+
+func nearest_conversation_target() -> NPCSquare:
+	var nearest: NPCSquare = null
+	var best := Arena.CONVERSATION_RANGE_PX
+	for peer in peers():
+		if not peer is NPCSquare:
+			continue
+		var candidate := peer as NPCSquare
+		if candidate.persona_id.is_empty():
+			continue
+		var distance := edge_distance_to(candidate)
+		if distance <= best:
+			best = distance
+			nearest = candidate
+	return nearest
+
+
+func open_conversation(target: NPCSquare = null) -> bool:
+	var arena := Arena.containing(self)
+	if arena == null or is_dead or is_game_over or arena.turn_controller.is_combat_for(self):
+		return false
+	var npc := target if target != null else nearest_conversation_target()
+	if npc == null:
+		return false
+	if (
+		npc.get_parent() != arena.actors
+		or not npc.is_targetable()
+		or npc.persona_id.is_empty()
+		or edge_distance_to(npc) > Arena.CONVERSATION_RANGE_PX
+	):
+		return false
+	var screen := conversation_screen()
+	return screen != null and screen.open(npc, self)
 
 
 ## The authority's position is the truth; prediction only survives while it

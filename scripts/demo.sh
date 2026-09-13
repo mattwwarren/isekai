@@ -6,7 +6,7 @@
 # service stack does not claim port 7777 or open a second game window.
 #
 # Usage:
-#   scripts/demo.sh http://<lm-studio-host>:1234/v1
+#   ORACLE_MODEL_NAME=<exact-model-id> scripts/demo.sh http://<lm-studio-host>:1234/v1
 #
 # The base URL is required and has no default on purpose: the LM Studio host is
 # on DHCP and moves, so a hardcoded address is a wrong answer that looks like a
@@ -51,6 +51,7 @@ echo "demo: oracle database ${DATABASE_URL}"
 isekai_oracle_bootstrap "${WORLD}"
 
 echo "demo: oracle in live mode against ${MODEL_BASE_URL}"
+echo "demo: model ${ORACLE_MODEL_NAME:-qwen3.8-27b} (set ORACLE_MODEL_NAME to LM Studio's /v1/models id)"
 isekai_oracle_start live "${MODEL_BASE_URL}"
 
 cd "${REPO_ROOT}/viewer"
@@ -91,15 +92,18 @@ cat <<EOF
   Controls: WASD move, Shift sprint, Space jump, Ctrl dodge, C crouch,
             Alt sneak, hold Q (or middle mouse) for the social radial and aim
             with WASD, E observe, left mouse strike, right mouse block
-            (a tight release is a parry), Tab warp menu. Add --touch after the
-            game's -- separator to preview the mobile controls on a desktop.
+            (a tight release is a parry), T talk to a nearby named NPC, Tab warp
+            menu. Add --touch after the game's -- separator to preview the
+            mobile controls on a desktop.
 
-  What to expect: roll through a square's swings and answer each one with a
-  strike, a dozen times or so. The oracle notices "dodge, then strike" as a
-  pattern, asks the model for a skill that comes out of it, checks the answer
-  against the Effect grammar and the balance band, and grants it. It appears in
-  the viewer above with the name and the flavour line the model wrote, and the
-  node's panel shows the events that earned it.
+  What to expect: walk up to either named NPC and press T to type a line. The
+  Oracle asks the model for that character's next line and retains the short
+  transcript. You can still roll through a square's swings and answer each one
+  with a strike, a dozen times or so: the oracle notices "dodge, then strike"
+  as a pattern, asks the model for a skill that comes out of it, checks the
+  answer against the Effect grammar and the balance band, and grants it. It
+  appears in the viewer above with the name and flavour line the model wrote,
+  and the node's panel shows the events that earned it.
 
   Ctrl-C here stops the oracle and the viewer.
 

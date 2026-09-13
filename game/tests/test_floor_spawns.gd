@@ -61,6 +61,7 @@ func test_a_persona_spawn_copies_the_personas_own_numbers_and_text() -> void:
 	assert_bool(npc != null).override_failure_message("no NPC carried the persona text").is_true()
 	if npc == null:
 		return
+	assert_str(npc.persona_name).is_equal(String(persona["name"]))
 	assert_float(npc.disposition).is_equal_approx(float(persona["disposition"]), 0.001)
 	assert_float(npc.will_max).is_equal_approx(float(persona["will_max"]), 0.001)
 	assert_float(npc.hp_max).is_equal_approx(float(persona["hp_max"]), 0.001)

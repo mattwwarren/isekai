@@ -22,6 +22,7 @@ func apply_persona(persona: Dictionary, rumor_pool: Dictionary = {}) -> void:
 	if persona.is_empty():
 		return
 	persona_id = str(persona.get("id", ""))
+	persona_name = str(persona.get("name", ""))
 	disposition = float(persona.get("disposition", disposition))
 	hp_max = float(persona.get("hp_max", hp_max))
 	hp = hp_max

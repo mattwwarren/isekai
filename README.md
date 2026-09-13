@@ -22,8 +22,8 @@ Social verbs are combat verbs, so the game is beatable without a strike.
 - **Right mouse** — block; released tight against an incoming blow, it parries
 - **Q** (or middle mouse), held — the social radial in the real-time path; aim
   with WASD and release to fire persuade, intimidate, deceive or soothe
-- **T** (or click Talk) — open the readable battle action panel and choose a
-  social verb by name
+- **T** — near a named NPC, open its conversation; during a hostile turn, open
+  the readable battle action panel and choose a social verb by name
 - **Tab** — warp menu
 - **Touchscreen** — virtual stick and action buttons; use `--touch` on a desktop
   to preview the mobile controls
@@ -35,6 +35,20 @@ for the dodge-bot loop or a real-time comparison run. Point-and-click applies
 to the action panel for now; Strike, Observe, Dodge, Block, Jump, and Talk are
 visible there, while world movement and target selection remain
 keyboard/nearest-target based while the rules are being tuned.
+
+With the live Oracle connected, walk up to either named NPC and press **T**, type
+a line, and press Enter. The Oracle supplies the NPC's next line and keeps the
+transcript for the next turn. Conversation requests use Qwen's non-thinking
+settings so a short line does not wait for an unnecessary chain of thought.
+LM Studio requires the exact model identifier shown by its `/v1/models` endpoint;
+for example, this machine's quantized model has used:
+
+```bash
+ORACLE_MODEL_NAME=qwen3.8-27b@q3_k_xl scripts/demo.sh http://192.168.4.32:1234/v1
+```
+
+An offline floor still shows the regular combat/social sandbox but has no
+model-backed conversation.
 
 ## Run the mechanics playground
 
@@ -102,8 +116,10 @@ social power, or survival rather than taking every bonus.
 Offline death is a rebirth choice after the death beat: spend an ember to keep
 the build intact, let one LLM skill lose proficiency, or take a scar for a
 per-run HP penalty. With `--oracle=<url>`, the live path keeps using the
-oracle-owned selective-decay screen and LLM skill ledger; the offline path is
-the fast mechanics playground and never calls a model.
+oracle-owned selective-decay screen and LLM skill ledger; if a live death owes
+decay but the player has no skill left to sacrifice, the run ends on a game-over
+screen with a new-run restart. The offline path is the fast mechanics
+playground and never calls a model.
 
 ## Export a build
 

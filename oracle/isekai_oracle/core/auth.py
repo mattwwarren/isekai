@@ -86,6 +86,9 @@ WORLDS_ACTOR_DECAY_PATH = re.compile(r"^/worlds/[^/]+/actors/[^/]+/decay$")
 WORLDS_ACTOR_SKILLS_PATH = re.compile(r"^/worlds/[^/]+/actors/[^/]+/skills$")
 WORLDS_ACTOR_STREAM_PATH = re.compile(r"^/worlds/[^/]+/actors/[^/]+/stream$")
 WORLDS_SKILL_PROVENANCE_PATH = re.compile(r"^/worlds/[^/]+/skills/[^/]+/provenance$")
+# The game has no tenant identity, so the synchronous conversation endpoint
+# uses the same shared-secret boundary as the floor and decay routes.
+WORLDS_CONVERSATIONS_PATH = re.compile(r"^/worlds/[^/]+/conversations$")
 
 
 def is_exempt_path(path: str, known_prefixes: list[str]) -> bool:
@@ -105,6 +108,7 @@ def is_exempt_path(path: str, known_prefixes: list[str]) -> bool:
         or bool(WORLDS_ACTOR_SKILLS_PATH.match(path))
         or bool(WORLDS_ACTOR_STREAM_PATH.match(path))
         or bool(WORLDS_SKILL_PROVENANCE_PATH.match(path))
+        or bool(WORLDS_CONVERSATIONS_PATH.match(path))
     )
 
 

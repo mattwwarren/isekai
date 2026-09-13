@@ -408,7 +408,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         ),
     )
     async with model_call_semaphore():
-        raw, attempts, transport_error = await _complete_with_provenance(recorder, prompt)
+        raw, attempts, transport_error = await complete_with_provenance(recorder, prompt)
     context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:
@@ -539,7 +539,7 @@ async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | N
     return None, MAX_ATTEMPTS, last_error
 
 
-async def _complete_with_provenance(
+async def complete_with_provenance(
     recorder: RecordingModelClient, prompt: str
 ) -> tuple[str | None, int, Exception | None]:
     """``complete_with_retry``, plus one further round if the model answered with prose.

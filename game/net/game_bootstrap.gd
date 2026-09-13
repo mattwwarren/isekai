@@ -161,6 +161,7 @@ func _ready() -> void:
 	# The same oracle, world and token: a floor and a decay debt are two questions
 	# for one service, so a launch that reaches one reaches both.
 	arena.decay_client.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
+	arena.conversation_client.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
 	if _mode == LaunchMode.REMOTE_CLIENT:
 		_start_client(parsed["host"], parsed["port"])
 		return

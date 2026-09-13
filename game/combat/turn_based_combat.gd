@@ -89,7 +89,7 @@ func should_pause_enemy(enemy: EnemySquare) -> bool:
 
 
 func is_player_turn(player: PlayerActor) -> bool:
-	if player == null or player.is_dead or _level_up_paused():
+	if player == null or player.is_dead or player.is_game_over or _level_up_paused():
 		return false
 	if not enabled or not is_combat_for(player):
 		return true
@@ -107,7 +107,7 @@ func is_player_turn(player: PlayerActor) -> bool:
 ## A non-authority copy cannot know the server's exact phase, so it may submit a
 ## request; the server accepts it only while this player's turn is open.
 func can_player_act(player: PlayerActor) -> bool:
-	if player == null or player.is_dead or _level_up_paused():
+	if player == null or player.is_dead or player.is_game_over or _level_up_paused():
 		return false
 	if not enabled or not is_combat_for(player):
 		return true
@@ -131,7 +131,7 @@ func begin_battle(player: PlayerActor) -> void:
 
 
 func _begin_battle(player: PlayerActor) -> void:
-	if not is_multiplayer_authority() or not enabled or player == null:
+	if not is_multiplayer_authority() or not enabled or player == null or player.is_game_over:
 		return
 	if _battle_started and _turn_player == player:
 		return
@@ -153,6 +153,7 @@ func player_action_resolved(player: PlayerActor, verb: String) -> void:
 		or not enabled
 		or not _battle_started
 		or player != _turn_player
+		or player.is_game_over
 		or phase != Phase.PLAYER
 		or not TURN_ACTIONS.has(verb)
 	):
@@ -160,7 +161,7 @@ func player_action_resolved(player: PlayerActor, verb: String) -> void:
 	phase = Phase.ENEMY
 	phase_changed.emit(phase, turn_index)
 	_resolve_pending_attacks(player)
-	if player.is_dead or not is_combat_for(player):
+	if player.is_dead or player.is_game_over or not is_combat_for(player):
 		_end_battle()
 		return
 	turn_index += 1
@@ -194,12 +195,19 @@ func request_player_move(actor_id: String) -> void:
 
 
 func _finish_player_move(player: PlayerActor) -> void:
-	if _level_up_paused() or not _battle_started or player != _turn_player or phase != Phase.PLAYER:
+	if (
+		_level_up_paused()
+		or not _battle_started
+		or player == null
+		or player != _turn_player
+		or player.is_game_over
+		or phase != Phase.PLAYER
+	):
 		return
 	phase = Phase.ENEMY
 	phase_changed.emit(phase, turn_index)
 	_resolve_pending_attacks(player)
-	if player.is_dead or not is_combat_for(player):
+	if player.is_dead or player.is_game_over or not is_combat_for(player):
 		_end_battle()
 		return
 	turn_index += 1
@@ -210,7 +218,7 @@ func _finish_player_move(player: PlayerActor) -> void:
 
 func _prepare_attacks(player: PlayerActor) -> void:
 	_pending_attacks.clear()
-	if player == null or player.is_dead:
+	if player == null or player.is_dead or player.is_game_over:
 		return
 	for child in _arena.actors.get_children():
 		if not child is EnemySquare:

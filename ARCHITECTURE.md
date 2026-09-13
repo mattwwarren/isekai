@@ -129,7 +129,12 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 Live mode targets LM Studio's OpenAI-compatible endpoint with qwen3.8-27b
 pinned. No test is ever allowed to hit a live model — tests run only against
 recorded prompt-response fixtures. Every live call is logged together with
-the event window that caused it, as provenance.
+the event window that caused it, as provenance. NPC conversation uses the same
+authority-owned client and audit path: the game submits only the latest line,
+the Oracle resolves the canonical persona and bounded transcript, and the
+completed turn stores both the answer and its model-call parent. The client
+renders only the authority's result, so a peer cannot invent a reply or send a
+conversation to an out-of-range body.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ## Game mechanics & economy
@@ -157,7 +162,9 @@ a floor go dormant and re-earn proficiency faster than normal.
 In the offline mechanics playground, where no oracle can own that debt, the
 same fork is represented by spending an ember, sacrificing proficiency from one
 LLM skill, or taking a per-run scar; the connected path keeps the oracle-owned
-decay flow above.
+decay flow above. A positive connected debt with no available skill is terminal:
+the authority ends the run and replicates a game-over state rather than opening
+an unanswerable decision screen.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ## Project scope & identity

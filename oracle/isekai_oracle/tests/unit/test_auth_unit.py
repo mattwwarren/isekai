@@ -28,6 +28,7 @@ from isekai_oracle.core.auth import (
     WORLDS_ACTOR_DECAY_PATH,
     WORLDS_ACTOR_SKILLS_PATH,
     WORLDS_ACTOR_STREAM_PATH,
+    WORLDS_CONVERSATIONS_PATH,
     WORLDS_FLOOR_ENTERED_PATH,
     WORLDS_FLOOR_PATH,
     WORLDS_SKILL_PROVENANCE_PATH,
@@ -1019,6 +1020,32 @@ class TestViewerRoutePaths:
         assert not WORLDS_ACTOR_SKILLS_PATH.match("/worlds/w/actors/player:1/stream")
         assert not WORLDS_ACTOR_STREAM_PATH.match("/worlds/w/actors/player:1/skills")
         assert not WORLDS_SKILL_PROVENANCE_PATH.match("/worlds/w/actors/player:1/skills")
+
+
+class TestWorldsConversationPath:
+    """The game conversation route is exempt from tenant identity, but not from its token."""
+
+    @pytest.mark.parametrize(
+        "path",
+        ["/worlds/w/conversations", "/worlds/abc-123/conversations"],
+    )
+    def test_matches_the_exact_conversation_route(self, path: str) -> None:
+        assert WORLDS_CONVERSATIONS_PATH.match(path)
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/worlds/w/conversations/extra",
+            "/worlds/w//conversations",
+            "/worlds/w/conversations/3",
+            "/worlds/w/floors/3/conversations",
+        ],
+    )
+    def test_does_not_match_neighbouring_routes(self, path: str) -> None:
+        assert not WORLDS_CONVERSATIONS_PATH.match(path)
+
+    def test_the_conversation_route_is_exempt_from_tenant_auth(self) -> None:
+        assert is_exempt_path("/worlds/w/conversations", ["/health", "/ping"])
 
 
 class TestRequireIsekaiToken:

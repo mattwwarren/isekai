@@ -237,6 +237,32 @@ func test_a_remote_player_chooses_rebirth_instead_of_receiving_an_automatic_scar
 	await _net.pump_until(func() -> bool: return not screen.is_open())
 
 
+func test_game_over_state_reaches_a_remote_player() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.run_state.start_run(5253)
+	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+
+	_net.server_arena.end_game(server_actor)
+	await _net.pump_until(func() -> bool: return client_actor.is_game_over)
+
+	assert_bool(client_actor.is_game_over).is_true()
+	assert_str(client_actor.game_over_reason).is_equal(Arena.GAME_OVER_NO_SACRIFICE)
+	assert_bool(_net.client_arena.run_state.is_active()).is_false()
+	await _net.pump_until(
+		func() -> bool:
+			var screen := client_actor.game_over_screen()
+			return screen != null and screen.is_open()
+	)
+	var screen := client_actor.game_over_screen()
+	assert_bool(screen != null).is_true()
+	if screen != null:
+		assert_bool(screen.is_open()).is_true()
+
+
 ## D-AUTH gives a player's own body's position authority to the owning peer,
 ## not the server (see the split-authority test below) — so the authoritative
 ## write for a player's position now originates on the client, not the

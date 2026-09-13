@@ -51,7 +51,7 @@ class TestClassifyTransportException:
         assert _classify_transport_exception(exc) is ModelCallOutcome.HTTP_ERROR
 
     def test_anything_else_is_an_http_error_too(self) -> None:
-        """The fallback is deliberate: ``_complete_with_retry`` catches every exception,
+        """The fallback is deliberate: ``complete_with_retry`` catches every exception,
         so an outcome that only covered httpx's hierarchy would leave rows unclassified
         the moment a client that is not httpx-backed fails."""
         assert _classify_transport_exception(RuntimeError("the socket went away")) is ModelCallOutcome.HTTP_ERROR
@@ -134,7 +134,7 @@ class TestCallProvenanceNamesOneJob:
     """``kind`` and the FK columns must agree, or the row's own discriminator lies."""
 
     def test_a_kind_that_disagrees_with_the_column_set_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="must name its job as backfill_job_id"):
+        with pytest.raises(ValueError, match="must name its provenance parent as backfill_job_id"):
             CallProvenance(
                 kind=ModelCallKind.BACKFILL,
                 job_id=uuid4(),
@@ -165,6 +165,18 @@ class TestCallProvenanceNamesOneJob:
                 event_ids=(),
                 prompt_hash=PROMPT_HASH,
             )
+
+    def test_a_conversation_call_names_its_conversation_turn(self) -> None:
+        provenance = CallProvenance(
+            kind=ModelCallKind.CONVERSATION,
+            conversation_turn_id=uuid4(),
+            client_kind=ModelCallClientKind.STUB,
+            motif_id=None,
+            event_ids=("player:1", "floor:3", "persona:3:0"),
+            prompt_hash=PROMPT_HASH,
+        )
+
+        assert provenance.job_ref == ("conversation_turn_id", provenance.conversation_turn_id)
 
 
 class TestRetryPolicyIsDocumented:

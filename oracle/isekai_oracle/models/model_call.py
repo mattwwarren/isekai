@@ -13,15 +13,16 @@ and ``client_kind`` is what stops the two being confused afterwards.
 ``client_kind`` is ``live``: a stub has no endpoint, and naming one would make
 the row claim a call that never left the process.
 
-Three job tables ask this model questions -- invention, mining and backfill --
-so a row names one of three nullable FKs. ``kind`` is carried *beside* those,
-rather than derived from which one is set, because ``job_id`` is shared by
-three of its five values: an invention, a teaching and an evolution are the
-same table and different pipelines, and "which pipeline produced this" is the
-question an audit of the model's output actually asks. The FK still says which
-row; ``kind`` says which pipeline. A DB CHECK holds the exactly-one invariant,
-so no writer that skips ``invention.model_calls.CallProvenance`` can leave a
-row naming two jobs or none.
+Three job tables and the conversation table ask this model questions -- invention,
+mining, backfill and conversation -- so a row names one of four nullable FKs.
+``kind`` is carried *beside* those, rather than derived from which one is set,
+because ``job_id`` is shared by three pipeline kinds: an invention, a teaching
+and an evolution are the same table and different pipelines, and "which
+pipeline produced this" is the question an audit of the model's output actually
+asks. The FK still says which row; ``kind`` says which pipeline. A DB CHECK holds
+the exactly-one invariant, so no writer that skips
+``invention.model_calls.CallProvenance`` can leave a row naming two provenance
+parents or none.
 
 Not in ``db/LOCK_ORDER.md``: the service only inserts, never updates, and each
 insert is a single-row write in a session of its own. Migrations may still
@@ -88,6 +89,7 @@ class ModelCallKind(enum.StrEnum):
     EVOLUTION = "evolution"
     BACKFILL = "backfill"
     MINING = "mining"
+    CONVERSATION = "conversation"
 
 
 class ModelCallBase(SQLModel):
@@ -138,6 +140,15 @@ class ModelCallBase(SQLModel):
     caller a readable error, the CHECK makes the invariant true of the table
     rather than of the one code path that happens to write it.
     """
+    conversation_turn_id: UUID | None = Field(
+        default=None,
+        sa_column=sa.Column(
+            sa.UUID(as_uuid=True),
+            sa.ForeignKey("conversation_turn.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
+    )
+    """The conversation turn this call answers, or ``None`` for a job call."""
     client_kind: ModelCallClientKind = Field(
         sa_column=sa.Column(
             sa.Enum(
@@ -192,8 +203,9 @@ class ModelCall(TimestampedTable, ModelCallBase, table=True):
         sa.Index("ix_model_call_job_id", "job_id"),
         sa.Index("ix_model_call_mining_job_id", "mining_job_id"),
         sa.Index("ix_model_call_backfill_job_id", "backfill_job_id"),
+        sa.Index("ix_model_call_conversation_turn_id", "conversation_turn_id"),
         sa.CheckConstraint(
-            "num_nonnulls(job_id, mining_job_id, backfill_job_id) = 1",
+            "num_nonnulls(job_id, mining_job_id, backfill_job_id, conversation_turn_id) = 1",
             name="ck_model_call_exactly_one_job_ref",
         ),
     )

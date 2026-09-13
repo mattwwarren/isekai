@@ -1,0 +1,221 @@
+"""The Oracle-owned half of an NPC conversation.
+
+Godot supplies the actor, persona and player text after the authority has
+checked proximity. This service resolves the canonical floor persona, builds
+the prompt, records every model attempt and stores the answer before returning
+it. Transcript history comes from these rows rather than from the game client.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from pathlib import Path
+from uuid import UUID
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
+
+from isekai_oracle.contract.floor import Floor
+from isekai_oracle.core.config import settings
+from isekai_oracle.floors import service as floor_service
+from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.client import LiveModelClient, ModelClient, RecordedModelClient
+from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
+from isekai_oracle.invention.prompt import ConversationPromptInput, build_conversation_prompt
+from isekai_oracle.models.conversation_turn import ConversationTurn, ConversationTurnStatus
+from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
+
+MAX_MESSAGE_LENGTH = 500
+MAX_RESPONSE_LENGTH = 800
+MAX_HISTORY_TURNS = 8
+CONVERSATION_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "conversation"
+# A spoken line does not need a long chain of thought. These are the Qwen3.8
+# non-thinking settings, kept on the conversation client only: skill invention
+# and motif mining still retain the model configuration meant for those jobs.
+CONVERSATION_MODEL_OPTIONS: dict[str, object] = {
+    "max_tokens": 256,
+    "top_p": 0.8,
+    "top_k": 20,
+    "presence_penalty": 1.5,
+    "chat_template_kwargs": {"enable_thinking": False},
+}
+
+
+class ConversationInputError(ValueError):
+    """The service was called with a message outside the game contract."""
+
+    def __init__(self) -> None:
+        super().__init__(f"message must contain 1-{MAX_MESSAGE_LENGTH} characters")
+
+
+class ConversationTargetNotFoundError(LookupError):
+    """The requested floor or persona is not present in the canonical document."""
+
+
+class ConversationModelError(RuntimeError):
+    """The model did not produce a usable NPC line."""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ConversationResult:
+    turn_id: UUID
+    actor: str
+    persona_id: str
+    persona_name: str
+    response: str
+    history: list[dict[str, str]]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ConversationInput:
+    """The authority-approved facts needed to ask the Oracle for a line."""
+
+    world: str
+    actor: str
+    floor: int
+    persona_id: str
+    message: str
+
+
+def default_model_client() -> ModelClient:
+    """Use the same live/recorded switch as invention, with its own captures."""
+    if settings.oracle_model_mode == "live":
+        return LiveModelClient.from_settings(settings, request_options=CONVERSATION_MODEL_OPTIONS)
+    return RecordedModelClient(directory=CONVERSATION_FIXTURE_DIR)
+
+
+async def converse(
+    session: AsyncSession,
+    request: ConversationInput,
+    model_client: ModelClient | None = None,
+) -> ConversationResult:
+    """Persist one turn, ask the model, and return the canonical transcript."""
+    clean_message = request.message.strip()
+    if not clean_message or len(clean_message) > MAX_MESSAGE_LENGTH:
+        raise ConversationInputError
+
+    document = await floor_service.read_floor(session, request.world, request.floor)
+    if document is None:
+        detail = "floor not generated"
+        raise ConversationTargetNotFoundError(detail)
+    persona = document.persona(request.persona_id)
+    if persona is None or persona.retired:
+        detail = "persona not available"
+        raise ConversationTargetNotFoundError(detail)
+
+    history = await _read_history(session, request.world, request.actor, request.persona_id)
+    rumor_texts = _rumor_texts(document, persona.rumors)
+    prompt = build_conversation_prompt(
+        ConversationPromptInput(
+            world_flavor=settings.world_flavor,
+            floor=request.floor,
+            npc_name=persona.name,
+            archetype=persona.archetype,
+            persona_text=persona.text,
+            disposition=persona.disposition,
+            rumors=rumor_texts,
+            history=history,
+            player_message=clean_message,
+        )
+    )
+    prompt_hash = invention_service.compute_prompt_hash(prompt)
+
+    turn = ConversationTurn(
+        world=request.world,
+        floor=request.floor,
+        actor=request.actor,
+        persona_id=request.persona_id,
+        player_message=clean_message,
+        status=ConversationTurnStatus.PENDING,
+        prompt_hash=prompt_hash,
+    )
+    session.add(turn)
+    await session.commit()
+    await session.refresh(turn)
+
+    client = model_client or default_model_client()
+    recorder = RecordingModelClient(
+        client,
+        CallProvenance(
+            kind=ModelCallKind.CONVERSATION,
+            conversation_turn_id=turn.id,
+            client_kind=classify_client_kind(client),
+            motif_id=None,
+            event_ids=[request.actor, f"floor:{request.floor}", f"persona:{request.persona_id}"],
+            prompt_hash=prompt_hash,
+            model=settings.oracle_model_name,
+            base_url=settings.oracle_model_base_url,
+        ),
+        malformed_check=_conversation_is_malformed,
+    )
+
+    async with invention_service.model_call_semaphore():
+        raw, attempts, transport_error = await invention_service.complete_with_provenance(recorder, prompt)
+
+    if raw is None:
+        reason = str(transport_error or "the model did not answer")
+        await _finish_failed(session, turn.id, attempts, reason)
+        raise ConversationModelError(reason)
+    if recorder.last_outcome is ModelCallOutcome.MALFORMED:
+        reason = "the model did not produce a usable NPC line"
+        await _finish_failed(session, turn.id, attempts, reason)
+        raise ConversationModelError(reason)
+
+    response = raw.strip()
+    turn.npc_response = response
+    turn.status = ConversationTurnStatus.COMPLETED
+    turn.attempts = attempts
+    turn.error = None
+    session.add(turn)
+    await session.commit()
+
+    complete_history = await _read_history(session, request.world, request.actor, request.persona_id)
+    return ConversationResult(
+        turn_id=turn.id,
+        actor=request.actor,
+        persona_id=request.persona_id,
+        persona_name=persona.name,
+        response=response,
+        history=complete_history,
+    )
+
+
+async def _finish_failed(session: AsyncSession, turn_id: UUID, attempts: int, reason: str) -> None:
+    await session.execute(
+        update(ConversationTurn)
+        .where(col(ConversationTurn.id) == turn_id)
+        .values(status=ConversationTurnStatus.FAILED, attempts=attempts, error=reason[:1000])
+    )
+    await session.commit()
+
+
+async def _read_history(session: AsyncSession, world: str, actor: str, persona_id: str) -> list[dict[str, str]]:
+    result = await session.execute(
+        select(ConversationTurn)
+        .where(
+            col(ConversationTurn.world) == world,
+            col(ConversationTurn.actor) == actor,
+            col(ConversationTurn.persona_id) == persona_id,
+            col(ConversationTurn.status) == ConversationTurnStatus.COMPLETED,
+        )
+        .order_by(col(ConversationTurn.created_at).desc())
+        .limit(MAX_HISTORY_TURNS)
+    )
+    turns = list(reversed(result.scalars().all()))
+    history: list[dict[str, str]] = []
+    for turn in turns:
+        history.append({"role": "player", "content": turn.player_message})
+        if turn.npc_response:
+            history.append({"role": "npc", "content": turn.npc_response})
+    return history
+
+
+def _rumor_texts(document: Floor, rumor_ids: list[str]) -> list[str]:
+    by_id = {rumor.id: rumor.text for rumor in document.rumors}
+    return [by_id[rumor_id] for rumor_id in rumor_ids if rumor_id in by_id]
+
+
+def _conversation_is_malformed(raw: str) -> bool:
+    text = raw.strip()
+    return not text or len(text) > MAX_RESPONSE_LENGTH

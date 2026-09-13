@@ -5,16 +5,16 @@ and would otherwise be readable from neither:
 
 - **Transport failures** -- a timeout, a non-2xx, a socket that went away --
   get two retries, so three attempts in all, waiting ``1s`` then ``4s`` between
-  them. That loop is ``service._complete_with_retry``, which owns
+  them. That loop is ``service.complete_with_retry``, which owns
   ``MAX_ATTEMPTS`` and ``BACKOFF_SECONDS``; nothing here duplicates those
   numbers.
 - **A malformed reply** -- the model answered, but with nothing a skill
   document can be parsed out of -- gets exactly ``MALFORMED_RETRY_ROUNDS``
   further pass, with **no** backoff. Nothing is overloaded, so waiting buys
   nothing; the model just did not answer the question asked. That round is
-  ``service._complete_with_provenance``, layered *around* the transport loop
+  ``service.complete_with_provenance``, layered *around* the transport loop
   rather than inside it, so the retried question gets its own full transport
-  budget and ``_complete_with_retry`` stays the transport-only, session-less
+  budget and ``complete_with_retry`` stays the transport-only, session-less
   function its unit tests pin.
 - **A validation or balance refusal** is never retried, here or anywhere: it is
   a decision about a document the model did produce, and asking again gets the
@@ -64,7 +64,7 @@ def _classify_transport_exception(exc: Exception) -> ModelCallOutcome:
     """Which outcome a raised call is recorded as.
 
     The fallback is ``HTTP_ERROR`` rather than a fourth "unknown" member on
-    purpose: ``_complete_with_retry`` catches *every* exception, so an outcome
+    purpose: ``complete_with_retry`` catches *every* exception, so an outcome
     that only covered httpx's hierarchy would leave rows unclassified the
     moment a client that is not httpx-backed fails.
     """
@@ -113,6 +113,7 @@ _KIND_COLUMNS: dict[ModelCallKind, str] = {
     ModelCallKind.EVOLUTION: "job_id",
     ModelCallKind.MINING: "mining_job_id",
     ModelCallKind.BACKFILL: "backfill_job_id",
+    ModelCallKind.CONVERSATION: "conversation_turn_id",
 }
 """Which foreign key each kind hangs off. Three kinds share ``job_id`` because
 they share ``invention_job``: the table is one state machine, and the pipelines
@@ -121,18 +122,19 @@ differ only in what they were given to start from."""
 
 @dataclasses.dataclass(frozen=True)
 class CallProvenance:
-    """Everything a ``model_call`` row carries that is the same for every attempt on one job.
+    """Everything a ``model_call`` row carries that is the same for every attempt on one request.
 
     Gathered rather than passed as seven parameters because they are one thing:
     the answer to "which job, asking what, of which client". Only ``prompt``,
     ``response``, ``latency_ms``, ``outcome`` and ``attempt`` vary per row.
 
-    Exactly one of the three job ids is set, and it must be the one ``kind``
-    names: a call is asked to invent a skill, to mine a motif or to replace a
-    dead persona, never two of those. Checked below as well as by the table's
-    own CHECK, because a caller that got it wrong wants a readable error at the
-    point of construction, not an ``IntegrityError`` several frames later from
-    inside the audit write that is deliberately allowed to fail quietly.
+    Exactly one provenance parent is set, and it must be the one ``kind`` names:
+    a call is asked to invent a skill, mine a motif, replace a dead persona, or
+    answer a conversation turn, never two of those. Checked below as well as by
+    the table's own CHECK, because a caller that got it wrong wants a readable
+    error at construction rather than an ``IntegrityError`` several frames
+    later from inside the audit write that is deliberately allowed to fail
+    quietly.
     """
 
     kind: ModelCallKind
@@ -145,6 +147,7 @@ class CallProvenance:
     job_id: UUID | None = None
     mining_job_id: UUID | None = None
     backfill_job_id: UUID | None = None
+    conversation_turn_id: UUID | None = None
     model: str | None = None
     base_url: str | None = None
 
@@ -157,11 +160,11 @@ class CallProvenance:
         """
         named = {field: getattr(self, field) for field in _KIND_COLUMNS.values()}
         if sum(value is not None for value in named.values()) != 1:
-            msg = "a model call belongs to exactly one job"
+            msg = "a model call belongs to exactly one provenance parent"
             raise ValueError(msg)
         expected = _KIND_COLUMNS[self.kind]
         if named[expected] is None:
-            msg = f"a {self.kind.value} call must name its job as {expected}"
+            msg = f"a {self.kind.value} call must name its provenance parent as {expected}"
             raise ValueError(msg)
         if self.client_kind is not ModelCallClientKind.LIVE:
             object.__setattr__(self, "model", None)
@@ -176,7 +179,7 @@ class CallProvenance:
         an instance that reached here named exactly one job, and named the one
         its ``kind`` calls for. Returned as a pair so a log line can key the id
         under the column it actually lives in, rather than emitting all three
-        columns with two of them null on every line.
+        provenance columns with the others null on every line.
         """
         column = _KIND_COLUMNS[self.kind]
         return column, cast("UUID", getattr(self, column))
@@ -268,6 +271,7 @@ class RecordingModelClient:
                         job_id=provenance.job_id,
                         mining_job_id=provenance.mining_job_id,
                         backfill_job_id=provenance.backfill_job_id,
+                        conversation_turn_id=provenance.conversation_turn_id,
                         client_kind=provenance.client_kind,
                         model=provenance.model,
                         base_url=provenance.base_url,

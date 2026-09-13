@@ -20,8 +20,11 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Protocol
+
+import httpx
 
 from isekai_oracle.core.config import Settings
 from isekai_oracle.core.http_client import http_client
@@ -142,14 +145,21 @@ class LiveModelClient:
         model: str,
         timeout_s: float = 60.0,
         temperature: float = 0.7,
+        request_options: Mapping[str, Any] | None = None,
     ) -> None:
         self.base_url = base_url
         self.model = model
         self.timeout_s = timeout_s
         self.temperature = temperature
+        self.request_options = dict(request_options or {})
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> LiveModelClient:
+    def from_settings(
+        cls,
+        settings: Settings,
+        *,
+        request_options: Mapping[str, Any] | None = None,
+    ) -> LiveModelClient:
         if not settings.oracle_model_base_url:
             msg = "ORACLE_MODEL_BASE_URL is required to build a LiveModelClient"
             raise ValueError(msg)
@@ -158,19 +168,67 @@ class LiveModelClient:
             model=settings.oracle_model_name,
             timeout_s=settings.oracle_model_timeout_s,
             temperature=settings.oracle_model_temperature,
+            request_options=request_options,
         )
 
     async def complete(self, prompt: str) -> str:
+        payload: dict[str, Any] = dict(self.request_options)
+        # Request options are for backend-specific inference knobs. Keep the
+        # protocol fields owned by this client so an option bundle cannot change
+        # the selected model or replace the prompt it was given.
+        payload.update(
+            {
+                "model": self.model,
+                "temperature": self.temperature,
+                "messages": [{"role": "user", "content": prompt}],
+            }
+        )
         async with http_client(timeout=self.timeout_s) as client:
             response = await client.post(
                 f"{self.base_url.rstrip('/')}/chat/completions",
-                json={
-                    "model": self.model,
-                    "temperature": self.temperature,
-                    "messages": [{"role": "user", "content": prompt}],
-                },
+                json=payload,
             )
-        response.raise_for_status()
+        _raise_for_status_with_detail(response)
         body: dict[str, Any] = response.json()
         content = body["choices"][0]["message"]["content"]
         return str(content)
+
+
+def _raise_for_status_with_detail(response: httpx.Response) -> None:
+    """Preserve a provider's useful 4xx/5xx explanation in the raised error.
+
+    The default ``httpx`` message keeps only the status and URL. That turns a
+    model-id mismatch into three opaque retries in the Oracle UI, even though
+    LM Studio normally explains the rejected field in its JSON response.
+    Keep the detail bounded because this message is persisted on failed
+    conversation turns and returned to the game client.
+    """
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        detail = _response_error_detail(response)
+        if not detail:
+            raise
+        message = f"{exc}: {detail}"
+        raise httpx.HTTPStatusError(message, request=exc.request, response=exc.response) from exc
+
+
+def _response_error_detail(response: httpx.Response, *, max_length: int = 500) -> str:
+    """Extract a short provider error without assuming one response schema."""
+    try:
+        body = response.json()
+    except ValueError:
+        detail = response.text.strip()
+    else:
+        detail = ""
+        if isinstance(body, dict):
+            error = body.get("error")
+            if isinstance(error, dict):
+                detail = str(error.get("message", "")).strip()
+            elif isinstance(error, str):
+                detail = error.strip()
+            if not detail:
+                detail = str(body.get("detail", body.get("message", ""))).strip()
+        if not detail:
+            detail = response.text.strip()
+    return detail[:max_length]

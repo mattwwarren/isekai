@@ -101,13 +101,23 @@ func is_active() -> bool:
 	return active
 
 
+## Ends the current run without clearing its final snapshot. The snapshot is
+## useful to the game-over screen and is replaced wholesale by `start_run()` on
+## the next attempt.
+func end_run() -> void:
+	if not active:
+		return
+	active = false
+	changed.emit()
+
+
 func on_floor_built(floor: int) -> void:
 	current_floor = floor
 	changed.emit()
 
 
 func on_floor_clear(floor: int, floor_doc: Dictionary = {}) -> bool:
-	if rewarded_floors.has(floor):
+	if not active or rewarded_floors.has(floor):
 		return false
 	rewarded_floors[floor] = true
 	var reward := 1 + floor / 3
@@ -313,7 +323,7 @@ func level_up_choices() -> Array:
 
 
 func choose_level_up(choice_id: String, player: PlayerActor) -> bool:
-	if pending_level_ups <= 0 or player == null or player.is_dead:
+	if not active or pending_level_ups <= 0 or player == null or player.is_dead or player.is_game_over:
 		return false
 	var selected: Dictionary = {}
 	for choice: Dictionary in level_up_choices():
@@ -332,7 +342,13 @@ func choose_level_up(choice_id: String, player: PlayerActor) -> bool:
 
 func _complete_level_up(player: PlayerActor, choice_id: String) -> bool:
 	var arena := _arena()
-	if arena == null or not arena.is_multiplayer_authority() or player == null or player.is_dead:
+	if (
+		arena == null
+		or not arena.is_multiplayer_authority()
+		or player == null
+		or player.is_dead
+		or player.is_game_over
+	):
 		return false
 	if not choose_level_up(choice_id, player):
 		return false
@@ -342,11 +358,15 @@ func _complete_level_up(player: PlayerActor, choice_id: String) -> bool:
 
 func _present_level_up_screens() -> void:
 	var arena := _arena()
-	if arena == null or pending_level_ups <= 0:
+	if arena == null or not active or pending_level_ups <= 0:
 		return
 	var choices := level_up_choices()
 	for child in arena.actors.get_children():
-		if not child is PlayerActor or (child as PlayerActor).is_dead:
+		if (
+			not child is PlayerActor
+			or (child as PlayerActor).is_dead
+			or (child as PlayerActor).is_game_over
+		):
 			continue
 		var player := child as PlayerActor
 		var peer_id := player.owner_peer_id
@@ -360,7 +380,7 @@ func _present_level_up_screens() -> void:
 
 func choose_event_option(event: Dictionary, choice_id: String, player: PlayerActor) -> bool:
 	var event_id := String(event.get("id", ""))
-	if event_id.is_empty() or claimed_events.has(event_id):
+	if not active or event_id.is_empty() or claimed_events.has(event_id):
 		return false
 	var selected: Dictionary = {}
 	for choice: Dictionary in event_choices(event):
@@ -435,7 +455,7 @@ func rebirth_options(player: PlayerActor) -> Array:
 
 
 func rebirth(player: PlayerActor, option_id: String) -> bool:
-	if player == null:
+	if not active or player == null or player.is_game_over:
 		return false
 	var valid_option := false
 	for option: Dictionary in rebirth_options(player):
@@ -770,7 +790,7 @@ func _apply_run_snapshot(
 
 
 func _reconcile_level_up_screen(player: PlayerActor) -> void:
-	if player == null or player.is_dead or pending_level_ups > 0:
+	if player == null or pending_level_ups > 0:
 		return
 	var screen := player._level_up_screen()
 	if screen != null:

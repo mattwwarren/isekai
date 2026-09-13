@@ -122,6 +122,12 @@ properties/29/replication_mode = 1
 properties/30/path = NodePath(".:last_skill_stamina_gate_fail_id")
 properties/30/spawn = true
 properties/30/replication_mode = 1
+properties/31/path = NodePath(".:is_game_over")
+properties/31/spawn = true
+properties/31/replication_mode = 1
+properties/32/path = NodePath(".:game_over_reason")
+properties/32/spawn = true
+properties/32/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
