@@ -35,17 +35,10 @@ BOOTSTRAP_ONLY_STEPS: dict[str, set[str]] = {
     "game": {"Download Godot", "Add Godot to PATH", "Install gdtoolkit"},
 }
 
-# Steps ci-local.sh legitimately runs beyond its own ci.yml job -- folded in
-# from the `contract` job, which ci.yml runs separately after both `oracle`
-# and `game` complete.
-EXTRA_LOCAL_STEPS: dict[str, list[str]] = {
-    "game": [
-        "contract/scripts ruff check",
-        "contract/scripts mypy --strict",
-        "drift detector unit test",
-        "fixture matrix diff",
-    ],
-}
+# Fallback extra-steps-per-job map, consulted only when a job has no
+# corresponding real derivation (see `game`'s handling in `main`, which pulls
+# the `contract` job's real step names from ci.yml instead of using this).
+EXTRA_LOCAL_STEPS: dict[str, list[str]] = {}
 
 _RUN_STEP_RE = re.compile(r'^\s*run_step\s+(\w+)\s+"([^"]+)"')
 
@@ -136,9 +129,16 @@ def check_game_gd_file_selection(
     return f"game: .gd file selection drift: {'; '.join(problems)}"
 
 
-def diff_job_steps(job: str, ci_steps: list[str], local_steps: list[str]) -> str | None:
-    """None when local_steps == ci_steps + EXTRA_LOCAL_STEPS[job], in order; else a mismatch string."""
-    expected = [*ci_steps, *EXTRA_LOCAL_STEPS.get(job, [])]
+def diff_job_steps(
+    job: str, ci_steps: list[str], local_steps: list[str], extra_steps: list[str] | None = None
+) -> str | None:
+    """None when local_steps == ci_steps + extra_steps, in order; else a mismatch string.
+
+    `extra_steps` defaults to `EXTRA_LOCAL_STEPS.get(job, [])` when not given explicitly.
+    """
+    if extra_steps is None:
+        extra_steps = EXTRA_LOCAL_STEPS.get(job, [])
+    expected = [*ci_steps, *extra_steps]
     if local_steps == expected:
         return None
 
@@ -165,9 +165,20 @@ def main(argv: list[str] | None = None) -> int:
     ci_steps_by_job = extract_ci_yaml_steps(args.ci_yaml, jobs=jobs)
     local_steps_by_job = extract_local_steps(args.ci_local_sh)
 
+    # `game` folds in the `contract` job's checks as extra tail steps (see
+    # module docstring); pull `contract`'s real step names from ci.yml so this
+    # expectation cannot drift from a hand-typed copy. Falls back to
+    # EXTRA_LOCAL_STEPS when ci.yml has no `contract` job (e.g. test fixtures).
+    game_extra_steps = None
+    if "game" in jobs:
+        contract_steps = extract_ci_yaml_steps(args.ci_yaml, jobs=("contract",)).get("contract", [])
+        if contract_steps:
+            game_extra_steps = contract_steps
+
     mismatches = []
     for job in jobs:
-        mismatch = diff_job_steps(job, ci_steps_by_job.get(job, []), local_steps_by_job.get(job, []))
+        extra_steps = game_extra_steps if job == "game" else None
+        mismatch = diff_job_steps(job, ci_steps_by_job.get(job, []), local_steps_by_job.get(job, []), extra_steps)
         if mismatch is not None:
             mismatches.append(mismatch)
 

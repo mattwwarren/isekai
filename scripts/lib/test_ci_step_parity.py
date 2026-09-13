@@ -67,6 +67,57 @@ jobs:
 
 FIXTURE_GAME_EXTRA = {"game": ["gdlint", "gdformat --check"]}
 
+# A `game` + `contract` pair mirroring the real ci.yml shape: `game`'s extra
+# tail steps must be derived from `contract`'s real step names, not a
+# hand-typed copy (isekai#144 fix-cycle-1 MUST_FIX).
+FIXTURE_GAME_CONTRACT_CI_YAML = """
+jobs:
+  game:
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import Godot project
+        run: godot --headless --path game --import
+      - name: gdlint
+        run: |
+          find game -name '*.gd' | xargs gdlint
+      - name: gdformat --check
+        run: gdformat --check game/
+  contract:
+    steps:
+      - uses: actions/checkout@v4
+      - name: ruff check contract/scripts
+        run: uv tool run ruff check contract/scripts
+      - name: mypy --strict contract/scripts
+        run: uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts
+      - name: Unit test the drift detector
+        run: python3 -m unittest contract/scripts/test_diff_fixture_matrix.py
+      - name: Diff fixture matrices
+        run: |
+          python3 contract/scripts/diff_fixture_matrix.py a b
+"""
+
+FIXTURE_CI_LOCAL_GAME_CONTRACT_MATCHED = """#!/usr/bin/env bash
+run_step game "Import Godot project" -- godot --headless --path game --import
+run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint'
+run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check'
+run_step game "ruff check contract/scripts" -- uv tool run ruff check contract/scripts
+run_step game "mypy --strict contract/scripts" -- uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts
+run_step game "Unit test the drift detector" -- python3 -m unittest contract/scripts/test_diff_fixture_matrix.py
+run_step game "Diff fixture matrices" -- python3 contract/scripts/diff_fixture_matrix.py a b
+"""
+
+# Mirrors the pre-fix ci-local.sh labels -- hand-typed strings that never
+# matched ci.yml's real `contract` job step names.
+FIXTURE_CI_LOCAL_GAME_CONTRACT_STALE = """#!/usr/bin/env bash
+run_step game "Import Godot project" -- godot --headless --path game --import
+run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint'
+run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check'
+run_step game "contract/scripts ruff check" -- uv tool run ruff check contract/scripts
+run_step game "contract/scripts mypy --strict" -- uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts
+run_step game "drift detector unit test" -- python3 -m unittest contract/scripts/test_diff_fixture_matrix.py
+run_step game "fixture matrix diff" -- python3 contract/scripts/diff_fixture_matrix.py a b
+"""
+
 
 class TmpFileTestCase(unittest.TestCase):
     def setUp(self) -> None:
@@ -251,6 +302,38 @@ class MainTests(TmpFileTestCase):
         self.assertEqual(code, 1)
         self.assertIn("MISMATCH", stderr)
         self.assertIn("gdlint", stderr)
+
+
+class GameContractExtraStepsTests(TmpFileTestCase):
+    """`game`'s extra tail steps must come from ci.yml's real `contract` job,
+    not a hand-typed EXTRA_LOCAL_STEPS copy (isekai#144 fix-cycle-1 MUST_FIX)."""
+
+    def run_game_main(self, ci_yaml: Path, ci_local_sh: Path) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = ci_step_parity.main(["--job", "game", str(ci_yaml), str(ci_local_sh)])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_pass_when_local_labels_match_real_contract_job_step_names(self) -> None:
+        ci_yaml = self.write("ci.yml", FIXTURE_GAME_CONTRACT_CI_YAML)
+        ci_local_sh = self.write("ci-local.sh", FIXTURE_CI_LOCAL_GAME_CONTRACT_MATCHED)
+
+        with mock.patch.dict(ci_step_parity.EXTRA_LOCAL_STEPS, {}, clear=True):
+            code, stdout, _ = self.run_game_main(ci_yaml, ci_local_sh)
+
+        self.assertEqual(code, 0)
+        self.assertIn("PASS", stdout)
+
+    def test_fail_when_local_labels_are_stale_hand_typed_names(self) -> None:
+        ci_yaml = self.write("ci.yml", FIXTURE_GAME_CONTRACT_CI_YAML)
+        ci_local_sh = self.write("ci-local.sh", FIXTURE_CI_LOCAL_GAME_CONTRACT_STALE)
+
+        with mock.patch.dict(ci_step_parity.EXTRA_LOCAL_STEPS, {}, clear=True):
+            code, _, stderr = self.run_game_main(ci_yaml, ci_local_sh)
+
+        self.assertEqual(code, 1)
+        self.assertIn("MISMATCH", stderr)
+        self.assertIn("ruff check contract/scripts", stderr)
 
 
 if __name__ == "__main__":

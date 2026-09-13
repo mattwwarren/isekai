@@ -91,10 +91,10 @@ run_game_job() {
       run_step game "Headless smoke script" -- "${GODOT}" --headless --path game -s smoke_test.gd &&
       run_step game "gdUnit4" -- "${GODOT}" --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests &&
       run_step game "Contract fixture matrix" -- "${GODOT}" --headless --path game -s contract_matrix_dump.gd &&
-      run_step game "contract/scripts ruff check" -- uv tool run ruff check contract/scripts &&
-      run_step game "contract/scripts mypy --strict" -- uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts &&
-      run_step game "drift detector unit test" -- python3 -m unittest contract/scripts/test_diff_fixture_matrix.py &&
-      run_step game "fixture matrix diff" -- python3 contract/scripts/diff_fixture_matrix.py oracle/contract-results.json game/reports/contract-results.json
+      run_step game "ruff check contract/scripts" -- uv tool run ruff check contract/scripts &&
+      run_step game "mypy --strict contract/scripts" -- uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts &&
+      run_step game "Unit test the drift detector" -- python3 -m unittest contract/scripts/test_diff_fixture_matrix.py &&
+      run_step game "Diff fixture matrices" -- python3 contract/scripts/diff_fixture_matrix.py oracle/contract-results.json game/reports/contract-results.json
   )
 }
 
