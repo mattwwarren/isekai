@@ -1,0 +1,26 @@
+{
+  "id": "skill:loan:borrowed-step",
+  "name": "Borrowed Step",
+  "flavor": "She rolled until the room ran out of ways to reach her. This is the last one she used.",
+  "lineage": [],
+  "trigger": "dodge_burst",
+  "effects": [
+    {
+      "target": "verb.dodge.window_ms",
+      "op": "add",
+      "value": 25,
+      "when": null,
+      "duration": "instant"
+    }
+  ],
+  "costs": {},
+  "decay_class": "fast",
+  "provenance": {
+    "motif_id": "dodge_burst",
+    "event_ids": [],
+    "prompt_hash": "loan:origin:v1",
+    "taught_by": "chorus:the-one-who-would-not-stand-still"
+  },
+  "proficiency": 0,
+  "_reason": "A rite lent by the First Loan (RFC 0003): authored rather than invented, so it carries no event ids and a sentinel prompt hash, and names its lender in provenance.taught_by. contract/origins/shipped.json holds the shipped set; this copy is here so the lent shape is judged by both sides in the drift matrix."
+}
