@@ -7,7 +7,13 @@ that back into a terminal status (D-TEMPLATE).
 
 Not in ``db/LOCK_ORDER.md``: every touch is a single ``SELECT ... FOR UPDATE``
 by primary key, never part of a sorted multi-key batch, so a job row cannot be
-half of a circular wait.
+half of a circular wait -- except ``offer_service.resolve_offer_choice``'s
+batch retirement of a level-up offer's losing candidates (#141), which is
+exempt for a narrower reason: ``pg_advisory_xact_lock(hashtext(offer_id))``
+serializes every caller of that function for one ``offer_id`` before the batch
+``UPDATE`` runs, so two such batches can never be concurrent, let alone
+disagree about an order. Nothing else on this table may batch on that
+reasoning -- only a call already behind that same advisory lock is covered.
 """
 
 from __future__ import annotations
