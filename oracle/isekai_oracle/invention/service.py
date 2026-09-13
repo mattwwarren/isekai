@@ -770,13 +770,7 @@ async def grant_offer_candidate(session: AsyncSession, job: InventionJob) -> boo
 
 async def decline_offer_candidate(session: AsyncSession, job_id: UUID) -> bool:
     """Retire an ``offered`` candidate the player did not take. Returns whether this call retired it."""
-    result = await session.execute(
-        update(InventionJob)
-        .where(col(InventionJob.id) == job_id, col(InventionJob.status) == JobStatus.OFFERED)
-        .values(status=JobStatus.DECLINED, error=None)
-    )
-    await session.commit()
-    return bool(result.rowcount == 1)
+    return await decline_offer_candidates(session, [job_id]) == 1
 
 
 async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID]) -> int:
