@@ -20,6 +20,14 @@ export REPO_ROOT
 GODOT="${GODOT:-godot}"
 ALL_JOBS=(oracle viewer scripts game)
 
+is_valid_job() {
+  local job="$1" candidate
+  for candidate in "${ALL_JOBS[@]}"; do
+    [[ "${candidate}" == "${job}" ]] && return 0
+  done
+  return 1
+}
+
 usage() {
   cat >&2 <<'USAGE'
 usage: scripts/ci-local.sh [oracle|viewer|scripts|game]
@@ -106,15 +114,12 @@ main() {
       requested_jobs=("${ALL_JOBS[@]}")
       ;;
     1)
-      case "$1" in
-        oracle | viewer | scripts | game)
-          requested_jobs=("$1")
-          ;;
-        *)
-          usage
-          exit 2
-          ;;
-      esac
+      if is_valid_job "$1"; then
+        requested_jobs=("$1")
+      else
+        usage
+        exit 2
+      fi
       ;;
     *)
       usage
