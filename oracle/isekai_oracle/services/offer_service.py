@@ -1,0 +1,286 @@
+"""Level-up offers: a bounded set of candidate skills, invented on demand (#141).
+
+The second trigger for invention, alongside the spontaneous motif crossing.
+Nothing about the pipeline changes: each candidate is a synthetic
+``MotifCrossing`` fed through the unmodified ``invention.service`` -- the same
+prompt, the same validator, the same two-tier balance check -- and only the
+last step differs. A candidate stops at ``offered`` instead of being granted,
+because the player has not picked it yet.
+
+Collection is a background task with a hard deadline, never awaited inline by
+the link. A model call takes tens of seconds and the game has one socket
+(D-SPLIT), so blocking the request's own reply on the answer would stall every
+other frame behind it. The answer rides a later frame instead, the way a
+refresh does.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Sequence
+from functools import cache
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
+
+from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
+from isekai_oracle.contract.skill import Skill
+from isekai_oracle.core.config import settings
+from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.db import session as db_session
+from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.client import (
+    NON_THINKING_MODEL_OPTIONS,
+    LiveModelClient,
+    ModelClient,
+    RecordedModelClient,
+)
+from isekai_oracle.models.invention_job import TERMINAL_STATUSES, InventionJob, JobStatus
+from isekai_oracle.motifs.compiler import AnyMotif
+from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.tracker import MotifCrossing
+from isekai_oracle.services import credit_service, link_service, motif_tracker_service
+
+LOGGER = logging.getLogger(__name__)
+
+TOP_K_MOTIFS = 3
+"""How many candidates one level-up may invent. Three is the wire contract's own
+cap (``contract/schema/link_message.json``): a menu the player reads at a
+level-up, not a catalogue."""
+
+OFFER_DEADLINE_S = 15.0
+"""How long collection waits for candidates before answering with whatever it
+has. A hard cap, not a hint: the offer is what the game shows at a level-up, so
+a guaranteed cadence matters more than a full menu, and a candidate that lands
+late is simply never read."""
+
+OFFER_POLL_INTERVAL_S = 0.25
+"""How often collection re-reads the candidate rows. The jobs commit their own
+terminal status from tasks of their own, so there is nothing to await -- only a
+row to watch."""
+
+_COLLECTING: dict[str, asyncio.Task[None]] = {}
+
+
+def default_offer_model_client() -> ModelClient:
+    """The same live/recorded switch invention uses, asking the model not to think.
+
+    A candidate is one of three the player will skim, so the long chain of
+    thought a spontaneous invention gets buys nothing here.
+    """
+    if settings.oracle_model_mode == "live":
+        return LiveModelClient.from_settings(settings, request_options=NON_THINKING_MODEL_OPTIONS)
+    return RecordedModelClient(allow_by_motif_fallback=settings.oracle_demo_mode)
+
+
+async def drain_offers() -> None:
+    """Wait for every collection to finish. For shutdown, and for tests that assert on one."""
+    while _COLLECTING:
+        await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
+
+
+async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_id: str, prefetch: bool) -> None:
+    """Invent up to ``TOP_K_MOTIFS`` candidates for ``offer_id``, then collect them in the background.
+
+    Safe to repeat. A second request for an ``offer_id`` that already has rows
+    re-collects those rows rather than inventing a second set, which is what
+    makes a prefetch followed by the real ask cost one round of model calls
+    instead of two.
+    """
+    existing = await _candidate_jobs(session, offer_id)
+    if existing:
+        job_ids = [job.id for job in existing]
+    else:
+        client = default_offer_model_client()
+        job_ids = [
+            await invention_service.enqueue(session, crossing, client)
+            for crossing in await _candidate_crossings(session, actor, offer_id)
+        ]
+
+    LOGGER.info(
+        "offer_requested",
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "offer_id": offer_id,
+            "level": level,
+            "prefetch": prefetch,
+            "candidates": len(job_ids),
+        },
+    )
+    _start_collection(offer_id, actor, job_ids)
+
+
+async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id: str | None, declined: bool) -> None:
+    """Grant the candidate the player took and retire the rest.
+
+    Every candidate leaves ``offered`` either way: an offer the player answered
+    is closed, and a declined candidate that stayed grantable would be a skill
+    the ledger could still gain after the menu was dismissed.
+    """
+    candidates = await _candidate_jobs(session, offer_id, status=JobStatus.OFFERED)
+    actor = candidates[0].actor if candidates else None
+
+    chosen = None if declined else next((job for job in candidates if job.skill_id == skill_id), None)
+    if not declined and chosen is None:
+        LOGGER.info(
+            "offer_choice_unknown_skill",
+            extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
+        )
+        return
+
+    if chosen is not None:
+        await invention_service.grant_offer_candidate(session, chosen)
+    for job in candidates:
+        if chosen is None or job.id != chosen.id:
+            await invention_service.decline_offer_candidate(session, job.id)
+
+    LOGGER.info(
+        "offer_resolved",
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "offer_id": offer_id,
+            "skill_id": None if chosen is None else chosen.skill_id,
+            "declined": declined,
+        },
+    )
+
+
+def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
+    """Watch this offer's candidates, unless a collection for it is already running.
+
+    The guard is what keeps a prefetch and the real request from racing two
+    deliveries of the same offer into the link.
+    """
+    running = _COLLECTING.get(offer_id)
+    if running is not None and not running.done():
+        return
+    task = asyncio.create_task(_collect(offer_id, actor, list(job_ids)))
+    _COLLECTING[offer_id] = task
+    task.add_done_callback(lambda _task: _COLLECTING.pop(offer_id, None))
+
+
+async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
+    """Wait for the candidates to settle, then hand the link whatever validated.
+
+    A session per poll rather than one held open across the wait, matching
+    ``run_job``'s discipline: the jobs are committing from tasks of their own,
+    and a connection parked here for the deadline is a connection the pool
+    cannot give them.
+    """
+    deadline = time.monotonic() + OFFER_DEADLINE_S
+    while job_ids:
+        async with db_session.async_session_maker() as session:
+            statuses = await _candidate_statuses(session, job_ids)
+        if all(status in TERMINAL_STATUSES for status in statuses):
+            break
+        if time.monotonic() >= deadline:
+            break
+        await asyncio.sleep(OFFER_POLL_INTERVAL_S)
+
+    async with db_session.async_session_maker() as session:
+        offered = await _candidate_jobs(session, offer_id, status=JobStatus.OFFERED)
+    candidates = [Skill.model_validate((job.response_json or {})["skill"]) for job in offered]
+
+    if not candidates:
+        LOGGER.info(
+            "offer_exhausted",
+            extra={
+                **get_logging_context(),
+                "actor": actor,
+                "offer_id": offer_id,
+                "job_ids": [str(job_id) for job_id in job_ids],
+                "non_validated_count": len(job_ids),
+            },
+        )
+    link_service.mark_offer_ready(offer_id, candidates, exhausted=not candidates)
+
+
+async def _candidate_jobs(session: AsyncSession, offer_id: str, status: JobStatus | None = None) -> list[InventionJob]:
+    query = select(InventionJob).where(col(InventionJob.offer_id) == offer_id)
+    if status is not None:
+        query = query.where(col(InventionJob.status) == status)
+    result = await session.execute(query.order_by(col(InventionJob.motif_id)))
+    return list(result.scalars().all())
+
+
+async def _candidate_statuses(session: AsyncSession, job_ids: Sequence[UUID]) -> list[JobStatus]:
+    result = await session.execute(select(InventionJob.status).where(col(InventionJob.id).in_(job_ids)))
+    return list(result.scalars().all())
+
+
+async def _candidate_crossings(session: AsyncSession, actor: str, offer_id: str) -> list[MotifCrossing]:
+    """One synthetic crossing per candidate motif, tagged with the offer that asked.
+
+    ``difficulty_tier`` is the lowest legal one for every candidate: the actor
+    has not just done something hard, they have levelled up, and there is no
+    triggering event to read a telegraph tier off. ``event_ids`` names the
+    offer for the same reason -- the provenance has to say honestly that no
+    events caused this.
+    """
+    return [
+        MotifCrossing(
+            actor=actor,
+            motif_id=motif_id,
+            score=score,
+            difficulty_tier=invention_service.MIN_BALANCE_TIER,
+            event_ids=(f"offer:{offer_id}",),
+            offer_id=offer_id,
+        )
+        for motif_id, score in await _select_candidates(session, actor)
+    ]
+
+
+async def _select_candidates(session: AsyncSession, actor: str) -> list[tuple[str, float]]:
+    """Which motifs to invent from, as ``(motif_id, score)`` pairs.
+
+    The tracker first. Only when it holds nothing at all for this actor does the
+    verb fallback run -- a binary switch, not a per-slot top-up: "no motif has
+    hits" is a statement about the whole tracker, and a fresh actor is the case
+    the fallback exists for.
+    """
+    scored = await motif_tracker_service.top_scored(session, actor, TOP_K_MOTIFS)
+    if scored:
+        return scored
+
+    by_verb = _motifs_by_verb()
+    picked: list[tuple[str, float]] = []
+    seen: set[str] = set()
+    for verb in await credit_service.top_verbs_by_use_count(session, actor, TOP_K_MOTIFS):
+        motif_id = by_verb.get(verb)
+        if motif_id is None or motif_id in seen:
+            continue
+        seen.add(motif_id)
+        picked.append((motif_id, 0.0))
+    return picked
+
+
+@cache
+def _motifs_by_verb() -> dict[Verb, str]:
+    """The first shipped motif, in id order, whose pattern names each verb.
+
+    The fallback still has to hand the pipeline a real ``Motif`` document --
+    ``build_prompt`` and ``resolve_motif`` are anchored on one, and forking
+    them for a bare verb is exactly what this ticket rules out. Scanned rather
+    than hand-authored so a new shipped motif is covered by shipping it.
+    """
+    by_verb: dict[Verb, str] = {}
+    for compiled in load_shipped_motifs():
+        for verb in _verbs_in(compiled.motif):
+            by_verb.setdefault(verb, compiled.motif.id)
+    return by_verb
+
+
+def _verbs_in(motif: AnyMotif) -> set[Verb]:
+    """Every verb one motif's pattern names, whichever of the four kinds it is."""
+    match motif:
+        case FrequencyMotif() | ContextMotif():
+            return {motif.pattern.verb}
+        case SequenceMotif() | SocialMotif():
+            return {step.verb for step in motif.pattern.steps}

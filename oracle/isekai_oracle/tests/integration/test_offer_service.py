@@ -121,7 +121,7 @@ async def _settle() -> None:
     await offer_service.drain_offers()
 
 
-def _delivered() -> list[offer_service.OfferReady]:
+def _delivered() -> list[link_service.OfferReady]:
     return link_service.take_ready_offers()
 
 
@@ -141,9 +141,7 @@ class TestCandidateSelection:
         await _settle()
 
         jobs = await _jobs(session, "offer:top")
-        assert sorted(job.motif_id for job in jobs) == sorted(
-            [CROWD_INTIMIDATE, DODGE_THEN_STRIKE, PARRY_THEN_STRIKE]
-        )
+        assert sorted(job.motif_id for job in jobs) == sorted([CROWD_INTIMIDATE, DODGE_THEN_STRIKE, PARRY_THEN_STRIKE])
         assert all(job.actor == actor for job in jobs)
 
     @pytest.mark.asyncio
@@ -262,7 +260,9 @@ class TestDelivery:
 
         try:
             with capture_logs(offer_service.LOGGER, logging.INFO) as records:
-                await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:stuck", prefetch=False)
+                await offer_service.request_offer(
+                    session, actor=actor, level=4, offer_id="offer:stuck", prefetch=False
+                )
                 await offer_service.drain_offers()
 
             (ready,) = _delivered()

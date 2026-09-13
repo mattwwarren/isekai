@@ -28,9 +28,17 @@ class JobStatus(enum.StrEnum):
     GRANTED = "granted"
     REJECTED = "rejected"
     FAILED = "failed"
+    OFFERED = "offered"
+    """Validated and balanced, but held as a level-up candidate rather than
+    written into the ledger: the player has not chosen it yet (#141). Terminal
+    for the pipeline -- ``offered -> granted`` and ``offered -> declined`` are
+    the choice's own transitions, not the job's."""
+    DECLINED = "declined"
 
 
-TERMINAL_STATUSES = frozenset({JobStatus.GRANTED, JobStatus.REJECTED, JobStatus.FAILED})
+TERMINAL_STATUSES = frozenset(
+    {JobStatus.GRANTED, JobStatus.REJECTED, JobStatus.FAILED, JobStatus.OFFERED, JobStatus.DECLINED}
+)
 UNFINISHED_STATUSES = frozenset({JobStatus.QUEUED, JobStatus.RUNNING})
 
 
@@ -71,6 +79,11 @@ class InventionJobBase(SQLModel):
     from the floor: the floor document can be backfilled out from under a
     running job, and a prompt that rebuilt differently would not find its
     recorded capture."""
+    offer_id: str | None = Field(default=None, nullable=True, index=True)
+    """The level-up offer this job is a candidate for (#141), or ``None`` for a
+    job a real crossing produced. Indexed because the collection loop and the
+    choice both read every candidate of one offer, which is the only way this
+    column is ever queried."""
     parent_skill_id: str | None = Field(default=None, nullable=True)
     """The skill this job evolves, or ``None`` for a first-generation grant (A6).
 

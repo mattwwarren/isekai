@@ -52,6 +52,4 @@ class ConversationTurn(TimestampedTable, ConversationTurnBase, table=True):
 
     __tablename__ = "conversation_turn"
 
-    __table_args__ = (
-        sa.Index("ix_conversation_turn_world_actor_persona", "world", "actor", "persona_id"),
-    )
+    __table_args__ = (sa.Index("ix_conversation_turn_world_actor_persona", "world", "actor", "persona_id"),)

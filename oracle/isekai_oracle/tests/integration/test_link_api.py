@@ -576,9 +576,7 @@ class TestOfferFrames:
         assert reply["type"] == "ack"
         assert reply["payload"]["seq"] == 1
 
-    async def test_a_ready_offer_rides_the_next_frame(
-        self, open_link: Callable[..., LinkSocket], actor: str
-    ) -> None:
+    async def test_a_ready_offer_rides_the_next_frame(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
         skill = make_skill_doc(None)
         link_service.mark_offer_ready("offer:link-2", [Skill.model_validate(skill)], exhausted=False)
 
@@ -592,9 +590,7 @@ class TestOfferFrames:
         assert [candidate["id"] for candidate in offers[0]["payload"]["candidates"]] == [skill["id"]]
         assert offers[0]["payload"]["exhausted"] is False
 
-    async def test_an_exhausted_offer_is_delivered_too(
-        self, open_link: Callable[..., LinkSocket], actor: str
-    ) -> None:
+    async def test_an_exhausted_offer_is_delivered_too(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
         """An empty offer is an answer, so the game's canned fallback knows to run."""
         link_service.mark_offer_ready("offer:link-3", [], exhausted=True)
 
@@ -638,8 +634,8 @@ class TestOfferFrames:
     ) -> None:
         seen: list[dict[str, Any]] = []
 
-        async def record(_session: object, **kwargs: Any) -> None:
-            seen.append(kwargs)
+        async def record(_session: object, *, offer_id: str, skill_id: str | None, declined: bool) -> None:
+            seen.append({"offer_id": offer_id, "skill_id": skill_id, "declined": declined})
 
         monkeypatch.setattr(offer_service, "resolve_offer_choice", record)
 

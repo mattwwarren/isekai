@@ -324,3 +324,23 @@ async def get_verb_proficiencies(session: AsyncSession, actor: str) -> dict[Verb
     """
     result = await session.execute(select(VerbProficiency).where(col(VerbProficiency.actor) == actor))
     return {row.verb: row.proficiency for row in result.scalars().all()}
+
+
+async def top_verbs_by_use_count(session: AsyncSession, actor: str, limit: int) -> list[Verb]:
+    """The verbs the actor has been credited for most, most-used first (#141).
+
+    Ordered by raw credited use rather than by ``proficiency``: the proficiency
+    column is a logistic curve read off ``use_count`` and saturates, so two
+    verbs a long way apart in actual play can sit a hair apart on the curve.
+    "Most credited" is a question about the use, not about the curve.
+
+    Tie-broken on the verb id so a level-up offer picks the same motifs twice
+    running, the way ``motif_tracker_service.top_scored`` does.
+    """
+    result = await session.execute(
+        select(VerbProficiency.verb)
+        .where(col(VerbProficiency.actor) == actor)
+        .order_by(col(VerbProficiency.use_count).desc(), col(VerbProficiency.verb))
+        .limit(limit)
+    )
+    return list(result.scalars().all())
