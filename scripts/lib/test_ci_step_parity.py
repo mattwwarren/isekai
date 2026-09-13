@@ -44,6 +44,29 @@ run_step fixture "Extra Step" -- echo extra
 FIXTURE_BOOTSTRAP = {"fixture": {"Bootstrap Only Step"}}
 FIXTURE_EXTRA = {"fixture": ["Extra Step"]}
 
+FIXTURE_CI_LOCAL_GD_GOOD = """#!/usr/bin/env bash
+run_step game "Import Godot project" -- godot --headless --path game --import
+run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/tests/*" ":!game/addons/*" | xargs -0 -r gdlint && cd "${REPO_ROOT}/game/tests" && gdlint .'
+run_step game "gdformat --check" -- gdformat --check $(git -C "${REPO_ROOT}" ls-files -- "game/*.gd")
+"""
+
+FIXTURE_CI_LOCAL_GD_BAD = """#!/usr/bin/env bash
+run_step game "Import Godot project" -- godot --headless --path game --import
+run_step game "gdlint" -- bash -c 'find "${REPO_ROOT}/game" -name "*.gd" -not -path "${REPO_ROOT}/game/tests/*" -not -path "${REPO_ROOT}/game/addons/*" -print0 | xargs -0 gdlint && cd "${REPO_ROOT}/game/tests" && gdlint .'
+run_step game "gdformat --check" -- gdformat --check game/
+"""
+
+FIXTURE_GAME_CI_YAML = """
+jobs:
+  game:
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import Godot project
+        run: godot --headless --path game --import
+"""
+
+FIXTURE_GAME_EXTRA = {"game": ["gdlint", "gdformat --check"]}
+
 
 class TmpFileTestCase(unittest.TestCase):
     def setUp(self) -> None:
@@ -115,6 +138,60 @@ class DiffJobStepsTests(unittest.TestCase):
         self.assertIn("out of order", result)
 
 
+class ExtractGameGdSelectionCommandsTests(TmpFileTestCase):
+    def test_extracts_gdlint_and_gdformat_command_text(self) -> None:
+        ci_local_sh = self.write("ci-local.sh", FIXTURE_CI_LOCAL_GD_GOOD)
+
+        commands = ci_step_parity.extract_game_gd_selection_commands(ci_local_sh)
+
+        self.assertIn("gdlint", commands)
+        self.assertIn("gdformat --check", commands)
+        self.assertIn("ls-files", commands["gdlint"])
+        self.assertIn("ls-files", commands["gdformat --check"])
+
+
+class CheckGameGdFileSelectionTests(unittest.TestCase):
+    def test_none_when_both_steps_use_git_ls_files(self) -> None:
+        commands = {
+            "gdlint": 'bash -c \'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint\'',
+            "gdformat --check": 'gdformat --check $(git -C "${REPO_ROOT}" ls-files -- "game/*.gd")',
+        }
+
+        result = ci_step_parity.check_game_gd_file_selection(commands)
+
+        self.assertIsNone(result)
+
+    def test_reports_find_based_gdlint_selection(self) -> None:
+        commands = {
+            "gdlint": 'bash -c \'find "${REPO_ROOT}/game" -name "*.gd" | xargs -0 gdlint\'',
+            "gdformat --check": 'gdformat --check $(git -C "${REPO_ROOT}" ls-files -- "game/*.gd")',
+        }
+
+        result = ci_step_parity.check_game_gd_file_selection(commands)
+
+        assert result is not None
+        self.assertIn("gdlint", result)
+
+    def test_reports_bare_directory_gdformat_selection(self) -> None:
+        commands = {
+            "gdlint": 'bash -c \'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint\'',
+            "gdformat --check": "gdformat --check game/",
+        }
+
+        result = ci_step_parity.check_game_gd_file_selection(commands)
+
+        assert result is not None
+        self.assertIn("gdformat --check", result)
+
+    def test_reports_missing_step(self) -> None:
+        commands = {"gdlint": 'git -C "${REPO_ROOT}" ls-files -- "game/*.gd"'}
+
+        result = ci_step_parity.check_game_gd_file_selection(commands)
+
+        assert result is not None
+        self.assertIn("gdformat --check", result)
+
+
 class MainTests(TmpFileTestCase):
     def run_main(self, ci_yaml: Path, ci_local_sh: Path) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -147,6 +224,33 @@ class MainTests(TmpFileTestCase):
 
         self.assertEqual(code, 1)
         self.assertIn("MISMATCH", stderr)
+
+    def run_game_main(self, ci_yaml: Path, ci_local_sh: Path) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = ci_step_parity.main(["--job", "game", str(ci_yaml), str(ci_local_sh)])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_pass_on_good_gd_selection(self) -> None:
+        ci_yaml = self.write("ci.yml", FIXTURE_GAME_CI_YAML)
+        ci_local_sh = self.write("ci-local.sh", FIXTURE_CI_LOCAL_GD_GOOD)
+
+        with mock.patch.dict(ci_step_parity.EXTRA_LOCAL_STEPS, FIXTURE_GAME_EXTRA, clear=True):
+            code, stdout, _ = self.run_game_main(ci_yaml, ci_local_sh)
+
+        self.assertEqual(code, 0)
+        self.assertIn("PASS", stdout)
+
+    def test_fail_on_bad_gd_selection(self) -> None:
+        ci_yaml = self.write("ci.yml", FIXTURE_GAME_CI_YAML)
+        ci_local_sh = self.write("ci-local.sh", FIXTURE_CI_LOCAL_GD_BAD)
+
+        with mock.patch.dict(ci_step_parity.EXTRA_LOCAL_STEPS, FIXTURE_GAME_EXTRA, clear=True):
+            code, _, stderr = self.run_game_main(ci_yaml, ci_local_sh)
+
+        self.assertEqual(code, 1)
+        self.assertIn("MISMATCH", stderr)
+        self.assertIn("gdlint", stderr)
 
 
 if __name__ == "__main__":
