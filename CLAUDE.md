@@ -22,8 +22,10 @@ full rationale behind a decision.
   personas, persistence. Never on the frame hot path.
 - `game/` — Godot 4.7 project. Owns the real-time simulation and emits
   events. Server-authoritative from the first commit (D-AUTH).
-- `viewer/` — browser skill-tree viewer (from `react-template`; not started).
+- `viewer/` — browser skill-tree viewer (from `react-template`; C5 shipped).
 - `docs/rfcs/` — RFCs in the `cw sprint` format (`TEMPLATE.md`).
+- `docs/lore/` — the world bible. Reference material for screens, personas,
+  and oracle prompts; never a contract, never a gate.
 
 Each subdir keeps its own tooling; nothing at the repo root but docs and
 cross-cutting config.

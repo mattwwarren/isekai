@@ -46,6 +46,20 @@ func test_generated_offline_floors_are_valid_and_scale_beyond_floor_two() -> voi
 	assert_bool(deep["events"].size() >= 1).is_true()
 
 
+func test_a_credited_kill_restores_the_killer_to_full_hp_once() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:wounded"))
+	_arena.actors.add_child(player, true)
+	var enemy := TestSupport.add_enemy_to_arena(_arena, "enemy:one", Vector2(64, 0))
+	player.hp = 20.0
+
+	_arena.run_state._record_hostile_defeat(enemy, 0, false, player)
+	assert_float(player.hp).is_equal(player.hp_max)
+
+	player.hp = 20.0
+	_arena.run_state._record_hostile_defeat(enemy, 0, false, player)
+	assert_float(player.hp).is_equal(20.0)
+
+
 func test_combat_xp_levels_once_and_presents_sampled_upgrade_choices() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:level"))
 	_arena.actors.add_child(player, true)

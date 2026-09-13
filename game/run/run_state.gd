@@ -17,6 +17,11 @@ const XP_LEVEL_STEP := 50
 const DEFEAT_XP_BASE := 50
 const DEFEAT_XP_FLOOR_STEP := 10
 const FLOOR_CLEAR_XP_BASE := 25
+## Share of max HP a player recovers on the first credited defeat of a hostile.
+## 1.0 is the playtest setting: floor-one enemies trade blow for blow and there
+## is no other healing yet, so a fight should not carry its wounds into the next.
+## Tune down here once balance work starts; do not bury the number in a caller.
+const KILL_HEAL_FRACTION := 1.0
 
 const UPGRADE_DEFS := [
 	{
@@ -67,6 +72,12 @@ var embers := 0
 var upgrade_points := 0
 var rebirths := 0
 var scars := 0
+## The First Loan (docs/lore/0001-the-one-truth.md). `origin_pending` is the run
+## asking; the two ids are what it was answered with, and stay empty for a
+## launch that never asked — a bot, a headless server, or `--skip-intro`.
+var origin_pending := false
+var origin_leaning := ""
+var origin_rite := ""
 var upgrade_levels: Dictionary = {}
 var claimed_events: Dictionary = {}
 var rewarded_floors: Dictionary = {}
@@ -74,7 +85,10 @@ var defeated_actor_ids: Dictionary = {}
 var active := false
 
 
-func start_run(seed: int = 0) -> void:
+## `with_origin` arms the First Loan for this run. Off by default, because the
+## scripted launches — a bot, a capture driver, a headless server — have nobody
+## to answer it and a run without a loan is a legal run, not a broken one.
+func start_run(seed: int = 0, with_origin: bool = false) -> void:
 	active = true
 	run_seed = seed if seed != 0 else _fresh_seed()
 	current_floor = 0
@@ -89,6 +103,9 @@ func start_run(seed: int = 0) -> void:
 	upgrade_points = 1
 	rebirths = 0
 	scars = 0
+	origin_pending = with_origin and OriginCatalog.is_offerable()
+	origin_leaning = ""
+	origin_rite = ""
 	upgrade_levels = {}
 	claimed_events = {}
 	rewarded_floors = {}
@@ -185,7 +202,9 @@ func record_defeat(actor_id: String, floor: int, tier := 0) -> int:
 ## A hostile's death or successful social neutralisation pays the same usage
 ## based XP. This stays beside the run ledger so authority and presentation
 ## cannot drift apart between combat and floor-clear rewards.
-func _record_hostile_defeat(actor: Actor, floor: int, was_hostile := false) -> int:
+func _record_hostile_defeat(
+	actor: Actor, floor: int, was_hostile := false, victor: Actor = null
+) -> int:
 	var arena := _arena()
 	if arena == null or not arena.is_multiplayer_authority() or actor == null:
 		return 0
@@ -199,9 +218,23 @@ func _record_hostile_defeat(actor: Actor, floor: int, was_hostile := false) -> i
 	if gained <= 0:
 		return 0
 	print("progress: gained %d XP for defeating %s" % [gained, actor.actor_id])
+	_heal_victor(victor)
 	arena._sync_run_state_to_all_players()
 	_present_level_up_screens()
 	return gained
+
+
+## The kill heals its author. Paid from the same once-per-defeat ledger as the
+## XP so a replicated death cannot heal twice, and only a player benefits: an
+## enemy finishing an NPC is not a kill the run rewards.
+func _heal_victor(victor: Actor) -> void:
+	if not victor is PlayerActor or victor.hp_max <= 0.0:
+		return
+	var restored := minf(victor.hp_max, victor.hp + victor.hp_max * KILL_HEAL_FRACTION)
+	if restored <= victor.hp:
+		return
+	victor.hp = restored
+	print("progress: %s restored to %.0f HP by the kill" % [victor.actor_id, restored])
 
 
 func event_choices(event: Dictionary) -> Array:
@@ -269,6 +302,75 @@ func event_choices(event: Dictionary) -> Array:
 			)
 		)
 	return choices
+
+
+## Takes the First Loan: one leaning, applied as the first level of an ordinary
+## run upgrade so the starting boost and every later one spend one vocabulary,
+## and one borrowed rite, granted through `SkillLedger` so the single authored
+## skill in the game passes the validation an oracle grant passes (D-GEN).
+##
+## Authority-only, like every other durable run decision (D-AUTH). The loan is
+## a property of the run rather than of a body, so a peer that joins a run
+## already under way inherits the answer instead of being asked again.
+func choose_origin(player: PlayerActor, leaning_id: String, rite_id: String) -> bool:
+	var arena := _arena()
+	if (
+		arena == null
+		or not arena.is_multiplayer_authority()
+		or not active
+		or not origin_pending
+		or player == null
+		or player.is_dead
+		or player.is_game_over
+	):
+		return false
+	var leaning := OriginCatalog.leaning_for(leaning_id)
+	var rite := OriginCatalog.rite_for(rite_id)
+	if leaning.is_empty() or rite.is_empty():
+		return false
+	var upgrade_id := String(leaning.get("upgrade", ""))
+	if _upgrade_definition(upgrade_id).is_empty():
+		push_error("origin: leaning %s names unknown upgrade %s" % [leaning_id, upgrade_id])
+		return false
+	# The grant first: a rejected skill document must not leave the run holding
+	# half a loan, and `apply_grant` is the one place a skill is validated.
+	if not SkillLedger.apply_grant(player.actor_id, rite):
+		return false
+	_apply_upgrade(upgrade_id, player)
+	origin_leaning = leaning_id
+	origin_rite = rite_id
+	origin_pending = false
+	print("origin: %s took %s" % [player.actor_id, OriginCatalog.summary_line(leaning_id, rite_id)])
+	arena._sync_run_state_to_all_players()
+	changed.emit()
+	build_changed.emit()
+	return true
+
+
+## Gives up a loan that can no longer be taken, so the run stops being owed one.
+## Without this a body that goes down while the question is open leaves
+## `origin_pending` true forever, and every later answer to it is refused —
+## which is a decision nobody can make rather than a decision nobody made.
+func forgo_origin() -> bool:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority() or not origin_pending:
+		return false
+	origin_pending = false
+	print("origin: forgone; the run begins with nothing lent")
+	arena._sync_run_state_to_all_players()
+	changed.emit()
+	build_changed.emit()
+	return true
+
+
+## The `UPGRADE_DEFS` entry carrying `upgrade_id`, or an empty dictionary. The
+## lookup exists so a leaning that names an upgrade this build does not have is
+## refused loudly rather than silently recording a level nothing reads.
+func _upgrade_definition(upgrade_id: String) -> Dictionary:
+	for definition: Dictionary in UPGRADE_DEFS:
+		if String(definition["id"]) == upgrade_id:
+			return definition
+	return {}
 
 
 ## A level-up is a moment to choose how the run is taking shape. The same
@@ -428,6 +530,9 @@ func snapshot() -> Dictionary:
 		"upgrade_points": upgrade_points,
 		"rebirths": rebirths,
 		"scars": scars,
+		"origin_pending": origin_pending,
+		"origin_leaning": origin_leaning,
+		"origin_rite": origin_rite,
 		"upgrade_levels": upgrade_levels.duplicate(true),
 		"claimed_events": claimed_events.duplicate(true),
 		"rewarded_floors": rewarded_floors.duplicate(true),
@@ -449,6 +554,9 @@ func apply_snapshot(state: Dictionary) -> void:
 	upgrade_points = int(state.get("upgrade_points", upgrade_points))
 	rebirths = int(state.get("rebirths", rebirths))
 	scars = int(state.get("scars", scars))
+	origin_pending = bool(state.get("origin_pending", origin_pending))
+	origin_leaning = String(state.get("origin_leaning", origin_leaning))
+	origin_rite = String(state.get("origin_rite", origin_rite))
 	var incoming_levels: Variant = state.get("upgrade_levels", upgrade_levels)
 	if incoming_levels is Dictionary:
 		upgrade_levels = (incoming_levels as Dictionary).duplicate(true)
@@ -688,6 +796,8 @@ func _peer_is_connected(peer_id: int) -> bool:
 func build_summary(player: PlayerActor) -> Array[String]:
 	var summary: Array[String] = []
 	summary.append("Level %d  •  %d/%d XP" % [level, experience, xp_to_next_level()])
+	if not origin_leaning.is_empty():
+		summary.append(OriginCatalog.summary_line(origin_leaning, origin_rite))
 	if pending_level_ups > 0:
 		summary.append("Choose %d level-up reward(s)" % pending_level_ups)
 	for definition: Dictionary in UPGRADE_DEFS:

@@ -45,7 +45,9 @@ func handle_death(actor: Actor) -> void:
 		return
 	if not actor is PlayerActor:
 		arena.conversation_flow._cancel_conversations_for_npc(actor.actor_id)
-		arena.run_state._record_hostile_defeat(actor, arena.floor_index)
+		arena.run_state._record_hostile_defeat(
+			actor, arena.floor_index, false, arena.actor_for_id(actor.last_killer_id)
+		)
 		arena.floor_state.record_dead_spawn(arena.floor_index, actor.actor_id)
 		_report_persona_death(actor)
 		if not actor.persona_text.is_empty():

@@ -1,0 +1,194 @@
+{
+  "_comment": "The First Loan (docs/lore/0001-the-one-truth.md). A leaning is the shape of the body the Chorus lends; a rite is one named figure, still carrying the name of the dead descender it came from. Every entry of `rites` is a complete Skill document and is validated against contract/schema/skill.json by both sides. `leanings[].upgrade` names a RunState upgrade id in game/run/run_state.gd, so the starting boost and every later level-up spend one vocabulary.",
+  "version": 1,
+  "leanings": [
+    {
+      "id": "leaning:swift",
+      "name": "Swift",
+      "upgrade": "quickstep",
+      "flavor": "Someone below was faster than the thing that reached them. Not fast enough. Fast."
+    },
+    {
+      "id": "leaning:unseen",
+      "name": "Unseen",
+      "upgrade": "shadow",
+      "flavor": "Two floors, no lamp, no sound. We only know how she died because we heard the last part."
+    },
+    {
+      "id": "leaning:driven",
+      "name": "Driven",
+      "upgrade": "windrunner",
+      "flavor": "He went down the stairs at a run every time, and he made it further than the careful ones."
+    },
+    {
+      "id": "leaning:heavy",
+      "name": "Heavy",
+      "upgrade": "executioner",
+      "flavor": "She hit things until they stopped. It is not a clever answer. It kept working."
+    },
+    {
+      "id": "leaning:heard",
+      "name": "Heard",
+      "upgrade": "silver_tongue",
+      "flavor": "He talked four hollows off a stairwell. The fifth had nothing left to talk to."
+    },
+    {
+      "id": "leaning:enduring",
+      "name": "Enduring",
+      "upgrade": "second_wind",
+      "flavor": "Nothing about her was quick. She simply took longer to finish than anything sent at her."
+    }
+  ],
+  "rites": [
+    {
+      "id": "skill:loan:borrowed-step",
+      "name": "Borrowed Step",
+      "flavor": "She rolled until the room ran out of ways to reach her. This is the last one she used.",
+      "lineage": [],
+      "trigger": "dodge_burst",
+      "effects": [
+        {
+          "target": "verb.dodge.window_ms",
+          "op": "add",
+          "value": 25,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "fast",
+      "provenance": {
+        "motif_id": "dodge_burst",
+        "event_ids": [],
+        "prompt_hash": "loan:origin:v1",
+        "taught_by": "chorus:the-one-who-would-not-stand-still"
+      },
+      "proficiency": 0
+    },
+    {
+      "id": "skill:loan:debt-collected",
+      "name": "Debt Collected",
+      "flavor": "He caught the blade first and took the arm after. We kept the second half of it.",
+      "lineage": [],
+      "trigger": "parry_then_strike",
+      "effects": [
+        {
+          "target": "verb.strike.power",
+          "op": "add",
+          "value": 3,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "fast",
+      "provenance": {
+        "motif_id": "parry_then_strike",
+        "event_ids": [],
+        "prompt_hash": "loan:origin:v1",
+        "taught_by": "chorus:the-one-who-waited-for-the-swing"
+      },
+      "proficiency": 0
+    },
+    {
+      "id": "skill:loan:off-the-ground",
+      "name": "Off The Ground",
+      "flavor": "The sweeps all came at the ankle. She stopped keeping one there.",
+      "lineage": [],
+      "trigger": "jump_over_sweep",
+      "effects": [
+        {
+          "target": "verb.jump.cooldown_ms",
+          "op": "add",
+          "value": -200,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "fast",
+      "provenance": {
+        "motif_id": "jump_over_sweep",
+        "event_ids": [],
+        "prompt_hash": "loan:origin:v1",
+        "taught_by": "chorus:the-one-who-landed-twice"
+      },
+      "proficiency": 0
+    },
+    {
+      "id": "skill:loan:quiet-inventory",
+      "name": "Quiet Inventory",
+      "flavor": "He counted the room before he entered it. Every room. It is why we know this floor at all.",
+      "lineage": [],
+      "trigger": "sneak_observe",
+      "effects": [
+        {
+          "target": "verb.observe.range",
+          "op": "add",
+          "value": 40,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "fast",
+      "provenance": {
+        "motif_id": "sneak_observe",
+        "event_ids": [],
+        "prompt_hash": "loan:origin:v1",
+        "taught_by": "chorus:the-one-who-counted-first"
+      },
+      "proficiency": 0
+    },
+    {
+      "id": "skill:loan:second-voice",
+      "name": "Second Voice",
+      "flavor": "She looked at them long enough to find the word, and then she only used the one.",
+      "lineage": [],
+      "trigger": "observe_then_persuade",
+      "effects": [
+        {
+          "target": "verb.persuade.power",
+          "op": "add",
+          "value": 3,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "fast",
+      "provenance": {
+        "motif_id": "observe_then_persuade",
+        "event_ids": [],
+        "prompt_hash": "loan:origin:v1",
+        "taught_by": "chorus:the-one-who-looked-before-asking"
+      },
+      "proficiency": 0
+    },
+    {
+      "id": "skill:loan:the-loud-part",
+      "name": "The Loud Part",
+      "flavor": "Three of them came around the corner at him and he did not lower his voice for any of it.",
+      "lineage": [],
+      "trigger": "crowd_intimidate",
+      "effects": [
+        {
+          "target": "verb.intimidate.range",
+          "op": "add",
+          "value": 30,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "fast",
+      "provenance": {
+        "motif_id": "crowd_intimidate",
+        "event_ids": [],
+        "prompt_hash": "loan:origin:v1",
+        "taught_by": "chorus:the-one-who-did-not-lower-his-voice"
+      },
+      "proficiency": 0
+    }
+  ]
+}

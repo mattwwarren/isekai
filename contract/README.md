@@ -20,6 +20,20 @@ forbidden outright for every target path, not range-limited — not by the JSON
 Schema or Pydantic contract models. A schema-valid document can still be
 clamp-illegal.
 
+## Shipped data
+
+Two directories beside the schema hold data both processes read rather than
+documents they exchange. `motifs/shipped.json` is exported from the oracle's
+motif YAML and drift-tested there (D-MOTIF). `origins/shipped.json` is the First
+Loan's offer (RFC 0003 D-LOAN): six leanings, plus six borrowed rites that are
+whole Skill documents and are validated as such by both sides. Neither is a
+fixture, so neither is judged by the matrix below on its own —
+`fixtures/skill/valid/05_lent.json` is one lent rite copied in so the authored
+shape is judged by both validators.
+
+`game/contract/` is the bundled runtime mirror of the payload an exported game
+needs. Keep it synchronized with `scripts/sync-game-contract.sh`; CI diffs it.
+
 ## The CI fixture matrix
 
 Both sides judge every golden fixture and write a verdict matrix. CI's
