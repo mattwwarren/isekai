@@ -116,11 +116,14 @@ func test_entry_neutral_spawns_do_not_push_an_idle_player_out_of_their_start() -
 			assert_float(npc.global_position.distance_to(entry)).is_greater_equal(Arena.TILE_PX)
 	for left_index in entry_npcs.size():
 		for right_index in range(left_index + 1, entry_npcs.size()):
-			assert_float(
-				entry_npcs[left_index].global_position.distance_to(
-					entry_npcs[right_index].global_position
+			(
+				assert_float(
+					entry_npcs[left_index].global_position.distance_to(
+						entry_npcs[right_index].global_position
+					)
 				)
-			).is_greater_equal(Arena.TILE_PX)
+				. is_greater_equal(Arena.TILE_PX)
+			)
 
 
 ## One tier above the floor's own hostiles, and a visibly bigger body — the

@@ -98,7 +98,9 @@ func _on_request_completed(
 		return
 	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 	if not parsed is Dictionary:
-		conversation_completed.emit(request_id, {}, "Oracle returned an invalid conversation document")
+		conversation_completed.emit(
+			request_id, {}, "Oracle returned an invalid conversation document"
+		)
 		return
 	var document := parsed as Dictionary
 	if String(document.get("response", "")).strip_edges().is_empty():

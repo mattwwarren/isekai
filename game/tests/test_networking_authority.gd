@@ -62,8 +62,10 @@ func test_the_server_floor_document_reaches_a_remote_client_before_play_starts()
 	(
 		assert_str(client_floor_id)
 		. override_failure_message(
-			"the remote floor should retain the authoritative document, got %s"
-			% [_net.client_arena.floor_state.floor_doc]
+			(
+				"the remote floor should retain the authoritative document, got %s"
+				% [_net.client_arena.floor_state.floor_doc]
+			)
 		)
 		. is_equal(String(floor_doc.get("id", "")))
 	)
