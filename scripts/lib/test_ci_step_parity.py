@@ -336,5 +336,74 @@ class GameContractExtraStepsTests(TmpFileTestCase):
         self.assertIn("ruff check contract/scripts", stderr)
 
 
+FIXTURE_GAMEPLAY_CI_YAML = """
+jobs:
+  game:
+    steps:
+      - uses: actions/checkout@v4
+      - name: gdlint
+        run: |
+          find game -name '*.gd' | xargs gdlint
+      - name: gdformat --check
+        run: gdformat --check game/
+      - name: gdUnit4
+        run: godot --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests
+      - name: Full-run gameplay integration
+        run: ./scripts/gameplay-test.sh
+      - name: Contract fixture matrix
+        run: godot --headless --path game -s contract_matrix_dump.gd
+"""
+
+FIXTURE_CI_LOCAL_GAMEPLAY_MATCHED = """#!/usr/bin/env bash
+run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint'
+run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check'
+run_step game "gdUnit4" -- godot --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests
+run_step game "Full-run gameplay integration" -- "${REPO_ROOT}/scripts/gameplay-test.sh"
+run_step game "Contract fixture matrix" -- godot --headless --path game -s contract_matrix_dump.gd
+"""
+
+# Mirrors the pre-fix ci-local.sh: skips straight from gdUnit4 to Contract
+# fixture matrix, never calling the gameplay integration step (isekai#144
+# fix-cycle-2 MUST_FIX).
+FIXTURE_CI_LOCAL_GAMEPLAY_MISSING = """#!/usr/bin/env bash
+run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint'
+run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check'
+run_step game "gdUnit4" -- godot --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests
+run_step game "Contract fixture matrix" -- godot --headless --path game -s contract_matrix_dump.gd
+"""
+
+
+class GameplayIntegrationStepTests(TmpFileTestCase):
+    """`game` must call the "Full-run gameplay integration" step between
+    gdUnit4 and Contract fixture matrix (isekai#144 fix-cycle-2 MUST_FIX)."""
+
+    def run_game_main(self, ci_yaml: Path, ci_local_sh: Path) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = ci_step_parity.main(["--job", "game", str(ci_yaml), str(ci_local_sh)])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_pass_when_gameplay_step_present(self) -> None:
+        ci_yaml = self.write("ci.yml", FIXTURE_GAMEPLAY_CI_YAML)
+        ci_local_sh = self.write("ci-local.sh", FIXTURE_CI_LOCAL_GAMEPLAY_MATCHED)
+
+        with mock.patch.dict(ci_step_parity.EXTRA_LOCAL_STEPS, {}, clear=True):
+            code, stdout, _ = self.run_game_main(ci_yaml, ci_local_sh)
+
+        self.assertEqual(code, 0)
+        self.assertIn("PASS", stdout)
+
+    def test_fail_when_gameplay_step_missing(self) -> None:
+        ci_yaml = self.write("ci.yml", FIXTURE_GAMEPLAY_CI_YAML)
+        ci_local_sh = self.write("ci-local.sh", FIXTURE_CI_LOCAL_GAMEPLAY_MISSING)
+
+        with mock.patch.dict(ci_step_parity.EXTRA_LOCAL_STEPS, {}, clear=True):
+            code, _, stderr = self.run_game_main(ci_yaml, ci_local_sh)
+
+        self.assertEqual(code, 1)
+        self.assertIn("MISMATCH", stderr)
+        self.assertIn("Full-run gameplay integration", stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
