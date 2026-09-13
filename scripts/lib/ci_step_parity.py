@@ -49,6 +49,9 @@ EXTRA_LOCAL_STEPS: dict[str, list[str]] = {
 
 _RUN_STEP_RE = re.compile(r'^\s*run_step\s+(\w+)\s+"([^"]+)"')
 
+# The game job's .gd file selection steps -- see check_game_gd_file_selection.
+GAME_GD_SELECTION_LABELS = ("gdlint", "gdformat --check")
+
 
 def extract_ci_yaml_steps(ci_yaml_path: Path, jobs: tuple[str, ...] = DEFAULT_JOBS) -> dict[str, list[str]]:
     """Ordered run-bearing step names per job, minus that job's bootstrap-only steps."""
@@ -80,6 +83,57 @@ def extract_local_steps(ci_local_sh_path: Path) -> dict[str, list[str]]:
         job, label = match.group(1), match.group(2)
         result.setdefault(job, []).append(label)
     return result
+
+
+def extract_game_gd_selection_commands(
+    ci_local_sh_path: Path, labels: tuple[str, ...] = GAME_GD_SELECTION_LABELS
+) -> dict[str, str]:
+    """Raw `run_step game "<label>"` call-site text for the game job's `.gd`
+    file-selection steps, keyed by label.
+
+    Captures the full call-site line (its trailing `&&` chain connector
+    stripped), on the assumption -- true of ci-local.sh today -- that each of
+    these steps is written as a single physical line. Not general-purpose
+    shell parsing.
+    """
+    result: dict[str, str] = {}
+    for line in ci_local_sh_path.read_text().splitlines():
+        match = _RUN_STEP_RE.match(line)
+        if match is None:
+            continue
+        job, label = match.group(1), match.group(2)
+        if job != "game" or label not in labels:
+            continue
+        result[label] = line.strip().removesuffix("&&").strip()
+    return result
+
+
+def check_game_gd_file_selection(
+    commands: dict[str, str], labels: tuple[str, ...] = GAME_GD_SELECTION_LABELS
+) -> str | None:
+    """None when each of `labels` selects `.gd` files via `git ls-files`; else
+    a mismatch string naming the offending step(s).
+
+    A real CI checkout only ever has git-tracked files on disk, but a
+    developer machine can have gitignored `.gd` files lying around (e.g.
+    stray gdUnit4 output under game/reports/, isekai#144). A `find`-based (or
+    unfiltered bare-directory) selection picks those up too; `git ls-files`
+    does not.
+    """
+    problems = []
+    for label in labels:
+        command = commands.get(label)
+        if command is None:
+            problems.append(f"{label}: step not found")
+            continue
+        if "ls-files" not in command:
+            problems.append(f"{label}: does not use git ls-files for .gd file selection: {command!r}")
+        elif re.search(r"\bfind\s", command):
+            problems.append(f"{label}: still uses find for .gd file selection: {command!r}")
+
+    if not problems:
+        return None
+    return f"game: .gd file selection drift: {'; '.join(problems)}"
 
 
 def diff_job_steps(job: str, ci_steps: list[str], local_steps: list[str]) -> str | None:
@@ -116,6 +170,12 @@ def main(argv: list[str] | None = None) -> int:
         mismatch = diff_job_steps(job, ci_steps_by_job.get(job, []), local_steps_by_job.get(job, []))
         if mismatch is not None:
             mismatches.append(mismatch)
+
+    if "game" in jobs:
+        gd_commands = extract_game_gd_selection_commands(args.ci_local_sh)
+        gd_mismatch = check_game_gd_file_selection(gd_commands)
+        if gd_mismatch is not None:
+            mismatches.append(gd_mismatch)
 
     if mismatches:
         for mismatch in mismatches:
