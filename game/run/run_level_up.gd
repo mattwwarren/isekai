@@ -143,8 +143,10 @@ func _complete_level_up(player: PlayerActor, choice_id: String) -> bool:
 
 func _present_level_up_screens() -> void:
 	var arena := _arena()
-	var run_state := _run_state()
-	if arena == null or not run_state.active or run_state.pending_level_ups <= 0:
+	if arena == null:
+		return
+	var run_state := arena.run_state
+	if not run_state.active or run_state.pending_level_ups <= 0:
 		return
 	var choices := level_up_choices()
 	for child in arena.actors.get_children():
