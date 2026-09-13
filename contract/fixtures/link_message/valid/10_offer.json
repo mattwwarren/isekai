@@ -1,0 +1,82 @@
+{
+  "type": "offer",
+  "seq": 43,
+  "payload": {
+    "offer_id": "9b1f2c7a-0d64-4d1e-8a3b-5c7e2f409a11",
+    "candidates": [
+      {
+        "id": "skill:tide-step",
+        "name": "Tide Step",
+        "flavor": "The roll that outlasts the swing.",
+        "lineage": [],
+        "trigger": "motif:three-dodges-in-two-seconds",
+        "effects": [
+          {
+            "target": "verb.dodge.window_ms",
+            "op": "add",
+            "value": 30,
+            "when": null,
+            "duration": "instant"
+          }
+        ],
+        "costs": {},
+        "decay_class": "normal",
+        "provenance": {
+          "motif_id": "motif:three-dodges-in-two-seconds",
+          "event_ids": ["3d1c8a97-5f20-41d6-8b7c-9e4a0d2c6b02"],
+          "prompt_hash": "sha256:8f1c0b2d4e6a7931"
+        },
+        "proficiency": 0
+      },
+      {
+        "id": "skill:answering-cut",
+        "name": "Answering Cut",
+        "flavor": "The blade that starts before the guard closes.",
+        "lineage": [],
+        "trigger": "motif:dodge-then-strike",
+        "effects": [
+          {
+            "target": "verb.strike.power",
+            "op": "add",
+            "value": 0.04,
+            "when": null,
+            "duration": "instant"
+          }
+        ],
+        "costs": {},
+        "decay_class": "normal",
+        "provenance": {
+          "motif_id": "motif:dodge-then-strike",
+          "event_ids": ["5f7b1d24-9c03-4a68-b1de-2c8e40f7a913"],
+          "prompt_hash": "sha256:2a9d4c71e0b38f56"
+        },
+        "proficiency": 0
+      },
+      {
+        "id": "skill:held-look",
+        "name": "Held Look",
+        "flavor": "Naming what you saw before they can deny it.",
+        "lineage": [],
+        "trigger": "motif:observe-then-intimidate",
+        "effects": [
+          {
+            "target": "verb.intimidate.power",
+            "op": "add",
+            "value": 0.05,
+            "when": null,
+            "duration": "instant"
+          }
+        ],
+        "costs": {},
+        "decay_class": "normal",
+        "provenance": {
+          "motif_id": "motif:observe-then-intimidate",
+          "event_ids": ["8c02e4a1-6b7f-4d95-a30c-7e1b5d84f206"],
+          "prompt_hash": "sha256:6e3f8a10c5d29b47"
+        },
+        "proficiency": 0
+      }
+    ],
+    "exhausted": false
+  }
+}

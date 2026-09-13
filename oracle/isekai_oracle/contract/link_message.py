@@ -1,4 +1,4 @@
-"""The six frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
+"""The nine frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
 
 One envelope shape, discriminated on ``type``, so a frame that does not name a
 known type is refused before anything reads its payload. ``seq`` is monotonic
@@ -9,13 +9,19 @@ prune a buffer without either side agreeing on a per-message id.
 ``death`` and ``refresh`` are C4's pair and travel in opposite directions: the
 game reports a body that fell, and the oracle answers -- once it has written the
 replacement -- by naming the floor whose document has moved.
+
+``offer_request``, ``offer`` and ``offer_choice`` are the level-up trio: the game
+asks, the oracle answers with what it invented, and the game names what the
+player took. The oracle's answer rides a later frame rather than the request's
+own reply, because inventing a skill is a model call and nothing on this link
+waits on one (D-SPLIT).
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, TypeAdapter
+from pydantic import Field, TypeAdapter, model_validator
 
 from isekai_oracle.contract.common import ContractModel, NonEmptyStr
 from isekai_oracle.contract.event import Event
@@ -70,6 +76,67 @@ class RefreshPayload(ContractModel):
     floor: Annotated[int, Field(ge=0)]
 
 
+MAX_OFFER_CANDIDATES = 3
+
+
+class OfferRequestPayload(ContractModel):
+    """The actor reached ``level`` and wants candidates to pick from.
+
+    ``offer_id`` is the game's own id for this level-up rather than one the
+    oracle mints: the game has to be able to name the request again in an
+    ``offer_choice`` sent over a connection that may not be the one that asked.
+    ``prefetch`` says the ask went out ahead of the menu opening, so a slow
+    answer costs the player no waiting.
+    """
+
+    actor: NonEmptyStr
+    level: Annotated[int, Field(ge=1)]
+    offer_id: NonEmptyStr
+    prefetch: bool
+
+
+class OfferPayload(ContractModel):
+    """What one ``offer_request`` produced, at most three candidates.
+
+    ``exhausted`` is true exactly when there are none. An empty offer is a real
+    answer -- the oracle looked and had nothing to invent from, or the deadline
+    passed with nothing validated -- and the game's own canned fallback owns
+    that case, so it must be distinguishable from a frame that never arrived.
+    """
+
+    offer_id: NonEmptyStr
+    candidates: Annotated[list[Skill], Field(max_length=MAX_OFFER_CANDIDATES)]
+    exhausted: bool
+
+    @model_validator(mode="after")
+    def _exhausted_means_empty(self) -> OfferPayload:
+        if self.exhausted != (not self.candidates):
+            msg = "exhausted is true exactly when candidates is empty"
+            raise ValueError(msg)
+        return self
+
+
+class OfferChoicePayload(ContractModel):
+    """Exactly one outcome for an offer: the skill taken, or a decline.
+
+    Both set, or neither, leaves no way to say whether the ledger should gain a
+    skill -- the same "exactly one" shape ``CallProvenance`` holds over its
+    provenance parents, and for the same reason: the ambiguity is unresolvable
+    downstream, so it is refused at the boundary.
+    """
+
+    offer_id: NonEmptyStr
+    skill_id: NonEmptyStr | None = None
+    declined: bool = False
+
+    @model_validator(mode="after")
+    def _exactly_one_outcome(self) -> OfferChoicePayload:
+        if (self.skill_id is not None) == self.declined:
+            msg = "an offer_choice names either skill_id or declined, never both and never neither"
+            raise ValueError(msg)
+        return self
+
+
 class HelloMessage(ContractModel):
     type: Literal["hello"]
     seq: Seq
@@ -106,8 +173,34 @@ class RefreshMessage(ContractModel):
     payload: RefreshPayload
 
 
+class OfferRequestMessage(ContractModel):
+    type: Literal["offer_request"]
+    seq: Seq
+    payload: OfferRequestPayload
+
+
+class OfferMessage(ContractModel):
+    type: Literal["offer"]
+    seq: Seq
+    payload: OfferPayload
+
+
+class OfferChoiceMessage(ContractModel):
+    type: Literal["offer_choice"]
+    seq: Seq
+    payload: OfferChoicePayload
+
+
 LinkMessage = Annotated[
-    HelloMessage | EventMessage | AckMessage | GrantMessage | DeathMessage | RefreshMessage,
+    HelloMessage
+    | EventMessage
+    | AckMessage
+    | GrantMessage
+    | DeathMessage
+    | RefreshMessage
+    | OfferRequestMessage
+    | OfferMessage
+    | OfferChoiceMessage,
     Field(discriminator="type"),
 ]
 
