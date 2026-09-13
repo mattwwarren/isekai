@@ -35,6 +35,15 @@ cross-cutting config.
 - No test hits a model. Recorded fixtures only (D-LLM).
 - Both sides round-trip `contract/fixtures/` in CI. Drift is a failure.
 
+## Merge gate (temporary — remove when #134 closes)
+
+Every Actions job fails under the free-tier billing gate (#134), and this
+repo has no branch protection. Until #134 closes, the merge gate is a green
+`scripts/ci-local.sh` run from a worktree that already contains the merge
+with main, pasted as its summary line into the PR body. `scripts/ci-local.sh`
+requires `shellcheck` on PATH; provision it with `uv tool install
+shellcheck-py`.
+
 ## Toolchain
 
 - Godot: `~/.local/bin/godot` (4.7.2 stable official). Headless runs need no
