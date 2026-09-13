@@ -13,7 +13,6 @@ D-LLM: every client below is a stub. No test reaches a model.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 from collections.abc import Callable
@@ -32,7 +31,7 @@ from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.services import link_service, offer_service
-from isekai_oracle.tests.helpers.effects import make_skill_doc
+from isekai_oracle.tests.helpers.effects import make_skill, make_skill_doc
 from isekai_oracle.tests.helpers.invention import StubClient, verdict
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
 
@@ -70,25 +69,26 @@ def serve(monkeypatch: pytest.MonkeyPatch, client: object) -> None:
     monkeypatch.setattr(offer_service, "default_offer_model_client", lambda: client)
 
 
-class GatedClient:
-    """Answers the first call and holds every later one until released.
+async def _seed_candidate(session: AsyncSession, actor: str, offer_id: str, motif_id: str, status: JobStatus) -> None:
+    """A candidate row in a state the collection loop has to read, without running a job.
 
-    Used to leave one candidate genuinely mid-flight while the deadline passes,
-    which is the only way to observe that the deadline is a hard cap rather
-    than a hint.
+    The deadline cases are seeded rather than raced. A test that has to get a
+    real model call to land inside a shortened deadline is a test whose verdict
+    depends on how loaded the machine is; what these pin is what collection does
+    with a candidate that has not finished, which is a property of the rows.
     """
-
-    def __init__(self, response: str) -> None:
-        self._response = response
-        self.gate = asyncio.Event()
-        self.calls = 0
-
-    async def complete(self, _prompt: str) -> str:
-        self.calls += 1
-        if self.calls == 1:
-            return self._response
-        await self.gate.wait()
-        return self._response
+    skill = make_skill(None) if status is JobStatus.OFFERED else None
+    session.add(
+        InventionJob(
+            actor=actor,
+            motif_id=motif_id,
+            offer_id=offer_id,
+            status=status,
+            response_json=None if skill is None else {"skill": skill.model_dump(mode="json", by_alias=True)},
+            skill_id=None if skill is None else skill.id,
+        )
+    )
+    await session.commit()
 
 
 async def _track(session: AsyncSession, actor: str, motif_id: str, score: float, *, crossed: bool = False) -> None:
@@ -228,50 +228,36 @@ class TestDelivery:
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("impatient")
     async def test_the_deadline_delivers_whatever_validated_and_abandons_the_rest(
-        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+        self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         actor = actor_factory()
-        client = GatedClient(valid_response())
-        serve(monkeypatch, client)
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
-        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+        await _seed_candidate(session, actor, "offer:slow", DODGE_THEN_STRIKE, JobStatus.OFFERED)
+        await _seed_candidate(session, actor, "offer:slow", PARRY_THEN_STRIKE, JobStatus.RUNNING)
 
-        try:
-            await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:slow", prefetch=False)
-            await offer_service.drain_offers()
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:slow", prefetch=False)
+        await offer_service.drain_offers()
 
-            (ready,) = _delivered()
-            assert len(ready.candidates) == 1
-            assert ready.exhausted is False
-        finally:
-            client.gate.set()
-            await invention_service.drain_jobs()
+        (ready,) = _delivered()
+        assert len(ready.candidates) == 1
+        assert ready.exhausted is False
+        assert (await _jobs(session, "offer:slow"))[1].status == JobStatus.RUNNING
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("impatient")
     async def test_the_deadline_is_a_hard_cap_even_with_nothing_to_show(
-        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+        self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         actor = actor_factory()
-        client = GatedClient(valid_response())
-        client.calls = 1  # every call this test makes waits on the gate
-        serve(monkeypatch, client)
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await _seed_candidate(session, actor, "offer:stuck", DODGE_THEN_STRIKE, JobStatus.RUNNING)
 
-        try:
-            with capture_logs(offer_service.LOGGER, logging.INFO) as records:
-                await offer_service.request_offer(
-                    session, actor=actor, level=4, offer_id="offer:stuck", prefetch=False
-                )
-                await offer_service.drain_offers()
+        with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+            await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:stuck", prefetch=False)
+            await offer_service.drain_offers()
 
-            (ready,) = _delivered()
-            assert ready.candidates == ()
-            assert ready.exhausted is True
-            assert "offer_exhausted" in logged_events(records)
-        finally:
-            client.gate.set()
-            await invention_service.drain_jobs()
+        (ready,) = _delivered()
+        assert ready.candidates == ()
+        assert ready.exhausted is True
+        assert "offer_exhausted" in logged_events(records)
 
     @pytest.mark.asyncio
     async def test_a_second_request_for_the_same_offer_enqueues_nothing_new(
