@@ -20,7 +20,11 @@ const DEFAULT_BOT_FRAMES := 3600
 const DEFAULT_BOT_SEED := 1
 const DEFAULT_RUN_SEED := 0
 const BOT_SCRIPT := "res://tools/bot/dodge_bot.gd"
+const FULL_RUN_BOT_SCRIPT := "res://tools/bot/full_run_bot.gd"
 const DODGE_BOT := "dodge"
+const FULL_RUN_BOT := "full-run"
+const STRONGARM_BOT := "strongarm"
+const DEFAULT_RUN_FLOORS := 3
 const ORACLE_TOKEN_ENV := "ISEKAI_ORACLE_TOKEN"
 const DEFAULT_CONNECT_HOST_SETTING := "isekai/default_connect_host"
 const DEFAULT_CONNECT_PORT_SETTING := "isekai/default_connect_port"
@@ -55,6 +59,8 @@ var _debug_categories: Array = []
 ## it plays and how it breaks its own ties. `--max-stats` is the local
 ## playground shortcut; `--max=` accepts a comma-separated subset, `--floor=`
 ## starts at a selected floor and `--seed=` makes an offline run reproducible.
+## `--bot=full-run` (also `--bot=strongarm`) drives a bounded descent through
+## the actual floor graph; `--run-floors=` controls how many floors it clears.
 static func parse_launch_mode(
 	args: PackedStringArray,
 	environment_token: String = "",
@@ -76,7 +82,9 @@ static func parse_launch_mode(
 		"oracle_token": environment_token,
 		"bot": "",
 		"bot_frames": DEFAULT_BOT_FRAMES,
+		"bot_frames_explicit": false,
 		"bot_seed": DEFAULT_BOT_SEED,
+		"run_floors": DEFAULT_RUN_FLOORS,
 		"run_seed": DEFAULT_RUN_SEED,
 		"max_categories": [],
 		"floor": 0,
@@ -104,8 +112,11 @@ static func parse_launch_mode(
 		# `-frames=900` into the bot's name.
 		elif arg.begins_with("--bot-frames="):
 			parsed["bot_frames"] = int(arg.trim_prefix("--bot-frames="))
+			parsed["bot_frames_explicit"] = true
 		elif arg.begins_with("--bot-seed="):
 			parsed["bot_seed"] = int(arg.trim_prefix("--bot-seed="))
+		elif arg.begins_with("--run-floors="):
+			parsed["run_floors"] = maxi(1, int(arg.trim_prefix("--run-floors=")))
 		elif arg.begins_with("--bot="):
 			parsed["bot"] = arg.trim_prefix("--bot=")
 		elif arg.begins_with("--seed="):
@@ -184,7 +195,16 @@ func _ready() -> void:
 ## headless server otherwise has no local player at all, which is exactly the
 ## difference between it and the listen server.
 func _start_bot(parsed: Dictionary) -> void:
-	if String(parsed["bot"]) != DODGE_BOT:
+	var bot_name := String(parsed["bot"])
+	var bot_script := ""
+	var node_name := ""
+	if bot_name == DODGE_BOT:
+		bot_script = BOT_SCRIPT
+		node_name = "DodgeBot"
+	elif bot_name == FULL_RUN_BOT or bot_name == STRONGARM_BOT:
+		bot_script = FULL_RUN_BOT_SCRIPT
+		node_name = "FullRunBot"
+	else:
 		push_error("bot: %s is not a bot this build knows" % parsed["bot"])
 		return
 	var body := arena.spawn_player(multiplayer.get_unique_id())
@@ -192,11 +212,15 @@ func _start_bot(parsed: Dictionary) -> void:
 		push_error("bot: no body to drive")
 		return
 	_apply_debug_loadout(body)
-	var bot: Node = load(BOT_SCRIPT).new()
-	bot.name = "DodgeBot"
+	var bot: Node = load(bot_script).new()
+	bot.name = node_name
 	bot.actor = body
 	bot.frame_count = int(parsed["bot_frames"])
+	if bot is FullRunBot and not bool(parsed["bot_frames_explicit"]):
+		bot.frame_count = FullRunBot.DEFAULT_FRAMES
 	bot.seed_value = int(parsed["bot_seed"])
+	if bot is FullRunBot:
+		(bot as FullRunBot).floors_to_clear = int(parsed["run_floors"])
 	add_child(bot)
 
 

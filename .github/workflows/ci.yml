@@ -157,6 +157,9 @@ jobs:
       - name: gdUnit4
         run: godot --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests
 
+      - name: Full-run gameplay integration
+        run: ./scripts/gameplay-test.sh
+
       - name: Contract fixture matrix
         run: godot --headless --path game -s contract_matrix_dump.gd
 
