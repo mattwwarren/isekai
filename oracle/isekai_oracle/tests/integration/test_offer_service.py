@@ -66,7 +66,7 @@ def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def serve(monkeypatch: pytest.MonkeyPatch, client: object) -> None:
-    monkeypatch.setattr(offer_service, "default_offer_model_client", lambda: client)
+    monkeypatch.setattr(invention_service, "default_model_client", lambda **_kwargs: client)
 
 
 async def _seed_candidate(session: AsyncSession, actor: str, offer_id: str, motif_id: str, status: JobStatus) -> None:

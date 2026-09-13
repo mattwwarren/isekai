@@ -114,9 +114,9 @@ def crossing_from_json(document: dict[str, Any]) -> MotifCrossing:
     return MotifCrossing(**{**document, "event_ids": tuple(document["event_ids"])})
 
 
-def default_model_client() -> ModelClient:
+def default_model_client(*, request_options: dict[str, object] | None = None) -> ModelClient:
     if settings.oracle_model_mode == "live":
-        return LiveModelClient.from_settings(settings)
+        return LiveModelClient.from_settings(settings, request_options=request_options)
     return RecordedModelClient(allow_by_motif_fallback=settings.oracle_demo_mode)
 
 

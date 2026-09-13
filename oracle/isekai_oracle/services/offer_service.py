@@ -30,16 +30,10 @@ from sqlmodel import col
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Skill
-from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.client import (
-    NON_THINKING_MODEL_OPTIONS,
-    LiveModelClient,
-    ModelClient,
-    RecordedModelClient,
-)
+from isekai_oracle.invention.client import NON_THINKING_MODEL_OPTIONS
 from isekai_oracle.models.invention_job import TERMINAL_STATUSES, InventionJob, JobStatus
 from isekai_oracle.motifs.compiler import AnyMotif
 from isekai_oracle.motifs.loader import load_shipped_motifs
@@ -67,17 +61,6 @@ row to watch."""
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
 
 
-def default_offer_model_client() -> ModelClient:
-    """The same live/recorded switch invention uses, asking the model not to think.
-
-    A candidate is one of three the player will skim, so the long chain of
-    thought a spontaneous invention gets buys nothing here.
-    """
-    if settings.oracle_model_mode == "live":
-        return LiveModelClient.from_settings(settings, request_options=NON_THINKING_MODEL_OPTIONS)
-    return RecordedModelClient(allow_by_motif_fallback=settings.oracle_demo_mode)
-
-
 async def drain_offers() -> None:
     """Wait for every collection to finish. For shutdown, and for tests that assert on one."""
     while _COLLECTING:
@@ -96,7 +79,7 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     if existing:
         job_ids = [job.id for job in existing]
     else:
-        client = default_offer_model_client()
+        client = invention_service.default_model_client(request_options=NON_THINKING_MODEL_OPTIONS)
         job_ids = [
             await invention_service.enqueue(session, crossing, client)
             for crossing in await _candidate_crossings(session, actor, offer_id)
