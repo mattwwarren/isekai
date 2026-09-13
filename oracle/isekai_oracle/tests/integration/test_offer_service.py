@@ -33,7 +33,7 @@ from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.tests.helpers.effects import make_skill, make_skill_doc
 from isekai_oracle.tests.helpers.invention import StubClient, verdict
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
 PARRY_THEN_STRIKE = "parry_then_strike"
@@ -204,6 +204,9 @@ class TestCandidateSelection:
             ("offer:none", (), True)
         ]
         assert "offer_exhausted" in logged_events(records)
+        exhausted = next(r for r in records if r.getMessage() == "offer_exhausted")
+        assert logged_text(exhausted, "offer_id") == "offer:none"
+        assert logged_text(exhausted, "actor") == actor
 
 
 class TestDelivery:
@@ -258,6 +261,9 @@ class TestDelivery:
         assert ready.candidates == ()
         assert ready.exhausted is True
         assert "offer_exhausted" in logged_events(records)
+        exhausted = next(r for r in records if r.getMessage() == "offer_exhausted")
+        assert logged_text(exhausted, "offer_id") == "offer:stuck"
+        assert logged_text(exhausted, "actor") == actor
 
     @pytest.mark.asyncio
     async def test_a_second_request_for_the_same_offer_enqueues_nothing_new(
@@ -334,6 +340,10 @@ class TestChoice:
             )
 
         assert "offer_choice_unknown_skill" in logged_events(records)
+        unknown = next(r for r in records if r.getMessage() == "offer_choice_unknown_skill")
+        assert logged_text(unknown, "offer_id") == "offer:ghost"
+        assert logged_text(unknown, "skill_id") == "skill:never-offered"
+        assert logged_text(unknown, "actor") == actor
         assert all(job.status == JobStatus.OFFERED for job in await _jobs(session, "offer:ghost"))
         assert await _skill_count(session, actor) == 0
 
