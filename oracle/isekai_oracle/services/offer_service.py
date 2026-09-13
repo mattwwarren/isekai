@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from functools import cache
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -114,11 +114,29 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
     Every candidate leaves ``offered`` either way: an offer the player answered
     is closed, and a declined candidate that stayed grantable would be a skill
     the ledger could still gain after the menu was dismissed.
+
+    Locked per ``offer_id`` before the first read, because two resolutions can
+    race the same offer -- a stale connection's resend against a fresh one --
+    and each pick a *different* candidate to grant. The lock only has to cover
+    the read that decides whether the offer is already resolved: a grant is
+    visible to every later reader the instant it commits, so a second caller
+    that acquires the lock after the first's commit always finds the resolved
+    state and stops there, even though ``pg_advisory_xact_lock`` itself
+    releases at that same commit rather than staying held for this whole call.
     """
-    candidates = await _candidate_jobs(session, offer_id, status=JobStatus.OFFERED)
+    await _lock_offer(session, offer_id)
+    candidates = await _candidate_jobs(session, offer_id)
     actor = candidates[0].actor if candidates else None
 
-    chosen = None if declined else next((job for job in candidates if job.skill_id == skill_id), None)
+    if any(job.status in _RESOLVED_STATUSES for job in candidates):
+        LOGGER.info(
+            "offer_choice_already_resolved",
+            extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
+        )
+        return
+
+    offered = [job for job in candidates if job.status is JobStatus.OFFERED]
+    chosen = None if declined else next((job for job in offered if job.skill_id == skill_id), None)
     if not declined and chosen is None:
         LOGGER.info(
             "offer_choice_unknown_skill",
@@ -126,11 +144,19 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
         )
         return
 
+    granted_skill_id: str | None = None
     if chosen is not None:
-        await invention_service.grant_offer_candidate(session, chosen)
-    for job in candidates:
-        if chosen is None or job.id != chosen.id:
-            await invention_service.decline_offer_candidate(session, job.id)
+        if await invention_service.grant_offer_candidate(session, chosen):
+            granted_skill_id = chosen.skill_id
+        else:
+            LOGGER.warning(
+                "offer_grant_lost",
+                extra={**get_logging_context(), "offer_id": offer_id, "skill_id": chosen.skill_id, "actor": actor},
+            )
+
+    losers = [job.id for job in offered if chosen is None or job.id != chosen.id]
+    if losers:
+        await invention_service.decline_offer_candidates(session, losers)
 
     LOGGER.info(
         "offer_resolved",
@@ -138,10 +164,20 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
             **get_logging_context(),
             "actor": actor,
             "offer_id": offer_id,
-            "skill_id": None if chosen is None else chosen.skill_id,
+            "skill_id": granted_skill_id,
             "declined": declined,
         },
     )
+
+
+async def _lock_offer(session: AsyncSession, offer_id: str) -> None:
+    """Block until any earlier resolution's transaction for this ``offer_id`` has committed.
+
+    Transaction-scoped (``pg_advisory_xact_lock``), the same shape as
+    ``_work``'s ``FOR UPDATE`` claim: the lock only has to protect the read
+    that decides ownership of the choice, not the whole call.
+    """
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(offer_id))))
 
 
 def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:

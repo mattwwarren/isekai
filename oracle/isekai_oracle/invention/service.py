@@ -779,6 +779,22 @@ async def decline_offer_candidate(session: AsyncSession, job_id: UUID) -> bool:
     return bool(result.rowcount == 1)
 
 
+async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID]) -> int:
+    """Retire every one of these ``offered`` candidates in one statement. Returns how many actually retired.
+
+    The same compare-and-swap ``decline_offer_candidate`` uses, batched: one
+    ``UPDATE ... WHERE id IN (...) AND status = 'offered'`` instead of N
+    sequential CAS calls, since a level-up offer's losers all retire together.
+    """
+    result = await session.execute(
+        update(InventionJob)
+        .where(col(InventionJob.id).in_(job_ids), col(InventionJob.status) == JobStatus.OFFERED)
+        .values(status=JobStatus.DECLINED, error=None)
+    )
+    await session.commit()
+    return int(result.rowcount)
+
+
 async def _prompt_input_for(
     session: AsyncSession,
     crossing: MotifCrossing,
