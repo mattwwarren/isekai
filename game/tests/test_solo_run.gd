@@ -72,11 +72,11 @@ func test_combat_xp_levels_once_and_presents_sampled_upgrade_choices() -> void:
 	_arena.run_state.record_defeat("enemy:two", 0)
 	assert_int(_arena.run_state.level).is_equal(2)
 	assert_int(_arena.run_state.pending_level_ups).is_equal(1)
-	assert_int(_arena.run_state.level_up_choices().size()).is_equal(3)
+	assert_int(_arena.run_level_up.level_up_choices().size()).is_equal(3)
 
-	var choice: Dictionary = _arena.run_state.level_up_choices()[0]
+	var choice: Dictionary = _arena.run_level_up.level_up_choices()[0]
 	var choice_id := String(choice["id"])
-	assert_bool(_arena.run_state.choose_level_up(choice_id, player)).is_true()
+	assert_bool(_arena.run_level_up.choose_level_up(choice_id, player)).is_true()
 	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
 	assert_int(int(_arena.run_state.upgrade_levels[choice_id])).is_equal(1)
 
@@ -88,13 +88,13 @@ func test_a_maxed_level_up_can_be_cleared_and_dead_players_cannot_choose() -> vo
 		_arena.run_state.upgrade_levels[String(definition["id"])] = RunState.MAX_UPGRADE_LEVEL
 	_arena.run_state.pending_level_ups = 1
 
-	assert_str(String(_arena.run_state.level_up_choices()[0]["id"])).is_equal("rest")
-	assert_bool(_arena.run_state.choose_level_up("rest", player)).is_true()
+	assert_str(String(_arena.run_level_up.level_up_choices()[0]["id"])).is_equal("rest")
+	assert_bool(_arena.run_level_up.choose_level_up("rest", player)).is_true()
 	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
 
 	_arena.run_state.pending_level_ups = 1
 	player.is_dead = true
-	assert_bool(_arena.run_state.choose_level_up("rest", player)).is_false()
+	assert_bool(_arena.run_level_up.choose_level_up("rest", player)).is_false()
 	assert_int(_arena.run_state.pending_level_ups).is_equal(1)
 
 
