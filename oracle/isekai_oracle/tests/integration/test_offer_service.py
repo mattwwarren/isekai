@@ -1,0 +1,366 @@
+"""Level-up offers end to end against real Postgres (#141).
+
+The offer path reuses the invention pipeline unchanged -- same crossing, same
+prompt, same validator, same two-tier balance check -- and differs only in what
+it does with the result: hold it as a candidate until the player chooses, then
+grant exactly one. So what is pinned here is the selection, the deadline and
+the choice, not the invention: ``check_balance`` and the model client are
+replaced, and ``tests/integration/test_invention_service.py`` owns the pipeline
+itself.
+
+D-LLM: every client below is a stub. No test reaches a model.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
+
+from isekai_oracle.balance import check
+from isekai_oracle.balance.check import ACCEPTED
+from isekai_oracle.contract.common import Verb
+from isekai_oracle.invention import service as invention_service
+from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.motif_tracker_state import MotifTrackerState
+from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.models.verb_proficiency import VerbProficiency
+from isekai_oracle.services import link_service, offer_service
+from isekai_oracle.tests.helpers.effects import make_skill_doc
+from isekai_oracle.tests.helpers.invention import StubClient, verdict
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
+
+DODGE_THEN_STRIKE = "dodge_then_strike"
+PARRY_THEN_STRIKE = "parry_then_strike"
+CROWD_INTIMIDATE = "crowd_intimidate"
+SNEAK_OBSERVE = "sneak_observe"
+DODGE_BURST = "dodge_burst"
+"""The first shipped motif, in id order, whose pattern names ``dodge`` -- which
+is what the verb fallback is specified to pick."""
+
+
+def valid_response() -> str:
+    return json.dumps(make_skill_doc(None))
+
+
+@pytest.fixture(autouse=True)
+def accept_every_skill(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(ACCEPTED, 0.01))
+
+
+@pytest.fixture(autouse=True)
+def clean_link_state() -> None:
+    link_service.reset()
+
+
+@pytest.fixture
+def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Collapse the collection deadline so a test does not wait fifteen seconds."""
+    monkeypatch.setattr(offer_service, "OFFER_DEADLINE_S", 0.5)
+    monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
+
+
+def serve(monkeypatch: pytest.MonkeyPatch, client: object) -> None:
+    monkeypatch.setattr(offer_service, "default_offer_model_client", lambda: client)
+
+
+class GatedClient:
+    """Answers the first call and holds every later one until released.
+
+    Used to leave one candidate genuinely mid-flight while the deadline passes,
+    which is the only way to observe that the deadline is a hard cap rather
+    than a hint.
+    """
+
+    def __init__(self, response: str) -> None:
+        self._response = response
+        self.gate = asyncio.Event()
+        self.calls = 0
+
+    async def complete(self, _prompt: str) -> str:
+        self.calls += 1
+        if self.calls == 1:
+            return self._response
+        await self.gate.wait()
+        return self._response
+
+
+async def _track(session: AsyncSession, actor: str, motif_id: str, score: float, *, crossed: bool = False) -> None:
+    session.add(MotifTrackerState(actor=actor, motif_id=motif_id, score=score, last_hit_t=1, crossed=crossed))
+    await session.commit()
+
+
+async def _credit(session: AsyncSession, actor: str, verb: Verb, use_count: float) -> None:
+    session.add(VerbProficiency(actor=actor, verb=verb, use_count=use_count))
+    await session.commit()
+
+
+async def _jobs(session: AsyncSession, offer_id: str) -> list[InventionJob]:
+    session.expire_all()
+    result = await session.execute(
+        select(InventionJob).where(col(InventionJob.offer_id) == offer_id).order_by(col(InventionJob.motif_id))
+    )
+    return list(result.scalars().all())
+
+
+async def _skill_count(session: AsyncSession, actor: str) -> int:
+    result = await session.execute(
+        select(func.count()).select_from(GrantedSkill).where(col(GrantedSkill.actor) == actor)
+    )
+    return int(result.scalar_one())
+
+
+async def _settle() -> None:
+    await invention_service.drain_jobs()
+    await offer_service.drain_offers()
+
+
+def _delivered() -> list[offer_service.OfferReady]:
+    return link_service.take_ready_offers()
+
+
+class TestCandidateSelection:
+    @pytest.mark.asyncio
+    async def test_it_takes_the_top_scored_motifs_crossed_or_not(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        serve(monkeypatch, StubClient(valid_response()))
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0, crossed=True)
+        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+        await _track(session, actor, CROWD_INTIMIDATE, 5.0)
+        await _track(session, actor, SNEAK_OBSERVE, 1.0)
+
+        await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:top", prefetch=False)
+        await _settle()
+
+        jobs = await _jobs(session, "offer:top")
+        assert sorted(job.motif_id for job in jobs) == sorted(
+            [CROWD_INTIMIDATE, DODGE_THEN_STRIKE, PARRY_THEN_STRIKE]
+        )
+        assert all(job.actor == actor for job in jobs)
+
+    @pytest.mark.asyncio
+    async def test_it_never_exceeds_the_candidate_cap(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        serve(monkeypatch, StubClient(valid_response()))
+        for index, motif_id in enumerate([DODGE_THEN_STRIKE, PARRY_THEN_STRIKE, CROWD_INTIMIDATE, SNEAK_OBSERVE]):
+            await _track(session, actor, motif_id, float(index + 1))
+
+        await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:cap", prefetch=False)
+        await _settle()
+
+        assert len(await _jobs(session, "offer:cap")) == offer_service.TOP_K_MOTIFS
+
+    @pytest.mark.asyncio
+    async def test_with_no_motif_hits_it_falls_back_to_the_most_credited_verb(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A fresh actor still gets a real shipped motif, so the prompt path is unchanged."""
+        actor = actor_factory()
+        serve(monkeypatch, StubClient(valid_response()))
+        await _credit(session, actor, Verb.DODGE, 12.0)
+
+        await offer_service.request_offer(session, actor=actor, level=2, offer_id="offer:verb", prefetch=False)
+        await _settle()
+
+        assert [job.motif_id for job in await _jobs(session, "offer:verb")] == [DODGE_BURST]
+
+    @pytest.mark.asyncio
+    async def test_a_motif_hit_beats_the_verb_fallback_outright(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The fallback is a binary switch on an empty tracker, not a per-slot top-up."""
+        actor = actor_factory()
+        serve(monkeypatch, StubClient(valid_response()))
+        await _track(session, actor, SNEAK_OBSERVE, 0.5)
+        await _credit(session, actor, Verb.DODGE, 99.0)
+
+        await offer_service.request_offer(session, actor=actor, level=2, offer_id="offer:mix", prefetch=False)
+        await _settle()
+
+        assert [job.motif_id for job in await _jobs(session, "offer:mix")] == [SNEAK_OBSERVE]
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_history_at_all_is_offered_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        serve(monkeypatch, StubClient(valid_response()))
+
+        with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+            await offer_service.request_offer(session, actor=actor, level=1, offer_id="offer:none", prefetch=False)
+            await _settle()
+
+        assert await _jobs(session, "offer:none") == []
+        delivered = _delivered()
+        assert [(ready.offer_id, ready.candidates, ready.exhausted) for ready in delivered] == [
+            ("offer:none", (), True)
+        ]
+        assert "offer_exhausted" in logged_events(records)
+
+
+class TestDelivery:
+    @pytest.mark.asyncio
+    async def test_every_validated_candidate_reaches_the_offer(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        serve(monkeypatch, StubClient(valid_response()))
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:two", prefetch=False)
+        await _settle()
+
+        (ready,) = _delivered()
+        assert ready.offer_id == "offer:two"
+        assert ready.exhausted is False
+        assert len(ready.candidates) == 2
+        assert await _skill_count(session, actor) == 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_the_deadline_delivers_whatever_validated_and_abandons_the_rest(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        client = GatedClient(valid_response())
+        serve(monkeypatch, client)
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+
+        try:
+            await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:slow", prefetch=False)
+            await offer_service.drain_offers()
+
+            (ready,) = _delivered()
+            assert len(ready.candidates) == 1
+            assert ready.exhausted is False
+        finally:
+            client.gate.set()
+            await invention_service.drain_jobs()
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_the_deadline_is_a_hard_cap_even_with_nothing_to_show(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        client = GatedClient(valid_response())
+        client.calls = 1  # every call this test makes waits on the gate
+        serve(monkeypatch, client)
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+
+        try:
+            with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+                await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:stuck", prefetch=False)
+                await offer_service.drain_offers()
+
+            (ready,) = _delivered()
+            assert ready.candidates == ()
+            assert ready.exhausted is True
+            assert "offer_exhausted" in logged_events(records)
+        finally:
+            client.gate.set()
+            await invention_service.drain_jobs()
+
+    @pytest.mark.asyncio
+    async def test_a_second_request_for_the_same_offer_enqueues_nothing_new(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Re-requesting is safe to repeat: it re-collects the same rows, it does not re-invent."""
+        actor = actor_factory()
+        serve(monkeypatch, StubClient(valid_response()))
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:again", prefetch=True)
+        await _settle()
+        first = await _jobs(session, "offer:again")
+        _delivered()
+
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:again", prefetch=False)
+        await _settle()
+
+        assert [job.id for job in await _jobs(session, "offer:again")] == [job.id for job in first]
+        assert len(_delivered()) == 1
+
+
+class TestChoice:
+    async def _offer_two(
+        self, session: AsyncSession, actor: str, offer_id: str, monkeypatch: pytest.MonkeyPatch
+    ) -> list[InventionJob]:
+        serve(monkeypatch, StubClient(valid_response()))
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id=offer_id, prefetch=False)
+        await _settle()
+        jobs = await _jobs(session, offer_id)
+        assert all(job.status == JobStatus.OFFERED for job in jobs)
+        return jobs
+
+    @pytest.mark.asyncio
+    async def test_choosing_grants_exactly_that_skill_and_declines_the_rest(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        chosen, other = await self._offer_two(session, actor, "offer:pick", monkeypatch)
+
+        await offer_service.resolve_offer_choice(
+            session, offer_id="offer:pick", skill_id=chosen.skill_id, declined=False
+        )
+
+        by_id = {job.id: job for job in await _jobs(session, "offer:pick")}
+        assert by_id[chosen.id].status == JobStatus.GRANTED
+        assert by_id[other.id].status == JobStatus.DECLINED
+        assert await _skill_count(session, actor) == 1
+
+    @pytest.mark.asyncio
+    async def test_declining_leaves_the_ledger_untouched(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        await self._offer_two(session, actor, "offer:pass", monkeypatch)
+
+        await offer_service.resolve_offer_choice(session, offer_id="offer:pass", skill_id=None, declined=True)
+
+        assert all(job.status == JobStatus.DECLINED for job in await _jobs(session, "offer:pass"))
+        assert await _skill_count(session, actor) == 0
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_skill_id_is_logged_and_changes_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        await self._offer_two(session, actor, "offer:ghost", monkeypatch)
+
+        with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+            await offer_service.resolve_offer_choice(
+                session, offer_id="offer:ghost", skill_id="skill:never-offered", declined=False
+            )
+
+        assert "offer_choice_unknown_skill" in logged_events(records)
+        assert all(job.status == JobStatus.OFFERED for job in await _jobs(session, "offer:ghost"))
+        assert await _skill_count(session, actor) == 0
+
+    @pytest.mark.asyncio
+    async def test_choosing_twice_grants_once(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        chosen, _other = await self._offer_two(session, actor, "offer:twice", monkeypatch)
+
+        for _ in range(2):
+            await offer_service.resolve_offer_choice(
+                session, offer_id="offer:twice", skill_id=chosen.skill_id, declined=False
+            )
+
+        assert await _skill_count(session, actor) == 1

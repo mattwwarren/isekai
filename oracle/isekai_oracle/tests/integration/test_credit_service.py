@@ -848,3 +848,46 @@ class TestNpcActorParity:
             select(func.count()).select_from(VerbProficiency).where(col(VerbProficiency.actor) == npc)
         )
         assert int(result.scalar_one()) == 1
+
+
+class TestTopVerbsByUseCount:
+    """The offer's fallback axis when the motif tracker is empty (#141).
+
+    Ordered by raw credited use rather than by the derived proficiency curve:
+    ``proficiency`` is a logistic read off ``use_count`` and saturates, so two
+    verbs a long way apart in actual use can sit a hair apart on the curve.
+    """
+
+    @staticmethod
+    async def _row(session: AsyncSession, actor: str, verb: Verb, use_count: float) -> None:
+        session.add(VerbProficiency(actor=actor, verb=verb, use_count=use_count))
+        await session.commit()
+
+    @pytest.mark.asyncio
+    async def test_it_orders_by_use_count_desc_then_verb(self, session: AsyncSession) -> None:
+        actor = f"player:{uuid4()}"
+        await self._row(session, actor, Verb.STRIKE, 1.0)
+        await self._row(session, actor, Verb.DODGE, 9.0)
+        await self._row(session, actor, Verb.SNEAK, 4.0)
+
+        assert await credit_service.top_verbs_by_use_count(session, actor, 3) == [Verb.DODGE, Verb.SNEAK, Verb.STRIKE]
+
+    @pytest.mark.asyncio
+    async def test_it_respects_the_limit(self, session: AsyncSession) -> None:
+        actor = f"player:{uuid4()}"
+        await self._row(session, actor, Verb.STRIKE, 1.0)
+        await self._row(session, actor, Verb.DODGE, 9.0)
+
+        assert await credit_service.top_verbs_by_use_count(session, actor, 1) == [Verb.DODGE]
+
+    @pytest.mark.asyncio
+    async def test_an_untrained_actor_has_no_verbs(self, session: AsyncSession) -> None:
+        assert await credit_service.top_verbs_by_use_count(session, f"player:{uuid4()}", 3) == []
+
+    @pytest.mark.asyncio
+    async def test_it_is_scoped_to_the_actor_it_names(self, session: AsyncSession) -> None:
+        mine, theirs = f"player:{uuid4()}", f"player:{uuid4()}"
+        await self._row(session, theirs, Verb.STRIKE, 99.0)
+        await self._row(session, mine, Verb.DODGE, 1.0)
+
+        assert await credit_service.top_verbs_by_use_count(session, mine, 3) == [Verb.DODGE]

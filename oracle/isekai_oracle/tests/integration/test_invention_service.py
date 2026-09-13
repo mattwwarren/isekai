@@ -948,3 +948,124 @@ class TestTaughtSkillFromARecordedCapture:
         assert skill.provenance.taught_by == TEACHER_PERSONA_ID
         assert skill.provenance.motif_id == TEACHER_MOTIF
         assert skill.trigger == TEACHER_MOTIF
+
+
+class TestOfferCandidateStateMachine:
+    """A crossing tagged with an ``offer_id`` stops at ``offered`` (#141).
+
+    The pipeline is the same one a spontaneous crossing runs -- invent,
+    validate, balance at both tiers -- and only the last step differs: the skill
+    is held as a candidate rather than written into the ledger, because the
+    player has not chosen it yet.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_validated_offer_candidate_stops_at_offered(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id = await _run_one(session, actor="player:offered", offer_id="offer:1")
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.OFFERED
+        assert job.offer_id == "offer:1"
+        assert await _skill_count(session, "player:offered") == 0
+
+    @pytest.mark.asyncio
+    async def test_the_budget_scaled_skill_is_persisted_for_the_deferred_grant(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``outcome.document`` is the model's raw answer; the grant needs the judged one."""
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job = await _reload(session, await _run_one(session, actor="player:offered2", offer_id="offer:2"))
+
+        assert job.response_json is not None
+        skill = Skill.model_validate(job.response_json["skill"])
+        assert job.skill_id == skill.id
+
+    @pytest.mark.asyncio
+    async def test_a_rejected_offer_candidate_is_still_rejected(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(DOMINANT, 0.42))
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id = await _run_one(session, actor="player:offered3", offer_id="offer:3")
+
+        assert (await _reload(session, job_id)).status == JobStatus.REJECTED
+
+    @pytest.mark.asyncio
+    async def test_a_job_with_no_offer_id_still_grants(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The regression guard on the branch: an ordinary crossing is untouched."""
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id = await _run_one(session, actor="player:ordinary")
+
+        assert (await _reload(session, job_id)).status == JobStatus.GRANTED
+        assert await _skill_count(session, "player:ordinary") == 1
+
+    @pytest.mark.asyncio
+    async def test_an_offer_candidates_model_call_is_recorded_as_an_offer(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id = await _run_one(session, actor="player:offered4", offer_id="offer:4")
+
+        calls = await model_calls_for(session, job_id)
+        assert [call.kind for call in calls] == [ModelCallKind.OFFER]
+
+    @pytest.mark.asyncio
+    async def test_granting_a_candidate_writes_exactly_one_skill(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _serve(monkeypatch, StubClient(valid_response()))
+        job_id = await _run_one(session, actor="player:chosen", offer_id="offer:5")
+
+        assert await service.grant_offer_candidate(session, await _reload(session, job_id)) is True
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert await _skill_count(session, "player:chosen") == 1
+
+    @pytest.mark.asyncio
+    async def test_granting_a_candidate_twice_grants_once(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The same compare-and-swap that makes a stolen claim safe for ``_grant``."""
+        _serve(monkeypatch, StubClient(valid_response()))
+        job_id = await _run_one(session, actor="player:chosen2", offer_id="offer:6")
+        job = await _reload(session, job_id)
+
+        assert await service.grant_offer_candidate(session, job) is True
+        assert await service.grant_offer_candidate(session, job) is False
+
+        assert await _skill_count(session, "player:chosen2") == 1
+
+    @pytest.mark.asyncio
+    async def test_declining_a_candidate_never_reaches_the_ledger(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _serve(monkeypatch, StubClient(valid_response()))
+        job_id = await _run_one(session, actor="player:passed", offer_id="offer:7")
+
+        assert await service.decline_offer_candidate(session, job_id) is True
+
+        assert (await _reload(session, job_id)).status == JobStatus.DECLINED
+        assert await _skill_count(session, "player:passed") == 0
+
+    @pytest.mark.asyncio
+    async def test_a_declined_candidate_can_no_longer_be_granted(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _serve(monkeypatch, StubClient(valid_response()))
+        job_id = await _run_one(session, actor="player:passed2", offer_id="offer:8")
+        job = await _reload(session, job_id)
+        await service.decline_offer_candidate(session, job_id)
+
+        assert await service.grant_offer_candidate(session, job) is False
+        assert await _skill_count(session, "player:passed2") == 0
