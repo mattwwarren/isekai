@@ -18,6 +18,11 @@ const XP_LEVEL_STEP := 50
 const DEFEAT_XP_BASE := 50
 const DEFEAT_XP_FLOOR_STEP := 10
 const FLOOR_CLEAR_XP_BASE := 25
+## Share of max HP a player recovers on the first credited defeat of a hostile.
+## 1.0 is the playtest setting: floor-one enemies trade blow for blow and there
+## is no other healing yet, so a fight should not carry its wounds into the next.
+## Tune down here once balance work starts; do not bury the number in a caller.
+const KILL_HEAL_FRACTION := 1.0
 
 const UPGRADE_DEFS := [
 	{
@@ -198,7 +203,9 @@ func record_defeat(actor_id: String, floor: int, tier := 0) -> int:
 ## A hostile's death or successful social neutralisation pays the same usage
 ## based XP. This stays beside the run ledger so authority and presentation
 ## cannot drift apart between combat and floor-clear rewards.
-func _record_hostile_defeat(actor: Actor, floor: int, was_hostile := false) -> int:
+func _record_hostile_defeat(
+	actor: Actor, floor: int, was_hostile := false, victor: Actor = null
+) -> int:
 	var arena := _arena()
 	if arena == null or not arena.is_multiplayer_authority() or actor == null:
 		return 0
@@ -212,9 +219,23 @@ func _record_hostile_defeat(actor: Actor, floor: int, was_hostile := false) -> i
 	if gained <= 0:
 		return 0
 	print("progress: gained %d XP for defeating %s" % [gained, actor.actor_id])
+	_heal_victor(victor)
 	arena._sync_run_state_to_all_players()
 	_present_level_up_screens()
 	return gained
+
+
+## The kill heals its author. Paid from the same once-per-defeat ledger as the
+## XP so a replicated death cannot heal twice, and only a player benefits: an
+## enemy finishing an NPC is not a kill the run rewards.
+func _heal_victor(victor: Actor) -> void:
+	if not victor is PlayerActor or victor.hp_max <= 0.0:
+		return
+	var restored := minf(victor.hp_max, victor.hp + victor.hp_max * KILL_HEAL_FRACTION)
+	if restored <= victor.hp:
+		return
+	victor.hp = restored
+	print("progress: %s restored to %.0f HP by the kill" % [victor.actor_id, restored])
 
 
 func event_choices(event: Dictionary) -> Array:
