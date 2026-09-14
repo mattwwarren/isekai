@@ -105,12 +105,19 @@ func test_resting_respawns_dead_floor_hostiles_from_the_document() -> void:
 	_checkpoint.touch(_player)
 	var hostile := _arena.actor_for_id(HOSTILE_ID)
 	assert_object(hostile).is_not_null()
+	var archetype: String = hostile.archetype
+	assert_str(archetype).is_not_empty()
 	hostile.take_damage(hostile.hp_max * 2.0, "player:rested")
 	assert_bool(_arena.floor_state.is_spawn_dead(_arena.floor_index, HOSTILE_ID)).is_true()
 
 	_checkpoint.touch(_player)
 
 	var standing := _arena.actor_for_id(HOSTILE_ID)
+	(
+		assert_str(standing.archetype)
+		. override_failure_message("a rest rebuilt the hostile without its archetype")
+		. is_equal(archetype)
+	)
 	(
 		assert_object(standing)
 		. override_failure_message("the floor's hostile did not stand back up after a rest")
