@@ -233,19 +233,17 @@ func build_floor(doc: Dictionary) -> void:
 	# placeholder or deleting a spawn that arrived ahead of the document.
 	_sync_floor_to_all_peers()
 
-	# Every build places every player at the entry room first, then a pending
-	# respawn overrides the one player it names. That single application point is
-	# what makes descent, a warp-menu selection and a death home all one motion:
-	# a body left at the old floor's coordinates would otherwise land wherever the
-	# new floor happened to build there — inside a wall, or off the map entirely.
-	# Placing players before dispatching spawns is also what lets
-	# `_spawn_position_for_room`'s collision check test a real position: run the
-	# other way around, an entry-room spawn would check against wherever the
-	# player stood on the *previous* floor (#153).
+	# Every build places every player at the entry room first, so that a pending
+	# respawn (applied below, once the checkpoint trigger exists) has a starting
+	# position to override rather than wherever the new floor happened to build
+	# there — inside a wall, or off the map entirely. Placing players before
+	# dispatching spawns is also what lets `_spawn_position_for_room`'s collision
+	# check test a real position: run the other way around, an entry-room spawn
+	# would check against wherever the player stood on the *previous* floor
+	# (#153).
 	for child in actors.get_children():
 		if child is PlayerActor:
 			floor_state.place_at_entry(child as PlayerActor)
-	_apply_pending_respawn()
 
 	_dispatch_spawns(doc, centers)
 	var boss: Dictionary = doc["boss"]
@@ -254,6 +252,9 @@ func build_floor(doc: Dictionary) -> void:
 	_place_triggers(doc, centers)
 	_place_events(doc, centers)
 	corpse_ledger.mount_all(floor_root, floor_index)
+	# A pending respawn overrides the one player it names, once the checkpoint
+	# trigger `_place_triggers` just created actually exists for it to land on.
+	_apply_pending_respawn()
 	_floor_loaded = true
 	if not multiplayer.has_multiplayer_peer() or is_multiplayer_authority():
 		floor_loader.notify_entered(floor_index)

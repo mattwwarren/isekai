@@ -175,9 +175,13 @@ func test_an_entry_room_spawn_prefers_beside_the_player_over_below() -> void:
 		npc.global_position.is_equal_approx(beside_left)
 		or npc.global_position.is_equal_approx(beside_right)
 	)
-	assert_bool(landed_beside).override_failure_message(
-		"NPC landed at %s, expected beside the player at %s" % [npc.global_position, entry]
-	).is_true()
+	(
+		assert_bool(landed_beside)
+		. override_failure_message(
+			"NPC landed at %s, expected beside the player at %s" % [npc.global_position, entry]
+		)
+		. is_true()
+	)
 
 
 func test_two_entry_room_spawns_still_stay_a_tile_apart_from_each_other_and_the_player() -> void:
@@ -194,15 +198,18 @@ func test_two_entry_room_spawns_still_stay_a_tile_apart_from_each_other_and_the_
 		if child is NPCSquare:
 			entry_npcs.append(child as NPCSquare)
 	assert_int(entry_npcs.size()).is_equal(2)
-	assert_float(entry_npcs[0].global_position.distance_to(player.global_position)).is_greater_equal(
-		Arena.TILE_PX
+	(
+		assert_float(entry_npcs[0].global_position.distance_to(player.global_position))
+		. is_greater_equal(Arena.TILE_PX)
 	)
-	assert_float(entry_npcs[1].global_position.distance_to(player.global_position)).is_greater_equal(
-		Arena.TILE_PX
+	(
+		assert_float(entry_npcs[1].global_position.distance_to(player.global_position))
+		. is_greater_equal(Arena.TILE_PX)
 	)
-	assert_float(
-		entry_npcs[0].global_position.distance_to(entry_npcs[1].global_position)
-	).is_greater_equal(Arena.TILE_PX)
+	(
+		assert_float(entry_npcs[0].global_position.distance_to(entry_npcs[1].global_position))
+		. is_greater_equal(Arena.TILE_PX)
+	)
 
 
 ## One tier above the floor's own hostiles, and a visibly bigger body — the
