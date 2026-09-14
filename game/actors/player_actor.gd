@@ -954,7 +954,12 @@ func nearest_conversation_target() -> NPCSquare:
 ## docstring) — one function so the two checks cannot drift apart.
 func can_open_conversation() -> bool:
 	var arena := Arena.containing(self)
-	return arena != null and not is_dead and not is_game_over and not arena.turn_controller.is_combat_for(self)
+	return (
+		arena != null
+		and not is_dead
+		and not is_game_over
+		and not arena.turn_controller.is_combat_for(self)
+	)
 
 
 func open_conversation(target: NPCSquare = null) -> bool:
