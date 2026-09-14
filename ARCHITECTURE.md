@@ -74,6 +74,10 @@ authority. Only movement and the player's own dodge start are
 client-predicted. The prototype runs as a listen server; a dedicated
 headless server is reserved behind a launch flag.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+New mutating RPC handlers in `any_peer` or `call_local` mode open with an
+explicit authority guard; coincidentally empty client state is not a gate.
+A screen blocking on a downstream round-trip states a maximum wait and a
+fallback for every leg.
 
 ### D-MOVE — Momentum-based movement
 Movement is velocity plus friction on `CharacterBody2D` from the first
