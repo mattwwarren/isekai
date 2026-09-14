@@ -93,7 +93,7 @@ run_game_job() {
       # inside the bash -c child via its exported REPO_ROOT, not here.
       run_step game "Verify bundled runtime contract" -- bash -c '"${REPO_ROOT}/scripts/sync-game-contract.sh" && git -C "${REPO_ROOT}" diff --exit-code -- game/contract' &&
       run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/tests/*" ":!game/addons/*" | xargs -0 -r gdlint && cd "${REPO_ROOT}/game/tests" && gdlint .' &&
-      run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check' &&
+      run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdformat --check' &&
       run_step game "Import Godot project" -- "${GODOT}" --headless --path game --import &&
       run_step game "Headless smoke script" -- "${GODOT}" --headless --path game -s smoke_test.gd &&
       run_step game "gdUnit4" -- "${GODOT}" --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests &&
