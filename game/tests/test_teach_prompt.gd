@@ -64,6 +64,36 @@ func test_teach_prompt_shows_once_a_persona_npc_yields_in_range() -> void:
 	)
 
 
+## `_is_standing_broken()` gates identically on `FOLLOW_STATE` and
+## `YIELD_STATE` — every other positive-path case above only ever drives to
+## `YIELD_STATE` via persuade, so this is the one that actually exercises the
+## follow branch.
+func test_teach_prompt_shows_once_a_persona_npc_follows_in_range() -> void:
+	_prompt._process(0.0)
+	(
+		assert_bool(_prompt.visible)
+		. override_failure_message("an unbroken NPC has no skill to offer yet")
+		. is_false()
+	)
+
+	_drive_npc_follow()
+	assert_str(_npc.will_break_state).is_equal("follow")
+
+	_prompt._process(0.0)
+
+	assert_bool(_prompt.visible).is_true()
+	(
+		assert_str(_prompt.prompt_text())
+		. override_failure_message("the prompt has to name who it is about")
+		. contains("Vaine")
+	)
+	(
+		assert_str(_prompt.prompt_text())
+		. override_failure_message("the prompt has to name the key that acts on it")
+		. contains("T")
+	)
+
+
 func test_teach_prompt_hides_outside_conversation_range() -> void:
 	_break_npc_into("persuade")
 	_prompt._process(0.0)
@@ -156,6 +186,19 @@ func _break_npc_into(verb: String) -> void:
 	_npc.disposition = -0.5
 	_npc.will = 1.0
 	_player.verb_controller.resolve(verb, {"target": _npc})
+
+
+## Soothe never spends will, so following is reached by grinding disposition up
+## to the threshold rather than by one tipping resolve — the same pattern
+## `test_break_legibility.gd`'s `_drive_follow()` uses.
+func _drive_npc_follow() -> void:
+	var threshold := _player.verb_controller.social_params.follow_disposition_threshold
+	_npc.disposition = 0.0
+	var attempts := 0
+	while _npc.disposition < threshold and attempts < 40:
+		_reset_caster()
+		_player.verb_controller.resolve("soothe", {"target": _npc})
+		attempts += 1
 
 
 func _reset_caster() -> void:
