@@ -120,6 +120,30 @@ func test_extract_banner_includes_the_rumors_own_text() -> void:
 	)
 
 
+## `_break_will()`'s persuade branch extracts a rumor the same way
+## `_break_into_flight()` does — "the acceptance criterion names both verbs,
+## and only intimidate ever did" (see its own comment) — so a yield against a
+## rumor-bearing target grows the same second banner line an extract does.
+func test_persuade_yield_banner_includes_the_rumors_own_text() -> void:
+	_enemy.rumors.assign([_rumor()])
+	_drive_break("persuade", -0.5)
+
+	await _settle()
+
+	assert_str(_enemy.will_break_state).is_equal("yield")
+	var label := _banner_label(_EXPECTED_BANNERS["yield"])
+	(
+		assert_object(label)
+		. override_failure_message("a persuade yield with a rumor on hand floated no banner at all")
+		. is_not_null()
+	)
+	(
+		assert_str(label.text)
+		. override_failure_message("a yield gives up a rumor the same as an extract does")
+		. contains(str(_rumor()["text"]))
+	)
+
+
 ## An anonymous body still gets a banner — the state is what the reading is
 ## about, and most bodies on a floor carry no persona.
 func test_a_persona_less_body_still_announces_its_break() -> void:
