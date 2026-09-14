@@ -45,12 +45,21 @@ var _break_marker: BreakMarker = null
 ## `HitFeedbackComponent` seeds `_prev_hp`. A body that spawns with breadcrumbs
 ## already replicated onto it must not draw somebody else's dodge on its first
 ## frame.
+##
+## The standing badge is the one exception: `_process()` only announces a
+## *rise* in `will_break_until_ms`, so a peer whose component attaches after a
+## yield/follow is already active (late join, reconnect) would never see one —
+## nothing rises for it, ever. Spawning the marker here too, on the state this
+## body already carries, covers that peer without waiting for a diff that will
+## never come.
 func _ready() -> void:
 	_prev_dodge_at_ms = _actor.last_dodge_at_ms
 	_prev_strike_at_ms = _actor.last_strike_at_ms
 	_prev_social_at_ms = _actor.last_social_at_ms
 	_prev_observed_deadline = _max_observed_deadline()
 	_prev_break_until_ms = _actor.will_break_until_ms
+	if SocialParams.is_standing_break_state(_actor.will_break_state):
+		_spawn_break_marker()
 
 
 func _process(_delta: float) -> void:
@@ -269,6 +278,11 @@ func _who() -> String:
 	return "NPC"
 
 
+## Fetches `VerbController` by path rather than through `_actor.verb_controller`
+## — that property is itself `@onready`, populated only once `_actor`'s own
+## `_ready()` runs, which is *after* every child's, this component's included
+## (see `Node._ready()`). Called from this component's own `_ready()` (the
+## late-attach case above), `_actor.verb_controller` would still read null.
 func _spawn_break_marker() -> void:
 	var params := _actor.feedback_params
 	if _is_live(_break_marker):
@@ -277,11 +291,12 @@ func _spawn_break_marker() -> void:
 	marker.owner_actor = _actor
 	marker.radius_px = params.break_marker_radius_px
 	marker.color = params.social_color(_actor.last_social_verb)
+	var controller := _actor.get_node("VerbController") as VerbController
 	# A local deadline, not `_actor.will_break_until_ms` itself — see
 	# `BreakMarker.is_still_marked()` for why the replicated field cannot be
 	# read cross-process.
 	marker.duration_ms = SocialParams.standing_break_duration_ms(
-		_actor.will_break_state, _actor.verb_controller.social_params
+		_actor.will_break_state, controller.social_params
 	)
 	add_child(marker)
 	_break_marker = marker

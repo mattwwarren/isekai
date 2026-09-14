@@ -228,6 +228,30 @@ func test_intimidate_flee_and_deceive_betray_spawn_no_marker() -> void:
 	assert_object(_telegraph().active_break_marker()).is_null()
 
 
+## The gap `_process()`'s rise-only diff misses: it only announces a break on a
+## locally-observed *rise* in `will_break_until_ms`, so a peer whose
+## `VerbTelegraphComponent` attaches after the break is already active (late
+## join, reconnect on the listen-server topology) never sees a rise — nothing
+## rises for it, ever. `_ready()` has to check for an already-active standing
+## break on attach instead of only waiting on a diff that will never come.
+func test_a_late_attaching_peer_sees_an_already_active_standing_break() -> void:
+	var late_enemy: EnemySquare = auto_free(TestSupport.make_enemy("enemy:late"))
+	late_enemy.persona_name = "Vaine"
+	late_enemy.will_break_state = "yield"
+	late_enemy.will_break_until_ms = Time.get_ticks_msec() + 30000
+	late_enemy.last_social_verb = "persuade"
+
+	add_child(late_enemy)
+
+	(
+		assert_object(late_enemy.verb_telegraph_component.active_break_marker())
+		. override_failure_message(
+			"a peer attaching after the break was already active must still see the standing marker"
+		)
+		. is_not_null()
+	)
+
+
 func test_the_break_marker_is_freed_once_the_break_expires() -> void:
 	_drive_break("persuade", -0.5)
 	await _settle()
