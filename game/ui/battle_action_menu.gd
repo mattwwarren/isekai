@@ -50,7 +50,7 @@ func _process(_delta: float) -> void:
 		return
 	var active := arena != null and player != null and arena.turn_controller.is_combat_for(player)
 	var level_up_paused := arena != null and arena.run_state.pending_level_ups > 0
-	var conversation_open := player != null and player.is_conversation_screen_open()
+	var conversation_open := player != null and player.screens.is_conversation_screen_open()
 	if not active or level_up_paused or conversation_open:
 		visible = false
 		_social_open = false

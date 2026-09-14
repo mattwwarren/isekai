@@ -257,6 +257,17 @@ func test_social_menu_can_hold_while_the_stick_aims_it() -> void:
 	assert_bool(Input.is_action_pressed("move_up")).is_false()
 
 
+## `_send_touch()`/`_send_drag()` must route through `Viewport.push_input()`
+## rather than calling `_input()` directly -- a direct call never touches
+## `is_input_handled()`, so a regression there would go unnoticed by every
+## other case in this suite, which only assert on Input actions and facing.
+func test_a_synthesized_touch_marks_the_viewport_input_as_handled() -> void:
+	var viewport := get_viewport()
+	_send_touch(0, _controls.stick_center(), true)
+	assert_bool(viewport.is_input_handled()).is_true()
+	_send_touch(0, _controls.stick_center(), false)
+
+
 func _send_touch(
 	index: int, position: Vector2, pressed: bool, controls: TouchControls = null
 ) -> void:
@@ -265,7 +276,7 @@ func _send_touch(
 	event.position = position
 	event.pressed = pressed
 	var target := _controls if controls == null else controls
-	target._input(event)
+	_dispatch(target, event)
 
 
 func _send_drag(index: int, position: Vector2, controls: TouchControls = null) -> void:
@@ -273,4 +284,24 @@ func _send_drag(index: int, position: Vector2, controls: TouchControls = null) -
 	event.index = index
 	event.position = position
 	var target := _controls if controls == null else controls
-	target._input(event)
+	_dispatch(target, event)
+
+
+## `Viewport.push_input()` is what actually clears `is_input_handled()` again,
+## once per event -- calling `_input()` on a node directly never does, which is
+## the leak this rig used to paper over from `after_test()`. Two cases below run
+## a second, independent `TouchControls` alongside `_controls`; since both share
+## this suite's viewport size they compute identical stick/button geometry, so
+## a broadcast `push_input()` would let `_controls` also see and react to
+## touches meant only for `target`. Hiding `_controls` for that one dispatch
+## keeps delivery scoped to `target`, the same way only one `TouchControls`
+## instance would ever exist on a real screen.
+func _dispatch(target: TouchControls, event: InputEvent) -> void:
+	var hide_default := target != _controls and _controls != null and is_instance_valid(_controls)
+	var was_visible := false
+	if hide_default:
+		was_visible = _controls.visible
+		_controls.visible = false
+	get_viewport().push_input(event)
+	if hide_default:
+		_controls.visible = was_visible

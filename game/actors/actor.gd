@@ -198,7 +198,7 @@ func _process(delta: float) -> void:
 ## Non-player bodies fade before Arena frees them. Players override this with
 ## zero because their corpse remains visible through the death beat.
 func death_fade_ms() -> float:
-	return float(Arena.NPC_DEATH_FADE_MS)
+	return float(GameOverFlow.NPC_DEATH_FADE_MS)
 
 
 func _advance_death_fade(delta: float) -> void:
@@ -366,7 +366,7 @@ func take_damage(amount: float, killer_id: String = "") -> void:
 func _on_death() -> void:
 	var arena := Arena.containing(self)
 	if arena != null:
-		arena.handle_death(self)
+		arena.game_over.handle_death(self)
 
 
 ## Sibling bodies. B1's arena is one flat container, so an actor's neighbours

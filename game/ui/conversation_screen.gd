@@ -64,8 +64,8 @@ func submit_text() -> bool:
 	if not visible or _npc == null or player == null or _awaiting_result():
 		return false
 	var message := _input.text.strip_edges() if _input != null else ""
-	if message.is_empty() or message.length() > Arena.MAX_CONVERSATION_MESSAGE_LENGTH:
-		_set_status("Write 1–%d characters." % Arena.MAX_CONVERSATION_MESSAGE_LENGTH)
+	if message.is_empty() or message.length() > ConversationFlow.MAX_CONVERSATION_MESSAGE_LENGTH:
+		_set_status("Write 1–%d characters." % ConversationFlow.MAX_CONVERSATION_MESSAGE_LENGTH)
 		return false
 	_request_sequence += 1
 	_pending_request_id = "player-request:%d" % _request_sequence
@@ -74,7 +74,9 @@ func submit_text() -> bool:
 	if _input != null:
 		_input.clear()
 	if arena != null and arena.is_multiplayer_authority():
-		if not arena.begin_conversation(player, _npc, message, _pending_request_id):
+		if not arena.conversation_flow.begin_conversation(
+			player, _npc, message, _pending_request_id
+		):
 			# The authority normally sends the rejection through the same result
 			# path. This is a fallback for a local scene/test without a multiplayer
 			# peer, where no RPC can deliver it later.
@@ -88,7 +90,9 @@ func submit_text() -> bool:
 		_set_controls_disabled(false)
 		_set_status("No arena is connected.")
 		return false
-	arena.request_conversation.rpc_id(1, player.actor_id, _npc.actor_id, message, _pending_request_id)
+	arena.conversation_flow.request_conversation.rpc_id(
+		1, player.actor_id, _npc.actor_id, message, _pending_request_id
+	)
 	return true
 
 
@@ -113,7 +117,9 @@ func receive_result(
 	var copied: Array[Dictionary] = []
 	for entry: Variant in history:
 		if entry is Dictionary:
-			copied.append({"role": String(entry.get("role", "")), "content": String(entry.get("content", ""))})
+			copied.append(
+				{"role": String(entry.get("role", "")), "content": String(entry.get("content", ""))}
+			)
 	if copied.is_empty() and not response.is_empty():
 		copied = _history.duplicate(true)
 		copied.append({"role": "npc", "content": response})
@@ -167,7 +173,9 @@ func _rebuild() -> void:
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_panel)
 
-	var title := _label(_npc.persona_name if not _npc.persona_name.is_empty() else "NPC", 28, NPC_COLOR)
+	var title := _label(
+		_npc.persona_name if not _npc.persona_name.is_empty() else "NPC", 28, NPC_COLOR
+	)
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 38.0)
 	_panel.add_child(title)
@@ -196,7 +204,7 @@ func _rebuild() -> void:
 	_input.placeholder_text = "Say something…"
 	_input.position = Vector2(28.0, 394.0)
 	_input.size = Vector2(PANEL_SIZE.x - 150.0, 38.0)
-	_input.max_length = Arena.MAX_CONVERSATION_MESSAGE_LENGTH
+	_input.max_length = ConversationFlow.MAX_CONVERSATION_MESSAGE_LENGTH
 	_input.text_submitted.connect(func(_text: String) -> void: submit_text())
 	_panel.add_child(_input)
 

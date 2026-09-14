@@ -11,10 +11,7 @@ signal build_changed
 signal level_up_ready(level: int)
 
 const MAX_UPGRADE_LEVEL := 5
-const OFFLINE_SKILL_DECAY := 25.0
 const START_LEVEL := 1
-const XP_PER_LEVEL := 100
-const XP_LEVEL_STEP := 50
 const DEFEAT_XP_BASE := 50
 const DEFEAT_XP_FLOOR_STEP := 10
 const FLOOR_CLEAR_XP_BASE := 25
@@ -158,32 +155,14 @@ func add_experience(amount: int) -> int:
 	var awarded := amount
 	total_experience += awarded
 	experience += awarded
-	while experience >= xp_required_for_level(level):
-		experience -= xp_required_for_level(level)
+	while experience >= RunLevelUp.xp_required_for_level(level):
+		experience -= RunLevelUp.xp_required_for_level(level)
 		level += 1
 		pending_level_ups += 1
 		level_up_ready.emit(level)
 	changed.emit()
 	build_changed.emit()
 	return awarded
-
-
-## Returns the amount of XP needed to move from `target_level` to the next
-## level. Keeping the curve here makes combat tuning table-driven and easy to
-## change without touching the UI or the floor generator.
-func xp_required_for_level(target_level: int = level) -> int:
-	return XP_PER_LEVEL + maxi(0, target_level - START_LEVEL) * XP_LEVEL_STEP
-
-
-func xp_to_next_level() -> int:
-	return xp_required_for_level(level)
-
-
-func experience_percent() -> float:
-	var required := xp_to_next_level()
-	if required <= 0:
-		return 0.0
-	return float(experience) / float(required) * 100.0
 
 
 ## The authority records each actor once per floor. This is separate from
@@ -221,7 +200,7 @@ func _record_hostile_defeat(
 	print("progress: gained %d XP for defeating %s" % [gained, actor.actor_id])
 	_heal_victor(victor)
 	arena._sync_run_state_to_all_players()
-	_present_level_up_screens()
+	arena.run_level_up._present_level_up_screens()
 	return gained
 
 
@@ -374,118 +353,6 @@ func _upgrade_definition(upgrade_id: String) -> Dictionary:
 	return {}
 
 
-## A level-up is a moment to choose how the run is taking shape. The same
-## upgrade definitions used by rooms are sampled from a seed, so the choices
-## are reproducible without becoming a fixed class tree.
-func level_up_choices() -> Array:
-	var rng := _rng_for("level-up:%d" % level)
-	var pool: Array = UPGRADE_DEFS.duplicate(true)
-	for index in range(pool.size() - 1, 0, -1):
-		var swap_index := rng.randi_range(0, index)
-		var swapped: Variant = pool[index]
-		pool[index] = pool[swap_index]
-		pool[swap_index] = swapped
-
-	var choices: Array = []
-	for definition: Dictionary in pool:
-		var id := String(definition["id"])
-		var current_level := int(upgrade_levels.get(id, 0))
-		if current_level >= MAX_UPGRADE_LEVEL:
-			continue
-		(
-			choices
-			. append(
-				{
-					"id": id,
-					"name": definition["name"],
-					"category": definition["category"],
-					"description": definition["description"],
-					"level": current_level,
-					"next_level": current_level + 1,
-				}
-			)
-		)
-		if choices.size() >= 3:
-			break
-	if choices.is_empty():
-		(
-			choices
-			. append(
-				{
-					"id": "rest",
-					"name": "Rest",
-					"category": "survival",
-					"description": "Every run upgrade is already at its ceiling.",
-					"level": MAX_UPGRADE_LEVEL,
-					"next_level": MAX_UPGRADE_LEVEL,
-				}
-			)
-		)
-	return choices
-
-
-func choose_level_up(choice_id: String, player: PlayerActor) -> bool:
-	if (
-		not active
-		or pending_level_ups <= 0
-		or player == null
-		or player.is_dead
-		or player.is_game_over
-	):
-		return false
-	var selected: Dictionary = {}
-	for choice: Dictionary in level_up_choices():
-		if String(choice.get("id", "")) == choice_id:
-			selected = choice
-			break
-	if selected.is_empty():
-		return false
-	if choice_id != "rest":
-		_apply_upgrade(choice_id, player)
-	pending_level_ups -= 1
-	changed.emit()
-	build_changed.emit()
-	return true
-
-
-func _complete_level_up(player: PlayerActor, choice_id: String) -> bool:
-	var arena := _arena()
-	if (
-		arena == null
-		or not arena.is_multiplayer_authority()
-		or player == null
-		or player.is_dead
-		or player.is_game_over
-	):
-		return false
-	if not choose_level_up(choice_id, player):
-		return false
-	arena._sync_run_state_to_all_players()
-	return true
-
-
-func _present_level_up_screens() -> void:
-	var arena := _arena()
-	if arena == null or not active or pending_level_ups <= 0:
-		return
-	var choices := level_up_choices()
-	for child in arena.actors.get_children():
-		if (
-			not child is PlayerActor
-			or (child as PlayerActor).is_dead
-			or (child as PlayerActor).is_game_over
-		):
-			continue
-		var player := child as PlayerActor
-		var peer_id := player.owner_peer_id
-		if peer_id == multiplayer.get_unique_id():
-			var screen := player._level_up_screen()
-			if screen != null and not screen.is_open():
-				screen.open(player, choices)
-		elif _peer_is_connected(peer_id):
-			_present_level_up.rpc_id(peer_id, peer_id, choices, snapshot())
-
-
 func choose_event_option(event: Dictionary, choice_id: String, player: PlayerActor) -> bool:
 	var event_id := String(event.get("id", ""))
 	if not active or event_id.is_empty() or claimed_events.has(event_id):
@@ -517,82 +384,6 @@ func choose_event_option(event: Dictionary, choice_id: String, player: PlayerAct
 
 func is_event_claimed(event_id: String) -> bool:
 	return claimed_events.has(event_id)
-
-
-func rebirth_options(player: PlayerActor) -> Array:
-	var options: Array = []
-	if player == null:
-		return options
-	if embers > 0:
-		(
-			options
-			. append(
-				{
-					"id": "ember",
-					"name": "Burn an ember",
-					"description": "Come back unchanged. %d ember(s) remain." % embers,
-				}
-			)
-		)
-	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
-		var skill_id := String(skill.get("id", ""))
-		var option_id := skill_id if skill_id.begins_with("skill:") else "skill:%s" % skill_id
-		(
-			options
-			. append(
-				{
-					"id": option_id,
-					"name": "Let %s fade" % String(skill["name"]),
-					"description":
-					"Sacrifice %.0f proficiency from this skill." % OFFLINE_SKILL_DECAY,
-				}
-			)
-		)
-	(
-		options
-		. append(
-			{
-				"id": "scar",
-				"name": "Take a scar",
-				"description":
-				"Return without spending a resource; lose 8 maximum HP permanently this run.",
-			}
-		)
-	)
-	return options
-
-
-func rebirth(player: PlayerActor, option_id: String) -> bool:
-	if not active or player == null or player.is_game_over:
-		return false
-	var valid_option := false
-	for option: Dictionary in rebirth_options(player):
-		if String(option.get("id", "")) == option_id:
-			valid_option = true
-			break
-	if not valid_option:
-		return false
-	if option_id == "ember":
-		if embers <= 0:
-			return false
-		embers -= 1
-	elif option_id.begins_with("skill:"):
-		var skill_id := option_id.trim_prefix("skill:")
-		for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
-			var stored_skill_id := String(skill.get("id", ""))
-			if stored_skill_id == option_id or stored_skill_id == skill_id:
-				skill_id = stored_skill_id
-				break
-		if not SkillLedger.sacrifice_skill(player.actor_id, skill_id, OFFLINE_SKILL_DECAY):
-			return false
-	elif option_id == "scar":
-		scars += 1
-	else:
-		return false
-	rebirths += 1
-	apply_to_player(player)
-	changed.emit()
-	return true
 
 
 func snapshot() -> Dictionary:
@@ -676,7 +467,7 @@ func _present_run_event(
 	var player := _apply_run_snapshot(target_peer_id, run_snapshot)
 	if player == null:
 		return
-	var screen := player.run_event_screen()
+	var screen := player.screens.run_event_screen()
 	if screen == null:
 		return
 	screen.open_event(event, choices, player)
@@ -737,7 +528,7 @@ func _cancel_run_event(target_peer_id: int, event_id: String) -> void:
 	var player := arena.actor_for_peer(target_peer_id)
 	if player == null:
 		return
-	var screen := player.run_event_screen()
+	var screen := player.screens.run_event_screen()
 	if screen != null:
 		screen.cancel_event(event_id)
 
@@ -754,7 +545,7 @@ func _receive_run_event_result(
 	if player == null:
 		return
 	_refresh_build(player)
-	var screen := player.run_event_screen()
+	var screen := player.screens.run_event_screen()
 	if screen != null:
 		screen.resolve_choice(event_id, accepted, message)
 
@@ -765,124 +556,6 @@ func _receive_run_state(target_peer_id: int, run_snapshot: Dictionary) -> void:
 	if player == null:
 		return
 	_refresh_build(player)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _present_level_up(target_peer_id: int, choices: Array, run_snapshot: Dictionary) -> void:
-	var player := _apply_run_snapshot(target_peer_id, run_snapshot)
-	if player == null:
-		return
-	var screen := player._level_up_screen()
-	if screen == null:
-		return
-	screen.open(player, choices)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _request_level_up_choice(actor_id: String, choice_id: String) -> void:
-	var arena := _arena()
-	if arena == null or not arena.is_multiplayer_authority():
-		return
-	var sender_id := multiplayer.get_remote_sender_id()
-	if sender_id <= 0:
-		return
-	var player := arena.actor_for_peer(sender_id)
-	if player == null or player.actor_id != actor_id:
-		_send_level_up_result(
-			sender_id, actor_id, false, "That level-up choice is no longer available."
-		)
-		return
-	var accepted := _complete_level_up(player, choice_id)
-	_send_level_up_result(
-		sender_id,
-		actor_id,
-		accepted,
-		"That level-up choice is no longer valid." if not accepted else "",
-	)
-
-
-func _send_level_up_result(peer_id: int, actor_id: String, accepted: bool, message: String) -> void:
-	if peer_id == multiplayer.get_unique_id() or not _peer_is_connected(peer_id):
-		return
-	_receive_level_up_result.rpc_id(peer_id, peer_id, actor_id, accepted, message, snapshot())
-
-
-@rpc("authority", "call_remote", "reliable")
-func _receive_level_up_result(
-	target_peer_id: int,
-	actor_id: String,
-	accepted: bool,
-	message: String,
-	run_snapshot: Dictionary,
-) -> void:
-	var player := _apply_run_snapshot(target_peer_id, run_snapshot, actor_id)
-	if player == null:
-		return
-	var screen := player._level_up_screen()
-	if screen != null:
-		screen.resolve_choice(accepted, message)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _request_rebirth_choice(actor_id: String, option_id: String) -> void:
-	var arena := _arena()
-	if arena == null or not arena.is_multiplayer_authority():
-		return
-	var sender_id := multiplayer.get_remote_sender_id()
-	if sender_id <= 0:
-		return
-	var player := arena.actor_for_peer(sender_id)
-	if (
-		player == null
-		or player.actor_id != actor_id
-		or not arena._rebirth_waiting
-		or not arena._dying_players.has(player)
-	):
-		_send_rebirth_result(
-			sender_id, actor_id, false, "That rebirth choice is no longer available."
-		)
-		return
-	var accepted := arena.complete_rebirth(player, option_id)
-	_send_rebirth_result(
-		sender_id,
-		actor_id,
-		accepted,
-		"That rebirth choice is no longer valid." if not accepted else "",
-	)
-
-
-func _send_rebirth_result(peer_id: int, actor_id: String, accepted: bool, message: String) -> void:
-	if peer_id == multiplayer.get_unique_id() or not _peer_is_connected(peer_id):
-		return
-	_receive_rebirth_result.rpc_id(peer_id, peer_id, actor_id, accepted, message, snapshot())
-
-
-@rpc("authority", "call_remote", "reliable")
-func _present_rebirth(target_peer_id: int, options: Array, run_snapshot: Dictionary) -> void:
-	var player := _apply_run_snapshot(target_peer_id, run_snapshot)
-	if player == null:
-		return
-	var screen := player.rebirth_screen()
-	if screen == null:
-		return
-	screen.open(player, options)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _receive_rebirth_result(
-	target_peer_id: int,
-	actor_id: String,
-	accepted: bool,
-	message: String,
-	run_snapshot: Dictionary,
-) -> void:
-	var player := _apply_run_snapshot(target_peer_id, run_snapshot, actor_id)
-	if player == null:
-		return
-	_refresh_build(player)
-	var screen := player.rebirth_screen()
-	if screen != null:
-		screen.resolve_choice(accepted, message)
 
 
 func _apply_run_snapshot(
@@ -899,22 +572,14 @@ func _apply_run_snapshot(
 		return null
 	apply_snapshot(run_snapshot)
 	apply_to_player(player)
-	_reconcile_level_up_screen(player)
+	arena.run_level_up._reconcile_level_up_screen(player)
 	return player
-
-
-func _reconcile_level_up_screen(player: PlayerActor) -> void:
-	if player == null or pending_level_ups > 0:
-		return
-	var screen := player._level_up_screen()
-	if screen != null:
-		screen.close()
 
 
 func _refresh_build(player: PlayerActor) -> void:
 	if player == null:
 		return
-	var build := player.build_screen()
+	var build := player.screens.build_screen()
 	if build != null:
 		build.refresh()
 
@@ -934,7 +599,9 @@ func _peer_is_connected(peer_id: int) -> bool:
 
 func build_summary(player: PlayerActor) -> Array[String]:
 	var summary: Array[String] = []
-	summary.append("Level %d  •  %d/%d XP" % [level, experience, xp_to_next_level()])
+	summary.append(
+		"Level %d  •  %d/%d XP" % [level, experience, RunLevelUp.xp_required_for_level(level)]
+	)
 	if not origin_leaning.is_empty():
 		summary.append(OriginCatalog.summary_line(origin_leaning, origin_rite))
 	if pending_level_ups > 0:

@@ -104,7 +104,7 @@ func clear_must_leave_first(actor_id: String) -> void:
 	_must_leave_first[actor_id] = false
 
 
-## Called by `Arena.respawn_after_death()` once a player is placed back alive,
+## Called by `GameOverFlow.respawn_after_death()` once a player is placed back alive,
 ## after `warp_to`/`place_at_entry` has already set their landing position —
 ## so this reads where they actually are, not where they died. Gates recovery
 ## only when the respawn itself lands overlapping the corpse this same player

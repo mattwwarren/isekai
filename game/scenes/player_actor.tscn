@@ -6,6 +6,8 @@
 [ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_kr6up"]
 [ext_resource type="Script" path="res://actors/hit_feedback_component.gd" id="5_hfc01"]
 [ext_resource type="Script" path="res://actors/verb_telegraph_component.gd" id="6_vtc01"]
+[ext_resource type="Script" path="res://actors/player_screens.gd" id="7_pscr1"]
+[ext_resource type="Script" path="res://actors/player_camera_rig.gd" id="8_pcam1"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_6ytb4"]
 size = Vector2(24, 24)
@@ -229,6 +231,15 @@ script = ExtResource("5_hfc01")
 ; is what keeps them separable.
 [node name="VerbTelegraphComponent" type="Node" parent="." unique_id=489731303]
 script = ExtResource("6_vtc01")
+
+[node name="PlayerScreens" type="Node" parent="." unique_id=489731304]
+script = ExtResource("7_pscr1")
+
+; Drives the local player's Camera2D. A plain Node, so the Camera2D it builds is
+; deliberately parented to the *actor* rather than to this component — a Node is
+; not a CanvasItem and would break the camera out of the body's transform chain.
+[node name="PlayerCameraRig" type="Node" parent="." unique_id=489731305]
+script = ExtResource("8_pcam1")
 
 [node name="PredictedStateSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=381960003]
 replication_config = SubResource("SceneReplicationConfig_bgfcc")

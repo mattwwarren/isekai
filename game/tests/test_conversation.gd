@@ -28,7 +28,9 @@ func before_test() -> void:
 	_arena.turn_controller.enabled = false
 	_player = auto_free(TestSupport.make_player())
 	_arena.actors.add_child(_player, true)
-	_npc = auto_free(TestSupport.add_npc_to_arena(_arena, "npc:persona:0:0", Vector2(40.0, 0.0), PERSONA))
+	_npc = auto_free(
+		TestSupport.add_npc_to_arena(_arena, "npc:persona:0:0", Vector2(40.0, 0.0), PERSONA)
+	)
 	_player.global_position = Vector2.ZERO
 
 
@@ -42,17 +44,22 @@ func test_conversation_headers_carry_json_content_type_and_the_shared_secret() -
 	assert_array(Array(ConversationClient._json_headers("secret"))).contains_exactly_in_any_order(
 		["X-Isekai-Token: secret", "Content-Type: application/json"]
 	)
-	assert_array(Array(ConversationClient._json_headers(""))).is_equal(["Content-Type: application/json"])
+	assert_array(Array(ConversationClient._json_headers(""))).is_equal(
+		["Content-Type: application/json"]
+	)
 
 
 func test_the_nearest_named_npc_opens_a_local_conversation_screen() -> void:
 	assert_object(_player.nearest_conversation_target()).is_same(_npc)
 	assert_bool(_player.open_conversation()).is_true()
-	assert_bool(_player.is_conversation_screen_open()).is_true()
+	assert_bool(_player.screens.is_conversation_screen_open()).is_true()
 
 
 func test_a_far_npc_is_not_a_conversation_target() -> void:
-	_npc.global_position = Vector2(Arena.CONVERSATION_RANGE_PX + _player.half_extent() + _npc.half_extent() + 1.0, 0.0)
+	_npc.global_position = Vector2(
+		ConversationFlow.CONVERSATION_RANGE_PX + _player.half_extent() + _npc.half_extent() + 1.0,
+		0.0
+	)
 
 	assert_object(_player.nearest_conversation_target()).is_null()
 	assert_bool(_player.open_conversation()).is_false()
@@ -60,7 +67,7 @@ func test_a_far_npc_is_not_a_conversation_target() -> void:
 
 func test_a_conversation_without_an_oracle_is_rejected_by_the_authority() -> void:
 	assert_bool(_player.open_conversation()).is_true()
-	var screen := _player.conversation_screen()
+	var screen := _player.screens.conversation_screen()
 	assert_object(screen).is_not_null()
 	if screen == null:
 		return

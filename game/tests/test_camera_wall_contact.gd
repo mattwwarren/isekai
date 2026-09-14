@@ -35,11 +35,11 @@ func test_room_wall_contact_does_not_release_the_camera_into_the_void() -> void:
 	await _settle_camera()
 
 	(
-		assert_bool(client_player._room_rect_px().size.x > 0.0)
+		assert_bool(client_player.camera_rig._room_rect_px().size.x > 0.0)
 		. override_failure_message(
 			(
 				"a body stopped at a room wall must remain room-framed, got %s at %s"
-				% [client_player._room_rect_px(), client_player.global_position]
+				% [client_player.camera_rig._room_rect_px(), client_player.global_position]
 			)
 		)
 		. is_true()

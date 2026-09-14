@@ -62,8 +62,10 @@ func test_the_server_floor_document_reaches_a_remote_client_before_play_starts()
 	(
 		assert_str(client_floor_id)
 		. override_failure_message(
-			"the remote floor should retain the authoritative document, got %s"
-			% [_net.client_arena.floor_state.floor_doc]
+			(
+				"the remote floor should retain the authoritative document, got %s"
+				% [_net.client_arena.floor_state.floor_doc]
+			)
 		)
 		. is_equal(String(floor_doc.get("id", "")))
 	)
@@ -98,10 +100,10 @@ func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() 
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.run_event_screen()
+			var screen := client_actor.screens.run_event_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.run_event_screen()
+	var screen := client_actor.screens.run_event_screen()
 	assert_bool(screen != null).is_true()
 	if screen == null:
 		return
@@ -162,10 +164,10 @@ func test_a_remote_event_is_cancelled_when_the_server_rebuilds_the_floor() -> vo
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.run_event_screen()
+			var screen := client_actor.screens.run_event_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.run_event_screen()
+	var screen := client_actor.screens.run_event_screen()
 	assert_bool(screen != null).is_true()
 	if screen == null:
 		return
@@ -194,10 +196,10 @@ func test_a_remote_event_request_after_server_cancellation_closes_the_screen() -
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.run_event_screen()
+			var screen := client_actor.screens.run_event_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.run_event_screen()
+	var screen := client_actor.screens.run_event_screen()
 	assert_bool(screen != null).is_true()
 	if screen == null:
 		return
@@ -216,15 +218,15 @@ func test_a_remote_player_chooses_rebirth_instead_of_receiving_an_automatic_scar
 	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
-	_net.server_arena.handle_death(server_actor)
-	_net.server_arena._open_rebirth_choices()
+	_net.server_arena.game_over.handle_death(server_actor)
+	_net.server_arena.game_over._open_rebirth_choices()
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.rebirth_screen()
+			var screen := client_actor.screens.rebirth_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.rebirth_screen()
+	var screen := client_actor.screens.rebirth_screen()
 	assert_bool(screen != null).is_true()
 	if screen == null:
 		return
@@ -246,18 +248,18 @@ func test_game_over_state_reaches_a_remote_player() -> void:
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 
-	_net.server_arena.end_game(server_actor)
+	_net.server_arena.game_over.end_game(server_actor)
 	await _net.pump_until(func() -> bool: return client_actor.is_game_over)
 
 	assert_bool(client_actor.is_game_over).is_true()
-	assert_str(client_actor.game_over_reason).is_equal(Arena.GAME_OVER_NO_SACRIFICE)
+	assert_str(client_actor.game_over_reason).is_equal(GameOverFlow.GAME_OVER_NO_SACRIFICE)
 	assert_bool(_net.client_arena.run_state.is_active()).is_false()
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.game_over_screen()
+			var screen := client_actor.screens.game_over_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.game_over_screen()
+	var screen := client_actor.screens.game_over_screen()
 	assert_bool(screen != null).is_true()
 	if screen != null:
 		assert_bool(screen.is_open()).is_true()

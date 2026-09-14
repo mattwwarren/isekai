@@ -356,7 +356,7 @@ func _fight(enemy: EnemySquare) -> void:
 func _handle_level_up() -> bool:
 	if _arena.run_state.pending_level_ups <= 0:
 		return false
-	var choices := _arena.run_state.level_up_choices()
+	var choices := _arena.run_level_up.level_up_choices()
 	var choice_id := preferred_choice(
 		choices, _arena.run_state.upgrade_points, _arena.run_state.embers
 	)
@@ -369,7 +369,7 @@ func _handle_level_up() -> bool:
 	else:
 		# The fallback keeps the headless server usable if a custom player scene
 		# omits the visual layer; the ordinary scene always exercises the screen.
-		accepted = _arena.run_state.choose_level_up(choice_id, actor)
+		accepted = _arena.run_level_up.choose_level_up(choice_id, actor)
 	if accepted:
 		_level_ups += 1
 		if choice_id != "rest":
@@ -378,7 +378,7 @@ func _handle_level_up() -> bool:
 
 
 func _handle_event_screen() -> bool:
-	var screen := actor.run_event_screen()
+	var screen := actor.screens.run_event_screen()
 	if screen == null or not screen.is_open():
 		return false
 	var event := screen.current_event()
@@ -400,10 +400,10 @@ func _handle_event_screen() -> bool:
 
 
 func _choose_rebirth() -> void:
-	var screen := actor.rebirth_screen()
+	var screen := actor.screens.rebirth_screen()
 	if screen == null or not screen.is_open():
 		return
-	var options := _arena.run_state.rebirth_options(actor)
+	var options := _arena.run_rebirth.rebirth_options(actor)
 	var option_id := "scar"
 	for option: Dictionary in options:
 		if String(option.get("id", "")) == "ember":

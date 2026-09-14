@@ -72,14 +72,18 @@ const _CAPTURE_FPS := 30
 ## Room either side of the delay itself for the dim to ramp in, the cut to
 ## land, and the dim to lift.
 const _DEATH_TAIL_MARGIN_FRAMES := 45
-## What a scripted death adds to `_REPORT_FRAME`: `Arena.DEATH_DELAY_MS`
+## What a scripted death adds to `_REPORT_FRAME`: `GameOverFlow.DEATH_DELAY_MS`
 ## converted to frames, plus the margin above. Derived rather than a bare
 ## literal so a future tune of the delay carries this along with it instead of
 ## quietly falling out of step (#83 round 3).
-const _DEATH_TAIL_FRAMES := Arena.DEATH_DELAY_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
+const _DEATH_TAIL_FRAMES := (
+	GameOverFlow.DEATH_DELAY_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
+)
 ## The same tail for an enemy/NPC death fade, so a capture can show the body
 ## leaving rather than stopping at the killing frame.
-const _KILL_TAIL_FRAMES := Arena.NPC_DEATH_FADE_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
+const _KILL_TAIL_FRAMES := (
+	GameOverFlow.NPC_DEATH_FADE_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
+)
 
 var _frame: int = 0
 ## Frame to kill the local player on, or -1. Opt-in through a user argument so
@@ -161,7 +165,7 @@ static func _key_event(key: int, pressed: bool) -> InputEventKey:
 	return event
 
 
-## Straight through `take_damage`, not `Arena.handle_death`, so the capture
+## Straight through `take_damage`, not `GameOverFlow.handle_death`, so the capture
 ## records the same chain a real killing blow takes -- the HP bar emptying
 ## included.
 func _kill_player() -> void:

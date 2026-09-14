@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -8,6 +8,10 @@
 [ext_resource type="Script" path="res://run/run_state.gd" id="6_run01"]
 [ext_resource type="Script" path="res://combat/turn_based_combat.gd" id="7_turn01"]
 [ext_resource type="Script" path="res://net/conversation_client.gd" id="8_conv01"]
+[ext_resource type="Script" path="res://scenes/conversation_flow.gd" id="9_cflw1"]
+[ext_resource type="Script" path="res://scenes/game_over_flow.gd" id="10_gof01"]
+[ext_resource type="Script" path="res://run/run_rebirth.gd" id="11_rreb1"]
+[ext_resource type="Script" path="res://run/run_level_up.gd" id="12_rlvl1"]
 
 [node name="Arena" type="Node2D" unique_id=955626646]
 script = ExtResource("1_e05a3")
@@ -63,6 +67,18 @@ script = ExtResource("4_flst1")
 [node name="RunState" type="Node" parent="." unique_id=1327581441]
 script = ExtResource("6_run01")
 
+; A flat sibling of RunState rather than a child of it: what rebirth costs is
+; spent against the run's counters, but every other extracted component sits at
+; this level and a two-tier shape would buy nothing.
+[node name="RunRebirth" type="Node" parent="." unique_id=1327581446]
+script = ExtResource("11_rreb1")
+
+; The level curve and the level-up moment, a flat sibling for the same reason
+; as RunRebirth. The counters it spends stay on RunState; #142 grows this
+; surface with the oracle's offers, and it grows here rather than back there.
+[node name="RunLevelUp" type="Node" parent="." unique_id=1327581447]
+script = ExtResource("12_rlvl1")
+
 [node name="CorpseLedger" type="Node" parent="." unique_id=1327581440]
 script = ExtResource("5_crpl1")
 
@@ -71,3 +87,11 @@ script = ExtResource("7_turn01")
 
 [node name="ConversationClient" type="Node" parent="." unique_id=1327581443]
 script = ExtResource("8_conv01")
+
+; The transport above stays a separate node from the flow below: one owns the
+; HTTP request, the other owns who may ask and where the answer is delivered.
+[node name="ConversationFlow" type="Node" parent="." unique_id=1327581444]
+script = ExtResource("9_cflw1")
+
+[node name="GameOverFlow" type="Node" parent="." unique_id=1327581445]
+script = ExtResource("10_gof01")

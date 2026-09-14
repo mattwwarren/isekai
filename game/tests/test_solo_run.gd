@@ -72,11 +72,11 @@ func test_combat_xp_levels_once_and_presents_sampled_upgrade_choices() -> void:
 	_arena.run_state.record_defeat("enemy:two", 0)
 	assert_int(_arena.run_state.level).is_equal(2)
 	assert_int(_arena.run_state.pending_level_ups).is_equal(1)
-	assert_int(_arena.run_state.level_up_choices().size()).is_equal(3)
+	assert_int(_arena.run_level_up.level_up_choices().size()).is_equal(3)
 
-	var choice: Dictionary = _arena.run_state.level_up_choices()[0]
+	var choice: Dictionary = _arena.run_level_up.level_up_choices()[0]
 	var choice_id := String(choice["id"])
-	assert_bool(_arena.run_state.choose_level_up(choice_id, player)).is_true()
+	assert_bool(_arena.run_level_up.choose_level_up(choice_id, player)).is_true()
 	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
 	assert_int(int(_arena.run_state.upgrade_levels[choice_id])).is_equal(1)
 
@@ -88,13 +88,13 @@ func test_a_maxed_level_up_can_be_cleared_and_dead_players_cannot_choose() -> vo
 		_arena.run_state.upgrade_levels[String(definition["id"])] = RunState.MAX_UPGRADE_LEVEL
 	_arena.run_state.pending_level_ups = 1
 
-	assert_str(String(_arena.run_state.level_up_choices()[0]["id"])).is_equal("rest")
-	assert_bool(_arena.run_state.choose_level_up("rest", player)).is_true()
+	assert_str(String(_arena.run_level_up.level_up_choices()[0]["id"])).is_equal("rest")
+	assert_bool(_arena.run_level_up.choose_level_up("rest", player)).is_true()
 	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
 
 	_arena.run_state.pending_level_ups = 1
 	player.is_dead = true
-	assert_bool(_arena.run_state.choose_level_up("rest", player)).is_false()
+	assert_bool(_arena.run_level_up.choose_level_up("rest", player)).is_false()
 	assert_int(_arena.run_state.pending_level_ups).is_equal(1)
 
 
@@ -242,7 +242,7 @@ func test_rebirth_can_trade_an_llm_skill_for_a_return() -> void:
 		)
 	)
 
-	assert_bool(_arena.run_state.rebirth(player, "skill:rebirth")).is_true()
+	assert_bool(_arena.run_rebirth.rebirth(player, "skill:rebirth")).is_true()
 	var skill: Dictionary = SkillLedger.skills_for(player.actor_id)[0]
 	assert_float(skill["proficiency"]).is_equal_approx(25.0, 0.001)
 	assert_int(_arena.run_state.rebirths).is_equal(1)
@@ -251,16 +251,16 @@ func test_rebirth_can_trade_an_llm_skill_for_a_return() -> void:
 func test_active_run_opens_rebirth_choices_and_returns_with_a_scar() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:rebirth-ui"))
 	_arena.actors.add_child(player, true)
-	_arena.handle_death(player)
-	_arena.death_deadline_ms = Time.get_ticks_msec() - 1
+	_arena.game_over.handle_death(player)
+	_arena.game_over.death_deadline_ms = Time.get_ticks_msec() - 1
 	await get_tree().physics_frame
 	await get_tree().process_frame
 
-	var screen := player.rebirth_screen()
+	var screen := player.screens.rebirth_screen()
 	assert_bool(screen != null).is_true()
 	if screen == null:
 		return
 	assert_bool(screen.is_open()).is_true()
-	assert_bool(_arena.complete_rebirth(player, "scar")).is_true()
+	assert_bool(_arena.game_over.complete_rebirth(player, "scar")).is_true()
 	assert_bool(player.is_dead).is_false()
 	assert_int(_arena.run_state.scars).is_equal(1)

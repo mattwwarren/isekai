@@ -95,12 +95,6 @@ var decay_skills: Array = []
 var decay_seq := 0
 
 var _predicted_position := Vector2.ZERO
-var _camera_room_rect := Rect2()
-## Instance id of the floor whose camera framing has already been shown. The
-## player is spawned before the first floor arrives, so the placeholder-to-live
-## handoff needs one explicit smoothing reset; the same applies when a descent
-## replaces the floor root with a new one.
-var _camera_floor_root_id := 0
 var _social_wedge := ""
 var _turn_move_held := false
 var _decay_seq_seen := 0
@@ -111,6 +105,8 @@ var _death_beat_holding := false
 var _death_spot := Vector2.ZERO
 var _game_over_seen := false
 
+@onready var screens: PlayerScreens = $PlayerScreens
+@onready var camera_rig: PlayerCameraRig = $PlayerCameraRig
 @onready var _facing_tick: ColorRect = $VisualOffset/FacingTick
 
 
@@ -118,7 +114,7 @@ func _ready() -> void:
 	super()
 	_predicted_position = position
 	if is_local_player():
-		_attach_local_camera()
+		camera_rig._attach_local_camera()
 		_attach_attention_line()
 		_attach_social_radial()
 		_attach_warp_menu()
@@ -138,7 +134,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	super(delta)
 	if is_local_player():
-		_keep_camera_body_visible()
+		camera_rig._keep_camera_body_visible()
 
 
 func _physics_process(_delta: float) -> void:
@@ -150,7 +146,7 @@ func _physics_process(_delta: float) -> void:
 	_watch_origin_abandoned()
 	_watch_decay_debt()
 	_watch_death_beat()
-	_update_camera_room_framing()
+	camera_rig._update_camera_room_framing()
 	# A player choosing what to lose is not also dodging, and neither is one who
 	# is dead. The gate is here rather than inside each poll so movement stops
 	# too: the body standing still is what makes either read as a pause rather
@@ -161,10 +157,10 @@ func _physics_process(_delta: float) -> void:
 		is_game_over
 		or is_dead
 		or _death_beat_holding
-		or is_decay_screen_open()
-		or is_run_event_screen_open()
-		or is_rebirth_screen_open()
-		or is_conversation_screen_open()
+		or screens.is_decay_screen_open()
+		or screens.is_run_event_screen_open()
+		or screens.is_rebirth_screen_open()
+		or screens.is_conversation_screen_open()
 		or _is_level_up_screen_open()
 		or _is_origin_open()
 		or (arena != null and not arena.is_floor_loaded())
@@ -175,7 +171,7 @@ func _physics_process(_delta: float) -> void:
 		# placeholder is drawn ground only, with no collision bodies underneath it,
 		# so accepting input in this window sends the body into the void. Keep the
 		# body and its predicted copy still until a real floor owns the position.
-		_update_camera_lead()
+		camera_rig._update_camera_lead()
 		_predicted_position = position
 		return
 	var turn_based_combat := arena != null and arena.turn_controller.is_combat_for(self)
@@ -194,7 +190,7 @@ func _physics_process(_delta: float) -> void:
 		if not social_menu_open and _poll_turn_move():
 			_predicted_position = position
 			return
-		var battle_menu := battle_action_menu()
+		var battle_menu := screens.battle_action_menu()
 		# The visible buttons own their mouse/key actions. Skipping the low-level
 		# polling while the panel is present prevents a left click on Strike from
 		# resolving once through the button and once through InputMap. Touch mode
@@ -213,7 +209,7 @@ func _physics_process(_delta: float) -> void:
 	if not direction.is_zero_approx():
 		facing_direction = direction.normalized()
 	_update_touch_facing()
-	_update_camera_lead()
+	camera_rig._update_camera_lead()
 	_poll_verbs()
 	_predicted_position = position
 
@@ -304,112 +300,22 @@ func death_fade_ms() -> float:
 	return 0.0
 
 
-## Built here rather than baked into `player_actor.tscn`: the scene is
-## replicated to every peer, so a camera in it would ride each remote copy too
-## and which body the view followed would come down to spawn order.
-func _attach_local_camera() -> void:
-	var camera := Camera2D.new()
-	camera.name = "Camera2D"
-	camera.position_smoothing_enabled = true
-	camera.position_smoothing_speed = CAMERA_SMOOTHING_SPEED
-	# Room limits may be released or widened by a doorway crossing in the same
-	# physics tick as movement. Smooth the follow target, but apply the limit
-	# change immediately so a stale room edge cannot strand the body off-screen.
-	camera.limit_smoothed = false
-	add_child(camera)
-	# Only ever after the camera is in the tree — a Camera2D cannot make itself
-	# current before it has a viewport to be current in.
-	camera.make_current()
-	_apply_camera_room_framing(camera)
-	# Seed the smoothed camera at its first target. Leaving this at the default
-	# zero makes the first physics tick animate from the player to the look-ahead
-	# position, which looks like the player launches toward a screen corner before
-	# any input has been received.
-	camera.position = camera_lead_offset(facing_direction, get_viewport_rect().size, camera.zoom)
-	camera.reset_smoothing()
-	_camera_floor_root_id = _current_floor_root_id()
-	_camera_room_rect = _room_rect_px()
-
-
-## Re-reads the room geometry every physics tick. The initial camera is attached
-## before the floor document is built, so its first framing uses the placeholder
-## fallback; this is the live-floor handoff that closes #69.
-func _update_camera_room_framing() -> void:
-	var camera := get_node_or_null("Camera2D") as Camera2D
-	if camera == null:
-		return
-	var floor_root_id := _current_floor_root_id()
-	var floor_handoff := floor_root_id != 0 and floor_root_id != _camera_floor_root_id
-	var room := _room_rect_px()
-	var room_transition := room != _camera_room_rect
-	_apply_camera_room_framing(camera)
-	if floor_root_id == 0:
-		_camera_floor_root_id = 0
-	else:
-		_camera_floor_root_id = floor_root_id
-	_camera_room_rect = room
-	if floor_handoff or room_transition:
-		# `_attach_local_camera()` seeded the placeholder target. Once the actual
-		# room changes zoom and limits — or a body crosses a room/corridor boundary
-		# — seed that new target too or smoothing makes the player appear to launch
-		# during the handoff.
-		_update_camera_lead()
-		camera.reset_smoothing()
-
-
 ## Movement runs in a child physics callback, after PlayerActor's own callback.
 ## Re-read the room after the body has actually crossed a doorway so the camera
 ## releases/restores its limits in the same frame as the movement, rather than
 ## spending one rendered frame clamped to the room the body just left.
+##
+## Stays on the actor rather than moving to `PlayerCameraRig` with the methods it
+## calls: `MovementComponent` reaches it duck-typed, as
+## `_body.has_method("post_move_step")`, because `_body` is an `Actor` that is
+## usually an NPC with no camera at all. One delegating hop keeps that guard
+## honest.
 func post_move_step() -> void:
 	if not is_local_player():
 		return
-	_update_camera_room_framing()
-	_update_camera_lead()
-	_keep_camera_body_visible()
-
-
-func _keep_camera_body_visible() -> void:
-	var camera := get_node_or_null("Camera2D") as Camera2D
-	if camera == null:
-		return
-	var half_view := get_viewport_rect().size * 0.5 / camera.zoom
-	var offset := global_position - camera.get_screen_center_position()
-	var safe_half_view := half_view - Vector2.ONE * (half_extent() + CAMERA_BODY_SCREEN_MARGIN_PX)
-	# A large movement step or a network correction can cross the safe edge in
-	# one physics tick. Cut only in that emergency; ordinary movement keeps the
-	# eased follow and the player never spends a rendered frame off-screen.
-	if absf(offset.x) > safe_half_view.x or absf(offset.y) > safe_half_view.y:
-		_update_camera_lead()
-		camera.make_current()
-		camera.align()
-		camera.reset_smoothing()
-		camera.force_update_scroll()
-
-
-## A containing live room owns both zoom and limits. The placeholder and the
-## corridor sentinel intentionally release limits, and the sentinel leaves
-## zoom untouched so a doorway transition does not cause a visible zoom snap.
-func _apply_camera_room_framing(camera: Camera2D) -> void:
-	var room := _room_rect_px()
-	if room == Rect2():
-		_release_camera_limits(camera)
-		return
-
-	var viewport_width := get_viewport_rect().size.x
-	if viewport_width > 0.0:
-		var zoom := bounded_zoom_for_room_width(room.size.x, viewport_width)
-		camera.zoom = Vector2.ONE * zoom
-
-	var arena := Arena.containing(self)
-	if arena != null and arena.has_floor():
-		var limits := camera_limit_rect(room, get_viewport_rect().size, camera.zoom)
-		camera.limit_left = int(limits.position.x)
-		camera.limit_right = int(limits.end.x)
-		camera.limit_top = int(limits.position.y)
-		camera.limit_bottom = int(limits.end.y)
-	else:
-		_release_camera_limits(camera)
+	camera_rig._update_camera_room_framing()
+	camera_rig._update_camera_lead()
+	camera_rig._keep_camera_body_visible()
 
 
 ## Camera2D behaves undefinedly when a room's limits are smaller than the
@@ -442,16 +348,6 @@ static func camera_limit_rect(room: Rect2, viewport_size: Vector2, zoom: Vector2
 	return Rect2(min_corner, max_corner - min_corner)
 
 
-## Godot's Camera2D defaults are intentionally very far away rather than
-## literally infinite. Restore those defaults whenever no live room owns the
-## camera, so a placeholder or corridor cannot inherit an old room's walls.
-func _release_camera_limits(camera: Camera2D) -> void:
-	camera.limit_left = -10000000
-	camera.limit_right = 10000000
-	camera.limit_top = -10000000
-	camera.limit_bottom = 10000000
-
-
 ## Same reasoning as the camera above, for the same reason: a reveal that rode
 ## every replicated copy would show every player what every *other* player has
 ## observed, which is exactly what observe is supposed to be spent on.
@@ -471,36 +367,6 @@ func _attach_social_radial() -> void:
 	menu.name = "SocialRadialMenu"
 	menu.owner_player = self
 	add_child(menu)
-
-
-## The room the camera is framing. Walks up for the `Arena` rather than taking a
-## reference: a body is spawned under `Actors` by the spawner, which hands it no
-## arena of its own. A player standing outside any arena — every bare unit-test
-## fixture — falls back to B1's placeholder floor.
-func _room_rect_px() -> Rect2:
-	var node := get_parent()
-	while node != null:
-		if node is Arena:
-			return (node as Arena).current_room_rect_px(global_position)
-		node = node.get_parent()
-	return Arena.placeholder_floor_rect()
-
-
-func _current_floor_root_id() -> int:
-	var arena := Arena.containing(self)
-	if arena == null or not arena.is_floor_loaded() or arena.floor_state.floor_root == null:
-		return 0
-	return arena.floor_state.floor_root.get_instance_id()
-
-
-## Written into the camera's own `position` rather than eased by hand: the camera
-## already runs `position_smoothing`, which interpolates exactly that property,
-## so the lead arrives as a drift rather than a snap for free.
-func _update_camera_lead() -> void:
-	var camera := get_node_or_null("Camera2D") as Camera2D
-	if camera == null:
-		return
-	camera.position = camera_lead_offset(facing_direction, get_viewport_rect().size, camera.zoom)
 
 
 ## Third of the same kind: where the local player has been is the local
@@ -697,29 +563,9 @@ func _attach_touch_controls() -> void:
 	controls.player = self
 	layer.add_child(controls)
 	add_child(layer)
-	var battle_menu := battle_action_menu()
+	var battle_menu := screens.battle_action_menu()
 	if battle_menu != null:
 		battle_menu.touch_controls_active = true
-
-
-func decay_screen() -> DecayScreen:
-	return get_node_or_null("DecayLayer/DecayScreen") as DecayScreen
-
-
-func death_overlay() -> DeathOverlay:
-	return get_node_or_null("DeathLayer/DeathOverlay") as DeathOverlay
-
-
-func run_event_screen() -> RunEventScreen:
-	return get_node_or_null("RunEventLayer/RunEventScreen") as RunEventScreen
-
-
-func rebirth_screen() -> RebirthScreen:
-	return get_node_or_null("RebirthLayer/RebirthScreen") as RebirthScreen
-
-
-func build_screen() -> BuildScreen:
-	return get_node_or_null("BuildLayer/BuildScreen") as BuildScreen
 
 
 func _level_up_screen() -> LevelUpScreen:
@@ -732,18 +578,6 @@ func _intro_sequence() -> IntroSequence:
 
 func _origin_screen() -> OriginScreen:
 	return get_node_or_null("OriginLayer/OriginScreen") as OriginScreen
-
-
-func battle_action_menu() -> BattleActionMenu:
-	return get_node_or_null("BattleActionLayer/BattleActionMenu") as BattleActionMenu
-
-
-func conversation_screen() -> ConversationScreen:
-	return get_node_or_null("ConversationLayer/ConversationScreen") as ConversationScreen
-
-
-func game_over_screen() -> GameOverScreen:
-	return get_node_or_null("GameOverLayer/GameOverScreen") as GameOverScreen
 
 
 func _touch_controls() -> TouchControls:
@@ -761,26 +595,6 @@ func _update_touch_facing() -> void:
 	var direction := controls.strike_aim_direction()
 	if not direction.is_zero_approx():
 		facing_direction = direction
-
-
-func is_run_event_screen_open() -> bool:
-	var screen := run_event_screen()
-	return screen != null and screen.is_open()
-
-
-func is_rebirth_screen_open() -> bool:
-	var screen := rebirth_screen()
-	return screen != null and screen.is_open()
-
-
-func is_conversation_screen_open() -> bool:
-	var screen := conversation_screen()
-	return screen != null and screen.is_open()
-
-
-func is_game_over_screen_open() -> bool:
-	var screen := game_over_screen()
-	return screen != null and screen.is_open()
 
 
 ## True from the first opening card until the loan is taken. One predicate for
@@ -811,7 +625,7 @@ func _is_level_up_screen_open() -> bool:
 func _watch_death_beat() -> void:
 	if is_game_over:
 		return
-	var overlay := death_overlay()
+	var overlay := screens.death_overlay()
 	if overlay == null:
 		return
 	if is_dead and not _death_beat_holding:
@@ -834,7 +648,7 @@ func _watch_death_beat() -> void:
 ## explains it. Closing the lower decision surfaces here also handles a run
 ## ending because another player exhausted the shared run's last resource.
 func _watch_game_over() -> void:
-	var screen := game_over_screen()
+	var screen := screens.game_over_screen()
 	if not is_game_over:
 		if _game_over_seen:
 			_game_over_seen = false
@@ -845,13 +659,13 @@ func _watch_game_over() -> void:
 		return
 	_game_over_seen = true
 	_death_beat_holding = false
-	var overlay := death_overlay()
+	var overlay := screens.death_overlay()
 	if overlay != null:
 		overlay.lift()
-	var decay := decay_screen()
+	var decay := screens.decay_screen()
 	if decay != null:
 		decay.visible = false
-	var rebirth := rebirth_screen()
+	var rebirth := screens.rebirth_screen()
 	if rebirth != null:
 		rebirth.close()
 	var level_up := _level_up_screen()
@@ -867,18 +681,13 @@ func _floor_index() -> int:
 	return Arena.floor_index_of(self)
 
 
-func is_decay_screen_open() -> bool:
-	var screen := decay_screen()
-	return screen != null and screen.visible
-
-
 ## The debt is replicated, not signalled: `Arena` writes the fields and bumps the
 ## counter on the authority, and the owning peer notices the counter moved.
 func _watch_decay_debt() -> void:
 	if decay_seq == _decay_seq_seen:
 		return
 	_decay_seq_seen = decay_seq
-	var screen := decay_screen()
+	var screen := screens.decay_screen()
 	if screen == null:
 		return
 	(
@@ -1096,7 +905,7 @@ func aimed_target_for_verb(verb: String) -> Actor:
 
 func nearest_conversation_target() -> NPCSquare:
 	var nearest: NPCSquare = null
-	var best := Arena.CONVERSATION_RANGE_PX
+	var best := ConversationFlow.CONVERSATION_RANGE_PX
 	for peer in peers():
 		if not peer is NPCSquare:
 			continue
@@ -1121,10 +930,10 @@ func open_conversation(target: NPCSquare = null) -> bool:
 		npc.get_parent() != arena.actors
 		or not npc.is_targetable()
 		or npc.persona_id.is_empty()
-		or edge_distance_to(npc) > Arena.CONVERSATION_RANGE_PX
+		or edge_distance_to(npc) > ConversationFlow.CONVERSATION_RANGE_PX
 	):
 		return false
-	var screen := conversation_screen()
+	var screen := screens.conversation_screen()
 	return screen != null and screen.open(npc, self)
 
 
