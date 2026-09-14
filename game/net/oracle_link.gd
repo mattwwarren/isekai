@@ -20,6 +20,12 @@ extends Node
 ## is standing on a floor.
 signal refresh_requested(floor: int)
 
+## The candidates one `offer_request` produced (#142). `actor_id` is resolved
+## here rather than read off the frame: an `offer` carries only its `offer_id`
+## (`contract/schema/link_message.json`), so this node's own correlation table is
+## the only thing that can name the player it belongs to.
+signal offer_received(offer_id: String, actor_id: String, candidates: Array, exhausted: bool)
+
 const BACKOFF_START_S := 0.5
 const BACKOFF_MAX_S := 8.0
 const TOKEN_HEADER := "X-Isekai-Token"
@@ -39,6 +45,13 @@ var _retry_in := 0.0
 # inbound ack/hello watermark covers it.
 var _event_sent_at_ms: Dictionary = {}
 var _round_trips: Array = []
+
+# `offer_id -> actor_id` for every offer still in flight. Minted here because
+# this is where the request is minted, and kept across a dropped socket for the
+# same reason the outbound buffer is: an unacked `offer_request` is replayed on
+# reconnect, so its answer can still arrive.
+var _offer_actors: Dictionary = {}
+var _next_offer_seq := 0
 
 
 ## The real socket, wrapped so a test can swap it and put the default back.
@@ -92,6 +105,10 @@ func shutdown() -> void:
 	_retry_in = 0.0
 	_event_sent_at_ms.clear()
 	_round_trips.clear()
+	# Cleared here but deliberately not in `_on_socket_lost`: a new link is a new
+	# world, while a dropped socket is one the replay is expected to answer over.
+	_offer_actors.clear()
+	_next_offer_seq = 0
 
 
 func is_active() -> bool:
@@ -100,6 +117,48 @@ func is_active() -> bool:
 
 func buffer() -> LinkBuffer:
 	return _buffer
+
+
+## Asks the oracle what `actor_id` has earned at `level`, and returns the
+## `offer_id` minted for it (empty with no link at all, which is the offline
+## sandbox). `prefetch` is true when the request went out ahead of the menu.
+##
+## One live offer per actor: an actor that already has one is a reconnect replay
+## rather than an ordinary case, since `RunLevelUp` checks its own slot first.
+func request_offer(actor_id: String, level: int, prefetch: bool) -> String:
+	if _buffer == null or actor_id.is_empty():
+		return ""
+	for live_id: String in _offer_actors.keys():
+		if String(_offer_actors[live_id]) == actor_id:
+			push_error("link: offer request for %s superseded a still-live entry" % actor_id)
+			_offer_actors.erase(live_id)
+	_next_offer_seq += 1
+	var offer_id := "offer:%s:%d" % [actor_id, _next_offer_seq]
+	_offer_actors[offer_id] = actor_id
+	(
+		_buffer
+		. enqueue(
+			"offer_request",
+			{"actor": actor_id, "level": level, "offer_id": offer_id, "prefetch": prefetch},
+		)
+	)
+	return offer_id
+
+
+## Names the candidate the player took. The correlation ends here: an offer with
+## a stated outcome has nothing left to arrive for.
+func send_offer_choice(offer_id: String, skill_id: String) -> void:
+	if _buffer == null:
+		return
+	_buffer.enqueue("offer_choice", {"offer_id": offer_id, "skill_id": skill_id, "declined": false})
+	_offer_actors.erase(offer_id)
+
+
+## Forgets an offer without telling the oracle anything. The caller has stopped
+## waiting for it — a cached late answer spent, or a request that timed out —
+## and neither is an outcome the wire has a frame for.
+func release_offer(offer_id: String) -> void:
+	_offer_actors.erase(offer_id)
 
 
 func _process(delta: float) -> void:
@@ -167,10 +226,31 @@ func receive_frame(frame: Variant) -> void:
 			push_error("link: the oracle does not send rests")
 		"refresh":
 			refresh_requested.emit(int(payload["floor"]))
+		"offer":
+			_emit_offer(payload)
 	# Never ack an ack: the oracle's own dispatch never replies to one either
 	# (api/link.py), and doing so here would ack-of-ack every accepted frame.
 	if frame["type"] != "ack":
 		_buffer.enqueue("ack", {"seq": _buffer.last_ack()})
+
+
+## An offer for an id nothing here asked for names no actor, so there is nobody
+## to hand it to. Dropped loudly rather than guessed at, the same way an
+## off-contract frame is.
+func _emit_offer(payload: Dictionary) -> void:
+	var offer_id := str(payload["offer_id"])
+	if not _offer_actors.has(offer_id):
+		push_error("link: offer %s has no known actor" % offer_id)
+		return
+	(
+		offer_received
+		. emit(
+			offer_id,
+			String(_offer_actors[offer_id]),
+			payload["candidates"],
+			bool(payload["exhausted"]),
+		)
+	)
 
 
 func _open() -> void:
