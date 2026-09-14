@@ -65,10 +65,10 @@ shellcheck-py`.
   takes no other arguments — use it to reproduce an order-dependent leak
   between suites, which is what the viewport input-handled flag every
   `after_test()` asserts on (`TestSupport.assert_input_flag_clear`) guards
-  against. A run in a
-  fresh worktree without the import loads fewer suites and reshuffles suite
-  order, so a lower case count than expected means the import was skipped,
-  not that tests disappeared.
+  against. If a full run reports fewer cases than the last green run of the
+  same commit, compare per-suite counts before reading it as a test change;
+  on this tree the count has been stable across fresh checkouts with and
+  without the import (#167).
 - Playtest capture (a scripted run, as frames) needs a display-backed renderer;
   never combine `--headless` with `--write-movie`. Godot 4.7.2's dummy renderer
   crashes in the movie writer with `texture_2d_get: Parameter "t" is null`,
