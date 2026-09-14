@@ -22,6 +22,7 @@ func before_test() -> void:
 func after_test() -> void:
 	if _controls != null and is_instance_valid(_controls):
 		_controls.reset_inputs()
+	_clear_input_handled()
 	for action in [
 		"move_up",
 		"move_down",
@@ -257,6 +258,17 @@ func test_social_menu_can_hold_while_the_stick_aims_it() -> void:
 	assert_bool(Input.is_action_pressed("move_up")).is_false()
 
 
+## What `after_test()` promises the next suite: the handled flag is clear when
+## this suite is done, whatever its last touch did.
+func test_after_test_leaves_the_viewport_flag_clear_for_the_next_suite() -> void:
+	_send_touch(0, _controls.stick_center(), true)
+	assert_bool(get_viewport().is_input_handled()).is_true()
+
+	_clear_input_handled()
+
+	assert_bool(get_viewport().is_input_handled()).is_false()
+
+
 ## `_send_touch()`/`_send_drag()` must route through `Viewport.push_input()`
 ## rather than calling `_input()` directly -- a direct call never touches
 ## `is_input_handled()`, so a regression there would go unnoticed by every
@@ -296,6 +308,16 @@ func _send_drag(index: int, position: Vector2, controls: TouchControls = null) -
 ## touches meant only for `target`. Hiding `_controls` for that one dispatch
 ## keeps delivery scoped to `target`, the same way only one `TouchControls`
 ## instance would ever exist on a real screen.
+## `push_input()` clears the viewport's handled flag before it dispatches, and
+## `TouchControls` sets it again for every touch it takes, so the suite's last
+## handled touch leaves the flag set with nothing after it to clear it. The flag
+## is process-wide and suite order is the directory's, so a later suite that
+## asserts on it would inherit a consumption that belongs here. One inert event
+## through the same path puts it back the way the engine would.
+func _clear_input_handled() -> void:
+	get_viewport().push_input(InputEventAction.new())
+
+
 func _dispatch(target: TouchControls, event: InputEvent) -> void:
 	var hide_default := target != _controls and _controls != null and is_instance_valid(_controls)
 	var was_visible := false
