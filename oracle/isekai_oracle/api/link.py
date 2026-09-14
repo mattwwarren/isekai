@@ -8,7 +8,9 @@ use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
 passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
-Six frame types and no more (``contract/schema/link_message.json``). A frame
+Nine frame types and no more (``contract/schema/link_message.json``): ``hello``,
+``event``, ``ack``, ``grant``, ``death``, ``refresh``, ``offer_request``,
+``offer`` and ``offer_choice``. A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game
@@ -31,6 +33,8 @@ from isekai_oracle.contract.link_message import (
     EventMessage,
     HelloMessage,
     LinkMessage,
+    OfferChoiceMessage,
+    OfferRequestMessage,
 )
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.auth import IsekaiTokenDep
@@ -38,7 +42,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_event_roundtrip_ms, link_events_total
 from isekai_oracle.db.session import SessionDep
-from isekai_oracle.services import backfill_service, link_service, stream_service
+from isekai_oracle.services import backfill_service, link_service, offer_service, stream_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -105,6 +109,24 @@ class _Connection:
         for floor in link_service.take_refreshes():
             await self.send("refresh", {"floor": floor})
 
+    async def send_offers(self) -> None:
+        """Hand over every level-up offer whose collection has finished (#141).
+
+        Same shape as a refresh and for the same reason: collection ends in a
+        background task, so the answer rides the next inbound frame's reply
+        rather than being pushed. Untracked for acknowledgement too -- an offer
+        the player never saw is one the game re-requests.
+        """
+        for ready in link_service.take_ready_offers():
+            await self.send(
+                "offer",
+                {
+                    "offer_id": ready.offer_id,
+                    "candidates": [skill.model_dump(mode="json", by_alias=True) for skill in ready.candidates],
+                    "exhausted": ready.exhausted,
+                },
+            )
+
 
 @router.websocket("/worlds/{world}/link")
 async def link(websocket: WebSocket, world: str, session: SessionDep, _token: IsekaiTokenDep) -> None:
@@ -146,6 +168,7 @@ async def _dispatch(
         await connection.send("ack", {"seq": connection.inbound_watermark})
         await connection.send_grants(grants)
         await connection.send_refreshes()
+        await connection.send_offers()
         return
 
     if isinstance(message, DeathMessage):
@@ -165,13 +188,48 @@ async def _dispatch(
         actors = await link_service.actors_with_undelivered_grants(session)
         await connection.send_grants(await link_service.undelivered_grants(session, actors))
         await connection.send_refreshes()
+        await connection.send_offers()
         return
 
     if isinstance(message, AckMessage):
         link_service.apply_ack(message.payload.seq)
         return
 
-    # A grant and a refresh only ever flow oracle-to-game. A game that sends one
+    if isinstance(message, OfferRequestMessage):
+        # Acked before the candidates exist, and deliberately: inventing three
+        # skills is three model calls, and this socket carries the whole fight.
+        # `request_offer` only enqueues and starts a watcher; the answer rides a
+        # later frame through `send_offers`, the way a refresh does.
+        await connection.send("ack", {"seq": connection.inbound_watermark})
+        await offer_service.request_offer(
+            session,
+            actor=message.payload.actor,
+            level=message.payload.level,
+            offer_id=message.payload.offer_id,
+            prefetch=message.payload.prefetch,
+        )
+        await connection.send_refreshes()
+        await connection.send_offers()
+        return
+
+    if isinstance(message, OfferChoiceMessage):
+        # The chosen skill is not dispatched here: it is an ordinary
+        # `GrantedSkill` row from the moment it commits, so the next `event` or
+        # `hello` carries it through the same undelivered-grant path every other
+        # grant takes. A second dispatch route for one skill is a second place
+        # the ack bookkeeping could disagree with itself.
+        await connection.send("ack", {"seq": connection.inbound_watermark})
+        await offer_service.resolve_offer_choice(
+            session,
+            offer_id=message.payload.offer_id,
+            skill_id=message.payload.skill_id,
+            declined=message.payload.declined,
+        )
+        await connection.send_refreshes()
+        await connection.send_offers()
+        return
+
+    # A grant, a refresh and an offer only ever flow oracle-to-game. A game that sends one
     # is confused rather than hostile, and dropping it costs the connection
     # nothing -- closing would take the fight down over a frame nobody needed.
     LOGGER.warning(

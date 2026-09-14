@@ -31,6 +31,11 @@ class MotifCrossing:
     score: float
     difficulty_tier: int
     event_ids: tuple[str, ...]
+    offer_id: str | None = None
+    """The level-up offer this crossing was synthesized for (#141), or ``None``
+    for a crossing the tracker actually fired. Carried on the crossing rather
+    than passed alongside it so a job row round-trips through
+    ``crossing_to_json`` with the tag intact, the way a redrive needs."""
 
 
 @dataclass(slots=True)

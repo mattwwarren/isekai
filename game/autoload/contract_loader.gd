@@ -11,9 +11,20 @@ extends Node
 ## Not in common.json's $defs — local to the convert-effect shape, not part
 ## of the shared cross-side vocabulary, so there is nothing to load here.
 const CONVERT_POOLS := ["hp", "will"]
-## Same: the link envelope's six types live in link_message.json, not in the
+## Same: the link envelope's nine types live in link_message.json, not in the
 ## shared vocabulary, because nothing but the link speaks them.
-const LINK_MESSAGE_TYPES := ["hello", "event", "ack", "grant", "death", "refresh"]
+const LINK_MESSAGE_TYPES := [
+	"hello",
+	"event",
+	"ack",
+	"grant",
+	"death",
+	"refresh",
+	"offer_request",
+	"offer",
+	"offer_choice",
+]
+const MAX_OFFER_CANDIDATES := 3
 const LAST_VERBS_LEN := 3
 const PCT_MAX := 100.0
 const NAME_MAX_LEN := 40
@@ -281,17 +292,17 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 	var required := ["id", "t_ms", "actor", "verb", "outcome", "target", "observers", "ctx"]
 	# `skills_fired` is optional rather than required so every Event written
 	# before #75 stays valid — the same reason `ctx.social_break` is.
-	if not _check_shape(doc, required, ["skills_fired"], where, errors):
+	if not ContractChecks.shape(doc, required, ["skills_fired"], where, errors):
 		return
-	_check_non_empty_string(doc, "id", where, errors)
-	_check_integer(doc, "t_ms", 0.0, where, errors)
-	_check_non_empty_string(doc, "actor", where, errors)
-	_check_enum(doc, "verb", _verbs, where, errors)
-	_check_enum(doc, "outcome", _outcomes, where, errors)
+	ContractChecks.non_empty_string(doc, "id", where, errors)
+	ContractChecks.integer(doc, "t_ms", 0.0, where, errors)
+	ContractChecks.non_empty_string(doc, "actor", where, errors)
+	ContractChecks.enum_value(doc, "verb", _verbs, where, errors)
+	ContractChecks.enum_value(doc, "outcome", _outcomes, where, errors)
 	if doc.has("target") and doc["target"] != null:
-		_check_non_empty_string(doc, "target", where, errors)
-	_check_string_array(doc, "observers", where, errors)
-	_check_string_array(doc, "skills_fired", where, errors)
+		ContractChecks.non_empty_string(doc, "target", where, errors)
+	ContractChecks.string_array(doc, "observers", where, errors)
+	ContractChecks.string_array(doc, "skills_fired", where, errors)
 	if doc.has("ctx"):
 		_validate_event_ctx(doc["ctx"], "%s.ctx" % where, errors)
 
@@ -309,22 +320,22 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 		"telegraph_tier",
 		"floor",
 	]
-	if not _check_shape(ctx, required, ["social_break"], where, errors):
+	if not ContractChecks.shape(ctx, required, ["social_break"], where, errors):
 		return
 	# Optional and nullable: only the event that actually broke a will carries
 	# one, and every event written before C4 carries none at all.
 	if ctx.has("social_break") and ctx["social_break"] != null:
-		_check_enum(ctx, "social_break", _social_break_states, where, errors)
-	_check_number(ctx, "hp_pct", 0.0, PCT_MAX, where, errors)
-	_check_number(ctx, "stamina_pct", 0.0, PCT_MAX, where, errors)
-	_check_enum(ctx, "target_kind", _target_kinds, where, errors)
+		ContractChecks.enum_value(ctx, "social_break", _social_break_states, where, errors)
+	ContractChecks.number(ctx, "hp_pct", 0.0, PCT_MAX, where, errors)
+	ContractChecks.number(ctx, "stamina_pct", 0.0, PCT_MAX, where, errors)
+	ContractChecks.enum_value(ctx, "target_kind", _target_kinds, where, errors)
 	if ctx.has("target_will_pct") and ctx["target_will_pct"] != null:
-		_check_number(ctx, "target_will_pct", 0.0, PCT_MAX, where, errors)
-	_check_number(ctx, "distance", 0.0, INF, where, errors)
-	_check_integer(ctx, "enemies_in_range", 0.0, where, errors)
-	_check_integer(ctx, "ms_since_last_verb", 0.0, where, errors)
-	_check_integer(ctx, "telegraph_tier", 0.0, where, errors)
-	_check_integer(ctx, "floor", 0.0, where, errors)
+		ContractChecks.number(ctx, "target_will_pct", 0.0, PCT_MAX, where, errors)
+	ContractChecks.number(ctx, "distance", 0.0, INF, where, errors)
+	ContractChecks.integer(ctx, "enemies_in_range", 0.0, where, errors)
+	ContractChecks.integer(ctx, "ms_since_last_verb", 0.0, where, errors)
+	ContractChecks.integer(ctx, "telegraph_tier", 0.0, where, errors)
+	ContractChecks.integer(ctx, "floor", 0.0, where, errors)
 	_validate_last_verbs(ctx, where, errors)
 
 
@@ -345,13 +356,13 @@ func _validate_last_verbs(ctx: Dictionary, where: String, errors: Array) -> void
 
 func _validate_motif(doc: Variant, where: String, errors: Array) -> void:
 	var required := ["id", "kind", "window_ms", "threshold", "decay_half_life_s", "pattern"]
-	if not _check_shape(doc, required, [], where, errors):
+	if not ContractChecks.shape(doc, required, [], where, errors):
 		return
-	_check_non_empty_string(doc, "id", where, errors)
-	_check_enum(doc, "kind", _motif_kinds, where, errors)
-	_check_integer(doc, "window_ms", 0.0, where, errors)
-	_check_number(doc, "threshold", -INF, INF, where, errors)
-	_check_number(doc, "decay_half_life_s", 0.0, INF, where, errors)
+	ContractChecks.non_empty_string(doc, "id", where, errors)
+	ContractChecks.enum_value(doc, "kind", _motif_kinds, where, errors)
+	ContractChecks.integer(doc, "window_ms", 0.0, where, errors)
+	ContractChecks.number(doc, "threshold", -INF, INF, where, errors)
+	ContractChecks.number(doc, "decay_half_life_s", 0.0, INF, where, errors)
 	if not doc.has("pattern") or not doc.has("kind"):
 		return
 	var pattern: Variant = doc["pattern"]
@@ -373,9 +384,9 @@ func _validate_step_pattern(
 	var required := ["steps", "max_gap_ms"]
 	if same_target:
 		required.append("same_target")
-	if not _check_shape(pattern, required, [], where, errors):
+	if not ContractChecks.shape(pattern, required, [], where, errors):
 		return
-	_check_integer(pattern, "max_gap_ms", 0.0, where, errors)
+	ContractChecks.integer(pattern, "max_gap_ms", 0.0, where, errors)
 	if same_target and pattern.has("same_target"):
 		if typeof(pattern["same_target"]) != TYPE_BOOL:
 			errors.append("%s.same_target: expected a boolean" % where)
@@ -387,27 +398,27 @@ func _validate_step_pattern(
 		return
 	for index in steps.size():
 		var step_where := "%s.steps[%d]" % [where, index]
-		if not _check_shape(steps[index], ["verb"], step_optional, step_where, errors):
+		if not ContractChecks.shape(steps[index], ["verb"], step_optional, step_where, errors):
 			continue
-		_check_enum(steps[index], "verb", _verbs, step_where, errors)
-		_check_enum(steps[index], "outcome", _outcomes, step_where, errors)
+		ContractChecks.enum_value(steps[index], "verb", _verbs, step_where, errors)
+		ContractChecks.enum_value(steps[index], "outcome", _outcomes, step_where, errors)
 
 
 func _validate_context_pattern(pattern: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(pattern, ["verb", "where"], ["outcome"], where, errors):
+	if not ContractChecks.shape(pattern, ["verb", "where"], ["outcome"], where, errors):
 		return
-	_check_enum(pattern, "verb", _verbs, where, errors)
-	_check_enum(pattern, "outcome", _outcomes, where, errors)
+	ContractChecks.enum_value(pattern, "verb", _verbs, where, errors)
+	ContractChecks.enum_value(pattern, "outcome", _outcomes, where, errors)
 	if pattern.has("where"):
 		_validate_condition(pattern["where"], "%s.where" % where, errors)
 
 
 func _validate_frequency_pattern(pattern: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(pattern, ["verb", "count", "span_ms"], [], where, errors):
+	if not ContractChecks.shape(pattern, ["verb", "count", "span_ms"], [], where, errors):
 		return
-	_check_enum(pattern, "verb", _verbs, where, errors)
-	_check_integer(pattern, "count", 1.0, where, errors)
-	_check_integer(pattern, "span_ms", 0.0, where, errors)
+	ContractChecks.enum_value(pattern, "verb", _verbs, where, errors)
+	ContractChecks.integer(pattern, "count", 1.0, where, errors)
+	ContractChecks.integer(pattern, "span_ms", 0.0, where, errors)
 
 
 func _validate_optional_condition(
@@ -435,8 +446,8 @@ func _validate_condition(node: Variant, where: String, errors: Array) -> void:
 		_validate_condition(node["not"], "%s.not" % where, errors)
 		return
 	if keys == ["field", "op", "value"]:
-		_check_non_empty_string(node, "field", where, errors)
-		_check_enum(node, "op", _condition_ops, where, errors)
+		ContractChecks.non_empty_string(node, "field", where, errors)
+		ContractChecks.enum_value(node, "op", _condition_ops, where, errors)
 		return
 	errors.append("%s: not a legal condition node" % where)
 
@@ -448,7 +459,7 @@ func _validate_effect(doc: Variant, where: String, errors: Array) -> void:
 	if not doc.has("form"):
 		_validate_simple_effect(doc, where, errors)
 		return
-	_check_enum(doc, "form", _effect_forms, where, errors)
+	ContractChecks.enum_value(doc, "form", _effect_forms, where, errors)
 	match doc["form"]:
 		"chain":
 			_validate_chain_effect(doc, where, errors)
@@ -460,37 +471,39 @@ func _validate_effect(doc: Variant, where: String, errors: Array) -> void:
 
 func _validate_simple_effect(doc: Dictionary, where: String, errors: Array) -> void:
 	var required := ["target", "op", "value", "when", "duration"]
-	if not _check_shape(doc, required, [], where, errors):
+	if not ContractChecks.shape(doc, required, [], where, errors):
 		return
-	_check_enum(doc, "target", _target_paths, where, errors)
-	_check_enum(doc, "op", _effect_ops, where, errors)
-	_check_number(doc, "value", -INF, INF, where, errors)
+	ContractChecks.enum_value(doc, "target", _target_paths, where, errors)
+	ContractChecks.enum_value(doc, "op", _effect_ops, where, errors)
+	ContractChecks.number(doc, "value", -INF, INF, where, errors)
 	_validate_optional_condition(doc, "when", where, errors)
 	_check_duration(doc, where, errors)
 
 
 func _validate_chain_effect(doc: Dictionary, where: String, errors: Array) -> void:
-	if not _check_shape(doc, ["form", "from", "to", "window_ms"], [], where, errors):
+	if not ContractChecks.shape(doc, ["form", "from", "to", "window_ms"], [], where, errors):
 		return
-	_check_enum(doc, "from", _verbs, where, errors)
-	_check_enum(doc, "to", _verbs, where, errors)
-	_check_integer(doc, "window_ms", 0.0, where, errors)
+	ContractChecks.enum_value(doc, "from", _verbs, where, errors)
+	ContractChecks.enum_value(doc, "to", _verbs, where, errors)
+	ContractChecks.integer(doc, "window_ms", 0.0, where, errors)
 
 
 func _validate_convert_effect(doc: Dictionary, where: String, errors: Array) -> void:
-	if not _check_shape(doc, ["form", "from", "to", "ratio"], [], where, errors):
+	if not ContractChecks.shape(doc, ["form", "from", "to", "ratio"], [], where, errors):
 		return
-	_check_enum(doc, "from", CONVERT_POOLS, where, errors)
-	_check_enum(doc, "to", CONVERT_POOLS, where, errors)
-	if doc.has("ratio") and (not _is_number(doc["ratio"]) or doc["ratio"] <= 0.0):
+	ContractChecks.enum_value(doc, "from", CONVERT_POOLS, where, errors)
+	ContractChecks.enum_value(doc, "to", CONVERT_POOLS, where, errors)
+	if doc.has("ratio") and (not ContractChecks.is_number(doc["ratio"]) or doc["ratio"] <= 0.0):
 		errors.append("%s.ratio: expected a positive number" % where)
 
 
 func _validate_aura_effect(doc: Dictionary, where: String, errors: Array) -> void:
-	if not _check_shape(doc, ["form", "radius", "disposition_delta", "when"], [], where, errors):
+	if not ContractChecks.shape(
+		doc, ["form", "radius", "disposition_delta", "when"], [], where, errors
+	):
 		return
-	_check_number(doc, "radius", 0.0, INF, where, errors)
-	_check_number(doc, "disposition_delta", -INF, INF, where, errors)
+	ContractChecks.number(doc, "radius", 0.0, INF, where, errors)
+	ContractChecks.number(doc, "disposition_delta", -INF, INF, where, errors)
 	_validate_optional_condition(doc, "when", where, errors)
 
 
@@ -502,7 +515,7 @@ func _check_duration(doc: Dictionary, where: String, errors: Array) -> void:
 		if not duration in _duration_strings:
 			errors.append("%s.duration: %s is not a legal duration" % [where, duration])
 		return
-	if not _is_integer(duration) or duration < 0.0:
+	if not ContractChecks.is_integer(duration) or duration < 0.0:
 		errors.append("%s.duration: expected instant, while, or a non-negative int" % where)
 
 
@@ -519,19 +532,22 @@ func _validate_skill(doc: Variant, where: String, errors: Array) -> void:
 		"provenance",
 		"proficiency",
 	]
-	if not _check_shape(doc, required, [], where, errors):
+	if not ContractChecks.shape(doc, required, [], where, errors):
 		return
-	_check_non_empty_string(doc, "id", where, errors)
-	_check_non_empty_string(doc, "name", where, errors)
-	_check_bounded_string(doc, "name", NAME_MAX_LEN, where, errors)
-	_check_bounded_string(doc, "flavor", FLAVOR_MAX_LEN, where, errors)
-	_check_string_array(doc, "lineage", where, errors)
-	_check_non_empty_string(doc, "trigger", where, errors)
-	_check_enum(doc, "decay_class", _decay_classes, where, errors)
-	_check_number(doc, "proficiency", 0.0, INF, where, errors)
+	ContractChecks.non_empty_string(doc, "id", where, errors)
+	ContractChecks.non_empty_string(doc, "name", where, errors)
+	ContractChecks.bounded_string(doc, "name", NAME_MAX_LEN, where, errors)
+	ContractChecks.bounded_string(doc, "flavor", FLAVOR_MAX_LEN, where, errors)
+	ContractChecks.string_array(doc, "lineage", where, errors)
+	ContractChecks.non_empty_string(doc, "trigger", where, errors)
+	ContractChecks.enum_value(doc, "decay_class", _decay_classes, where, errors)
+	ContractChecks.number(doc, "proficiency", 0.0, INF, where, errors)
 	_validate_skill_effects(doc, where, errors)
-	if doc.has("costs") and _check_shape(doc["costs"], [], ["stamina"], "%s.costs" % where, errors):
-		_check_number(doc["costs"], "stamina", 0.0, INF, "%s.costs" % where, errors)
+	if (
+		doc.has("costs")
+		and ContractChecks.shape(doc["costs"], [], ["stamina"], "%s.costs" % where, errors)
+	):
+		ContractChecks.number(doc["costs"], "stamina", 0.0, INF, "%s.costs" % where, errors)
 	if doc.has("provenance"):
 		_validate_provenance(doc["provenance"], "%s.provenance" % where, errors)
 
@@ -549,14 +565,14 @@ func _validate_skill_effects(doc: Dictionary, where: String, errors: Array) -> v
 
 func _validate_provenance(provenance: Variant, where: String, errors: Array) -> void:
 	var required := ["motif_id", "event_ids", "prompt_hash"]
-	if not _check_shape(provenance, required, ["taught_by"], where, errors):
+	if not ContractChecks.shape(provenance, required, ["taught_by"], where, errors):
 		return
-	_check_non_empty_string(provenance, "motif_id", where, errors)
-	_check_non_empty_string(provenance, "prompt_hash", where, errors)
-	_check_string_array(provenance, "event_ids", where, errors)
+	ContractChecks.non_empty_string(provenance, "motif_id", where, errors)
+	ContractChecks.non_empty_string(provenance, "prompt_hash", where, errors)
+	ContractChecks.string_array(provenance, "event_ids", where, errors)
 	# Present only on a skill a broken persona taught (C4).
 	if provenance.has("taught_by"):
-		_check_non_empty_string(provenance, "taught_by", where, errors)
+		ContractChecks.non_empty_string(provenance, "taught_by", where, errors)
 
 
 func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
@@ -573,13 +589,13 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		"boss",
 		"checkpoint",
 	]
-	if not _check_shape(doc, required, ["events"], where, errors):
+	if not ContractChecks.shape(doc, required, ["events"], where, errors):
 		return
-	_check_non_empty_string(doc, "id", where, errors)
-	_check_non_empty_string(doc, "world", where, errors)
-	_check_integer(doc, "floor", 0.0, where, errors)
-	_check_integer(doc, "seed", 0.0, where, errors)
-	_check_non_empty_string(doc, "checkpoint", where, errors)
+	ContractChecks.non_empty_string(doc, "id", where, errors)
+	ContractChecks.non_empty_string(doc, "world", where, errors)
+	ContractChecks.integer(doc, "floor", 0.0, where, errors)
+	ContractChecks.integer(doc, "seed", 0.0, where, errors)
+	ContractChecks.non_empty_string(doc, "checkpoint", where, errors)
 	_validate_rooms(doc, where, errors)
 	_validate_edges(doc, where, errors)
 	_validate_spawns(doc, where, errors)
@@ -599,15 +615,15 @@ func _validate_rooms(doc: Dictionary, where: String, errors: Array) -> void:
 		return
 	for index in rooms.size():
 		var room_where := "%s.rooms[%d]" % [where, index]
-		if not _check_shape(
+		if not ContractChecks.shape(
 			rooms[index], ["id", "kind", "depth", "w", "h"], [], room_where, errors
 		):
 			continue
-		_check_non_empty_string(rooms[index], "id", room_where, errors)
-		_check_enum(rooms[index], "kind", _room_kinds, room_where, errors)
-		_check_integer(rooms[index], "depth", 0.0, room_where, errors)
-		_check_integer(rooms[index], "w", 1.0, room_where, errors)
-		_check_integer(rooms[index], "h", 1.0, room_where, errors)
+		ContractChecks.non_empty_string(rooms[index], "id", room_where, errors)
+		ContractChecks.enum_value(rooms[index], "kind", _room_kinds, room_where, errors)
+		ContractChecks.integer(rooms[index], "depth", 0.0, room_where, errors)
+		ContractChecks.integer(rooms[index], "w", 1.0, room_where, errors)
+		ContractChecks.integer(rooms[index], "h", 1.0, room_where, errors)
 
 
 func _validate_edges(doc: Dictionary, where: String, errors: Array) -> void:
@@ -640,16 +656,16 @@ func _validate_spawns(doc: Dictionary, where: String, errors: Array) -> void:
 	for index in spawns.size():
 		var spawn_where := "%s.spawns[%d]" % [where, index]
 		var spawn: Variant = spawns[index]
-		if not _check_shape(spawn, required, [], spawn_where, errors):
+		if not ContractChecks.shape(spawn, required, [], spawn_where, errors):
 			continue
-		_check_non_empty_string(spawn, "room", spawn_where, errors)
-		_check_enum(spawn, "actor_kind", _actor_kinds, spawn_where, errors)
-		_check_non_empty_string(spawn, "archetype", spawn_where, errors)
-		_check_integer(spawn, "telegraph_tier", 0.0, spawn_where, errors)
-		_check_integer(spawn, "count", 1.0, spawn_where, errors)
+		ContractChecks.non_empty_string(spawn, "room", spawn_where, errors)
+		ContractChecks.enum_value(spawn, "actor_kind", _actor_kinds, spawn_where, errors)
+		ContractChecks.non_empty_string(spawn, "archetype", spawn_where, errors)
+		ContractChecks.integer(spawn, "telegraph_tier", 0.0, spawn_where, errors)
+		ContractChecks.integer(spawn, "count", 1.0, spawn_where, errors)
 		# Null is the ordinary case: only a persona's own spawn names one.
 		if spawn.has("persona_id") and spawn["persona_id"] != null:
-			_check_non_empty_string(spawn, "persona_id", spawn_where, errors)
+			ContractChecks.non_empty_string(spawn, "persona_id", spawn_where, errors)
 
 
 func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
@@ -675,21 +691,21 @@ func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
 		var persona: Variant = personas[index]
 		# `retired` is optional and nullable: a persona still standing carries
 		# either no key at all or an explicit null (C4).
-		if not _check_shape(persona, required, ["retired"], persona_where, errors):
+		if not ContractChecks.shape(persona, required, ["retired"], persona_where, errors):
 			continue
 		if persona.has("retired") and persona["retired"] != null:
-			_check_bool(persona, "retired", persona_where, errors)
-		_check_non_empty_string(persona, "id", persona_where, errors)
-		_check_non_empty_string(persona, "name", persona_where, errors)
-		_check_bounded_string(persona, "name", PERSONA_NAME_MAX_LEN, persona_where, errors)
-		_check_non_empty_string(persona, "room", persona_where, errors)
-		_check_non_empty_string(persona, "archetype", persona_where, errors)
-		_check_non_empty_string(persona, "text", persona_where, errors)
-		_check_bounded_string(persona, "text", PERSONA_TEXT_MAX_LEN, persona_where, errors)
-		_check_string_array(persona, "rumors", persona_where, errors)
-		_check_number(persona, "disposition", -1.0, 1.0, persona_where, errors)
-		_check_integer(persona, "will_max", 0.0, persona_where, errors)
-		_check_integer(persona, "hp_max", 0.0, persona_where, errors)
+			ContractChecks.bool_value(persona, "retired", persona_where, errors)
+		ContractChecks.non_empty_string(persona, "id", persona_where, errors)
+		ContractChecks.non_empty_string(persona, "name", persona_where, errors)
+		ContractChecks.bounded_string(persona, "name", PERSONA_NAME_MAX_LEN, persona_where, errors)
+		ContractChecks.non_empty_string(persona, "room", persona_where, errors)
+		ContractChecks.non_empty_string(persona, "archetype", persona_where, errors)
+		ContractChecks.non_empty_string(persona, "text", persona_where, errors)
+		ContractChecks.bounded_string(persona, "text", PERSONA_TEXT_MAX_LEN, persona_where, errors)
+		ContractChecks.string_array(persona, "rumors", persona_where, errors)
+		ContractChecks.number(persona, "disposition", -1.0, 1.0, persona_where, errors)
+		ContractChecks.integer(persona, "will_max", 0.0, persona_where, errors)
+		ContractChecks.integer(persona, "hp_max", 0.0, persona_where, errors)
 
 
 func _validate_rumors(doc: Dictionary, where: String, errors: Array) -> void:
@@ -708,24 +724,24 @@ func _validate_rumors(doc: Dictionary, where: String, errors: Array) -> void:
 ## body carries one around after extracting it (R4), so it is a document in its
 ## own right.
 func _validate_rumor_doc(rumor: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(rumor, ["id", "about", "subject", "text"], [], where, errors):
+	if not ContractChecks.shape(rumor, ["id", "about", "subject", "text"], [], where, errors):
 		return
-	_check_non_empty_string(rumor, "id", where, errors)
-	_check_enum(rumor, "about", _rumor_abouts, where, errors)
-	_check_non_empty_string(rumor, "subject", where, errors)
-	_check_non_empty_string(rumor, "text", where, errors)
-	_check_bounded_string(rumor, "text", RUMOR_TEXT_MAX_LEN, where, errors)
+	ContractChecks.non_empty_string(rumor, "id", where, errors)
+	ContractChecks.enum_value(rumor, "about", _rumor_abouts, where, errors)
+	ContractChecks.non_empty_string(rumor, "subject", where, errors)
+	ContractChecks.non_empty_string(rumor, "text", where, errors)
+	ContractChecks.bounded_string(rumor, "text", RUMOR_TEXT_MAX_LEN, where, errors)
 
 
 func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
 	var required := ["room", "archetype", "telegraph_tier", "hp_max", "will_max"]
-	if not _check_shape(boss, required, [], where, errors):
+	if not ContractChecks.shape(boss, required, [], where, errors):
 		return
-	_check_non_empty_string(boss, "room", where, errors)
-	_check_non_empty_string(boss, "archetype", where, errors)
-	_check_integer(boss, "telegraph_tier", 0.0, where, errors)
-	_check_integer(boss, "hp_max", 0.0, where, errors)
-	_check_integer(boss, "will_max", 0.0, where, errors)
+	ContractChecks.non_empty_string(boss, "room", where, errors)
+	ContractChecks.non_empty_string(boss, "archetype", where, errors)
+	ContractChecks.integer(boss, "telegraph_tier", 0.0, where, errors)
+	ContractChecks.integer(boss, "hp_max", 0.0, where, errors)
+	ContractChecks.integer(boss, "will_max", 0.0, where, errors)
 
 
 func _validate_floor_events(doc: Dictionary, where: String, errors: Array) -> void:
@@ -739,26 +755,26 @@ func _validate_floor_events(doc: Dictionary, where: String, errors: Array) -> vo
 	for index in events.size():
 		var event_where := "%s.events[%d]" % [where, index]
 		var event: Variant = events[index]
-		if not _check_shape(event, required, [], event_where, errors):
+		if not ContractChecks.shape(event, required, [], event_where, errors):
 			continue
-		_check_non_empty_string(event, "id", event_where, errors)
-		_check_non_empty_string(event, "room", event_where, errors)
-		_check_enum(event, "kind", _floor_event_kinds, event_where, errors)
-		_check_non_empty_string(event, "title", event_where, errors)
-		_check_bounded_string(event, "title", 60, event_where, errors)
-		_check_non_empty_string(event, "text", event_where, errors)
-		_check_bounded_string(event, "text", 280, event_where, errors)
+		ContractChecks.non_empty_string(event, "id", event_where, errors)
+		ContractChecks.non_empty_string(event, "room", event_where, errors)
+		ContractChecks.enum_value(event, "kind", _floor_event_kinds, event_where, errors)
+		ContractChecks.non_empty_string(event, "title", event_where, errors)
+		ContractChecks.bounded_string(event, "title", 60, event_where, errors)
+		ContractChecks.non_empty_string(event, "text", event_where, errors)
+		ContractChecks.bounded_string(event, "text", 280, event_where, errors)
 
 
 ## What a death costs, and the skills the debt may be taken from (D-DEATH). The
 ## oracle states it; `DecayScreen` answers it with a `decay_distribution`.
 func _validate_decay_debt(doc: Variant, where: String, errors: Array) -> void:
 	var required := ["actor", "floor", "pending_decay", "skills"]
-	if not _check_shape(doc, required, [], where, errors):
+	if not ContractChecks.shape(doc, required, [], where, errors):
 		return
-	_check_non_empty_string(doc, "actor", where, errors)
-	_check_integer(doc, "floor", 0.0, where, errors)
-	_check_number(doc, "pending_decay", 0.0, DECAY_DEBT_CAP, where, errors)
+	ContractChecks.non_empty_string(doc, "actor", where, errors)
+	ContractChecks.integer(doc, "floor", 0.0, where, errors)
+	ContractChecks.number(doc, "pending_decay", 0.0, DECAY_DEBT_CAP, where, errors)
 	_validate_skill_snapshots(doc, where, errors)
 
 
@@ -774,22 +790,24 @@ func _validate_skill_snapshots(doc: Dictionary, where: String, errors: Array) ->
 	for index in skills.size():
 		var skill_where := "%s.skills[%d]" % [where, index]
 		var snapshot: Variant = skills[index]
-		if not _check_shape(snapshot, ["skill_id", "name", "proficiency"], [], skill_where, errors):
+		if not ContractChecks.shape(
+			snapshot, ["skill_id", "name", "proficiency"], [], skill_where, errors
+		):
 			continue
-		_check_non_empty_string(snapshot, "skill_id", skill_where, errors)
-		_check_non_empty_string(snapshot, "name", skill_where, errors)
-		_check_bounded_string(snapshot, "name", NAME_MAX_LEN, skill_where, errors)
-		_check_number(snapshot, "proficiency", 0.0, INF, skill_where, errors)
+		ContractChecks.non_empty_string(snapshot, "skill_id", skill_where, errors)
+		ContractChecks.non_empty_string(snapshot, "name", skill_where, errors)
+		ContractChecks.bounded_string(snapshot, "name", NAME_MAX_LEN, skill_where, errors)
+		ContractChecks.number(snapshot, "proficiency", 0.0, INF, skill_where, errors)
 
 
 ## The player's answer: where the debt lands, or a request to start the tree
 ## over. `distribution` and `reset` are both optional, which is why they are
-## `_check_shape`'s optional half rather than its required one.
+## `ContractChecks.shape`'s optional half rather than its required one.
 func _validate_decay_distribution(doc: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(doc, ["actor"], ["distribution", "reset"], where, errors):
+	if not ContractChecks.shape(doc, ["actor"], ["distribution", "reset"], where, errors):
 		return
-	_check_non_empty_string(doc, "actor", where, errors)
-	_check_bool(doc, "reset", where, errors)
+	ContractChecks.non_empty_string(doc, "actor", where, errors)
+	ContractChecks.bool_value(doc, "reset", where, errors)
 	_validate_distribution_shares(doc, where, errors)
 	# The two are alternatives; carrying both hides which one the oracle honoured.
 	var shares: Variant = doc.get("distribution", {})
@@ -812,21 +830,14 @@ func _validate_distribution_shares(doc: Dictionary, where: String, errors: Array
 		if typeof(key) != TYPE_STRING or key.is_empty():
 			errors.append("%s.distribution: expected non-empty skill ids" % where)
 			continue
-		_check_number(shares, key, 0.0, INF, "%s.distribution" % where, errors)
-
-
-func _check_bool(doc: Dictionary, key: String, where: String, errors: Array) -> void:
-	if not doc.has(key):
-		return
-	if typeof(doc[key]) != TYPE_BOOL:
-		errors.append("%s.%s: expected a boolean" % [where, key])
+		ContractChecks.number(shares, key, 0.0, INF, "%s.distribution" % where, errors)
 
 
 func _validate_link_message(doc: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(doc, ["type", "seq", "payload"], [], where, errors):
+	if not ContractChecks.shape(doc, ["type", "seq", "payload"], [], where, errors):
 		return
-	_check_enum(doc, "type", LINK_MESSAGE_TYPES, where, errors)
-	_check_integer(doc, "seq", 1.0, where, errors)
+	ContractChecks.enum_value(doc, "type", LINK_MESSAGE_TYPES, where, errors)
+	ContractChecks.integer(doc, "seq", 1.0, where, errors)
 	if not doc.has("payload") or not doc.has("type"):
 		return
 	var payload: Variant = doc["payload"]
@@ -844,144 +855,100 @@ func _validate_link_message(doc: Variant, where: String, errors: Array) -> void:
 			_validate_link_death(payload, payload_where, errors)
 		"refresh":
 			_validate_link_refresh(payload, payload_where, errors)
+		"offer_request":
+			_validate_link_offer_request(payload, payload_where, errors)
+		"offer":
+			_validate_link_offer(payload, payload_where, errors)
+		"offer_choice":
+			_validate_link_offer_choice(payload, payload_where, errors)
 
 
 func _validate_link_hello(payload: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(payload, ["world", "last_ack"], [], where, errors):
+	if not ContractChecks.shape(payload, ["world", "last_ack"], [], where, errors):
 		return
-	_check_non_empty_string(payload, "world", where, errors)
-	_check_integer(payload, "last_ack", 0.0, where, errors)
+	ContractChecks.non_empty_string(payload, "world", where, errors)
+	ContractChecks.integer(payload, "last_ack", 0.0, where, errors)
 
 
 ## A body on the floor fell (C4). Registered as a public doc type too, so
 ## `EventSink.submit_death` validates the payload on the way in rather than
 ## discovering it is off-contract when the socket closes.
 func _validate_link_death(payload: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(payload, ["actor", "floor", "killer", "t_ms"], [], where, errors):
+	if not ContractChecks.shape(payload, ["actor", "floor", "killer", "t_ms"], [], where, errors):
 		return
-	_check_non_empty_string(payload, "actor", where, errors)
-	_check_integer(payload, "floor", 0.0, where, errors)
-	_check_non_empty_string(payload, "killer", where, errors)
-	_check_integer(payload, "t_ms", 0.0, where, errors)
+	ContractChecks.non_empty_string(payload, "actor", where, errors)
+	ContractChecks.integer(payload, "floor", 0.0, where, errors)
+	ContractChecks.non_empty_string(payload, "killer", where, errors)
+	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
 
 
 ## The named floor's document has moved; re-read it (C4).
 func _validate_link_refresh(payload: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(payload, ["floor"], [], where, errors):
+	if not ContractChecks.shape(payload, ["floor"], [], where, errors):
 		return
-	_check_integer(payload, "floor", 0.0, where, errors)
+	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 
 
 func _validate_link_ack(payload: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(payload, ["seq"], [], where, errors):
+	if not ContractChecks.shape(payload, ["seq"], [], where, errors):
 		return
-	_check_integer(payload, "seq", 1.0, where, errors)
+	ContractChecks.integer(payload, "seq", 1.0, where, errors)
 
 
 func _validate_link_grant(payload: Variant, where: String, errors: Array) -> void:
-	if not _check_shape(payload, ["actor", "skill"], [], where, errors):
+	if not ContractChecks.shape(payload, ["actor", "skill"], [], where, errors):
 		return
-	_check_non_empty_string(payload, "actor", where, errors)
+	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	if payload.has("skill"):
 		_validate_skill(payload["skill"], "%s.skill" % where, errors)
 
 
-## Returns true whenever doc is a Dictionary, even if required-key errors were
-## just appended — the bool only gates "safe to keep indexing into doc for
-## further per-key checks," not "doc is a valid document."
-func _check_shape(
-	doc: Variant, required: Array, optional: Array, where: String, errors: Array
-) -> bool:
-	if typeof(doc) != TYPE_DICTIONARY:
-		errors.append("%s: expected an object" % where)
-		return false
-	for key in required:
-		if not doc.has(key):
-			errors.append("%s: missing required key %s" % [where, key])
-	var allowed: Array = required + optional
-	for key in doc.keys():
-		if not key in allowed:
-			errors.append("%s: unexpected key %s" % [where, str(key)])
-	return true
-
-
-func _check_enum(
-	doc: Dictionary, key: String, allowed: Array, where: String, errors: Array
-) -> void:
-	if not doc.has(key):
+## The actor reached a level and wants candidates to pick from (#141).
+func _validate_link_offer_request(payload: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(
+		payload, ["actor", "level", "offer_id", "prefetch"], [], where, errors
+	):
 		return
-	if not doc[key] in allowed:
-		errors.append("%s.%s: %s is not a legal value" % [where, key, str(doc[key])])
+	ContractChecks.non_empty_string(payload, "actor", where, errors)
+	ContractChecks.integer(payload, "level", 1.0, where, errors)
+	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
+	ContractChecks.bool_value(payload, "prefetch", where, errors)
 
 
-func _check_non_empty_string(doc: Dictionary, key: String, where: String, errors: Array) -> void:
-	if not doc.has(key):
+## The candidates one offer_request produced. `exhausted` is true exactly when
+## there are none, so an empty offer reads as an answer rather than a gap.
+func _validate_link_offer(payload: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(
+		payload, ["offer_id", "candidates", "exhausted"], [], where, errors
+	):
 		return
-	var value: Variant = doc[key]
-	if typeof(value) != TYPE_STRING or value.is_empty():
-		errors.append("%s.%s: expected a non-empty string" % [where, key])
-
-
-func _check_bounded_string(
-	doc: Dictionary, key: String, max_len: int, where: String, errors: Array
-) -> void:
-	if not doc.has(key):
+	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
+	ContractChecks.bool_value(payload, "exhausted", where, errors)
+	if not payload.has("candidates"):
 		return
-	var value: Variant = doc[key]
-	if typeof(value) != TYPE_STRING:
-		errors.append("%s.%s: expected a string" % [where, key])
+	var candidates: Variant = payload["candidates"]
+	if typeof(candidates) != TYPE_ARRAY:
+		errors.append("%s.candidates: expected an array" % where)
 		return
-	if value.length() > max_len:
-		errors.append("%s.%s: longer than %d characters" % [where, key, max_len])
-
-
-func _check_string_array(doc: Dictionary, key: String, where: String, errors: Array) -> void:
-	if not doc.has(key):
+	if candidates.size() > MAX_OFFER_CANDIDATES:
+		errors.append("%s.candidates: at most %d candidates" % [where, MAX_OFFER_CANDIDATES])
+	for index in candidates.size():
+		_validate_skill(candidates[index], "%s.candidates[%d]" % [where, index], errors)
+	if typeof(payload.get("exhausted")) != TYPE_BOOL:
 		return
-	var value: Variant = doc[key]
-	if typeof(value) != TYPE_ARRAY:
-		errors.append("%s.%s: expected an array" % [where, key])
+	if payload["exhausted"] != candidates.is_empty():
+		errors.append("%s: exhausted is true exactly when candidates is empty" % where)
+
+
+## Exactly one outcome for an offer: the skill taken, or a decline.
+func _validate_link_offer_choice(payload: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(payload, ["offer_id"], ["skill_id", "declined"], where, errors):
 		return
-	for entry in value:
-		if typeof(entry) != TYPE_STRING or entry.is_empty():
-			errors.append("%s.%s: expected non-empty strings" % [where, key])
-			return
-
-
-func _check_number(
-	doc: Dictionary, key: String, minimum: float, maximum: float, where: String, errors: Array
-) -> void:
-	if not doc.has(key):
+	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
+	ContractChecks.non_empty_string(payload, "skill_id", where, errors)
+	ContractChecks.bool_value(payload, "declined", where, errors)
+	var declined: Variant = payload.get("declined", false)
+	if typeof(declined) != TYPE_BOOL:
 		return
-	var value: Variant = doc[key]
-	if not _is_number(value):
-		errors.append("%s.%s: expected a number" % [where, key])
-		return
-	if value < minimum or value > maximum:
-		errors.append("%s.%s: outside [%s, %s]" % [where, key, str(minimum), str(maximum)])
-
-
-func _check_integer(
-	doc: Dictionary, key: String, minimum: float, where: String, errors: Array
-) -> void:
-	if not doc.has(key):
-		return
-	var value: Variant = doc[key]
-	if not _is_integer(value):
-		errors.append("%s.%s: expected an integer" % [where, key])
-		return
-	if value < minimum:
-		errors.append("%s.%s: below %s" % [where, key, str(minimum)])
-
-
-func _is_number(value: Variant) -> bool:
-	var kind := typeof(value)
-	return kind == TYPE_INT or kind == TYPE_FLOAT
-
-
-func _is_integer(value: Variant) -> bool:
-	if typeof(value) == TYPE_INT:
-		return true
-	if typeof(value) != TYPE_FLOAT:
-		return false
-	return is_equal_approx(value, floor(value))
+	if payload.has("skill_id") == declined:
+		errors.append("%s: names either skill_id or declined, never both and never neither" % where)

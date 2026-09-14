@@ -1,0 +1,9 @@
+{
+  "type": "offer",
+  "seq": 44,
+  "payload": {
+    "offer_id": "1d4a6b90-3f28-4c07-9e55-8a0b6d3c1f72",
+    "candidates": [],
+    "exhausted": true
+  }
+}

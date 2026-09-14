@@ -28,6 +28,7 @@ from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
 from isekai_oracle.floors.service import generate_floor, seed_for_world
@@ -36,7 +37,7 @@ from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.services import backfill_service, credit_service, link_service, stream_service
+from isekai_oracle.services import backfill_service, credit_service, link_service, offer_service, stream_service
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_event
@@ -537,3 +538,154 @@ class TestGrantsReachTheViewer:
         assert (actor, "grant", evolved_id) not in [
             (name, event, payload["skill"]["id"]) for name, event, payload in broadcasts
         ]
+
+
+class TestOfferFrames:
+    """The level-up trio over the socket (#141).
+
+    What matters here is the timing, not the invention: an ``offer_request`` is
+    acked on the frame it arrived on, and the answer rides a later frame the way
+    a refresh does. Blocking the reply on a model call would stall every other
+    frame on the game's one socket (D-SPLIT).
+    """
+
+    @staticmethod
+    def _request_frame(seq: int, actor: str, offer_id: str, *, prefetch: bool = False) -> dict[str, Any]:
+        return {
+            "type": "offer_request",
+            "seq": seq,
+            "payload": {"actor": actor, "level": 3, "offer_id": offer_id, "prefetch": prefetch},
+        }
+
+    async def test_an_offer_request_is_acked_without_waiting_for_the_invention(
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        held = asyncio.Event()
+
+        async def never_returns(*_args: object, **_kwargs: object) -> None:
+            await held.wait()
+
+        monkeypatch.setattr(offer_service, "request_offer", never_returns)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._request_frame(1, actor, "offer:link-1"))
+            reply = await socket.receive_json()
+            held.set()
+
+        assert reply["type"] == "ack"
+        assert reply["payload"]["seq"] == 1
+
+    async def test_a_ready_offer_rides_the_next_frame(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
+        skill = make_skill_doc(None)
+        link_service.mark_offer_ready("offer:link-2", [Skill.model_validate(skill)], exhausted=False)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        offers = [frame for frame in frames if frame["type"] == "offer"]
+        assert [frame["payload"]["offer_id"] for frame in offers] == ["offer:link-2"]
+        assert [candidate["id"] for candidate in offers[0]["payload"]["candidates"]] == [skill["id"]]
+        assert offers[0]["payload"]["exhausted"] is False
+
+    async def test_an_exhausted_offer_is_delivered_too(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
+        """An empty offer is an answer, so the game's canned fallback knows to run."""
+        link_service.mark_offer_ready("offer:link-3", [], exhausted=True)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        offers = [frame for frame in frames if frame["type"] == "offer"]
+        assert [frame["payload"]["exhausted"] for frame in offers] == [True]
+        assert offers[0]["payload"]["candidates"] == []
+
+    async def test_a_ready_offer_is_not_delivered_twice(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        link_service.mark_offer_ready("offer:link-4", [], exhausted=True)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor))
+            assert (await socket.receive_json())["type"] == "ack"
+            assert (await socket.receive_json())["type"] == "offer"
+            await socket.send(_event_frame(2, actor, t_ms=1000))
+            second = await socket.receive_json()
+
+        assert second["type"] == "ack"
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"offer_id": "offer:link-5", "skill_id": "skill:tide-step", "declined": False},
+            {"offer_id": "offer:link-5", "declined": True},
+        ],
+        ids=["chosen", "declined"],
+    )
+    async def test_an_offer_choice_is_acked(
+        self,
+        open_link: Callable[..., LinkSocket],
+        monkeypatch: pytest.MonkeyPatch,
+        payload: dict[str, Any],
+    ) -> None:
+        seen: list[dict[str, Any]] = []
+
+        async def record(_session: object, *, offer_id: str, skill_id: str | None, declined: bool) -> None:
+            seen.append({"offer_id": offer_id, "skill_id": skill_id, "declined": declined})
+
+        monkeypatch.setattr(offer_service, "resolve_offer_choice", record)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send({"type": "offer_choice", "seq": 1, "payload": payload})
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+        assert seen == [
+            {
+                "offer_id": "offer:link-5",
+                "skill_id": payload.get("skill_id"),
+                "declined": payload.get("declined", False),
+            }
+        ]
+
+    async def test_an_offer_choice_naming_both_outcomes_closes_the_socket(
+        self, open_link: Callable[..., LinkSocket]
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(
+                {
+                    "type": "offer_choice",
+                    "seq": 1,
+                    "payload": {"offer_id": "offer:link-6", "skill_id": "skill:tide-step", "declined": True},
+                }
+            )
+            closed = await socket.receive()
+
+        assert closed["type"] == "websocket.close"
+        assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
+
+    async def test_an_offer_from_the_game_is_dropped_rather_than_acted_on(
+        self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """``offer`` only ever flows oracle-to-game, matching ``grant``'s direction rule."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            with caplog.at_level(logging.WARNING, logger="isekai_oracle.api.link"):
+                await socket.send(
+                    {
+                        "type": "offer",
+                        "seq": 1,
+                        "payload": {"offer_id": "offer:link-7", "candidates": [], "exhausted": True},
+                    }
+                )
+                await socket.send(_hello_frame(2))
+                reply = await socket.receive_json()
+
+        assert reply["type"] == "hello"
+        assert "link_unexpected_frame" in caplog.text

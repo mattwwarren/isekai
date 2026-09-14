@@ -45,7 +45,12 @@ from isekai_oracle.invention.model_calls import (
 )
 from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
-from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, InventionJob, JobStatus
+from isekai_oracle.models.invention_job import (
+    RETIRABLE_STATUSES,
+    UNFINISHED_STATUSES,
+    InventionJob,
+    JobStatus,
+)
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
@@ -114,9 +119,9 @@ def crossing_from_json(document: dict[str, Any]) -> MotifCrossing:
     return MotifCrossing(**{**document, "event_ids": tuple(document["event_ids"])})
 
 
-def default_model_client() -> ModelClient:
+def default_model_client(*, request_options: dict[str, object] | None = None) -> ModelClient:
     if settings.oracle_model_mode == "live":
-        return LiveModelClient.from_settings(settings)
+        return LiveModelClient.from_settings(settings, request_options=request_options)
     return RecordedModelClient(allow_by_motif_fallback=settings.oracle_demo_mode)
 
 
@@ -146,7 +151,9 @@ def _band_margin(verdict: BalanceVerdict) -> float:
     return min(high - verdict.delta, verdict.delta - low)
 
 
-async def _enqueue_and_schedule(session: AsyncSession, job: InventionJob) -> UUID:
+async def _enqueue_and_schedule(
+    session: AsyncSession, job: InventionJob, model_client: ModelClient | None = None
+) -> UUID:
     """Persist ``job``, commit so the task's own session can see it, then schedule it.
 
     Commits before scheduling: the task opens its own session, so a job row
@@ -156,19 +163,26 @@ async def _enqueue_and_schedule(session: AsyncSession, job: InventionJob) -> UUI
     await session.commit()
     await session.refresh(job)
 
-    _schedule(job.id)
+    _schedule(job.id, model_client)
     return job.id
 
 
-async def enqueue(session: AsyncSession, crossing: MotifCrossing) -> UUID:
-    """Record the crossing as a queued job and start working it, returning the job id."""
+async def enqueue(session: AsyncSession, crossing: MotifCrossing, model_client: ModelClient | None = None) -> UUID:
+    """Record the crossing as a queued job and start working it, returning the job id.
+
+    ``model_client`` overrides the pipeline's own default for this one job. A
+    level-up offer is the only caller that passes one: its candidates want the
+    non-thinking inference settings, and nothing else about ``_work`` has to
+    know an offer from an ordinary crossing to give them that.
+    """
     job = InventionJob(
         actor=crossing.actor,
         motif_id=crossing.motif_id,
         crossing_json=crossing_to_json(crossing),
         status=JobStatus.QUEUED,
+        offer_id=crossing.offer_id,
     )
-    return await _enqueue_and_schedule(session, job)
+    return await _enqueue_and_schedule(session, job, model_client)
 
 
 async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: SkillFire) -> UUID | None:
@@ -328,20 +342,24 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
                 await session.rollback()
 
 
-def _job_kind(parent_skill_id: str | None, teacher_persona_id: str | None) -> ModelCallKind:
-    """Which of the three pipelines sharing this table produced a job.
+def _job_kind(parent_skill_id: str | None, teacher_persona_id: str | None, offer_id: str | None) -> ModelCallKind:
+    """Which of the four pipelines sharing this table produced a job.
 
-    Derived from the two columns rather than read off a stored kind, the same
+    Derived from the three columns rather than read off a stored kind, the same
     way ``InventionJobBase.parent_skill_id``'s own docstring says the job's kind
     is derived: a second source could disagree with the columns, and nothing
-    would say which was lying. Evolution wins a job that is both, because the
-    lineage is the stronger claim about where the skill came from -- a taught
-    evolution is still an evolution of something.
+    would say which was lying. Evolution wins a job that is more than one,
+    because the lineage is the stronger claim about where the skill came from
+    -- a taught evolution is still an evolution of something -- and a teacher
+    outranks an offer for the same reason: the offer says only *when* the
+    oracle was asked, where the teacher says who the answer came from.
     """
     if parent_skill_id is not None:
         return ModelCallKind.EVOLUTION
     if teacher_persona_id is not None:
         return ModelCallKind.TEACHING
+    if offer_id is not None:
+        return ModelCallKind.OFFER
     return ModelCallKind.INVENTION
 
 
@@ -378,6 +396,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     parent_skill_id = job.parent_skill_id
     teacher_persona_id = job.teacher_persona_id
     teacher_text = job.teacher_text
+    offer_id = job.offer_id
 
     job.status = JobStatus.RUNNING
     await session.commit()
@@ -397,7 +416,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         # ``CallProvenance`` for anything but a live client, so the "an endpoint
         # only appears on a real capture" rule has one home rather than two.
         CallProvenance(
-            kind=_job_kind(parent_skill_id, teacher_persona_id),
+            kind=_job_kind(parent_skill_id, teacher_persona_id, offer_id),
             job_id=job_id,
             client_kind=client_kind,
             motif_id=motif_id,
@@ -412,7 +431,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:
-        judged = _JudgedJob(job_id=job_id, attempts=attempts)
+        judged = _JudgedJob(job_id=job_id, attempts=attempts, prompt_hash=prompt_hash)
         claimed = await _terminate(session, judged, JobStatus.FAILED, error=str(transport_error))
         if claimed:
             LOGGER.info("invention_job_failed", extra=context | {"error": str(transport_error)})
@@ -421,12 +440,18 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         return
 
     outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash, lineage, teacher_persona_id)
+    skill_document = None if outcome.skill is None else outcome.skill.model_dump(mode="json", by_alias=True)
     judged = _JudgedJob(
         job_id=job_id,
         attempts=attempts,
-        response_json={"raw": raw, "document": outcome.document},
+        # ``document`` is the model's raw answer; ``skill`` is the validated,
+        # budget-scaled one. An offer's grant happens later, from the row alone,
+        # and only the second of those is the thing that would be granted.
+        response_json={"raw": raw, "document": outcome.document, "skill": skill_document},
         balance_code=outcome.balance_code,
         balance_delta=outcome.balance_delta,
+        skill_id=None if outcome.skill is None else outcome.skill.id,
+        prompt_hash=prompt_hash,
     )
 
     if outcome.skill is None:
@@ -437,7 +462,11 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             LOGGER.warning("invention_job_claim_lost", extra=context)
         return
 
-    granted = await _grant(session, judged, crossing, outcome.skill, prompt_hash=prompt_hash)
+    if offer_id is not None:
+        await _hold_as_candidate(session, judged, context, offer_id=offer_id, skill_id=outcome.skill.id)
+        return
+
+    granted = await _grant(session, judged, crossing, outcome.skill)
     if granted:
         LOGGER.info(
             "skill_granted",
@@ -574,9 +603,17 @@ class _JudgedJob:
 
     job_id: UUID
     attempts: int
+    prompt_hash: str
+    """The hash the job's own row already carries, gathered here because
+    ``_grant`` copies it onto the ``GrantedSkill`` row it writes. Read by
+    ``_grant`` alone; ``_terminate`` never rewrites the column."""
     response_json: dict[str, Any] | None = None
     balance_code: str | None = None
     balance_delta: float | None = None
+    skill_id: str | None = None
+    """The validated skill's id, for a terminal status that has one without a
+    grant behind it (``offered``). A rejection and a failure leave it ``None``,
+    which is what they persisted before this field existed."""
 
 
 async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatus, *, error: str | None) -> bool:
@@ -599,6 +636,66 @@ async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatu
             response_json=judged.response_json,
             balance_code=judged.balance_code,
             balance_delta=judged.balance_delta,
+            skill_id=judged.skill_id,
+        )
+    )
+    await session.commit()
+    return bool(result.rowcount == 1)
+
+
+async def _hold_as_candidate(
+    session: AsyncSession,
+    judged: _JudgedJob,
+    context: dict[str, Any],
+    *,
+    offer_id: str,
+    skill_id: str,
+) -> None:
+    """Stop a level-up candidate at ``offered`` instead of granting it (#141).
+
+    The skill is invented, validated and balanced by this point -- it is simply
+    not the player's yet, and writing all three candidates into the ledger
+    before they picked one is exactly what an offer exists to avoid.
+
+    Unless the player already answered. ``_terminate`` is a compare-and-swap on
+    ``running``, so a candidate the choice retired while this job was inside its
+    model call cannot be promoted -- but the answer it finally gave still has to
+    land somewhere, or a straggler is the one call in the pipeline with no
+    record of what it cost. ``_record_declined_straggler`` writes that answer
+    onto the row it already occupies, without reviving it.
+    """
+    if await _terminate(session, judged, JobStatus.OFFERED, error=None):
+        LOGGER.info(
+            "invention_offer_candidate_ready",
+            extra=context | {"offer_id": offer_id, "skill_id": skill_id},
+        )
+    elif await _record_declined_straggler(session, judged):
+        LOGGER.info(
+            "invention_offer_candidate_declined",
+            extra=context | {"offer_id": offer_id, "skill_id": skill_id},
+        )
+    else:
+        LOGGER.warning("invention_job_claim_lost", extra=context)
+
+
+async def _record_declined_straggler(session: AsyncSession, judged: _JudgedJob) -> bool:
+    """Keep a late candidate's answer on the ``declined`` row it landed on. Returns whether it did.
+
+    Deliberately not a status transition: ``declined`` is where the player's
+    choice put this row and where it stays. Guarded on that status rather than
+    written blindly, so a row that moved on for some *other* reason -- a
+    redrive's reclaim, say -- still reads as a lost claim instead of being
+    quietly overwritten.
+    """
+    result = await session.execute(
+        update(InventionJob)
+        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == JobStatus.DECLINED)
+        .values(
+            attempts=judged.attempts,
+            response_json=judged.response_json,
+            balance_code=judged.balance_code,
+            balance_delta=judged.balance_delta,
+            skill_id=judged.skill_id,
         )
     )
     await session.commit()
@@ -606,12 +703,22 @@ async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatu
 
 
 async def _grant(
-    session: AsyncSession, judged: _JudgedJob, crossing: MotifCrossing, skill: Skill, *, prompt_hash: str
+    session: AsyncSession,
+    judged: _JudgedJob,
+    crossing: MotifCrossing,
+    skill: Skill,
+    *,
+    from_status: JobStatus = JobStatus.RUNNING,
 ) -> bool:
     """Write the skill row and the job's ``granted`` status in one transaction, if the claim still holds.
 
     The job update is the same compare-and-swap ``_terminate`` uses: it lands
-    only ``WHERE status = 'running'``. Checking that *before* adding the
+    only ``WHERE status = from_status``. ``from_status`` is ``running`` for the
+    pipeline's own grant and ``offered`` for a level-up candidate the player
+    just chose -- one writer either way, so a second grant of the same
+    candidate finds the row already moved on and writes nothing.
+
+    Checking that *before* adding the
     ``GrantedSkill`` row -- and rolling back instead of committing when it
     affects zero rows -- is what makes a stolen claim safe here. A skill
     nobody can trace back to a granted job, or a job claiming a grant with no
@@ -621,7 +728,7 @@ async def _grant(
     """
     result = await session.execute(
         update(InventionJob)
-        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == JobStatus.RUNNING)
+        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == from_status)
         .values(
             status=JobStatus.GRANTED,
             skill_id=skill.id,
@@ -643,7 +750,7 @@ async def _grant(
             skill_json=skill.model_dump(mode="json", by_alias=True),
             motif_id=crossing.motif_id,
             crossing_json=crossing_to_json(crossing),
-            prompt_hash=prompt_hash,
+            prompt_hash=judged.prompt_hash,
         )
     )
     await session.commit()
@@ -666,6 +773,68 @@ async def _grant(
             {"actor": crossing.actor, "skill": skill.model_dump(mode="json", by_alias=True)},
         )
     return True
+
+
+async def grant_offer_candidate(session: AsyncSession, job: InventionJob) -> bool:
+    """Write the skill an ``offered`` candidate holds, if this call is the one that claims it.
+
+    Everything the grant needs is on the row: a level-up choice can arrive on a
+    connection opened after a restart, so rebuilding from the job is the only
+    construction that always works -- the same reason ``_prompt_input_for``
+    rebuilds its prompt from the crossing rather than from live state. Returns
+    whether this call granted; a second call for the same candidate does not.
+    """
+    document = (job.response_json or {}).get("skill")
+    if document is None or job.prompt_hash is None:
+        LOGGER.warning(
+            "offer_candidate_unusable",
+            extra={**get_logging_context(), "job_id": str(job.id), "offer_id": job.offer_id},
+        )
+        return False
+
+    judged = _JudgedJob(
+        job_id=job.id,
+        attempts=job.attempts,
+        prompt_hash=job.prompt_hash,
+        response_json=job.response_json,
+        balance_code=job.balance_code,
+        balance_delta=job.balance_delta,
+    )
+    return await _grant(
+        session,
+        judged,
+        crossing_from_json(job.crossing_json),
+        Skill.model_validate(document),
+        from_status=JobStatus.OFFERED,
+    )
+
+
+async def decline_offer_candidate(session: AsyncSession, job_id: UUID) -> bool:
+    """Retire one candidate the player did not take. Returns whether this call retired it."""
+    return await decline_offer_candidates(session, [job_id]) == 1
+
+
+async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID]) -> int:
+    """Retire every one of these candidates in one statement. Returns how many actually retired.
+
+    One ``UPDATE ... WHERE id IN (...) AND status IN (...)`` instead of N
+    sequential compare-and-swaps, since a level-up offer's losers all retire
+    together.
+
+    The ``IN`` over ``RETIRABLE_STATUSES`` rather than ``= 'offered'`` is what
+    makes the batch, not its caller, the authority on which rows may retire: a
+    candidate read as ``running`` can commit ``offered`` between that read and
+    this statement, and both are retirable, so the transition lands either way.
+    An already-terminal row is excluded by the same clause, so passing one
+    costs a filtered row rather than an overwritten verdict.
+    """
+    result = await session.execute(
+        update(InventionJob)
+        .where(col(InventionJob.id).in_(job_ids), col(InventionJob.status).in_(sorted(RETIRABLE_STATUSES)))
+        .values(status=JobStatus.DECLINED, error=None)
+    )
+    await session.commit()
+    return int(result.rowcount)
 
 
 async def _prompt_input_for(

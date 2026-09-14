@@ -37,6 +37,23 @@ BY_MOTIF_DIRNAME = "by_motif"
 
 LOGGER = logging.getLogger(__name__)
 
+NON_THINKING_MODEL_OPTIONS: dict[str, object] = {
+    "max_tokens": 256,
+    "top_p": 0.8,
+    "top_k": 20,
+    "presence_penalty": 1.5,
+    "chat_template_kwargs": {"enable_thinking": False},
+}
+"""The Qwen3.8 non-thinking settings, for a call that does not need a long chain
+of thought: a spoken NPC line, and a level-up offer candidate.
+
+Here rather than in either service that uses it. ``services/conversation_service``
+imports ``invention.service``, so an offer service reaching the other way for
+this constant would close an import cycle; this module is the leaf both already
+depend on. Skill invention and motif mining keep the configuration meant for
+them.
+"""
+
 _SECTION_START = f"## {MOTIF_SECTION_HEADING}\n"
 _SECTION_END = "\n## "
 _MOTIF_ID = re.compile(r'"id":\s*"([^"]+)"')

@@ -7,7 +7,17 @@ that back into a terminal status (D-TEMPLATE).
 
 Not in ``db/LOCK_ORDER.md``: every touch is a single ``SELECT ... FOR UPDATE``
 by primary key, never part of a sorted multi-key batch, so a job row cannot be
-half of a circular wait.
+half of a circular wait -- except ``offer_service.resolve_offer_choice``'s
+batch retirement of a level-up offer's losing candidates (#141), which is
+exempt for a narrower reason: two batches for the same ``offer_id`` can never
+both run. ``pg_advisory_xact_lock(hashtext(offer_id))`` only ever protects the
+read that decides whether the offer is already resolved -- it releases at the
+first caller's own commit, before that caller's batch ``UPDATE`` runs -- but a
+grant is visible to every later reader the instant it commits, so a second
+caller that acquires the lock next always finds the resolved state and
+returns before reaching its own batch. Nothing else on this table may batch on
+that reasoning -- only a call guarded by that same resolved-state check is
+covered.
 """
 
 from __future__ import annotations
@@ -28,10 +38,29 @@ class JobStatus(enum.StrEnum):
     GRANTED = "granted"
     REJECTED = "rejected"
     FAILED = "failed"
+    OFFERED = "offered"
+    """Validated and balanced, but held as a level-up candidate rather than
+    written into the ledger: the player has not chosen it yet (#141). Terminal
+    for the pipeline -- ``offered -> granted`` and ``offered -> declined`` are
+    the choice's own transitions, not the job's."""
+    DECLINED = "declined"
 
 
-TERMINAL_STATUSES = frozenset({JobStatus.GRANTED, JobStatus.REJECTED, JobStatus.FAILED})
+TERMINAL_STATUSES = frozenset(
+    {JobStatus.GRANTED, JobStatus.REJECTED, JobStatus.FAILED, JobStatus.OFFERED, JobStatus.DECLINED}
+)
 UNFINISHED_STATUSES = frozenset({JobStatus.QUEUED, JobStatus.RUNNING})
+
+RETIRABLE_STATUSES = UNFINISHED_STATUSES | {JobStatus.OFFERED}
+"""Every status a level-up decline may retire (#141).
+
+Wider than ``offered`` on purpose: a candidate still queued or mid-model-call
+when the player answers has nothing left to be offered *to*, and one left
+unfinished would validate afterwards and land at ``offered`` permanently --
+a status no later choice reaches and ``_RESOLVED_STATUSES`` does not count as
+resolved. The already-terminal statuses are absent for the opposite reason: a
+rejection or a failure is a verdict the pipeline already reached, and a decline
+is not entitled to rewrite it."""
 
 
 class InventionJobBase(SQLModel):
@@ -71,6 +100,11 @@ class InventionJobBase(SQLModel):
     from the floor: the floor document can be backfilled out from under a
     running job, and a prompt that rebuilt differently would not find its
     recorded capture."""
+    offer_id: str | None = Field(default=None, nullable=True, index=True)
+    """The level-up offer this job is a candidate for (#141), or ``None`` for a
+    job a real crossing produced. Indexed because the collection loop and the
+    choice both read every candidate of one offer, which is the only way this
+    column is ever queried."""
     parent_skill_id: str | None = Field(default=None, nullable=True)
     """The skill this job evolves, or ``None`` for a first-generation grant (A6).
 

@@ -16,7 +16,12 @@ import httpx
 import pytest
 
 from isekai_oracle.core.config import Settings
-from isekai_oracle.invention.client import FixtureMissingError, LiveModelClient, RecordedModelClient
+from isekai_oracle.invention.client import (
+    NON_THINKING_MODEL_OPTIONS,
+    FixtureMissingError,
+    LiveModelClient,
+    RecordedModelClient,
+)
 from isekai_oracle.invention.prompt import build_prompt
 from isekai_oracle.tests.helpers.invention import make_prompt_input
 
@@ -210,3 +215,32 @@ class TestLiveModelClient:
         assert captured["json"]["messages"] == [{"role": "user", "content": PROMPT}]
         assert captured["json"]["max_tokens"] == 256
         assert captured["json"]["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+class TestNonThinkingModelOptions:
+    """The one bundle two callers share: conversation turns and level-up offers.
+
+    It lives on the leaf client module rather than in either service, because a
+    second copy is a second thing to retune -- and because ``offer_service``
+    cannot import ``conversation_service`` without closing an import cycle
+    through ``invention.service``.
+    """
+
+    def test_it_turns_thinking_off(self) -> None:
+        assert NON_THINKING_MODEL_OPTIONS["chat_template_kwargs"] == {"enable_thinking": False}
+
+    def test_a_client_built_from_settings_carries_it(self) -> None:
+        settings = Settings(ORACLE_MODEL_BASE_URL="http://192.0.2.10:1234/v1")
+
+        client = LiveModelClient.from_settings(settings, request_options=NON_THINKING_MODEL_OPTIONS)
+
+        assert client.request_options["chat_template_kwargs"] == {"enable_thinking": False}
+
+    def test_the_client_copies_it_rather_than_holding_the_shared_dict(self) -> None:
+        """A per-call mutation must not retune every other caller's inference."""
+        settings = Settings(ORACLE_MODEL_BASE_URL="http://192.0.2.10:1234/v1")
+
+        client = LiveModelClient.from_settings(settings, request_options=NON_THINKING_MODEL_OPTIONS)
+        client.request_options["max_tokens"] = 1
+
+        assert NON_THINKING_MODEL_OPTIONS["max_tokens"] != 1

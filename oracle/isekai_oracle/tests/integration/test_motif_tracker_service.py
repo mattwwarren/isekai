@@ -29,7 +29,7 @@ from isekai_oracle.motifs.engine import MotifEngine, replay
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker
 from isekai_oracle.services import actor_window_service
-from isekai_oracle.services.motif_tracker_service import highest_crossed, load_all, write_through
+from isekai_oracle.services.motif_tracker_service import highest_crossed, load_all, top_scored, write_through
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.integration.conftest import ForUpdateCounter
 
@@ -533,3 +533,60 @@ class TestHighestCrossed:
         await self._pair(session, npc, "npc_motif", 7.0, crossed=True)
 
         assert await highest_crossed(session, npc) == ("npc_motif", 7.0)
+
+
+class TestTopScored:
+    """What a level-up offer picks candidates from (#141).
+
+    Deliberately not ``highest_crossed`` with a bigger limit: an offer lowers
+    the bar to *anything the actor has been doing*, crossed or not, where a
+    taught skill's provenance still requires a motif somebody genuinely crossed.
+    """
+
+    @staticmethod
+    async def _pair(session: AsyncSession, actor: str, motif_id: str, score: float, *, crossed: bool) -> None:
+        session.add(MotifTrackerState(actor=actor, motif_id=motif_id, score=score, last_hit_t=1, crossed=crossed))
+        await session.commit()
+
+    @pytest.mark.asyncio
+    async def test_it_returns_uncrossed_pairs_too(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await self._pair(session, actor, "still_climbing", 3.0, crossed=False)
+
+        assert await top_scored(session, actor, 3) == [("still_climbing", 3.0)]
+        assert await highest_crossed(session, actor) is None
+
+    @pytest.mark.asyncio
+    async def test_it_orders_by_score_then_id(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        actor = actor_factory()
+        await self._pair(session, actor, "b_motif", 5.0, crossed=False)
+        await self._pair(session, actor, "a_motif", 5.0, crossed=True)
+        await self._pair(session, actor, "loudest", 9.0, crossed=False)
+
+        assert await top_scored(session, actor, 3) == [("loudest", 9.0), ("a_motif", 5.0), ("b_motif", 5.0)]
+
+    @pytest.mark.asyncio
+    async def test_it_respects_the_limit(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        actor = actor_factory()
+        for index in range(5):
+            await self._pair(session, actor, f"motif_{index}", float(index), crossed=False)
+
+        assert await top_scored(session, actor, 2) == [("motif_4", 4.0), ("motif_3", 3.0)]
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_rows_has_nothing_to_offer(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        assert await top_scored(session, actor_factory(), 3) == []
+
+    @pytest.mark.asyncio
+    async def test_it_is_scoped_to_the_actor_it_names(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        mine, theirs = actor_factory(), actor_factory()
+        await self._pair(session, theirs, "their_motif", 50.0, crossed=False)
+        await self._pair(session, mine, "my_motif", 1.0, crossed=False)
+
+        assert await top_scored(session, mine, 3) == [("my_motif", 1.0)]

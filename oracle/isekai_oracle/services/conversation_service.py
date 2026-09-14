@@ -20,7 +20,12 @@ from isekai_oracle.contract.floor import Floor
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.client import LiveModelClient, ModelClient, RecordedModelClient
+from isekai_oracle.invention.client import (
+    NON_THINKING_MODEL_OPTIONS,
+    LiveModelClient,
+    ModelClient,
+    RecordedModelClient,
+)
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
 from isekai_oracle.invention.prompt import ConversationPromptInput, build_conversation_prompt
 from isekai_oracle.models.conversation_turn import ConversationTurn, ConversationTurnStatus
@@ -30,16 +35,6 @@ MAX_MESSAGE_LENGTH = 500
 MAX_RESPONSE_LENGTH = 800
 MAX_HISTORY_TURNS = 8
 CONVERSATION_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "conversation"
-# A spoken line does not need a long chain of thought. These are the Qwen3.8
-# non-thinking settings, kept on the conversation client only: skill invention
-# and motif mining still retain the model configuration meant for those jobs.
-CONVERSATION_MODEL_OPTIONS: dict[str, object] = {
-    "max_tokens": 256,
-    "top_p": 0.8,
-    "top_k": 20,
-    "presence_penalty": 1.5,
-    "chat_template_kwargs": {"enable_thinking": False},
-}
 
 
 class ConversationInputError(ValueError):
@@ -81,7 +76,7 @@ class ConversationInput:
 def default_model_client() -> ModelClient:
     """Use the same live/recorded switch as invention, with its own captures."""
     if settings.oracle_model_mode == "live":
-        return LiveModelClient.from_settings(settings, request_options=CONVERSATION_MODEL_OPTIONS)
+        return LiveModelClient.from_settings(settings, request_options=NON_THINKING_MODEL_OPTIONS)
     return RecordedModelClient(directory=CONVERSATION_FIXTURE_DIR)
 
 
