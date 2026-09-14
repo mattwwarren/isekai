@@ -325,7 +325,7 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 			if floor_state.is_spawn_dead(floor_index, full_id):
 				continue
 			if hostile:
-				spawn_enemy(at, int(spawn["telegraph_tier"]), full_id)
+				spawn_enemy(at, int(spawn["telegraph_tier"]), full_id, String(spawn["archetype"]))
 				continue
 			_spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id, rumor_pool)
 
@@ -892,13 +892,16 @@ func _spawn_player_node(peer_id: int) -> PlayerActor:
 ## ones; a bare arena still stays bare. `actor_id` is optional so a floor can
 ## name a body after the room it stands in — which is how a suite asks for one
 ## room's spawns without re-deriving the embedding to find them by position.
-func spawn_enemy(at: Vector2, tier: int = 0, actor_id: String = "") -> Actor:
+## `archetype` is optional too — a miniboss event carries none — and left
+## empty falls back to the break banner's own "NPC" default.
+func spawn_enemy(at: Vector2, tier: int = 0, actor_id: String = "", archetype: String = "") -> Actor:
 	if not is_multiplayer_authority():
 		return null
 	var enemy: EnemySquare = load(ENEMY_SCENE).instantiate()
 	enemy.actor_id = _resolve_actor_id("enemy:hollow", actor_id)
 	enemy.disposition = -1.0
 	enemy.tier = tier
+	enemy.archetype = archetype
 	enemy.position = at
 	actors.add_child(enemy, true)
 	return enemy
@@ -938,7 +941,9 @@ func _spawn_boss(at: Vector2, boss: Dictionary) -> Actor:
 	# up because the player walked past on the way somewhere else.
 	if floor_state.is_spawn_dead(floor_index, BOSS_ACTOR_ID):
 		return null
-	var enemy := spawn_enemy(at, int(boss["telegraph_tier"]) + BOSS_TIER_BONUS, BOSS_ACTOR_ID)
+	var enemy := spawn_enemy(
+		at, int(boss["telegraph_tier"]) + BOSS_TIER_BONUS, BOSS_ACTOR_ID, String(boss["archetype"])
+	)
 	if enemy == null:
 		return null
 	enemy.hp_max = float(boss["hp_max"])

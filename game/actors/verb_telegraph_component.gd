@@ -239,7 +239,7 @@ func _announce_break() -> void:
 ## something to give up on the way out — and the rumor it gave up is what
 ## distinguishes the two, on its own second line.
 func _break_text() -> String:
-	var who := "NPC" if _actor.persona_name.is_empty() else _actor.persona_name
+	var who := _who()
 	var line := ""
 	match _actor.will_break_state:
 		SocialParams.YIELD_STATE:
@@ -253,6 +253,20 @@ func _break_text() -> String:
 	if _actor.last_extracted_rumor_text.is_empty():
 		return line
 	return '%s\n"%s"' % [line, _actor.last_extracted_rumor_text]
+
+
+## Who the banner names: a persona's own name first, then an ordinary
+## hostile's floor-document archetype ("husk" -> "Husk") — most hostiles carry
+## no persona, so without this every one of them read as "NPC" — and only
+## "NPC" once neither is known.
+func _who() -> String:
+	if not _actor.persona_name.is_empty():
+		return _actor.persona_name
+	if _actor is EnemySquare:
+		var archetype := (_actor as EnemySquare).archetype
+		if not archetype.is_empty():
+			return archetype.capitalize()
+	return "NPC"
 
 
 func _spawn_break_marker() -> void:

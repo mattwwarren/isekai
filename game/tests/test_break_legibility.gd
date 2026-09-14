@@ -115,6 +115,19 @@ func test_a_persona_less_body_still_announces_its_break() -> void:
 	assert_object(_banner_label("%s yields" % _ANONYMOUS_NAME)).is_not_null()
 
 
+## Most hostiles on a floor carry no persona at all (`persona_id: null` is the
+## norm) but do carry a floor-document archetype — the ticket's own literal
+## examples ("Husk flees", "Pikeman yields") name that, not a persona.
+func test_a_persona_less_hostile_with_a_known_archetype_names_it_in_the_banner() -> void:
+	_enemy.persona_name = ""
+	_enemy.archetype = "husk"
+	_drive_break("persuade", -0.5)
+
+	await _settle()
+
+	assert_object(_banner_label("Husk yields")).is_not_null()
+
+
 func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> void:
 	_drive_break("persuade", -0.5)
 	await _settle()
