@@ -1,0 +1,280 @@
+extends GdUnitTestSuite
+
+# A break already moved real state — will resets, the square changes what it is
+# doing, a broken hostile pays XP — and until this ticket none of that had a
+# reading. The will bar shrinking and a 700ms ring were the whole account, and
+# neither of them says *which* decision emptying the bar turned into.
+#
+# Two visuals answer that here, and they are deliberately different shapes. The
+# banner is an announcement: it names the state and the verb once, for two
+# seconds, and then it is gone. The marker is a status: it says "this body is
+# still yielded" for as long as that is true, which is a lifetime no other
+# telegraph visual has — every sibling frees itself on a fixed duration.
+#
+# Both hang off the *target's* `VerbTelegraphComponent`, like every other
+# receiving-end channel, and both are driven by diffing a replicated field
+# rather than by a signal at the resolution site (D-AUTH): a break resolves on
+# the authority, and the banner has to be drawn on every peer.
+
+## The exact line each break state must float, kept apart from
+## `VerbTelegraphComponent`'s own templates so a reworded banner fails this
+## suite instead of grading itself against its own mistake.
+const _EXPECTED_BANNERS := {
+	"yield": "Vaine yields",
+	"flee": "Vaine flees",
+	"extract": "Vaine flees",
+	"betray": "Vaine betrays",
+	"follow": "Vaine follows you",
+}
+## What the banner reads when the broken body has no persona to name.
+const _ANONYMOUS_NAME := "NPC"
+
+var _player: PlayerActor
+var _enemy: EnemySquare
+
+
+func before_test() -> void:
+	EventSink.clear()
+	HitStop.reset()
+	DamageNumbers.clear()
+	_player = auto_free(TestSupport.make_player())
+	add_child(_player)
+	_enemy = auto_free(TestSupport.make_enemy("enemy:test")) as EnemySquare
+	add_child(_enemy)
+	_enemy.set_physics_process(false)
+	_enemy.persona_name = "Vaine"
+	_enemy.global_position = _player.global_position + Vector2(40.0, 0.0)
+
+
+func after_test() -> void:
+	EventSink.clear()
+	HitStop.reset()
+	DamageNumbers.clear()
+
+
+## One row per break state, each tipped by the verb that produces it. Extract
+## and flee share a template on purpose — extract *is* flee, taken by a square
+## that had something to give up on the way out — and the rumor line is what
+## separates them (see the next case).
+func test_break_banner_names_state_and_verb_per_break_state() -> void:
+	_drive_break("persuade", -0.5)
+	await _settle()
+	_assert_banner("yield", "persuade")
+
+	await _rearm()
+	_enemy.hp = _enemy.hp_max * 0.4
+	_drive_break("intimidate", -0.5)
+	await _settle()
+	_assert_banner("flee", "intimidate")
+
+	await _rearm()
+	_enemy.rumors.assign([_rumor()])
+	_drive_break("intimidate", -0.5)
+	await _settle()
+	_assert_banner("extract", "intimidate")
+
+	await _rearm()
+	_drive_break("deceive", -0.5)
+	await _settle()
+	_assert_banner("betray", "deceive")
+
+	await _rearm()
+	_drive_follow()
+	await _settle()
+	_assert_banner("follow", "soothe")
+
+
+func test_extract_banner_includes_the_rumors_own_text() -> void:
+	_enemy.rumors.assign([_rumor()])
+	_drive_break("intimidate", -0.5)
+
+	await _settle()
+
+	assert_str(_enemy.will_break_state).is_equal("extract")
+	var label := _banner_label(_EXPECTED_BANNERS["extract"])
+	(
+		assert_object(label)
+		. override_failure_message("an extract floated no banner at all")
+		. is_not_null()
+	)
+	(
+		assert_str(label.text)
+		. override_failure_message("what was extracted is the whole point of the extract branch")
+		. contains(str(_rumor()["text"]))
+	)
+
+
+## An anonymous body still gets a banner — the state is what the reading is
+## about, and most bodies on a floor carry no persona.
+func test_a_persona_less_body_still_announces_its_break() -> void:
+	_enemy.persona_name = ""
+	_drive_break("persuade", -0.5)
+
+	await _settle()
+
+	assert_object(_banner_label("%s yields" % _ANONYMOUS_NAME)).is_not_null()
+
+
+func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> void:
+	_drive_break("persuade", -0.5)
+	await _settle()
+	(
+		assert_object(_telegraph().active_break_marker())
+		. override_failure_message("a yielded body has to keep saying so, not say it once")
+		. is_not_null()
+	)
+
+	await _rearm()
+	_drive_follow()
+	await _settle()
+	(
+		assert_object(_telegraph().active_break_marker())
+		. override_failure_message("a follower is a standing state, same as a yield")
+		. is_not_null()
+	)
+
+
+## Flee, extract and betray are all bodies on their way somewhere else. A
+## standing marker on one would read as an affordance the player does not have.
+func test_intimidate_flee_and_deceive_betray_spawn_no_marker() -> void:
+	_enemy.hp = _enemy.hp_max * 0.4
+	_drive_break("intimidate", -0.5)
+	await _settle()
+	assert_str(_enemy.will_break_state).is_equal("flee")
+	assert_object(_telegraph().active_break_marker()).is_null()
+
+	await _rearm()
+	_drive_break("deceive", -0.5)
+	await _settle()
+	assert_str(_enemy.will_break_state).is_equal("betray")
+	assert_object(_telegraph().active_break_marker()).is_null()
+
+
+func test_the_break_marker_is_freed_once_the_break_expires() -> void:
+	_drive_break("persuade", -0.5)
+	await _settle()
+	assert_object(_telegraph().active_break_marker()).is_not_null()
+
+	_enemy.will_break_until_ms = Time.get_ticks_msec() - 1
+
+	await _settle()
+
+	(
+		assert_object(_telegraph().active_break_marker())
+		. override_failure_message("the marker belongs to the break and does not outlive it")
+		. is_null()
+	)
+
+
+## The stamp is what the banner's second line reads, so a rumor extracted by one
+## break must not still be hanging off the body when an unrelated one lands.
+func test_last_extracted_rumor_text_clears_on_a_non_extract_break() -> void:
+	_enemy.rumors.assign([_rumor()])
+	_drive_break("intimidate", -0.5)
+
+	assert_str(_enemy.will_break_state).is_equal("extract")
+	assert_str(_enemy.last_extracted_rumor_text).is_equal(str(_rumor()["text"]))
+
+	await _rearm()
+	_enemy.rumors.clear()
+	_drive_break("persuade", -0.5)
+
+	assert_str(_enemy.will_break_state).is_equal("yield")
+	(
+		assert_str(_enemy.last_extracted_rumor_text)
+		. override_failure_message("a stale rumor line must not survive into a later break")
+		. is_empty()
+	)
+
+
+func _telegraph() -> VerbTelegraphComponent:
+	return _enemy.verb_telegraph_component
+
+
+func _assert_banner(state: String, verb: String) -> void:
+	assert_str(_enemy.will_break_state).is_equal(state)
+	var expected: String = _EXPECTED_BANNERS[state]
+	var label := _banner_label(expected)
+	(
+		assert_object(label)
+		. override_failure_message("a %s break floated no banner naming it" % state)
+		. is_not_null()
+	)
+	TestSupport.assert_color(
+		self,
+		label.get_theme_color("font_color"),
+		_enemy.feedback_params.social_color(verb),
+		"a %s banner reads in %s's own colour" % [state, verb]
+	)
+
+
+## Matched by prefix rather than by equality: extract's banner carries the rumor
+## on a second line, and every other state's is the whole text.
+func _banner_label(expected: String) -> Label:
+	for label in DamageNumbers.live_labels():
+		if label.text.begins_with(expected):
+			return label
+	return null
+
+
+## Leaves the target one point of will short of breaking, so a single resolve is
+## what tips it.
+func _drive_break(verb: String, disposition: float) -> void:
+	_reset_caster()
+	_enemy.disposition = disposition
+	_enemy.will = 1.0
+	_player.verb_controller.resolve(verb, {"target": _enemy})
+
+
+## Soothe never spends will, so following is reached by grinding disposition up
+## to the threshold rather than by one tipping resolve.
+func _drive_follow() -> void:
+	var threshold := _player.verb_controller.social_params.follow_disposition_threshold
+	_enemy.disposition = 0.0
+	var attempts := 0
+	while _enemy.disposition < threshold and attempts < 40:
+		_reset_caster()
+		_player.verb_controller.resolve("soothe", {"target": _enemy})
+		attempts += 1
+
+
+## Back to an unbroken square, *and* the frames the telegraph component needs to
+## notice the reset. The announcement fires on a deadline that rose, so a case
+## that drove a 30s yield would silently swallow the next case's shorter 12s
+## flee if the component never saw the deadline go back to zero in between —
+## which is exactly what `EnemySquare._leave_break_state()` does in play.
+func _rearm() -> void:
+	_reset_caster()
+	_enemy.hp = _enemy.hp_max
+	_enemy.will = _enemy.will_max
+	_enemy.disposition = -1.0
+	_enemy.will_break_state = ""
+	_enemy.will_break_until_ms = 0
+	_enemy.dialogue_affordance_open = false
+	_enemy.last_social_at_ms = 0
+	_enemy.rumors.clear()
+	DamageNumbers.clear()
+	await _settle()
+
+
+func _reset_caster() -> void:
+	_player.stamina_component.reset()
+	_player.cooldowns.clear()
+
+
+func _rumor() -> Dictionary:
+	return {
+		"id": "rumor:0:0",
+		"about": "floor",
+		"subject": "0",
+		"text": "the warden keeps the third key",
+	}
+
+
+## Three frames, the same wait `test_social_rings.gd` uses: the telegraph
+## component diffs its fields in its own `_process`, which runs after the
+## actor's.
+func _settle() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
