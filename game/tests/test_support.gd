@@ -186,6 +186,29 @@ static func assert_color(
 	)
 
 
+## The suite-wide teardown invariant (#151): the viewport's input-handled flag
+## is process-wide (Godot's, not gdUnit4's) and is only cleared by the next real
+## `Viewport.push_input()` — a suite that reaches a handler directly, calling
+## `_unhandled_input()`/`_gui_input()` rather than routing through
+## `push_input()` as `ui/`'s thirteen `set_input_as_handled()` call sites can be
+## driven either way, leaves it set for whichever suite gdUnit4's
+## directory-order scan runs next (#145, #164). One inert event through the same
+## path puts it back the way the engine would. Call this as the last line of
+## every suite's `after_test()`.
+##
+## Takes the calling suite for the reason `assert_color` does: the assertion
+## methods are instance methods on `GdUnitTestSuite`, which this class does not
+## extend.
+static func assert_input_flag_clear(suite: GdUnitTestSuite) -> void:
+	suite.get_viewport().push_input(InputEventAction.new())
+	(
+		suite
+		. assert_bool(suite.get_viewport().is_input_handled())
+		. override_failure_message("left the viewport's input-handled flag set for the next suite")
+		. is_false()
+	)
+
+
 static func make_movement_component() -> MovementComponent:
 	var component := MovementComponent.new()
 	component.movement_params = MovementParams.new()
