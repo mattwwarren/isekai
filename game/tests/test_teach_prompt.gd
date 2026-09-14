@@ -124,6 +124,31 @@ func test_teach_prompt_does_not_show_on_flee_or_betray() -> void:
 	assert_bool(_prompt.visible).is_false()
 
 
+## Another gate `nearest_conversation_target()` and the break state alone both
+## miss: `PlayerActor.open_conversation()` also refuses while
+## `arena.turn_controller.is_combat_for()` is true, so T is a no-op the moment
+## a second hostile keeps the fight open — even once this NPC has yielded.
+func test_teach_prompt_hides_during_combat_even_once_an_npc_yields() -> void:
+	_arena.turn_controller.enabled = true
+	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:hostile", Vector2(40.0, 0.0)))
+	_break_npc_into("persuade")
+	assert_str(_npc.will_break_state).is_equal("yield")
+	_arena.turn_controller.begin_battle(_player)
+	(
+		assert_bool(_arena.turn_controller.is_combat_for(_player))
+		. override_failure_message("the hostile square has to still be fighting for this case to mean anything")
+		. is_true()
+	)
+
+	_prompt._process(0.0)
+
+	(
+		assert_bool(_prompt.visible)
+		. override_failure_message("T is a no-op mid-battle; the prompt must not say otherwise")
+		. is_false()
+	)
+
+
 func _break_npc_into(verb: String) -> void:
 	_reset_caster()
 	_npc.disposition = -0.5

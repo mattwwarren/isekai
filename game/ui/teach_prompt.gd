@@ -7,11 +7,14 @@ extends Control
 ##
 ## What it must never do is advertise a key that does nothing. T routes through
 ## `PlayerActor.open_conversation()`, which reaches only a persona-bearing
-## `NPCSquare` inside `ConversationFlow.CONVERSATION_RANGE_PX` — so this asks
-## `nearest_conversation_target()` itself rather than re-deriving the
-## eligibility, and then adds the one thing that query does not care about: that
-## the body is standing broken rather than fighting or leaving. A bare hostile
-## square can yield all it likes; T can never reach it, and so neither can this.
+## `NPCSquare` inside `ConversationFlow.CONVERSATION_RANGE_PX`, and refuses
+## outright while `PlayerActor.can_open_conversation()` says combat is still
+## open — so this asks `nearest_conversation_target()` and
+## `can_open_conversation()` itself rather than re-deriving that eligibility,
+## and then adds the one thing neither query cares about: that the body is
+## standing broken rather than fighting or leaving. A bare hostile square can
+## yield all it likes; T can never reach it, and so neither can this. Nor can
+## it reach a yielded NPC while another hostile keeps the fight open.
 
 const PROMPT_MARGIN_PX := 20.0
 const PROMPT_FONT_SIZE := 16
@@ -46,7 +49,12 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	if touch_controls_active or player == null or player.screens.is_conversation_screen_open():
+	if (
+		touch_controls_active
+		or player == null
+		or player.screens.is_conversation_screen_open()
+		or not player.can_open_conversation()
+	):
 		visible = false
 		return
 	var npc := player.nearest_conversation_target()

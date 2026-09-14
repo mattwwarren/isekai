@@ -949,10 +949,18 @@ func nearest_conversation_target() -> NPCSquare:
 	return nearest
 
 
-func open_conversation(target: NPCSquare = null) -> bool:
+## Shared with `TeachPrompt`, which shows a prompt for this same eligibility
+## but must never advertise a key T cannot actually press (see its own
+## docstring) — one function so the two checks cannot drift apart.
+func can_open_conversation() -> bool:
 	var arena := Arena.containing(self)
-	if arena == null or is_dead or is_game_over or arena.turn_controller.is_combat_for(self):
+	return arena != null and not is_dead and not is_game_over and not arena.turn_controller.is_combat_for(self)
+
+
+func open_conversation(target: NPCSquare = null) -> bool:
+	if not can_open_conversation():
 		return false
+	var arena := Arena.containing(self)
 	var npc := target if target != null else nearest_conversation_target()
 	if npc == null:
 		return false
