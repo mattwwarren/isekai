@@ -360,7 +360,7 @@ func _apply(
 		):
 			var arena := Arena.containing(_actor)
 			if arena != null:
-				arena.run_state._record_hostile_defeat(target, arena.floor_index, true)
+				arena.run_state._record_hostile_defeat(target, arena.floor_index, true, _actor)
 		return social_outcome
 	var outcome := "success"
 	match verb:
