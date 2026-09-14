@@ -37,6 +37,10 @@ func battle_action_menu() -> BattleActionMenu:
 	return _player.get_node_or_null("BattleActionLayer/BattleActionMenu") as BattleActionMenu
 
 
+func teach_prompt() -> TeachPrompt:
+	return _player.get_node_or_null("TeachPromptLayer/TeachPrompt") as TeachPrompt
+
+
 func conversation_screen() -> ConversationScreen:
 	return _player.get_node_or_null("ConversationLayer/ConversationScreen") as ConversationScreen
 

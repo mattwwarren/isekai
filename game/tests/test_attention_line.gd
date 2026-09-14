@@ -74,7 +74,7 @@ func test_visible_segments_includes_a_target_inside_the_window_and_omits_it_once
 	# AttentionLine._is_revealed) — so what expires the reveal here is that
 	# local countdown running out, while the raw value left in `observed_by`
 	# still looks perfectly fresh.
-	_line._reveal_until_ms[_watcher.actor_id] = Time.get_ticks_msec() - 1
+	_line._reveal_tracker._until_ms[_watcher.actor_id] = Time.get_ticks_msec() - 1
 	(
 		assert_array(_line.visible_segments())
 		. override_failure_message("the reveal is a 20s window, not a permanent unlock")
@@ -84,16 +84,16 @@ func test_visible_segments_includes_a_target_inside_the_window_and_omits_it_once
 
 ## The mechanism's whole premise is that a fresh observe re-arms the countdown
 ## rather than leaving whatever was already running to expire on its own —
-## poking `_reveal_until_ms` down to a whisker and then forcing a second raw
-## change is how the suite already fakes time passing without a real observed
-## partial expiry (see `_observe` and the expiry poke above).
+## poking `_reveal_tracker._until_ms` down to a whisker and then forcing a
+## second raw change is how the suite already fakes time passing without a
+## real observed partial expiry (see `_observe` and the expiry poke above).
 func test_a_fresh_observe_renews_an_already_running_local_countdown() -> void:
 	_build_local_scene()
 	_observe(_watcher, _watched)
 	assert_array(_line.visible_segments()).has_size(1)
 
 	var stale_deadline := Time.get_ticks_msec() + 50
-	_line._reveal_until_ms[_watcher.actor_id] = stale_deadline
+	_line._reveal_tracker._until_ms[_watcher.actor_id] = stale_deadline
 
 	# A second observe rewrites `observed_by`'s raw deadline — the only signal
 	# `_is_revealed` has that a fresh mark landed. A distinctly different TTL
@@ -103,7 +103,7 @@ func test_a_fresh_observe_renews_an_already_running_local_countdown() -> void:
 
 	assert_array(_line.visible_segments()).has_size(1)
 	(
-		assert_int(int(_line._reveal_until_ms[_watcher.actor_id]))
+		assert_int(int(_line._reveal_tracker._until_ms[_watcher.actor_id]))
 		. override_failure_message(
 			"a fresh observe should re-arm the countdown, not leave the stale one running"
 		)

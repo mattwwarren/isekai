@@ -15,6 +15,12 @@ var telegraph_params: TelegraphParams = preload("res://resources/defaults/telegr
 @export var enemy_params: EnemyParams = preload("res://resources/defaults/enemy_params.tres")
 @export var tier := 0
 
+## The floor document's own spawn/boss kind (e.g. "husk", "the-choirmaster"),
+## stamped at spawn time from `arena.gd`. This body's only display name when it
+## carries no persona — most hostiles never do (`persona_id: null` is the norm,
+## not the exception).
+var archetype := ""
+
 var state := State.IDLE
 var current_tier := 0
 var attack_target: Actor = null

@@ -31,10 +31,10 @@ var ttl_ms := 0
 ## which this client cannot compare against its own `Time.get_ticks_msec()`
 ## and get a real 20s window out of — the two processes have been running for
 ## unrelated lengths of time (see `Actor.observed_by`). So this line keeps its
-## own local deadline per observed peer instead, keyed by actor id, and only
-## reads the replicated raw value to notice *that* a fresh observe landed.
-var _reveal_raw_seen: Dictionary = {}
-var _reveal_until_ms: Dictionary = {}
+## own local deadline per observed peer instead, via `LocalDeadlineTracker`
+## (shared with `TeachPrompt._is_standing_broken()`), and only reads the
+## replicated raw value to notice *that* a fresh observe landed.
+var _reveal_tracker := LocalDeadlineTracker.new()
 
 
 func _ready() -> void:
@@ -77,22 +77,14 @@ func _draw() -> void:
 
 
 ## True while this client's own reveal window for `other` having marked
-## `observer_id` is still running. Treats any change in the replicated raw
-## deadline as a fresh mark and (re)starts a local countdown of the same
-## duration, rather than comparing the raw value — the authority's clock — to
-## this process's own. The ttl itself is not a network value: `SocialParams`
-## is a preloaded default resource, so every peer already agrees on it without
-## a clock-sync handshake.
+## `observer_id` is still running. See `LocalDeadlineTracker.mark()` for how a
+## change in the replicated raw deadline (re)starts the local countdown. The
+## ttl itself is not a network value: `SocialParams` is a preloaded default
+## resource, so every peer already agrees on it without a clock-sync handshake.
 func _is_revealed(other: Actor, observer_id: String) -> bool:
 	var raw := int(other.observed_by.get(observer_id, 0))
-	if raw == 0:
-		_reveal_raw_seen.erase(other.actor_id)
-		_reveal_until_ms.erase(other.actor_id)
-		return false
-	if _reveal_raw_seen.get(other.actor_id) != raw:
-		_reveal_raw_seen[other.actor_id] = raw
-		_reveal_until_ms[other.actor_id] = Time.get_ticks_msec() + ttl_ms
-	return Time.get_ticks_msec() < int(_reveal_until_ms.get(other.actor_id, 0))
+	_reveal_tracker.mark(other.actor_id, raw, ttl_ms)
+	return _reveal_tracker.is_active(other.actor_id)
 
 
 ## Shortens the line without bending it: past four tiles the endpoint slides
