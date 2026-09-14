@@ -112,7 +112,9 @@ func _refresh_social_labels() -> void:
 		if target == null:
 			button.text = verb.capitalize()
 			continue
-		button.text = "%s (%d/%d)" % [verb.capitalize(), roundi(target.will), roundi(target.will_max)]
+		button.text = (
+			"%s (%d/%d)" % [verb.capitalize(), roundi(target.will), roundi(target.will_max)]
+		)
 
 
 func _unhandled_input(input: InputEvent) -> void:
