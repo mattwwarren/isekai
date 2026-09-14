@@ -195,6 +195,13 @@ func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> 
 		_enemy.feedback_params.social_color("persuade"),
 		"a yield marker reads in persuade's own colour"
 	)
+	(
+		assert_int(_telegraph().active_break_marker().duration_ms)
+		. override_failure_message(
+			"a yield marker's standing window has to match the yield duration"
+		)
+		. is_equal(_player.verb_controller.social_params.yield_duration_ms)
+	)
 
 	await _rearm()
 	_drive_follow()
@@ -209,6 +216,13 @@ func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> 
 		_telegraph().active_break_marker().color,
 		_enemy.feedback_params.social_color("soothe"),
 		"a follow marker reads in soothe's own colour"
+	)
+	(
+		assert_int(_telegraph().active_break_marker().duration_ms)
+		. override_failure_message(
+			"a follow marker's standing window has to match the follow duration"
+		)
+		. is_equal(_player.verb_controller.social_params.follow_duration_ms)
 	)
 
 
