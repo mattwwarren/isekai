@@ -299,6 +299,22 @@ func test_an_auto_repeat_echo_does_not_spend_the_loan() -> void:
 	assert_bool(screen.is_open()).is_true()
 
 
+## What `after_test()` promises the next suite: the two cases above reach
+## `_unhandled_input()` directly, so nothing after them clears the flag the
+## screen set (#151).
+func test_after_test_leaves_the_viewport_flag_clear_for_the_next_suite() -> void:
+	var screen := _open_loan()
+	var press := InputEventKey.new()
+	press.pressed = true
+	press.physical_keycode = KEY_1
+	screen._unhandled_input(press)
+	assert_bool(get_viewport().is_input_handled()).is_true()
+
+	TestSupport.assert_input_flag_clear(self)
+
+	assert_bool(get_viewport().is_input_handled()).is_false()
+
+
 ## A question nobody can answer has to stop being asked. `is_targetable` should
 ## make this unreachable; if it is ever reached, the run gives the loan up
 ## rather than staying owed one it must refuse forever.
