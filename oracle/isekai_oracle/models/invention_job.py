@@ -9,11 +9,15 @@ Not in ``db/LOCK_ORDER.md``: every touch is a single ``SELECT ... FOR UPDATE``
 by primary key, never part of a sorted multi-key batch, so a job row cannot be
 half of a circular wait -- except ``offer_service.resolve_offer_choice``'s
 batch retirement of a level-up offer's losing candidates (#141), which is
-exempt for a narrower reason: ``pg_advisory_xact_lock(hashtext(offer_id))``
-serializes every caller of that function for one ``offer_id`` before the batch
-``UPDATE`` runs, so two such batches can never be concurrent, let alone
-disagree about an order. Nothing else on this table may batch on that
-reasoning -- only a call already behind that same advisory lock is covered.
+exempt for a narrower reason: two batches for the same ``offer_id`` can never
+both run. ``pg_advisory_xact_lock(hashtext(offer_id))`` only ever protects the
+read that decides whether the offer is already resolved -- it releases at the
+first caller's own commit, before that caller's batch ``UPDATE`` runs -- but a
+grant is visible to every later reader the instant it commits, so a second
+caller that acquires the lock next always finds the resolved state and
+returns before reaching its own batch. Nothing else on this table may batch on
+that reasoning -- only a call guarded by that same resolved-state check is
+covered.
 """
 
 from __future__ import annotations

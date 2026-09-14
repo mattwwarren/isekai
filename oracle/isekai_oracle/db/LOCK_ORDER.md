@@ -68,13 +68,17 @@ transaction gets above.
 
 The one exception is `offer_service.resolve_offer_choice`'s batch retirement of
 a level-up offer's losing candidates (#141): an unordered `UPDATE ... WHERE id
-IN (...)`. That is safe for a narrower reason than "single table" — every
-caller of `resolve_offer_choice` takes `pg_advisory_xact_lock(hashtext(offer_id))`
-first, so two batches for the same `offer_id` can never run concurrently and
-there is no second batch to disagree with about an order. This exemption
-covers only that call, already behind that lock; any other batch touch of
-`invention_job` still needs a rank in the list above (or the same
-advisory-lock treatment, argued fresh for whatever new caller wants it).
+IN (...)`. That is safe for a narrower reason than "single table": two batches
+for the same `offer_id` can never both run. Every caller takes
+`pg_advisory_xact_lock(hashtext(offer_id))` before its first read, and that
+lock releases at that caller's own commit — including a grant's commit,
+before its batch `UPDATE` ever runs — but the grant is visible to whichever
+caller acquires the lock next, and that caller's own resolved-state check
+(`_RESOLVED_STATUSES`) finds it and returns before reaching its own batch.
+This exemption covers only that call, guarded by that same resolved-state
+check; any other batch touch of `invention_job` still needs a rank in the
+list above (or the same treatment, argued fresh for whatever new caller wants
+it).
 
 ## Adding another table
 
