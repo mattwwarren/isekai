@@ -379,7 +379,17 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 	)
 	assert_bool((screen._buttons[canned_ids[0]] as Button).disabled).is_false()
 	assert_bool(_arena.run_level_up._awaiting_oracle_grant.has(player.actor_id)).is_false()
-	assert_bool(_arena.run_level_up._offer_state.has(player.actor_id)).is_false()
+	assert_bool(_arena.run_level_up._offer_state.has(player.actor_id)).is_true()
+	(
+		assert_str(
+			String(
+				(_arena.run_level_up._offer_state[player.actor_id] as Dictionary).get(
+					"presented_offer_id", "not-empty"
+				)
+			)
+		)
+		. is_empty()
+	)
 
 	assert_bool(screen.choose(canned_ids[0])).is_true()
 
@@ -387,6 +397,55 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
 	assert_float(player.stamina_component.current).is_equal_approx(
 		player.stamina_component.stamina_params.max_stamina, 0.001
+	)
+
+
+## The grant timeout must only clear the offer it was guarding, never the
+## actor's whole `_offer_state` entry — an independently in-flight prefetch
+## (A4) that legitimately fired into the freed slot has to survive it, and
+## `OracleLink` must not lose that prefetch's own bookkeeping either.
+func test_offer_grant_timeout_preserves_unrelated_prefetch() -> void:
+	_connect()
+	var player := _add_player("player:grant-timeout-prefetch")
+	_open_level_up(player)
+	var offer_id := _live_offer_id(player.actor_id)
+	var candidate := TestSupport.make_skill({"id": "skill:never-granted"})
+	_deliver_offer({"offer_id": offer_id, "candidates": [candidate]})
+	var screen := _screen(player)
+	assert_bool(screen.choose("skill:never-granted")).is_true()
+
+	# A next-level prefetch that legitimately fired into the now-free slot
+	# (A4) while the pick above is still awaiting its grant.
+	var prefetch_id := "offer:%s:prefetch" % player.actor_id
+	OracleLink._offer_actors[prefetch_id] = player.actor_id
+	var state: Dictionary = _arena.run_level_up._offer_state[player.actor_id]
+	state["offer_id"] = prefetch_id
+	state["requested_at_ms"] = Time.get_ticks_msec()
+	state["listening_until_ms"] = 0
+
+	var pending: Dictionary = _arena.run_level_up._awaiting_oracle_grant[player.actor_id]
+	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS
+	await _advance_one_physics_frame()
+
+	assert_bool(_arena.run_level_up._awaiting_oracle_grant.has(player.actor_id)).is_false()
+	var surviving_state: Dictionary = _arena.run_level_up._offer_state.get(player.actor_id, {})
+	(
+		assert_bool(_arena.run_level_up._offer_state.has(player.actor_id))
+		. override_failure_message("a grant timeout must not wipe an actor's whole offer entry")
+		. is_true()
+	)
+	assert_str(String(surviving_state.get("presented_offer_id", "not-empty"))).is_empty()
+	(
+		assert_str(String(surviving_state.get("offer_id", "")))
+		. override_failure_message(
+			"the unrelated in-flight prefetch must survive the grant timeout"
+		)
+		. is_equal(prefetch_id)
+	)
+	(
+		assert_bool(OracleLink._offer_actors.has(prefetch_id))
+		. override_failure_message("the prefetch must not leak out of OracleLink's own bookkeeping")
+		. is_true()
 	)
 
 

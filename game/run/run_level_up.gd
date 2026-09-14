@@ -105,7 +105,9 @@ func _poll_grant_deadline(actor_id: String, now: int) -> void:
 		)
 	)
 	_awaiting_oracle_grant.erase(actor_id)
-	_offer_state.erase(actor_id)
+	var state: Dictionary = _offer_state.get(actor_id, {})
+	if not state.is_empty():
+		state["presented_offer_id"] = ""
 	_fallback_to_canned(actor_id)
 
 
