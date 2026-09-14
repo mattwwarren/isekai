@@ -38,3 +38,14 @@ const FOLLOW_STATE := "follow"
 ## a square that walks into you reads as an attack, which is the opposite of
 ## what soothing it just bought.
 @export var follow_distance_px: float = 48.0
+
+
+## Which break states are a status rather than an exit: yield and follow both
+## leave a body standing right there, available to act on, for as long as the
+## state holds. Flee, extract and betray are bodies on their way somewhere
+## else. `BreakMarker.is_still_marked()`, `TeachPrompt._is_standing_broken()`
+## and `VerbTelegraphComponent._announce_break()` all gate on exactly this
+## question, so it lives once here rather than as three copies of the same
+## literal array.
+static func is_standing_break_state(state: String) -> bool:
+	return state in [YIELD_STATE, FOLLOW_STATE]

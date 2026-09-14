@@ -227,7 +227,7 @@ func _announce_break() -> void:
 		params.social_color(_actor.last_social_verb),
 		params.break_banner_fade_ms
 	)
-	if _actor.will_break_state in [SocialParams.YIELD_STATE, SocialParams.FOLLOW_STATE]:
+	if SocialParams.is_standing_break_state(_actor.will_break_state):
 		_spawn_break_marker()
 
 

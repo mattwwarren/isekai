@@ -56,7 +56,7 @@ func prompt_text() -> String:
 static func _is_standing_broken(npc: NPCSquare) -> bool:
 	if not npc.is_will_broken():
 		return false
-	return npc.will_break_state in [SocialParams.YIELD_STATE, SocialParams.FOLLOW_STATE]
+	return SocialParams.is_standing_break_state(npc.will_break_state)
 
 
 static func _display_name(npc: NPCSquare) -> String:

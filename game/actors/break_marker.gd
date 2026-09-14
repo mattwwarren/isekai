@@ -51,7 +51,7 @@ func is_still_marked() -> bool:
 		return false
 	if not owner_actor.is_will_broken():
 		return false
-	return owner_actor.will_break_state in [SocialParams.YIELD_STATE, SocialParams.FOLLOW_STATE]
+	return SocialParams.is_standing_break_state(owner_actor.will_break_state)
 
 
 func _draw() -> void:
