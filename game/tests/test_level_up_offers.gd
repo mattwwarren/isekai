@@ -416,12 +416,10 @@ func test_offer_grant_timeout_preserves_unrelated_prefetch() -> void:
 
 	# A next-level prefetch that legitimately fired into the now-free slot
 	# (A4) while the pick above is still awaiting its grant.
-	var prefetch_id := "offer:%s:prefetch" % player.actor_id
-	OracleLink._offer_actors[prefetch_id] = player.actor_id
-	var state: Dictionary = _arena.run_level_up._offer_state[player.actor_id]
-	state["offer_id"] = prefetch_id
-	state["requested_at_ms"] = Time.get_ticks_msec()
-	state["listening_until_ms"] = 0
+	_arena.run_level_up._maybe_prefetch_offer(player.actor_id, 2)
+	var prefetch_id := String(
+		(_arena.run_level_up._offer_state[player.actor_id] as Dictionary).get("offer_id", "")
+	)
 
 	var pending: Dictionary = _arena.run_level_up._awaiting_oracle_grant[player.actor_id]
 	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS

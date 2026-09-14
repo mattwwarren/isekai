@@ -105,10 +105,14 @@ func _poll_grant_deadline(actor_id: String, now: int) -> void:
 		)
 	)
 	_awaiting_oracle_grant.erase(actor_id)
+	_clear_presented_offer(actor_id)
+	_fallback_to_canned(actor_id)
+
+
+func _clear_presented_offer(actor_id: String) -> void:
 	var state: Dictionary = _offer_state.get(actor_id, {})
 	if not state.is_empty():
 		state["presented_offer_id"] = ""
-	_fallback_to_canned(actor_id)
 
 
 func _arena() -> Arena:
@@ -484,9 +488,10 @@ func _on_offer_received(
 			_fallback_to_canned(actor_id)
 		return
 	if was_listening:
-		# The correlation stays with `OracleLink` until the pick names an outcome;
-		# that is what `send_offer_choice` evicts it on.
+		# The candidates are on screen now; the pick is checked against
+		# `presented_offer_id`, not the wire correlation, so the slot frees here.
 		state["presented_offer_id"] = offer_id
+		OracleLink.release_offer(offer_id)
 		_rerender_open_menu(actor_id, candidates, LevelUpScreen.Mode.ORACLE, offer_id)
 		return
 	print("oracle: offer %s cached late for next level-up" % offer_id)
@@ -545,9 +550,7 @@ func _finish_level_up(player: PlayerActor) -> void:
 		return
 	var run_state := arena.run_state
 	_awaiting_oracle_grant.erase(player.actor_id)
-	var state: Dictionary = _offer_state.get(player.actor_id, {})
-	if not state.is_empty():
-		state["presented_offer_id"] = ""
+	_clear_presented_offer(player.actor_id)
 	run_state.pending_level_ups = maxi(0, run_state.pending_level_ups - 1)
 	run_state._restore(player)
 	run_state.changed.emit()
