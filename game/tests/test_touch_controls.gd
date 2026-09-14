@@ -38,6 +38,13 @@ func after_test() -> void:
 		"block",
 	]:
 		Input.action_release(action)
+	# `TouchControls._input()` marks every touch handled, and these cases hand it
+	# the event directly rather than through `Viewport.push_input()` -- which is
+	# the only thing that clears `is_input_handled()` again, once per event. Left
+	# set, the flag outlives this suite and the next suite to read it sees a
+	# consumption that never happened. Pushing an inert event restores it the way
+	# the engine would; every screen's handler ignores an empty `InputEventAction`.
+	get_viewport().push_input(InputEventAction.new())
 
 
 func test_touch_controls_are_opt_in_on_desktop_or_available_on_touchscreen() -> void:
@@ -255,6 +262,19 @@ func test_social_menu_can_hold_while_the_stick_aims_it() -> void:
 	_send_touch(stick_index, _controls.stick_center() + Vector2(0.0, -48.0), false)
 	assert_bool(Input.is_action_pressed("social_menu")).is_false()
 	assert_bool(Input.is_action_pressed("move_up")).is_false()
+
+
+## The viewport's handled flag is process-wide, and suite order is the directory's
+## order, not one anybody chose. Every case above ends with the flag set; this one
+## pins that `after_test()` puts it back, so no later suite inherits a consumption
+## that belongs to this one.
+func test_a_synthesized_touch_is_not_left_handled_for_the_next_suite() -> void:
+	var viewport := get_viewport()
+	assert_bool(viewport.is_input_handled()).is_false()
+
+	_send_touch(0, _controls.stick_center(), true)
+	assert_bool(viewport.is_input_handled()).is_true()
+	_send_touch(0, _controls.stick_center(), false)
 
 
 func _send_touch(
