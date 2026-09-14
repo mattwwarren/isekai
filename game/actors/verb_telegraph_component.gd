@@ -265,7 +265,7 @@ func _who() -> String:
 	if _actor is EnemySquare:
 		var archetype := (_actor as EnemySquare).archetype
 		if not archetype.is_empty():
-			return archetype.capitalize()
+			return archetype.substr(0, 1).to_upper() + archetype.substr(1)
 	return "NPC"
 
 
