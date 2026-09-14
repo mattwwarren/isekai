@@ -27,6 +27,12 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	# `LevelUpScreen._rebuild()` detaches the previous panel with `remove_child`
+	# and `queue_free`, so every mode change this suite drives leaves a subtree
+	# alive-but-detached until the free queue flushes. These tests change mode
+	# several times inside one frame, so without the flush the run reports orphan
+	# nodes and exits 101 with every case passing.
+	await get_tree().process_frame
 	OracleLink.shutdown()
 	OracleLink.peer_factory = OracleLink.default_peer_factory()
 	EventSink.clear()
