@@ -269,6 +269,25 @@ static func make_skill(overrides: Dictionary = {}) -> Dictionary:
 	return skill
 
 
+## The wire `offer` payload a suite feeds a stub peer, built to
+## `contract/schema/link_message.json`'s `offer` definition — which is
+## `{offer_id, candidates, exhausted}` and nothing else.
+##
+## Deliberately carries no actor: the frame does not either, so a suite
+## establishes the correlation the same way the game does, by calling
+## `OracleLink.request_offer(actor_id, ...)` first and feeding back the
+## `offer_id` it minted.
+static func make_offer_frame(overrides: Dictionary = {}) -> Dictionary:
+	var payload := {
+		"offer_id": "offer:test",
+		"candidates": [make_skill()],
+		"exhausted": false,
+	}
+	for key in overrides:
+		payload[key] = overrides[key]
+	return payload
+
+
 ## The shipped `dodge_burst` motif, transcribed from
 ## `oracle/isekai_oracle/motifs/dodge_burst.yaml` — three dodges inside two
 ## seconds. Stated here rather than read out of `MotifCatalog` so a suite that
