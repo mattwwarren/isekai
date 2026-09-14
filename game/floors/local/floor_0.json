@@ -55,6 +55,14 @@
       "telegraph_tier": 0,
       "count": 1,
       "persona_id": null
+    },
+    {
+      "room": "room:0",
+      "actor_kind": "neutral",
+      "archetype": "npc",
+      "telegraph_tier": 0,
+      "count": 1,
+      "persona_id": null
     }
   ],
   "personas": [],
