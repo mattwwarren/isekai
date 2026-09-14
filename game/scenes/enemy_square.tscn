@@ -99,6 +99,9 @@ properties/27/replication_mode = 1
 properties/28/path = NodePath(".:will_break_until_ms")
 properties/28/spawn = true
 properties/28/replication_mode = 1
+properties/29/path = NodePath(".:archetype")
+properties/29/spawn = true
+properties/29/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")
