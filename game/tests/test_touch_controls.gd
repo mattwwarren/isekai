@@ -22,7 +22,6 @@ func before_test() -> void:
 func after_test() -> void:
 	if _controls != null and is_instance_valid(_controls):
 		_controls.reset_inputs()
-	_clear_input_handled()
 	for action in [
 		"move_up",
 		"move_down",
@@ -39,6 +38,7 @@ func after_test() -> void:
 		"block",
 	]:
 		Input.action_release(action)
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_touch_controls_are_opt_in_on_desktop_or_available_on_touchscreen() -> void:
@@ -264,7 +264,7 @@ func test_after_test_leaves_the_viewport_flag_clear_for_the_next_suite() -> void
 	_send_touch(0, _controls.stick_center(), true)
 	assert_bool(get_viewport().is_input_handled()).is_true()
 
-	_clear_input_handled()
+	TestSupport.assert_input_flag_clear(self)
 
 	assert_bool(get_viewport().is_input_handled()).is_false()
 
@@ -308,16 +308,11 @@ func _send_drag(index: int, position: Vector2, controls: TouchControls = null) -
 ## touches meant only for `target`. Hiding `_controls` for that one dispatch
 ## keeps delivery scoped to `target`, the same way only one `TouchControls`
 ## instance would ever exist on a real screen.
+##
 ## `push_input()` clears the viewport's handled flag before it dispatches, and
 ## `TouchControls` sets it again for every touch it takes, so the suite's last
-## handled touch leaves the flag set with nothing after it to clear it. The flag
-## is process-wide and suite order is the directory's, so a later suite that
-## asserts on it would inherit a consumption that belongs here. One inert event
-## through the same path puts it back the way the engine would.
-func _clear_input_handled() -> void:
-	get_viewport().push_input(InputEventAction.new())
-
-
+## handled touch leaves the flag set with nothing after it to clear it — which
+## is what `TestSupport.assert_input_flag_clear()` is for.
 func _dispatch(target: TouchControls, event: InputEvent) -> void:
 	var hide_default := target != _controls and _controls != null and is_instance_valid(_controls)
 	var was_visible := false
