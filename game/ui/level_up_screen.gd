@@ -2,8 +2,13 @@ class_name LevelUpScreen
 extends Control
 
 ## A short, local decision at the end of a progression threshold. The choices
-## reuse RunState's sampled upgrades, so leveling makes the run legible without
-## turning the game's usage-based skill system into a fixed class tree.
+## are the oracle's when it has named any, and RunState's sampled upgrades when
+## it has not, so leveling makes the run legible without turning the game's
+## usage-based skill system into a fixed class tree.
+
+## What this menu is showing. `LISTENING` is the panel with no buttons: the
+## request is out and the answer has not arrived yet (#142).
+enum Mode { CANNED, ORACLE, LISTENING }
 
 const PANEL_SIZE := Vector2(760.0, 350.0)
 const BACKDROP := Color(0.02, 0.02, 0.04, 0.82)
@@ -13,6 +18,8 @@ const ACCENT := Color(0.84, 0.67, 0.3, 1.0)
 var arena: Arena = null
 var player: PlayerActor = null
 var _choices_override: Array = []
+var _mode := Mode.CANNED
+var _offer_id := ""
 var _buttons: Dictionary = {}
 var _status_label: Label = null
 var _status_override := ""
@@ -28,9 +35,17 @@ func _ready() -> void:
 		viewport.size_changed.connect(_fit_viewport)
 
 
-func open(owner: PlayerActor, offered_choices: Array = []) -> void:
+## Also the re-render: the authority calls this again to swap an open menu from
+## `LISTENING` to `ORACLE` when the answer lands, or back to `CANNED` when a
+## deadline passes. Every field a previous mode set is reset here, so a menu
+## never carries half of the state it used to be in.
+func open(
+	owner: PlayerActor, offered_choices: Array = [], mode := Mode.CANNED, offer_id := ""
+) -> void:
 	player = owner
 	_choices_override = offered_choices.duplicate(true)
+	_mode = mode
+	_offer_id = offer_id
 	_status_override = ""
 	_awaiting_result = false
 	visible = true
@@ -40,6 +55,8 @@ func open(owner: PlayerActor, offered_choices: Array = []) -> void:
 func close() -> void:
 	visible = false
 	_choices_override.clear()
+	_mode = Mode.CANNED
+	_offer_id = ""
 	_buttons.clear()
 	_status_label = null
 	_status_override = ""
@@ -63,6 +80,18 @@ func choose(choice_id: String) -> bool:
 		return false
 	if not _buttons.has(choice_id):
 		return false
+	if _mode == Mode.ORACLE:
+		_awaiting_result = true
+		_set_buttons_disabled(true)
+		_set_status("The oracle is writing it down…")
+		# Always over the RPC, with no authority branch: unlike the canned pick
+		# there is no synchronous result to short-circuit, because the menu closes
+		# on the grant rather than on the click. `call_local` is what lets the
+		# listen server's own player take the same path a remote one does.
+		arena.run_level_up._request_oracle_offer_choice.rpc_id(
+			1, player.actor_id, _offer_id, choice_id
+		)
+		return true
 	if arena.is_multiplayer_authority():
 		if not arena.run_level_up._complete_level_up(player, choice_id):
 			return false
@@ -88,9 +117,7 @@ func resolve_choice(accepted: bool, message: String = "") -> void:
 		return
 	_awaiting_result = false
 	_set_buttons_disabled(false)
-	_status_override = message
-	if _status_label != null:
-		_status_label.text = _status_text()
+	_set_status(message)
 
 
 func _unhandled_input(input: InputEvent) -> void:
@@ -138,9 +165,7 @@ func _rebuild() -> void:
 	title.add_theme_color_override("font_color", ACCENT)
 	panel.add_child(title)
 
-	var explanation := _label(
-		"Your play has changed you. Choose one upgrade to carry into the next fight.", 16
-	)
+	var explanation := _label(_explanation_text(), 16)
 	explanation.position = Vector2(28.0, 62.0)
 	explanation.size = Vector2(PANEL_SIZE.x - 56.0, 28.0)
 	panel.add_child(explanation)
@@ -150,20 +175,17 @@ func _rebuild() -> void:
 	_status_label.size = Vector2(PANEL_SIZE.x - 56.0, 24.0)
 	panel.add_child(_status_label)
 
+	# Nothing to click while the request is still out. The explanation above is
+	# the whole panel, and the hint below would be a lie.
+	if _mode == Mode.LISTENING:
+		return
+
 	var y := 132.0
 	for choice: Dictionary in choices():
 		var id := String(choice.get("id", ""))
-		var next_level := int(choice.get("next_level", int(choice.get("level", 0)) + 1))
 		var button := Button.new()
 		button.name = "Choice_%s" % id
-		button.text = (
-			"%s  Lv.%d  —  %s"
-			% [
-				choice.get("name", id),
-				next_level,
-				choice.get("description", ""),
-			]
-		)
+		button.text = _choice_text(choice, id)
 		button.position = Vector2(28.0, y)
 		button.size = Vector2(PANEL_SIZE.x - 56.0, 44.0)
 		button.pressed.connect(choose.bind(id))
@@ -175,6 +197,38 @@ func _rebuild() -> void:
 	hint.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
 	hint.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
 	panel.add_child(hint)
+
+
+func _explanation_text() -> String:
+	match _mode:
+		Mode.ORACLE:
+			return "The oracle watched how you fought. Take one of the things it named."
+		Mode.LISTENING:
+			return "The oracle is naming what you have been doing…"
+	return "Your play has changed you. Choose one upgrade to carry into the next fight."
+
+
+## A canned upgrade states the level it is going to; an oracle candidate has no
+## level at all — it is a skill that did not exist a moment ago — so it states
+## its flavour and what its effects do instead.
+func _choice_text(choice: Dictionary, id: String) -> String:
+	if _mode == Mode.ORACLE:
+		return (
+			"%s  —  %s  [%s]"
+			% [
+				choice.get("name", id),
+				choice.get("flavor", ""),
+				EffectsSummary.summarize(choice.get("effects", [])),
+			]
+		)
+	var next_level := int(choice.get("next_level", int(choice.get("level", 0)) + 1))
+	return "%s  Lv.%d  —  %s" % [choice.get("name", id), next_level, choice.get("description", "")]
+
+
+func _set_status(message: String) -> void:
+	_status_override = message
+	if _status_label != null:
+		_status_label.text = _status_text()
 
 
 func _status_text() -> String:

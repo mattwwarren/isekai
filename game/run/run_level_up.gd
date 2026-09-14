@@ -12,9 +12,101 @@ extends Node
 ## travel in. `add_experience` also stays there: it is the accumulator the
 ## defeat and floor-clear ledgers pay into, and it calls back through here only
 ## for the curve.
+##
+## The oracle's offers are tracked here too (#142), on the authority and nowhere
+## else: one live offer per actor, the deadlines that bound every leg of it, and
+## the canned `UPGRADE_DEFS` as the fallback whenever an answer does not come.
+## The menu is the only path a player has to spend a pending level-up, so every
+## wait here has a stated maximum and something to fall back to.
 
 const XP_PER_LEVEL := 100
 const XP_LEVEL_STEP := 50
+## How full the current level has to be before an offer is worth asking for
+## ahead of time, so a slow answer costs the player nothing.
+const PREFETCH_PERCENT := 75.0
+## How long an open menu shows the listening panel before giving up on this
+## level-up and showing the canned upgrades instead.
+const LISTENING_DEADLINE_MS := 20_000
+## How long an unanswered request holds an actor's one offer slot. Past this the
+## answer is assumed lost, not late.
+const OFFER_TTL_MS := 120_000
+## How long a sent `offer_choice` waits for its grant before the menu falls back
+## to canned. Without it a dropped socket or a skill that fails validation would
+## leave the only path to levelling up disabled forever.
+const GRANT_TIMEOUT_MS := 20_000
+
+# `actor_id -> {offer_id, requested_at_ms, listening_until_ms, late_offer,
+# presented_offer_id}`. `offer_id` empty means no live request; `late_offer` is
+# `{offer_id, candidates}` for an answer that arrived too late to show and is
+# being kept for this actor's next level-up (A3); `presented_offer_id` is the
+# offer whose candidates are on screen right now, which is what a pick is
+# checked against.
+var _offer_state: Dictionary = {}
+# `actor_id -> {skill_id, requested_at_ms}` between sending an `offer_choice`
+# and the grant landing.
+var _awaiting_oracle_grant: Dictionary = {}
+
+
+func _ready() -> void:
+	OracleLink.offer_received.connect(_on_offer_received)
+	SkillLedger.skill_granted.connect(_on_skill_granted)
+	# The sibling by path rather than through `_run_state()`: a parent's
+	# `@onready` vars — `Arena.run_state` among them — are assigned only after
+	# every child's `_ready()` has already run, so `arena.run_state` is still
+	# null at this point.
+	var arena := _arena()
+	if arena == null:
+		return
+	var run_state := arena.get_node_or_null("RunState") as RunState
+	if run_state != null:
+		run_state.experience_changed.connect(_on_experience_changed)
+
+
+## Every deadline this node owns, polled against absolute times rather than
+## awaited on Timers — the same shape `Arena._physics_process` polls
+## `game_over.death_deadline_ms` with. A per-frame comparison is already exact,
+## and it is the only version a suite can test by back-dating the deadline.
+func _physics_process(_delta: float) -> void:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority():
+		return
+	var now := Time.get_ticks_msec()
+	for actor_id: String in _offer_state.keys():
+		_poll_offer_deadlines(actor_id, now)
+	for actor_id: String in _awaiting_oracle_grant.keys():
+		_poll_grant_deadline(actor_id, now)
+
+
+func _poll_offer_deadlines(actor_id: String, now: int) -> void:
+	var state: Dictionary = _offer_state[actor_id]
+	var listening_until := int(state.get("listening_until_ms", 0))
+	if listening_until > 0 and now >= listening_until:
+		# The slot stays live on purpose (A4): the answer may still be coming, and
+		# a late one is kept for this actor's next level-up rather than thrown
+		# away. Only an arrival, a stated choice, or the TTL below releases it.
+		state["listening_until_ms"] = 0
+		_fallback_to_canned(actor_id)
+	var offer_id := String(state.get("offer_id", ""))
+	if offer_id.is_empty() or now - int(state.get("requested_at_ms", now)) < OFFER_TTL_MS:
+		return
+	print("oracle: offer %s abandoned, no answer within %dms" % [offer_id, OFFER_TTL_MS])
+	OracleLink.release_offer(offer_id)
+	state["offer_id"] = ""
+
+
+func _poll_grant_deadline(actor_id: String, now: int) -> void:
+	var pending: Dictionary = _awaiting_oracle_grant[actor_id]
+	if now - int(pending.get("requested_at_ms", now)) < GRANT_TIMEOUT_MS:
+		return
+	print(
+		(
+			"oracle: grant for %s timed out after %dms, falling back to canned"
+			% [actor_id, GRANT_TIMEOUT_MS]
+		)
+	)
+	_awaiting_oracle_grant.erase(actor_id)
+	_offer_state.erase(actor_id)
+	_fallback_to_canned(actor_id)
 
 
 func _arena() -> Arena:
@@ -148,7 +240,6 @@ func _present_level_up_screens() -> void:
 	var run_state := arena.run_state
 	if not run_state.active or run_state.pending_level_ups <= 0:
 		return
-	var choices := level_up_choices()
 	for child in arena.actors.get_children():
 		if (
 			not child is PlayerActor
@@ -156,25 +247,129 @@ func _present_level_up_screens() -> void:
 			or (child as PlayerActor).is_game_over
 		):
 			continue
-		var player := child as PlayerActor
-		var peer_id := player.owner_peer_id
-		if peer_id == multiplayer.get_unique_id():
-			var screen := player._level_up_screen()
-			if screen != null and not screen.is_open():
-				screen.open(player, choices)
-		elif run_state._peer_is_connected(peer_id):
-			_present_level_up.rpc_id(peer_id, peer_id, choices, run_state.snapshot())
+		_present_one_level_up_screen(child as PlayerActor)
+
+
+## One player's menu, in whichever mode that player's own offer is in. Per
+## player rather than once for the arena (A5): progression is a shared run
+## counter, but two players crossing the same threshold can be in different
+## modes — one holding a cached answer, one still listening.
+func _present_one_level_up_screen(player: PlayerActor) -> void:
+	var run_state := _run_state()
+	var screen := player._level_up_screen()
+	# A menu already open is one the player is already reading; re-rendering it
+	# would reset a listening wait or a pick already sent. A remote player has no
+	# screen in reach here, and the RPC inside `_render_level_up` is what asks
+	# its own copy.
+	if screen == null or not screen.is_open():
+		var presentation := _offer_presentation(player.actor_id, run_state.level)
+		_render_level_up(
+			player,
+			presentation["choices"],
+			int(presentation["mode"]),
+			String(presentation["offer_id"]),
+		)
+	# A second queued level-up gets its request in now, while this menu is still
+	# being read. A no-op whenever the menu just opened against a live offer of
+	# its own, which is how A4's one-offer-per-actor rule holds without a queue.
+	if run_state.pending_level_ups > 1:
+		_maybe_prefetch_offer(player.actor_id, run_state.level + 1)
+
+
+## What this actor's menu should show right now, as `{mode, choices, offer_id}`.
+## Has the side effect of spending the cached late answer, or of sending the
+## request that the listening panel is going to wait on — deciding what to show
+## and arranging for it are the same act.
+func _offer_presentation(actor_id: String, level: int) -> Dictionary:
+	if not OracleLink.is_active():
+		return _canned_presentation()
+	var state: Dictionary = _offer_state.get(actor_id, {})
+	var late_offer: Dictionary = state.get("late_offer", {})
+	if not late_offer.is_empty():
+		var late_id := String(late_offer["offer_id"])
+		OracleLink.release_offer(late_id)
+		state["late_offer"] = {}
+		state["presented_offer_id"] = late_id
+		_offer_state[actor_id] = state
+		return {
+			"mode": LevelUpScreen.Mode.ORACLE,
+			"choices": late_offer["candidates"],
+			"offer_id": late_id,
+		}
+	var offer_id := String(state.get("offer_id", ""))
+	if offer_id.is_empty():
+		# A1: nothing outstanding when the menu opens, so ask now and wait.
+		offer_id = OracleLink.request_offer(actor_id, level, false)
+		if offer_id.is_empty():
+			return _canned_presentation()
+		state["offer_id"] = offer_id
+		state["requested_at_ms"] = Time.get_ticks_msec()
+		state["late_offer"] = {}
+		state["presented_offer_id"] = ""
+	state["listening_until_ms"] = Time.get_ticks_msec() + LISTENING_DEADLINE_MS
+	_offer_state[actor_id] = state
+	return {"mode": LevelUpScreen.Mode.LISTENING, "choices": [], "offer_id": offer_id}
+
+
+func _canned_presentation() -> Dictionary:
+	return {"mode": LevelUpScreen.Mode.CANNED, "choices": level_up_choices(), "offer_id": ""}
+
+
+## Pushes one rendered menu to whichever peer owns `player`: directly when that
+## is this peer, over the existing per-peer RPC otherwise. Every mode the menu
+## can be in — first open, the oracle's answer, the canned fallback — travels
+## through here, so there is one place that knows how a menu reaches a player.
+func _render_level_up(player: PlayerActor, choices: Array, mode: int, offer_id: String) -> void:
+	var arena := _arena()
+	if arena == null:
+		return
+	var peer_id := player.owner_peer_id
+	if peer_id == multiplayer.get_unique_id():
+		var screen := player._level_up_screen()
+		if screen != null:
+			screen.open(player, choices, mode, offer_id)
+		return
+	if arena.run_state._peer_is_connected(peer_id):
+		_present_level_up.rpc_id(
+			peer_id, peer_id, choices, arena.run_state.snapshot(), mode, offer_id
+		)
+
+
+## Re-renders a menu that is already open in a new mode. Both the oracle's
+## answer and every fallback arrive after the player is already reading
+## something, so neither may open a menu that is not there.
+func _rerender_open_menu(actor_id: String, choices: Array, mode: int, offer_id: String) -> void:
+	var arena := _arena()
+	if arena == null:
+		return
+	var player := arena.actor_for_id(actor_id) as PlayerActor
+	if player == null:
+		return
+	var screen := player._level_up_screen()
+	# A remote player's screen is not in reach here; the RPC inside
+	# `_render_level_up` is what asks it to re-render.
+	if screen != null and not screen.is_open():
+		return
+	_render_level_up(player, choices, mode, offer_id)
+
+
+## Every leg that can time out ends here, so a player still levels up when the
+## oracle does not answer.
+func _fallback_to_canned(actor_id: String) -> void:
+	_rerender_open_menu(actor_id, level_up_choices(), LevelUpScreen.Mode.CANNED, "")
 
 
 @rpc("authority", "call_remote", "reliable")
-func _present_level_up(target_peer_id: int, choices: Array, run_snapshot: Dictionary) -> void:
+func _present_level_up(
+	target_peer_id: int, choices: Array, run_snapshot: Dictionary, mode: int, offer_id: String
+) -> void:
 	var player := _run_state()._apply_run_snapshot(target_peer_id, run_snapshot)
 	if player == null:
 		return
 	var screen := player._level_up_screen()
 	if screen == null:
 		return
-	screen.open(player, choices)
+	screen.open(player, choices, mode, offer_id)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -223,6 +418,152 @@ func _receive_level_up_result(
 	var screen := player._level_up_screen()
 	if screen != null:
 		screen.resolve_choice(accepted, message)
+
+
+## A crossing announced by `RunState.experience_changed` rather than acted on
+## inside `add_experience` (see this file's header): the accumulator has no actor
+## list and no arena, while the dead/game-over filter a prefetch needs already
+## lives here, in the same shape `_present_level_up_screens` applies it.
+func _on_experience_changed(level: int, percent: float) -> void:
+	if percent < PREFETCH_PERCENT:
+		return
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority():
+		return
+	for child in arena.actors.get_children():
+		if (
+			not child is PlayerActor
+			or (child as PlayerActor).is_dead
+			or (child as PlayerActor).is_game_over
+		):
+			continue
+		_maybe_prefetch_offer((child as PlayerActor).actor_id, level)
+
+
+## One live offer per actor (A4). A slot already holding an `offer_id`, or a
+## cached answer waiting to be spent, is a request that has already been paid
+## for, so repeated firings above the threshold are harmless.
+func _maybe_prefetch_offer(actor_id: String, level: int) -> void:
+	if not OracleLink.is_active() or actor_id.is_empty():
+		return
+	var state: Dictionary = _offer_state.get(actor_id, {})
+	if not String(state.get("offer_id", "")).is_empty():
+		return
+	if not (state.get("late_offer", {}) as Dictionary).is_empty():
+		return
+	var offer_id := OracleLink.request_offer(actor_id, level, true)
+	if offer_id.is_empty():
+		return
+	state["offer_id"] = offer_id
+	state["requested_at_ms"] = Time.get_ticks_msec()
+	state["listening_until_ms"] = 0
+	state["late_offer"] = state.get("late_offer", {})
+	state["presented_offer_id"] = state.get("presented_offer_id", "")
+	_offer_state[actor_id] = state
+
+
+func _on_offer_received(
+	offer_id: String, actor_id: String, candidates: Array, exhausted: bool
+) -> void:
+	var state: Dictionary = _offer_state.get(actor_id, {})
+	if String(state.get("offer_id", "")) != offer_id:
+		# Not this peer's offer, or one already abandoned. `OracleLink`'s own
+		# unknown-id guard has already logged anything genuinely unattributable.
+		return
+	state["offer_id"] = ""
+	var was_listening := int(state.get("listening_until_ms", 0)) > 0
+	state["listening_until_ms"] = 0
+	if exhausted:
+		# A real answer with nothing in it, so there is nothing to cache for later
+		# either: the canned upgrades own this case outright.
+		OracleLink.release_offer(offer_id)
+		if was_listening:
+			_fallback_to_canned(actor_id)
+		return
+	if was_listening:
+		# The correlation stays with `OracleLink` until the pick names an outcome;
+		# that is what `send_offer_choice` evicts it on.
+		state["presented_offer_id"] = offer_id
+		_rerender_open_menu(actor_id, candidates, LevelUpScreen.Mode.ORACLE, offer_id)
+		return
+	print("oracle: offer %s cached late for next level-up" % offer_id)
+	state["late_offer"] = {"offer_id": offer_id, "candidates": candidates}
+
+
+## The oracle pick. `call_local` and invoked the same way from every peer: there
+## is no synchronous result to short-circuit, because the menu closes on the
+## grant rather than on the click. The authority guard is the first statement
+## rather than a consequence of a client's own bookkeeping being empty.
+@rpc("any_peer", "call_local", "reliable")
+func _request_oracle_offer_choice(actor_id: String, offer_id: String, skill_id: String) -> void:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	var player: PlayerActor = (
+		arena.actor_for_peer(sender_id) if sender_id > 0 else arena.actor_for_id(actor_id)
+		as PlayerActor
+	)
+	if player == null or player.actor_id != actor_id or player.is_dead or player.is_game_over:
+		return
+	# Defends a stale click: the menu the player clicked must be the one whose
+	# candidates are currently on screen for that actor.
+	if (
+		String((_offer_state.get(actor_id, {}) as Dictionary).get("presented_offer_id", ""))
+		!= offer_id
+	):
+		return
+	OracleLink.send_offer_choice(offer_id, skill_id)
+	_awaiting_oracle_grant[actor_id] = {
+		"skill_id": skill_id,
+		"requested_at_ms": Time.get_ticks_msec(),
+	}
+
+
+## `skill_granted` fires only on the peer that called `apply_grant`, which is
+## the authority (D-AUTH) — exactly where this bookkeeping has to live.
+func _on_skill_granted(actor_id: String, skill: Dictionary) -> void:
+	var pending: Dictionary = _awaiting_oracle_grant.get(actor_id, {})
+	if String(pending.get("skill_id", "")) != String(skill.get("id", "")):
+		return
+	var arena := _arena()
+	if arena == null:
+		return
+	_finish_level_up(arena.actor_for_id(actor_id) as PlayerActor)
+
+
+## The oracle leg's completion. The canned path spends its pending level-up
+## inside `choose_level_up`; an oracle pick spends it here instead, when the
+## grant actually lands, which is what the ticket means by the menu closing on
+## the grant rather than on the click.
+func _finish_level_up(player: PlayerActor) -> void:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority() or player == null:
+		return
+	var run_state := arena.run_state
+	_awaiting_oracle_grant.erase(player.actor_id)
+	var state: Dictionary = _offer_state.get(player.actor_id, {})
+	if not state.is_empty():
+		state["presented_offer_id"] = ""
+	run_state.pending_level_ups = maxi(0, run_state.pending_level_ups - 1)
+	run_state._restore(player)
+	run_state.changed.emit()
+	run_state.build_changed.emit()
+	# Closes every peer's menu through the existing run-state sync, including a
+	# remote one, which never sees `skill_granted` of its own.
+	arena._sync_run_state_to_all_players()
+	if run_state.pending_level_ups <= 0:
+		return
+	# A second queued level-up needs a menu of its own; the spent one's panel is
+	# still on screen because `_reconcile_level_up_screen` only closes it when
+	# nothing is pending.
+	var presentation := _offer_presentation(player.actor_id, run_state.level)
+	_rerender_open_menu(
+		player.actor_id,
+		presentation["choices"],
+		int(presentation["mode"]),
+		String(presentation["offer_id"]),
+	)
 
 
 func _reconcile_level_up_screen(player: PlayerActor) -> void:
