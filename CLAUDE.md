@@ -54,13 +54,16 @@ shellcheck-py`.
   public-by-discovery test suites (`game/` root keeps the ceiling at 20):
   `find game -name '*.gd' -not -path 'game/tests/*' -not -path 'game/addons/*' | xargs gdlint`
   then `cd game/tests && gdlint .`. Tests: gdUnit4, headless.
-- gdUnit4 must be run exactly as
-  `godot --headless --path game -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests`.
+- gdUnit4 must be run as `scripts/game-tests.sh` (add `-a tests/<suite>.gd`
+  for one suite). It imports the project first, so a `class_name` from a fresh
+  checkout or a merge resolves, then runs
+  `godot --headless --path game -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode`.
   Without `--ignoreHeadlessMode` the runner never exits under `--headless`; a
   session that backgrounds it and waits for a notification hangs forever. Run
-  it in the foreground with a timeout, never in the background. After merging
-  main into a branch, run `godot --headless --path game --import` once first,
-  or a new `class_name` from the merge fails to resolve.
+  it in the foreground with a timeout, never in the background. A run in a
+  fresh worktree without the import loads fewer suites and reshuffles suite
+  order, so a lower case count than expected means the import was skipped,
+  not that tests disappeared.
 - Playtest capture (a scripted run, as frames) needs a display-backed renderer;
   never combine `--headless` with `--write-movie`. Godot 4.7.2's dummy renderer
   crashes in the movie writer with `texture_2d_get: Parameter "t" is null`,
