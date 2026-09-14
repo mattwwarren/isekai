@@ -172,7 +172,7 @@ func test_talk_panel_shows_the_targets_will_as_a_fraction_on_each_social_button(
 	_arena.turn_controller.begin_battle(_player)
 	_enemy.will = 42.0
 
-	menu._process(0.0)
+	menu.refresh()
 
 	for verb: String in menu.social_actions():
 		(
