@@ -36,11 +36,13 @@ const OFFER_TTL_MS := 120_000
 const GRANT_TIMEOUT_MS := 20_000
 
 # `actor_id -> {offer_id, requested_at_ms, listening_until_ms, late_offer,
-# presented_offer_id}`. `offer_id` empty means no live request; `late_offer` is
-# `{offer_id, candidates}` for an answer that arrived too late to show and is
-# being kept for this actor's next level-up (A3); `presented_offer_id` is the
-# offer whose candidates are on screen right now, which is what a pick is
-# checked against.
+# presented_offer_id, late_grant_skill_id}`. `offer_id` empty means no live
+# request; `late_offer` is `{offer_id, candidates}` for an answer that arrived
+# too late to show and is being kept for this actor's next level-up (A3);
+# `presented_offer_id` is the offer whose candidates are on screen right now,
+# which is what a pick is checked against. `late_grant_skill_id` is the skill a
+# grant-timeout abandoned (see `_poll_grant_deadline`), kept so a grant that
+# still lands after the timeout is reconciled instead of silently absorbed.
 var _offer_state: Dictionary = {}
 # `actor_id -> {skill_id, requested_at_ms}` between sending an `offer_choice`
 # and the grant landing.
@@ -104,6 +106,7 @@ func _poll_grant_deadline(actor_id: String, now: int) -> void:
 			% [actor_id, GRANT_TIMEOUT_MS]
 		)
 	)
+	_mark_grant_abandoned(actor_id, String(pending.get("skill_id", "")))
 	_awaiting_oracle_grant.erase(actor_id)
 	_clear_presented_offer(actor_id)
 	_fallback_to_canned(actor_id)
@@ -113,6 +116,16 @@ func _clear_presented_offer(actor_id: String) -> void:
 	var state: Dictionary = _offer_state.get(actor_id, {})
 	if not state.is_empty():
 		state["presented_offer_id"] = ""
+
+
+## Keeps the skill a grant-timeout is about to give up on, so a grant that
+## still lands afterwards is recognized as late rather than absorbed with no
+## trace (see `_on_skill_granted`).
+func _mark_grant_abandoned(actor_id: String, skill_id: String) -> void:
+	var state: Dictionary = _offer_state.get(actor_id, {})
+	if state.is_empty() or skill_id.is_empty():
+		return
+	state["late_grant_skill_id"] = skill_id
 
 
 func _arena() -> Arena:
@@ -530,10 +543,29 @@ func _request_oracle_offer_choice(actor_id: String, offer_id: String, skill_id: 
 
 ## `skill_granted` fires only on the peer that called `apply_grant`, which is
 ## the authority (D-AUTH) — exactly where this bookkeeping has to live.
+##
+## A grant can also arrive after its own `GRANT_TIMEOUT_MS` gave up on it (the
+## oracle round trip is not bounded the way the wait for it is). That grant
+## still lands in `SkillLedger` unconditionally, so it is reconciled here
+## through the same completion path a timely grant takes rather than left to
+## silently outrun `RunState`'s view of the run (A3's late-offer precedent,
+## applied to the grant leg): `_finish_level_up`'s `maxi(0, ...)` spends a
+## second pending level-up if one is queued, or — if none is — still emits the
+## state sync so the extra skill is visibly accounted for.
 func _on_skill_granted(actor_id: String, skill: Dictionary) -> void:
+	var skill_id := String(skill.get("id", ""))
 	var pending: Dictionary = _awaiting_oracle_grant.get(actor_id, {})
-	if String(pending.get("skill_id", "")) != String(skill.get("id", "")):
+	var is_current_grant := String(pending.get("skill_id", "")) == skill_id
+	var state: Dictionary = _offer_state.get(actor_id, {})
+	var is_late_grant := (
+		not is_current_grant
+		and not skill_id.is_empty()
+		and String(state.get("late_grant_skill_id", "")) == skill_id
+	)
+	if not is_current_grant and not is_late_grant:
 		return
+	if is_late_grant:
+		state["late_grant_skill_id"] = ""
 	var arena := _arena()
 	if arena == null:
 		return

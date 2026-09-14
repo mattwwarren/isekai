@@ -455,6 +455,54 @@ func test_offer_grant_timeout_preserves_unrelated_prefetch() -> void:
 	)
 
 
+## A late `grant` frame for the timed-out skill must not be silently absorbed
+## into `SkillLedger` with no trace: it has to reconcile through the same
+## completion path a timely grant takes, so `run_state` never drifts from what
+## the ledger actually holds (#142 cycle 5).
+func test_late_grant_after_timeout_is_reconciled() -> void:
+	_connect()
+	var player := _add_player("player:late-grant")
+	player.hp = 5.0
+	player.stamina_component.current = 0.0
+	_open_level_up(player)
+	var candidate := TestSupport.make_skill({"id": "skill:late-grant"})
+	_deliver_offer({"offer_id": _live_offer_id(player.actor_id), "candidates": [candidate]})
+	var screen := _screen(player)
+	assert_bool(screen.choose("skill:late-grant")).is_true()
+
+	var pending: Dictionary = _arena.run_level_up._awaiting_oracle_grant[player.actor_id]
+	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS
+	await _advance_one_physics_frame()
+
+	var canned_ids := _canned_ids()
+	assert_bool(screen.choose(canned_ids[0])).is_true()
+	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+
+	monitor_signals(_arena.run_state, false)
+
+	# The oracle's answer finally lands, well after the timeout gave up on it.
+	assert_bool(SkillLedger.apply_grant(player.actor_id, candidate)).is_true()
+
+	await (
+		assert_signal(_arena.run_state)
+		. override_failure_message(
+			"a late grant must reconcile through run_state, not vanish into the ledger silently"
+		)
+		. is_emitted("changed")
+	)
+	await assert_signal(_arena.run_state).is_emitted("build_changed")
+	(
+		assert_str(
+			String(
+				(_arena.run_level_up._offer_state[player.actor_id] as Dictionary).get(
+					"late_grant_skill_id", "not-empty"
+				)
+			)
+		)
+		. is_empty()
+	)
+
+
 func _connect() -> void:
 	OracleLink.configure(ORACLE_URL, WORLD, "")
 	OracleLink.poll(TICK)
