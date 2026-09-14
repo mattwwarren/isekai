@@ -113,6 +113,11 @@ func test_extract_banner_includes_the_rumors_own_text() -> void:
 		. override_failure_message("what was extracted is the whole point of the extract branch")
 		. contains(str(_rumor()["text"]))
 	)
+	(
+		assert_object(_telegraph().active_break_marker())
+		. override_failure_message("extract is a body leaving the room, same as flee and betray")
+		. is_null()
+	)
 
 
 ## An anonymous body still gets a banner — the state is what the reading is
