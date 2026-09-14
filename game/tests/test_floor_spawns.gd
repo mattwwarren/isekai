@@ -126,6 +126,85 @@ func test_entry_neutral_spawns_do_not_push_an_idle_player_out_of_their_start() -
 			)
 
 
+## `Arena.build_floor` used to dispatch spawns before placing players at the
+## entry (#153), so the collision check an entry-room spawn runs saw a stale
+## player position — one carried over from wherever the previous floor left
+## it, or `Vector2.ZERO` on first build. A body carried over like that
+## (`Vector2(500.0, 500.0)`, mirroring a descent) must not collide with where
+## the player actually lands.
+func test_an_entry_room_spawn_never_lands_within_a_tile_of_a_placed_player() -> void:
+	var doc := _fixture("03_with_personas_and_rumors.json")
+	doc["personas"] = []
+	doc["spawns"] = [_entry_neutral_spawn()]
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	player.global_position = Vector2(500.0, 500.0)
+	_arena.actors.add_child(player, true)
+
+	_arena.build_floor(doc)
+	var entry := _arena.floor_state.entry_room_center()
+	assert_vector(player.global_position).is_equal_approx(entry, Vector2.ONE * 0.001)
+	for child in _arena.actors.get_children():
+		if child is NPCSquare:
+			var npc := child as NPCSquare
+			assert_float(npc.global_position.distance_to(player.global_position)).is_greater_equal(
+				Arena.TILE_PX
+			)
+
+
+## #153: every existing `ENTRY_SPAWN_OFFSETS` candidate sat south of the room
+## centre, so a spawned body always landed below the player rather than beside
+## it — invisible until it moved. The nearer offsets now tried first put a
+## body at the player's own height.
+func test_an_entry_room_spawn_prefers_beside_the_player_over_below() -> void:
+	var doc := _fixture("03_with_personas_and_rumors.json")
+	doc["personas"] = []
+	doc["spawns"] = [_entry_neutral_spawn()]
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	player.global_position = Vector2(500.0, 500.0)
+	_arena.actors.add_child(player, true)
+
+	_arena.build_floor(doc)
+	var entry := _arena.floor_state.entry_room_center()
+	var npc := _first_npc()
+	assert_bool(npc != null).override_failure_message("no NPC was spawned").is_true()
+	if npc == null:
+		return
+	var beside_left := entry + Vector2(-Arena.TILE_PX, 0.0)
+	var beside_right := entry + Vector2(Arena.TILE_PX, 0.0)
+	var landed_beside := (
+		npc.global_position.is_equal_approx(beside_left)
+		or npc.global_position.is_equal_approx(beside_right)
+	)
+	assert_bool(landed_beside).override_failure_message(
+		"NPC landed at %s, expected beside the player at %s" % [npc.global_position, entry]
+	).is_true()
+
+
+func test_two_entry_room_spawns_still_stay_a_tile_apart_from_each_other_and_the_player() -> void:
+	var doc := _fixture("03_with_personas_and_rumors.json")
+	doc["personas"] = []
+	doc["spawns"] = [_entry_neutral_spawn(), _entry_neutral_spawn()]
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	player.global_position = Vector2(500.0, 500.0)
+	_arena.actors.add_child(player, true)
+
+	_arena.build_floor(doc)
+	var entry_npcs: Array[NPCSquare] = []
+	for child in _arena.actors.get_children():
+		if child is NPCSquare:
+			entry_npcs.append(child as NPCSquare)
+	assert_int(entry_npcs.size()).is_equal(2)
+	assert_float(entry_npcs[0].global_position.distance_to(player.global_position)).is_greater_equal(
+		Arena.TILE_PX
+	)
+	assert_float(entry_npcs[1].global_position.distance_to(player.global_position)).is_greater_equal(
+		Arena.TILE_PX
+	)
+	assert_float(
+		entry_npcs[0].global_position.distance_to(entry_npcs[1].global_position)
+	).is_greater_equal(Arena.TILE_PX)
+
+
 ## One tier above the floor's own hostiles, and a visibly bigger body — the
 ## boss has to read as a different kind of fight before it swings.
 func test_the_boss_spawns_a_tier_above_with_a_larger_body() -> void:
