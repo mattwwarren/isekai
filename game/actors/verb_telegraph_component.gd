@@ -277,6 +277,12 @@ func _spawn_break_marker() -> void:
 	marker.owner_actor = _actor
 	marker.radius_px = params.break_marker_radius_px
 	marker.color = params.social_color(_actor.last_social_verb)
+	# A local deadline, not `_actor.will_break_until_ms` itself — see
+	# `BreakMarker.is_still_marked()` for why the replicated field cannot be
+	# read cross-process.
+	marker.duration_ms = SocialParams.standing_break_duration_ms(
+		_actor.will_break_state, _actor.verb_controller.social_params
+	)
 	add_child(marker)
 	_break_marker = marker
 

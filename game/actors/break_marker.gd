@@ -4,14 +4,16 @@ extends Node2D
 ## The badge on a body that has stopped fighting you: a small filled dot above a
 ## square that yielded or is following, in the colour of the verb that turned it.
 ##
-## Deliberately a different shape of visual from `SocialRing` and `EyeRing`
-## beside it. Those two are announcements and free themselves on a duration they
-## were handed — a ring lasts exactly its verb's `window_ms` whatever happens
-## afterwards. This one is a *status*: a yield runs 30 seconds and a follow 60,
-## both already data-driven by `SocialParams`, and what the marker has to say is
-## "still true", not "just happened". So it polls the condition each frame rather
-## than counting down to a deadline of its own, which is the one thing that would
-## have had to be forked out of a sibling to reuse it.
+## Shares its timing shape with `SocialRing` and `EyeRing` beside it — a
+## `duration_ms` handed in before `add_child()`, timestamped into a local
+## `until_ms` in `_ready()` — for the same reason theirs is local: the deadline
+## has to be compared against *this* process's own clock rather than the
+## authority's (see `Actor.is_will_broken()`). Unlike them it is still a
+## *status*, not a fixed announcement, so it also re-checks
+## `owner_actor.will_break_state` every frame through
+## `Actor.is_standing_break_active()` — a plain replicated string, safe to read
+## on any process — so a break that ends early (`EnemySquare._leave_break_state()`)
+## frees the badge immediately rather than waiting out its own timer.
 ##
 ## Only yield and follow. Flee, extract and betray are bodies on their way
 ## somewhere else, and a standing badge on one would read as an affordance the
@@ -25,6 +27,10 @@ const CLEARANCE_PX := 12.0
 ## Set by `VerbTelegraphComponent` before `add_child()`.
 var radius_px := 0.0
 var color := Color.WHITE
+## The break's own standing duration, looked up via
+## `SocialParams.standing_break_duration_ms()` — see `is_still_marked()`.
+var duration_ms := 0
+var until_ms := 0
 ## The body this marker belongs to, tracked live rather than captured: a
 ## follower walks, and the badge goes with it.
 var owner_actor: Actor = null
@@ -33,6 +39,7 @@ var owner_actor: Actor = null
 func _ready() -> void:
 	top_level = true
 	z_index = DRAW_LAYER
+	until_ms = Time.get_ticks_msec() + duration_ms
 
 
 func _process(_delta: float) -> void:
@@ -42,16 +49,13 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-## Read off the break itself rather than off a clock this node owns. Note that
-## `Actor.will_break_until_ms` is meaningful only on the process that wrote it,
-## so this reads true on the authority and on a single-process run; a remote
-## mirror shows no marker rather than a wrong one.
+## `until_ms` is this process's own local deadline (see `_ready()`), not the
+## replicated `Actor.will_break_until_ms` — that field is meaningful only on
+## the process that wrote it (`Actor.is_will_broken()`).
 func is_still_marked() -> bool:
 	if owner_actor == null or not is_instance_valid(owner_actor):
 		return false
-	if not owner_actor.is_will_broken():
-		return false
-	return SocialParams.is_standing_break_state(owner_actor.will_break_state)
+	return owner_actor.is_standing_break_active(until_ms)
 
 
 func _draw() -> void:

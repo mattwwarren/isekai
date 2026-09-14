@@ -24,6 +24,16 @@ var touch_controls_active := false
 
 var _label: Label = null
 
+## Local countdown per npc id, the same shape `AttentionLine` keeps for
+## `observed_by`: `Actor.will_break_until_ms` is meaningful only on the
+## process that wrote it (see `Actor.is_will_broken()`), so this process
+## tracks its own deadline instead of comparing that field to its own clock.
+## Keyed by npc actor id rather than held as a single field — the nearest
+## conversation target can flip between two different broken npcs frame to
+## frame.
+var _break_raw_seen: Dictionary = {}
+var _break_until_ms: Dictionary = {}
+
 
 func _ready() -> void:
 	visible = false
@@ -53,10 +63,23 @@ func prompt_text() -> String:
 
 ## Yield and follow only. Flee, extract and betray are bodies leaving the room,
 ## and a prompt on one would outlive the chance it names.
-static func _is_standing_broken(npc: NPCSquare) -> bool:
-	if not npc.is_will_broken():
+##
+## `npc.will_break_until_ms` is read only to notice *that* a fresh break
+## landed (any change is treated as one), never compared against this
+## process's own clock — the local deadline seeded from
+## `SocialParams.standing_break_duration_ms()` is what actually gates.
+func _is_standing_broken(npc: NPCSquare) -> bool:
+	if npc.will_break_state.is_empty():
+		_break_raw_seen.erase(npc.actor_id)
+		_break_until_ms.erase(npc.actor_id)
 		return false
-	return SocialParams.is_standing_break_state(npc.will_break_state)
+	if _break_raw_seen.get(npc.actor_id) != npc.will_break_until_ms:
+		_break_raw_seen[npc.actor_id] = npc.will_break_until_ms
+		var duration := SocialParams.standing_break_duration_ms(
+			npc.will_break_state, npc.verb_controller.social_params
+		)
+		_break_until_ms[npc.actor_id] = Time.get_ticks_msec() + duration
+	return npc.is_standing_break_active(int(_break_until_ms.get(npc.actor_id, 0)))
 
 
 static func _display_name(npc: NPCSquare) -> String:

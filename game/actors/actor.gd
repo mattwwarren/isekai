@@ -292,6 +292,19 @@ func is_will_broken() -> bool:
 	return not will_break_state.is_empty() and Time.get_ticks_msec() < will_break_until_ms
 
 
+## The predicate `BreakMarker` and `TeachPrompt` both gate a standing badge on,
+## with the deadline supplied by the caller instead of read off
+## `will_break_until_ms` — see `is_will_broken()` above for why that field is
+## meaningful only on the process that wrote it. `will_break_state` is a plain
+## replicated string, safe to compare on any process, so it is still read
+## directly here.
+func is_standing_break_active(local_deadline_ms: int) -> bool:
+	return (
+		Time.get_ticks_msec() < local_deadline_ms
+		and SocialParams.is_standing_break_state(will_break_state)
+	)
+
+
 ## A break is not a death: will comes back full and the square spends the
 ## duration doing whatever the verb that emptied it decided.
 func enter_break_state(state: String, duration_ms: int) -> void:

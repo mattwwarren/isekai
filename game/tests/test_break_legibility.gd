@@ -178,9 +178,13 @@ func test_intimidate_flee_and_deceive_betray_spawn_no_marker() -> void:
 func test_the_break_marker_is_freed_once_the_break_expires() -> void:
 	_drive_break("persuade", -0.5)
 	await _settle()
-	assert_object(_telegraph().active_break_marker()).is_not_null()
+	var marker := _telegraph().active_break_marker()
+	assert_object(marker).is_not_null()
 
-	_enemy.will_break_until_ms = Time.get_ticks_msec() - 1
+	# The marker keeps its own local deadline rather than reading
+	# `_enemy.will_break_until_ms` (see `BreakMarker.is_still_marked()`), so
+	# expiring the break means expiring the marker's own clock.
+	marker.until_ms = Time.get_ticks_msec() - 1
 
 	await _settle()
 
