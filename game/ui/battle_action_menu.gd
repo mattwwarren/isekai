@@ -95,6 +95,24 @@ func refresh() -> void:
 	)
 	for button: Button in _buttons.values():
 		button.disabled = not enabled
+	_refresh_social_labels()
+
+
+## A strike's progress is legible off the HP bar it is emptying; a social verb's
+## was legible nowhere on this panel. Each social button carries the will it is
+## aimed at, looked up through the same per-verb target query the status line
+## above already uses — so a button that names a fraction is a button that has a
+## target, and the two cannot disagree.
+func _refresh_social_labels() -> void:
+	for verb: String in SOCIAL_ACTIONS:
+		var button := _buttons.get(verb) as Button
+		if button == null:
+			continue
+		var target := player.aimed_target_for_verb(verb)
+		if target == null:
+			button.text = verb.capitalize()
+			continue
+		button.text = "%s (%d/%d)" % [verb.capitalize(), roundi(target.will), roundi(target.will_max)]
 
 
 func _unhandled_input(input: InputEvent) -> void:

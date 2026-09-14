@@ -7,8 +7,8 @@ extends Node
 ## Sibling to `HitFeedbackComponent` rather than part of it: that class's own
 ## docstring scopes it to "what a landed verb looks like from the receiving
 ## end", and R4's channel discipline is only worth anything if the channels stay
-## in separate files. This one owns four visuals and nothing else — the dodge
-## trail and strike arc on the body that acted, the social ring and eye ring on
+## in separate files. This one owns the dodge trail and strike arc on the body
+## that acted, and the social ring, eye ring, break banner and break marker on
 ## the body that was acted upon.
 ##
 ## Reads its triggers exactly the way `HitFeedbackComponent` reads hp and will:
@@ -23,6 +23,7 @@ var _prev_dodge_at_ms := 0
 var _prev_strike_at_ms := 0
 var _prev_social_at_ms := 0
 var _prev_observed_deadline := 0
+var _prev_break_until_ms := 0
 
 ## The dodge trail is spawned across several frames rather than all at once, so
 ## it needs a countdown of its own between the diff that started it and the last
@@ -35,6 +36,7 @@ var _afterimages: Array[DodgeAfterimage] = []
 var _strike_arc: StrikeArc = null
 var _social_ring: SocialRing = null
 var _eye_ring: EyeRing = null
+var _break_marker: BreakMarker = null
 
 @onready var _actor := get_parent() as Actor
 
@@ -48,6 +50,7 @@ func _ready() -> void:
 	_prev_strike_at_ms = _actor.last_strike_at_ms
 	_prev_social_at_ms = _actor.last_social_at_ms
 	_prev_observed_deadline = _max_observed_deadline()
+	_prev_break_until_ms = _actor.will_break_until_ms
 
 
 func _process(_delta: float) -> void:
@@ -62,6 +65,16 @@ func _process(_delta: float) -> void:
 	if _actor.last_social_at_ms != _prev_social_at_ms:
 		_prev_social_at_ms = _actor.last_social_at_ms
 		_spawn_social_ring()
+	# A break is a deadline that was just pushed out. Unlike `observed_by`'s,
+	# this one also comes *back* — `EnemySquare._leave_break_state()` zeroes it
+	# when the break ends — so the previous value is tracked in both directions
+	# and only a rise announces. Latching a high-water mark instead would
+	# swallow, say, a 12s flee that lands after an expired 30s yield.
+	if _actor.will_break_until_ms != _prev_break_until_ms:
+		var rose := _actor.will_break_until_ms > _prev_break_until_ms
+		_prev_break_until_ms = _actor.will_break_until_ms
+		if rose:
+			_announce_break()
 	# Strictly greater rather than merely different: `observed_by` entries are
 	# only ever pushed further out, and a mark that expired and was erased must
 	# not read as a fresh one.
@@ -94,6 +107,10 @@ func active_eye_ring() -> EyeRing:
 	return _eye_ring
 
 
+func active_break_marker() -> BreakMarker:
+	return _break_marker
+
+
 ## Each visual frees itself on its own deadline, so this component's references
 ## go stale without anything telling it. Cleared at the top of every tick rather
 ## than through a `tree_exited` signal per node: one sweep of at most six
@@ -110,6 +127,8 @@ func _forget_freed() -> void:
 		_social_ring = null
 	if not _is_live(_eye_ring):
 		_eye_ring = null
+	if not _is_live(_break_marker):
+		_break_marker = null
 
 
 func _arm_dodge_trail() -> void:
@@ -190,6 +209,62 @@ func _spawn_eye_ring() -> void:
 	ring.duration_ms = params.eye_ring_duration_ms
 	add_child(ring)
 	_eye_ring = ring
+
+
+## What a break looks like: one line naming who stopped fighting and what they
+## did about it, in the colour of the verb that turned them, plus a standing
+## badge for the two states that are a status rather than an exit.
+##
+## The line is floated through `DamageNumbers.request_text` rather than through a
+## surface of its own, the same channel `HitFeedbackComponent._say_last_words()`
+## already uses for a persona's last words — a break and a death are both a body
+## saying one thing over itself and then being done.
+func _announce_break() -> void:
+	var params := _actor.feedback_params
+	DamageNumbers.request_text(
+		_actor,
+		_break_text(),
+		params.social_color(_actor.last_social_verb),
+		params.break_banner_fade_ms
+	)
+	if _actor.will_break_state in [SocialParams.YIELD_STATE, SocialParams.FOLLOW_STATE]:
+		_spawn_break_marker()
+
+
+## A private match rather than a verb/state-to-text map beside
+## `FeedbackParams.social_color()`: four templates that no other caller wants are
+## a match, not an abstraction.
+##
+## Extract reuses flee's wording because extract *is* flee — a square that had
+## something to give up on the way out — and the rumor it gave up is what
+## distinguishes the two, on its own second line.
+func _break_text() -> String:
+	var who := "NPC" if _actor.persona_name.is_empty() else _actor.persona_name
+	var line := ""
+	match _actor.will_break_state:
+		SocialParams.YIELD_STATE:
+			line = "%s yields" % who
+		SocialParams.FLEE_STATE, SocialParams.EXTRACT_STATE:
+			line = "%s flees" % who
+		SocialParams.BETRAY_STATE:
+			line = "%s betrays" % who
+		SocialParams.FOLLOW_STATE:
+			line = "%s follows you" % who
+	if _actor.last_extracted_rumor_text.is_empty():
+		return line
+	return '%s\n"%s"' % [line, _actor.last_extracted_rumor_text]
+
+
+func _spawn_break_marker() -> void:
+	var params := _actor.feedback_params
+	if _is_live(_break_marker):
+		_break_marker.queue_free()
+	var marker := BreakMarker.new()
+	marker.owner_actor = _actor
+	marker.radius_px = params.break_marker_radius_px
+	marker.color = params.social_color(_actor.last_social_verb)
+	add_child(marker)
+	_break_marker = marker
 
 
 ## Folded across every observer rather than tracked per observer the way

@@ -184,6 +184,16 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 @export var social_deceive_color: Color = Color("8e44ad")
 @export var social_soothe_color: Color = Color("27ae60")
 
+## What a break costs to read. The banner is an announcement and gets a span of
+## its own — long enough to read a name and a state, short enough that a second
+## break lands on a clear screen. The marker has no span at all: it lives
+## exactly as long as the break state does, so its only number is its size.
+## Both draw in the breaking verb's own `social_color()` rather than in a colour
+## of their own — a player who has learned that purple means deceive has
+## learned it once.
+@export var break_banner_fade_ms: int = 2000
+@export var break_marker_radius_px: float = 5.0
+
 ## Observe's acknowledgement, deliberately far shorter than the 20s reveal it
 ## announces — the ring says the mark landed, the line says what it bought. The
 ## warm tone is `AttentionLine.LINE_COLOR`'s, spelled out here rather than

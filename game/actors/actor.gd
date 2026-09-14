@@ -111,6 +111,12 @@ var last_social_at_ms := 0
 var last_social_verb := ""
 var last_social_outcome := ""
 var last_social_from_position := Vector2.ZERO
+## What the last break took out of this body's pocket, as the rumor's own text.
+## On the *target* like the four above it and for the same reason: the banner
+## that reads it is drawn by the target's own `VerbTelegraphComponent`, not by
+## the interrogator's. Empty for every break that extracted nothing, which is
+## most of them.
+var last_extracted_rumor_text := ""
 
 ## The one breadcrumb a *refused* verb leaves. Stamped on the body that pressed
 ## the verb rather than on a target, because a refusal never reaches one — and

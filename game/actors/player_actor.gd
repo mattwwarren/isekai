@@ -131,6 +131,7 @@ func _ready() -> void:
 		_attach_level_up_screen()
 		_attach_battle_action_menu()
 		_attach_conversation_screen()
+		_attach_teach_prompt()
 		_attach_touch_controls()
 		_attach_game_over_screen()
 		_attach_origin_flow()
@@ -560,6 +561,19 @@ func _attach_conversation_screen() -> void:
 	add_child(layer)
 
 
+## Attached after the conversation screen it points at, on its own CanvasLayer
+## for the same reason every other local surface is: a prompt parented to this
+## square would ride the camera.
+func _attach_teach_prompt() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "TeachPromptLayer"
+	var prompt := TeachPrompt.new()
+	prompt.name = "TeachPrompt"
+	prompt.player = self
+	layer.add_child(prompt)
+	add_child(layer)
+
+
 ## Touch is an opt-in local surface: a desktop needs `--touch`, while a phone
 ## advertises itself through the display server. Like the camera and every
 ## other local UI, this is attached after the replicated player exists and
@@ -579,6 +593,9 @@ func _attach_touch_controls() -> void:
 	var battle_menu := screens.battle_action_menu()
 	if battle_menu != null:
 		battle_menu.touch_controls_active = true
+	var teach_prompt := screens.teach_prompt()
+	if teach_prompt != null:
+		teach_prompt.touch_controls_active = true
 
 
 func _level_up_screen() -> LevelUpScreen:

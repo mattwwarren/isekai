@@ -110,6 +110,9 @@ properties/28/replication_mode = 1
 properties/29/path = NodePath(".:persona_name")
 properties/29/spawn = true
 properties/29/replication_mode = 1
+properties/30/path = NodePath(".:last_extracted_rumor_text")
+properties/30/spawn = true
+properties/30/replication_mode = 1
 
 [node name="NPCSquare" type="CharacterBody2D" unique_id=465637882]
 script = ExtResource("1_npc01")
