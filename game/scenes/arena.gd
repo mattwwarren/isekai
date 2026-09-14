@@ -311,13 +311,14 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 	var personas := _personas_by_id(doc)
 	var rumor_pool := _rumors_by_id(doc)
 	var spawns: Array = doc["spawns"]
+	var entry_room_id := _entry_room_id(doc)
 	for entry in spawns.size():
 		var spawn: Dictionary = spawns[entry]
 		var room_id := String(spawn["room"])
 		for index in int(spawn["count"]):
-			var at := spawn_position_for(spawn, index)
+			var at := spawn_position_for(spawn, index, entry_room_id)
 			var hostile := String(spawn["actor_kind"]) == HOSTILE_ACTOR_KIND
-			var full_id := _spawn_actor_id(spawn, room_id, entry, index, hostile)
+			var full_id := spawn_actor_id(spawn, room_id, entry, index, hostile)
 			# What was killed here stays killed. The floor document is the same
 			# on every descent, so without this the walk back down would be the
 			# same fight again.
@@ -658,7 +659,11 @@ func _rumors_by_id(doc: Dictionary) -> Dictionary:
 ## it has to replace (C4) — nothing else on the wire carries the link. An
 ## anonymous body keeps the room/entry/index scheme, because it has no persona
 ## to be named after.
-func _spawn_actor_id(
+##
+## Public because a rest rebuilds the hostile half of the roster
+## (`CheckpointRest`) and has to reproduce this exact id-derivation rule to free
+## and respawn the same bodies `_dispatch_spawns` minted.
+func spawn_actor_id(
 	spawn: Dictionary, room_id: String, entry: int, index: int, hostile: bool
 ) -> String:
 	var persona_id: Variant = spawn.get("persona_id")
@@ -668,7 +673,7 @@ func _spawn_actor_id(
 
 
 ## The one place that mints a persona-backed NPC's `actor_id`, so a change to
-## the composite's shape cannot land in `_spawn_actor_id` without also landing
+## the composite's shape cannot land in `spawn_actor_id` without also landing
 ## in `apply_refresh` — both key off this exact string when matching against
 ## `_dispatch_spawns`-minted bodies and the oracle's own death/teaching lookups.
 func _npc_actor_id(persona_id: String) -> String:
@@ -725,11 +730,14 @@ func _entry_room_id(doc: Dictionary) -> String:
 ## Where one body of a spawn entry stands. Public because a rest rebuilds the
 ## hostile half of the roster (`CheckpointRest`) and has to land its bodies
 ## exactly where the build would have: two placement rules would be two floors
-## wearing the same document.
-func spawn_position_for(spawn: Dictionary, index: int) -> Vector2:
+## wearing the same document. `entry_room_id` is a caller-hoisted argument
+## rather than a re-derive-per-call: both `_dispatch_spawns` and the rest
+## rebuild call this once per body in a loop, and `_entry_room_id` is an
+## O(rooms) scan over the floor document.
+func spawn_position_for(spawn: Dictionary, index: int, entry_room_id: String) -> Vector2:
 	var room_id := String(spawn["room"])
 	var center: Vector2 = floor_state.room_centers.get(room_id, Vector2.ZERO)
-	if room_id == _entry_room_id(floor_state.floor_doc):
+	if room_id == entry_room_id:
 		return _spawn_position_for_room(room_id, center)
 	var count := int(spawn["count"])
 	return center + Vector2((index - (count - 1) / 2.0) * TILE_PX, 0.0)

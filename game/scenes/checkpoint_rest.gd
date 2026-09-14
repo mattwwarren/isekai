@@ -56,6 +56,7 @@ func _respawn_floor_hostiles(arena: Arena) -> void:
 	if doc.is_empty():
 		return
 	var spawns: Array = doc.get("spawns", [])
+	var entry_room_id := arena._entry_room_id(doc)
 	var wanted: Array[Dictionary] = []
 	var wanted_ids: Dictionary = {}
 	for entry in spawns.size():
@@ -64,7 +65,7 @@ func _respawn_floor_hostiles(arena: Arena) -> void:
 			continue
 		var room_id := String(spawn["room"])
 		for index in int(spawn["count"]):
-			var full_id := arena._spawn_actor_id(spawn, room_id, entry, index, true)
+			var full_id := arena.spawn_actor_id(spawn, room_id, entry, index, true)
 			wanted_ids[full_id] = true
 			wanted.append({"spawn": spawn, "index": index, "actor_id": full_id})
 	# Cleared before the new bodies stand, so a spawn id the rebuild is about to
@@ -74,7 +75,7 @@ func _respawn_floor_hostiles(arena: Arena) -> void:
 	_clear_standing(arena, wanted_ids)
 	for body: Dictionary in wanted:
 		var spawn: Dictionary = body["spawn"]
-		var at := arena.spawn_position_for(spawn, int(body["index"]))
+		var at := arena.spawn_position_for(spawn, int(body["index"]), entry_room_id)
 		arena.spawn_enemy(at, int(spawn["telegraph_tier"]), String(body["actor_id"]))
 
 

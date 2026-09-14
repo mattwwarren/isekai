@@ -81,7 +81,7 @@ func test_resting_leaves_will_unchanged() -> void:
 	assert_float(_player.will).is_equal(HURT_WILL)
 
 
-## `rest_at_checkpoint` runs on the authority, where every connected body is in
+## `CheckpointRest.rest` runs on the authority, where every connected body is in
 ## reach — so the rester has to be named rather than swept for, exactly as
 ## `warp_to` names its mover.
 func test_resting_heals_only_the_resting_player() -> void:
@@ -136,6 +136,11 @@ func test_resting_rebuilds_standing_hostiles_too_not_just_dead_ones() -> void:
 
 	var rebuilt := _arena.actor_for_id(HOSTILE_ID)
 	assert_object(rebuilt).is_not_null()
+	(
+		assert_object(rebuilt)
+		. override_failure_message("a standing hostile was healed in place instead of rebuilt")
+		. is_not_same(hostile)
+	)
 	assert_float(rebuilt.hp).is_equal(rebuilt.hp_max)
 
 
