@@ -133,14 +133,7 @@ func test_entry_neutral_spawns_do_not_push_an_idle_player_out_of_their_start() -
 ## (`Vector2(500.0, 500.0)`, mirroring a descent) must not collide with where
 ## the player actually lands.
 func test_an_entry_room_spawn_never_lands_within_a_tile_of_a_placed_player() -> void:
-	var doc := _fixture("03_with_personas_and_rumors.json")
-	doc["personas"] = []
-	doc["spawns"] = [_entry_neutral_spawn()]
-	var player: PlayerActor = auto_free(TestSupport.make_player())
-	player.global_position = Vector2(500.0, 500.0)
-	_arena.actors.add_child(player, true)
-
-	_arena.build_floor(doc)
+	var player := _build_floor_with_player_at(Vector2(500.0, 500.0), [_entry_neutral_spawn()])
 	var entry := _arena.floor_state.entry_room_center()
 	assert_vector(player.global_position).is_equal_approx(entry, Vector2.ONE * 0.001)
 	for child in _arena.actors.get_children():
@@ -156,14 +149,7 @@ func test_an_entry_room_spawn_never_lands_within_a_tile_of_a_placed_player() -> 
 ## it — invisible until it moved. The nearer offsets now tried first put a
 ## body at the player's own height.
 func test_an_entry_room_spawn_prefers_beside_the_player_over_below() -> void:
-	var doc := _fixture("03_with_personas_and_rumors.json")
-	doc["personas"] = []
-	doc["spawns"] = [_entry_neutral_spawn()]
-	var player: PlayerActor = auto_free(TestSupport.make_player())
-	player.global_position = Vector2(500.0, 500.0)
-	_arena.actors.add_child(player, true)
-
-	_arena.build_floor(doc)
+	_build_floor_with_player_at(Vector2(500.0, 500.0), [_entry_neutral_spawn()])
 	var entry := _arena.floor_state.entry_room_center()
 	var npc := _first_npc()
 	assert_bool(npc != null).override_failure_message("no NPC was spawned").is_true()
@@ -185,14 +171,9 @@ func test_an_entry_room_spawn_prefers_beside_the_player_over_below() -> void:
 
 
 func test_two_entry_room_spawns_still_stay_a_tile_apart_from_each_other_and_the_player() -> void:
-	var doc := _fixture("03_with_personas_and_rumors.json")
-	doc["personas"] = []
-	doc["spawns"] = [_entry_neutral_spawn(), _entry_neutral_spawn()]
-	var player: PlayerActor = auto_free(TestSupport.make_player())
-	player.global_position = Vector2(500.0, 500.0)
-	_arena.actors.add_child(player, true)
-
-	_arena.build_floor(doc)
+	var player := _build_floor_with_player_at(
+		Vector2(500.0, 500.0), [_entry_neutral_spawn(), _entry_neutral_spawn()]
+	)
 	var entry_npcs: Array[NPCSquare] = []
 	for child in _arena.actors.get_children():
 		if child is NPCSquare:
@@ -280,6 +261,17 @@ func _npc_with_text(text: String) -> NPCSquare:
 		if child is NPCSquare and String(child.persona_text) == text:
 			return child
 	return null
+
+
+func _build_floor_with_player_at(pos: Vector2, spawns: Array) -> PlayerActor:
+	var doc := _fixture("03_with_personas_and_rumors.json")
+	doc["personas"] = []
+	doc["spawns"] = spawns
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	player.global_position = pos
+	_arena.actors.add_child(player, true)
+	_arena.build_floor(doc)
+	return player
 
 
 func _entry_neutral_spawn() -> Dictionary:
