@@ -12,6 +12,7 @@ var _enemy: EnemySquare
 
 func before_test() -> void:
 	EventSink.clear()
+	DamageNumbers.clear()
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_arena.turn_controller.enabled = true
@@ -25,6 +26,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	DamageNumbers.clear()
 
 
 func test_social_range_starts_battle_before_melee_range() -> void:
@@ -156,3 +158,93 @@ func test_talk_panel_uses_the_social_range_when_it_requests_a_target() -> void:
 	assert_array(EventSink.events()).has_size(2)
 	assert_str(EventSink.events()[0]["verb"]).is_equal("persuade")
 	assert_str(EventSink.events()[0]["outcome"]).is_equal("success")
+
+
+## The panel is where a turn-based player reads the fight, and until now the four
+## social buttons were the only actions on it that reported nothing about what
+## they were aimed at. A strike's progress is legible off the HP bar; a social
+## verb's was not legible anywhere on this surface.
+func test_talk_panel_shows_the_targets_will_as_a_fraction_on_each_social_button() -> void:
+	var menu := auto_free(BattleActionMenu.new()) as BattleActionMenu
+	menu.arena = _arena
+	menu.player = _player
+	add_child(menu)
+	_arena.turn_controller.begin_battle(_player)
+	_enemy.will = 42.0
+
+	menu.refresh()
+
+	for verb: String in menu.social_actions():
+		(
+			assert_str(_button_text(menu, verb))
+			. override_failure_message("%s's button says nothing about the will it spends" % verb)
+			. is_equal("%s (42/%d)" % [verb.capitalize(), roundi(_enemy.will_max)])
+		)
+
+
+func test_talk_panel_social_buttons_show_no_fraction_without_a_target_in_range() -> void:
+	var menu := auto_free(BattleActionMenu.new()) as BattleActionMenu
+	menu.arena = _arena
+	menu.player = _player
+	add_child(menu)
+	_arena.turn_controller.begin_battle(_player)
+	_enemy.global_position = Vector2(5000.0, 0.0)
+
+	menu.refresh()
+
+	for verb: String in menu.social_actions():
+		(
+			assert_str(_button_text(menu, verb))
+			. override_failure_message("a fraction with nothing to count is not a reading")
+			. is_equal(verb.capitalize())
+		)
+
+
+## The banner and the marker hang off replicated-field diffs rather than off the
+## real-time resolution site, so the turn-based panel gets them for free. This is
+## the case that proves "for free" rather than asserting it.
+func test_a_turn_based_break_still_announces_and_marks() -> void:
+	var menu := auto_free(BattleActionMenu.new()) as BattleActionMenu
+	menu.arena = _arena
+	menu.player = _player
+	add_child(menu)
+	_arena.turn_controller.begin_battle(_player)
+	_enemy.persona_name = "Vaine"
+	_enemy.disposition = -0.5
+	_enemy.will = 1.0
+	_player.stamina_component.reset()
+	_player.cooldowns.clear()
+
+	menu._choose("persuade")
+
+	await _settle()
+
+	assert_str(_enemy.will_break_state).is_equal("yield")
+	(
+		assert_array(_floating_texts())
+		. override_failure_message("a break driven through the turn panel announces like any other")
+		. contains(["Vaine yields"])
+	)
+	(
+		assert_object(_enemy.verb_telegraph_component.active_break_marker())
+		. override_failure_message("the marker is not a real-time-only visual")
+		. is_not_null()
+	)
+
+
+func _button_text(menu: BattleActionMenu, verb: String) -> String:
+	var button := menu._buttons.get(verb) as Button
+	return "" if button == null else button.text
+
+
+func _floating_texts() -> Array:
+	var texts: Array = []
+	for label in DamageNumbers.live_labels():
+		texts.append(label.text)
+	return texts
+
+
+func _settle() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame

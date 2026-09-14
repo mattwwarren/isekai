@@ -486,6 +486,7 @@ func _soothe(target: Actor) -> void:
 		return
 	if target.disposition >= social_params.follow_disposition_threshold:
 		_focus(target, _actor)
+		target.last_extracted_rumor_text = ""
 		target.enter_break_state(SocialParams.FOLLOW_STATE, social_params.follow_duration_ms)
 
 
@@ -513,6 +514,10 @@ func _social_will_damage(verb: String, spec: VerbSpec, target: Actor) -> float:
 ## Which verb emptied the bar picks what the square does next (D-SOCIAL). Will
 ## comes back full in every branch — `enter_break_state` is what restores it.
 func _break_will(verb: String, target: Actor) -> void:
+	# Cleared before the branch that might restamp it, so what one break took out
+	# of this pocket cannot still be hanging off the body when the next, unrelated
+	# break lands and the banner reads it as freshly extracted.
+	target.last_extracted_rumor_text = ""
 	match verb:
 		"persuade":
 			# A yield is the one break that changes what the square *is* rather
@@ -523,7 +528,7 @@ func _break_will(verb: String, target: Actor) -> void:
 			# threatened into it (`_break_into_flight`): the acceptance criterion
 			# names both verbs, and only intimidate ever did.
 			if target.has_rumor():
-				_actor.rumors.append(target.take_rumor())
+				_extract_rumor(target)
 			_focus(target, null)
 			target.enter_break_state(SocialParams.YIELD_STATE, social_params.yield_duration_ms)
 		"intimidate":
@@ -539,10 +544,20 @@ func _break_will(verb: String, target: Actor) -> void:
 func _break_into_flight(target: Actor) -> void:
 	_focus(target, _actor)
 	if target.hp_percent() >= social_params.extract_hp_pct and target.has_rumor():
-		_actor.rumors.append(target.take_rumor())
+		_extract_rumor(target)
 		target.enter_break_state(SocialParams.EXTRACT_STATE, social_params.flee_duration_ms)
 		return
 	target.enter_break_state(SocialParams.FLEE_STATE, social_params.flee_duration_ms)
+
+
+## One rumor, moved out of the target's pocket and into the caster's — and
+## stamped back onto the target as plain text, because the banner that reads it
+## is drawn by the body that gave the rumor up rather than by the one that took
+## it (the same receiving-end convention `_stamp_social` follows).
+func _extract_rumor(target: Actor) -> void:
+	var rumor := target.take_rumor()
+	_actor.rumors.append(rumor)
+	target.last_extracted_rumor_text = str(rumor.get("text", ""))
 
 
 ## A break state is a change of focus as much as a change of behaviour, and

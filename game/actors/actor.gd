@@ -111,6 +111,12 @@ var last_social_at_ms := 0
 var last_social_verb := ""
 var last_social_outcome := ""
 var last_social_from_position := Vector2.ZERO
+## What the last break took out of this body's pocket, as the rumor's own text.
+## On the *target* like the four above it and for the same reason: the banner
+## that reads it is drawn by the target's own `VerbTelegraphComponent`, not by
+## the interrogator's. Empty for every break that extracted nothing, which is
+## most of them.
+var last_extracted_rumor_text := ""
 
 ## The one breadcrumb a *refused* verb leaves. Stamped on the body that pressed
 ## the verb rather than on a target, because a refusal never reaches one — and
@@ -282,8 +288,27 @@ func set_attention(on: Actor) -> void:
 	attention_id = "" if on == null else on.actor_id
 
 
+## Safe to call only on the process that owns `will_break_until_ms` — the
+## authority — since it compares that field straight against this process's
+## own `Time.get_ticks_msec()` (see the field's own comment above). A peer
+## that needs the same answer wants `is_standing_break_active(local_deadline_ms)`
+## instead, which takes the deadline as a caller-supplied local value rather
+## than reading the replicated one directly.
 func is_will_broken() -> bool:
 	return not will_break_state.is_empty() and Time.get_ticks_msec() < will_break_until_ms
+
+
+## The predicate `BreakMarker` and `TeachPrompt` both gate a standing badge on,
+## with the deadline supplied by the caller instead of read off
+## `will_break_until_ms` — see `is_will_broken()` above for why that field is
+## meaningful only on the process that wrote it. `will_break_state` is a plain
+## replicated string, safe to compare on any process, so it is still read
+## directly here.
+func is_standing_break_active(local_deadline_ms: int) -> bool:
+	return (
+		Time.get_ticks_msec() < local_deadline_ms
+		and SocialParams.is_standing_break_state(will_break_state)
+	)
 
 
 ## A break is not a death: will comes back full and the square spends the

@@ -133,6 +133,12 @@ properties/32/replication_mode = 1
 properties/33/path = NodePath(".:last_rest_at_ms")
 properties/33/spawn = true
 properties/33/replication_mode = 1
+properties/34/path = NodePath(".:last_extracted_rumor_text")
+properties/34/spawn = true
+properties/34/replication_mode = 1
+properties/35/path = NodePath(".:will_break_until_ms")
+properties/35/spawn = true
+properties/35/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
