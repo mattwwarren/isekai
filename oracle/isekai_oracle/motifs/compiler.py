@@ -15,7 +15,6 @@ from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
-from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, Motif, SequenceMotif, SocialMotif
 from isekai_oracle.motifs.evaluators import (
@@ -64,12 +63,3 @@ def _evaluator_for(motif: AnyMotif) -> MotifEvaluator:
     if isinstance(motif, FrequencyMotif):
         return partial(evaluate_frequency, motif)
     return partial(evaluate_social, motif)
-
-
-def verbs_in(motif: AnyMotif) -> set[Verb]:
-    """Every verb one motif's pattern names, whichever of the four kinds it is."""
-    match motif:
-        case FrequencyMotif() | ContextMotif():
-            return {motif.pattern.verb}
-        case SequenceMotif() | SocialMotif():
-            return {step.verb for step in motif.pattern.steps}

@@ -29,13 +29,14 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.link_message import MAX_OFFER_CANDIDATES
+from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import NON_THINKING_MODEL_OPTIONS
 from isekai_oracle.models.invention_job import TERMINAL_STATUSES, InventionJob, JobStatus
-from isekai_oracle.motifs.compiler import verbs_in
+from isekai_oracle.motifs.compiler import AnyMotif
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import credit_service, link_service, motif_tracker_service
@@ -299,6 +300,15 @@ def _motifs_by_verb() -> dict[Verb, str]:
     """
     by_verb: dict[Verb, str] = {}
     for compiled in load_shipped_motifs():
-        for verb in verbs_in(compiled.motif):
+        for verb in _verbs_in(compiled.motif):
             by_verb.setdefault(verb, compiled.motif.id)
     return by_verb
+
+
+def _verbs_in(motif: AnyMotif) -> set[Verb]:
+    """Every verb one motif's pattern names, whichever of the four kinds it is."""
+    match motif:
+        case FrequencyMotif() | ContextMotif():
+            return {motif.pattern.verb}
+        case SequenceMotif() | SocialMotif():
+            return {step.verb for step in motif.pattern.steps}
