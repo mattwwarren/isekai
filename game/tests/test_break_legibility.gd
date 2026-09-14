@@ -136,6 +136,12 @@ func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> 
 		. override_failure_message("a yielded body has to keep saying so, not say it once")
 		. is_not_null()
 	)
+	TestSupport.assert_color(
+		self,
+		_telegraph().active_break_marker().color,
+		_enemy.feedback_params.social_color("persuade"),
+		"a yield marker reads in persuade's own colour"
+	)
 
 	await _rearm()
 	_drive_follow()
@@ -144,6 +150,12 @@ func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> 
 		assert_object(_telegraph().active_break_marker())
 		. override_failure_message("a follower is a standing state, same as a yield")
 		. is_not_null()
+	)
+	TestSupport.assert_color(
+		self,
+		_telegraph().active_break_marker().color,
+		_enemy.feedback_params.social_color("soothe"),
+		"a follow marker reads in soothe's own colour"
 	)
 
 
