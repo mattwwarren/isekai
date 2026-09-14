@@ -50,8 +50,10 @@ from isekai_oracle.tests.helpers.invention import (
     _reload,
     _run_one,
     _serve,
+    _skill_count,
     make_crossing,
     model_calls_for,
+    valid_response,
     verdict,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
@@ -69,17 +71,6 @@ def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def response_for(effects: Sequence[Effect] | None = None, **overrides: object) -> str:
     return json.dumps(make_skill_doc(effects, **overrides))
-
-
-def valid_response(**overrides: object) -> str:
-    return response_for(None, **overrides)
-
-
-async def _skill_count(session: AsyncSession, actor: str) -> int:
-    result = await session.execute(
-        select(func.count()).select_from(GrantedSkill).where(col(GrantedSkill.actor) == actor)
-    )
-    return int(result.scalar_one())
 
 
 @pytest.fixture

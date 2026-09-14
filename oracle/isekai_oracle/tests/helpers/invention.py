@@ -19,11 +19,12 @@ or ``core/`` imports anything from ``isekai_oracle.tests``.
 from __future__ import annotations
 
 import dataclasses
+import json
 from typing import Any, Protocol
 from uuid import UUID
 
 import pytest
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -35,8 +36,10 @@ from isekai_oracle.invention import service
 from isekai_oracle.invention.prompt import PromptInput
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCall
+from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MotifCrossing
+from isekai_oracle.tests.helpers.effects import make_skill_doc
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
 
@@ -53,6 +56,17 @@ CROSSING_DEFAULTS: dict[str, Any] = {
 
 
 NORMAL_BAND = (-0.02, 0.15)
+
+
+def valid_response(**overrides: object) -> str:
+    return json.dumps(make_skill_doc(None, **overrides))
+
+
+async def _skill_count(session: AsyncSession, actor: str) -> int:
+    result = await session.execute(
+        select(func.count()).select_from(GrantedSkill).where(col(GrantedSkill.actor) == actor)
+    )
+    return int(result.scalar_one())
 
 
 def verdict(code: str, delta: float) -> BalanceVerdict:
@@ -174,7 +188,7 @@ class _Client(Protocol):
 
 
 def _serve[ClientT: _Client](monkeypatch: pytest.MonkeyPatch, client: ClientT) -> ClientT:
-    monkeypatch.setattr(service, "default_model_client", lambda: client)
+    monkeypatch.setattr(service, "default_model_client", lambda *_a, **_kw: client)
     return client
 
 

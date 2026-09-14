@@ -14,12 +14,11 @@ D-LLM: every client below is a stub. No test reaches a model.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Callable
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -30,11 +29,10 @@ from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
-from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.services import link_service, offer_service
-from isekai_oracle.tests.helpers.effects import make_skill, make_skill_doc
-from isekai_oracle.tests.helpers.invention import StubClient, verdict
+from isekai_oracle.tests.helpers.effects import make_skill
+from isekai_oracle.tests.helpers.invention import StubClient, _serve, _skill_count, valid_response, verdict
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
@@ -44,10 +42,6 @@ SNEAK_OBSERVE = "sneak_observe"
 DODGE_BURST = "dodge_burst"
 """The first shipped motif, in id order, whose pattern names ``dodge`` -- which
 is what the verb fallback is specified to pick."""
-
-
-def valid_response() -> str:
-    return json.dumps(make_skill_doc(None))
 
 
 @pytest.fixture(autouse=True)
@@ -65,10 +59,6 @@ def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
     """Collapse the collection deadline so a test does not wait fifteen seconds."""
     monkeypatch.setattr(offer_service, "OFFER_DEADLINE_S", 0.5)
     monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
-
-
-def serve(monkeypatch: pytest.MonkeyPatch, client: object) -> None:
-    monkeypatch.setattr(invention_service, "default_model_client", lambda **_kwargs: client)
 
 
 async def _seed_candidate(session: AsyncSession, actor: str, offer_id: str, motif_id: str, status: JobStatus) -> None:
@@ -111,13 +101,6 @@ async def _jobs(session: AsyncSession, offer_id: str) -> list[InventionJob]:
     return list(result.scalars().all())
 
 
-async def _skill_count(session: AsyncSession, actor: str) -> int:
-    result = await session.execute(
-        select(func.count()).select_from(GrantedSkill).where(col(GrantedSkill.actor) == actor)
-    )
-    return int(result.scalar_one())
-
-
 async def _settle() -> None:
     await invention_service.drain_jobs()
     await offer_service.drain_offers()
@@ -133,7 +116,7 @@ class TestCandidateSelection:
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
-        serve(monkeypatch, StubClient(valid_response()))
+        _serve(monkeypatch, StubClient(valid_response()))
         await _track(session, actor, DODGE_THEN_STRIKE, 9.0, crossed=True)
         await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
         await _track(session, actor, CROWD_INTIMIDATE, 5.0)
@@ -151,7 +134,7 @@ class TestCandidateSelection:
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
-        serve(monkeypatch, StubClient(valid_response()))
+        _serve(monkeypatch, StubClient(valid_response()))
         for index, motif_id in enumerate([DODGE_THEN_STRIKE, PARRY_THEN_STRIKE, CROWD_INTIMIDATE, SNEAK_OBSERVE]):
             await _track(session, actor, motif_id, float(index + 1))
 
@@ -166,7 +149,7 @@ class TestCandidateSelection:
     ) -> None:
         """A fresh actor still gets a real shipped motif, so the prompt path is unchanged."""
         actor = actor_factory()
-        serve(monkeypatch, StubClient(valid_response()))
+        _serve(monkeypatch, StubClient(valid_response()))
         await _credit(session, actor, Verb.DODGE, 12.0)
 
         await offer_service.request_offer(session, actor=actor, level=2, offer_id="offer:verb", prefetch=False)
@@ -180,7 +163,7 @@ class TestCandidateSelection:
     ) -> None:
         """The fallback is a binary switch on an empty tracker, not a per-slot top-up."""
         actor = actor_factory()
-        serve(monkeypatch, StubClient(valid_response()))
+        _serve(monkeypatch, StubClient(valid_response()))
         await _track(session, actor, SNEAK_OBSERVE, 0.5)
         await _credit(session, actor, Verb.DODGE, 99.0)
 
@@ -194,7 +177,7 @@ class TestCandidateSelection:
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
-        serve(monkeypatch, StubClient(valid_response()))
+        _serve(monkeypatch, StubClient(valid_response()))
 
         with capture_logs(offer_service.LOGGER, logging.INFO) as records:
             await offer_service.request_offer(session, actor=actor, level=1, offer_id="offer:none", prefetch=False)
@@ -217,7 +200,7 @@ class TestDelivery:
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
-        serve(monkeypatch, StubClient(valid_response()))
+        _serve(monkeypatch, StubClient(valid_response()))
         await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
         await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
 
@@ -273,7 +256,7 @@ class TestDelivery:
     ) -> None:
         """Re-requesting is safe to repeat: it re-collects the same rows, it does not re-invent."""
         actor = actor_factory()
-        serve(monkeypatch, StubClient(valid_response()))
+        _serve(monkeypatch, StubClient(valid_response()))
         await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
 
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:again", prefetch=True)
@@ -299,11 +282,11 @@ class TestChoice:
         would pass even if the matching logic in ``resolve_offer_choice``
         picked the wrong row.
         """
-        serve(
+        _serve(
             monkeypatch,
             StubClient(
-                json.dumps(make_skill_doc(None, id=f"skill:{offer_id}:a")),
-                json.dumps(make_skill_doc(None, id=f"skill:{offer_id}:b")),
+                valid_response(id=f"skill:{offer_id}:a"),
+                valid_response(id=f"skill:{offer_id}:b"),
             ),
         )
         await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
@@ -439,7 +422,7 @@ class TestChoice:
         both assertions on the terminal record go red.
         """
         actor = actor_factory()
-        chosen, _other = await self._offer_two(session, actor, "offer:lost", monkeypatch)
+        chosen, other = await self._offer_two(session, actor, "offer:lost", monkeypatch)
 
         async def lost_grant(_session: AsyncSession, _job: InventionJob) -> bool:
             return False
@@ -460,3 +443,7 @@ class TestChoice:
         resolved = next(r for r in records if r.getMessage() == "offer_resolved")
         assert resolved.__dict__["skill_id"] is None
         assert await _skill_count(session, actor) == 0
+
+        by_id = {job.id: job for job in await _jobs(session, "offer:lost")}
+        assert by_id[chosen.id].status == JobStatus.DECLINED
+        assert by_id[other.id].status == JobStatus.DECLINED
