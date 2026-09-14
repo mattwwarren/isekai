@@ -23,6 +23,12 @@ var _camera_room_rect := Rect2()
 ## handoff needs one explicit smoothing reset; the same applies when a descent
 ## replaces the floor root with a new one.
 var _camera_floor_root_id := 0
+## The lead actually written to `Camera2D.position`, eased toward
+## `PlayerActor.camera_lead_direction_for_velocity`'s target rather than
+## snapped to it. Independent of `Camera2D.position_smoothing`, which eases the
+## camera's screen position toward this value in turn — two layers so a facing
+## flip mid-lead does not read as a snap even before smoothing gets to it.
+var _lead_vector := Vector2.ZERO
 
 @onready var _player := get_parent() as PlayerActor
 
@@ -48,9 +54,7 @@ func _attach_local_camera() -> void:
 	# zero makes the first physics tick animate from the player to the look-ahead
 	# position, which looks like the player launches toward a screen corner before
 	# any input has been received.
-	camera.position = PlayerActor.camera_lead_offset(
-		_player.facing_direction, _player.get_viewport_rect().size, camera.zoom
-	)
+	_update_camera_lead(true)
 	camera.reset_smoothing()
 	_camera_floor_root_id = _current_floor_root_id()
 	_camera_room_rect = _room_rect_px()
@@ -78,7 +82,7 @@ func _update_camera_room_framing() -> void:
 		# room changes zoom and limits — or a body crosses a room/corridor boundary
 		# — seed that new target too or smoothing makes the player appear to launch
 		# during the handoff.
-		_update_camera_lead()
+		_update_camera_lead(true)
 		camera.reset_smoothing()
 
 
@@ -94,7 +98,7 @@ func _keep_camera_body_visible() -> void:
 	# one physics tick. Cut only in that emergency; ordinary movement keeps the
 	# eased follow and the player never spends a rendered frame off-screen.
 	if absf(offset.x) > safe_half_view.x or absf(offset.y) > safe_half_view.y:
-		_update_camera_lead()
+		_update_camera_lead(true)
 		camera.make_current()
 		camera.align()
 		camera.reset_smoothing()
@@ -158,13 +162,28 @@ func _current_floor_root_id() -> int:
 	return arena.floor_state.floor_root.get_instance_id()
 
 
-## Written into the camera's own `position` rather than eased by hand: the camera
-## already runs `position_smoothing`, which interpolates exactly that property,
-## so the lead arrives as a drift rather than a snap for free.
-func _update_camera_lead() -> void:
+## `_lead_vector` is its own eased state, layered underneath the camera's
+## `position_smoothing`: that smoothing eases the rendered screen position
+## toward whatever `camera.position` says, but without this inner ease the
+## *target* itself would still snap the instant `facing_direction` flips (a
+## strike aim) or velocity changes direction. `instant` is for the existing
+## hard-cut sites — floor/room handoff, the emergency recenter, and the initial
+## seed — which must land on the target in the same frame rather than ease
+## into it.
+func _update_camera_lead(instant := false) -> void:
 	var camera := _player.get_node_or_null("Camera2D") as Camera2D
 	if camera == null:
 		return
-	camera.position = PlayerActor.camera_lead_offset(
-		_player.facing_direction, _player.get_viewport_rect().size, camera.zoom
+	var target := PlayerActor.camera_lead_offset(
+		PlayerActor.camera_lead_direction_for_velocity(_player.velocity),
+		_player.get_viewport_rect().size,
+		camera.zoom
 	)
+	if instant:
+		_lead_vector = target
+	else:
+		var weight := (
+			1.0 - exp(-get_physics_process_delta_time() / PlayerActor.CAMERA_LEAD_EASE_SECONDS)
+		)
+		_lead_vector = _lead_vector.lerp(target, weight)
+	camera.position = _lead_vector

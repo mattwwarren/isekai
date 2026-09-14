@@ -50,7 +50,12 @@ const CAMERA_ROOM_LIMIT_MARGIN_PX := Arena.TILE_PX * 1.5
 const CAMERA_BODY_SCREEN_MARGIN_PX := 4.0
 ## How far ahead of the body the view sits, as a share of the viewport — so what
 ## the player is walking into is on screen before they reach it.
-const CAMERA_LEAD_FACTOR := 0.2
+const CAMERA_LEAD_FACTOR := 0.08
+## The lead vector's own ease, independent of `CAMERA_SMOOTHING_SPEED`'s outer
+## camera-position ease. A facing flip during a strike aim is instant, but the
+## lead it could otherwise put on screen is not — this is what keeps that flip
+## from reading as a jolt while the player is still moving.
+const CAMERA_LEAD_EASE_SECONDS := 0.25
 ## How far the body has to have moved from where it fell before the respawn
 ## counts as having happened. Keyed off position drift rather than off `is_dead`
 ## directly: a cross-floor respawn clears `is_dead` while the new floor is still
@@ -242,11 +247,19 @@ static func bounded_zoom_for_room_width(
 ## share of the *viewport*, which is a screen measurement, so it divides by the
 ## zoom on the way into world space — otherwise the same constant would read as a
 ## different fraction of the screen on every floor size. Per-axis rather than one
-## scalar, so a body facing south leads by a share of the viewport's height.
+## scalar, so a body moving south leads by a share of the viewport's height.
 static func camera_lead_offset(
-	facing: Vector2, viewport_size: Vector2, zoom: Vector2, lead_factor := CAMERA_LEAD_FACTOR
+	direction: Vector2, viewport_size: Vector2, zoom: Vector2, lead_factor := CAMERA_LEAD_FACTOR
 ) -> Vector2:
-	return facing * viewport_size * lead_factor / zoom
+	return direction * viewport_size * lead_factor / zoom
+
+
+## The direction the camera should lead toward. Driven by movement rather than
+## `facing_direction`: facing flips instantly (a strike aim flips it), which
+## would jolt the camera on every aim if the lead followed it, while a
+## stationary player gets no lead at all.
+static func camera_lead_direction_for_velocity(velocity: Vector2) -> Vector2:
+	return Vector2.ZERO if velocity.is_zero_approx() else velocity.normalized()
 
 
 ## Which wedge an aim vector selects, or "" for none. Dominant axis wins, and a
