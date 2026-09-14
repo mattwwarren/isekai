@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -12,6 +12,7 @@
 [ext_resource type="Script" path="res://scenes/game_over_flow.gd" id="10_gof01"]
 [ext_resource type="Script" path="res://run/run_rebirth.gd" id="11_rreb1"]
 [ext_resource type="Script" path="res://run/run_level_up.gd" id="12_rlvl1"]
+[ext_resource type="Script" path="res://scenes/checkpoint_rest.gd" id="13_ckpr1"]
 
 [node name="Arena" type="Node2D" unique_id=955626646]
 script = ExtResource("1_e05a3")
@@ -95,3 +96,6 @@ script = ExtResource("9_cflw1")
 
 [node name="GameOverFlow" type="Node" parent="." unique_id=1327581445]
 script = ExtResource("10_gof01")
+
+[node name="CheckpointRest" type="Node" parent="." unique_id=1327581448]
+script = ExtResource("13_ckpr1")

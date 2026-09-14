@@ -37,6 +37,12 @@ func after_test() -> void:
 	EventSink.rest_submitted.disconnect(_record_rest)
 	EventSink.clear()
 	DamageNumbers.clear()
+	# The rebuilt roster's old bodies leave on `queue_free`, which is what a
+	# rest triggered from a physics callback needs — freeing outright while the
+	# physics server is flushing queries is the error that idiom exists to
+	# avoid. One frame is what actually runs the queue, so without it every
+	# replaced body is still standing when the orphan check runs.
+	await get_tree().process_frame
 
 
 ## The first touch is the recording, and a recording is not a rest — otherwise

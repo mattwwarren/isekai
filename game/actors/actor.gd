@@ -120,6 +120,12 @@ var last_social_from_position := Vector2.ZERO
 var last_stamina_gate_fail_at_ms := 0
 var last_stamina_gate_fail_verb := ""
 
+## When this body last rested at a checkpoint (#143). Only `PlayerActor` ever
+## writes it — nothing else rests — and it is replicated for the same reason the
+## breadcrumbs above are: the rest resolves on the authority and the beat it
+## plays is drawn on every peer.
+var last_rest_at_ms := 0
+
 ## What a granted skill did to this verb, replicated for the same reason every
 ## breadcrumb above is: a skill folds on the authority and nothing else, and
 ## whatever draws it draws on every peer.

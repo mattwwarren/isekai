@@ -130,6 +130,9 @@ properties/31/replication_mode = 1
 properties/32/path = NodePath(".:game_over_reason")
 properties/32/spawn = true
 properties/32/replication_mode = 1
+properties/33/path = NodePath(".:last_rest_at_ms")
+properties/33/spawn = true
+properties/33/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

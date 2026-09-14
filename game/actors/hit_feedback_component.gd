@@ -43,6 +43,7 @@ var _prev_will := 0.0
 var _prev_parry_at_ms := 0
 var _prev_stamina_gate_fail_at_ms := 0
 var _prev_death_words_stamp_at_ms := 0
+var _prev_rest_at_ms := 0
 
 ## Wall-clock deadlines, the same convention the guard windows use. Kept as two
 ## independent pairs because R4 keeps the two channels apart: a strike whitens
@@ -72,6 +73,7 @@ func _ready() -> void:
 	_prev_parry_at_ms = _actor.last_parry_at_ms
 	_prev_stamina_gate_fail_at_ms = _actor.last_stamina_gate_fail_at_ms
 	_prev_death_words_stamp_at_ms = _actor.death_words_stamp_at_ms
+	_prev_rest_at_ms = _actor.last_rest_at_ms
 
 
 func _process(_delta: float) -> void:
@@ -90,6 +92,9 @@ func _process(_delta: float) -> void:
 	if _actor.death_words_stamp_at_ms != _prev_death_words_stamp_at_ms:
 		_prev_death_words_stamp_at_ms = _actor.death_words_stamp_at_ms
 		_say_last_words()
+	if _actor.last_rest_at_ms != _prev_rest_at_ms:
+		_prev_rest_at_ms = _actor.last_rest_at_ms
+		_say_rested()
 	if hp_drop > 0.0:
 		_on_struck(hp_drop)
 	elif will_drop > 0.0:
@@ -149,6 +154,17 @@ func _say_last_words() -> void:
 		_actor.persona_text,
 		feedback_params.strike.number_color,
 		feedback_params.last_words_fade_ms
+	)
+
+
+## The whole of what a rest looks like (#143). A floating line rather than a
+## screen: the checkpoint is a beat in the descent, and stopping the game to
+## announce it would make the cheapest moment in the run the loudest one.
+func _say_rested() -> void:
+	if HitStop.is_headless_server():
+		return
+	DamageNumbers.request_text(
+		_actor, "Rested.", feedback_params.rested_text_color, feedback_params.rested_text_fade_ms
 	)
 
 

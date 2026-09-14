@@ -61,6 +61,12 @@ func record_checkpoint(floor: int, room_id: String) -> void:
 	last_checkpoint_key = key
 
 
+## Whether this checkpoint room has already been stood on, which is what
+## separates a recording touch from a rest (#143).
+func is_checkpoint_visited(floor: int, room_id: String) -> bool:
+	return visited_checkpoints.has(checkpoint_key(floor, room_id))
+
+
 ## Where an arriving player stands: the centre of the room the document calls the
 ## entry. Public so a suite can assert against it rather than re-deriving the
 ## embedding, the same split every `FloorTrigger.touch` uses.
@@ -91,3 +97,12 @@ func record_dead_spawn(floor: int, actor_id: String) -> void:
 
 func is_spawn_dead(floor: int, actor_id: String) -> bool:
 	return (_dead_spawn_ids.get(floor, {}) as Dictionary).has(actor_id)
+
+
+## Forgets that `actor_id` fell here, so a body a rest stood back up (#143) is
+## not thinned out again by the next rebuild — `apply_refresh`, or the walk back
+## down to a floor already visited.
+func clear_dead_spawn(floor: int, actor_id: String) -> void:
+	var dead: Dictionary = _dead_spawn_ids.get(floor, {})
+	dead.erase(actor_id)
+	_dead_spawn_ids[floor] = dead

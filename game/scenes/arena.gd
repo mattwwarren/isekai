@@ -83,6 +83,7 @@ var _pending_run_events: Dictionary = {}
 @onready var conversation_client: ConversationClient = $ConversationClient
 @onready var conversation_flow: ConversationFlow = $ConversationFlow
 @onready var game_over: GameOverFlow = $GameOverFlow
+@onready var checkpoint_rest: CheckpointRest = $CheckpointRest
 
 
 ## The `Arena` a node somewhere under a floor belongs to. A parent walk rather
@@ -228,7 +229,7 @@ func build_floor(doc: Dictionary) -> void:
 	# placeholder or deleting a spawn that arrived ahead of the document.
 	_sync_floor_to_all_peers()
 
-	_dispatch_spawns(doc, centers)
+	_dispatch_spawns(doc)
 	var boss: Dictionary = doc["boss"]
 	var boss_room := String(boss["room"])
 	_spawn_boss(_spawn_position_for_room(boss_room, centers.get(boss_room, Vector2.ZERO)), boss)
@@ -291,21 +292,19 @@ func _receive_floor_document(target_peer_id: int, doc: Dictionary) -> void:
 ## Non-entry bodies stand in a row centred on their room a tile apart. Entry
 ## bodies use the safe candidate row below so they cannot overlap the arriving
 ## player; both rules are fixed, so peers agree without exchanging positions.
-func _dispatch_spawns(doc: Dictionary, centers: Dictionary) -> void:
+##
+## Placement itself is `spawn_position_for`'s, shared with the rebuild a rest
+## performs (`CheckpointRest`): a roster stood back up somewhere the build would
+## not have put it is a different floor wearing the same document.
+func _dispatch_spawns(doc: Dictionary) -> void:
 	var personas := _personas_by_id(doc)
 	var rumor_pool := _rumors_by_id(doc)
 	var spawns: Array = doc["spawns"]
-	var entry_room_id := _entry_room_id(doc)
 	for entry in spawns.size():
 		var spawn: Dictionary = spawns[entry]
 		var room_id := String(spawn["room"])
-		var center: Vector2 = centers.get(room_id, Vector2.ZERO)
-		var count := int(spawn["count"])
-		for index in count:
-			var offset := (index - (count - 1) / 2.0) * TILE_PX
-			var at := center + Vector2(offset, 0.0)
-			if room_id == entry_room_id:
-				at = _spawn_position_for_room(room_id, center)
+		for index in int(spawn["count"]):
+			var at := spawn_position_for(spawn, index)
 			var hostile := String(spawn["actor_kind"]) == HOSTILE_ACTOR_KIND
 			var full_id := _spawn_actor_id(spawn, room_id, entry, index, hostile)
 			# What was killed here stays killed. The floor document is the same
@@ -710,6 +709,19 @@ func _entry_room_id(doc: Dictionary) -> String:
 		if String(room.get("kind", "")) == FloorState.ENTRY_ROOM_KIND:
 			return String(room["id"])
 	return ""
+
+
+## Where one body of a spawn entry stands. Public because a rest rebuilds the
+## hostile half of the roster (`CheckpointRest`) and has to land its bodies
+## exactly where the build would have: two placement rules would be two floors
+## wearing the same document.
+func spawn_position_for(spawn: Dictionary, index: int) -> Vector2:
+	var room_id := String(spawn["room"])
+	var center: Vector2 = floor_state.room_centers.get(room_id, Vector2.ZERO)
+	if room_id == _entry_room_id(floor_state.floor_doc):
+		return _spawn_position_for_room(room_id, center)
+	var count := int(spawn["count"])
+	return center + Vector2((index - (count - 1) / 2.0) * TILE_PX, 0.0)
 
 
 ## Entry placement is a safe-room concern rather than the generic centred row:

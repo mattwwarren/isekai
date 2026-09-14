@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/link_message.json",
   "title": "LinkMessage",
-  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event` and `death` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle and `offer` is oracle-to-game: the game asks at a level-up, the oracle answers with the candidates it invented, and the game names the one the player took.",
+  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death` and `rest` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle and `offer` is oracle-to-game: the game asks at a level-up, the oracle answers with the candidates it invented, and the game names the one the player took.",
   "type": "object",
   "properties": {
     "type": {
@@ -12,6 +12,7 @@
         "ack",
         "grant",
         "death",
+        "rest",
         "refresh",
         "offer_request",
         "offer",
@@ -43,6 +44,10 @@
     {
       "if": { "properties": { "type": { "const": "death" } }, "required": ["type"] },
       "then": { "properties": { "payload": { "$ref": "#/$defs/death" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "rest" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/rest" } } }
     },
     {
       "if": { "properties": { "type": { "const": "refresh" } }, "required": ["type"] },
@@ -101,6 +106,17 @@
         "t_ms": { "type": "integer", "minimum": 0 }
       },
       "required": ["actor", "floor", "killer", "t_ms"],
+      "additionalProperties": false
+    },
+    "rest": {
+      "description": "A player rested at a checkpoint they had already recorded (#143): their hp and stamina are back to full and the floor's hostiles stand again. Narrower than `death` on purpose -- nothing is attributed, so there is no counterpart to `killer`. Reported so the oracle can watch for the shape of a run that leans on resting; it acts on nothing here.",
+      "type": "object",
+      "properties": {
+        "actor": { "type": "string", "minLength": 1 },
+        "floor": { "type": "integer", "minimum": 0 },
+        "t_ms": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["actor", "floor", "t_ms"],
       "additionalProperties": false
     },
     "refresh": {
