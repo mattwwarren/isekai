@@ -145,16 +145,18 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
         return
 
     granted_skill_id: str | None = None
+    grant_lost = False
     if chosen is not None:
         if await invention_service.grant_offer_candidate(session, chosen):
             granted_skill_id = chosen.skill_id
         else:
+            grant_lost = True
             LOGGER.warning(
                 "offer_grant_lost",
                 extra={**get_logging_context(), "offer_id": offer_id, "skill_id": chosen.skill_id, "actor": actor},
             )
 
-    losers = [job.id for job in offered if chosen is None or job.id != chosen.id]
+    losers = [job.id for job in offered if chosen is None or job.id != chosen.id or grant_lost]
     if losers:
         await invention_service.decline_offer_candidates(session, losers)
 
