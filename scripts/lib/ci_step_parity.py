@@ -45,6 +45,7 @@ _RUN_STEP_RE = re.compile(r'^\s*run_step\s+(\w+)\s+"([^"]+)"')
 
 # The game job's .gd file selection steps -- see check_game_gd_file_selection.
 GAME_GD_SELECTION_LABELS = ("gdlint", "gdformat --check")
+ADDONS_EXCLUSION = ":!game/addons/*"
 
 
 def extract_ci_yaml_steps(ci_yaml_path: Path, jobs: tuple[str, ...] = DEFAULT_JOBS) -> dict[str, list[str]]:
@@ -115,6 +116,12 @@ def check_game_gd_file_selection(
     stray gdUnit4 output under game/reports/, isekai#144). A `find`-based (or
     unfiltered bare-directory) selection picks those up too; `git ls-files`
     does not.
+
+    Both steps must also exclude `game/addons/`: the vendored gdUnit4 sources
+    are tracked, so `git ls-files` returns them, but CI's `gdformat --check
+    game/` walks the directory and skips them and CI's gdlint excludes them by
+    path. Without the exclusion the mirror fails on 212 vendored files before
+    gdUnit4 ever runs (isekai#149).
     """
     problems = []
     for label in labels:
@@ -126,6 +133,8 @@ def check_game_gd_file_selection(
             problems.append(f"{label}: does not use git ls-files for .gd file selection: {command!r}")
         elif re.search(r"\bfind\s", command):
             problems.append(f"{label}: still uses find for .gd file selection: {command!r}")
+        elif ADDONS_EXCLUSION not in command:
+            problems.append(f"{label}: does not exclude {ADDONS_EXCLUSION!r} from .gd file selection: {command!r}")
 
     if not problems:
         return None

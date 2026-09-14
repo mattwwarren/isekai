@@ -47,7 +47,7 @@ FIXTURE_EXTRA = {"fixture": ["Extra Step"]}
 FIXTURE_CI_LOCAL_GD_GOOD = """#!/usr/bin/env bash
 run_step game "Import Godot project" -- godot --headless --path game --import
 run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/tests/*" ":!game/addons/*" | xargs -0 -r gdlint && cd "${REPO_ROOT}/game/tests" && gdlint .'
-run_step game "gdformat --check" -- gdformat --check $(git -C "${REPO_ROOT}" ls-files -- "game/*.gd")
+run_step game "gdformat --check" -- gdformat --check $(git -C "${REPO_ROOT}" ls-files -- "game/*.gd" ":!game/addons/*")
 """
 
 FIXTURE_CI_LOCAL_GD_BAD = """#!/usr/bin/env bash
@@ -98,8 +98,8 @@ jobs:
 
 FIXTURE_CI_LOCAL_GAME_CONTRACT_MATCHED = """#!/usr/bin/env bash
 run_step game "Import Godot project" -- godot --headless --path game --import
-run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint'
-run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check'
+run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdlint'
+run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdformat --check'
 run_step game "ruff check contract/scripts" -- uv tool run ruff check contract/scripts
 run_step game "mypy --strict contract/scripts" -- uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts
 run_step game "Unit test the drift detector" -- python3 -m unittest contract/scripts/test_diff_fixture_matrix.py
@@ -110,8 +110,8 @@ run_step game "Diff fixture matrices" -- python3 contract/scripts/diff_fixture_m
 # matched ci.yml's real `contract` job step names.
 FIXTURE_CI_LOCAL_GAME_CONTRACT_STALE = """#!/usr/bin/env bash
 run_step game "Import Godot project" -- godot --headless --path game --import
-run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint'
-run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check'
+run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdlint'
+run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdformat --check'
 run_step game "contract/scripts ruff check" -- uv tool run ruff check contract/scripts
 run_step game "contract/scripts mypy --strict" -- uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts
 run_step game "drift detector unit test" -- python3 -m unittest contract/scripts/test_diff_fixture_matrix.py
@@ -224,18 +224,31 @@ class ExtractGameGdSelectionCommandsTests(TmpFileTestCase):
 class CheckGameGdFileSelectionTests(unittest.TestCase):
     def test_none_when_both_steps_use_git_ls_files(self) -> None:
         commands = {
-            "gdlint": 'bash -c \'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint\'',
-            "gdformat --check": 'gdformat --check $(git -C "${REPO_ROOT}" ls-files -- "game/*.gd")',
+            "gdlint": 'bash -c \'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdlint\'',
+            "gdformat --check": 'gdformat --check $(git -C "${REPO_ROOT}" ls-files -- "game/*.gd" ":!game/addons/*")',
         }
 
         result = ci_step_parity.check_game_gd_file_selection(commands)
 
         self.assertIsNone(result)
 
+    def test_reports_a_selection_that_does_not_exclude_addons(self) -> None:
+        commands = {
+            "gdlint": 'bash -c \'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdlint\'',
+            "gdformat --check": 'bash -c \'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check\'',
+        }
+
+        result = ci_step_parity.check_game_gd_file_selection(commands)
+
+        assert result is not None
+        self.assertIn("gdformat --check", result)
+        self.assertIn(":!game/addons/*", result)
+        self.assertNotIn("gdlint:", result)
+
     def test_reports_find_based_gdlint_selection(self) -> None:
         commands = {
             "gdlint": 'bash -c \'find "${REPO_ROOT}/game" -name "*.gd" | xargs -0 gdlint\'',
-            "gdformat --check": 'gdformat --check $(git -C "${REPO_ROOT}" ls-files -- "game/*.gd")',
+            "gdformat --check": 'gdformat --check $(git -C "${REPO_ROOT}" ls-files -- "game/*.gd" ":!game/addons/*")',
         }
 
         result = ci_step_parity.check_game_gd_file_selection(commands)
@@ -245,7 +258,7 @@ class CheckGameGdFileSelectionTests(unittest.TestCase):
 
     def test_reports_bare_directory_gdformat_selection(self) -> None:
         commands = {
-            "gdlint": 'bash -c \'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint\'',
+            "gdlint": 'bash -c \'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdlint\'',
             "gdformat --check": "gdformat --check game/",
         }
 
@@ -375,8 +388,8 @@ jobs:
 """
 
 FIXTURE_CI_LOCAL_GAMEPLAY_MATCHED = """#!/usr/bin/env bash
-run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint'
-run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check'
+run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdlint'
+run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdformat --check'
 run_step game "gdUnit4" -- godot --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests
 run_step game "Full-run gameplay integration" -- "${REPO_ROOT}/scripts/gameplay-test.sh"
 run_step game "Contract fixture matrix" -- godot --headless --path game -s contract_matrix_dump.gd
@@ -386,8 +399,8 @@ run_step game "Contract fixture matrix" -- godot --headless --path game -s contr
 # fixture matrix, never calling the gameplay integration step (isekai#144
 # fix-cycle-2 MUST_FIX).
 FIXTURE_CI_LOCAL_GAMEPLAY_MISSING = """#!/usr/bin/env bash
-run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdlint'
-run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" | xargs -0 -r gdformat --check'
+run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdlint'
+run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdformat --check'
 run_step game "gdUnit4" -- godot --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests
 run_step game "Contract fixture matrix" -- godot --headless --path game -s contract_matrix_dump.gd
 """
