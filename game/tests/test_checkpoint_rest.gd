@@ -187,6 +187,36 @@ func test_resting_leaves_a_dead_persona_npc_dead() -> void:
 	)
 
 
+## The boss is the floor's one fight that a rest never resets: a beaten boss
+## stays beaten and a wounded one stays wounded, because the rebuild walks the
+## document's `spawns` list and the boss is not on it.
+func test_resting_leaves_a_wounded_boss_wounded_and_in_place() -> void:
+	_checkpoint.touch(_player)
+	var boss := _arena.actor_for_id(Arena.BOSS_ACTOR_ID)
+	assert_object(boss).is_not_null()
+	boss.hp = boss.hp_max * 0.3
+
+	_checkpoint.touch(_player)
+
+	var after := _arena.actor_for_id(Arena.BOSS_ACTOR_ID)
+	assert_object(after).override_failure_message("the boss was rebuilt by a rest").is_same(boss)
+	assert_float(after.hp).is_equal(boss.hp_max * 0.3)
+
+
+func test_resting_leaves_a_dead_boss_dead() -> void:
+	_checkpoint.touch(_player)
+	var boss := _arena.actor_for_id(Arena.BOSS_ACTOR_ID)
+	boss.take_damage(boss.hp_max * 2.0, "player:rested")
+	assert_bool(_arena.floor_state.is_spawn_dead(_arena.floor_index, Arena.BOSS_ACTOR_ID)).is_true()
+
+	_checkpoint.touch(_player)
+
+	assert_bool(_arena.floor_state.is_spawn_dead(_arena.floor_index, Arena.BOSS_ACTOR_ID)).is_true()
+	var after := _arena.actor_for_id(Arena.BOSS_ACTOR_ID)
+	if after != null:
+		assert_object(after).override_failure_message("a rest stood the boss back up").is_same(boss)
+
+
 func test_resting_emits_a_rest_link_payload() -> void:
 	_checkpoint.touch(_player)
 
