@@ -35,8 +35,13 @@ const CURRENCY_PER_FLOOR := 10
 const TILE_PX := 32.0
 ## An entry room can carry neutral social spawns. Keep those bodies one tile off
 ## the arrival point so the player's first physics tick does not resolve an
-## overlap and look like unsolicited movement.
+## overlap and look like unsolicited movement. Beside-the-player candidates are
+## tried first so a spawn stands where it is seen on arrival; the eight
+## below-the-player candidates remain as fallback for when both sides are
+## already taken (#153).
 const ENTRY_SPAWN_OFFSETS := [
+	Vector2(-TILE_PX, 0.0),
+	Vector2(TILE_PX, 0.0),
 	Vector2(0.0, TILE_PX),
 	Vector2(-TILE_PX, TILE_PX),
 	Vector2(TILE_PX, TILE_PX),
@@ -228,6 +233,20 @@ func build_floor(doc: Dictionary) -> void:
 	# placeholder or deleting a spawn that arrived ahead of the document.
 	_sync_floor_to_all_peers()
 
+	# Every build places every player at the entry room first, then a pending
+	# respawn overrides the one player it names. That single application point is
+	# what makes descent, a warp-menu selection and a death home all one motion:
+	# a body left at the old floor's coordinates would otherwise land wherever the
+	# new floor happened to build there — inside a wall, or off the map entirely.
+	# Placing players before dispatching spawns is also what lets
+	# `_spawn_position_for_room`'s collision check test a real position: run the
+	# other way around, an entry-room spawn would check against wherever the
+	# player stood on the *previous* floor (#153).
+	for child in actors.get_children():
+		if child is PlayerActor:
+			floor_state.place_at_entry(child as PlayerActor)
+	_apply_pending_respawn()
+
 	_dispatch_spawns(doc, centers)
 	var boss: Dictionary = doc["boss"]
 	var boss_room := String(boss["room"])
@@ -235,15 +254,6 @@ func build_floor(doc: Dictionary) -> void:
 	_place_triggers(doc, centers)
 	_place_events(doc, centers)
 	corpse_ledger.mount_all(floor_root, floor_index)
-	# Every build places every player at the entry room first, then a pending
-	# respawn overrides the one player it names. That single application point is
-	# what makes descent, a warp-menu selection and a death home all one motion:
-	# a body left at the old floor's coordinates would otherwise land wherever the
-	# new floor happened to build there — inside a wall, or off the map entirely.
-	for child in actors.get_children():
-		if child is PlayerActor:
-			floor_state.place_at_entry(child as PlayerActor)
-	_apply_pending_respawn()
 	_floor_loaded = true
 	if not multiplayer.has_multiplayer_peer() or is_multiplayer_authority():
 		floor_loader.notify_entered(floor_index)
