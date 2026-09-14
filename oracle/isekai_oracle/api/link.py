@@ -196,38 +196,8 @@ async def _dispatch(
         link_service.apply_ack(message.payload.seq)
         return
 
-    if isinstance(message, OfferRequestMessage):
-        # Acked before the candidates exist, and deliberately: inventing three
-        # skills is three model calls, and this socket carries the whole fight.
-        # `request_offer` only enqueues and starts a watcher; the answer rides a
-        # later frame through `send_offers`, the way a refresh does.
-        await connection.send("ack", {"seq": connection.inbound_watermark})
-        await offer_service.request_offer(
-            session,
-            actor=message.payload.actor,
-            level=message.payload.level,
-            offer_id=message.payload.offer_id,
-            prefetch=message.payload.prefetch,
-        )
-        await connection.send_refreshes()
-        await connection.send_offers()
-        return
-
-    if isinstance(message, OfferChoiceMessage):
-        # The chosen skill is not dispatched here: it is an ordinary
-        # `GrantedSkill` row from the moment it commits, so the next `event` or
-        # `hello` carries it through the same undelivered-grant path every other
-        # grant takes. A second dispatch route for one skill is a second place
-        # the ack bookkeeping could disagree with itself.
-        await connection.send("ack", {"seq": connection.inbound_watermark})
-        await offer_service.resolve_offer_choice(
-            session,
-            offer_id=message.payload.offer_id,
-            skill_id=message.payload.skill_id,
-            declined=message.payload.declined,
-        )
-        await connection.send_refreshes()
-        await connection.send_offers()
+    if isinstance(message, OfferRequestMessage | OfferChoiceMessage):
+        await _dispatch_offer(connection, session, message)
         return
 
     if isinstance(message, RestMessage):
@@ -255,3 +225,37 @@ async def _dispatch(
         "link_unexpected_frame",
         extra={**get_logging_context(), "world": world, "frame_type": message.type},
     )
+
+
+async def _dispatch_offer(
+    connection: _Connection, session: SessionDep, message: OfferRequestMessage | OfferChoiceMessage
+) -> None:
+    """The level-up pair (#141). Split off ``_dispatch`` only to keep its branch count under the gate."""
+    if isinstance(message, OfferRequestMessage):
+        # Acked before the candidates exist, and deliberately: inventing three
+        # skills is three model calls, and this socket carries the whole fight.
+        # `request_offer` only enqueues and starts a watcher; the answer rides a
+        # later frame through `send_offers`, the way a refresh does.
+        await connection.send("ack", {"seq": connection.inbound_watermark})
+        await offer_service.request_offer(
+            session,
+            actor=message.payload.actor,
+            level=message.payload.level,
+            offer_id=message.payload.offer_id,
+            prefetch=message.payload.prefetch,
+        )
+    else:
+        # The chosen skill is not dispatched here: it is an ordinary
+        # `GrantedSkill` row from the moment it commits, so the next `event` or
+        # `hello` carries it through the same undelivered-grant path every other
+        # grant takes. A second dispatch route for one skill is a second place
+        # the ack bookkeeping could disagree with itself.
+        await connection.send("ack", {"seq": connection.inbound_watermark})
+        await offer_service.resolve_offer_choice(
+            session,
+            offer_id=message.payload.offer_id,
+            skill_id=message.payload.skill_id,
+            declined=message.payload.declined,
+        )
+    await connection.send_refreshes()
+    await connection.send_offers()
