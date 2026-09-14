@@ -122,10 +122,9 @@ func test_camera_limits_clamp_the_live_rooms_right_wall() -> void:
 	server_player.movement_component.set_physics_process(false)
 	client_player.movement_component.set_physics_process(false)
 	server_player.global_position = wall_position
-	server_player.velocity = Vector2.ZERO
+	server_player.velocity = Vector2.RIGHT * server_player.movement_component.max_speed()
 	client_player.global_position = wall_position
-	client_player.velocity = Vector2.ZERO
-	client_player.facing_direction = Vector2.RIGHT
+	client_player.velocity = Vector2.RIGHT * client_player.movement_component.max_speed()
 	await _settle_camera(60)
 
 	var viewport := camera.get_viewport().get_visible_rect().size
@@ -164,7 +163,9 @@ func test_camera_starts_at_its_first_lead_target() -> void:
 	var client_player: PlayerActor = client_actor as PlayerActor
 	var camera: Camera2D = client_player.get_node("Camera2D")
 	var expected := PlayerActor.camera_lead_offset(
-		client_player.facing_direction, camera.get_viewport().get_visible_rect().size, camera.zoom
+		PlayerActor.camera_lead_direction_for_velocity(client_player.velocity),
+		camera.get_viewport().get_visible_rect().size,
+		camera.zoom
 	)
 	var expected_center := client_player.global_position + expected
 
@@ -205,7 +206,7 @@ func test_camera_resets_when_the_first_floor_replaces_the_placeholder() -> void:
 		+ (
 			PlayerActor
 			. camera_lead_offset(
-				client_player.facing_direction,
+				PlayerActor.camera_lead_direction_for_velocity(client_player.velocity),
 				camera.get_viewport().get_visible_rect().size,
 				camera.zoom,
 			)
@@ -408,7 +409,7 @@ func test_small_room_limits_expand_to_fit_a_large_viewport() -> void:
 	)
 
 
-## 20% of the *viewport*, which is a screen measurement — so the world-space
+## A share of the *viewport*, which is a screen measurement — so the world-space
 ## offset it becomes has to divide by the zoom, or the lead would read as a
 ## different fraction of the screen on every floor size.
 func test_camera_lead_offsets_toward_facing_direction() -> void:
@@ -436,23 +437,73 @@ func test_camera_lead_offsets_toward_facing_direction() -> void:
 	)
 
 
-func test_a_local_players_camera_leads_toward_facing_direction_on_a_real_frame() -> void:
+func test_camera_lead_direction_is_zero_for_a_stationary_player() -> void:
+	(
+		assert_vector(PlayerActor.camera_lead_direction_for_velocity(Vector2.ZERO))
+		. override_failure_message("a stationary player must not lead the camera anywhere")
+		. is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
+	)
+
+
+func test_camera_lead_direction_matches_velocitys_heading() -> void:
+	(
+		assert_vector(PlayerActor.camera_lead_direction_for_velocity(Vector2(100.0, 0.0)))
+		. override_failure_message("lead direction should follow straight-line velocity")
+		. is_equal_approx(Vector2.RIGHT, Vector2.ONE * 0.001)
+	)
+	(
+		assert_vector(PlayerActor.camera_lead_direction_for_velocity(Vector2(3.0, 4.0)))
+		. override_failure_message("lead direction should normalize a diagonal velocity")
+		. is_equal_approx(Vector2(0.6, 0.8), Vector2.ONE * 0.001)
+	)
+
+
+func test_a_local_players_camera_leads_toward_velocity_direction_on_a_real_frame() -> void:
 	var client_actor := await _net.spawn_client_owned_player()
 	_assert_spawned(client_actor)
 	var client_player: PlayerActor = client_actor as PlayerActor
 	var camera: Camera2D = client_player.get_node("Camera2D")
-	client_player.facing_direction = Vector2.RIGHT
+	await _give_client_player_gate_bypassed_velocity(client_player)
 
-	await get_tree().physics_frame
-	await get_tree().physics_frame
+	# Lead now converges asymptotically (exponential ease, tau = 0.25s) instead
+	# of snapping in one tick. 60 physics frames at 60Hz is ~1s ≈ 4 tau ≈ 98%
+	# converged (1 - exp(-4) ≈ 0.9817), so the tolerance below is sized to the
+	# ~2% of CAMERA_LEAD_FACTOR's viewport-width share still left outstanding.
+	for _step in 60:
+		await get_tree().physics_frame
 
 	var expected := PlayerActor.camera_lead_offset(
 		Vector2.RIGHT, camera.get_viewport().get_visible_rect().size, camera.zoom
 	)
+	var viewport_width := camera.get_viewport().get_visible_rect().size.x
+	var residual_tolerance := viewport_width * PlayerActor.CAMERA_LEAD_FACTOR * 0.03
 	(
 		assert_vector(camera.position)
 		. override_failure_message("an inert camera sits on the body instead of leading it")
-		. is_equal_approx(expected, Vector2.ONE * 0.001)
+		. is_equal_approx(expected, Vector2.ONE * residual_tolerance)
+	)
+
+
+## A strike aim flips `facing_direction` instantly; the camera lead must not
+## react to that flip while the player is not actually moving, or aiming a
+## strike would jolt the view.
+func test_a_facing_flip_with_zero_velocity_leaves_the_camera_lead_unchanged() -> void:
+	var client_actor := await _net.spawn_client_owned_player()
+	_assert_spawned(client_actor)
+	var client_player: PlayerActor = client_actor as PlayerActor
+	var camera: Camera2D = client_player.get_node("Camera2D")
+
+	for _step in 2:
+		await get_tree().physics_frame
+	var before := camera.position
+
+	client_player.facing_direction = Vector2.UP
+	await get_tree().physics_frame
+
+	(
+		assert_vector(camera.position)
+		. override_failure_message("a facing flip with zero velocity must not move the camera lead")
+		. is_equal_approx(before, Vector2.ONE * 0.001)
 	)
 
 
@@ -465,7 +516,7 @@ func test_the_camera_lead_is_eased_rather_than_snapped() -> void:
 	_assert_spawned(client_actor)
 	var client_player: PlayerActor = client_actor as PlayerActor
 	var camera: Camera2D = client_player.get_node("Camera2D")
-	client_player.facing_direction = Vector2.RIGHT
+	await _give_client_player_gate_bypassed_velocity(client_player)
 
 	# One process_frame per physics_frame: `position` is written every physics
 	# tick, but `position_smoothing` only advances the rendered
@@ -583,6 +634,16 @@ func _build_camera_floor(doc: Dictionary, suppress_boss := false) -> void:
 				)
 			)
 	)
+
+
+## A floor must be loaded before this holds: PlayerActor's own placeholder
+## gate hard-stops velocity every physics tick while no floor is loaded
+## (guarding a listen-server's pre-FloorLoader window), which would fight a
+## directly-assigned velocity the same way it would fight real input.
+func _give_client_player_gate_bypassed_velocity(client_player: PlayerActor) -> void:
+	await _build_camera_floor(_camera_floor_doc(6, 6), true)
+	client_player.movement_component.set_physics_process(false)
+	client_player.velocity = Vector2.RIGHT * client_player.movement_component.max_speed()
 
 
 func _settle_camera(frames: int = 8) -> void:
