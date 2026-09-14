@@ -463,13 +463,7 @@ func test_a_local_players_camera_leads_toward_velocity_direction_on_a_real_frame
 	_assert_spawned(client_actor)
 	var client_player: PlayerActor = client_actor as PlayerActor
 	var camera: Camera2D = client_player.get_node("Camera2D")
-	# A floor must be loaded before this holds: PlayerActor's own placeholder
-	# gate hard-stops velocity every physics tick while no floor is loaded
-	# (guarding a listen-server's pre-FloorLoader window), which would fight a
-	# directly-assigned velocity the same way it would fight real input.
-	await _build_camera_floor(_camera_floor_doc(6, 6), true)
-	client_player.movement_component.set_physics_process(false)
-	client_player.velocity = Vector2.RIGHT * client_player.movement_component.max_speed()
+	await _give_client_player_gate_bypassed_velocity(client_player)
 
 	# Lead now converges asymptotically (exponential ease, tau = 0.25s) instead
 	# of snapping in one tick. 60 physics frames at 60Hz is ~1s ≈ 4 tau ≈ 98%
@@ -522,13 +516,7 @@ func test_the_camera_lead_is_eased_rather_than_snapped() -> void:
 	_assert_spawned(client_actor)
 	var client_player: PlayerActor = client_actor as PlayerActor
 	var camera: Camera2D = client_player.get_node("Camera2D")
-	# A floor must be loaded before this holds: PlayerActor's own placeholder
-	# gate hard-stops velocity every physics tick while no floor is loaded, which
-	# would fight a directly-assigned velocity the same way it would fight real
-	# input.
-	await _build_camera_floor(_camera_floor_doc(6, 6), true)
-	client_player.movement_component.set_physics_process(false)
-	client_player.velocity = Vector2.RIGHT * client_player.movement_component.max_speed()
+	await _give_client_player_gate_bypassed_velocity(client_player)
 
 	# One process_frame per physics_frame: `position` is written every physics
 	# tick, but `position_smoothing` only advances the rendered
@@ -646,6 +634,16 @@ func _build_camera_floor(doc: Dictionary, suppress_boss := false) -> void:
 				)
 			)
 	)
+
+
+## A floor must be loaded before this holds: PlayerActor's own placeholder
+## gate hard-stops velocity every physics tick while no floor is loaded
+## (guarding a listen-server's pre-FloorLoader window), which would fight a
+## directly-assigned velocity the same way it would fight real input.
+func _give_client_player_gate_bypassed_velocity(client_player: PlayerActor) -> void:
+	await _build_camera_floor(_camera_floor_doc(6, 6), true)
+	client_player.movement_component.set_physics_process(false)
+	client_player.velocity = Vector2.RIGHT * client_player.movement_component.max_speed()
 
 
 func _settle_camera(frames: int = 8) -> void:
