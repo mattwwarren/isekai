@@ -52,33 +52,44 @@ func after_test() -> void:
 	DamageNumbers.clear()
 
 
-## One row per break state, each tipped by the verb that produces it. Extract
-## and flee share a template on purpose — extract *is* flee, taken by a square
-## that had something to give up on the way out — and the rumor line is what
-## separates them (see the next case).
-func test_break_banner_names_state_and_verb_per_break_state() -> void:
+## One test per break state, each tipped by the verb that produces it, mirroring
+## `test_break_states.gd`'s one-test-per-verb naming rather than chaining every
+## case into one function — gdUnit4 stops at the first failed assertion, so a
+## table-shaped test would hide whether later rows still pass once an earlier
+## one regresses.
+
+
+func test_persuade_break_banner_reads_yield() -> void:
 	_drive_break("persuade", -0.5)
 	await _settle()
 	_assert_banner("yield", "persuade")
 
-	await _rearm()
+
+func test_intimidate_low_hp_break_banner_reads_flee() -> void:
 	_enemy.hp = _enemy.hp_max * 0.4
 	_drive_break("intimidate", -0.5)
 	await _settle()
 	_assert_banner("flee", "intimidate")
 
-	await _rearm()
+
+## Extract and flee share a banner template on purpose — extract *is* flee,
+## taken by a square that had something to give up on the way out — and the
+## rumor line is what separates them (see
+## `test_extract_banner_includes_the_rumors_own_text`).
+func test_intimidate_with_a_rumor_break_banner_reads_extract() -> void:
 	_enemy.rumors.assign([_rumor()])
 	_drive_break("intimidate", -0.5)
 	await _settle()
 	_assert_banner("extract", "intimidate")
 
-	await _rearm()
+
+func test_deceive_break_banner_reads_betray() -> void:
 	_drive_break("deceive", -0.5)
 	await _settle()
 	_assert_banner("betray", "deceive")
 
-	await _rearm()
+
+func test_soothe_break_banner_reads_follow() -> void:
 	_drive_follow()
 	await _settle()
 	_assert_banner("follow", "soothe")
