@@ -492,6 +492,11 @@ func test_late_grant_after_timeout_is_reconciled() -> void:
 	)
 	await assert_signal(_arena.run_state).is_emitted("build_changed")
 	(
+		assert_int(_arena.run_state.pending_level_ups)
+		. override_failure_message("a late grant must not push pending_level_ups below zero")
+		. is_equal(0)
+	)
+	(
 		assert_str(
 			String(
 				(_arena.run_level_up._offer_state[player.actor_id] as Dictionary).get(

@@ -260,14 +260,8 @@ func _present_level_up_screens() -> void:
 	var run_state := arena.run_state
 	if not run_state.active or run_state.pending_level_ups <= 0:
 		return
-	for child in arena.actors.get_children():
-		if (
-			not child is PlayerActor
-			or (child as PlayerActor).is_dead
-			or (child as PlayerActor).is_game_over
-		):
-			continue
-		_present_one_level_up_screen(child as PlayerActor)
+	for player in _live_players(arena):
+		_present_one_level_up_screen(player)
 
 
 ## One player's menu, in whichever mode that player's own offer is in. Per
@@ -450,14 +444,23 @@ func _on_experience_changed(level: int, percent: float) -> void:
 	var arena := _arena()
 	if arena == null or not arena.is_multiplayer_authority():
 		return
+	for player in _live_players(arena):
+		_maybe_prefetch_offer(player.actor_id, level)
+
+
+## The players a level-up concerns: connected bodies that are neither dead nor
+## past their game over. Presentation and prefetch walk the same list so the two
+## cannot disagree about who is in the run.
+func _live_players(arena: Arena) -> Array[PlayerActor]:
+	var players: Array[PlayerActor] = []
 	for child in arena.actors.get_children():
-		if (
-			not child is PlayerActor
-			or (child as PlayerActor).is_dead
-			or (child as PlayerActor).is_game_over
-		):
+		if not child is PlayerActor:
 			continue
-		_maybe_prefetch_offer((child as PlayerActor).actor_id, level)
+		var player := child as PlayerActor
+		if player.is_dead or player.is_game_over:
+			continue
+		players.append(player)
+	return players
 
 
 ## One live offer per actor (A4). A slot already holding an `offer_id`, or a
