@@ -136,7 +136,9 @@ func test_teach_prompt_hides_during_combat_even_once_an_npc_yields() -> void:
 	_arena.turn_controller.begin_battle(_player)
 	(
 		assert_bool(_arena.turn_controller.is_combat_for(_player))
-		. override_failure_message("the hostile square has to still be fighting for this case to mean anything")
+		. override_failure_message(
+			"the hostile square has to still be fighting for this case to mean anything"
+		)
 		. is_true()
 	)
 
