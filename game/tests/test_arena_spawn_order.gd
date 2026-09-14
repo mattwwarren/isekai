@@ -16,6 +16,7 @@ func before_test() -> void:
 func after_test() -> void:
 	_net.teardown()
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_spawn_player_after_an_enemy_still_creates_a_player() -> void:

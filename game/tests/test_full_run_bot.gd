@@ -7,6 +7,10 @@ extends GdUnitTestSuite
 ## afford.
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_generated_floor_rooms_have_a_deterministic_play_order() -> void:
 	var first := LocalFloorGenerator.build("world-1", 8, 4242)
 	var repeated := LocalFloorGenerator.build("world-1", 8, 4242)

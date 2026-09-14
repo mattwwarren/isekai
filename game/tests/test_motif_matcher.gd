@@ -9,6 +9,10 @@ extends GdUnitTestSuite
 # matching is anchored on `window[-1]`.
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func _event(verb: String, t_ms: int, overrides: Dictionary = {}) -> Dictionary:
 	var base := {"id": "%s-%d" % [verb, t_ms], "verb": verb, "t_ms": t_ms}
 	for key in overrides:

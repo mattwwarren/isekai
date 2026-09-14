@@ -7,6 +7,10 @@ extends GdUnitTestSuite
 var _buffer: LinkBuffer
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func before_test() -> void:
 	_buffer = LinkBuffer.new()
 

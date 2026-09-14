@@ -17,6 +17,7 @@ func after_test() -> void:
 	EventSink.clear()
 	HitStop.reset()
 	DamageNumbers.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_telegraph_start_sets_the_squash_and_grows_the_outline_from_zero() -> void:

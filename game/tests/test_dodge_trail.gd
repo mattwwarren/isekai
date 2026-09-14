@@ -41,6 +41,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_dodge_press_spawns_three_afterimages() -> void:

@@ -31,6 +31,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_floor_clear_signal_fires_once_when_every_hostile_is_dead_or_non_hostile() -> void:

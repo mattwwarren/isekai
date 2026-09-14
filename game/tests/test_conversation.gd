@@ -22,6 +22,10 @@ var _player: PlayerActor
 var _npc: NPCSquare
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func before_test() -> void:
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)

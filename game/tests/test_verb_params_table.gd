@@ -24,6 +24,10 @@ const EXPECTED := {
 }
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_default_resource_loads() -> void:
 	var params: VerbParams = load(DEFAULT_VERB_PARAMS)
 	(

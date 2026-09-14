@@ -27,6 +27,7 @@ func before_test() -> void:
 func after_test() -> void:
 	EventSink.clear()
 	DamageNumbers.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_social_range_starts_battle_before_melee_range() -> void:

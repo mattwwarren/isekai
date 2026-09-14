@@ -37,6 +37,7 @@ func after_test() -> void:
 	for action in DodgeBot.PRESSABLE_ACTIONS:
 		Input.action_release(action)
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 ## The guard for the release above: the leak this suite once shipped was silent

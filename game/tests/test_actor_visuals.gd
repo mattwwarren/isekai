@@ -31,6 +31,10 @@ const _OUTLINED_BARS := ["StaminaBar", "WillBar", "HpBarGhost"]
 const _ANIMATION_SLACK_S := 0.1
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_hostile_disposition_is_red() -> void:
 	var actor: Actor = auto_free(TestSupport.make_enemy())
 	actor.disposition = -1.0

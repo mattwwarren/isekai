@@ -31,6 +31,7 @@ func before_test() -> void:
 func after_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func _reaching_skill() -> Dictionary:

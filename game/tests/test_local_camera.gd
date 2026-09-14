@@ -19,6 +19,7 @@ func after_test() -> void:
 	_clear_movement_input()
 	_net.teardown()
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_camera_is_a_child_of_the_locally_controlled_player_only() -> void:

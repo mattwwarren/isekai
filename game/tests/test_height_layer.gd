@@ -8,6 +8,10 @@ extends GdUnitTestSuite
 # they are pure functions of the layer id, so they are asserted as such here.
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_sweep_hits_a_grounded_target() -> void:
 	var lands := HeightLayer.attack_lands(
 		HeightLayer.GROUND, false, HeightLayer.AIRBORNE, HeightLayer.GROUND

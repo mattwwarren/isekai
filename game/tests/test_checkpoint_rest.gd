@@ -43,6 +43,7 @@ func after_test() -> void:
 	# avoid. One frame is what actually runs the queue, so without it every
 	# replaced body is still standing when the orphan check runs.
 	await get_tree().process_frame
+	TestSupport.assert_input_flag_clear(self)
 
 
 ## The first touch is the recording, and a recording is not a rest — otherwise

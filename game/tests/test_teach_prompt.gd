@@ -37,6 +37,7 @@ func before_test() -> void:
 func after_test() -> void:
 	EventSink.clear()
 	DamageNumbers.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_teach_prompt_shows_once_a_persona_npc_yields_in_range() -> void:

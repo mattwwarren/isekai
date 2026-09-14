@@ -18,6 +18,7 @@ func before_test() -> void:
 func after_test() -> void:
 	_net.teardown()
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_start_bot_spawns_a_dodge_bot_wired_from_parsed_arguments() -> void:

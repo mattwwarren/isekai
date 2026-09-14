@@ -29,6 +29,7 @@ func after_test() -> void:
 	await get_tree().process_frame
 	SkillLedger.clear()
 	GameBootstrap.suppress_intro = false
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_the_cards_are_the_two_lines_the_lore_reads() -> void:

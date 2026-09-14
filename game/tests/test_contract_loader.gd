@@ -4,6 +4,10 @@ extends GdUnitTestSuite
 # fixture; CI diffs the two pass/fail matrices (RFC 0001, Epic I).
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_event_fixtures() -> void:
 	_assert_fixture_verdicts("event")
 

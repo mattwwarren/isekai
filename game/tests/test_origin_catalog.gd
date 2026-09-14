@@ -7,6 +7,10 @@ extends GdUnitTestSuite
 ## any of those is a starting choice that quietly does nothing.
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_the_payload_is_offerable() -> void:
 	assert_bool(OriginCatalog.is_offerable()).is_true()
 	assert_array(OriginCatalog.leanings()).is_not_empty()

@@ -50,6 +50,7 @@ func after_test() -> void:
 	EventSink.clear()
 	HitStop.reset()
 	DamageNumbers.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 ## One test per break state, each tipped by the verb that produces it, mirroring

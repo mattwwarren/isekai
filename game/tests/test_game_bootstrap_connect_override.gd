@@ -1,6 +1,10 @@
 extends GdUnitTestSuite
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_a_project_connect_override_starts_a_remote_client() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(
 		PackedStringArray([]), "", "10.0.0.4", GameBootstrap.DEFAULT_PORT

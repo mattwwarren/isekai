@@ -19,6 +19,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_hostile_spawn_becomes_an_enemy_square_at_the_documents_telegraph_tier() -> void:

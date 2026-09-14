@@ -17,6 +17,7 @@ func before_test() -> void:
 func after_test() -> void:
 	_net.teardown()
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_client_connects_over_enet_loopback() -> void:

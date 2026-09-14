@@ -38,6 +38,7 @@ func before_test() -> void:
 func after_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 ## A skill that widens the dodge i-frame window, at full proficiency so the

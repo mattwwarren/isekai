@@ -31,6 +31,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_landed_strike_spawns_a_red_tinted_arc_for_the_window() -> void:

@@ -7,6 +7,10 @@ extends GdUnitTestSuite
 const SPAWN_TILES := 8.0
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_enemy_spawns_eight_tiles_from_the_player() -> void:
 	(
 		assert_float(TestSupport.ENEMY_START_OFFSET.length())

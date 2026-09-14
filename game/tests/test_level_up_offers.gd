@@ -37,6 +37,7 @@ func after_test() -> void:
 	OracleLink.peer_factory = OracleLink.default_peer_factory()
 	EventSink.clear()
 	SkillLedger.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_prefetch_fires_at_75_percent_xp() -> void:

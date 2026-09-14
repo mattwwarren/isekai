@@ -18,6 +18,10 @@ var _loaded: Array = []
 var _failed: Array = []
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func before_test() -> void:
 	_loaded = []
 	_failed = []

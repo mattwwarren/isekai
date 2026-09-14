@@ -18,6 +18,7 @@ func before_test() -> void:
 func after_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_run_cannot_clear_or_collect_rewards_before_its_first_floor_loads() -> void:

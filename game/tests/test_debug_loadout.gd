@@ -5,6 +5,10 @@ extends GdUnitTestSuite
 ## the mechanics the player is trying to exercise.
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_max_stats_makes_every_verb_free_and_ready() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	add_child(player)

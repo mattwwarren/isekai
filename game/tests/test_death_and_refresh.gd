@@ -26,6 +26,7 @@ func after_test() -> void:
 	EventSink.death_submitted.disconnect(_record_death)
 	OracleLink.refresh_requested.disconnect(_record_refresh)
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_persona_backed_npc_reports_its_death() -> void:

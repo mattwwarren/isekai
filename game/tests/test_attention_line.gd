@@ -23,6 +23,7 @@ func after_test() -> void:
 		_net.teardown()
 		_net = null
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_attention_line_exists_only_on_the_locally_controlled_players_own_client() -> void:
