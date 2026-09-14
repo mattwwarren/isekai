@@ -11,7 +11,7 @@ extends Node
 ## Not in common.json's $defs — local to the convert-effect shape, not part
 ## of the shared cross-side vocabulary, so there is nothing to load here.
 const CONVERT_POOLS := ["hp", "will"]
-## Same: the link envelope's nine types live in link_message.json, not in the
+## Same: the link envelope's ten types live in link_message.json, not in the
 ## shared vocabulary, because nothing but the link speaks them.
 const LINK_MESSAGE_TYPES := [
 	"hello",
@@ -19,6 +19,7 @@ const LINK_MESSAGE_TYPES := [
 	"ack",
 	"grant",
 	"death",
+	"rest",
 	"refresh",
 	"offer_request",
 	"offer",
@@ -224,6 +225,8 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			_validate_rumor_doc(clean, "rumor", errors)
 		"death":
 			_validate_link_death(clean, "death", errors)
+		"rest":
+			_validate_link_rest(clean, "rest", errors)
 		"refresh":
 			_validate_link_refresh(clean, "refresh", errors)
 		_:
@@ -853,6 +856,8 @@ func _validate_link_message(doc: Variant, where: String, errors: Array) -> void:
 			_validate_link_grant(payload, payload_where, errors)
 		"death":
 			_validate_link_death(payload, payload_where, errors)
+		"rest":
+			_validate_link_rest(payload, payload_where, errors)
 		"refresh":
 			_validate_link_refresh(payload, payload_where, errors)
 		"offer_request":
@@ -879,6 +884,18 @@ func _validate_link_death(payload: Variant, where: String, errors: Array) -> voi
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	ContractChecks.non_empty_string(payload, "killer", where, errors)
+	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
+
+
+## A player rested at a checkpoint (#143). Registered as a public doc type too,
+## for the same reason `death` is: `EventSink.submit_rest` validates on the way
+## in rather than finding out when the socket closes. Narrower than a death —
+## nothing is attributed, so there is no `killer` to carry.
+func _validate_link_rest(payload: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(payload, ["actor", "floor", "t_ms"], [], where, errors):
+		return
+	ContractChecks.non_empty_string(payload, "actor", where, errors)
+	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
 
 

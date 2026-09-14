@@ -8,9 +8,9 @@ use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
 passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
-Nine frame types and no more (``contract/schema/link_message.json``): ``hello``,
-``event``, ``ack``, ``grant``, ``death``, ``refresh``, ``offer_request``,
-``offer`` and ``offer_choice``. A frame
+Ten frame types and no more (``contract/schema/link_message.json``): ``hello``,
+``event``, ``ack``, ``grant``, ``death``, ``rest``, ``refresh``,
+``offer_request``, ``offer`` and ``offer_choice``. A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game
@@ -35,6 +35,7 @@ from isekai_oracle.contract.link_message import (
     LinkMessage,
     OfferChoiceMessage,
     OfferRequestMessage,
+    RestMessage,
 )
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.auth import IsekaiTokenDep
@@ -195,6 +196,41 @@ async def _dispatch(
         link_service.apply_ack(message.payload.seq)
         return
 
+    if isinstance(message, OfferRequestMessage | OfferChoiceMessage):
+        await _dispatch_offer(connection, session, message)
+        return
+
+    if isinstance(message, RestMessage):
+        # Baseline world event only (#143): the oracle is told a rest happened so
+        # a future motif can watch for it, the same division death/backfill keeps
+        # between "the frame landed" and "what happens next". No side effect
+        # here -- healing-as-skill and any motif reaction are model territory,
+        # not this ticket's (#142 owns level-up healing separately).
+        LOGGER.info(
+            "link_rest_reported",
+            extra={
+                **get_logging_context(),
+                "world": world,
+                "actor": message.payload.actor,
+                "floor": message.payload.floor,
+            },
+        )
+        await connection.send("ack", {"seq": connection.inbound_watermark})
+        return
+
+    # A grant, a refresh and an offer only ever flow oracle-to-game. A game that sends one
+    # is confused rather than hostile, and dropping it costs the connection
+    # nothing -- closing would take the fight down over a frame nobody needed.
+    LOGGER.warning(
+        "link_unexpected_frame",
+        extra={**get_logging_context(), "world": world, "frame_type": message.type},
+    )
+
+
+async def _dispatch_offer(
+    connection: _Connection, session: SessionDep, message: OfferRequestMessage | OfferChoiceMessage
+) -> None:
+    """The level-up pair (#141). Split off ``_dispatch`` only to keep its branch count under the gate."""
     if isinstance(message, OfferRequestMessage):
         # Acked before the candidates exist, and deliberately: inventing three
         # skills is three model calls, and this socket carries the whole fight.
@@ -208,11 +244,7 @@ async def _dispatch(
             offer_id=message.payload.offer_id,
             prefetch=message.payload.prefetch,
         )
-        await connection.send_refreshes()
-        await connection.send_offers()
-        return
-
-    if isinstance(message, OfferChoiceMessage):
+    else:
         # The chosen skill is not dispatched here: it is an ordinary
         # `GrantedSkill` row from the moment it commits, so the next `event` or
         # `hello` carries it through the same undelivered-grant path every other
@@ -225,14 +257,5 @@ async def _dispatch(
             skill_id=message.payload.skill_id,
             declined=message.payload.declined,
         )
-        await connection.send_refreshes()
-        await connection.send_offers()
-        return
-
-    # A grant, a refresh and an offer only ever flow oracle-to-game. A game that sends one
-    # is confused rather than hostile, and dropping it costs the connection
-    # nothing -- closing would take the fight down over a frame nobody needed.
-    LOGGER.warning(
-        "link_unexpected_frame",
-        extra={**get_logging_context(), "world": world, "frame_type": message.type},
-    )
+    await connection.send_refreshes()
+    await connection.send_offers()

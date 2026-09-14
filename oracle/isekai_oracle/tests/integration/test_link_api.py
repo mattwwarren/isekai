@@ -409,6 +409,33 @@ class TestDeathFrame:
         assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
 
 
+class TestRestFrame:
+    """#143: the game reports a rest at a checkpoint, and the oracle acks it and nothing more."""
+
+    async def test_a_rest_frame_is_acked(self, open_link: Callable[..., LinkSocket]) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send({"type": "rest", "seq": 1, "payload": {"actor": "player:1", "floor": 2, "t_ms": 9000}})
+
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+        assert reply["payload"]["seq"] == 1
+
+    async def test_a_rest_frame_missing_its_actor_closes_the_socket(
+        self, open_link: Callable[..., LinkSocket]
+    ) -> None:
+        """An off-contract frame is a policy violation, the same as any other."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send({"type": "rest", "seq": 1, "payload": {"floor": 2, "t_ms": 9000}})
+
+            closed = await socket.receive()
+
+        assert closed["type"] == "websocket.close"
+        assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
+
+
 class TestRefreshFrame:
     """A refresh only ever flows oracle-to-game, matching ``grant``'s own direction rule."""
 

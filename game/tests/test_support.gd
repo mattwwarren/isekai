@@ -98,6 +98,30 @@ static func make_persona(persona_id: String, name: String) -> Dictionary:
 	}
 
 
+## One floor-document `spawns` entry for an anonymous hostile body, the shape
+## `Arena._dispatch_spawns` reads. `persona_id` is present and null rather than
+## absent: the floor schema requires the key on every spawn and lets only its
+## value be null, which is what an anonymous body is.
+static func make_hostile_spawn(
+	room_id: String = "room:0", telegraph_tier: int = 0, count: int = 1
+) -> Dictionary:
+	return {
+		"room": room_id,
+		"actor_kind": "hostile",
+		"archetype": "husk",
+		"telegraph_tier": telegraph_tier,
+		"count": count,
+		"persona_id": null,
+	}
+
+
+## The checkpoint on the floor currently built into `arena`, or null. Three
+## suites had each grown their own identical private copy of this lookup; a
+## fourth belongs here rather than beside them.
+static func find_checkpoint(arena: Arena) -> Checkpoint:
+	return arena.find_child("Checkpoint", true, false) as Checkpoint
+
+
 ## The read+parse `test_contract_loader.gd` already does for its own fixtures,
 ## promoted here so the three floor suites do not each hand-roll fixture I/O.
 ## Returns an empty dictionary when the path is unreadable or not an object —

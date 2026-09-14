@@ -113,6 +113,10 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 @export var number_drift_px: float = 16.0
 @export var number_fade_ms: int = 600
 @export var last_words_fade_ms: int = 400
+## A rest is the one beat that reports something good, so it gets its own span
+## and its own green rather than borrowing the strike profile's red.
+@export var rested_text_fade_ms: int = 600
+@export var rested_text_color: Color = Color("27ae60")
 
 ## Near-black rather than black: the outline is what separates a bar from the
 ## arena floor behind it, and a pure black reads as a hole at this size.
