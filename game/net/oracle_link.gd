@@ -156,7 +156,9 @@ func send_offer_choice(offer_id: String, skill_id: String) -> void:
 
 ## Forgets an offer without telling the oracle anything. The caller has stopped
 ## waiting for it — a cached late answer spent, or a request that timed out —
-## and neither is an outcome the wire has a frame for.
+## and neither is an outcome the wire has a frame for. Also runs the moment an
+## offer's candidates are handed to the local screen, tracked from then on via
+## `presented_offer_id` instead of the wire correlation.
 func release_offer(offer_id: String) -> void:
 	_offer_actors.erase(offer_id)
 

@@ -86,6 +86,14 @@ func test_offer_present_at_level_up_shows_candidates() -> void:
 
 	_deliver_offer({"offer_id": offer_id, "candidates": [simple, chained]})
 
+	(
+		assert_bool(OracleLink._offer_actors.has(offer_id))
+		. override_failure_message(
+			"presentation must release the wire correlation, not hold it until the pick"
+		)
+		. is_false()
+	)
+
 	var screen := _screen(player)
 	assert_array(screen._buttons.keys()).contains(["skill:simple", "skill:chained"])
 	# The expected phrasings are stated here rather than read back out of
