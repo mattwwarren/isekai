@@ -36,6 +36,7 @@ func before_test() -> void:
 func after_test() -> void:
 	_release_movement()
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_dodge_into_an_enemy_ends_on_the_far_side() -> void:

@@ -31,6 +31,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_death_drops_a_body_holding_the_carried_currency() -> void:

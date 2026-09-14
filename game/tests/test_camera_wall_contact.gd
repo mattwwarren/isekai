@@ -11,6 +11,7 @@ func before_test() -> void:
 func after_test() -> void:
 	_clear_movement_input()
 	_net.teardown()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_room_wall_contact_does_not_release_the_camera_into_the_void() -> void:

@@ -4,6 +4,10 @@ const PRESETS_PATH := "res://export_presets.cfg"
 const RUNTIME_CONTRACT_FILES := ["schema/common.json", "motifs/shipped.json"]
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_desktop_presets_target_the_supported_x86_64_platforms() -> void:
 	var config := _load_presets()
 	assert_str(config.get_value("preset.0", "name", "")).is_equal("Linux")

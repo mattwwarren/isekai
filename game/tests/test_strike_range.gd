@@ -26,6 +26,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_half_extent_reads_the_collision_shape() -> void:

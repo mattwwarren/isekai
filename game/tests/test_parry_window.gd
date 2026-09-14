@@ -19,6 +19,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_fresh_block_press_becomes_a_parry() -> void:

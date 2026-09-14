@@ -27,6 +27,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_fresh_observe_spawns_a_300ms_eye_ring_on_the_target() -> void:

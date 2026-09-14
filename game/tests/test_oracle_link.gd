@@ -22,6 +22,7 @@ func after_test() -> void:
 	OracleLink.peer_factory = OracleLink.default_peer_factory()
 	EventSink.clear()
 	SkillLedger.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_an_http_base_url_becomes_a_ws_link_url() -> void:

@@ -10,6 +10,10 @@ extends GdUnitTestSuite
 const PLAY_DRIVER_SCRIPT := preload("res://tools/play/play_driver.gd")
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_driver_maps_main_action_to_the_panel_key() -> void:
 	var event := PLAY_DRIVER_SCRIPT.menu_event_for("dodge", true)
 

@@ -29,6 +29,7 @@ func after_test() -> void:
 	await get_tree().process_frame
 	SkillLedger.clear()
 	GameBootstrap.suppress_intro = false
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_the_cards_are_the_two_lines_the_lore_reads() -> void:
@@ -297,6 +298,22 @@ func test_an_auto_repeat_echo_does_not_spend_the_loan() -> void:
 	screen._unhandled_input(echo)
 	assert_bool(_arena.run_state.origin_pending).is_true()
 	assert_bool(screen.is_open()).is_true()
+
+
+## What `after_test()` promises the next suite: the two cases above reach
+## `_unhandled_input()` directly, so nothing after them clears the flag the
+## screen set (#151).
+func test_after_test_leaves_the_viewport_flag_clear_for_the_next_suite() -> void:
+	var screen := _open_loan()
+	var press := InputEventKey.new()
+	press.pressed = true
+	press.physical_keycode = KEY_1
+	screen._unhandled_input(press)
+	assert_bool(get_viewport().is_input_handled()).is_true()
+
+	TestSupport.assert_input_flag_clear(self)
+
+	assert_bool(get_viewport().is_input_handled()).is_false()
 
 
 ## A question nobody can answer has to stop being asked. `is_targetable` should

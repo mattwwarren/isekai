@@ -19,6 +19,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_dodge_opens_a_window_of_the_configured_length() -> void:

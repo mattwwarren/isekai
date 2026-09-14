@@ -44,6 +44,7 @@ func after_test() -> void:
 		_net = null
 	EventSink.clear()
 	HitStop.reset()
+	TestSupport.assert_input_flag_clear(self)
 
 
 ## The refusal a player is most likely to misread as a dropped input: a social

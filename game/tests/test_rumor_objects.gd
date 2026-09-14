@@ -23,6 +23,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_apply_persona_resolves_held_ids_into_rumor_objects() -> void:

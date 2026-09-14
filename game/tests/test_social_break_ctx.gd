@@ -26,6 +26,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_persuade_reports_the_yield_it_produced() -> void:

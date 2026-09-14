@@ -18,6 +18,10 @@ const GATED_VERBS := [
 ]
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_starts_full() -> void:
 	var component: StaminaComponent = auto_free(TestSupport.make_stamina_component())
 	assert_float(component.current).is_equal_approx(component.stamina_params.max_stamina, 0.001)

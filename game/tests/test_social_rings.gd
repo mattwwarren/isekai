@@ -44,6 +44,7 @@ func after_test() -> void:
 	EventSink.clear()
 	HitStop.reset()
 	DamageNumbers.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_persuade_intimidate_deceive_soothe_each_draw_their_own_ring_color() -> void:

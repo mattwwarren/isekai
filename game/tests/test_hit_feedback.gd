@@ -35,6 +35,7 @@ func after_test() -> void:
 	EventSink.clear()
 	HitStop.reset()
 	DamageNumbers.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_landed_strike_flashes_knocks_back_and_spawns_one_number() -> void:

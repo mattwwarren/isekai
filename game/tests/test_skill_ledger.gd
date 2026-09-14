@@ -20,6 +20,7 @@ func after_test() -> void:
 		_net.teardown()
 		_net = null
 	SkillLedger.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_a_valid_grant_is_applied() -> void:

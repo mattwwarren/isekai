@@ -62,6 +62,7 @@ func after_test() -> void:
 	EventSink.clear()
 	DamageNumbers.feedback_params.number_fade_ms = _number_fade_ms
 	DamageNumbers.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 ## The rule the whole ticket rests on, pinned directly before the behaviours

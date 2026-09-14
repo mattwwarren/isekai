@@ -5,6 +5,10 @@ extends GdUnitTestSuite
 # are the same build behind a flag).
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_no_arguments_is_a_listen_server_with_a_local_client() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]))
 	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT)

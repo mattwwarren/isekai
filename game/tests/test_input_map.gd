@@ -25,6 +25,10 @@ const EXPECTED_MOUSE_BUTTONS := {
 }
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_every_action_exists() -> void:
 	for action in EXPECTED_KEYS.keys() + EXPECTED_MOUSE_BUTTONS.keys():
 		(

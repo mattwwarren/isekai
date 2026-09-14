@@ -27,6 +27,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 ## A death that leaves the corpse a legal target is a death the fight never

@@ -17,6 +17,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_every_valid_fixture_instantiates_without_error() -> void:

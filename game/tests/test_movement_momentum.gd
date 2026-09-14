@@ -9,6 +9,10 @@ const MAX_FRAMES := 600
 const RELATIVE_TOLERANCE := 0.15
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_acceleration_reaches_the_sprint_ceiling() -> void:
 	var component: MovementComponent = auto_free(TestSupport.make_movement_component())
 	var params := component.movement_params

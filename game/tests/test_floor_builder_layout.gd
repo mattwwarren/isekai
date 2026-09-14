@@ -20,6 +20,10 @@ const DIAGONAL_A := "room:1"
 const DIAGONAL_B := "room:2"
 
 
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
 func test_the_same_document_always_embeds_to_the_same_room_positions() -> void:
 	for path: String in TestSupport.floor_fixture_paths():
 		var doc := _doc(path)

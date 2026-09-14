@@ -31,6 +31,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
 
 
 func test_wedge_for_input_selects_persuade_intimidate_deceive_soothe_by_quadrant() -> void:
