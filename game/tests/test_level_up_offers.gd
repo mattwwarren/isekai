@@ -67,12 +67,15 @@ func test_offer_present_at_level_up_shows_candidates() -> void:
 	_open_level_up(player)
 	var offer_id := _live_offer_id(player.actor_id)
 	var simple := TestSupport.make_skill({"id": "skill:simple", "name": "Tide Step"})
-	var chained := TestSupport.make_skill(
-		{
-			"id": "skill:chained",
-			"name": "Undertow",
-			"effects": [{"form": "chain", "from": "dodge", "to": "strike", "window_ms": 400}],
-		}
+	var chained := (
+		TestSupport
+		. make_skill(
+			{
+				"id": "skill:chained",
+				"name": "Undertow",
+				"effects": [{"form": "chain", "from": "dodge", "to": "strike", "window_ms": 400}],
+			}
+		)
 	)
 
 	_deliver_offer({"offer_id": offer_id, "candidates": [simple, chained]})
@@ -106,7 +109,7 @@ func test_offer_absent_shows_listening_then_falls_back_after_deadline() -> void:
 	assert_str(_screen_text(screen)).contains(LISTENING_PHRASE)
 
 	_back_date_listening(player.actor_id)
-	await get_tree().physics_frame
+	await _advance_one_physics_frame()
 
 	assert_array(screen._buttons.keys()).contains(_canned_ids())
 	(
@@ -222,7 +225,7 @@ func test_late_offer_is_cached_and_presented_at_next_level_up() -> void:
 	var offer_id := _live_offer_id(player.actor_id)
 	var screen := _screen(player)
 	_back_date_listening(player.actor_id)
-	await get_tree().physics_frame
+	await _advance_one_physics_frame()
 	var canned_ids := _canned_ids()
 	assert_array(screen._buttons.keys()).contains(canned_ids)
 
@@ -259,7 +262,7 @@ func test_offer_abandoned_after_ttl_frees_the_slot() -> void:
 
 	var state: Dictionary = _arena.run_level_up._offer_state[player.actor_id]
 	state["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.OFFER_TTL_MS
-	await get_tree().physics_frame
+	await _advance_one_physics_frame()
 
 	(
 		assert_str(_live_offer_id(player.actor_id))
@@ -349,7 +352,7 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 
 	var pending: Dictionary = _arena.run_level_up._awaiting_oracle_grant[player.actor_id]
 	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS
-	await get_tree().physics_frame
+	await _advance_one_physics_frame()
 
 	var canned_ids := _canned_ids()
 	(
@@ -369,6 +372,15 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 func _connect() -> void:
 	OracleLink.configure(ORACLE_URL, WORLD, "")
 	OracleLink.poll(TICK)
+
+
+## Both awaits, the same pair `test_solo_run.gd` uses to let a back-dated
+## deadline actually fire: `physics_frame` resumes a caller *before* the tree
+## propagates `_physics_process`, so awaiting it alone returns ahead of the poll
+## the test is waiting on.
+func _advance_one_physics_frame() -> void:
+	await get_tree().physics_frame
+	await get_tree().process_frame
 
 
 func _add_player(actor_id: String) -> PlayerActor:
@@ -392,7 +404,11 @@ func _screen(player: PlayerActor) -> LevelUpScreen:
 
 func _deliver_offer(overrides: Dictionary) -> void:
 	_peer.deliver(
-		{"type": "offer", "seq": _peer.sent.size() + 1, "payload": TestSupport.make_offer_frame(overrides)}
+		{
+			"type": "offer",
+			"seq": _peer.sent.size() + 1,
+			"payload": TestSupport.make_offer_frame(overrides)
+		}
 	)
 	OracleLink.poll(TICK)
 

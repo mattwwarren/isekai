@@ -328,12 +328,15 @@ func test_receive_frame_offer_with_an_unknown_id_is_dropped_and_logged() -> void
 			seen.append(true)
 	)
 
-	OracleLink.receive_frame(
-		{
-			"type": "offer",
-			"seq": 1,
-			"payload": TestSupport.make_offer_frame({"offer_id": "offer:never-requested"}),
-		}
+	(
+		OracleLink
+		. receive_frame(
+			{
+				"type": "offer",
+				"seq": 1,
+				"payload": TestSupport.make_offer_frame({"offer_id": "offer:never-requested"}),
+			}
+		)
 	)
 
 	(
