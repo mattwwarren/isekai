@@ -47,6 +47,7 @@ from isekai_oracle.tests.helpers.invention import (
     TEACHER_TEXT,
     WORLD_FLAVOR,
     StubClient,
+    _make_job,
     _reload,
     _run_one,
     _serve,
@@ -1060,3 +1061,38 @@ class TestOfferCandidateStateMachine:
 
         assert await service.grant_offer_candidate(session, job) is False
         assert await _skill_count(session, "player:passed2") == 0
+
+    @pytest.mark.asyncio
+    async def test_declining_retires_candidates_that_have_not_finished_yet(self, session: AsyncSession) -> None:
+        """A decline closes the menu, so an unfinished candidate has nothing left to be offered to.
+
+        Retiring only the ``offered`` rows leaves a straggler free to validate
+        afterwards and land at ``offered`` permanently -- a status no later
+        choice reaches, and one ``request_offer``'s resolved-state guard does
+        not count as resolved.
+        """
+        unfinished = [
+            await _make_job(session, status=status, actor="player:straggler")
+            for status in (JobStatus.QUEUED, JobStatus.RUNNING, JobStatus.OFFERED)
+        ]
+
+        assert await service.decline_offer_candidates(session, unfinished) == 3
+
+        for job_id in unfinished:
+            assert (await _reload(session, job_id)).status == JobStatus.DECLINED
+
+    @pytest.mark.asyncio
+    async def test_declining_leaves_an_already_terminal_candidate_alone(self, session: AsyncSession) -> None:
+        """The widened compare-and-swap must not rewrite a verdict the pipeline already reached."""
+        settled = [
+            await _make_job(session, status=status, actor="player:settled")
+            for status in (JobStatus.REJECTED, JobStatus.FAILED, JobStatus.GRANTED)
+        ]
+
+        assert await service.decline_offer_candidates(session, settled) == 0
+
+        assert [(await _reload(session, job_id)).status for job_id in settled] == [
+            JobStatus.REJECTED,
+            JobStatus.FAILED,
+            JobStatus.GRANTED,
+        ]

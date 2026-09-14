@@ -51,6 +51,17 @@ TERMINAL_STATUSES = frozenset(
 )
 UNFINISHED_STATUSES = frozenset({JobStatus.QUEUED, JobStatus.RUNNING})
 
+RETIRABLE_STATUSES = UNFINISHED_STATUSES | {JobStatus.OFFERED}
+"""Every status a level-up decline may retire (#141).
+
+Wider than ``offered`` on purpose: a candidate still queued or mid-model-call
+when the player answers has nothing left to be offered *to*, and one left
+unfinished would validate afterwards and land at ``offered`` permanently --
+a status no later choice reaches and ``_RESOLVED_STATUSES`` does not count as
+resolved. The already-terminal statuses are absent for the opposite reason: a
+rejection or a failure is a verdict the pipeline already reached, and a decline
+is not entitled to rewrite it."""
+
 
 class InventionJobBase(SQLModel):
     actor: str = Field(nullable=False)

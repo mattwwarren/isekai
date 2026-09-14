@@ -45,7 +45,12 @@ from isekai_oracle.invention.model_calls import (
 )
 from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
-from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, InventionJob, JobStatus
+from isekai_oracle.models.invention_job import (
+    RETIRABLE_STATUSES,
+    UNFINISHED_STATUSES,
+    InventionJob,
+    JobStatus,
+)
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
@@ -651,14 +656,50 @@ async def _hold_as_candidate(
     The skill is invented, validated and balanced by this point -- it is simply
     not the player's yet, and writing all three candidates into the ledger
     before they picked one is exactly what an offer exists to avoid.
+
+    Unless the player already answered. ``_terminate`` is a compare-and-swap on
+    ``running``, so a candidate the choice retired while this job was inside its
+    model call cannot be promoted -- but the answer it finally gave still has to
+    land somewhere, or a straggler is the one call in the pipeline with no
+    record of what it cost. ``_record_declined_straggler`` writes that answer
+    onto the row it already occupies, without reviving it.
     """
     if await _terminate(session, judged, JobStatus.OFFERED, error=None):
         LOGGER.info(
             "invention_offer_candidate_ready",
             extra=context | {"offer_id": offer_id, "skill_id": skill_id},
         )
+    elif await _record_declined_straggler(session, judged):
+        LOGGER.info(
+            "invention_offer_candidate_declined",
+            extra=context | {"offer_id": offer_id, "skill_id": skill_id},
+        )
     else:
         LOGGER.warning("invention_job_claim_lost", extra=context)
+
+
+async def _record_declined_straggler(session: AsyncSession, judged: _JudgedJob) -> bool:
+    """Keep a late candidate's answer on the ``declined`` row it landed on. Returns whether it did.
+
+    Deliberately not a status transition: ``declined`` is where the player's
+    choice put this row and where it stays. Guarded on that status rather than
+    written blindly, so a row that moved on for some *other* reason -- a
+    redrive's reclaim, say -- still reads as a lost claim instead of being
+    quietly overwritten.
+    """
+    result = await session.execute(
+        update(InventionJob)
+        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == JobStatus.DECLINED)
+        .values(
+            attempts=judged.attempts,
+            response_json=judged.response_json,
+            balance_code=judged.balance_code,
+            balance_delta=judged.balance_delta,
+            skill_id=judged.skill_id,
+        )
+    )
+    await session.commit()
+    return bool(result.rowcount == 1)
 
 
 async def _grant(
@@ -769,20 +810,27 @@ async def grant_offer_candidate(session: AsyncSession, job: InventionJob) -> boo
 
 
 async def decline_offer_candidate(session: AsyncSession, job_id: UUID) -> bool:
-    """Retire an ``offered`` candidate the player did not take. Returns whether this call retired it."""
+    """Retire one candidate the player did not take. Returns whether this call retired it."""
     return await decline_offer_candidates(session, [job_id]) == 1
 
 
 async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID]) -> int:
-    """Retire every one of these ``offered`` candidates in one statement. Returns how many actually retired.
+    """Retire every one of these candidates in one statement. Returns how many actually retired.
 
-    The same compare-and-swap ``decline_offer_candidate`` uses, batched: one
-    ``UPDATE ... WHERE id IN (...) AND status = 'offered'`` instead of N
-    sequential CAS calls, since a level-up offer's losers all retire together.
+    One ``UPDATE ... WHERE id IN (...) AND status IN (...)`` instead of N
+    sequential compare-and-swaps, since a level-up offer's losers all retire
+    together.
+
+    The ``IN`` over ``RETIRABLE_STATUSES`` rather than ``= 'offered'`` is what
+    makes the batch, not its caller, the authority on which rows may retire: a
+    candidate read as ``running`` can commit ``offered`` between that read and
+    this statement, and both are retirable, so the transition lands either way.
+    An already-terminal row is excluded by the same clause, so passing one
+    costs a filtered row rather than an overwritten verdict.
     """
     result = await session.execute(
         update(InventionJob)
-        .where(col(InventionJob.id).in_(job_ids), col(InventionJob.status) == JobStatus.OFFERED)
+        .where(col(InventionJob.id).in_(job_ids), col(InventionJob.status).in_(sorted(RETIRABLE_STATUSES)))
         .values(status=JobStatus.DECLINED, error=None)
     )
     await session.commit()
