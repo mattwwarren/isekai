@@ -35,7 +35,12 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import NON_THINKING_MODEL_OPTIONS
-from isekai_oracle.models.invention_job import TERMINAL_STATUSES, InventionJob, JobStatus
+from isekai_oracle.models.invention_job import (
+    RETIRABLE_STATUSES,
+    TERMINAL_STATUSES,
+    InventionJob,
+    JobStatus,
+)
 from isekai_oracle.motifs.compiler import AnyMotif
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
@@ -109,11 +114,12 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
 
 
 async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id: str | None, declined: bool) -> None:
-    """Grant the candidate the player took and retire the rest.
+    """Grant the candidate the player took and retire every other one that is not already terminal.
 
-    Every candidate leaves ``offered`` either way: an offer the player answered
-    is closed, and a declined candidate that stayed grantable would be a skill
-    the ledger could still gain after the menu was dismissed.
+    An offer the player answered is closed, so no candidate may still be
+    reachable afterwards: one left ``offered`` would be a skill the ledger
+    could gain after the menu was dismissed, and one left ``queued`` or
+    ``running`` would validate later and become exactly that.
 
     Locked per ``offer_id`` before the first read, because two resolutions can
     race the same offer -- a stale connection's resend against a fresh one --
@@ -123,55 +129,72 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
     that acquires the lock after the first's commit always finds the resolved
     state and stops there, even though ``pg_advisory_xact_lock`` itself
     releases at that same commit rather than staying held for this whole call.
+
+    Everything after the lock sits inside one ``try``/``finally`` so the
+    function has a single exit as far as the transaction is concerned: the last
+    statement commits, and the ``finally`` rolls back whatever is still open --
+    an early return, an exception, or a branch whose own writes were all
+    no-ops. The lock's lifetime *is* this transaction, so a path that ended
+    without closing it would hold ``pg_advisory_xact_lock`` for the rest of the
+    connection and block every later resolution on that socket. There were four
+    such paths and one of them leaked; guarding the structure once is what stops
+    the fifth from being written.
     """
     await _lock_offer(session, offer_id)
-    candidates = await _candidate_jobs(session, offer_id)
-    actor = candidates[0].actor if candidates else None
+    try:
+        candidates = await _candidate_jobs(session, offer_id)
+        actor = candidates[0].actor if candidates else None
 
-    if any(job.status in _RESOLVED_STATUSES for job in candidates):
-        LOGGER.info(
-            "offer_choice_already_resolved",
-            extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
-        )
-        await session.commit()
-        return
-
-    offered = [job for job in candidates if job.status is JobStatus.OFFERED]
-    chosen = None if declined else next((job for job in offered if job.skill_id == skill_id), None)
-    if not declined and chosen is None:
-        LOGGER.info(
-            "offer_choice_unknown_skill",
-            extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
-        )
-        await session.commit()
-        return
-
-    granted_skill_id: str | None = None
-    grant_lost = False
-    if chosen is not None:
-        if await invention_service.grant_offer_candidate(session, chosen):
-            granted_skill_id = chosen.skill_id
-        else:
-            grant_lost = True
-            LOGGER.warning(
-                "offer_grant_lost",
-                extra={**get_logging_context(), "offer_id": offer_id, "skill_id": chosen.skill_id, "actor": actor},
+        if any(job.status in _RESOLVED_STATUSES for job in candidates):
+            LOGGER.info(
+                "offer_choice_already_resolved",
+                extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
             )
+            return
 
-    losers = [job.id for job in offered if chosen is None or job.id != chosen.id or grant_lost]
-    if losers:
-        await invention_service.decline_offer_candidates(session, losers)
+        offered = [job for job in candidates if job.status is JobStatus.OFFERED]
+        chosen = None if declined else next((job for job in offered if job.skill_id == skill_id), None)
+        if not declined and chosen is None:
+            LOGGER.info(
+                "offer_choice_unknown_skill",
+                extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
+            )
+            return
 
-    LOGGER.info(
-        "offer_resolved",
-        extra={
-            **get_logging_context(),
-            "actor": actor,
-            "offer_id": offer_id,
-            "skill_id": granted_skill_id,
-            "declined": declined,
-        },
-    )
+        granted_skill_id: str | None = None
+        grant_lost = False
+        if chosen is not None:
+            if await invention_service.grant_offer_candidate(session, chosen):
+                granted_skill_id = chosen.skill_id
+            else:
+                grant_lost = True
+                LOGGER.warning(
+                    "offer_grant_lost",
+                    extra={**get_logging_context(), "offer_id": offer_id, "skill_id": chosen.skill_id, "actor": actor},
+                )
+
+        losers = [
+            job.id
+            for job in candidates
+            if job.status in RETIRABLE_STATUSES and (chosen is None or job.id != chosen.id or grant_lost)
+        ]
+        if losers:
+            await invention_service.decline_offer_candidates(session, losers)
+
+        LOGGER.info(
+            "offer_resolved",
+            extra={
+                **get_logging_context(),
+                "actor": actor,
+                "offer_id": offer_id,
+                "skill_id": granted_skill_id,
+                "declined": declined,
+            },
+        )
+        await session.commit()
+    finally:
+        if session.in_transaction():
+            await session.rollback()
 
 
 async def _lock_offer(session: AsyncSession, offer_id: str) -> None:

@@ -110,6 +110,46 @@ def _delivered() -> list[link_service.OfferReady]:
     return link_service.take_ready_offers()
 
 
+async def _offer_two(
+    session: AsyncSession, actor: str, offer_id: str, monkeypatch: pytest.MonkeyPatch
+) -> list[InventionJob]:
+    """Two candidates with distinct skill ids, so a choice actually discriminates between them.
+
+    A shared ``StubClient(valid_response())`` would hand both candidates the
+    identical default ``skill_id``, and a choice test built on that would pass
+    even if the matching logic in ``resolve_offer_choice`` picked the wrong row.
+    """
+    _serve(
+        monkeypatch,
+        StubClient(
+            valid_response(id=f"skill:{offer_id}:a"),
+            valid_response(id=f"skill:{offer_id}:b"),
+        ),
+    )
+    await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+    await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+    await offer_service.request_offer(session, actor=actor, level=4, offer_id=offer_id, prefetch=False)
+    await _settle()
+    jobs = await _jobs(session, offer_id)
+    assert all(job.status == JobStatus.OFFERED for job in jobs)
+    return jobs
+
+
+async def _await_statuses(session: AsyncSession, offer_id: str, expected: list[JobStatus]) -> None:
+    """Spin until this offer's rows read ``expected``, so a test can act mid-flight.
+
+    The jobs commit from tasks of their own, so there is nothing to await --
+    only rows to watch, the same shape ``offer_service._collect`` uses.
+    """
+    for _ in range(1000):
+        seen = [job.status for job in await _jobs(session, offer_id)]
+        if seen == expected:
+            return
+        await asyncio.sleep(0.01)
+    message = f"{offer_id} never reached {expected}"
+    raise AssertionError(message)
+
+
 class TestCandidateSelection:
     @pytest.mark.asyncio
     async def test_it_takes_the_top_scored_motifs_crossed_or_not(
@@ -272,37 +312,12 @@ class TestDelivery:
 
 
 class TestChoice:
-    async def _offer_two(
-        self, session: AsyncSession, actor: str, offer_id: str, monkeypatch: pytest.MonkeyPatch
-    ) -> list[InventionJob]:
-        """Two candidates with distinct skill ids, so a choice actually discriminates between them.
-
-        A shared ``StubClient(valid_response())`` would hand both candidates
-        the identical default ``skill_id``, and a choice test built on that
-        would pass even if the matching logic in ``resolve_offer_choice``
-        picked the wrong row.
-        """
-        _serve(
-            monkeypatch,
-            StubClient(
-                valid_response(id=f"skill:{offer_id}:a"),
-                valid_response(id=f"skill:{offer_id}:b"),
-            ),
-        )
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
-        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
-        await offer_service.request_offer(session, actor=actor, level=4, offer_id=offer_id, prefetch=False)
-        await _settle()
-        jobs = await _jobs(session, offer_id)
-        assert all(job.status == JobStatus.OFFERED for job in jobs)
-        return jobs
-
     @pytest.mark.asyncio
     async def test_choosing_grants_exactly_that_skill_and_declines_the_rest(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
-        chosen, other = await self._offer_two(session, actor, "offer:pick", monkeypatch)
+        chosen, other = await _offer_two(session, actor, "offer:pick", monkeypatch)
 
         await offer_service.resolve_offer_choice(
             session, offer_id="offer:pick", skill_id=chosen.skill_id, declined=False
@@ -318,7 +333,7 @@ class TestChoice:
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
-        await self._offer_two(session, actor, "offer:pass", monkeypatch)
+        await _offer_two(session, actor, "offer:pass", monkeypatch)
 
         await offer_service.resolve_offer_choice(session, offer_id="offer:pass", skill_id=None, declined=True)
 
@@ -330,14 +345,12 @@ class TestChoice:
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
-        await self._offer_two(session, actor, "offer:ghost", monkeypatch)
+        await _offer_two(session, actor, "offer:ghost", monkeypatch)
 
         with capture_logs(offer_service.LOGGER, logging.INFO) as records:
             await offer_service.resolve_offer_choice(
                 session, offer_id="offer:ghost", skill_id="skill:never-offered", declined=False
             )
-
-        assert not session.in_transaction(), "unknown-skill branch must commit, not leave the lock's transaction open"
 
         assert "offer_choice_unknown_skill" in logged_events(records)
         unknown = next(r for r in records if r.getMessage() == "offer_choice_unknown_skill")
@@ -352,17 +365,13 @@ class TestChoice:
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
-        chosen, _other = await self._offer_two(session, actor, "offer:twice", monkeypatch)
+        chosen, _other = await _offer_two(session, actor, "offer:twice", monkeypatch)
 
         with capture_logs(offer_service.LOGGER, logging.INFO) as records:
             for _ in range(2):
                 await offer_service.resolve_offer_choice(
                     session, offer_id="offer:twice", skill_id=chosen.skill_id, declined=False
                 )
-
-        assert not session.in_transaction(), (
-            "already-resolved branch must commit, not leave the lock's transaction open"
-        )
 
         assert await _skill_count(session, actor) == 1
         assert "offer_choice_unknown_skill" not in logged_events(records)
@@ -374,7 +383,7 @@ class TestChoice:
     ) -> None:
         """A repeat ``offer_request`` for a closed menu delivers nothing new -- not even an empty, exhausted frame."""
         actor = actor_factory()
-        chosen, other = await self._offer_two(session, actor, "offer:closed", monkeypatch)
+        chosen, other = await _offer_two(session, actor, "offer:closed", monkeypatch)
         await offer_service.resolve_offer_choice(
             session, offer_id="offer:closed", skill_id=chosen.skill_id, declined=False
         )
@@ -403,7 +412,7 @@ class TestChoice:
         or a lost update leaving neither in a terminal state).
         """
         actor = actor_factory()
-        chosen, other = await self._offer_two(session, actor, "offer:race", monkeypatch)
+        chosen, other = await _offer_two(session, actor, "offer:race", monkeypatch)
 
         async def choose(skill_id: str | None) -> None:
             async with db_session.async_session_maker() as other_session:
@@ -428,7 +437,7 @@ class TestChoice:
         both assertions on the terminal record go red.
         """
         actor = actor_factory()
-        chosen, other = await self._offer_two(session, actor, "offer:lost", monkeypatch)
+        chosen, other = await _offer_two(session, actor, "offer:lost", monkeypatch)
 
         async def lost_grant(_session: AsyncSession, _job: InventionJob) -> bool:
             return False
@@ -453,3 +462,175 @@ class TestChoice:
         by_id = {job.id: job for job in await _jobs(session, "offer:lost")}
         assert by_id[chosen.id].status == JobStatus.DECLINED
         assert by_id[other.id].status == JobStatus.DECLINED
+
+
+class TestEveryExitClosesTheTransaction:
+    """No way out of ``resolve_offer_choice`` may leave its transaction open.
+
+    ``_lock_offer`` takes ``pg_advisory_xact_lock``, whose lifetime *is* the
+    transaction, so an exit that neither commits nor rolls back leaks the lock
+    for the rest of the WebSocket connection -- every later resolution on that
+    socket then blocks on it forever.
+
+    Every exit is pinned, not just the one that leaked, because the structure
+    is what is being fixed: the next branch somebody adds is the next leak, and
+    a suite that only knew about the last one would not say so.
+
+    Kill-check: delete the ``finally`` in ``resolve_offer_choice`` and
+    ``test_a_decline_with_nothing_left_to_retire`` goes red.
+    """
+
+    @pytest.mark.asyncio
+    async def test_an_already_resolved_choice(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        chosen, _other = await _offer_two(session, actor, "offer:exit-resolved", monkeypatch)
+        for _ in range(2):
+            await offer_service.resolve_offer_choice(
+                session, offer_id="offer:exit-resolved", skill_id=chosen.skill_id, declined=False
+            )
+
+        assert not session.in_transaction()
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_skill_id(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        await _offer_two(session, actor, "offer:exit-unknown", monkeypatch)
+
+        await offer_service.resolve_offer_choice(
+            session, offer_id="offer:exit-unknown", skill_id="skill:never-offered", declined=False
+        )
+
+        assert not session.in_transaction()
+
+    @pytest.mark.asyncio
+    async def test_a_decline_with_nothing_left_to_retire(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """The exit that leaked: every candidate is already terminal, so the batch writes nothing.
+
+        A rejected candidate is terminal but *not* resolved, so the
+        already-resolved exit above does not catch this and the batch has no
+        rows to commit -- which is exactly the shape that used to fall out of
+        the function with the lock still held.
+        """
+        actor = actor_factory()
+        await _seed_candidate(session, actor, "offer:exit-norows", DODGE_THEN_STRIKE, JobStatus.REJECTED)
+
+        await offer_service.resolve_offer_choice(session, offer_id="offer:exit-norows", skill_id=None, declined=True)
+
+        assert not session.in_transaction()
+
+    @pytest.mark.asyncio
+    async def test_a_decline_of_an_offer_with_no_candidates_at_all(self, session: AsyncSession) -> None:
+        await offer_service.resolve_offer_choice(session, offer_id="offer:exit-empty", skill_id=None, declined=True)
+
+        assert not session.in_transaction()
+
+    @pytest.mark.asyncio
+    async def test_a_lost_grant(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        chosen, _other = await _offer_two(session, actor, "offer:exit-lost", monkeypatch)
+
+        async def lost_grant(_session: AsyncSession, _job: InventionJob) -> bool:
+            return False
+
+        monkeypatch.setattr(invention_service, "grant_offer_candidate", lost_grant)
+        await offer_service.resolve_offer_choice(
+            session, offer_id="offer:exit-lost", skill_id=chosen.skill_id, declined=False
+        )
+
+        assert not session.in_transaction()
+
+    @pytest.mark.asyncio
+    async def test_a_successful_grant(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        chosen, _other = await _offer_two(session, actor, "offer:exit-grant", monkeypatch)
+
+        await offer_service.resolve_offer_choice(
+            session, offer_id="offer:exit-grant", skill_id=chosen.skill_id, declined=False
+        )
+
+        assert not session.in_transaction()
+
+
+class TestStragglerAfterTheDecline:
+    """A candidate still inside its model call when the player declines (#141).
+
+    The menu is closed the moment the choice resolves, so a candidate that
+    validates afterwards has nothing left to be offered *to*. Promoting it to
+    ``offered`` would strand it there permanently -- no later choice ever
+    names that offer again -- and would defeat ``request_offer``'s own
+    resolved-state guard, since ``offered`` is not a resolved status.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_it_stays_declined_and_keeps_its_provenance(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        release = asyncio.Event()
+
+        class _BlockingClient:
+            async def complete(self, _prompt: str) -> str:
+                await release.wait()
+                return valid_response()
+
+        _serve(monkeypatch, _BlockingClient())
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:straggle", prefetch=False)
+        await _await_statuses(session, "offer:straggle", [JobStatus.RUNNING])
+
+        await offer_service.resolve_offer_choice(session, offer_id="offer:straggle", skill_id=None, declined=True)
+        assert [job.status for job in await _jobs(session, "offer:straggle")] == [JobStatus.DECLINED]
+
+        release.set()
+        await _settle()
+        _delivered()
+
+        (straggler,) = await _jobs(session, "offer:straggle")
+        assert straggler.status == JobStatus.DECLINED
+        assert await _skill_count(session, actor) == 0
+
+        # The answer it finally gave is still on the row: a straggler is the one
+        # call in the pipeline whose cost nothing else would record.
+        assert straggler.response_json is not None
+        assert straggler.skill_id == straggler.response_json["skill"]["id"]
+        assert straggler.balance_code is not None
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_the_offer_is_still_refused_as_resolved_afterwards(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The straggler must not re-open a menu the player already dismissed."""
+        actor = actor_factory()
+        release = asyncio.Event()
+
+        class _BlockingClient:
+            async def complete(self, _prompt: str) -> str:
+                await release.wait()
+                return valid_response()
+
+        _serve(monkeypatch, _BlockingClient())
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:reopen", prefetch=False)
+        await _await_statuses(session, "offer:reopen", [JobStatus.RUNNING])
+        await offer_service.resolve_offer_choice(session, offer_id="offer:reopen", skill_id=None, declined=True)
+        release.set()
+        await _settle()
+        _delivered()
+
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:reopen", prefetch=False)
+        await _settle()
+
+        assert _delivered() == []
+        assert [job.status for job in await _jobs(session, "offer:reopen")] == [JobStatus.DECLINED]
