@@ -133,6 +133,7 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
             "offer_choice_already_resolved",
             extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
         )
+        await session.commit()
         return
 
     offered = [job for job in candidates if job.status is JobStatus.OFFERED]
@@ -142,6 +143,7 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
             "offer_choice_unknown_skill",
             extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
         )
+        await session.commit()
         return
 
     granted_skill_id: str | None = None

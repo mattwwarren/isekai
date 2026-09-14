@@ -337,6 +337,8 @@ class TestChoice:
                 session, offer_id="offer:ghost", skill_id="skill:never-offered", declined=False
             )
 
+        assert not session.in_transaction(), "unknown-skill branch must commit, not leave the lock's transaction open"
+
         assert "offer_choice_unknown_skill" in logged_events(records)
         unknown = next(r for r in records if r.getMessage() == "offer_choice_unknown_skill")
         assert logged_text(unknown, "offer_id") == "offer:ghost"
@@ -357,6 +359,10 @@ class TestChoice:
                 await offer_service.resolve_offer_choice(
                     session, offer_id="offer:twice", skill_id=chosen.skill_id, declined=False
                 )
+
+        assert not session.in_transaction(), (
+            "already-resolved branch must commit, not leave the lock's transaction open"
+        )
 
         assert await _skill_count(session, actor) == 1
         assert "offer_choice_unknown_skill" not in logged_events(records)
