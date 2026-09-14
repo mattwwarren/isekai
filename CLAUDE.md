@@ -60,7 +60,12 @@ shellcheck-py`.
   `godot --headless --path game -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode`.
   Without `--ignoreHeadlessMode` the runner never exits under `--headless`; a
   session that backgrounds it and waits for a notification hangs forever. Run
-  it in the foreground with a timeout, never in the background. A run in a
+  it in the foreground with a timeout, never in the background.
+  `scripts/game-tests.sh --reverse` runs every suite in the opposite order and
+  takes no other arguments — use it to reproduce an order-dependent leak
+  between suites, which is what the viewport input-handled flag every
+  `after_test()` asserts on (`TestSupport.assert_input_flag_clear`) guards
+  against. A run in a
   fresh worktree without the import loads fewer suites and reshuffles suite
   order, so a lower case count than expected means the import was skipped,
   not that tests disappeared.
