@@ -14,7 +14,6 @@ transport rounds, then one malformed round -- becomes observable as a row count.
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Sequence
 from typing import cast
@@ -36,7 +35,6 @@ from isekai_oracle.invention.client import ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallKind, ModelCallOutcome
-from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.invention import (
     StubClient,
     _make_job,
@@ -45,6 +43,7 @@ from isekai_oracle.tests.helpers.invention import (
     _run_one,
     _serve,
     model_calls_for,
+    valid_response,
     verdict,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
@@ -55,10 +54,6 @@ PROMPT_HASH = "0123456789abcdef"
 PROMPT = "invent one skill for a player who dodges into the swing"
 
 UNPARSEABLE = "I would rather not invent a skill today."
-
-
-def valid_response(**overrides: object) -> str:
-    return json.dumps(make_skill_doc(None, **overrides))
 
 
 def _recorder(
