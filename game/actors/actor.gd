@@ -288,6 +288,12 @@ func set_attention(on: Actor) -> void:
 	attention_id = "" if on == null else on.actor_id
 
 
+## Safe to call only on the process that owns `will_break_until_ms` — the
+## authority — since it compares that field straight against this process's
+## own `Time.get_ticks_msec()` (see the field's own comment above). A peer
+## that needs the same answer wants `is_standing_break_active(local_deadline_ms)`
+## instead, which takes the deadline as a caller-supplied local value rather
+## than reading the replicated one directly.
 func is_will_broken() -> bool:
 	return not will_break_state.is_empty() and Time.get_ticks_msec() < will_break_until_ms
 
