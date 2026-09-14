@@ -13,7 +13,8 @@ import pytest
 from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import service
-from isekai_oracle.invention.client import LiveModelClient, RecordedModelClient
+from isekai_oracle.invention.client import NON_THINKING_MODEL_OPTIONS, LiveModelClient, RecordedModelClient
+from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.tests.helpers.invention import StubClient, _record_sleeps, make_crossing, verdict
 
 
@@ -138,3 +139,46 @@ class TestDefaultModelClient:
         Settings(ORACLE_MODEL_MODE="live", ORACLE_MODEL_BASE_URL=None)._validate_model_config(errors)
 
         assert errors == ["ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live"]
+
+
+class TestJobKind:
+    """Which of the four pipelines sharing ``invention_job`` produced a job.
+
+    Derived from the row's own columns rather than a stored kind, so the
+    precedence between them is the only thing worth pinning: a job that is
+    somehow both an evolution and an offer is an evolution, because the lineage
+    is the stronger claim about where the skill came from.
+    """
+
+    def test_a_bare_job_is_an_invention(self) -> None:
+        assert service._job_kind(None, None, None) is ModelCallKind.INVENTION
+
+    def test_an_offer_id_makes_it_an_offer(self) -> None:
+        assert service._job_kind(None, None, "offer:1") is ModelCallKind.OFFER
+
+    def test_a_teacher_outranks_an_offer(self) -> None:
+        assert service._job_kind(None, "persona:3:0", "offer:1") is ModelCallKind.TEACHING
+
+    def test_a_parent_outranks_both(self) -> None:
+        assert service._job_kind("skill:1", "persona:3:0", "offer:1") is ModelCallKind.EVOLUTION
+
+
+class TestDefaultModelClientRequestOptions:
+    """The offer path's own non-thinking switch, on the shared ``default_model_client``."""
+
+    def test_recorded_mode_never_builds_a_live_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
+        monkeypatch.setattr(settings, "oracle_demo_mode", False)
+
+        client = service.default_model_client(request_options=NON_THINKING_MODEL_OPTIONS)
+
+        assert isinstance(client, RecordedModelClient)
+
+    def test_live_mode_asks_the_model_not_to_think(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+        monkeypatch.setattr(settings, "oracle_model_base_url", "http://192.0.2.10:1234/v1")
+
+        client = service.default_model_client(request_options=NON_THINKING_MODEL_OPTIONS)
+
+        assert isinstance(client, LiveModelClient)
+        assert client.request_options["chat_template_kwargs"] == {"enable_thinking": False}

@@ -1,0 +1,10 @@
+{
+  "_reason": "an offer_choice names exactly one outcome: the skill the player took, or a decline. Naming both leaves no way to say whether the ledger should gain a skill",
+  "type": "offer_choice",
+  "seq": 47,
+  "payload": {
+    "offer_id": "9b1f2c7a-0d64-4d1e-8a3b-5c7e2f409a11",
+    "skill_id": "skill:tide-step",
+    "declined": true
+  }
+}

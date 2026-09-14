@@ -64,6 +64,15 @@ class ActorDelivery:
     sent_skill_ids: set[str] = field(default_factory=set)
 
 
+@dataclass(frozen=True, slots=True)
+class OfferReady:
+    """One level-up offer the oracle has finished collecting and nothing has carried yet."""
+
+    offer_id: str
+    candidates: tuple[Skill, ...]
+    exhausted: bool
+
+
 @dataclass(slots=True)
 class _LinkState:
     """Process-lifetime link state, gathered so mutating it needs no ``global``."""
@@ -75,6 +84,12 @@ class _LinkState:
     """Floors whose stored document has moved and whose refresh no connection has
     carried yet (C4). A set of floors rather than a per-actor map: a floor is a
     place, not a possession, and everyone standing on it needs the same news.
+    """
+    pending_offers: list[OfferReady] = field(default_factory=list)
+    """Level-up offers collected but not yet carried (#141). A flat list rather
+    than a per-actor map, for the reason ``pending_refresh`` is one: the
+    ``offer`` frame carries no actor, only the ``offer_id`` the game minted, and
+    the game already knows whose level-up that was.
     """
 
 
@@ -100,6 +115,7 @@ def reset() -> None:
     """
     _STATE.delivery.clear()
     _STATE.pending_refresh.clear()
+    _STATE.pending_offers.clear()
     _STATE.outbound_seq = 0
 
 
@@ -137,6 +153,29 @@ def take_refreshes() -> list[int]:
     due = sorted(_STATE.pending_refresh)
     _STATE.pending_refresh.clear()
     return due
+
+
+def mark_offer_ready(offer_id: str, candidates: Sequence[Skill], *, exhausted: bool) -> None:
+    """Note that ``offer_id``'s collection finished and the game should be told (#141).
+
+    Recorded rather than pushed, the same way a refresh is: collection ends in a
+    background task, and the link only ever replies to an inbound frame. An
+    offer whose candidates landed while nobody was connected therefore reaches
+    the next connection instead of being lost.
+    """
+    _STATE.pending_offers.append(OfferReady(offer_id=offer_id, candidates=tuple(candidates), exhausted=exhausted))
+
+
+def take_ready_offers() -> list[OfferReady]:
+    """Every collected offer, claimed by the caller about to send them.
+
+    Cleared on read rather than on acknowledgement, like a refresh and unlike a
+    grant: an offer the player never saw is one they re-request, and the
+    candidate rows it names are still there to re-collect from.
+    """
+    ready = list(_STATE.pending_offers)
+    _STATE.pending_offers.clear()
+    return ready
 
 
 async def actors_with_undelivered_grants(session: AsyncSession) -> list[str]:

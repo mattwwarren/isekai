@@ -74,9 +74,10 @@ class ModelCallClientKind(enum.StrEnum):
 class ModelCallKind(enum.StrEnum):
     """Which pipeline asked, which the foreign keys alone cannot say.
 
-    ``INVENTION``, ``TEACHING`` and ``EVOLUTION`` all hang off ``job_id``: they
-    are one table and one state machine, distinguished on ``invention_job`` only
-    by whether ``parent_skill_id`` or ``teacher_persona_id`` is set. Derived from
+    ``INVENTION``, ``TEACHING``, ``EVOLUTION`` and ``OFFER`` all hang off
+    ``job_id``: they are one table and one state machine, distinguished on
+    ``invention_job`` only by whether ``parent_skill_id``,
+    ``teacher_persona_id`` or ``offer_id`` is set. Derived from
     those at the call site rather than read back off the row, for the reason
     ``InventionJobBase.parent_skill_id`` gives -- a stored kind that disagreed
     with the columns would leave no way to tell which was lying -- and then
@@ -87,6 +88,7 @@ class ModelCallKind(enum.StrEnum):
     INVENTION = "invention"
     TEACHING = "teaching"
     EVOLUTION = "evolution"
+    OFFER = "offer"
     BACKFILL = "backfill"
     MINING = "mining"
     CONVERSATION = "conversation"

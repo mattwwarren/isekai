@@ -2,10 +2,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/link_message.json",
   "title": "LinkMessage",
-  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event` and `death` only game-to-oracle, `grant` and `refresh` only oracle-to-game.",
+  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event` and `death` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle and `offer` is oracle-to-game: the game asks at a level-up, the oracle answers with the candidates it invented, and the game names the one the player took.",
   "type": "object",
   "properties": {
-    "type": { "enum": ["hello", "event", "ack", "grant", "death", "refresh"] },
+    "type": {
+      "enum": [
+        "hello",
+        "event",
+        "ack",
+        "grant",
+        "death",
+        "refresh",
+        "offer_request",
+        "offer",
+        "offer_choice"
+      ]
+    },
     "seq": { "type": "integer", "minimum": 1 },
     "payload": true
   },
@@ -35,6 +47,18 @@
     {
       "if": { "properties": { "type": { "const": "refresh" } }, "required": ["type"] },
       "then": { "properties": { "payload": { "$ref": "#/$defs/refresh" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "offer_request" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/offer_request" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "offer" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/offer" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "offer_choice" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/offer_choice" } } }
     }
   ],
   "$defs": {
@@ -87,6 +111,64 @@
       },
       "required": ["floor"],
       "additionalProperties": false
+    },
+    "offer_request": {
+      "description": "The actor reached `level` and wants candidate skills to pick from. `offer_id` is the game's own id for this level-up; the oracle tags every candidate it invents with it, and the matching `offer_choice` names it back. `prefetch` says the request was sent ahead of the menu opening, so a slow answer costs the player nothing.",
+      "type": "object",
+      "properties": {
+        "actor": { "type": "string", "minLength": 1 },
+        "level": { "type": "integer", "minimum": 1 },
+        "offer_id": { "type": "string", "minLength": 1 },
+        "prefetch": { "type": "boolean" }
+      },
+      "required": ["actor", "level", "offer_id", "prefetch"],
+      "additionalProperties": false
+    },
+    "offer": {
+      "description": "The candidates one `offer_request` produced, at most three. `exhausted` is true exactly when `candidates` is empty: the oracle looked and had nothing to offer, which is a real answer rather than a missing one, and the game's own canned fallback owns that case.",
+      "type": "object",
+      "properties": {
+        "offer_id": { "type": "string", "minLength": 1 },
+        "candidates": {
+          "type": "array",
+          "items": { "$ref": "skill.json" },
+          "maxItems": 3
+        },
+        "exhausted": { "type": "boolean" }
+      },
+      "required": ["offer_id", "candidates", "exhausted"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "exhausted": { "const": true } }, "required": ["exhausted"] },
+          "then": { "properties": { "candidates": { "maxItems": 0 } } }
+        },
+        {
+          "if": { "properties": { "exhausted": { "const": false } }, "required": ["exhausted"] },
+          "then": { "properties": { "candidates": { "minItems": 1 } } }
+        }
+      ]
+    },
+    "offer_choice": {
+      "description": "Exactly one outcome for an offer: `skill_id` names the candidate the player took, or `declined` is true and none was. Naming both, or neither, leaves no way to say whether the ledger should gain a skill.",
+      "type": "object",
+      "properties": {
+        "offer_id": { "type": "string", "minLength": 1 },
+        "skill_id": { "type": "string", "minLength": 1 },
+        "declined": { "type": "boolean" }
+      },
+      "required": ["offer_id"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "required": ["skill_id"] },
+          "then": { "properties": { "declined": { "const": false } } }
+        },
+        {
+          "if": { "not": { "required": ["skill_id"] } },
+          "then": { "properties": { "declined": { "const": true } }, "required": ["declined"] }
+        }
+      ]
     }
   }
 }
