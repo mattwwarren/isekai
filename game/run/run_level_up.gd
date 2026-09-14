@@ -212,6 +212,7 @@ func choose_level_up(choice_id: String, player: PlayerActor) -> bool:
 	if choice_id != "rest":
 		run_state._apply_upgrade(choice_id, player)
 	run_state.pending_level_ups -= 1
+	run_state._restore(player)
 	run_state.changed.emit()
 	run_state.build_changed.emit()
 	return true

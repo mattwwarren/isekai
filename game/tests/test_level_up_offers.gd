@@ -185,6 +185,8 @@ func test_choice_sends_offer_choice_and_closes_on_grant() -> void:
 
 func test_offline_shows_canned_upgrades() -> void:
 	var player := _add_player("player:offline")
+	player.hp = 5.0
+	player.stamina_component.current = 0.0
 	var canned_ids := _canned_ids()
 
 	_open_level_up(player)
@@ -197,6 +199,13 @@ func test_offline_shows_canned_upgrades() -> void:
 		assert_bool(_arena.run_level_up._offer_state.is_empty())
 		. override_failure_message("the offline sandbox tracks no offers at all")
 		. is_true()
+	)
+
+	assert_bool(screen.choose(canned_ids[0])).is_true()
+
+	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
+	assert_float(player.stamina_component.current).is_equal_approx(
+		player.stamina_component.stamina_params.max_stamina, 0.001
 	)
 
 
@@ -350,6 +359,8 @@ func test_two_players_level_up_independently_with_own_offers() -> void:
 func test_offer_grant_timeout_falls_back_to_canned() -> void:
 	_connect()
 	var player := _add_player("player:grant-timeout")
+	player.hp = 5.0
+	player.stamina_component.current = 0.0
 	_open_level_up(player)
 	var candidate := TestSupport.make_skill({"id": "skill:never-granted"})
 	_deliver_offer({"offer_id": _live_offer_id(player.actor_id), "candidates": [candidate]})
@@ -373,6 +384,10 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 	assert_bool(screen.choose(canned_ids[0])).is_true()
 
 	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
+	assert_float(player.stamina_component.current).is_equal_approx(
+		player.stamina_component.stamina_params.max_stamina, 0.001
+	)
 
 
 func _connect() -> void:
