@@ -894,7 +894,9 @@ func _spawn_player_node(peer_id: int) -> PlayerActor:
 ## room's spawns without re-deriving the embedding to find them by position.
 ## `archetype` is optional too — a miniboss event carries none — and left
 ## empty falls back to the break banner's own "NPC" default.
-func spawn_enemy(at: Vector2, tier: int = 0, actor_id: String = "", archetype: String = "") -> Actor:
+func spawn_enemy(
+	at: Vector2, tier: int = 0, actor_id: String = "", archetype: String = ""
+) -> Actor:
 	if not is_multiplayer_authority():
 		return null
 	var enemy: EnemySquare = load(ENEMY_SCENE).instantiate()
