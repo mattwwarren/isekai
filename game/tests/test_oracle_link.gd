@@ -112,6 +112,22 @@ func test_a_submitted_event_reaches_the_link_buffer() -> void:
 	)
 
 
+func test_a_submitted_rest_reaches_the_link_buffer() -> void:
+	_connect()
+
+	assert_bool(EventSink.submit_rest({"actor": "player:1", "floor": 2, "t_ms": 9000})).is_true()
+
+	var buffered: Array = []
+	for envelope in OracleLink.buffer().pending():
+		if envelope["type"] == "rest":
+			buffered.append(envelope["payload"]["actor"])
+	(
+		assert_array(buffered)
+		. override_failure_message("EventSink.rest_submitted must feed the link's outbound queue")
+		. contains(["player:1"])
+	)
+
+
 func test_a_buffered_event_is_transmitted_once_per_connection() -> void:
 	_connect()
 	EventSink.submit(TestSupport.make_event({"id": "event-once"}))
