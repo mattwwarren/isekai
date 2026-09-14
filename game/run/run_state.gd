@@ -9,6 +9,12 @@ extends Node
 signal changed
 signal build_changed
 signal level_up_ready(level: int)
+## Every XP award, as the share of the current level it has filled. Announced
+## rather than acted on, exactly as `level_up_ready` is: this node is the
+## accumulator every XP source pays into and has no actor list of its own, so
+## who is close enough to a level-up to prefetch an offer for is a subscriber's
+## question (#142).
+signal experience_changed(level: int, percent: float)
 
 const MAX_UPGRADE_LEVEL := 5
 const START_LEVEL := 1
@@ -162,6 +168,9 @@ func add_experience(amount: int) -> int:
 		level_up_ready.emit(level)
 	changed.emit()
 	build_changed.emit()
+	experience_changed.emit(
+		level, float(experience) / float(RunLevelUp.xp_required_for_level(level)) * 100.0
+	)
 	return awarded
 
 
@@ -215,6 +224,21 @@ func _heal_victor(victor: Actor) -> void:
 		return
 	victor.hp = restored
 	print("progress: %s restored to %.0f HP by the kill" % [victor.actor_id, restored])
+
+
+## Puts the named resources back to full. The fields are named rather than swept
+## because "restored" means a different set at each call site: a firepit gives
+## will back, a level-up and a checkpoint rest deliberately do not. Stating them
+## at the call site is what keeps that difference readable.
+func _restore(player: PlayerActor, hp := true, stamina := true, will := false) -> void:
+	if player == null:
+		return
+	if hp:
+		player.hp = player.hp_max
+	if stamina:
+		player.stamina_component.reset()
+	if will:
+		player.will = player.will_max
 
 
 func event_choices(event: Dictionary) -> Array:
