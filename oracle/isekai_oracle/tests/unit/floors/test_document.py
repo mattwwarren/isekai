@@ -165,8 +165,8 @@ def test_every_spawn_carries_the_flat_toughness_s1_ships(floor: int, source: Rec
 
     assert document.spawns
     for spawn in document.spawns:
-        assert spawn.hp_max == curves.HOSTILE_HP_MAX_DEFAULT
-        assert spawn.strike_power == curves.HOSTILE_STRIKE_POWER_DEFAULT
+        assert spawn.hp_max == 100
+        assert spawn.strike_power == 12
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -175,7 +175,7 @@ def test_the_floor_carries_its_heal_setting_and_names_where_the_stairs_stand(
 ) -> None:
     document = _build(floor, source)
 
-    assert document.heal_on_kill == curves.HEAL_ON_KILL_DEFAULT
+    assert document.heal_on_kill == 1.0
     assert document.stairs_room == document.boss.room
 
 

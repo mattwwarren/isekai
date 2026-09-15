@@ -319,6 +319,7 @@ async def apply_backfill(
         raise LookupError(msg)
 
     document: dict[str, Any] = dict(record.document)
+    document, _, _ = _fill_missing_fields(document, record.seed, floor)
     personas: list[dict[str, Any]] = [dict(entry) for entry in document["personas"]]
     if any(entry["id"] == replacement.id for entry in personas):
         return Floor.model_validate(document)

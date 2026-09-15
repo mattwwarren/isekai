@@ -318,6 +318,31 @@ class TestReadFloor:
         assert read.rooms[1].h == expected_h
 
     @pytest.mark.asyncio
+    async def test_leaves_a_partially_present_spawn_byte_identical(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """A spawn with only ``hp_max`` stored must not have it clobbered while ``strike_power`` is derived."""
+        seed = seed_for_world(WORLD)
+        spawns = [
+            {
+                "room": "room:1",
+                "actor_kind": "hostile",
+                "archetype": "husk",
+                "telegraph_tier": 1,
+                "count": 1,
+                "persona_id": None,
+                "hp_max": 999,
+            }
+        ]
+        await legacy_floor_record(WORLD, 3, seed, spawns=spawns)
+
+        read = await read_floor(session, WORLD, 3)
+
+        assert read is not None
+        assert read.spawns[0].hp_max == 999
+        assert read.spawns[0].strike_power == curves.HOSTILE_STRIKE_POWER_DEFAULT
+
+    @pytest.mark.asyncio
     async def test_generation_and_fill_derive_identical_values_for_the_same_key(
         self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
     ) -> None:
@@ -492,6 +517,69 @@ class TestApplyBackfill:
 
         with pytest.raises(LookupError):
             await service.apply_backfill(session, world, 9, "persona:9:0", persona)
+
+    @pytest.mark.asyncio
+    async def test_backfilling_a_legacy_floor_heals_it_first(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """A floor stored before the contract grew these fields must still accept a backfill."""
+        world = f"{WORLD}-backfill-legacy"
+        seed = seed_for_world(world)
+        personas = [
+            {
+                "id": "persona:0",
+                "name": "Oreni",
+                "room": "room:0",
+                "archetype": "lamplighter",
+                "text": "Keeps the last lamp burning.",
+                "rumors": [],
+            }
+        ]
+        spawns = [
+            {
+                "room": "room:0",
+                "actor_kind": "hostile",
+                "archetype": "husk",
+                "telegraph_tier": 1,
+                "count": 1,
+                "persona_id": None,
+            },
+            {
+                "room": "room:1",
+                "actor_kind": "hostile",
+                "archetype": "pikeman",
+                "telegraph_tier": 1,
+                "count": 1,
+                "persona_id": "persona:0",
+            },
+        ]
+        await legacy_floor_record(world, 3, seed, personas=personas, spawns=spawns)
+        replacement = Persona(
+            id="persona:backfill:0",
+            name="Tallow",
+            room="room:0",
+            archetype="lamplighter",
+            text="The last one is gone; the lamps are mine now.",
+            rumors=[],
+            disposition=0.0,
+            will_max=curves.persona_will_max(3),
+            hp_max=curves.persona_hp_max(3),
+        )
+
+        after = await service.apply_backfill(session, world, 3, "persona:0", replacement)
+
+        assert after.heal_on_kill == curves.HEAL_ON_KILL_DEFAULT
+        assert after.stairs_room == after.boss.room
+        surviving_spawn = next(entry for entry in after.spawns if entry.persona_id is None)
+        assert surviving_spawn.hp_max == curves.HOSTILE_HP_MAX_DEFAULT
+        assert surviving_spawn.strike_power == curves.HOSTILE_STRIKE_POWER_DEFAULT
+
+        stored = await _stored_document(session, world, 3)
+        assert stored["heal_on_kill"] == curves.HEAL_ON_KILL_DEFAULT
+        assert stored["stairs_room"] == stored["boss"]["room"]
+        stored_surviving = next(entry for entry in stored["spawns"] if entry.get("persona_id") is None)
+        assert stored_surviving["hp_max"] == curves.HOSTILE_HP_MAX_DEFAULT
+        assert stored_surviving["strike_power"] == curves.HOSTILE_STRIKE_POWER_DEFAULT
 
 
 class TestRumorPoolRoundTrip:
