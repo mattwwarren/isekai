@@ -183,6 +183,7 @@ func _ready() -> void:
 	if actor_id.is_empty():
 		actor_id = "actor:%d" % get_instance_id()
 	feedback_params = feedback_params.duplicate(true)
+	feedback_params.ensure_profiles()
 	# Actors get their own collision bit so a dodge can drop body-to-body
 	# collision without also dropping collision with the room walls.
 	collision_layer = PhysicsLayers.ACTOR

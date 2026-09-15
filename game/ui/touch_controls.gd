@@ -48,7 +48,6 @@ const COMBAT_BUTTON_ACTIONS := [
 	"dodge",
 	"block",
 	"jump",
-	"talk",
 	"social_menu",
 ]
 const BUTTON_LABELS := {
@@ -472,6 +471,9 @@ func _press_button(index: int, action: String) -> void:
 		_social_menu_open = not _social_menu_open
 		queue_redraw()
 		return
+	if _is_turn_based_combat() and TurnBasedCombat.TURN_ACTIONS.has(action):
+		_submit_turn_action(action)
+		return
 	if action in LOCAL_MENU_ACTIONS:
 		_toggle_local_menu(action)
 		return
@@ -495,6 +497,23 @@ func _press_social_button(index: int, action: String) -> void:
 	_social_touches[index] = action
 	if _can_choose_turn_action() and player != null:
 		player.request_battle_action(action)
+		_social_menu_open = false
+	queue_redraw()
+
+
+## A phone can deliver a press and release between two physics ticks. Calling
+## `Input.action_press()` for a turn action in that window loses the edge before
+## `PlayerActor._poll_verbs()` can see it. Turn buttons therefore submit to the
+## same request method as the desktop action bar; realtime exploration retains
+## the held InputMap path below.
+func _submit_turn_action(action: String) -> void:
+	if not _can_choose_turn_action() or player == null:
+		return
+	if action == "dodge":
+		player.open_iframes(player.verb_controller.verb_params.dodge.window_ms)
+		player.last_dodge_at_ms = Time.get_ticks_msec()
+	_social_menu_open = false
+	player.request_battle_action(action)
 	queue_redraw()
 
 

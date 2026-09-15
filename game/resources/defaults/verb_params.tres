@@ -1,6 +1,125 @@
-[gd_resource type="Resource" script_class="VerbParams" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="VerbParams" load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://resources/verb_params.gd" id="1_verb_params"]
+[ext_resource type="Script" path="res://resources/verb_spec.gd" id="2_verb_spec"]
+
+[sub_resource type="Resource" id="VerbSpec_dodge"]
+script = ExtResource("2_verb_spec")
+cost = 22.0
+window_ms = 260
+range = 140.0
+cooldown_ms = 350
+power = 0.0
+
+[sub_resource type="Resource" id="VerbSpec_strike"]
+script = ExtResource("2_verb_spec")
+cost = 15.0
+window_ms = 120
+range = 64.0
+cooldown_ms = 420
+power = 12.0
+
+[sub_resource type="Resource" id="VerbSpec_block"]
+script = ExtResource("2_verb_spec")
+cost = 6.0
+window_ms = 0
+range = 0.0
+cooldown_ms = 0
+power = 0.7
+
+[sub_resource type="Resource" id="VerbSpec_parry"]
+script = ExtResource("2_verb_spec")
+cost = 10.0
+window_ms = 140
+range = 0.0
+cooldown_ms = 600
+power = 0.0
+
+[sub_resource type="Resource" id="VerbSpec_sprint"]
+script = ExtResource("2_verb_spec")
+cost = 4.0
+window_ms = 0
+range = 0.0
+cooldown_ms = 0
+power = 0.0
+
+[sub_resource type="Resource" id="VerbSpec_jump"]
+script = ExtResource("2_verb_spec")
+cost = 12.0
+window_ms = 380
+range = 90.0
+cooldown_ms = 150
+power = 0.0
+
+[sub_resource type="Resource" id="VerbSpec_crouch"]
+script = ExtResource("2_verb_spec")
+cost = 0.0
+window_ms = 0
+range = 0.0
+cooldown_ms = 0
+power = 0.0
+
+[sub_resource type="Resource" id="VerbSpec_sneak"]
+script = ExtResource("2_verb_spec")
+cost = 0.0
+window_ms = 0
+range = 0.0
+cooldown_ms = 0
+power = 0.0
+
+[sub_resource type="Resource" id="VerbSpec_observe"]
+script = ExtResource("2_verb_spec")
+cost = 3.0
+window_ms = 300
+range = 260.0
+cooldown_ms = 800
+power = 0.0
+
+[sub_resource type="Resource" id="VerbSpec_persuade"]
+script = ExtResource("2_verb_spec")
+cost = 18.0
+window_ms = 500
+range = 200.0
+cooldown_ms = 1400
+power = 10.0
+
+[sub_resource type="Resource" id="VerbSpec_intimidate"]
+script = ExtResource("2_verb_spec")
+cost = 20.0
+window_ms = 400
+range = 220.0
+cooldown_ms = 1400
+power = 14.0
+
+[sub_resource type="Resource" id="VerbSpec_deceive"]
+script = ExtResource("2_verb_spec")
+cost = 16.0
+window_ms = 600
+range = 200.0
+cooldown_ms = 1800
+power = 12.0
+
+[sub_resource type="Resource" id="VerbSpec_soothe"]
+script = ExtResource("2_verb_spec")
+cost = 14.0
+window_ms = 700
+range = 180.0
+cooldown_ms = 1600
+power = 8.0
 
 [resource]
 script = ExtResource("1_verb_params")
+dodge = SubResource("VerbSpec_dodge")
+strike = SubResource("VerbSpec_strike")
+block = SubResource("VerbSpec_block")
+parry = SubResource("VerbSpec_parry")
+sprint = SubResource("VerbSpec_sprint")
+jump = SubResource("VerbSpec_jump")
+crouch = SubResource("VerbSpec_crouch")
+sneak = SubResource("VerbSpec_sneak")
+observe = SubResource("VerbSpec_observe")
+persuade = SubResource("VerbSpec_persuade")
+intimidate = SubResource("VerbSpec_intimidate")
+deceive = SubResource("VerbSpec_deceive")
+soothe = SubResource("VerbSpec_soothe")
+parry_stagger_ms = 700

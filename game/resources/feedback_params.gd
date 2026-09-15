@@ -97,6 +97,7 @@ class WillProfile:
 var strike: StrikeProfile = StrikeProfile.make(60, 100, Color.WHITE, Color("c0392b"), 6.0, 80, 160)
 @export
 var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"), 4.0, 2, 120)
+
 ## How hard the view itself is rattled by a hit landing on the body it is
 ## following. Shared duration across both channels: the two magnitudes are what
 ## separate a strike from a social hit, and a second deadline to keep in step
@@ -214,6 +215,25 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## What an unaimed wedge draws at. The aimed one draws opaque, and the gap
 ## between the two is the whole selection reading.
 @export var social_wedge_dim_alpha: float = 0.55
+
+
+## Inner Resource defaults are not guaranteed to survive a deep duplicate in an
+## exported client. Keep the canonical values in factories and repair a missing
+## profile at the owner boundary, so a shipped build cannot reach hit feedback
+## with a nil strike/will profile.
+static func default_strike_profile() -> StrikeProfile:
+	return StrikeProfile.make(60, 100, Color.WHITE, Color("c0392b"), 6.0, 80, 160)
+
+
+static func default_will_profile() -> WillProfile:
+	return WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"), 4.0, 2, 120)
+
+
+func ensure_profiles() -> void:
+	if strike == null:
+		strike = default_strike_profile()
+	if will == null:
+		will = default_will_profile()
 
 
 ## The colour for one of the four social verbs, so every shape that draws one —

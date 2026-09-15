@@ -1,9 +1,8 @@
 extends GdUnitTestSuite
 
-# The touch layer is an input adapter, not a second gameplay path. These cases
-# send the same InputEventScreenTouch/InputEventScreenDrag shapes a phone emits
-# and assert on Input's action state, so the existing PlayerActor poll remains
-# the only consumer that can start a verb.
+# The touch layer is an input adapter for realtime exploration and a direct turn
+# request surface for combat. These cases send the same touch event shapes a
+# phone emits and pin both paths without adding a second verb resolver.
 
 var _controls: TouchControls
 var _player: PlayerActor
@@ -103,6 +102,9 @@ func test_turn_based_touch_surface_exposes_named_social_actions() -> void:
 		var center := _controls.social_button_center(action)
 		assert_float(center.x).is_greater(_controls.size.x * 0.5)
 		assert_float(center.y).is_less(_controls.button_center("social_menu").y)
+	assert_array(TouchControls.COMBAT_BUTTON_ACTIONS).is_equal(
+		["strike", "observe", "dodge", "block", "jump", "social_menu"]
+	)
 
 
 func test_touch_modal_routes_to_existing_buttons_without_mouse_emulation() -> void:
