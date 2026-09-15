@@ -40,6 +40,10 @@ func test_link_message_fixtures() -> void:
 	_assert_fixture_verdicts("link_message")
 
 
+func test_backlash_fixtures() -> void:
+	_assert_fixture_verdicts("backlash")
+
+
 ## Named alongside the generic sweep above, not instead of it: 07_grant_no_optionals
 ## is the one fixture captured from the oracle's serializer rather than hand-written,
 ## so it is the only proof the game accepts what the oracle actually sends. Every
@@ -161,6 +165,7 @@ func test_enums_mirror_the_schema() -> void:
 		["effect_op", ContractLoader.effect_ops()],
 		["condition_op", ContractLoader.condition_ops()],
 		["effect_form", ContractLoader.effect_forms()],
+		["backlash_op", ContractLoader.backlash_ops()],
 		["room_kind", ContractLoader.room_kinds()],
 		["floor_event_kind", ContractLoader.floor_event_kinds()],
 		["actor_kind", ContractLoader.actor_kinds()],

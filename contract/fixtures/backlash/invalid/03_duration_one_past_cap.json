@@ -1,0 +1,6 @@
+{
+  "_reason": "duration_turns 6 exceeds the maximum of 5 by exactly one turn -- pins the exact boundary of the bounded-duration check (D-BACKLASH), complementing the far-over-limit case in 02_over_long_duration.json",
+  "id": "backlash:one-past-cap",
+  "op": "panel_shuffle",
+  "duration_turns": 6
+}

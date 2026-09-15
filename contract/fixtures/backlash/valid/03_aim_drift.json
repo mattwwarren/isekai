@@ -1,0 +1,6 @@
+{
+  "id": "backlash:wide-swing",
+  "op": "aim_drift",
+  "magnitude": 0.4,
+  "duration_turns": 3
+}

@@ -16,6 +16,7 @@ from jsonschema import Draft202012Validator
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from referencing import Registry, Resource
 
+from isekai_oracle.contract.backlash import Backlash
 from isekai_oracle.contract.decay import DecayDebt, DecayDistribution
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.event import Event
@@ -35,6 +36,7 @@ DOC_TYPES = (
     "motif",
     "effect",
     "skill",
+    "backlash",
     "floor",
     "rumor",
     "decay_debt",
@@ -49,6 +51,7 @@ _ADAPTERS: dict[str, TypeAdapter[Any]] = {
     "motif": TypeAdapter(Motif),
     "effect": TypeAdapter(Effect),
     "skill": TypeAdapter(Skill),
+    "backlash": TypeAdapter(Backlash),
     "floor": TypeAdapter(Floor),
     "rumor": TypeAdapter(Rumor),
     "decay_debt": TypeAdapter(DecayDebt),
