@@ -1,4 +1,4 @@
-"""The abstract 1v1 round loop: hit chances, the stamina gate, and the end conditions."""
+"""The abstract 1v1 round loop: hit chances, the red, and exhaustion, and the end conditions."""
 
 from __future__ import annotations
 
@@ -12,6 +12,19 @@ def always(value: float) -> fight.Roll:
     return lambda: value
 
 
+def sequence(*values: float) -> fight.Roll:
+    """Returns each value in order; raises clearly once the test under-provisions draws."""
+    it = iter(values)
+
+    def _roll() -> float:
+        try:
+            return next(it)
+        except StopIteration:
+            raise AssertionError("sequence() roll exhausted -- test under-provisioned draws") from None
+
+    return _roll
+
+
 ARENA = stats.arena_for(None, tier=0)
 
 
@@ -19,11 +32,13 @@ def state(**overrides: float) -> fight.RoundState:
     base = fight.initial_state(ARENA)
     return fight.RoundState(
         player_hp=overrides.get("player_hp", base.player_hp),
-        stamina=overrides.get("stamina", base.stamina),
+        mana=overrides.get("mana", base.mana),
         enemy_hp=overrides.get("enemy_hp", base.enemy_hp),
         enemy_will=overrides.get("enemy_will", base.enemy_will),
         social_uses=int(overrides.get("social_uses", base.social_uses)),
         observed=bool(overrides.get("observed", base.observed)),
+        exhaustion=overrides.get("exhaustion", base.exhaustion),
+        backlash_rounds=int(overrides.get("backlash_rounds", base.backlash_rounds)),
     )
 
 
@@ -32,7 +47,7 @@ def test_initial_state_reads_its_pools_off_the_stat_block() -> None:
     start = fight.initial_state(arena)
 
     assert start.player_hp == arena.stats["resource.hp.max"]
-    assert start.stamina == arena.stats["resource.mana.max"]
+    assert start.mana == arena.stats["resource.mana.max"]
     assert start.enemy_hp == stats.ENEMY_POOL
     assert start.enemy_will == stats.ENEMY_POOL
 
@@ -89,36 +104,35 @@ def test_social_will_damage_never_goes_negative() -> None:
     assert fight.social_will_damage(Verb.PERSUADE, -50.0) == 0.0
 
 
-def test_a_wait_round_spends_nothing_and_only_regenerates() -> None:
-    start = state(stamina=0.0)
+def test_a_wait_round_spends_and_regenerates_nothing() -> None:
+    start = state(mana=0.0)
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=None, telegraphed=False)
 
-    assert after.stamina == pytest.approx(stats.regen_per_round())
+    assert after.mana == start.mana
     assert after.player_hp == start.player_hp
     assert after.enemy_hp == start.enemy_hp
     assert after.enemy_will == start.enemy_will
 
 
 def test_a_wait_round_still_takes_the_incoming_attack() -> None:
-    start = state(stamina=0.0)
+    start = state(mana=0.0)
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=None, telegraphed=True)
 
     assert after.player_hp == pytest.approx(start.player_hp - ARENA.enemy_power)
 
 
-def test_a_landed_strike_spends_stamina_and_takes_enemy_hp() -> None:
+def test_a_landed_strike_spends_mana_and_takes_enemy_hp() -> None:
     start = state()
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
 
-    spent = ARENA.stats["verb.strike.cost"] - stats.regen_per_round()
-    assert after.stamina == pytest.approx(start.stamina - spent)
+    assert after.mana == pytest.approx(start.mana - ARENA.stats["verb.strike.cost"])
     assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"])
 
 
-def test_a_missed_strike_costs_stamina_and_nothing_else() -> None:
+def test_a_missed_strike_costs_mana_and_nothing_else() -> None:
     start = state()
 
     after = fight.resolve_round(start, ARENA, always(0.999), verb=Verb.STRIKE, telegraphed=False)
@@ -158,21 +172,10 @@ def test_a_social_verb_spends_will_and_counts_toward_the_alternation() -> None:
     assert after.social_uses == start.social_uses + 1
 
 
-def test_stamina_never_exceeds_its_maximum() -> None:
-    after = fight.resolve_round(state(), ARENA, always(0.0), verb=None, telegraphed=False)
-
-    assert after.stamina == ARENA.stats["resource.mana.max"]
-
-
-def test_a_stamina_starved_policy_pick_becomes_a_wait() -> None:
-    assert fight.affordable(ARENA.stats, Verb.DODGE, stamina=0.0) is None
-    assert fight.affordable(ARENA.stats, Verb.DODGE, stamina=100.0) is Verb.DODGE
-
-
 def test_enemy_hp_at_zero_is_a_win() -> None:
     arena = stats.arena_for(None, tier=0)
     start = fight.RoundState(
-        player_hp=100.0, stamina=100.0, enemy_hp=1.0, enemy_will=100.0, social_uses=0, observed=False
+        player_hp=100.0, mana=100.0, enemy_hp=1.0, enemy_will=100.0, social_uses=0, observed=False
     )
 
     outcome, rounds = fight.play(arena, policies.reckless, always(0.0), start=start)
@@ -184,7 +187,7 @@ def test_enemy_hp_at_zero_is_a_win() -> None:
 def test_enemy_will_at_zero_is_a_yield() -> None:
     arena = stats.arena_for(None, tier=0)
     start = fight.RoundState(
-        player_hp=100.0, stamina=100.0, enemy_hp=100.0, enemy_will=1.0, social_uses=0, observed=True
+        player_hp=100.0, mana=100.0, enemy_hp=100.0, enemy_will=1.0, social_uses=0, observed=True
     )
 
     outcome, rounds = fight.play(arena, policies.talker, always(0.0), start=start)
@@ -196,7 +199,7 @@ def test_enemy_will_at_zero_is_a_yield() -> None:
 def test_player_hp_at_zero_is_a_loss() -> None:
     arena = stats.arena_for(None, tier=3)
     start = fight.RoundState(
-        player_hp=1.0, stamina=0.0, enemy_hp=100.0, enemy_will=100.0, social_uses=0, observed=False
+        player_hp=1.0, mana=0.0, enemy_hp=100.0, enemy_will=100.0, social_uses=0, observed=False
     )
 
     outcome, _ = fight.play(arena, policies.reckless, always(0.999), start=start)
@@ -221,3 +224,128 @@ def test_the_enemy_attacks_on_a_fixed_cadence() -> None:
     telegraphs = [fight.is_telegraph_round(index) for index in range(6)]
 
     assert telegraphs == [False, False, True, False, False, True]
+
+
+# -- D-RED: attempts past empty mana --------------------------------------
+
+
+def test_red_chance_is_a_certainty_at_zero_deficit_and_falls_to_the_floor_at_a_full_pool() -> None:
+    assert fight.red_chance(0.0) == pytest.approx(1.0)
+    assert fight.red_chance(100.0) == pytest.approx(fight.RED_CHANCE_FLOOR)
+
+
+def test_a_policy_can_act_past_empty() -> None:
+    start = state(mana=0.0)
+
+    after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
+
+    assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"])
+    assert after.mana == pytest.approx(-ARENA.stats["verb.strike.cost"])
+
+
+def test_a_red_success_adds_its_cost_to_the_deficit() -> None:
+    start = state(mana=-20.0)
+
+    after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
+
+    assert after.mana == pytest.approx(start.mana - ARENA.stats["verb.strike.cost"])
+
+
+def test_the_deficit_is_capped_at_one_full_pool() -> None:
+    start = state(mana=-95.0)
+
+    after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
+
+    assert after.mana == pytest.approx(-ARENA.stats["resource.mana.max"])
+
+
+def test_a_red_failure_resolves_nothing_and_raises_exhaustion() -> None:
+    start = state(mana=-50.0)
+
+    after = fight.resolve_round(start, ARENA, always(0.999), verb=Verb.STRIKE, telegraphed=False)
+
+    assert after.enemy_hp == start.enemy_hp
+    assert after.mana == start.mana
+    assert after.exhaustion == pytest.approx(fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
+
+
+def test_exhaustion_never_exceeds_its_maximum() -> None:
+    start = state(mana=-50.0, exhaustion=95.0)
+
+    after = fight.resolve_round(start, ARENA, always(0.999), verb=Verb.OBSERVE, telegraphed=False)
+
+    assert after.exhaustion == pytest.approx(fight.EXHAUSTION_MAX)
+
+
+# -- D-EXHAUST: checkpoint onset effects -----------------------------------
+
+
+def test_woozy_onset_worsens_the_same_rounds_strike_chance() -> None:
+    start = state(mana=-10.0, exhaustion=30.0)
+
+    after = fight.resolve_round(start, ARENA, sequence(0.1, 0.0, 0.6), verb=Verb.STRIKE, telegraphed=False)
+
+    # roll 0.6 would hit at the un-woozied cooldown (chance 0.75) but misses at the
+    # woozy-worsened one (chance 0.5) -- the red attempt still succeeded and spent the cost.
+    assert after.enemy_hp == start.enemy_hp
+    assert after.mana == pytest.approx(start.mana - ARENA.stats["verb.strike.cost"])
+
+
+def test_woozy_never_triggers_below_its_checkpoint() -> None:
+    start = state(mana=-10.0, exhaustion=10.0)
+
+    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.6), verb=Verb.STRIKE, telegraphed=False)
+
+    # Same roll 0.6 that misses under woozy now hits, since no onset roll worsened the cooldown.
+    assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"])
+
+
+def test_steeper_odds_onset_worsens_the_reds_success_chance() -> None:
+    start = state(mana=-50.0, exhaustion=45.0)
+
+    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.5), verb=Verb.OBSERVE, telegraphed=False)
+
+    # 0.5 would succeed against the base 0.6 chance but fails against the steeper 0.4 chance.
+    assert after.mana == start.mana
+    assert after.exhaustion == pytest.approx(45.0 + fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
+
+
+def test_steeper_odds_never_triggers_below_its_checkpoint() -> None:
+    start = state(mana=-50.0, exhaustion=35.0)
+
+    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.5), verb=Verb.OBSERVE, telegraphed=False)
+
+    # 0.5 succeeds against the unmodified 0.6 chance -- no steeper penalty applied below checkpoint.
+    assert after.mana == pytest.approx(start.mana - ARENA.stats["verb.observe.cost"])
+
+
+def test_dark_energy_can_backfire_into_a_backlash() -> None:
+    start = state(mana=-50.0, exhaustion=65.0)
+
+    after = fight.resolve_round(
+        start, ARENA, sequence(0.0, 0.0, 0.0, 0.0, 0.0), verb=Verb.OBSERVE, telegraphed=False
+    )
+
+    assert after.backlash_rounds == fight.BACKLASH_ROUNDS
+
+
+def test_a_backlash_costs_the_policys_next_turns() -> None:
+    start = state(backlash_rounds=2)
+
+    after = fight.resolve_round(start, ARENA, always(0.999), verb=Verb.STRIKE, telegraphed=True)
+
+    assert after.backlash_rounds == 1
+    assert after.mana == start.mana
+    assert after.enemy_hp == start.enemy_hp
+    assert after.player_hp == pytest.approx(start.player_hp - ARENA.enemy_power)
+
+
+def test_bodily_harm_deals_the_deficit_to_hp_on_a_red_failure() -> None:
+    start = state(mana=-50.0, exhaustion=85.0)
+
+    after = fight.resolve_round(
+        start, ARENA, sequence(0.0, 0.0, 0.0, 0.5, 0.0, 0.9), verb=Verb.OBSERVE, telegraphed=False
+    )
+
+    assert after.mana == start.mana
+    assert after.player_hp == pytest.approx(start.player_hp - ARENA.stats["verb.observe.cost"])
