@@ -325,7 +325,7 @@ cost mana only in combat, and nothing regenerates it on its own. Stamina is
 removed from the game, the contract, and the oracle: `stamina_pct` becomes
 `mana_pct`, `resource.stamina.max` becomes `resource.mana.max` with no regen
 target, and `costs.stamina` becomes `costs.mana`. D-SOCIAL's social verbs cost
-mana; D-SOCIAL's own restatement above is updated by S2 (#178).
+mana.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ### D-MEDITATE — Meditation is the only refill, on neutral ground
