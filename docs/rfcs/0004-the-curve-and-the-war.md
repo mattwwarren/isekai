@@ -208,10 +208,10 @@ control feels like for a player and never when it happens.
 
 | Wave | Track A (oracle) | Track B (game) | Track C (docs) |
 |------|------------------|----------------|----------------|
-| 0 (contract) | S1 — spawn toughness and floor heal fields; S2 — mana, the red, meditation, ascent | | |
+| 0 (contract) | S1 — spawn toughness and floor heal fields; S2 — mana, the red, meditation, ascent; S4 — the backlash grammar | | |
 | 1 | A1 — fodder curves and boss cadence; A4 — mana and the red in the oracle | B1 — apply toughness, cadence, heal from the document; B4 — mana and the red in the game | C1 — the war paragraph |
 | 2 | A2 — vitality, resolve, mana credit; refresh vitals | B2 — apply vitals on refresh; B5 — meditation, stairs up, floor respawn | |
-| 3 | S3 — attributes and backlashes over refresh; A3 — verb modifiers over refresh | B3 — apply verb modifiers | |
+| 3 | S3 (contract) — attributes and backlashes over refresh; A3 — verb modifiers over refresh | B3 — apply verb modifiers | |
 | 4 | A5 — attributes over refresh, con and luck credit | B6 — attribute-governed red odds | |
 | 5 | A6 — invented backlashes | B7 — draw backlashes from the invented pool | |
 
@@ -253,13 +253,25 @@ control feels like for a player and never when it happens.
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** S1
-- **Context:** Stamina lives in `event.json` (`stamina_pct`, required), `common.json` (`resource.stamina.max`, `resource.stamina.regen`), and `skill.json` (`costs.stamina`); the `rest` link message describes #143's checkpoint rest. Rename stamina to mana per D-MANA, add the red roll and continuous exhaustion to event context, add a backlash grammar schema with the canned set B4 draws from, rename `rest` to `meditate`, and add `respawn_after_s` to the floor document. Land the minimal mechanical rename and defaults on both sides in the same change (the game reports its current pool as `mana_pct`, skills cost `costs.mana`, both floor generators emit `respawn_after_s` at 300) so main stays green; behaviour changes belong to A4, B4, and B5. Update `ARCHITECTURE.md`'s D-SOCIAL and D-GEN restatements and note both amendments in RFC 0001.
-- **Scope:** D-MANA, D-MEDITATE, D-ASCENT, D-RED, D-EXHAUST, D-BACKLASH
+- **Context:** Stamina lives in `event.json` (`stamina_pct`, required), `common.json` (`resource.stamina.max`, `resource.stamina.regen`), and `skill.json` (`costs.stamina`); the `rest` link message describes #143's checkpoint rest. Rename stamina to mana per D-MANA, add the red roll and continuous exhaustion to event context, rename `rest` to `meditate`, and add `respawn_after_s` to the floor document. Land the minimal mechanical rename and defaults on both sides in the same change (the game reports its current pool as `mana_pct`, skills cost `costs.mana`, the game sends its existing checkpoint rest as `meditate` and the oracle accepts it, both floor generators emit `respawn_after_s` at 300) so main stays green; behaviour changes belong to A4, B4, and B5. Update `ARCHITECTURE.md`'s D-SOCIAL restatement and note the amendment in RFC 0001.
+- **Scope:** D-MANA, D-MEDITATE, D-ASCENT, D-RED, D-EXHAUST
 - **Acceptance:**
   - No schema, fixture, or contract model contains `stamina`; `mana_pct` accepts [-100, 100]; `resource.mana.max` is an effect target and there is no mana regen target; `costs.mana` replaces `costs.stamina`.
-  - Event context carries number `exhaustion` in [0, 100] and an optional `red` object (`deficit_pct`, `chance`, `success`, optional `backlash_id`) with fixtures for a success, a failure, and a backfire.
-  - `backlash.json` defines the grammar (panel shuffle, verb substitution, aim drift, bounded duration) with a canned set in fixtures and invalid fixtures for an unknown operation and an over-long duration.
+  - Event context carries number `exhaustion` in [0, 100] and an optional `red` object (`deficit_pct`, `chance`, `success`, optional string `backlash_id`) with fixtures for a success, a failure, and a backfire.
   - `meditate` replaces `rest`, the floor document requires number `respawn_after_s` >= 0, floors from both generators carry it, and both fixture matrices agree in CI.
+
+### S4 — Contract: the backlash grammar and its canned set
+
+- **Epic:** IV
+- **Wave:** 0
+- **Sprint:** 0
+- **Depends on:** S1
+- **Context:** No schema describes losing control, and RFC 0001's D-GEN lets the model invent only into the Effect grammar. Add `backlash.json` per D-BACKLASH (panel shuffle, verb substitution, aim drift, bounded duration), a canned set in fixtures that B4 draws from until A6 ships, and the contract models on both sides. Nothing emits a backlash yet, so main stays green without behaviour changes. Update `ARCHITECTURE.md`'s D-GEN restatement and note the amendment in RFC 0001.
+- **Scope:** D-BACKLASH
+- **Acceptance:**
+  - `backlash.json` defines the grammar with a canned set in valid fixtures and invalid fixtures for an unknown operation and an over-long duration.
+  - The game's `ContractLoader` and the oracle's contract models both load and validate every canned backlash and reject both invalid fixtures.
+  - Both fixture matrices agree in CI, and `ARCHITECTURE.md` restates D-GEN with the backlash grammar.
 
 ### A1 — Oracle: fodder curves and boss cadence
 
@@ -318,7 +330,7 @@ control feels like for a player and never when it happens.
 - **Epic:** IV
 - **Wave:** 1
 - **Sprint:** 1
-- **Depends on:** S2, B1
+- **Depends on:** S2, S4, B1
 - **Context:** `StaminaComponent` regenerates after an idle delay, `VerbController` gates verbs on it and exempts block, actor visuals draw a stamina bar, and the event context reports `stamina_pct`. Replace it with a `ManaComponent` per D-MANA that spends only in combat and never regenerates, let `VerbController` resolve an unaffordable verb in combat as an attempt in the red rolled on the authority from a draw seeded by the run seed and event sequence, track continuous exhaustion and roll its effects per D-EXHAUST, apply a dark-energy backfire as a backlash drawn from the contract's canned set per D-BACKLASH, and apply the same rules to hostiles.
 - **Scope:** D-MANA, D-RED, D-EXHAUST, D-BACKLASH
 - **Acceptance:**
@@ -391,13 +403,13 @@ control feels like for a player and never when it happens.
   - Skill effects and verb modifiers compose in a fixed order documented in the interpreter, and a test pins it.
   - The turn-based and real-time paths both read the modified spec.
 
-### S3 — Contract: attributes and invented backlashes over refresh
+### S3 — Contract: attributes and backlashes over refresh
 
 - **Epic:** IV
 - **Wave:** 3
 - **Sprint:** 3
-- **Depends on:** S2
-- **Context:** The contract's attribute enum is `dex`, `str`, `wis`, `cha`, and the refresh frame carries neither attributes nor backlashes. Add `con` and `lck` to the attribute enum and define the refresh frame's optional `attributes` object and `backlashes` array (items validated by S2's backlash grammar), with fixtures on both sides, ahead of A5 and A6. Nothing emits either field yet, so main stays green without code changes beyond the models.
+- **Depends on:** S2, S4
+- **Context:** The contract's attribute enum is `dex`, `str`, `wis`, `cha`, and the refresh frame carries neither attributes nor backlashes. Add `con` and `lck` to the attribute enum and define the refresh frame's optional `attributes` object and `backlashes` array (items validated by S4's backlash grammar), with fixtures on both sides, ahead of A5 and A6. Nothing emits either field yet, so main stays green without code changes beyond the models.
 - **Scope:** D-ATTR, D-BACKLASH
 - **Acceptance:**
   - The attribute enum includes `con` and `lck`, and an effect targeting `attr.con` or `attr.lck` validates and is clamped like the other attributes.
