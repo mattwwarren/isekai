@@ -189,9 +189,10 @@ func _physics_process(_delta: float) -> void:
 			movement_component.hard_stop()
 			return
 		# The action panel is the readable turn-based control for keyboard/mouse.
-		# Touch opts into the same action poll as real-time input, including the
-		# radial, because its CanvasLayer replaces that panel on a small screen.
-		social_menu_open = touch_enabled and is_social_menu_held()
+		# Touch supplies the same main actions plus a named social palette. The
+		# real-time radial is deliberately unavailable in this mode: every combat
+		# decision must be a discrete turn response while the system is settling.
+		social_menu_open = false
 		movement_component.input_direction = Vector2.ZERO
 		if not social_menu_open and _poll_turn_move():
 			_predicted_position = position
@@ -205,7 +206,7 @@ func _physics_process(_delta: float) -> void:
 			_predicted_position = position
 			return
 		_update_touch_facing()
-		_poll_verbs(not touch_enabled)
+		_poll_verbs(true)
 		_predicted_position = position
 		return
 	_turn_move_held = false

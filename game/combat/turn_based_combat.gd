@@ -22,6 +22,9 @@ const TURN_ACTIONS := [
 	"jump",
 ]
 
+## The launch bootstrap explicitly enables this for the player playtest build.
+## Keeping the scene default disabled preserves the older realtime fixture and
+## bot path, which deliberately exercises verb resolution without a turn clock.
 @export var enabled := false
 
 var phase := Phase.PLAYER
@@ -59,10 +62,11 @@ func reach_px(player: PlayerActor) -> float:
 
 
 ## A fight begins when a hostile body is inside one of the player's targeted
-## verb ranges. Enemies outside that radius continue their ordinary approach;
-## once the choice is in reach, the real-time FSM yields to the decision clock.
+## verb ranges. The radius is still what makes the action surface appear; the
+## turn-based build freezes hostile realtime AI before that point as well, so an
+## enemy never advances or oscillates in response to a player's wall-clock move.
 func is_combat_for(player: PlayerActor) -> bool:
-	if not enabled or player == null or not is_instance_valid(player):
+	if not enabled or _arena == null or player == null or not is_instance_valid(player):
 		return false
 	if not player.is_targetable():
 		return false
@@ -76,15 +80,17 @@ func is_combat_for(player: PlayerActor) -> bool:
 
 ## The enemy's movement child continues to tick after its parent returns, so
 ## `EnemySquare` asks this method before every real-time step and hard-stops both
-## the FSM and stale velocity while a battle waits on a choice.
+## the FSM and stale velocity while turn-based combat is enabled. This applies
+## outside the readable combat radius too: until the combat rules are settled,
+## hostile movement is never a realtime side effect of player movement.
 func should_pause_enemy(enemy: EnemySquare) -> bool:
-	if not enabled or enemy == null or not _is_standing_hostile(enemy):
+	if not enabled or _arena == null or enemy == null or not _is_standing_hostile(enemy):
 		return false
 	for child in _arena.actors.get_children():
 		if child is PlayerActor:
 			var player := child as PlayerActor
-			if is_combat_for(player):
-				return player.edge_distance_to(enemy) <= reach_px(player)
+			if player.is_targetable():
+				return true
 	return false
 
 
