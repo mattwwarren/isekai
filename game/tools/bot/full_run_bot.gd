@@ -12,6 +12,8 @@ extends Node
 ## this slice of the game — the run can be completed by a reproducible path
 ## even while conversation remains a separate, model-backed test surface.
 
+signal finished(success: bool, reason: String)
+
 const DEFAULT_FRAMES := 18000
 const DEFAULT_SEED := 1
 const DEFAULT_FLOORS := 3
@@ -33,8 +35,6 @@ const MOVE_ACTIONS: Array[String] = [
 	"move_up",
 	"move_down",
 ]
-
-signal finished(success: bool, reason: String)
 
 var actor: PlayerActor = null
 var frame_count := DEFAULT_FRAMES

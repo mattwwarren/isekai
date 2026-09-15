@@ -6,12 +6,13 @@ extends GdUnitTestSuite
 ## the same path `scripts/gameplay-test.sh` exercises, but as a named gdUnit4
 ## case (#181 deferred SHOULD_FIX).
 ##
-## `FullRunBot._finish()` calls `get_tree().quit()` (full_run_bot.gd:663),
-## which would kill this whole suite's process, not just this test. The loop
-## below stops awaiting frames the instant the floor advances, and
-## `floors_to_clear` is set above 1 as a second, independent guard: even a bot
-## that got one more `_process()` call in the same frame the floor changed
-## would still have a floor left to play rather than reaching `_finish()`.
+## `FullRunBot._finish()` calls `get_tree().quit()` (full_run_bot.gd:663) unless
+## `quit_on_finish` is false, which would otherwise kill this whole suite's
+## process, not just this test. `before_test()` sets `quit_on_finish = false`
+## as the primary guard; the loop below stops awaiting frames the instant the
+## floor advances, and `floors_to_clear` is set above 1 as a second,
+## independent guard, so `_finish()` is never expected to fire at all in the
+## descent test below.
 
 const _MAX_FRAMES := 6000
 
@@ -53,6 +54,7 @@ func before_test() -> void:
 	_bot.actor = _player
 	_bot.seed_value = 1
 	_bot.floors_to_clear = 2  # see class doc: defense-in-depth against _finish()
+	_bot.quit_on_finish = false  # ditto — a failure must fail this test, not the process
 	add_child(_bot)
 
 
@@ -120,3 +122,46 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 		. is_equal(1)
 	)
 	assert_int(_arena.floor_index).is_equal(start_floor + 1)
+
+
+## Pins the #201 impl-block resolution: FullRunBot._process() ticks on the
+## variable _process tick while Arena.evaluate_floor_clear() (arena.gd:139)
+## only runs on the fixed physics tick, so a frame can legitimately see
+## "nothing left standing, floor not yet flagged clear" without that being a
+## real failure. Calls the private _play_current_floor() directly (house
+## precedent: test_first_loan.gd and test_stamina_component.gd call private
+## _process()/_physics_process() the same way) so the race reproduces
+## deterministically — no physics tick ever runs here, so is_floor_cleared()
+## can never flip true on its own, and the grace window is the only thing
+## standing between "nothing standing" and a declared failure.
+func test_the_bot_waits_out_the_grace_window_before_declaring_a_floor_not_clear() -> void:
+	for enemy in _arena.actors.get_children():
+		if enemy is EnemySquare:
+			enemy.free()
+	_bot._arena = _arena
+
+	for _grace_frame in FullRunBot.FLOOR_CLEAR_GRACE_FRAMES:
+		_bot._play_current_floor()
+		(
+			assert_bool(_bot._finished)
+			. override_failure_message(
+				"the bot declared floor-not-clear before the grace window elapsed"
+			)
+			. is_false()
+		)
+	(
+		assert_bool(_arena.is_floor_cleared())
+		. override_failure_message(
+			"the arena flagged the floor clear on its own — the grace window was never exercised"
+		)
+		. is_false()
+	)
+
+	_bot._play_current_floor()
+	(
+		assert_bool(_bot._finished)
+		. override_failure_message(
+			"the bot never declared floor-not-clear once the grace window elapsed"
+		)
+		. is_true()
+	)
