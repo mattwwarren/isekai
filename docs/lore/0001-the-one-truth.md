@@ -38,14 +38,18 @@ invention prompt's `## The world` section and pinned in the recorded snapshot.
 > The descent is a stack of stone floors under a city that has forgotten it.
 > Light comes from lamps someone else lit. Nothing down here was built for you,
 > and most of what lives here would rather be left alone than fought.
+> Somewhere below, a war between good and evil has been going on since before
+> anyone alive remembers, nobody has ever won it, and the only descenders who
+> have ever mattered are the ones who did something worth a name.
 
 Everything below extends that paragraph and contradicts none of it. *Lamps
 someone else lit* is the Chorus before anyone named it; *a city that has
 forgotten it* is why nobody above is coming; *would rather be left alone than
-fought* is D-SOCIAL in one clause. Where this document could be read as
-disagreeing with `world_flavor`, `world_flavor` wins — it is the text a model
-has actually been conditioned on, and every recorded fixture was captured
-against it.
+fought* is D-SOCIAL in one clause; *a war nobody has ever won* is the Rote and
+the Chorus, stated below under [The war](#the-war). Where this document could
+be read as disagreeing with `world_flavor`, `world_flavor` wins — it is the
+text a model has actually been conditioned on, and every recorded fixture was
+captured against it.
 
 ### The one truth
 
@@ -168,6 +172,24 @@ entire contribution is that it was paying attention when you did.
 > Say once, in the interstitial, that nothing is authored for you. Then never
 > apologize for it in any other screen. A build readout that begins "no run
 > upgrades yet" is the game keeping its word.
+
+---
+
+## The war
+
+Every descender who walks down enters the war this page has already named: the
+Rote imposing a shape, the Chorus observing one. Nobody wins it. The Rote wants
+every body, and the Chorus can watch, name, and pay but cannot act, so no
+descent ends it. What a descender can do is make a difference inside it: move in
+a way that is still their own long enough for the Chorus to see a figure in it
+and give it a name. A named figure is the only way anyone has ever mattered
+here.
+
+> No new cosmology (D-WAR). This restates the asymmetry *To vanquish evil*
+> already sets out — the Rote imposes a shape, the Chorus observes one — as the
+> frame a player stands inside, and mints no sides, no armies, and no shared
+> history. It is the paragraph `world_flavor`'s war sentence is drawn from, so
+> a skill named for a floor-ten player sounds earned rather than found.
 
 ---
 
