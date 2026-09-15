@@ -297,10 +297,13 @@ async def apply_backfill(
     """Retire a killed persona and put ``replacement`` on the floor in their place (C4).
 
     The immutability rule this module exists to enforce is specific, not blanket:
-    ``rooms``, ``edges``, ``seed``, ``boss``, ``checkpoint``, ``stairs_room``,
-    ``heal_on_kill`` and ``rumors`` are never touched, because a player may be
-    standing in those rooms and the rumor pool is a floor's own record.
-    ``personas`` and ``spawns`` are the two lists a death legitimately moves.
+    no value already stored in ``rooms``, ``edges``, ``seed``, ``boss``,
+    ``checkpoint``, ``stairs_room``, ``heal_on_kill`` or ``rumors`` ever changes,
+    because a player may be standing in those rooms and the rumor pool is a
+    floor's own record. A document that predates a contract field first gets the
+    same fill ``read_floor`` applies, from the same keyed functions, so a missing
+    field is added and nothing present moves. ``personas`` and ``spawns`` are the
+    two lists a death legitimately moves.
 
     The dead persona is retired in place rather than deleted. A rumor naming
     them still has someone to name, and a game holding the old document does not
