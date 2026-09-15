@@ -20,6 +20,13 @@ const TRIGGER_EPSILON_PX := 36.0
 const AXIS_TIE_PX := 8.0
 const DODGE_LEAD_MS := 180.0
 
+## Arena.evaluate_floor_clear() (arena.gd:139) only runs on the fixed physics
+## tick; this bot ticks on the variable _process tick (#201). A frame can
+## legitimately see "nothing left standing, arena not yet flagged clear" —
+## this is how many of the bot's own frames the arena gets to catch up before
+## the run is declared genuinely stuck.
+const FLOOR_CLEAR_GRACE_FRAMES := 6
+
 const MOVE_ACTIONS: Array[String] = [
 	"move_left",
 	"move_right",
@@ -27,10 +34,16 @@ const MOVE_ACTIONS: Array[String] = [
 	"move_down",
 ]
 
+signal finished(success: bool, reason: String)
+
 var actor: PlayerActor = null
 var frame_count := DEFAULT_FRAMES
 var seed_value := DEFAULT_SEED
 var floors_to_clear := DEFAULT_FLOORS
+## Guards `_finish()`'s get_tree().quit() — callers that drive this bot inside
+## a shared SceneTree (gdUnit4 suites) set this false and observe `finished`
+## instead. Defaults true so play_main/scripts/gameplay-test.sh are unchanged.
+var quit_on_finish := true
 
 var _rng := RandomNumberGenerator.new()
 var _frame := 0
@@ -54,6 +67,7 @@ var _upgrades: Array[String] = []
 var _event_choices: Array[String] = []
 var _was_dead := false
 var _finished := false
+var _floor_clear_grace := 0
 
 
 func _ready() -> void:
@@ -230,6 +244,7 @@ func _begin_floor() -> void:
 	_route.clear()
 	_route_index = 0
 	_bot_room_id = _entry_room_id()
+	_floor_clear_grace = 0
 	_path.append("floor:%d" % _arena.floor_index)
 	print(
 		(
@@ -256,14 +271,22 @@ func _play_current_floor() -> void:
 		# its room rather than silently declaring a generated floor unplayable.
 		var remaining := _nearest_hostile()
 		if remaining != null:
+			_floor_clear_grace = 0
 			var room_id := _room_for_position(remaining.global_position)
 			if not room_id.is_empty():
 				_target_rooms.append(room_id)
 				_route.clear()
 				_route_index = 0
 				return
-		_finish(false, "floor-not-clear")
+		# Nothing is left standing, but the arena has not (yet) flagged the floor
+		# clear. That is the authority's call to make on its own tick (D-AUTH),
+		# not this bot's to force — wait out the grace window and observe.
+		_release_movement()
+		_floor_clear_grace += 1
+		if _floor_clear_grace > FLOOR_CLEAR_GRACE_FRAMES:
+			_finish(false, "floor-not-clear")
 		return
+	_floor_clear_grace = 0
 	var target_room := _target_rooms[_target_index]
 	if _route.is_empty() or String(_route.back()) != target_room:
 		_set_route_to(target_room)
@@ -660,4 +683,6 @@ func _finish(success: bool, reason: String) -> void:
 		"frames": _frame,
 	}
 	print("FULL_RUN_RESULT %s" % JSON.stringify(result))
-	get_tree().quit(0 if success else 1)
+	finished.emit(success, reason)
+	if quit_on_finish:
+		get_tree().quit(0 if success else 1)
