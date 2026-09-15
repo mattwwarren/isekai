@@ -163,7 +163,7 @@ def test_heal_on_kill_tiers_by_fodder_deep_and_boss(floor: int, expected: float)
 
 @pytest.mark.parametrize("floor", range(5))
 def test_effective_chamber_count_adds_two_through_the_fodder_band(floor: int) -> None:
-    assert curves.effective_chamber_count(floor) == curves.chamber_count(floor) + curves.FODDER_EXTRA_CHAMBERS
+    assert curves.effective_chamber_count(floor) == curves.chamber_count(floor) + 2
 
 
 @pytest.mark.parametrize("floor", [5, 12, 30])
