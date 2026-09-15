@@ -124,6 +124,7 @@ MIRRORED_ENUMS = [
     (common.DecayClass, "decay_class"),
     (common.EffectOp, "effect_op"),
     (common.EffectForm, "effect_form"),
+    (common.BacklashOp, "backlash_op"),
     (common.MotifKind, "motif_kind"),
     (common.ConditionOp, "condition_op"),
     (common.RoomKind, "room_kind"),
