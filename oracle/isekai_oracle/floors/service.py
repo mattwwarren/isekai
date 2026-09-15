@@ -228,7 +228,8 @@ def _fill_missing_fields(
 
     heal_on_kill_missing = "heal_on_kill" not in document
     stairs_room_missing = "stairs_room" not in document
-    changed = changed or heal_on_kill_missing or stairs_room_missing
+    respawn_after_s_missing = "respawn_after_s" not in document
+    changed = changed or heal_on_kill_missing or stairs_room_missing or respawn_after_s_missing
 
     if not changed:
         return document, False, {}
@@ -241,6 +242,7 @@ def _fill_missing_fields(
         "events_filled": events_missing,
         "heal_on_kill_filled": heal_on_kill_missing,
         "stairs_room_filled": stairs_room_missing,
+        "respawn_after_s_filled": respawn_after_s_missing,
     }
     return (
         {
@@ -253,6 +255,7 @@ def _fill_missing_fields(
             # lands the stairs on a room that exists rather than on a missing key.
             "heal_on_kill": document.get("heal_on_kill", curves.HEAL_ON_KILL_DEFAULT),
             "stairs_room": document.get("stairs_room", boss["room"]),
+            "respawn_after_s": document.get("respawn_after_s", curves.RESPAWN_AFTER_S_DEFAULT),
             "events": document.get("events", []),
         },
         True,

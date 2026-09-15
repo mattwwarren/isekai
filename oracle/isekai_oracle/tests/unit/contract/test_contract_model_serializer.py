@@ -1,6 +1,6 @@
 """``ContractModel`` drops an optional-None field rather than writing an explicit null.
 
-The schema documents ``taught_by`` and ``costs.stamina`` as *absent* when unset
+The schema documents ``taught_by`` and ``costs.mana`` as *absent* when unset
 (no null branch, ``minLength: 1``), while ``when`` is required-nullable: present
 and null. A blanket ``exclude_none`` at a call site cannot tell those apart, so
 the rule lives on the shared base and is field-aware (#104).
@@ -14,7 +14,7 @@ from isekai_oracle.contract.common import ContractModel
 from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill
 
 TAUGHT_BY = "persona:tidewarden"
-STAMINA = 5.0
+MANA = 5.0
 
 
 def _dump(model: ContractModel) -> dict[str, Any]:
@@ -22,16 +22,16 @@ def _dump(model: ContractModel) -> dict[str, Any]:
     return dumped
 
 
-def test_skill_without_taught_by_or_stamina_serializes_without_those_keys() -> None:
+def test_skill_without_taught_by_or_mana_serializes_without_those_keys() -> None:
     document = _dump(make_skill())
 
     assert "taught_by" not in document["provenance"]
-    assert "stamina" not in document["costs"]
+    assert "mana" not in document["costs"]
 
 
-def test_skill_with_taught_by_and_stamina_keeps_them() -> None:
+def test_skill_with_taught_by_and_mana_keeps_them() -> None:
     skill = make_skill(
-        costs={"stamina": STAMINA},
+        costs={"mana": MANA},
         provenance={
             "motif_id": "motif:dodge-then-strike",
             "event_ids": ["event:1"],
@@ -43,7 +43,7 @@ def test_skill_with_taught_by_and_stamina_keeps_them() -> None:
     document = _dump(skill)
 
     assert document["provenance"]["taught_by"] == TAUGHT_BY
-    assert document["costs"]["stamina"] == STAMINA
+    assert document["costs"]["mana"] == MANA
 
 
 def test_simple_effect_with_when_none_keeps_the_key() -> None:

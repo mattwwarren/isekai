@@ -117,13 +117,24 @@ class ConditionOp(enum.StrEnum):
 
 
 VERB_PARAMS = ("cost", "window_ms", "range", "cooldown_ms", "power")
-RESOURCES = ("stamina", "hp", "will")
+RESOURCES = ("mana", "hp", "will")
 RESOURCE_STATS = ("max", "regen")
+RESOURCE_STATS_BY_RESOURCE: dict[str, tuple[str, ...]] = {
+    "mana": ("max",),
+    "hp": ("max", "regen"),
+    "will": ("max", "regen"),
+}
+"""Which stats each resource actually has. Mana does not regen (D-MANA) -- it is
+restored by meditating, not by waiting -- so the resource segment of the target
+path enum is no longer a clean ``RESOURCES x RESOURCE_STATS`` product. Both this
+module's ``TARGET_PATHS`` and ``skills.clamps.CLAMPS`` read the same mapping, so
+the clamp table cannot drift out of step with the enum it must cover."""
+
 ATTRIBUTES = ("dex", "str", "wis", "cha")
 
 TARGET_PATHS: frozenset[str] = frozenset(
     [f"verb.{verb}.{param}" for verb in Verb for param in VERB_PARAMS]
-    + [f"resource.{resource}.{stat}" for resource in RESOURCES for stat in RESOURCE_STATS]
+    + [f"resource.{resource}.{stat}" for resource, stats in RESOURCE_STATS_BY_RESOURCE.items() for stat in stats]
     + [f"attr.{attribute}" for attribute in ATTRIBUTES]
 )
 
@@ -144,7 +155,7 @@ class ContractModel(BaseModel):
         """An unset optional field goes out absent, never as an explicit null.
 
         The schema draws the distinction the Python type alone does not.
-        ``taught_by`` and ``costs.stamina`` are documented as *absent* when
+        ``taught_by`` and ``costs.mana`` are documented as *absent* when
         unset -- no null branch, ``minLength: 1`` -- while ``when`` is
         required-nullable: present and null, or the effect is malformed. So the
         rule is field-aware rather than a blanket ``exclude_none``: it drops a

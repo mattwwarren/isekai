@@ -65,12 +65,12 @@ class DeathPayload(ContractModel):
     t_ms: Annotated[int, Field(ge=0)]
 
 
-class RestPayload(ContractModel):
-    """A player rested at a checkpoint they had already recorded (#143).
+class MeditatePayload(ContractModel):
+    """A player meditated at a checkpoint they had already recorded (#143, D-MEDITATE).
 
     Narrower than a death on purpose: nothing is attributed, so there is no
     counterpart to ``killer``. The frame exists so a motif can one day watch for
-    a run that leans on resting; the oracle acts on none of it today.
+    a run that leans on meditation; the oracle acts on none of it today.
     """
 
     actor: NonEmptyStr
@@ -217,10 +217,10 @@ class DeathMessage(ContractModel):
     payload: DeathPayload
 
 
-class RestMessage(ContractModel):
-    type: Literal["rest"]
+class MeditateMessage(ContractModel):
+    type: Literal["meditate"]
     seq: Seq
-    payload: RestPayload
+    payload: MeditatePayload
 
 
 class RefreshMessage(ContractModel):
@@ -253,7 +253,7 @@ LinkMessage = Annotated[
     | AckMessage
     | GrantMessage
     | DeathMessage
-    | RestMessage
+    | MeditateMessage
     | RefreshMessage
     | OfferRequestMessage
     | OfferMessage

@@ -52,7 +52,7 @@ def test_unknown_target_path_rejects() -> None:
 
 
 def test_set_op_rejects() -> None:
-    document = make_skill_doc([make_simple(target="resource.stamina.regen", op="set", value=12.5)])
+    document = make_skill_doc([make_simple(target="resource.hp.regen", op="set", value=12.5)])
 
     result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
 
@@ -207,7 +207,7 @@ def test_accepted_skill_carries_the_scaled_effects() -> None:
 
 REJECTION_CASES: list[tuple[str, dict[str, Any]]] = [
     ("schema", _fixture("skill", "invalid", "01_missing_trigger.json")),
-    ("forbidden_op", make_skill_doc([make_simple(target="resource.stamina.regen", op="set", value=12.5)])),
+    ("forbidden_op", make_skill_doc([make_simple(target="resource.hp.regen", op="set", value=12.5)])),
     (
         "budget_unreachable",
         make_skill_doc(

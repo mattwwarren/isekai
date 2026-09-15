@@ -134,7 +134,7 @@ def social_will_damage(verb: Verb, power: float) -> float:
 def initial_state(arena: stats.Arena) -> RoundState:
     return RoundState(
         player_hp=arena.stats["resource.hp.max"],
-        stamina=arena.stats["resource.stamina.max"],
+        stamina=arena.stats["resource.mana.max"],
         enemy_hp=stats.ENEMY_POOL,
         enemy_will=stats.ENEMY_POOL,
         social_uses=0,
@@ -158,8 +158,8 @@ def resolve_round(
     after = _spend(state, arena, verb)
     after = _apply_verb(after, arena, roll, verb=verb)
     after = _apply_attack(after, arena, roll, verb=verb, telegraphed=telegraphed)
-    ceiling = arena.stats["resource.stamina.max"]
-    return replace(after, stamina=min(ceiling, after.stamina + stats.regen_per_round(arena.stats)))
+    ceiling = arena.stats["resource.mana.max"]
+    return replace(after, stamina=min(ceiling, after.stamina + stats.regen_per_round()))
 
 
 def play(

@@ -17,13 +17,39 @@ from isekai_oracle.contract.common import (
 )
 
 LAST_VERBS_LEN = 3
+PCT_MIN = -100.0
+PCT_MAX = 100.0
+
+
+class RedRoll(ContractModel):
+    """The gamble a spend into the red bought (D-RED).
+
+    A backfire is not a third outcome: it is a *successful* roll that surged,
+    so ``backlash_id`` rides alongside ``success`` being true rather than
+    replacing it.
+    """
+
+    deficit_pct: Percent
+    chance: Annotated[float, Field(ge=0, le=1)]
+    success: bool
+    backlash_id: NonEmptyStr | None = None
 
 
 class EventCtx(ContractModel):
     """What made the verb use hard or easy, for difficulty-weighted credit (D-CREDIT)."""
 
     hp_pct: Percent
-    stamina_pct: Percent
+    mana_pct: Annotated[float, Field(ge=PCT_MIN, le=PCT_MAX)]
+    """Mana left as a share of the pool (D-MANA).
+
+    Unlike every other percentage here this one goes negative: spending into the
+    red (D-RED) leaves the pool below empty, and the size of that hole is what
+    the roll is priced against.
+    """
+    exhaustion: Percent
+    """How far the actor has run themselves down (D-EXHAUST). 0 is rested."""
+    red: RedRoll | None = None
+    """The roll a spend into the red paid for, absent whenever the pool covered the cost."""
     target_kind: TargetKind
     target_will_pct: Percent | None
     distance: Annotated[float, Field(ge=0)]

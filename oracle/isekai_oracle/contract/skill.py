@@ -16,7 +16,7 @@ SKILL_FLAVOR_MAX_LEN = 280
 
 
 class Costs(ContractModel):
-    stamina: Annotated[float, Field(ge=0)] | None = None
+    mana: Annotated[float, Field(ge=0)] | None = None
 
 
 class Provenance(ContractModel):

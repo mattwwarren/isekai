@@ -9,7 +9,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -34,7 +35,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -59,7 +61,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -84,7 +87,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -109,7 +113,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -134,7 +139,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -159,7 +165,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -184,7 +191,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -209,7 +217,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -234,7 +243,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -259,7 +269,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -284,7 +295,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -309,7 +321,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -334,7 +347,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -359,7 +373,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -384,7 +399,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -409,7 +425,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -434,7 +451,8 @@
     "observers": [],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -461,7 +479,8 @@
     ],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -488,7 +507,8 @@
     ],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -515,7 +535,8 @@
     ],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -542,7 +563,8 @@
     ],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -569,7 +591,8 @@
     ],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -596,7 +619,8 @@
     ],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,
@@ -623,7 +647,8 @@
     ],
     "ctx": {
       "hp_pct": 80.0,
-      "stamina_pct": 70.0,
+      "mana_pct": 70.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 1.5,

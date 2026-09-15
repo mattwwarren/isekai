@@ -40,6 +40,12 @@ HOSTILE_HP_MAX_DEFAULT = 100
 HOSTILE_STRIKE_POWER_DEFAULT = 12
 HEAL_ON_KILL_DEFAULT = 1.0
 
+# How long a cleared floor stays cleared (D-ASCENT). A flat constant for the same
+# reason as the three above: B5 owns the pressure curve that makes this shorten
+# with depth, and a function of `floor` that ignores `floor` would read as one
+# that had already been tuned.
+RESPAWN_AFTER_S_DEFAULT = 300.0
+
 
 def chamber_count(floor: int) -> int:
     """Rooms besides the entry. The boss and checkpoint relabel two of these.
