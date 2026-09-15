@@ -9,11 +9,11 @@
 ## Summary
 
 The first playtests with a live loop (#156) found that floor one is a coin
-flip. Every actor in the game has 100 HP and 100 will, strike power is 15 for
+flip. Every actor in the game has 100 HP and 100 will, strike power is 12 for
 everyone, and a spawn's `telegraph_tier` changes only how long its wind-up is,
-never how much it can take. So a husk takes seven hits and gives seven back,
+never how much it can take. So a husk takes nine hits and gives nine back,
 and the floor generators put a boss on every floor from the first. There is no
-curve; there is one number, and whoever lands the seventh hit wins.
+curve; there is one number, and whoever lands the ninth hit wins.
 
 This RFC gives the descent a shape, and it does it in the game's own terms.
 Early floors are wide, flat, and full of cannon fodder: bodies that die in three
@@ -29,6 +29,22 @@ only a body that has been through things. Heal on kill (#150) stays at full
 through the fodder floors and thins as bosses appear, and the number moves onto
 the floor document so the oracle can tune it per floor.
 
+Stamina goes. A bar that refills while you stand still is a real-time rule in a
+game that launches turn-based, and it is a bar, not a trait. In its place every
+actor carries mana: a pool that verbs spend in combat, that grows with dexterity
+so a fast body does more before it runs dry, and that nothing refills except
+meditation on neutral ground, which is the hub and any floor you have cleared.
+Running dry does not stop you. Any verb can be attempted in the red, and each
+attempt is a roll whose odds fall the deeper the deficit goes; the verb's
+governing attribute decides how steeply, and luck bends the curve. A brute can
+put a club through a wall on an empty pool; a player with no charisma screaming
+for mercy on one is mostly just screaming. Every failed roll is a degree of
+exhaustion, and every degree a player chooses to fight through opens the next:
+more risk, darker energy, bodily harm, and at the bottom a catastrophe this RFC
+names and leaves to its own. Because cleared floors are where meditation
+happens, the stairs now go up as well as down, and a floor left behind fills
+again on a timer.
+
 The frame that holds it is one paragraph of lore, extending RFC 0003's
 document rather than opening a new one. The world exists only for the descent.
 Every new character is one more player entering a war between good and evil
@@ -38,33 +54,51 @@ you do and names it because that is the only way anyone has ever mattered here.
 
 ## Motivation
 
-Three facts from the code, none of them a design.
+Five facts from the code, none of them a design.
 
 **Ordinary hostiles have no toughness.** `arena.gd`'s `_dispatch_spawns` calls
 `spawn_enemy(at, telegraph_tier, id, archetype)` and never sets `hp_max` or a
 strike power; `Actor` defaults both HP and will to 100 and `verb_params.gd`
-gives every strike power 15. Minibosses (`arena.gd:373`, `80 + 20 * floor`) and
-bosses (`curves.boss_hp_max`, `120 + 40 * floor`) already scale with depth. The
-roster, which is nine tenths of what a player fights, is the one thing that does
-not. The contract's spawn entry carries `room`, `actor_kind`, `archetype`,
-`telegraph_tier`, `count`, and `persona_id`; there is no field a toughness could
-travel in.
+gives every strike power 12 (the 15 beside it is the cost). Minibosses
+(`arena.gd:373`, `80 + 20 * floor`) and bosses (`curves.boss_hp_max`,
+`120 + 40 * floor`) already scale with depth. The roster, which is nine tenths
+of what a player fights, is the one thing that does not. The contract's spawn
+entry carries `room`, `actor_kind`, `archetype`, `telegraph_tier`, `count`, and
+`persona_id`; there is no field a toughness could travel in.
 
 **Every floor has a boss.** `roster.generate_roster` names a boss for every
 floor and `local_floor_generator.gd` does the same ("boss every floor" is in its
 own docstring); `layout.py` reserves a boss room on every graph. Miniboss
 events roll from floor one. The first floor of the game therefore contains the
 hardest fight the player will see until floor two, before they have pressed
-most of the thirteen keys.
+most of the thirteen keys. The stairs stand at the boss room's centre and are,
+in `stairs.gd`'s own words, "the way down, and the only one."
 
 **Usage credit stops at the oracle.** D-CREDIT promises that verb proficiency
 "feeds verb parameters through base curves before any generated skill exists."
-The oracle credits it (`credit_service.ingest`, `get_verb_proficiencies`) and
-persists it; the game never reads it. `effect_interpreter.gd` scales a granted
-skill's effects by that skill's proficiency, and that is the only place the word
-appears in the runtime. Nothing a player does with a verb changes the verb, and
-nothing they survive changes how much they can survive. The refresh frame that
-already carries the ledger is the channel this was always meant to use.
+The oracle credits it (`credit_service.ingest`, `get_verb_proficiencies`),
+derives the four attributes from it (`credit.attribute_means` over
+`GOVERNING_VERBS`), and persists it; the game never reads any of it. The
+attributes reach only the invention prompt and the effect clamps.
+`effect_interpreter.gd` scales a granted skill's effects by that skill's
+proficiency, and that is the only place the word appears in the runtime.
+Nothing a player does with a verb changes the verb, and nothing they survive
+changes how much they can survive.
+
+**Stamina is a real-time idle timer.** `StaminaComponent` refills 18 per second
+once 0.6 seconds pass without spending (`stamina_params.gd`), and every verb's
+first `VerbSpec` column is a stamina cost. The game launches turn-based by
+default (`game_bootstrap.gd:100`). The contract carries it in three places:
+`stamina_pct` is a required event context field, `resource.stamina.max` and
+`resource.stamina.regen` are effect targets, and a skill's `costs.stamina` is a
+cost; the oracle's balance simulator spends and regenerates it per round.
+
+**Nothing in combat is chance, and nothing goes back up.** The only random call
+under `game/actors`, `game/combat`, and `game/scenes` is hit-feedback shake; the
+oracle's balance check is already a seeded Monte Carlo (D-SIM). Descent is the
+only floor transition a trigger makes, though `Arena.warp_to` can already load
+any visited checkpoint "on this floor or another", and a checkpoint rest
+(#143) heals and restands the roster without un-clearing the floor.
 
 ## Design
 
@@ -72,9 +106,9 @@ already carries the ledger is the channel this was always meant to use.
 
 Fodder first, then cadence. A spawn entry gains `hp_max` and `strike_power`, set
 by oracle curves and mirrored by the local generator: floors one to four ship
-husks at 30 HP and strike 8 at telegraph tier zero; both numbers rise with depth
-on curves that reach today's 100 and 15 around floor ten and pass them after.
-The player keeps 100 HP and strike 15 at the start, so the opening fights are
+husks at 30 HP and strike 9 at telegraph tier zero; both numbers rise with depth
+on curves that reach today's 100 and 12 around floor ten and pass them after.
+The player keeps 100 HP and strike 12 at the start, so the opening fights are
 three hits to kill and twelve to be killed. Bosses exist only on boss floors
 (ten, twenty, thirty), minibosses roll only on miniboss floors (five, fifteen,
 twenty-five), and every other floor's stairs open on an ordinary clear. Floors
@@ -90,13 +124,14 @@ already receives. Vitality is credited when an actor takes damage and is still
 standing at the end of the event window, difficulty-weighted by how much of
 their HP the blow took. Resolve is credited when an actor deals or takes will
 damage, weighted the same way. Both run through D-CREDIT's logistic curve and
-map to `hp_max` and `will_max` bonuses through base curves the oracle owns. The
-refresh frame gains a `vitals` object carrying the two bonuses, and, closing the
-gap D-CREDIT left open, a `verbs` object carrying each verb's parameter
-modifiers. The game applies both on refresh, on the authority, and replicates
-the result. D-DEATH's decay applies to vitals at half the rate it applies to
-skills: a body forgets slower than a trick does. Nothing in this epic adds a
-screen; the bars are the display.
+map to `hp_max` and `will_max` bonuses through base curves the oracle owns;
+dexterity maps to a `mana_max` bonus the same way. The refresh frame gains a
+`vitals` object carrying the three bonuses, and, closing the gap D-CREDIT left
+open, a `verbs` object carrying each verb's parameter modifiers. The game
+applies both on refresh, on the authority, and replicates the result. D-DEATH's
+decay applies to vitals at half the rate it applies to skills: a body forgets
+slower than a trick does. Nothing in this epic adds a screen; the bars are the
+display.
 
 ### Epic III — The frame
 
@@ -107,24 +142,72 @@ found in a shop. The opening card is unchanged. The hub before the first
 descent stays empty of hostiles; the first body a player meets is a husk in
 floor one's second room.
 
+### Epic IV — Mana and the red
+
+Mana replaces stamina everywhere: the component, the bar, every verb's cost
+column, the contract fields, and the balance simulator. It is spent only while
+an actor is in combat (`TurnBasedCombat.is_combat_for` in turn-based play, a
+hostile inside targeted reach in real-time), so sprinting and sneaking through a
+cleared room cost nothing. It never refills on its own.
+
+Meditation is the refill, and it replaces the checkpoint rest from #143. A
+player out of combat on neutral ground (the hub, or any floor whose clear flag
+is set) can meditate; it restores mana and HP and clears exhaustion. Checkpoints
+keep their other jobs, the death return and the warp menu, and a second touch
+no longer rests. Neutral ground has to be reachable, so each floor past the
+first gains stairs up in its entry room, landing the player at the previous
+floor's stairs down through the same load path `warp_to` uses. Leaving a floor
+starts its `respawn_after_s` timer from the floor document; when it fires, the
+roster stands again from the document and the floor is no longer clear. This
+reverses #143's rule that a restood roster is not an un-cleared floor, on
+purpose: a floor you walked away from is not yours any more.
+
+A verb whose mana cost exceeds what an actor has in combat still resolves as an
+attempt in the red. The authority rolls it against a draw seeded from the run
+seed and the event sequence, so the bot harness and every test stay
+reproducible. Success odds start at 1.0 at zero deficit and fall with deficit
+depth (deficit over `mana_max`); the deficit is capped at one full pool below
+zero. On success the verb resolves and its cost joins the deficit. On failure
+the verb does nothing and the actor gains a degree of exhaustion. Degrees are
+cumulative and cleared only by meditation or death: one is woozy (the actor's
+own wind-ups lengthen), two steepens the odds, three is dark energy (red
+successes resolve with a power bonus), four is bodily harm (red failures also
+deal the deficit to HP), and five is catastrophe, named here and designed in a
+later RFC. Enemies live under the same rules.
+
+In the last wave the drop-off stops being one curve for everything. The refresh
+frame carries the actor's attributes, two new ones join the four
+(`con`, derived from vitality credit, and `lck`, credited when an actor survives
+a red roll), and each verb's odds fall at a slope set by its governing attribute
+from `GOVERNING_VERBS`, bent by luck. Attributes stay absolute: a player who
+grinds every channel is strong in every channel, and a build is whatever a
+player chose not to grind.
+
 ## Phasing
 
 | Wave | Track A (oracle) | Track B (game) | Track C (docs) |
 |------|------------------|----------------|----------------|
-| 0 (contract) | S1 — spawn toughness and floor heal fields | | |
-| 1 | A1 — fodder curves and boss cadence | B1 — apply toughness, cadence, heal from the document | C1 — the war paragraph |
-| 2 | A2 — vitality and resolve credit, refresh vitals | B2 — apply vitals on refresh | |
+| 0 (contract) | S1 — spawn toughness and floor heal fields; S2 — mana, the red, meditation, ascent | | |
+| 1 | A1 — fodder curves and boss cadence; A4 — mana and the red in the oracle | B1 — apply toughness, cadence, heal from the document; B4 — mana and the red in the game | C1 — the war paragraph |
+| 2 | A2 — vitality, resolve, mana credit; refresh vitals | B2 — apply vitals on refresh; B5 — meditation, stairs up, floor respawn | |
 | 3 | A3 — verb modifiers over refresh | B3 — apply verb modifiers | |
+| 4 | A5 — attributes over refresh, con and luck credit | B6 — attribute-governed red odds | |
 
 ## Resolved decisions
 
-- **D-FODDER — Ordinary hostiles are weaker than the player until depth catches up.** A spawn entry carries `hp_max` and `strike_power`. Floors one to four: 30 HP, strike 8, telegraph tier zero. Curves reach the player's starting 100 and 15 near floor ten and exceed them after. The player's own starting numbers do not change.
+- **D-FODDER — Ordinary hostiles are weaker than the player until depth catches up.** A spawn entry carries `hp_max` and `strike_power`. Floors one to four: 30 HP, strike 9, telegraph tier zero. Curves reach the player's starting 100 and 12 near floor ten and exceed them after. The player's own starting numbers do not change.
 - **D-CADENCE — Bosses every ten floors, minibosses on the fives.** Boss rooms and boss entries exist only on floors divisible by ten. Miniboss events roll only on floors that are five modulo ten. Every other floor's stairs open on an ordinary clear. The first four floors get two extra rooms each.
 - **D-HEAL — Heal on kill is a floor field.** `heal_on_kill` on the floor document: 1.0 through floor four, 0.5 from floor five, 0.25 on boss floors. `RunState.KILL_HEAL_FRACTION` becomes the offline default only.
-- **D-VITALS — HP and will grow from use, through the credit engine.** Vitality credits damage taken and survived; resolve credits will damage dealt and taken. Both are logistic and difficulty-weighted per D-CREDIT, map to `hp_max` and `will_max` bonuses through oracle-owned base curves, travel in the refresh frame's `vitals` object, and decay at half the skill rate under D-DEATH.
-- **D-VERBMOD — Verb proficiency reaches the verb.** The refresh frame's `verbs` object carries per-verb parameter modifiers the oracle derives from proficiency. The game applies them on the authority to `VerbParams`. This is the channel D-CREDIT described and never built.
+- **D-VITALS — HP, will, and mana grow from use, through the credit engine.** Vitality credits damage taken and survived; resolve credits will damage dealt and taken; dexterity is already derived. They map to `hp_max`, `will_max`, and `mana_max` bonuses through oracle-owned base curves, travel in the refresh frame's `vitals` object, and decay at half the skill rate under D-DEATH.
+- **D-VERBMOD — Verb proficiency reaches the verb.** The refresh frame's `verbs` object carries per-verb parameter modifiers the oracle derives from proficiency. The game applies them on the authority to `VerbParams`; a cost modifier lowers a verb's mana cost. This is the channel D-CREDIT described and never built.
 - **D-HUB — No hostiles before the first descent.** The hub is safe. Reversible at ticket hardening if the opening needs a tutorial fight, but the First Loan already fills that slot.
 - **D-WAR — The lore frame is one paragraph in RFC 0003's document.** No new cosmology. The war nobody wins, the player as one more entrant, the dungeon naming what you do as the only way to matter. `world_flavor` gains one sentence.
+- **D-MANA — Mana replaces stamina.** Stamina is removed from the game, the contract, and the oracle. Every actor, hostile or not, has a mana pool with `mana_max` 100 at the start; verbs cost mana only in combat; nothing regenerates it. RFC 0001's D-SOCIAL "cost stamina" now reads "cost mana". Contract: `stamina_pct` becomes `mana_pct`, `resource.stamina.max` becomes `resource.mana.max`, `resource.stamina.regen` is removed, `costs.stamina` becomes `costs.mana`.
+- **D-MEDITATE — Meditation is the only refill, on neutral ground.** Neutral ground is the hub and any floor whose clear flag is set. Meditation, out of combat, restores mana and HP and clears exhaustion. It replaces the #143 checkpoint rest; checkpoints keep the death return and warp. The `rest` link message becomes `meditate`.
+- **D-ASCENT — Stairs go up, and left floors refill.** Every floor past the first has stairs up in its entry room, landing at the previous floor's stairs down. Leaving a floor starts the floor document's `respawn_after_s` timer (default 300, tune at hardening); when it fires the roster stands again and the floor is not clear.
+- **D-RED — Any verb can be attempted past empty.** In combat, a verb costing more than the actor's mana is an attempt in the red, rolled on the authority from a draw seeded by the run seed and event sequence. Odds are 1.0 at zero deficit and fall with deficit over `mana_max` (linear to 0.2 at a full pool, tune at hardening); the deficit is capped at one full pool. Success resolves the verb and adds its cost to the deficit; failure resolves nothing and adds a degree of exhaustion. The event records the roll.
+- **D-EXHAUST — Exhaustion is five cumulative degrees.** Cleared by meditation or death. One: woozy, the actor's wind-ups lengthen. Two: the red odds steepen. Three: dark energy, red successes gain a power bonus. Four: bodily harm, red failures deal the deficit to HP. Five: catastrophe, reserved; its effect on the world is a later RFC, and until then five behaves as four.
+- **D-ATTR — The red is governed by attributes.** Attributes are absolute and derived from use. `con` (from vitality credit) and `lck` (credited per red roll survived) join `dex`, `str`, `wis`, `cha`. A verb's red odds fall at a slope set by its governing attribute from `GOVERNING_VERBS`, and luck shifts the whole curve. Attributes reach the game in the refresh frame's `attributes` object. Until that wave ships, every verb uses D-RED's single curve.
 
 ## Tickets
 
@@ -138,8 +221,21 @@ floor one's second room.
 - **Scope:** D-FODDER, D-HEAL, D-VITALS, D-VERBMOD
 - **Acceptance:**
   - `floor.json` spawn entries require integer `hp_max` and `strike_power`; the floor document requires a number `heal_on_kill` in [0, 1].
-  - `link_message.json`'s refresh payload defines optional `vitals` (`hp_max_bonus`, `will_max_bonus`) and `verbs` (per-verb modifier object) with fixtures for present and absent.
+  - `link_message.json`'s refresh payload defines optional `vitals` (`hp_max_bonus`, `will_max_bonus`, `mana_max_bonus`) and `verbs` (per-verb modifier object) with fixtures for present and absent.
   - Every existing floor and refresh fixture is updated and both fixture matrices agree in CI.
+
+### S2 — Contract: mana, the red, meditation, and ascent
+
+- **Epic:** IV
+- **Wave:** 0
+- **Sprint:** 0
+- **Depends on:** S1
+- **Context:** Stamina lives in `event.json` (`stamina_pct`, required), `common.json` (`resource.stamina.max`, `resource.stamina.regen`), and `skill.json` (`costs.stamina`); the `rest` link message describes #143's checkpoint rest; attributes are `dex`, `str`, `wis`, `cha`. Rename stamina to mana per D-MANA, add the red roll and exhaustion to event context, rename `rest` to `meditate`, add `respawn_after_s` to the floor document, add `con` and `lck` to the attribute enum, and define the refresh frame's optional `attributes` object now so wave 4 does not reopen the schema. Update `ARCHITECTURE.md`'s D-SOCIAL restatement and note the supersession in RFC 0001.
+- **Scope:** D-MANA, D-MEDITATE, D-ASCENT, D-RED, D-EXHAUST, D-ATTR
+- **Acceptance:**
+  - No schema, fixture, or contract model contains `stamina`; `mana_pct` accepts [-100, 100]; `resource.mana.max` is an effect target and there is no mana regen target; `costs.mana` replaces `costs.stamina`.
+  - Event context carries integer `exhaustion` in [0, 5] and an optional `red` object (`deficit_pct`, `chance`, `success`) with fixtures for a success and a failure.
+  - `meditate` replaces `rest`, the floor document requires number `respawn_after_s` >= 0, the attribute enum includes `con` and `lck`, the refresh frame defines optional `attributes`, and both fixture matrices agree in CI.
 
 ### A1 — Oracle: fodder curves and boss cadence
 
@@ -147,10 +243,10 @@ floor one's second room.
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** `curves.py` and `roster.py` set tier and pack size by floor and name a boss on every floor; `layout.py` reserves a boss room on every graph. Add `hostile_hp_max(floor)` and `hostile_strike_power(floor)` curves that start at 30 and 8 and cross 100 and 15 near floor ten, emit them on every spawn, make the boss and the boss room conditional on D-CADENCE, roll miniboss events only on miniboss floors, give floors one to four two extra chambers, and emit `heal_on_kill` per D-HEAL.
+- **Context:** `curves.py` and `roster.py` set tier and pack size by floor and name a boss on every floor; `layout.py` reserves a boss room on every graph. Add `hostile_hp_max(floor)` and `hostile_strike_power(floor)` curves that start at 30 and 9 and cross 100 and 12 near floor ten, emit them on every spawn, make the boss and the boss room conditional on D-CADENCE, roll miniboss events only on miniboss floors, give floors one to four two extra chambers, and emit `heal_on_kill` per D-HEAL.
 - **Scope:** D-FODDER, D-CADENCE, D-HEAL
 - **Acceptance:**
-  - Generated floors one to four carry spawns at 30 HP and strike 8, tier zero, with two more chambers than the base curve; floor ten's spawns are at or above 100 and 15.
+  - Generated floors one to four carry spawns at 30 HP and strike 9, tier zero, with two more chambers than the base curve; floor ten's spawns are at or above 100 and 12.
   - Floors not divisible by ten have no boss entry and no boss room; floors divisible by ten do; minibosses appear only on floors that are five modulo ten.
   - `heal_on_kill` is 1.0 on floors one to four, 0.5 on five to nine, 0.25 on boss floors; property tests over a seed corpus assert all of the above.
 
@@ -160,10 +256,10 @@ floor one's second room.
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** `_dispatch_spawns` never sets a hostile's HP or strike power, `stairs.gd` gates descent on the boss, and `RunState.KILL_HEAL_FRACTION` is a constant. Apply the spawn entry's `hp_max` and `strike_power` at spawn, open the stairs on an ordinary clear when the document has no boss, read `heal_on_kill` from `floor_state.floor_doc` with the constant as the offline default, and mirror D-CADENCE and D-FODDER in `local_floor_generator.gd` so offline floors match live ones.
+- **Context:** `_dispatch_spawns` never sets a hostile's HP or strike power, `stairs.gd` stands at the boss room's centre and gates descent on the boss, and `RunState.KILL_HEAL_FRACTION` is a constant. Apply the spawn entry's `hp_max` and `strike_power` at spawn, place the stairs down in the document's exit room and open them on an ordinary clear when the document has no boss, read `heal_on_kill` from `floor_state.floor_doc` with the constant as the offline default, and mirror D-CADENCE and D-FODDER in `local_floor_generator.gd` so offline floors match live ones.
 - **Scope:** D-FODDER, D-CADENCE, D-HEAL
 - **Acceptance:**
-  - A spawned hostile's `hp_max` and its strike power come from its spawn entry; a fixture floor with 30 and 8 produces a body that dies in three player strikes and needs twelve to kill a fresh player.
+  - A spawned hostile's `hp_max` and its strike power come from its spawn entry; a fixture floor with 30 and 9 produces a body that dies in three player strikes and needs twelve to kill a fresh player.
   - Stairs open on floor clear when the document has no boss and remain gated when it does; the full-run bot descends through a bossless floor.
   - `_heal_victor` uses the floor's `heal_on_kill`; the local generator's floors satisfy A1's cadence and toughness assertions through the shared fixture matrix.
 
@@ -180,17 +276,43 @@ floor one's second room.
   - `world_flavor` gains one sentence; the recorded invention fixtures that embed the prompt are regenerated and every invention test passes.
   - No hostile spawn exists in the hub before the first descent; a test pins it.
 
-### A2 — Oracle: vitality and resolve credit, refresh vitals
+### A4 — Oracle: mana and the red
+
+- **Epic:** IV
+- **Wave:** 1
+- **Sprint:** 1
+- **Depends on:** S2, A1
+- **Context:** `balance/stats.py` seeds `resource.stamina.max` 100 and `resource.stamina.regen` 18, `balance/fight.py`'s `RoundState` spends and regenerates stamina per round, and the contract models, clamps, and invention prompt name stamina. Replace it with mana per D-MANA with no regeneration, model attempts in the red and exhaustion per D-RED and D-EXHAUST inside the seeded simulator using the existing injectable draw, and regenerate the recorded prompt fixtures.
+- **Scope:** D-MANA, D-RED, D-EXHAUST
+- **Acceptance:**
+  - No oracle module or test names stamina; `resource.mana.max` is clamped like the other resource targets and a skill costing `costs.mana` validates.
+  - The simulator lets a policy act past empty, rolls D-RED's odds against the injected draw, adds exhaustion on failure, applies degree four's HP damage, and a test pins each branch with a constant draw.
+  - Balance check results are identical across two runs with the same seed, and the recorded invention fixtures are regenerated with every invention test passing.
+
+### B4 — Game: mana and the red
+
+- **Epic:** IV
+- **Wave:** 1
+- **Sprint:** 1
+- **Depends on:** S2, B1
+- **Context:** `StaminaComponent` regenerates after an idle delay, `VerbController` gates verbs on it and exempts block, actor visuals draw a stamina bar, and the event context reports `stamina_pct`. Replace it with a `ManaComponent` per D-MANA that spends only in combat and never regenerates, let `VerbController` resolve an unaffordable verb in combat as an attempt in the red rolled on the authority from a draw seeded by the run seed and event sequence, track exhaustion degrees one to four per D-EXHAUST, and apply the same rules to hostiles.
+- **Scope:** D-MANA, D-RED, D-EXHAUST
+- **Acceptance:**
+  - No game script, scene, or resource names stamina; verbs cost mana in combat and nothing out of it; mana never rises without a call from meditation or a test.
+  - An unaffordable verb in combat rolls, emits an event carrying `red` and `exhaustion`, resolves or fails per the roll, and the same seed reproduces the same outcomes in a replayed fixture fight on the authority and every peer.
+  - Degrees one to four each have a test (woozy wind-up, steeper odds, dark-energy power bonus, bodily-harm HP damage); a hostile driven past empty rolls under the same code path; the full-run bot completes a run.
+
+### A2 — Oracle: vitality, resolve, and mana credit, refresh vitals
 
 - **Epic:** II
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** S1, A1
-- **Context:** `credit_service.ingest` credits verb proficiency per event on D-CREDIT's logistic curve. Add two credits beside the verbs, vitality on damage taken and survived and resolve on will damage dealt or taken, difficulty-weighted by the fraction of the pool the blow moved, persisted per actor, decayed at half the skill rate under D-DEATH, mapped through base curves to `hp_max_bonus` and `will_max_bonus`, and sent in the refresh frame's `vitals` object.
+- **Context:** `credit_service.ingest` credits verb proficiency per event on D-CREDIT's logistic curve. Add two credits beside the verbs, vitality on damage taken and survived and resolve on will damage dealt or taken, difficulty-weighted by the fraction of the pool the blow moved, persisted per actor, decayed at half the skill rate under D-DEATH, mapped through base curves to `hp_max_bonus` and `will_max_bonus`, map the derived `dex` attribute to `mana_max_bonus`, and send all three in the refresh frame's `vitals` object.
 - **Scope:** D-VITALS
 - **Acceptance:**
   - Ingesting a window where an actor takes and survives damage raises that actor's vitality; a window with will exchange raises resolve; failures still credit a fraction.
-  - The refresh frame for an actor with credit carries `vitals` with the mapped bonuses; an actor with none carries no `vitals` object.
+  - The refresh frame for an actor with credit carries `vitals` with the three mapped bonuses; an actor with none carries no `vitals` object.
   - Decay after a death reduces vitals by half the amount it reduces a skill of equal proficiency; recorded fixtures only.
 
 ### B2 — Game: apply vitals on refresh
@@ -198,13 +320,26 @@ floor one's second room.
 - **Epic:** II
 - **Wave:** 2
 - **Sprint:** 2
-- **Depends on:** A2, B1
-- **Context:** `OracleLink` handles the refresh frame and `SkillLedger` applies the ledger. On the authority, apply `vitals` to the player's `hp_max` and `will_max` as bonuses over the base 100, clamp current values to the new maximums, replicate, and redraw the bars; nothing else displays the numbers.
+- **Depends on:** A2, B4
+- **Context:** `OracleLink` handles the refresh frame and `SkillLedger` applies the ledger. On the authority, apply `vitals` to the player's `hp_max`, `will_max`, and `mana_max` as bonuses over the base 100, clamp current values to the new maximums, replicate, and redraw the bars; nothing else displays the numbers.
 - **Scope:** D-VITALS
 - **Acceptance:**
-  - A refresh carrying `vitals` raises the player's maximums by the bonuses on every peer; a refresh without it leaves them at base.
-  - Current HP and will never exceed the new maximums after a refresh that lowers them; the loopback net test covers a lowered refresh after a decay.
+  - A refresh carrying `vitals` raises the player's three maximums by the bonuses on every peer; a refresh without it leaves them at base.
+  - Current HP, will, and mana never exceed the new maximums after a refresh that lowers them; the loopback net test covers a lowered refresh after a decay.
   - The full-run bot's end-of-run report includes the final maximums.
+
+### B5 — Game: meditation, stairs up, and floor respawn
+
+- **Epic:** IV
+- **Wave:** 2
+- **Sprint:** 2
+- **Depends on:** S2, B4
+- **Context:** A second checkpoint touch rests (#143), `stairs.gd` only descends, `Arena.warp_to` already loads an earlier floor through `floor_loader.load_floor`, and a restood roster never un-clears a floor. Replace the rest with meditation per D-MEDITATE, add stairs up in every entry room past floor one landing at the previous floor's stairs down per D-ASCENT, start a floor's `respawn_after_s` timer when the last player leaves it and restand its roster and drop its clear flag when it fires, and send `meditate` in place of `rest`.
+- **Scope:** D-MEDITATE, D-ASCENT
+- **Acceptance:**
+  - Meditation out of combat in the hub or on a cleared floor restores mana and HP and clears exhaustion; it is refused in combat and on an uncleared floor; a checkpoint touch no longer heals.
+  - Taking the stairs up from floor two builds floor one and places the player at its stairs down on every peer; the full-run bot ascends once and descends again.
+  - A floor left for longer than `respawn_after_s` has its roster standing and its clear flag unset on return, and a floor re-entered before the timer fires is unchanged; tests drive the timer without wall-clock waits.
 
 ### A3 — Oracle: verb modifiers over refresh
 
@@ -212,10 +347,10 @@ floor one's second room.
 - **Wave:** 3
 - **Sprint:** 3
 - **Depends on:** A2
-- **Context:** `get_verb_proficiencies` exists and nothing consumes it. Derive per-verb parameter modifiers (range, cost, window, cooldown, power) from proficiency through base curves per D-CREDIT and send them in the refresh frame's `verbs` object.
+- **Context:** `get_verb_proficiencies` exists and nothing consumes it; `credit.py` already holds per-verb modifier curves. Derive per-verb parameter modifiers (range, cost, window, cooldown, power) from proficiency through those base curves per D-CREDIT and send them in the refresh frame's `verbs` object.
 - **Scope:** D-VERBMOD
 - **Acceptance:**
-  - An actor with dodge proficiency receives a `verbs.dodge` modifier widening the window and lowering the cost by the curve's amounts; an actor with none receives no `verbs` object.
+  - An actor with dodge proficiency receives a `verbs.dodge` modifier widening the window and lowering the mana cost by the curve's amounts; an actor with none receives no `verbs` object.
   - Modifiers are bounded by the same clamps the effect validator enforces for verb targets, so a curve can never exceed what a skill could.
   - Recorded fixtures cover zero, mid, and capped proficiency.
 
@@ -228,16 +363,50 @@ floor one's second room.
 - **Context:** `VerbParams` holds each verb's spec and `VerbController` reads it. Apply the refresh frame's `verbs` modifiers on the authority as a layer over the base spec, the same way skill effects layer today, replicate, and keep the base spec untouched for the offline sandbox.
 - **Scope:** D-VERBMOD
 - **Acceptance:**
-  - A refresh carrying a dodge modifier changes the dodge window and cost the controller uses on every peer; the base `VerbParams` resource is unchanged.
+  - A refresh carrying a dodge modifier changes the dodge window and mana cost the controller uses on every peer; the base `VerbParams` resource is unchanged.
   - Skill effects and verb modifiers compose in a fixed order documented in the interpreter, and a test pins it.
   - The turn-based and real-time paths both read the modified spec.
+
+### A5 — Oracle: attributes over refresh, con and luck credit
+
+- **Epic:** IV
+- **Wave:** 4
+- **Sprint:** 4
+- **Depends on:** A2, A4
+- **Context:** `credit.attribute_means` derives `dex`, `str`, `wis`, `cha` from `GOVERNING_VERBS` and only the invention prompt reads them. Derive `con` from vitality credit and credit `lck` on every red roll an actor survives per D-ATTR, persist and decay both like the other credits, and send all six attributes in the refresh frame's `attributes` object.
+- **Scope:** D-ATTR
+- **Acceptance:**
+  - Ingesting events carrying a successful `red` roll raises `lck`; vitality credit raises `con`; neither is credited by anything else.
+  - The refresh frame for an actor with credit carries `attributes` with all six values; an actor with none carries no `attributes` object; the invention prompt lists `con` and `lck`.
+  - The balance simulator reads the governing attribute and luck when rolling the red, and a test shows a high-`str` strike surviving deeper deficits than a low-`cha` persuade under the same draw; recorded fixtures only.
+
+### B6 — Game: attribute-governed red odds
+
+- **Epic:** IV
+- **Wave:** 4
+- **Sprint:** 4
+- **Depends on:** A5, B4, B3
+- **Context:** After B4 every verb in the red rolls on one curve. Read the refresh frame's `attributes` on the authority, replicate them, and make each verb's red odds fall at the slope its governing attribute sets, shifted by `lck`, per D-ATTR, with the single curve as the offline default.
+- **Scope:** D-ATTR
+- **Acceptance:**
+  - With a fixed draw, a player with high `str` succeeds at a deficit where a player with low `str` fails a strike, and the same holds for `cha` and persuade.
+  - Raising `lck` raises every verb's odds at every deficit; an actor with no `attributes` uses D-RED's single curve.
+  - The authority and every peer agree on each outcome in the loopback net test.
 
 ## References
 
 - `game/scenes/arena.gd:317` — `_dispatch_spawns`, where hostiles are stood up with no toughness.
 - `game/scenes/arena.gd:373` — the miniboss HP curve, the only ordinary body that scales today.
+- `game/scenes/arena.gd:505` — `warp_to`, which already loads an earlier floor.
+- `game/floors/stairs.gd` — "the way down, and the only one."
+- `game/floors/checkpoint.gd` and `game/scenes/checkpoint_rest.gd` — the #143 rest D-MEDITATE replaces.
+- `game/actors/stamina_component.gd` and `game/resources/stamina_params.gd` — idle-delay regeneration.
+- `game/resources/verb_params.gd:11` — `VerbSpec.make(cost, window_ms, range, cooldown_ms, power)`; strike power 12.
+- `game/net/game_bootstrap.gd:100` — turn-based is the default launch mode.
 - `oracle/isekai_oracle/floors/curves.py:44` — tier, pack size, and boss curves by floor.
 - `oracle/isekai_oracle/floors/roster.py:36` — the roster and the per-floor boss.
+- `oracle/isekai_oracle/balance/fight.py` — the seeded round simulator that spends stamina today.
+- `oracle/isekai_oracle/domain/credit.py:114` — `GOVERNING_VERBS`, the attribute-to-verb map D-ATTR reuses.
 - `game/floors/local_floor_generator.gd:10` — the offline generator's "boss every floor".
 - `game/run/run_state.gd` — `KILL_HEAL_FRACTION` and `_heal_victor` from #150.
 - `oracle/isekai_oracle/services/credit_service.py:214` — `ingest`, the credit engine D-VITALS extends.
