@@ -4,9 +4,16 @@
 hand-written to mirror it and a test asserts the two never disagree.
 """
 
+from isekai_oracle.contract.backlash import (
+    AimDriftBacklash,
+    Backlash,
+    PanelShuffleBacklash,
+    VerbSubstituteBacklash,
+)
 from isekai_oracle.contract.common import (
     TARGET_PATHS,
     ActorKind,
+    BacklashOp,
     Condition,
     ConditionOp,
     DecayClass,
@@ -28,7 +35,10 @@ from isekai_oracle.contract.skill import Costs, Provenance, Skill
 __all__ = [
     "TARGET_PATHS",
     "ActorKind",
+    "AimDriftBacklash",
     "AuraEffect",
+    "Backlash",
+    "BacklashOp",
     "Boss",
     "ChainEffect",
     "Condition",
@@ -47,6 +57,7 @@ __all__ = [
     "Motif",
     "MotifKind",
     "Outcome",
+    "PanelShuffleBacklash",
     "Persona",
     "Provenance",
     "Room",
@@ -60,4 +71,5 @@ __all__ = [
     "Spawn",
     "TargetKind",
     "Verb",
+    "VerbSubstituteBacklash",
 ]
