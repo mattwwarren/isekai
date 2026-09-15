@@ -328,7 +328,7 @@ def _attempt_red(
     if roll() < chance:
         after = _resolve_red_success(state, effective_arena, roll, verb=verb, cost=cost)
     else:
-        after = _resolve_red_failure(state, roll, cost=cost)
+        after = _resolve_red_failure(state, roll)
 
     return after, woozy
 
@@ -358,13 +358,13 @@ def _resolve_red_success(
     return _apply_verb(after, arena, roll, verb=verb, power_scale=power_scale)
 
 
-def _resolve_red_failure(state: RoundState, roll: Roll, *, cost: float) -> RoundState:
-    """A red attempt that missed its odds: nothing resolves, exhaustion rises, and the deficit's
-    cost lands on HP instead if bodily harm's checkpoint is reached (D-EXHAUST).
+def _resolve_red_failure(state: RoundState, roll: Roll) -> RoundState:
+    """A red attempt that missed its odds: nothing resolves, exhaustion rises, and the deficit
+    already carried lands on HP if bodily harm's checkpoint is reached (D-EXHAUST).
     """
     after = replace(state, exhaustion=min(EXHAUSTION_MAX, state.exhaustion + EXHAUSTION_GAIN_PER_RED_FAILURE))
     if _rolls_onset(roll, state.exhaustion, BODILY_HARM_ONSET):
-        after = replace(after, player_hp=after.player_hp - cost)
+        after = replace(after, player_hp=after.player_hp - max(0.0, -state.mana))
     return after
 
 

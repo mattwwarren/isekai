@@ -384,4 +384,4 @@ def test_bodily_harm_deals_the_deficit_to_hp_on_a_red_failure() -> None:
     after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.5, 0.0), verb=Verb.OBSERVE, telegraphed=False)
 
     assert after.mana == start.mana
-    assert after.player_hp == pytest.approx(start.player_hp - ARENA.stats["verb.observe.cost"])
+    assert after.player_hp == pytest.approx(start.player_hp - 50.0)
