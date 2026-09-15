@@ -253,6 +253,30 @@ class TestReadFloor:
         assert stored["stairs_room"] == "room:1"
 
     @pytest.mark.asyncio
+    async def test_a_stored_document_missing_both_boss_and_stairs_room_names_the_violation(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """No known source ever stores a document missing both keys -- a bossless one keeps
+
+        its own ``stairs_room`` from generation, and a boss floor's ``stairs_room`` fill has
+        the boss's room to fall back on. If that invariant is ever broken, the fill has to say
+        so plainly rather than raise a bare ``KeyError`` off ``boss["room"]``.
+        """
+        await legacy_floor_record(
+            WORLD,
+            8,
+            seed_for_world(WORLD),
+            drop=("boss", "stairs_room"),
+            rooms=[
+                {"id": "room:0", "kind": "entry", "depth": 0},
+                {"id": "room:1", "kind": "chamber", "depth": 1},
+            ],
+        )
+
+        with pytest.raises(ValueError, match="missing both 'boss' and 'stairs_room'"):
+            await read_floor(session, WORLD, 8)
+
+    @pytest.mark.asyncio
     async def test_the_fill_is_persisted_not_merely_returned(
         self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
     ) -> None:

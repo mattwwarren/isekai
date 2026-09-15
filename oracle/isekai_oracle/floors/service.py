@@ -251,7 +251,12 @@ def _fill_missing_fields(
     # the stairs on a room that exists rather than on a missing key. A bossless
     # document has no such fallback and never needs one: it is generated with a
     # `stairs_room` from the start, so only a legacy boss floor can reach here
-    # short of one.
+    # short of one. A document with neither key is not a legacy shape at all --
+    # nothing generates or backfills into that state -- so it is named as a
+    # violation here instead of falling through to `boss["room"]`'s KeyError.
+    if stairs_room_missing and not has_boss:
+        msg = f"floor {floor} document is missing both 'boss' and 'stairs_room' -- cannot backfill stairs_room"
+        raise ValueError(msg)
     stairs_room = boss["room"] if stairs_room_missing else document["stairs_room"]
     filled = {
         **document,
