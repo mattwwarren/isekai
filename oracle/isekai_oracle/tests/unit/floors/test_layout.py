@@ -10,7 +10,8 @@ from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.floors import curves, layout
 
 SEED = 20260905
-FLOORS = [0, 1, 5, 12, 30]
+FLOORS = [0, 1, 5, 10, 12, 30]
+BOSS_FLOORS = [10, 20, 30]
 
 
 def _reachable(graph: layout.Layout) -> set[str]:
@@ -48,7 +49,7 @@ def test_a_different_floor_builds_a_different_graph() -> None:
 def test_room_count_is_the_entry_plus_the_chamber_curve(floor: int) -> None:
     graph = layout.generate_layout(floor, SEED)
 
-    assert len(graph.rooms) == curves.chamber_count(floor) + 1
+    assert len(graph.rooms) == curves.effective_chamber_count(floor) + 1
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -82,24 +83,25 @@ def test_room_ids_are_unique(floor: int) -> None:
 
 
 @pytest.mark.parametrize("floor", FLOORS)
-def test_exactly_one_entry_one_boss_and_one_checkpoint(floor: int) -> None:
+def test_exactly_one_entry_one_checkpoint_and_a_boss_only_on_a_boss_floor(floor: int) -> None:
     graph = layout.generate_layout(floor, SEED)
     kinds = [room.kind for room in graph.rooms]
 
     assert kinds.count(RoomKind.ENTRY) == 1
-    assert kinds.count(RoomKind.BOSS) == 1
+    assert kinds.count(RoomKind.BOSS) == (1 if curves.is_boss_floor(floor) else 0)
     assert kinds.count(RoomKind.CHECKPOINT) == 1
     assert graph.boss_room != graph.checkpoint_room
 
 
 @pytest.mark.parametrize("floor", FLOORS)
-def test_the_boss_sits_at_the_deepest_room(floor: int) -> None:
-    """A boss relabels the deepest chamber rather than adding a room of its own."""
+def test_the_farthest_chamber_sits_at_the_deepest_room_and_is_boss_kind_only_on_a_boss_floor(floor: int) -> None:
+    """``boss_room`` always names the farthest chamber; D-CADENCE decides whether a boss stands in it."""
     graph = layout.generate_layout(floor, SEED)
     by_id = {room.id: room for room in graph.rooms}
 
-    assert by_id[graph.boss_room].kind is RoomKind.BOSS
     assert by_id[graph.boss_room].depth == max(room.depth for room in graph.rooms)
+    expected = RoomKind.BOSS if curves.is_boss_floor(floor) else RoomKind.CHAMBER
+    assert by_id[graph.boss_room].kind is expected
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -116,19 +118,28 @@ def test_the_entry_is_the_only_room_at_depth_zero(floor: int) -> None:
     [
         (RoomKind.ENTRY, layout.ENTRY_SIZE),
         (RoomKind.CHECKPOINT, layout.CHECKPOINT_SIZE),
-        (RoomKind.BOSS, layout.BOSS_SIZE),
     ],
 )
 @pytest.mark.parametrize("floor", FLOORS)
 def test_a_fixed_kind_room_is_always_its_documented_size(
     floor: int, kind: RoomKind, expected: tuple[int, int]
 ) -> None:
-    """Entry, checkpoint and boss rooms are authored spaces, not seeded ones."""
+    """Entry and checkpoint rooms are authored spaces, not seeded ones."""
     graph = layout.generate_layout(floor, SEED)
     room = next(room for room in graph.rooms if room.kind is kind)
 
     assert (room.w, room.h) == expected
     assert layout.room_size(SEED, floor, room.id, kind) == expected
+
+
+@pytest.mark.parametrize("floor", BOSS_FLOORS)
+def test_the_boss_room_is_always_its_documented_size(floor: int) -> None:
+    """Split out from the fixed-size sweep above: only a boss floor has a boss room to measure."""
+    graph = layout.generate_layout(floor, SEED)
+    room = next(room for room in graph.rooms if room.kind is RoomKind.BOSS)
+
+    assert (room.w, room.h) == layout.BOSS_SIZE
+    assert layout.room_size(SEED, floor, room.id, RoomKind.BOSS) == layout.BOSS_SIZE
 
 
 @pytest.mark.parametrize("floor", FLOORS)

@@ -113,10 +113,83 @@ def test_the_boss_curves_never_cap(floor: int) -> None:
     assert curves.boss_will_max(floor) > curves.persona_will_max(floor)
 
 
+@pytest.mark.parametrize(
+    ("floor", "hp_max", "strike_power"),
+    [(0, 30, 9), (4, 30, 9), (5, 42, 10), (7, 65, 11), (9, 88, 12), (10, 100, 12), (11, 112, 13)],
+)
+def test_the_hostile_toughness_curve_starts_at_fodder_and_meets_the_player_at_ten(
+    floor: int, hp_max: int, strike_power: int
+) -> None:
+    """D-FODDER: flat 30/9 through the opening band, the player's own 100/12 by floor ten."""
+    assert curves.hostile_hp_max(floor) == hp_max
+    assert curves.hostile_strike_power(floor) == strike_power
+
+
+@pytest.mark.parametrize(("floor", "expected"), [(5, 10), (9, 12), (13, 14)])
+def test_hostile_strike_power_rounds_ties_away_from_zero_to_match_the_game(floor: int, expected: int) -> None:
+    """The game's ``roundi`` rounds .5 up; Python's ``round`` rounds it to even.
+
+    These three floors land exactly on a half, so the two rules disagree by one
+    on every single one of them. D-SPLIT lets the runtimes be independent, not
+    divergent: a hostile must not hit for 13 in Godot and 14 in the oracle.
+    """
+    assert curves.hostile_strike_power(floor) == expected
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_hostile_telegraph_is_flat_zero_through_the_fodder_band_then_rejoins_the_roster_curve(floor: int) -> None:
+    """A fodder hostile is readable by construction -- the opening floors teach the verbs."""
+    expected = 0 if curves.is_fodder_floor(floor) else curves.telegraph_tier(floor)
+    assert curves.hostile_telegraph_tier(floor) == expected
+
+
+@pytest.mark.parametrize("floor", range(31))
+def test_boss_floors_are_every_tenth_floor_and_never_floor_zero(floor: int) -> None:
+    assert curves.is_boss_floor(floor) == (floor > 0 and floor % 10 == 0)
+
+
+@pytest.mark.parametrize("floor", range(31))
+def test_miniboss_floors_are_five_modulo_ten(floor: int) -> None:
+    assert curves.is_miniboss_floor(floor) == (floor % 10 == 5)
+
+
+@pytest.mark.parametrize(
+    ("floor", "expected"),
+    [(0, 1.0), (4, 1.0), (5, 0.5), (9, 0.5), (10, 0.25), (15, 0.5), (20, 0.25)],
+)
+def test_heal_on_kill_tiers_by_fodder_deep_and_boss(floor: int, expected: float) -> None:
+    assert curves.heal_on_kill(floor) == expected
+
+
+@pytest.mark.parametrize("floor", range(5))
+def test_effective_chamber_count_adds_two_through_the_fodder_band(floor: int) -> None:
+    assert curves.effective_chamber_count(floor) == curves.chamber_count(floor) + curves.FODDER_EXTRA_CHAMBERS
+
+
+@pytest.mark.parametrize("floor", [5, 12, 30])
+def test_effective_chamber_count_is_the_base_curve_past_the_fodder_band(floor: int) -> None:
+    assert curves.effective_chamber_count(floor) == curves.chamber_count(floor)
+
+
+def test_effective_chamber_count_recedes_after_the_fodder_band() -> None:
+    """The one deliberately non-monotonic curve, so it is excluded from the sweep below.
+
+    The two extra chambers are a teaching space, not a difficulty knob: floor
+    five takes them back because by then the player knows the verbs and the
+    roster curve, not the floor plan, is what should be growing.
+    """
+    assert curves.effective_chamber_count(4) > curves.effective_chamber_count(5)
+
+
 @pytest.mark.parametrize("floor", FLOORS)
 def test_every_curve_is_monotonic_and_positive(floor: int) -> None:
     """A deeper floor is never smaller, easier, or emptier than a shallower one."""
     assert curves.chamber_count(floor + 1) >= curves.chamber_count(floor)
+    assert curves.hostile_hp_max(floor + 1) >= curves.hostile_hp_max(floor)
+    assert curves.hostile_strike_power(floor + 1) >= curves.hostile_strike_power(floor)
+    assert curves.hostile_telegraph_tier(floor + 1) >= curves.hostile_telegraph_tier(floor)
+    assert curves.hostile_hp_max(floor) >= 1
+    assert curves.hostile_strike_power(floor) >= 1
     assert curves.telegraph_tier(floor + 1) >= curves.telegraph_tier(floor)
     assert curves.hostiles_per_room(floor + 1) >= curves.hostiles_per_room(floor)
     assert curves.persona_count(floor + 1) >= curves.persona_count(floor)

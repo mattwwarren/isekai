@@ -202,9 +202,9 @@ class TestReadFloor:
         assert read.boss is not None
         assert read.boss.hp_max == curves.boss_hp_max(3)
         assert read.boss.will_max == curves.boss_will_max(3)
-        assert [spawn.hp_max for spawn in read.spawns] == [curves.HOSTILE_HP_MAX_DEFAULT]
-        assert [spawn.strike_power for spawn in read.spawns] == [curves.HOSTILE_STRIKE_POWER_DEFAULT]
-        assert read.heal_on_kill == curves.HEAL_ON_KILL_DEFAULT
+        assert [spawn.hp_max for spawn in read.spawns] == [curves.hostile_hp_max(3)]
+        assert [spawn.strike_power for spawn in read.spawns] == [curves.hostile_strike_power(3)]
+        assert read.heal_on_kill == curves.heal_on_kill(3)
         assert read.stairs_room == read.boss.room
         assert read.respawn_after_s == curves.RESPAWN_AFTER_S_DEFAULT
         assert "floor_document_filled" in logged_events(records)
@@ -404,20 +404,24 @@ class TestReadFloor:
 
         assert read is not None
         assert read.spawns[0].hp_max == 999
-        assert read.spawns[0].strike_power == curves.HOSTILE_STRIKE_POWER_DEFAULT
+        assert read.spawns[0].strike_power == curves.hostile_strike_power(3)
 
     @pytest.mark.asyncio
     async def test_generation_and_fill_derive_identical_values_for_the_same_key(
         self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
     ) -> None:
-        """R6's central claim: the fill is the generator's arithmetic, not a second one."""
+        """R6's central claim: the fill is the generator's arithmetic, not a second one.
+
+        Pinned to a boss floor so the boss half of the claim has a boss to
+        make it about; the bossless half is the test below.
+        """
         seed = seed_for_world(WORLD)
-        generated = await generate_floor(session, WORLD, 3, seed, CountingPersonaSource())
+        generated = await generate_floor(session, WORLD, 10, seed, CountingPersonaSource())
         stripped = generated.model_dump(mode="json")
 
         await legacy_floor_record(
             OTHER_WORLD,
-            3,
+            10,
             seed,
             rooms=[{k: v for k, v in room.items() if k not in {"w", "h"}} for room in stripped["rooms"]],
             personas=[
@@ -433,7 +437,7 @@ class TestReadFloor:
             checkpoint=stripped["checkpoint"],
         )
 
-        filled = await read_floor(session, OTHER_WORLD, 3)
+        filled = await read_floor(session, OTHER_WORLD, 10)
 
         assert filled is not None
         assert [(room.w, room.h) for room in filled.rooms] == [(room.w, room.h) for room in generated.rooms]
@@ -447,6 +451,55 @@ class TestReadFloor:
         assert filled.boss is not None
         assert generated.boss is not None
         assert (filled.boss.hp_max, filled.boss.will_max) == (generated.boss.hp_max, generated.boss.will_max)
+        assert [(spawn.hp_max, spawn.strike_power) for spawn in filled.spawns] == [
+            (spawn.hp_max, spawn.strike_power) for spawn in generated.spawns
+        ]
+        assert filled.heal_on_kill == generated.heal_on_kill
+        assert filled.stairs_room == generated.stairs_room
+        assert filled.respawn_after_s == generated.respawn_after_s
+
+    @pytest.mark.asyncio
+    async def test_generation_and_fill_derive_identical_values_for_the_same_key_without_a_boss(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """The same claim on a floor off the cadence, where the spawn curve is the fodder one.
+
+        A bossless legacy row must carry its own ``stairs_room``: with neither
+        key the fill has nowhere to put the stairs and says so rather than
+        guessing (see the violation test above).
+        """
+        seed = seed_for_world(WORLD)
+        generated = await generate_floor(session, WORLD, 3, seed, CountingPersonaSource())
+        stripped = generated.model_dump(mode="json")
+
+        await legacy_floor_record(
+            OTHER_WORLD,
+            3,
+            seed,
+            drop=("boss",),
+            rooms=[{k: v for k, v in room.items() if k not in {"w", "h"}} for room in stripped["rooms"]],
+            personas=[
+                {k: v for k, v in persona.items() if k not in {"disposition", "will_max", "hp_max"}}
+                for persona in stripped["personas"]
+            ],
+            edges=stripped["edges"],
+            spawns=[
+                {k: v for k, v in spawn.items() if k not in {"hp_max", "strike_power"}} for spawn in stripped["spawns"]
+            ],
+            rumors=stripped["rumors"],
+            checkpoint=stripped["checkpoint"],
+            stairs_room=stripped["stairs_room"],
+        )
+
+        filled = await read_floor(session, OTHER_WORLD, 3)
+
+        assert filled is not None
+        assert filled.boss is None
+        assert generated.boss is None
+        assert [(room.w, room.h) for room in filled.rooms] == [(room.w, room.h) for room in generated.rooms]
+        assert [persona.disposition for persona in filled.personas] == [
+            persona.disposition for persona in generated.personas
+        ]
         assert [(spawn.hp_max, spawn.strike_power) for spawn in filled.spawns] == [
             (spawn.hp_max, spawn.strike_power) for spawn in generated.spawns
         ]
@@ -635,21 +688,21 @@ class TestApplyBackfill:
 
         after = await service.apply_backfill(session, world, 3, "persona:0", replacement)
 
-        assert after.heal_on_kill == curves.HEAL_ON_KILL_DEFAULT
+        assert after.heal_on_kill == curves.heal_on_kill(3)
         assert after.boss is not None
         assert after.stairs_room == after.boss.room
         assert after.respawn_after_s == curves.RESPAWN_AFTER_S_DEFAULT
         surviving_spawn = next(entry for entry in after.spawns if entry.persona_id is None)
-        assert surviving_spawn.hp_max == curves.HOSTILE_HP_MAX_DEFAULT
-        assert surviving_spawn.strike_power == curves.HOSTILE_STRIKE_POWER_DEFAULT
+        assert surviving_spawn.hp_max == curves.hostile_hp_max(3)
+        assert surviving_spawn.strike_power == curves.hostile_strike_power(3)
 
         stored = await _stored_document(session, world, 3)
-        assert stored["heal_on_kill"] == curves.HEAL_ON_KILL_DEFAULT
+        assert stored["heal_on_kill"] == curves.heal_on_kill(3)
         assert stored["stairs_room"] == stored["boss"]["room"]
         assert stored["respawn_after_s"] == curves.RESPAWN_AFTER_S_DEFAULT
         stored_surviving = next(entry for entry in stored["spawns"] if entry.get("persona_id") is None)
-        assert stored_surviving["hp_max"] == curves.HOSTILE_HP_MAX_DEFAULT
-        assert stored_surviving["strike_power"] == curves.HOSTILE_STRIKE_POWER_DEFAULT
+        assert stored_surviving["hp_max"] == curves.hostile_hp_max(3)
+        assert stored_surviving["strike_power"] == curves.hostile_strike_power(3)
 
 
 class TestRumorPoolRoundTrip:
