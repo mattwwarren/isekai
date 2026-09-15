@@ -1,0 +1,5 @@
+{
+  "id": "backlash:max-duration",
+  "op": "panel_shuffle",
+  "duration_turns": 5
+}
