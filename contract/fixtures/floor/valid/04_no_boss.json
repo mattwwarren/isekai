@@ -41,5 +41,6 @@
   "checkpoint": "room:2",
   "heal_on_kill": 0.5,
   "stairs_room": "room:3",
+  "respawn_after_s": 300,
   "events": []
 }
