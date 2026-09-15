@@ -1,4 +1,4 @@
-# RFC 0004 — The curve and the war
+# RFC 0004 — The curve, the red, and the war
 
 **Date:** 2026-09-14
 **Status:** draft for operator review
