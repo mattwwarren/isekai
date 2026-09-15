@@ -38,10 +38,13 @@ Running dry does not stop you. Any verb can be attempted in the red, and each
 attempt is a roll whose odds fall the deeper the deficit goes; the verb's
 governing attribute decides how steeply, and luck bends the curve. A brute can
 put a club through a wall on an empty pool; a player with no charisma screaming
-for mercy on one is mostly just screaming. Every failed roll is a degree of
-exhaustion, and every degree a player chooses to fight through opens the next:
-more risk, darker energy, bodily harm, and at the bottom a catastrophe this RFC
-names and leaves to its own. Because cleared floors are where meditation
+for mercy on one is mostly just screaming. Every failed roll deepens
+exhaustion, and exhaustion has no clean steps: the further a player fights into
+it, the likelier each worse thing becomes, from wooziness to more risk, to dark
+energy that surges or backfires and takes the controls away for a while, to
+bodily harm, and at the bottom a catastrophe this RFC names and leaves to its
+own. By the last wave, what a backfire does to a particular player is something
+the oracle invented from how that player plays. Because cleared floors are where meditation
 happens, the stairs now go up as well as down, and a floor left behind fills
 again on a timer.
 
@@ -168,20 +171,38 @@ seed and the event sequence, so the bot harness and every test stay
 reproducible. Success odds start at 1.0 at zero deficit and fall with deficit
 depth (deficit over `mana_max`); the deficit is capped at one full pool below
 zero. On success the verb resolves and its cost joins the deficit. On failure
-the verb does nothing and the actor gains a degree of exhaustion. Degrees are
-cumulative and cleared only by meditation or death: one is woozy (the actor's
-own wind-ups lengthen), two steepens the odds, three is dark energy (red
-successes resolve with a power bonus), four is bodily harm (red failures also
-deal the deficit to HP), and five is catastrophe, named here and designed in a
-later RFC. Enemies live under the same rules.
+the verb does nothing and the actor's exhaustion rises.
 
-In the last wave the drop-off stops being one curve for everything. The refresh
+Exhaustion is a number from 0 to 100, cleared only by meditation or death, and
+its effects are not steps. Each has an onset checkpoint (woozy near 20, steeper
+odds near 40, dark energy near 60, bodily harm near 80, catastrophe at 100), and
+every red attempt rolls each effect whose checkpoint the actor is near or past,
+with odds that rise the further past it they are: a player at 55 can feel a
+surge, and a player at 65 can get away without one. Woozy lengthens the actor's
+own wind-ups. Steeper odds bends the red curve down. Dark energy is a surge on a
+red success, usually a power bonus and sometimes a backfire; a backfire is a
+backlash, a loss of control for a few turns, in which the turn action panel's
+verbs are shuffled, a chosen verb resolves as another, or aim drifts (real-time
+play gets the same for the equivalent seconds). Bodily harm deals the deficit to
+HP on a red failure. Catastrophe is reserved; until its RFC it rolls as bodily
+harm. Enemies live under the same rules, and a backfiring hostile is an opening.
+
+In wave four the drop-off stops being one curve for everything. The refresh
 frame carries the actor's attributes, two new ones join the four
 (`con`, derived from vitality credit, and `lck`, credited when an actor survives
 a red roll), and each verb's odds fall at a slope set by its governing attribute
 from `GOVERNING_VERBS`, bent by luck. Attributes stay absolute: a player who
 grinds every channel is strong in every channel, and a build is whatever a
 player chose not to grind.
+
+The last wave hands backlashes to the model. Until then a backfire draws from a
+canned backlash set shaped by the contract. After it, the oracle invents a small
+pool of backlashes per player from their recent play, the way level-up offers are
+invented on demand (#141): off the frame hot path, validated against a backlash
+grammar that allows only panel shuffles, verb substitution, aim drift, and a
+bounded duration, and delivered in the refresh frame. The game draws from the
+invented pool with the same seeded roll, so the model decides what losing
+control feels like for a player and never when it happens.
 
 ## Phasing
 
@@ -192,6 +213,7 @@ player chose not to grind.
 | 2 | A2 — vitality, resolve, mana credit; refresh vitals | B2 — apply vitals on refresh; B5 — meditation, stairs up, floor respawn | |
 | 3 | A3 — verb modifiers over refresh | B3 — apply verb modifiers | |
 | 4 | A5 — attributes over refresh, con and luck credit | B6 — attribute-governed red odds | |
+| 5 | A6 — invented backlashes | B7 — draw backlashes from the invented pool | |
 
 ## Resolved decisions
 
@@ -205,8 +227,9 @@ player chose not to grind.
 - **D-MANA — Mana replaces stamina.** Stamina is removed from the game, the contract, and the oracle. Every actor, hostile or not, has a mana pool with `mana_max` 100 at the start; verbs cost mana only in combat; nothing regenerates it. RFC 0001's D-SOCIAL "cost stamina" now reads "cost mana". Contract: `stamina_pct` becomes `mana_pct`, `resource.stamina.max` becomes `resource.mana.max`, `resource.stamina.regen` is removed, `costs.stamina` becomes `costs.mana`.
 - **D-MEDITATE — Meditation is the only refill, on neutral ground.** Neutral ground is the hub and any floor whose clear flag is set. Meditation, out of combat, restores mana and HP and clears exhaustion. It replaces the #143 checkpoint rest; checkpoints keep the death return and warp. The `rest` link message becomes `meditate`.
 - **D-ASCENT — Stairs go up, and left floors refill.** Every floor past the first has stairs up in its entry room, landing at the previous floor's stairs down. Leaving a floor starts the floor document's `respawn_after_s` timer (default 300, tune at hardening); when it fires the roster stands again and the floor is not clear.
-- **D-RED — Any verb can be attempted past empty.** In combat, a verb costing more than the actor's mana is an attempt in the red, rolled on the authority from a draw seeded by the run seed and event sequence. Odds are 1.0 at zero deficit and fall with deficit over `mana_max` (linear to 0.2 at a full pool, tune at hardening); the deficit is capped at one full pool. Success resolves the verb and adds its cost to the deficit; failure resolves nothing and adds a degree of exhaustion. The event records the roll.
-- **D-EXHAUST — Exhaustion is five cumulative degrees.** Cleared by meditation or death. One: woozy, the actor's wind-ups lengthen. Two: the red odds steepen. Three: dark energy, red successes gain a power bonus. Four: bodily harm, red failures deal the deficit to HP. Five: catastrophe, reserved; its effect on the world is a later RFC, and until then five behaves as four.
+- **D-RED — Any verb can be attempted past empty.** In combat, a verb costing more than the actor's mana is an attempt in the red, rolled on the authority from a draw seeded by the run seed and event sequence. Odds are 1.0 at zero deficit and fall with deficit over `mana_max` (linear to 0.2 at a full pool, tune at hardening); the deficit is capped at one full pool. Success resolves the verb and adds its cost to the deficit; failure resolves nothing and raises exhaustion. The event records the roll.
+- **D-EXHAUST — Exhaustion is continuous and its effects roll in.** Exhaustion is 0 to 100, raised by red failures, cleared by meditation or death. Effects have onset checkpoints, not steps: woozy near 20, steeper odds near 40, dark energy near 60, bodily harm near 80, catastrophe at 100 (tune at hardening). Each red attempt rolls every effect near or past its checkpoint, with odds rising by distance past it. Dark energy surges on a red success and sometimes backfires into a backlash. Catastrophe is reserved for a later RFC and rolls as bodily harm until then.
+- **D-BACKLASH — Losing control is a backlash, and the model invents them.** A backlash lasts a bounded number of turns (or the equivalent seconds in real-time) and does only what the backlash grammar allows: shuffle the turn action panel, substitute one chosen verb for another, drift aim. The contract fixtures carry a canned set the game uses until the last wave and offline after it. In the last wave the oracle invents a per-player pool from recent play off the hot path, validates it against the grammar, and sends it over refresh; the game chooses from it with the seeded draw. No test hits a model (D-LLM).
 - **D-ATTR — The red is governed by attributes.** Attributes are absolute and derived from use. `con` (from vitality credit) and `lck` (credited per red roll survived) join `dex`, `str`, `wis`, `cha`. A verb's red odds fall at a slope set by its governing attribute from `GOVERNING_VERBS`, and luck shifts the whole curve. Attributes reach the game in the refresh frame's `attributes` object. Until that wave ships, every verb uses D-RED's single curve.
 
 ## Tickets
@@ -230,11 +253,12 @@ player chose not to grind.
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** S1
-- **Context:** Stamina lives in `event.json` (`stamina_pct`, required), `common.json` (`resource.stamina.max`, `resource.stamina.regen`), and `skill.json` (`costs.stamina`); the `rest` link message describes #143's checkpoint rest; attributes are `dex`, `str`, `wis`, `cha`. Rename stamina to mana per D-MANA, add the red roll and exhaustion to event context, rename `rest` to `meditate`, add `respawn_after_s` to the floor document, add `con` and `lck` to the attribute enum, and define the refresh frame's optional `attributes` object now so wave 4 does not reopen the schema. Update `ARCHITECTURE.md`'s D-SOCIAL restatement and note the supersession in RFC 0001.
-- **Scope:** D-MANA, D-MEDITATE, D-ASCENT, D-RED, D-EXHAUST, D-ATTR
+- **Context:** Stamina lives in `event.json` (`stamina_pct`, required), `common.json` (`resource.stamina.max`, `resource.stamina.regen`), and `skill.json` (`costs.stamina`); the `rest` link message describes #143's checkpoint rest; attributes are `dex`, `str`, `wis`, `cha`. Rename stamina to mana per D-MANA, add the red roll and continuous exhaustion to event context, add a backlash grammar schema with a canned set, rename `rest` to `meditate`, add `respawn_after_s` to the floor document, add `con` and `lck` to the attribute enum, and define the refresh frame's optional `attributes` object and `backlashes` array now so waves 4 and 5 do not reopen the schema. Update `ARCHITECTURE.md`'s D-SOCIAL restatement and note the supersession in RFC 0001.
+- **Scope:** D-MANA, D-MEDITATE, D-ASCENT, D-RED, D-EXHAUST, D-ATTR, D-BACKLASH
 - **Acceptance:**
   - No schema, fixture, or contract model contains `stamina`; `mana_pct` accepts [-100, 100]; `resource.mana.max` is an effect target and there is no mana regen target; `costs.mana` replaces `costs.stamina`.
-  - Event context carries integer `exhaustion` in [0, 5] and an optional `red` object (`deficit_pct`, `chance`, `success`) with fixtures for a success and a failure.
+  - Event context carries number `exhaustion` in [0, 100] and an optional `red` object (`deficit_pct`, `chance`, `success`, optional `backlash_id`) with fixtures for a success, a failure, and a backfire.
+  - `backlash.json` defines the grammar (panel shuffle, verb substitution, aim drift, bounded duration) with a canned set in fixtures and invalid fixtures for an unknown operation and an over-long duration; the refresh frame defines an optional `backlashes` array.
   - `meditate` replaces `rest`, the floor document requires number `respawn_after_s` >= 0, the attribute enum includes `con` and `lck`, the refresh frame defines optional `attributes`, and both fixture matrices agree in CI.
 
 ### A1 — Oracle: fodder curves and boss cadence
@@ -286,7 +310,7 @@ player chose not to grind.
 - **Scope:** D-MANA, D-RED, D-EXHAUST
 - **Acceptance:**
   - No oracle module or test names stamina; `resource.mana.max` is clamped like the other resource targets and a skill costing `costs.mana` validates.
-  - The simulator lets a policy act past empty, rolls D-RED's odds against the injected draw, adds exhaustion on failure, applies degree four's HP damage, and a test pins each branch with a constant draw.
+  - The simulator lets a policy act past empty, rolls D-RED's odds against the injected draw, raises exhaustion on failure, rolls each onset per D-EXHAUST including a dark-energy backfire that costs the policy its next turns, and a test pins each branch with a constant draw.
   - Balance check results are identical across two runs with the same seed, and the recorded invention fixtures are regenerated with every invention test passing.
 
 ### B4 — Game: mana and the red
@@ -295,12 +319,12 @@ player chose not to grind.
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S2, B1
-- **Context:** `StaminaComponent` regenerates after an idle delay, `VerbController` gates verbs on it and exempts block, actor visuals draw a stamina bar, and the event context reports `stamina_pct`. Replace it with a `ManaComponent` per D-MANA that spends only in combat and never regenerates, let `VerbController` resolve an unaffordable verb in combat as an attempt in the red rolled on the authority from a draw seeded by the run seed and event sequence, track exhaustion degrees one to four per D-EXHAUST, and apply the same rules to hostiles.
-- **Scope:** D-MANA, D-RED, D-EXHAUST
+- **Context:** `StaminaComponent` regenerates after an idle delay, `VerbController` gates verbs on it and exempts block, actor visuals draw a stamina bar, and the event context reports `stamina_pct`. Replace it with a `ManaComponent` per D-MANA that spends only in combat and never regenerates, let `VerbController` resolve an unaffordable verb in combat as an attempt in the red rolled on the authority from a draw seeded by the run seed and event sequence, track continuous exhaustion and roll its effects per D-EXHAUST, apply a dark-energy backfire as a backlash drawn from the contract's canned set per D-BACKLASH, and apply the same rules to hostiles.
+- **Scope:** D-MANA, D-RED, D-EXHAUST, D-BACKLASH
 - **Acceptance:**
   - No game script, scene, or resource names stamina; verbs cost mana in combat and nothing out of it; mana never rises without a call from meditation or a test.
   - An unaffordable verb in combat rolls, emits an event carrying `red` and `exhaustion`, resolves or fails per the roll, and the same seed reproduces the same outcomes in a replayed fixture fight on the authority and every peer.
-  - Degrees one to four each have a test (woozy wind-up, steeper odds, dark-energy power bonus, bodily-harm HP damage); a hostile driven past empty rolls under the same code path; the full-run bot completes a run.
+  - Each effect has a test with a fixed draw (woozy wind-up, steeper odds, dark-energy bonus, a backfire that shuffles the turn action panel for its duration and restores it after, bodily-harm HP damage), and onset odds rise with distance past each checkpoint; a hostile driven past empty rolls under the same code path; the full-run bot completes a run.
 
 ### A2 — Oracle: vitality, resolve, and mana credit, refresh vitals
 
@@ -393,6 +417,32 @@ player chose not to grind.
   - Raising `lck` raises every verb's odds at every deficit; an actor with no `attributes` uses D-RED's single curve.
   - The authority and every peer agree on each outcome in the loopback net test.
 
+### A6 — Oracle: invented backlashes
+
+- **Epic:** IV
+- **Wave:** 5
+- **Sprint:** 5
+- **Depends on:** S2, A5
+- **Context:** Level-up offers already invent candidate skills on demand off the frame hot path (`invention/service.py`, `link_service.mark_offer_ready`, #141). Invent a small pool of backlashes per player from recent play and attributes the same way, validate each against `backlash.json`'s grammar and bounds, persist the pool, and send it in the refresh frame's `backlashes` array per D-BACKLASH.
+- **Scope:** D-BACKLASH
+- **Acceptance:**
+  - A recorded invention over a fixture event window yields a pool whose every backlash validates against the grammar; an out-of-grammar or over-long backlash is rejected and never sent.
+  - The refresh frame for a player with an invented pool carries `backlashes`; a player with none carries no array.
+  - The invention prompt includes the player's recent play and attributes; recorded fixtures only, and no test hits a model.
+
+### B7 — Game: draw backlashes from the invented pool
+
+- **Epic:** IV
+- **Wave:** 5
+- **Sprint:** 5
+- **Depends on:** A6, B6
+- **Context:** After B4 a dark-energy backfire draws from the contract's canned backlash set. Read the refresh frame's `backlashes` on the authority, replicate them, and draw a backfire's backlash from the invented pool with the same seeded draw, keeping the canned set as the default when no pool has arrived and offline.
+- **Scope:** D-BACKLASH
+- **Acceptance:**
+  - With a fixed draw and an invented pool in the refresh, a backfire applies that pool's backlash on the authority and every peer.
+  - A refresh without `backlashes`, or an offline run, draws from the canned set.
+  - Each grammar operation applied from an invented backlash (panel shuffle, verb substitution, aim drift) has a test that it ends after its duration and restores control.
+
 ## References
 
 - `game/scenes/arena.gd:317` — `_dispatch_spawns`, where hostiles are stood up with no toughness.
@@ -407,6 +457,8 @@ player chose not to grind.
 - `oracle/isekai_oracle/floors/roster.py:36` — the roster and the per-floor boss.
 - `oracle/isekai_oracle/balance/fight.py` — the seeded round simulator that spends stamina today.
 - `oracle/isekai_oracle/domain/credit.py:114` — `GOVERNING_VERBS`, the attribute-to-verb map D-ATTR reuses.
+- `oracle/isekai_oracle/invention/service.py` — on-demand offer invention (#141), the pattern D-BACKLASH reuses.
+- `game/combat/turn_based_combat.gd:13` — `TURN_ACTIONS`, the panel a backlash shuffles.
 - `game/floors/local_floor_generator.gd:10` — the offline generator's "boss every floor".
 - `game/run/run_state.gd` — `KILL_HEAL_FRACTION` and `_heal_victor` from #150.
 - `oracle/isekai_oracle/services/credit_service.py:214` — `ingest`, the credit engine D-VITALS extends.
