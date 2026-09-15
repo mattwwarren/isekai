@@ -27,7 +27,15 @@ const DODGE_LEAD_MS := 180.0
 ## legitimately see "nothing left standing, arena not yet flagged clear" —
 ## this is how many of the bot's own frames the arena gets to catch up before
 ## the run is declared genuinely stuck.
-const FLOOR_CLEAR_GRACE_FRAMES := 6
+##
+## The count is of _process ticks, not physics ticks, so it is a margin rather
+## than a guarantee: under load the fixed-step accumulator can run no physics
+## step across several process frames. Counting real physics ticks would stop
+## the grace test from driving _play_current_floor() directly without a tree
+## tick, so the margin is sized generously instead (a few physics ticks even at
+## a badly degraded process:physics ratio) and stays far inside every run's
+## frame budget.
+const FLOOR_CLEAR_GRACE_FRAMES := 20
 
 const MOVE_ACTIONS: Array[String] = [
 	"move_left",
@@ -267,24 +275,7 @@ func _replan_from_current_position() -> void:
 
 func _play_current_floor() -> void:
 	if _target_index >= _target_rooms.size():
-		# The room list is exhaustive. If something is still standing, route to
-		# its room rather than silently declaring a generated floor unplayable.
-		var remaining := _nearest_hostile()
-		if remaining != null:
-			_floor_clear_grace = 0
-			var room_id := _room_for_position(remaining.global_position)
-			if not room_id.is_empty():
-				_target_rooms.append(room_id)
-				_route.clear()
-				_route_index = 0
-				return
-		# Nothing is left standing, but the arena has not (yet) flagged the floor
-		# clear. That is the authority's call to make on its own tick (D-AUTH),
-		# not this bot's to force — wait out the grace window and observe.
-		_release_movement()
-		_floor_clear_grace += 1
-		if _floor_clear_grace > FLOOR_CLEAR_GRACE_FRAMES:
-			_finish(false, "floor-not-clear")
+		_play_past_the_room_list()
 		return
 	_floor_clear_grace = 0
 	var target_room := _target_rooms[_target_index]
@@ -321,6 +312,29 @@ func _play_current_floor() -> void:
 		_target_index += 1
 		_route.clear()
 		_route_index = 0
+
+
+## The room list is exhaustive. If something is still standing, route to its
+## room rather than silently declaring a generated floor unplayable.
+func _play_past_the_room_list() -> void:
+	var remaining := _nearest_hostile()
+	if remaining != null:
+		var room_id := _room_for_position(remaining.global_position)
+		if room_id.is_empty():
+			# A standing hostile the arena will never clear on its own: no grace.
+			_finish(false, "floor-not-clear")
+			return
+		_target_rooms.append(room_id)
+		_route.clear()
+		_route_index = 0
+		return
+	# Nothing is left standing, but the arena has not (yet) flagged the floor
+	# clear. That is the authority's call to make on its own tick (D-AUTH), not
+	# this bot's to force — wait out the grace window and observe.
+	_release_movement()
+	_floor_clear_grace += 1
+	if _floor_clear_grace > FLOOR_CLEAR_GRACE_FRAMES:
+		_finish(false, "floor-not-clear")
 
 
 func _walk_to_stairs() -> void:
