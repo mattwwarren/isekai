@@ -614,6 +614,9 @@ func _camera_floor_doc(room_width: int, room_height: int) -> Dictionary:
 		"will_max": 100,
 	}
 	doc["checkpoint"] = "room:0"
+	# The fixture's own `stairs_room` names a room this override deleted, and the
+	# stairs would otherwise be placed at the origin, on top of the entry.
+	doc["stairs_room"] = "room:1"
 	doc["events"] = []
 	return doc
 

@@ -102,8 +102,17 @@ static func make_persona(persona_id: String, name: String) -> Dictionary:
 ## `Arena._dispatch_spawns` reads. `persona_id` is present and null rather than
 ## absent: the floor schema requires the key on every spawn and lets only its
 ## value be null, which is what an anonymous body is.
+##
+## The toughness defaults are `Actor`'s own, so a suite that does not care about
+## D-FODDER reads as it always did. A suite asserting the document's toughness
+## actually reaches the body must pass values that are *not* the defaults,
+## or the assertion passes whether or not anything reads the spawn entry.
 static func make_hostile_spawn(
-	room_id: String = "room:0", telegraph_tier: int = 0, count: int = 1
+	room_id: String = "room:0",
+	telegraph_tier: int = 0,
+	count: int = 1,
+	hp_max: int = 100,
+	strike_power: int = 12
 ) -> Dictionary:
 	return {
 		"room": room_id,
@@ -112,8 +121,8 @@ static func make_hostile_spawn(
 		"telegraph_tier": telegraph_tier,
 		"count": count,
 		"persona_id": null,
-		"hp_max": 100,
-		"strike_power": 12,
+		"hp_max": hp_max,
+		"strike_power": strike_power,
 	}
 
 

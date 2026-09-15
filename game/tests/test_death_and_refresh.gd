@@ -5,6 +5,8 @@ extends GdUnitTestSuite
 # the floor and stands up only the personas it has not already seen.
 
 const FLOOR_INDEX := 2
+const PLAYER_HP_MAX := 100.0
+const HURT_HP := 10.0
 
 var _arena: Arena
 var _deaths: Array = []
@@ -180,6 +182,58 @@ func _record_refresh(floor: int) -> void:
 	_refresh_floors.append(floor)
 
 
+## D-HEAL: a credited kill restores the share the floor document names, not the
+## whole bar every time. A half share is what tells a reader of the document
+## apart from the hardcoded constant that used to stand here — at the full share
+## the two agree, so only the partial ones are evidence.
+func test_a_kill_on_a_half_share_floor_restores_half_the_bar() -> void:
+	var healed := await _hp_after_a_credited_kill(0.5)
+
+	assert_float(healed).is_equal_approx(HURT_HP + PLAYER_HP_MAX * 0.5, 0.001)
+
+
+func test_a_kill_on_a_boss_floor_share_restores_a_quarter_of_the_bar() -> void:
+	var healed := await _hp_after_a_credited_kill(0.25)
+
+	assert_float(healed).is_equal_approx(HURT_HP + PLAYER_HP_MAX * 0.25, 0.001)
+
+
+## The full share still tops the bar off rather than overflowing it.
+func test_a_kill_on_a_full_share_floor_fills_the_bar_and_stops() -> void:
+	var healed := await _hp_after_a_credited_kill(1.0)
+
+	assert_float(healed).is_equal_approx(PLAYER_HP_MAX, 0.001)
+
+
+## A floor document naming no share at all — an offline or pre-D-HEAL doc —
+## still heals, from `RunState`'s own constant.
+func test_a_floor_naming_no_share_falls_back_to_the_constant() -> void:
+	var doc := _floor_doc()
+	doc.erase("heal_on_kill")
+
+	var healed := await _hp_after_a_credited_kill(1.0, doc)
+
+	assert_float(healed).is_equal_approx(PLAYER_HP_MAX, 0.001)
+
+
+## One full cycle: build the floor, hurt a player, have it kill a hostile, and
+## report the HP the player is left standing on. The frame at the end is what
+## actually runs the `queue_free` the death path queues for the fallen body.
+func _hp_after_a_credited_kill(fraction: float, doc: Dictionary = {}) -> float:
+	_arena.build_floor(doc if not doc.is_empty() else _floor_doc(fraction))
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:heal"))
+	_arena.actors.add_child(player, true)
+	player.hp_max = PLAYER_HP_MAX
+	player.hp = HURT_HP
+	var enemy: EnemySquare = auto_free(TestSupport.make_enemy("enemy:heal"))
+	_arena.actors.add_child(enemy, true)
+
+	enemy.take_damage(enemy.hp_max * 2.0, player.actor_id)
+	await get_tree().process_frame
+
+	return player.hp
+
+
 func _spawn_persona_npc(persona_id: String, at: Vector2 = Vector2.ZERO) -> NPCSquare:
 	return auto_free(
 		TestSupport.add_npc_to_arena(
@@ -217,7 +271,10 @@ func _spawn(persona_id: String) -> Dictionary:
 	}
 
 
-func _floor_doc() -> Dictionary:
+## `heal_on_kill` is a parameter because D-HEAL makes it the floor's own call:
+## a suite asserting the heal actually reads the document needs a floor that
+## names something other than the full bar the constant fallback would give.
+func _floor_doc(heal_on_kill: float = 1.0) -> Dictionary:
 	return {
 		"id": "floor:test:0",
 		"world": "test",
@@ -241,7 +298,7 @@ func _floor_doc() -> Dictionary:
 			"will_max": 60,
 		},
 		"checkpoint": "room:0",
-		"heal_on_kill": 1.0,
+		"heal_on_kill": heal_on_kill,
 		"stairs_room": "room:1",
 	}
 

@@ -53,9 +53,10 @@ func test_spawn_counts_are_honoured_per_entry() -> void:
 		var expected := 0
 		for spawn: Dictionary in doc["spawns"]:
 			expected += int(spawn["count"])
-		# The boss is not a `spawns` entry and carries no `count`: it is always
-		# dispatched exactly once.
-		expected += 1
+		# The boss is not a `spawns` entry and carries no `count`: it is
+		# dispatched exactly once, and only a boss floor has one (D-CADENCE).
+		if doc.has("boss"):
+			expected += 1
 		(
 			assert_int(_actor_count())
 			. override_failure_message("%s: spawn.count was not honoured" % path)
