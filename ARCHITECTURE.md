@@ -6,8 +6,9 @@ decisions — every principle below traces to a `D-*` id already approved in an
 RFC, and each one names which. A gap found here belongs in a new RFC, not
 invented in this file.
 
-Approved and restated below: [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md) and
-[RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md). When an RFC is approved, its decisions are
+Approved and restated below: [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md),
+[RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md), and
+[RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md). When an RFC is approved, its decisions are
 added here in the same pass; a decision that is not here is not yet the
 contract.
 
@@ -37,13 +38,14 @@ dedicated server lands — not before.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ### D-FLOOR — Oracle generates one floor ahead
-Floor documents are data: a seeded room graph, roster, NPC personas, and a
-boss. In a connected run the oracle produces floor N+1 while the player is on
+Floor documents are data: a seeded room graph, roster, NPC personas, and, on
+the boss floors D-CADENCE names, a boss. In a connected run the oracle produces floor N+1 while the player is on
 floor N, and Godot only instantiates the validated document. The local
 mechanics playground has a deliberately bounded, deterministic mirror for
 floor 3 onward so it remains playable without an oracle; that mirror is not an
 online source of truth and is never used when `--oracle` is configured.
-See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions); the
+boss-floor amendment is [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions)'s D-CADENCE.
 
 ### D-NPC — NPCs run the player's engine
 NPCs accrue proficiency and detect motifs on events within their perception
@@ -127,6 +129,17 @@ combat, event, progression, stairs, and floor-loading regressions. It is a
 mechanics integration gate, never a grant gate.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
+### D-BACKLASH — Losing control is a backlash the model invents
+A backlash lasts a bounded number of turns, or their equivalent in real time,
+and may only shuffle the turn action panel, substitute one chosen verb for
+another, or drift aim. This extends D-GEN: the model may invent into the
+backlash grammar as well as the Effect grammar, and anything outside either is
+a validation failure. A canned set in the contract fixtures serves offline play
+and every run until invented pools ship; after that the oracle invents a
+per-player pool off the hot path, validates it, and sends it over refresh, and
+the game picks from it with the seeded draw. No test hits a model.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
 ## World and voice
 
 ### D-TRUTH — The one truth is the verb set
@@ -171,6 +184,18 @@ surface after it — the loan, the build panel, the decay screen — is visibly 
 and explains without stating. Keeping that line clean is what lets the card stay
 two sentences long.
 See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+
+### D-HUB — No hostiles before the first descent
+The hub is safe: nothing hostile spawns before the first descent. The First
+Loan already fills the slot a tutorial fight would take.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-WAR — The war is one paragraph of lore
+RFC 0003's lore document gains one paragraph and `world_flavor` gains one
+sentence: a war between good and evil that nobody wins, the player as one more
+entrant, and the dungeon naming what you do as the only way anyone has
+mattered. It mints no new cosmology and, like all lore, gates nothing (D-LORE).
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ## Testing
 
@@ -251,6 +276,95 @@ for nothing else: a bot, a server, a remote client, a tool driver, or
 broken one. A body whose run has not begun is also not targetable, so a frozen
 body is never attacked by something it has no legal answer to.
 See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+
+### D-FODDER — Ordinary hostiles start weaker than the player
+A floor document's spawn entry carries `hp_max` and `strike_power`. Hostiles on
+floors zero to four ship at 30 HP and strike 9 on telegraph tier zero, and the
+curves reach the player's starting 100 HP and strike 12 near floor ten and
+exceed them after. The player's own starting numbers do not change. Floor
+numbers in RFC 0004 are the stored and displayed floor index, and floor zero is
+the first combat floor.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-CADENCE — Bosses every ten floors, minibosses on the fives
+Boss entries and boss rooms exist only on floors divisible by ten, never on
+floor zero, and miniboss events roll only on floors that are five modulo ten.
+Every other floor's stairs open on an ordinary clear. The floor document's
+`stairs_room` names where the stairs down stand: the boss room on a boss floor,
+the chamber farthest from the entry elsewhere. Floors zero to four get two
+extra rooms. This amends D-FLOOR: a floor document carries a boss only on a
+boss floor.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-HEAL — Heal on kill is a floor field
+`heal_on_kill` lives on the floor document: 1.0 through floor four, 0.5 from
+floor five, and 0.25 on boss floors. `RunState.KILL_HEAL_FRACTION` is only the
+offline default.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-VITALS — HP, will, and mana grow from use
+Vitality credits damage taken and survived, resolve credits will damage dealt
+and taken, and dexterity is already derived from use. Oracle-owned base curves
+map them to `hp_max`, `will_max`, and `mana_max` bonuses that travel in the
+refresh frame's `vitals` object, and they decay at half the skill rate under
+D-DEATH. There is no stat screen; the bars are the display.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-VERBMOD — Verb proficiency reaches the verb
+The refresh frame's `verbs` object carries per-verb parameter modifiers the
+oracle derives from proficiency, and the authority applies them to `VerbParams`
+as a layer over the base spec; a cost modifier lowers a verb's mana cost. This
+is the channel D-CREDIT described.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-MANA — Mana replaces stamina
+Every actor, hostile or not, has a mana pool starting at `mana_max` 100. Verbs
+cost mana only in combat, and nothing regenerates it on its own. Stamina is
+removed from the game, the contract, and the oracle: `stamina_pct` becomes
+`mana_pct`, `resource.stamina.max` becomes `resource.mana.max` with no regen
+target, and `costs.stamina` becomes `costs.mana`. D-SOCIAL's social verbs cost
+mana.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-MEDITATE — Meditation is the only refill, on neutral ground
+Neutral ground is the hub and any floor whose clear flag is set. Meditation,
+out of combat on neutral ground, restores mana and HP and clears exhaustion. It
+replaces the checkpoint rest: checkpoints keep the death return and the warp
+menu, and the `rest` link message becomes `meditate`.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-ASCENT — Stairs go up, and a left floor refills
+Every floor past the first has stairs up in its entry room, landing at the
+previous floor's stairs down. Leaving a floor starts its document's
+`respawn_after_s` timer; when it fires, the roster stands again and the floor
+is no longer clear.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-RED — Any verb can be attempted past empty
+In combat, a verb costing more than the actor's mana is an attempt in the red,
+rolled on the authority from a draw seeded by the run seed and the event
+sequence, so replays and tests stay deterministic. Odds are 1.0 at zero deficit
+and fall with the deficit over `mana_max`, which is capped at one full pool. A
+success resolves the verb and adds its cost to the deficit; a failure resolves
+nothing and raises exhaustion. The event records the roll.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-EXHAUST — Exhaustion is continuous and its effects roll in
+Exhaustion runs from 0 to 100, rises on red failures, and clears on meditation
+or death. Its effects have onset checkpoints rather than steps (woozy, steeper
+odds, dark energy, bodily harm, catastrophe), and each red attempt rolls every
+effect at or near its checkpoint, likelier the further past it. Dark energy
+surges on a red success and sometimes backfires into a backlash. Catastrophe is
+reserved for a later RFC and rolls as bodily harm until then.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-ATTR — Attributes govern the red
+Attributes are absolute and derived from use: `con` from vitality credit and
+`lck` from red rolls survived join `dex`, `str`, `wis`, and `cha`. A verb's red
+odds fall at a slope set by its governing attribute, luck shifts the whole
+curve, and attributes reach the game in the refresh frame's `attributes`
+object. Until that ships, every verb uses D-RED's single curve.
+See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ## Project scope & identity
 

@@ -1,7 +1,7 @@
 # RFC 0004 — The curve, the red, and the war
 
 **Date:** 2026-09-14
-**Status:** draft for operator review
+**Status:** approved 2026-09-15 by the operator (merged in #172; filed as milestone v0.2.0)
 **Project:** isekai (異世界)
 **Milestone:** [v0.2.0 — The curve, the red, and the war](https://github.com/mattwwarren/isekai/milestone/2)
 **Issues:** Epics #173 (I), #174 (II), #175 (III), #176 (IV). Tickets S1 #177, S2 #178, S4 #179, A1 #180, B1 #181, C1 #182, A4 #183, B4 #184, A2 #185, B2 #186, B5 #187, A3 #188, B3 #189, S3 #190, A5 #191, B6 #192, A6 #193, B7 #194.
@@ -108,14 +108,14 @@ any visited checkpoint "on this floor or another", and a checkpoint rest
 ### Epic I — The curve
 
 Fodder first, then cadence. A spawn entry gains `hp_max` and `strike_power`, set
-by oracle curves and mirrored by the local generator: floors one to four ship
+by oracle curves and mirrored by the local generator: floors zero to four ship
 husks at 30 HP and strike 9 at telegraph tier zero; both numbers rise with depth
 on curves that reach today's 100 and 12 around floor ten and pass them after.
 The player keeps 100 HP and strike 12 at the start, so the opening fights are
 three hits to kill and twelve to be killed. Bosses exist only on boss floors
 (ten, twenty, thirty), minibosses roll only on miniboss floors (five, fifteen,
 twenty-five), and every other floor's stairs open on an ordinary clear. Floors
-one to four also get more rooms than depth alone would give them, so the motif
+zero to four also get more rooms than depth alone would give them, so the motif
 tracker has material before the first miniboss. `heal_on_kill` becomes a field
 on the floor document: 1.0 through floor four, 0.5 from five, 0.25 on boss
 floors; the game reads it instead of the constant #150 introduced.
@@ -217,8 +217,8 @@ control feels like for a player and never when it happens.
 
 ## Resolved decisions
 
-- **D-FODDER — Ordinary hostiles are weaker than the player until depth catches up.** A spawn entry carries `hp_max` and `strike_power`. Floors one to four: 30 HP, strike 9, telegraph tier zero. Curves reach the player's starting 100 and 12 near floor ten and exceed them after. The player's own starting numbers do not change.
-- **D-CADENCE — Bosses every ten floors, minibosses on the fives.** Boss rooms and boss entries exist only on floors divisible by ten. Miniboss events roll only on floors that are five modulo ten. Every other floor's stairs open on an ordinary clear. The floor document's required `stairs_room` names where the stairs down stand: the boss room on boss floors, the chamber farthest from the entry elsewhere. The first four floors get two extra rooms each.
+- **D-FODDER — Ordinary hostiles are weaker than the player until depth catches up.** A spawn entry carries `hp_max` and `strike_power`. Floors zero to four: 30 HP, strike 9, telegraph tier zero. Curves reach the player's starting 100 and 12 near floor ten and exceed them after. The player's own starting numbers do not change.
+- **D-CADENCE — Bosses every ten floors, minibosses on the fives.** Boss rooms and boss entries exist only on floors divisible by ten, never floor zero. Miniboss events roll only on floors that are five modulo ten. Every other floor's stairs open on an ordinary clear. The floor document's required `stairs_room` names where the stairs down stand: the boss room on boss floors, the chamber farthest from the entry elsewhere. Floors zero to four get two extra rooms each. Floor numbers in this RFC are the stored and displayed floor index, and floor zero is the first combat floor (clarified at B1 and A1 hardening on #181 and #180, 2026-09-15).
 - **D-HEAL — Heal on kill is a floor field.** `heal_on_kill` on the floor document: 1.0 through floor four, 0.5 from floor five, 0.25 on boss floors. `RunState.KILL_HEAL_FRACTION` becomes the offline default only.
 - **D-VITALS — HP, will, and mana grow from use, through the credit engine.** Vitality credits damage taken and survived; resolve credits will damage dealt and taken; dexterity is already derived. They map to `hp_max`, `will_max`, and `mana_max` bonuses through oracle-owned base curves, travel in the refresh frame's `vitals` object, and decay at half the skill rate under D-DEATH.
 - **D-VERBMOD — Verb proficiency reaches the verb.** The refresh frame's `verbs` object carries per-verb parameter modifiers the oracle derives from proficiency. The game applies them on the authority to `VerbParams`; a cost modifier lowers a verb's mana cost. This is the channel D-CREDIT described and never built.
@@ -279,12 +279,12 @@ control feels like for a player and never when it happens.
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** `curves.py` and `roster.py` set tier and pack size by floor and name a boss on every floor; `layout.py` reserves a boss room on every graph. Add `hostile_hp_max(floor)` and `hostile_strike_power(floor)` curves that start at 30 and 9 and cross 100 and 12 near floor ten, emit them on every spawn, make the boss and the boss room conditional on D-CADENCE, roll miniboss events only on miniboss floors, give floors one to four two extra chambers, emit `heal_on_kill` per D-HEAL, and emit `stairs_room` per D-CADENCE.
+- **Context:** `curves.py` and `roster.py` set tier and pack size by floor and name a boss on every floor; `layout.py` reserves a boss room on every graph. Add `hostile_hp_max(floor)` and `hostile_strike_power(floor)` curves that start at 30 and 9 and cross 100 and 12 near floor ten, emit them on every spawn, make the boss and the boss room conditional on D-CADENCE, roll miniboss events only on miniboss floors, give floors zero to four two extra chambers, emit `heal_on_kill` per D-HEAL, and emit `stairs_room` per D-CADENCE.
 - **Scope:** D-FODDER, D-CADENCE, D-HEAL
 - **Acceptance:**
-  - Generated floors one to four carry spawns at 30 HP and strike 9, tier zero, with two more chambers than the base curve; floor ten's spawns are at or above 100 and 12.
+  - Generated floors zero to four carry spawns at 30 HP and strike 9, tier zero, with two more chambers than the base curve; floor ten's spawns are at or above 100 and 12.
   - Floors not divisible by ten have no boss entry and no boss room, and their `stairs_room` is the chamber farthest from the entry; floors divisible by ten have both, with `stairs_room` the boss room; minibosses appear only on floors that are five modulo ten.
-  - `heal_on_kill` is 1.0 on floors one to four, 0.5 on five to nine, 0.25 on boss floors; property tests over a seed corpus assert all of the above.
+  - `heal_on_kill` is 1.0 on floors zero to four, 0.5 on five to nine, 0.25 on boss floors; property tests over a seed corpus assert all of the above.
 
 ### B1 — Game: apply toughness, cadence, and heal from the document
 
