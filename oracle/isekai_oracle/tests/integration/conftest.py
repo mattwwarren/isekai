@@ -141,11 +141,15 @@ def legacy_floor_record(
     needs two floors, or one with pinned personas, cannot express that through
     a fixed-value fixture. Keyword overrides replace top-level document keys,
     so a caller can pin exactly the rooms, personas or boss it wants to assert
-    survived the fill untouched.
+    survived the fill untouched. ``drop`` names keys to leave out entirely,
+    which an override cannot express -- a bossless floor (D-CADENCE) is the
+    absence of a key, not a key set to anything.
     """
 
-    async def _make(world: str, floor: int, seed: int, **overrides: object) -> FloorRecord:
+    async def _make(world: str, floor: int, seed: int, drop: Sequence[str] = (), **overrides: object) -> FloorRecord:
         document: dict[str, Any] = {**_legacy_floor_document(world, floor, seed), **overrides}
+        for key in drop:
+            document.pop(key, None)
         record = FloorRecord(world=world, floor=floor, seed=seed, document=document)
         session.add(record)
         await session.commit()

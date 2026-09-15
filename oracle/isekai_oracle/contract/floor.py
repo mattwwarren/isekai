@@ -88,7 +88,9 @@ class Floor(ContractModel):
     spawns: list[Spawn]
     personas: list[Persona]
     rumors: list[Rumor]
-    boss: Boss
+    boss: Boss | None = None
+    """Present only on a boss floor (D-CADENCE); elsewhere the descent ends at ``stairs_room``."""
+
     checkpoint: NonEmptyStr
     heal_on_kill: Annotated[float, Field(ge=0, le=1)]
     stairs_room: NonEmptyStr

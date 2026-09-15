@@ -223,7 +223,10 @@ def _fill_missing_fields(
             filled_spawn_indices.append(index)
         spawns.append(spawn)
 
-    boss, boss_filled = _fill_boss(document["boss"], floor)
+    # A floor off the boss cadence carries no `boss` at all (D-CADENCE), and an
+    # absent boss stays absent: there is nothing to fill and nothing to invent.
+    has_boss = "boss" in document
+    boss, boss_filled = _fill_boss(document["boss"], floor) if has_boss else ({}, False)
     changed = changed or boss_filled
 
     heal_on_kill_missing = "heal_on_kill" not in document
@@ -242,22 +245,24 @@ def _fill_missing_fields(
         "heal_on_kill_filled": heal_on_kill_missing,
         "stairs_room_filled": stairs_room_missing,
     }
-    return (
-        {
-            **document,
-            "rooms": rooms,
-            "personas": people,
-            "spawns": spawns,
-            "boss": boss,
-            # The already-filled boss, so a document predating both fields still
-            # lands the stairs on a room that exists rather than on a missing key.
-            "heal_on_kill": document.get("heal_on_kill", curves.HEAL_ON_KILL_DEFAULT),
-            "stairs_room": document.get("stairs_room", boss["room"]),
-            "events": document.get("events", []),
-        },
-        True,
-        delta,
-    )
+    # The already-filled boss, so a document predating both fields still lands
+    # the stairs on a room that exists rather than on a missing key. A bossless
+    # document has no such fallback and never needs one: it is generated with a
+    # `stairs_room` from the start, so only a legacy boss floor can reach here
+    # short of one.
+    stairs_room = boss["room"] if stairs_room_missing else document["stairs_room"]
+    filled = {
+        **document,
+        "rooms": rooms,
+        "personas": people,
+        "spawns": spawns,
+        "heal_on_kill": document.get("heal_on_kill", curves.HEAL_ON_KILL_DEFAULT),
+        "stairs_room": stairs_room,
+        "events": document.get("events", []),
+    }
+    if has_boss:
+        filled["boss"] = boss
+    return filled, True, delta
 
 
 async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:

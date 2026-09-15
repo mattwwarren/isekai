@@ -66,6 +66,7 @@ def test_every_room_reference_points_at_a_room_on_this_floor(floor: int, source:
     document = _build(floor, source)
     room_ids = {room.id for room in document.rooms}
 
+    assert document.boss is not None
     assert document.checkpoint in room_ids
     assert document.stairs_room in room_ids
     assert document.boss.room in room_ids
@@ -79,6 +80,7 @@ def test_the_checkpoint_and_boss_rooms_carry_their_kinds(floor: int, source: Rec
     document = _build(floor, source)
     by_id = {room.id: room for room in document.rooms}
 
+    assert document.boss is not None
     assert by_id[document.checkpoint].kind is RoomKind.CHECKPOINT
     assert by_id[document.boss.room].kind is RoomKind.BOSS
 
@@ -91,6 +93,7 @@ def test_depth_drives_the_telegraph_tiers(floor: int, source: RecordedPersonaSou
     assert hostiles
     assert all(spawn.telegraph_tier == curves.telegraph_tier(floor) for spawn in hostiles)
     assert all(spawn.count == curves.hostiles_per_room(floor) for spawn in hostiles)
+    assert document.boss is not None
     assert document.boss.telegraph_tier == curves.boss_telegraph_tier(floor)
 
 
@@ -154,6 +157,7 @@ def test_every_persona_carries_its_keyed_disposition_and_the_floors_stat_curves(
 def test_the_boss_carries_the_floors_stat_curves(floor: int, source: RecordedPersonaSource) -> None:
     document = _build(floor, source)
 
+    assert document.boss is not None
     assert document.boss.hp_max == curves.boss_hp_max(floor)
     assert document.boss.will_max == curves.boss_will_max(floor)
 
@@ -175,6 +179,7 @@ def test_the_floor_carries_its_heal_setting_and_names_where_the_stairs_stand(
 ) -> None:
     document = _build(floor, source)
 
+    assert document.boss is not None
     assert document.heal_on_kill == 1.0
     assert document.stairs_room == document.boss.room
 

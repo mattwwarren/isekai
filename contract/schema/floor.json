@@ -31,7 +31,10 @@
       "type": "array",
       "items": { "$ref": "rumor.json" }
     },
-    "boss": { "$ref": "#/$defs/boss" },
+    "boss": {
+      "description": "Present only on a boss floor (D-CADENCE). A floor without this key ends at its `stairs_room` instead.",
+      "$ref": "#/$defs/boss"
+    },
     "checkpoint": {
       "description": "Room id the player warps back to on death (D-DEATH).",
       "type": "string",
@@ -64,7 +67,6 @@
     "spawns",
     "personas",
     "rumors",
-    "boss",
     "checkpoint",
     "heal_on_kill",
     "stairs_room"
