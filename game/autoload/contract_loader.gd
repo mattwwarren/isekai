@@ -37,6 +37,7 @@ var _motif_kinds: Array = []
 var _effect_ops: Array = []
 var _condition_ops: Array = []
 var _effect_forms: Array = []
+var _backlash_ops: Array = []
 var _duration_strings: Array = []
 var _room_kinds: Array = []
 var _floor_event_kinds: Array = []
@@ -99,6 +100,11 @@ func effect_forms() -> Array:
 	return _effect_forms
 
 
+func backlash_ops() -> Array:
+	_ensure_loaded()
+	return _backlash_ops
+
+
 func duration_strings() -> Array:
 	_ensure_loaded()
 	return _duration_strings
@@ -151,6 +157,7 @@ func _ensure_loaded() -> void:
 	_effect_ops = _schema_enum(schema, "effect_op")
 	_condition_ops = _schema_enum(schema, "condition_op")
 	_effect_forms = _schema_enum(schema, "effect_form")
+	_backlash_ops = _schema_enum(schema, "backlash_op")
 	_room_kinds = _schema_enum(schema, "room_kind")
 	_actor_kinds = _schema_enum(schema, "actor_kind")
 	_rumor_abouts = _schema_enum(schema, "rumor_about")
@@ -215,6 +222,10 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			)
 		"rumor":
 			_validate_rumor_doc(clean, "rumor", errors)
+		"backlash":
+			ContractBacklashChecks._validate_backlash(
+				clean, "backlash", errors, _backlash_ops, _verbs
+			)
 		"death":
 			ContractLinkChecks._validate_link_death(clean, "death", errors)
 		"meditate":

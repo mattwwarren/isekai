@@ -61,6 +61,14 @@ class EffectForm(enum.StrEnum):
     AURA = "aura"
 
 
+class BacklashOp(enum.StrEnum):
+    """What a bounded loss of control may do (D-BACKLASH)."""
+
+    PANEL_SHUFFLE = "panel_shuffle"
+    VERB_SUBSTITUTE = "verb_substitute"
+    AIM_DRIFT = "aim_drift"
+
+
 class MotifKind(enum.StrEnum):
     SEQUENCE = "sequence"
     CONTEXT = "context"

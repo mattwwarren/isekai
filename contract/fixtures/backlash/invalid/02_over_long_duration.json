@@ -1,0 +1,6 @@
+{
+  "_reason": "duration_turns 9 exceeds the maximum of 5; a backlash is a bounded loss of control, not a permanent one (D-BACKLASH)",
+  "id": "backlash:endless-shuffle",
+  "op": "panel_shuffle",
+  "duration_turns": 9
+}

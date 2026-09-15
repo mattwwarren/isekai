@@ -1,0 +1,6 @@
+{
+  "_reason": "op \"confuse\" is not one of the three backlash operations in common.json#/$defs/backlash_op; the model invents inside the grammar, never a new op (D-GEN, D-BACKLASH)",
+  "id": "backlash:confusion",
+  "op": "confuse",
+  "duration_turns": 2
+}

@@ -42,6 +42,11 @@
       "type": "string",
       "enum": ["chain", "convert", "aura"]
     },
+    "backlash_op": {
+      "description": "What a bounded loss of control may do (D-BACKLASH). The model may invent into this grammar as well as the Effect grammar (D-GEN); anything outside either is a validation failure.",
+      "type": "string",
+      "enum": ["panel_shuffle", "verb_substitute", "aim_drift"]
+    },
     "motif_kind": {
       "type": "string",
       "enum": ["sequence", "context", "frequency", "social"]

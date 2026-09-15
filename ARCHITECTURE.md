@@ -106,7 +106,8 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 ### D-GEN — Fully generative above a fixed verb set
 The model invents skills and their effects, but never verbs — a verb is
 animation plus simulation code, not something a skill document can add.
-Effects are expressed only in the Effect grammar; anything outside that
+Effects are expressed only in the Effect grammar, and it invents into the
+backlash grammar the same way (D-BACKLASH); anything outside either
 grammar is a validation failure and is never applied.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
@@ -295,7 +296,7 @@ the chamber farthest from the entry elsewhere. Floors zero to four get two
 extra rooms. This amends D-FLOOR: a floor document carries a boss only on a
 boss floor. Floor numbers are the stored and displayed floor index, and floor
 zero is the first combat floor; RFC 0004 records this as a clarification made
-at B1 and A1 hardening (#181, #180, 2026-09-15), pending operator confirmation.
+at B1 and A1 hardening (#181, #180, 2026-09-15) and confirmed by the operator.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ### D-HEAL — Heal on kill is a floor field

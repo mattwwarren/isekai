@@ -11,6 +11,7 @@ const DOC_TYPES := [
 	"motif",
 	"effect",
 	"skill",
+	"backlash",
 	"floor",
 	"rumor",
 	"decay_debt",
