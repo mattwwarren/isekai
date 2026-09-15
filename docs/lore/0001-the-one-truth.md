@@ -188,8 +188,7 @@ here.
 > No new cosmology (D-WAR). This restates the asymmetry *To vanquish evil*
 > already sets out — the Rote imposes a shape, the Chorus observes one — as the
 > frame a player stands inside, and mints no sides, no armies, and no shared
-> history. It is the paragraph `world_flavor`'s war sentence is drawn from, so
-> a skill named for a floor-ten player sounds earned rather than found.
+> history.
 
 ---
 
