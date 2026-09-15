@@ -371,6 +371,59 @@ func test_a_dispatched_hostile_carries_the_spawn_entrys_toughness() -> void:
 	assert_float(enemy.verb_controller.verb_params.strike.power).is_equal_approx(7.0, 0.001)
 
 
+## The ticket's literal acceptance criterion: a fodder body (hp_max=30,
+## strike_power=9) dies in three player strikes, and its own strike needs
+## twelve to kill a fresh player. Driven through real `Actor.take_damage`
+## calls, counted to death, rather than asserting the values landed on the
+## body — every other test in this file would still pass if the damage
+## arithmetic (or a strike verb that never read `verb_params.strike.power`)
+## were broken.
+func test_the_fodder_body_dies_in_three_and_kills_a_fresh_player_in_twelve() -> void:
+	var doc := _fixture("01_basic.json")
+	doc["spawns"] = [TestSupport.make_hostile_spawn("room:1", 0, 1, 30, 9)]
+	_arena.build_floor(doc)
+	var hostiles := _enemies_in_room(doc, "room:1")
+	assert_int(hostiles.size()).is_equal(1)
+	var enemy: EnemySquare = hostiles[0]
+
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(player, true)
+
+	var player_power: float = player.verb_controller.verb_params.strike.power
+	var enemy_power: float = enemy.verb_controller.verb_params.strike.power
+
+	var strikes_to_kill_enemy := 0
+	while enemy.hp > 0.0:
+		enemy.take_damage(player_power, player.actor_id)
+		strikes_to_kill_enemy += 1
+	(
+		assert_int(strikes_to_kill_enemy)
+		. override_failure_message(
+			(
+				"expected 3 player strikes at power %s to kill a %s-hp fodder body, took %d"
+				% [player_power, enemy.hp_max, strikes_to_kill_enemy]
+			)
+		)
+		. is_equal(3)
+	)
+
+	player.hp = player.hp_max
+	var strikes_to_kill_player := 0
+	while player.hp > 0.0:
+		player.take_damage(enemy_power, enemy.actor_id)
+		strikes_to_kill_player += 1
+	(
+		assert_int(strikes_to_kill_player)
+		. override_failure_message(
+			(
+				"expected 12 fodder strikes at power %s to kill a fresh %s-hp player, took %d"
+				% [enemy_power, player.hp_max, strikes_to_kill_player]
+			)
+		)
+		. is_equal(12)
+	)
+
+
 ## The stairs stand where `stairs_room` says, on a floor with no boss at all.
 func test_a_bossless_floor_builds_and_puts_the_stairs_in_its_stairs_room() -> void:
 	var doc := _fixture("04_no_boss.json")
