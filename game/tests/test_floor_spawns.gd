@@ -439,6 +439,31 @@ func test_a_bossless_floor_builds_and_puts_the_stairs_in_its_stairs_room() -> vo
 	)
 
 
+## D-HUB: the hub before the first descent is floor zero's own entry room; no
+## hostile spawn ever stands there, on any floor. Mirrors the oracle's
+## chamber-only roster (D-FLOOR parity). The floor sample covers a boss floor
+## (10) and non-boss floors (0, 4) per D-CADENCE.
+func test_the_hub_the_entry_room_holds_no_hostile_spawn() -> void:
+	for floor: int in [0, 4, 10]:
+		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
+		var entry_room := ""
+		for room in doc["rooms"]:
+			if String(room["kind"]) == "entry":
+				entry_room = String(room["id"])
+		(
+			assert_str(entry_room)
+			. override_failure_message("floor %d names no entry room" % floor)
+			. is_not_empty()
+		)
+		for spawn in doc["spawns"]:
+			if String(spawn["actor_kind"]) == "hostile":
+				(
+					assert_str(String(spawn["room"]))
+					. override_failure_message("floor %d puts a hostile in the entry room" % floor)
+					. is_not_equal(entry_room)
+				)
+
+
 func _fixture(file_name: String) -> Dictionary:
 	var path := "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
 	var doc := TestSupport.make_floor_doc(path)
