@@ -47,33 +47,43 @@ func _physics_process(_delta: float) -> void:
 		_end_battle()
 
 
-## The player's readable battle radius is the widest targeted verb available to
+## An actor's readable battle radius is the widest targeted verb available to
 ## that build. Observe can start a decision at 260px and a social upgrade that
 ## changes reach remains a future single-point change.
-func reach_px(player: PlayerActor) -> float:
-	if player == null or player.verb_controller == null:
+##
+## Takes any `Actor`, not just a `PlayerActor` (B4): D-MANA gates a hostile's own
+## mana spend on the same "in combat" question, and the body only ever reads
+## `Actor`-level members.
+func reach_px(actor: Actor) -> float:
+	if actor == null or actor.verb_controller == null:
 		return 0.0
 	var reach := 0.0
 	for verb: String in VerbController.TARGETED_VERBS:
-		var spec := player.verb_controller.verb_params.get_spec(verb)
+		var spec := actor.verb_controller.verb_params.get_spec(verb)
 		if spec != null:
 			reach = maxf(reach, spec.range)
 	return reach
 
 
-## A fight begins when a hostile body is inside one of the player's targeted
+## A fight begins when an *opponent* is inside one of the asking actor's targeted
 ## verb ranges. The radius is still what makes the action surface appear; the
 ## turn-based build freezes hostile realtime AI before that point as well, so an
 ## enemy never advances or oscillates in response to a player's wall-clock move.
-func is_combat_for(player: PlayerActor) -> bool:
-	if not enabled or _arena == null or player == null or not is_instance_valid(player):
+##
+## `Actor.is_opponent_of`, not `_is_standing_hostile`: the question here is
+## relative to whoever is asking. The absolute check happened to read correctly
+## while this was `PlayerActor`-scoped, but for a hostile caller it would ask
+## "is another hostile nearby" instead of "is the player nearby", and a hostile's
+## own mana would never gate (D-MANA: every actor, hostile or not).
+func is_combat_for(actor: Actor) -> bool:
+	if not enabled or _arena == null or actor == null or not is_instance_valid(actor):
 		return false
-	if not player.is_targetable():
+	if not actor.is_targetable():
 		return false
-	var reach := reach_px(player)
+	var reach := reach_px(actor)
 	for child in _arena.actors.get_children():
-		if child is Actor and _is_standing_hostile(child as Actor):
-			if player.edge_distance_to(child as Actor) <= reach:
+		if child is Actor and actor.is_opponent_of(child as Actor):
+			if actor.edge_distance_to(child as Actor) <= reach:
 				return true
 	return false
 

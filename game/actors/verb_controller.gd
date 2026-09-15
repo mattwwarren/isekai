@@ -7,17 +7,20 @@ extends Node
 
 const HISTORY_LEN := 3
 const TARGETED_VERBS := ["strike", "observe", "persuade", "intimidate", "deceive", "soothe"]
-## Block is the exhausted player's last answer, so it is not gated on the pool
-## it still drains. This is about the *gate* only — see DRAINED_WHILE_HELD for
-## the separate question of how the cost is taken.
-const STAMINA_EXEMPT := ["block"]
 ## Verbs whose cost column is a rate, not a charge: block at 6/s and sprint at
 ## 4/s. `_physics_process` takes their cost per second for as long as the stance
-## is held, so `_apply` must not also charge them flat on the press. Kept apart
-## from STAMINA_EXEMPT because the two lists answer different questions —
-## sprint is drained *and* gated, block is drained and ungated.
+## is held, so `_apply` must not also charge them flat on the press.
+##
+## Block used to carry a second exemption as well — it was never gated on the
+## pool at all, on the grounds that it is the exhausted player's last answer.
+## B4 retires that: D-RED gives *every* verb a roll rather than a refusal once
+## the pool is empty, so block keeps its last-answer standing through the roll
+## every other verb gets instead of through a list of its own.
 const DRAINED_WHILE_HELD := ["block", "sprint"]
 const DEFAULT_PERCEPTION_RANGE := 320.0
+## The gate reason a red roll answers for. The other three (`staggered`,
+## `cooldown`, `range`) stay hard refusals — no roll buys you out of them.
+const MANA_GATE_REASON := "mana"
 
 ## The four verbs that spend will rather than hp. Soothe is in the list because
 ## it is aimed and costed like the rest, not because it damages anything.
@@ -41,27 +44,45 @@ func _ready() -> void:
 
 ## Where a held stance's cost is actually taken: block and sprint drain per
 ## second for as long as they are held, instead of the flat charge `_apply()`
-## takes for every other verb (see the DRAINED_WHILE_HELD skip there). Regen
-## ticks here too, not in StaminaComponent's own `_physics_process` — the
-## component's `current` replicates from the server (D-AUTH), and this is the
-## only node whose authority actually matches that: the actor body's own
-## authority belongs to the owning peer, but VerbController's is pinned to the
-## server regardless of who owns the body.
+## takes for every other verb (see the DRAINED_WHILE_HELD skip there). This runs
+## here rather than in `ManaComponent`'s own `_physics_process` — the component's
+## `current` replicates from the server (D-AUTH), and this is the only node whose
+## authority actually matches that: the actor body's own authority belongs to the
+## owning peer, but VerbController's is pinned to the server regardless of who
+## owns the body. Nothing regenerates here either; the pool only ever falls.
+##
+## The whole block is gated on `_in_combat()` (D-MANA: mana is spent only in
+## combat), and the drain never rolls — the one roll a held stance gets happened
+## when it was requested. What it does have is a floor: one full pool in the red
+## force-releases the stance, which is the only thing stopping a held block from
+## running the actor arbitrarily deep.
 func _physics_process(delta: float) -> void:
-	if not is_multiplayer_authority():
+	if not is_multiplayer_authority() or not _in_combat():
 		return
-	_actor.stamina_component.tick(delta)
 	if _actor.blocking:
-		_actor.stamina_component.spend(verb_params.block.cost * delta)
+		_actor.mana_component.spend(verb_params.block.cost * delta)
+		if _at_drain_floor():
+			# Set inline rather than through `release_block()`, the same way
+			# sprint's own reversion below is written: this is the drain's own
+			# floor, not a peer lifting the button.
+			_actor.blocking = false
+			_actor.block_press_time_ms = -1
 	if _actor.movement_component == null:
 		return
 	if _actor.movement_component.mode == MovementComponent.Mode.SPRINT:
-		_actor.stamina_component.spend(verb_params.sprint.cost * delta)
-		# Gating the press is not enough on its own: a sprint that started on a
-		# full bar would otherwise keep running for free once the bar emptied
-		# under it. Same reversion `release_stance("sprint")` performs.
-		if _actor.stamina_component.current <= 0.0:
+		_actor.mana_component.spend(verb_params.sprint.cost * delta)
+		# Rolling for the press is not enough on its own: a sprint that started
+		# on a full pool would otherwise keep running for free once the pool
+		# emptied under it. Same reversion `release_stance("sprint")` performs.
+		if _at_drain_floor():
 			_actor.movement_component.mode = MovementComponent.Mode.WALK
+
+
+## One full pool below zero — the same cap D-RED prices a deficit against, so a
+## stance can run into the red exactly as far as a flat-cost verb can spend into
+## it, and no further.
+func _at_drain_floor() -> bool:
+	return _actor.mana_component.current <= -_actor.mana_component.mana_params.max_mana
 
 
 ## The only entry point a peer can reach. `call_local` so the listen server's
@@ -75,6 +96,16 @@ func request_verb(verb: String, aim: Dictionary) -> void:
 		if not arena.turn_controller.can_player_act(_actor as PlayerActor):
 			return
 	resolve(verb, aim)
+
+
+## What a backlash does to a press, applied at the two entry points a press can
+## arrive through and nowhere else (D-BACKLASH). The logic itself lives in
+## `BacklashRemap`: this controller learns *that* a verb can come out as another
+## one, never *how*. Expiry is checked here too, so the first press past the
+## deadline is already clean.
+func _through_backlash(verb: String, aim: Dictionary) -> Array:
+	BacklashRemap.expire_if_due(_actor, Arena.containing(_actor))
+	return [BacklashRemap.remap_verb(_actor, verb), BacklashRemap.remap_aim(_actor, aim)]
 
 
 ## Block's release edge: not a verb of its own (D-VERBS keeps the set at
@@ -107,15 +138,17 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 		var arena := Arena.containing(_actor)
 		if arena != null and not arena.turn_controller.can_player_act(_actor as PlayerActor):
 			return {}
-	return _resolve(verb, aim, false)
+	var through := _through_backlash(verb, aim)
+	return _resolve(through[0], through[1], false)
 
 
 ## Enemy responses in the turn-based playground are one decision apart rather
-## than one wall-clock cooldown apart. They still pay stamina and emit the same
+## than one wall-clock cooldown apart. They still pay mana and emit the same
 ## contract Event; only the old real-time cooldown gate is bypassed for this
 ## internal authority call.
 func resolve_turn(verb: String, aim: Dictionary) -> Dictionary:
-	return _resolve(verb, aim, true)
+	var through := _through_backlash(verb, aim)
+	return _resolve(through[0], through[1], true)
 
 
 func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionary:
@@ -131,8 +164,14 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 	# the skill had already made legal.
 	var interpreted := EffectInterpreter.effective_spec(_actor, verb, spec, ctx)
 	var effective: VerbSpec = interpreted["spec"]
-	var skill_stamina_cost: float = interpreted["skill_stamina_cost"]
+	var skill_mana_cost: float = interpreted["skill_mana_cost"]
 	var fired_skill_ids: Array = interpreted["fired_skill_ids"]
+	# A drifting aim cannot line the shot up, so it costs reach — folded onto the
+	# same per-resolution duplicate woozy folds `cooldown_ms` onto, and gone with
+	# it the moment this resolution ends.
+	var drift := BacklashRemap.drift_of(aim)
+	if drift > 0.0:
+		effective.range *= maxf(0.0, 1.0 - drift)
 	# The break deadline before the verb, so a break can be recognised as a
 	# *change* to it. `build_ctx` snapshots before the cost is paid, which is why
 	# the breaking event's own `target_will_pct` is still nonzero — and soothe
@@ -140,10 +179,16 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 	# the one reading that catches every verb, including that one.
 	var break_deadline_before := 0 if target == null else target.will_break_until_ms
 	var outcome := _gate(verb, effective, target, ignore_cooldown)
+	# D-RED: an unaffordable verb in combat is not refused, it is *rolled for*.
+	# The gate still says "fail" — it is a pure predicate and stays one — so the
+	# roll happens here, on the one refusal a roll can answer for.
+	if outcome == "fail" and _gate_fail_reason(verb, effective, target) == MANA_GATE_REASON:
+		if _roll_the_red(verb, effective, ctx):
+			outcome = "success"
 	if outcome == "success":
-		outcome = _apply(verb, effective, target, aim, skill_stamina_cost)
+		outcome = _apply(verb, effective, target, aim, skill_mana_cost)
 	elif verb in SOCIAL_VERBS:
-		_stamp_stamina_gate_fail(verb, effective, target)
+		_stamp_mana_gate_fail(verb, effective, target)
 	if target != null and target.will_break_until_ms > break_deadline_before:
 		ctx["social_break"] = target.will_break_state
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
@@ -162,9 +207,13 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 ## strike already reads as a body that did not move, and flashing for those too
 ## would bury the one case that needs the explanation.
 ##
-## Only `"stamina"` arms it. A staggered or out-of-range refusal has its own
+## Only `"mana"` arms it. A staggered or out-of-range refusal has its own
 ## reading already on screen, and a cooldown is a rhythm the player is meant to
 ## learn rather than be told about.
+##
+## Since B4 this means a *failed red roll*, not an outright refusal: in combat
+## the pool being empty buys a roll, and only a roll that missed leaves the verb
+## with nothing to show for the press.
 ##
 ## Stamps a breadcrumb rather than arming the flash directly, the same shape
 ## `_stamp_strike`/`_stamp_social` use and for the same reason: `resolve()` runs
@@ -172,11 +221,131 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 ## flash only the authority's own process ever draws.
 ## `HitFeedbackComponent` diffs these two fields and arms the bar locally on
 ## every peer.
-func _stamp_stamina_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
-	if _gate_fail_reason(verb, spec, target) != "stamina":
+func _stamp_mana_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
+	if _gate_fail_reason(verb, spec, target) != MANA_GATE_REASON:
 		return
-	_actor.last_stamina_gate_fail_at_ms = Time.get_ticks_msec()
-	_actor.last_stamina_gate_fail_verb = verb
+	_actor.last_mana_gate_fail_at_ms = Time.get_ticks_msec()
+	_actor.last_mana_gate_fail_verb = verb
+
+
+## The whole of one attempt past empty mana: the checkpoint onsets that scope to
+## it, the roll itself, and whichever consequence the outcome carries. Returns
+## whether the verb gets to resolve, and writes the contract's `ctx.red` record
+## either way — an Event is the only place the roll is ever visible.
+##
+## Roll order is load-bearing, not incidental (D-SPLIT): woozy's onset, then
+## steeper odds' (which has to move the chance *before* it is rolled against),
+## then the success/failure roll, then dark energy on a success or bodily harm
+## on a failure. A correct formula rolled in the wrong order desyncs every later
+## draw in the same resolution even though no single number is wrong.
+func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
+	var mana := _actor.mana_component
+	var exhaustion := _actor.exhaustion_component
+	var params := exhaustion.exhaustion_params
+	# Captured before this attempt's own credit: a failure that crosses a
+	# checkpoint must not also trigger it (A5).
+	var before := exhaustion.current
+	var deficit := RedRoll.deficit_pct(mana.current, mana.mana_params.max_mana)
+
+	var pre := RedRoll.roll_checkpoints_pre(before, params, _red_rng("pre"))
+	var odds := RedRoll.chance(deficit)
+	if pre[RedRoll.STEEPER_ODDS]:
+		odds = RedRoll.steepened(odds, params)
+	if pre[RedRoll.WOOZY]:
+		_apply_woozy(verb, effective, params)
+
+	var rolled := RedRoll.attempt(deficit, _red_rng(""), odds)
+	var success: bool = rolled["success"]
+	var record := {"deficit_pct": deficit, "chance": rolled["chance"], "success": success}
+
+	var post_rng := _red_rng("post")
+	var post := RedRoll.roll_checkpoints_post(before, params, post_rng, success)
+	if success:
+		if post[RedRoll.DARK_ENERGY]:
+			_surge(effective, params, post_rng, record)
+	else:
+		exhaustion.credit_failure(params.gain_per_failure)
+		if post[RedRoll.BODILY_HARM]:
+			# The *accumulated* deficit, read off the pool — not this verb's own
+			# cost, which was never spent. Self-inflicted, so the killer is self.
+			_actor.take_damage(maxf(0.0, -mana.current), _actor.actor_id)
+	ctx["red"] = record
+	return success
+
+
+## Woozy lengthens the actor's own wind-up: this attempt's `cooldown_ms`, which
+## is the one column that means "how long before you can act again" for every
+## verb and every body. Dodge alone also has its i-frame window *shrunk* by the
+## same multiplier, mirroring the oracle's `verb.dodge.window_ms /=
+## WOOZY_COOLDOWN_MULTIPLIER` (D-SPLIT). Parry's `window_ms` is its press window
+## and is never touched — the oracle does not model it, and widening a defensive
+## window would make a debuff into a buff.
+func _apply_woozy(verb: String, effective: VerbSpec, params: ExhaustionParams) -> void:
+	effective.cooldown_ms = roundi(effective.cooldown_ms * params.woozy_cooldown_multiplier)
+	if verb == "dodge":
+		effective.window_ms = roundi(effective.window_ms / params.woozy_cooldown_multiplier)
+
+
+## Dark energy's either/or, decided by one seeded sub-roll: the resolution either
+## backfires into a canned backlash or hits harder, never both. The power fold
+## lands on the same per-resolution duplicate `_apply` is about to read, so it
+## reaches `_swing`'s damage and `_social_will_damage`'s will damage alike and
+## survives nothing past this call.
+func _surge(
+	effective: VerbSpec, params: ExhaustionParams, rng: RandomNumberGenerator, record: Dictionary
+) -> void:
+	if rng.randf() < params.dark_energy_backfire_chance:
+		var backlash := BacklashCatalog.pick(rng)
+		if backlash.is_empty():
+			return
+		BacklashRemap.apply(_actor, backlash, Arena.containing(_actor), params, rng)
+		record["backlash_id"] = str(backlash.get("id", ""))
+		return
+	effective.power *= params.dark_energy_power_multiplier
+
+
+## The seeded stream one red attempt draws from, keyed on this actor and the
+## per-actor sequence number alone — never on `Time.get_ticks_msec()`, which the
+## Event id embeds and which is not replay-stable. `salt` separates the three
+## phases of one attempt so a checkpoint's draw cannot shift the success roll.
+##
+## A bare unit fixture has no arena to hold a run seed, so it falls back to a
+## generator seeded off the same key: still deterministic, just not tied to a run.
+func _red_rng(salt: String) -> RandomNumberGenerator:
+	var key := "%s|red|%d" % [_actor.actor_id, _sequence]
+	if not salt.is_empty():
+		key = "%s|%s" % [key, salt]
+	var arena := Arena.containing(_actor)
+	if arena == null or arena.run_state == null:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(key)
+		return rng
+	return arena.run_state.rng_for(key)
+
+
+## D-MANA/D-RED's "in combat" — the predicate mana is spent under and the red is
+## rolled under. Turn-based play has an authority on the question already; real
+## time asks the same caller-relative question inline, off this actor's own
+## widest targeted reach, so a hostile's mana gates exactly as a player's does.
+func _in_combat() -> bool:
+	var arena := Arena.containing(_actor)
+	if arena != null and arena.turn_controller != null and arena.turn_controller.enabled:
+		return arena.turn_controller.is_combat_for(_actor)
+	var reach := _widest_targeted_reach()
+	for peer in _actor.peers():
+		var other: Actor = peer
+		if _actor.is_opponent_of(other) and _actor.edge_distance_to(other) <= reach:
+			return true
+	return false
+
+
+func _widest_targeted_reach() -> float:
+	var reach := 0.0
+	for verb: String in TARGETED_VERBS:
+		var spec := verb_params.get_spec(verb)
+		if spec != null:
+			reach = maxf(reach, spec.range)
+	return reach
 
 
 ## A parry is not requested, it is what a well-timed block turns into when an
@@ -185,16 +354,12 @@ func _stamp_stamina_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> vo
 ## the conversion at all: the caller should fall through to an ordinary block
 ## or hit instead of calling this.
 func resolve_parry(attacker: Actor) -> Dictionary:
-	var spec := verb_params.parry
 	if not can_afford_parry():
 		return {}
-	# Net-zero, not free: `can_afford_parry` already guarantees the pool covers
-	# the cost, so `spend` never clamps and the refund undoes it exactly. The
-	# round trip is what restarts the regen delay — a parry is still a verb the
-	# player paid attention for, so it should not leave the pool regenerating as
-	# though nothing happened.
-	_actor.stamina_component.spend(spec.cost)
-	_actor.stamina_component.refund(spec.cost)
+	# Nothing is spent. The old net-zero spend/refund round trip existed only to
+	# restart the regen delay, and D-MANA retired regeneration — so what is left
+	# is the affordability check above, which is what keeps a parry from being
+	# the one verb the empty pool still pays for.
 	# A parry is the one landed thing that leaves no mark on hp or will, so it
 	# gets its own breadcrumb for the feedback component to diff — see
 	# `Actor.last_parry_at_ms`.
@@ -208,7 +373,7 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 
 
 func can_afford_parry() -> bool:
-	return _actor.stamina_component.can_spend(verb_params.parry.cost)
+	return _actor.mana_component.can_spend(verb_params.parry.cost)
 
 
 func parry_window_ms() -> int:
@@ -231,10 +396,8 @@ func cooldown_remaining_ms(verb: String) -> int:
 func build_ctx(target: Actor) -> Dictionary:
 	return {
 		"hp_pct": _actor.hp_percent(),
-		"mana_pct": _actor.stamina_component.percent(),
-		# Flat until B4 tracks it: the contract requires the field from S2 on, but
-		# nothing on this side runs anyone down yet (D-EXHAUST).
-		"exhaustion": 0.0,
+		"mana_pct": _actor.mana_component.percent(),
+		"exhaustion": _actor.exhaustion_component.percent(),
 		"target_kind": "none" if target == null else target.disposition_kind(),
 		"target_will_pct": null if target == null else target.will_percent(),
 		"distance": 0.0 if target == null else _actor.edge_distance_to(target),
@@ -275,7 +438,7 @@ func _gate(verb: String, spec: VerbSpec, target: Actor, ignore_cooldown := false
 	if (
 		_is_staggered()
 		or (not ignore_cooldown and _on_cooldown(verb))
-		or _lacks_stamina(verb, spec)
+		or _lacks_mana(verb, spec)
 		or _out_of_range(verb, spec, target)
 	):
 		return "fail"
@@ -294,8 +457,8 @@ func _gate_fail_reason(verb: String, spec: VerbSpec, target: Actor) -> String:
 		return "staggered"
 	if _on_cooldown(verb):
 		return "cooldown"
-	if _lacks_stamina(verb, spec):
-		return "stamina"
+	if _lacks_mana(verb, spec):
+		return MANA_GATE_REASON
 	if _out_of_range(verb, spec, target):
 		return "range"
 	return ""
@@ -309,8 +472,12 @@ func _on_cooldown(verb: String) -> bool:
 	return cooldown_remaining_ms(verb) > 0
 
 
-func _lacks_stamina(verb: String, spec: VerbSpec) -> bool:
-	return not verb in STAMINA_EXEMPT and not _can_start(verb, spec)
+## Out of combat a verb costs nothing at all (D-MANA), so the pool cannot refuse
+## one. In combat an empty pool still reads as "lacking" here — the gate is a
+## pure predicate and has to stay one, called twice per resolution — and
+## `_resolve` is where that refusal is converted into a roll.
+func _lacks_mana(verb: String, spec: VerbSpec) -> bool:
+	return _in_combat() and not _can_start(verb, spec)
 
 
 func _out_of_range(verb: String, spec: VerbSpec, target: Actor) -> bool:
@@ -323,8 +490,8 @@ func _out_of_range(verb: String, spec: VerbSpec, target: Actor) -> bool:
 ## of running.
 func _can_start(verb: String, spec: VerbSpec) -> bool:
 	if verb in DRAINED_WHILE_HELD:
-		return _actor.stamina_component.current > 0.0
-	return _actor.stamina_component.can_spend(spec.cost)
+		return _actor.mana_component.current > 0.0
+	return _actor.mana_component.can_spend(spec.cost)
 
 
 ## Edge to edge, not origin to origin: B1's 48px strike range measured between
@@ -341,16 +508,20 @@ func _in_range(spec: VerbSpec, target: Actor) -> bool:
 ## from the flat charge: their cost drains per second while the stance is held
 ## (see `_physics_process`) rather than being spent on press.
 func _apply(
-	verb: String, spec: VerbSpec, target: Actor, aim: Dictionary, skill_stamina_cost: float
+	verb: String, spec: VerbSpec, target: Actor, aim: Dictionary, skill_mana_cost: float
 ) -> String:
-	if not verb in DRAINED_WHILE_HELD:
-		_actor.stamina_component.spend(spec.cost)
+	# D-MANA: mana is spent only in combat. Out of it the verb still resolves and
+	# still emits its Event — it is simply free, the same way a held stance's
+	# per-second drain stops entirely outside a fight.
+	var costed := _in_combat()
+	if costed and not verb in DRAINED_WHILE_HELD:
+		_actor.mana_component.spend(spec.cost)
 	# Paid on fire and never refunded, on the same "only if `_apply` is reached
 	# at all" gate the verb's own cost already uses: a skill that fired into a
 	# swing that then missed still fired. Charged even for a held stance, unlike
 	# the verb's own rate-based cost — a skill's cost is a charge, not a rate.
-	if skill_stamina_cost > 0.0:
-		_actor.stamina_component.spend(skill_stamina_cost)
+	if costed and skill_mana_cost > 0.0:
+		_actor.mana_component.spend(skill_mana_cost)
 	_actor.cooldowns[verb] = Time.get_ticks_msec() + spec.cooldown_ms
 	if verb in SOCIAL_VERBS:
 		var was_hostile := target != null and target.disposition_kind() == Actor.DISPOSITION_HOSTILE

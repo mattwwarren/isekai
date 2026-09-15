@@ -175,7 +175,7 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## load-order dependency to save one literal.
 ##
 ## Named for the verb rather than for either shape that draws it: the ring, the
-## radial wedge and the stamina-gate flash are three readings of the same press,
+## radial wedge and the mana-gate flash are three readings of the same press,
 ## and a player who has learned that purple means deceive has learned it once.
 ## They landed as two identical sets — `*_ring_color` from the ring pass and
 ## `social_wedge_*_color` from the wedge pass — which is one retune away from a
@@ -205,7 +205,7 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 
 ## Long enough to notice, short enough that a player mashing a refused verb sees
 ## four flashes rather than one continuous glow.
-@export var stamina_gate_flash_ms: int = 100
+@export var mana_gate_flash_ms: int = 100
 
 ## The social radial's four wedges. Geometry only — the wedge draws its verb in
 ## the shared `social_*_color` above rather than in a set of its own.
@@ -237,7 +237,7 @@ func ensure_profiles() -> void:
 
 
 ## The colour for one of the four social verbs, so every shape that draws one —
-## the ring, the radial wedge, the stamina-gate flash — asks for a verb rather
+## the ring, the radial wedge, the mana-gate flash — asks for a verb rather
 ## than carrying its own map from verb name to field. Matched against
 ## `SocialVerbs` rather than re-spelled here — see that file for why.
 ##

@@ -161,11 +161,9 @@ static func _max_survival(player: PlayerActor) -> void:
 	player.hp = MAX_RESOURCE
 	player.will_max = MAX_RESOURCE
 	player.will = MAX_RESOURCE
-	var stamina := player.stamina_component.stamina_params
-	stamina.max_stamina = MAX_RESOURCE
-	stamina.regen_per_s = MAX_RESOURCE
-	stamina.regen_delay_s = 0.0
-	player.stamina_component.reset()
+	var mana := player.mana_component.mana_params
+	mana.max_mana = MAX_RESOURCE
+	player.mana_component.reset()
 
 
 static func _max_zero_cost_spec(spec: VerbSpec) -> void:
