@@ -67,6 +67,7 @@ def test_every_room_reference_points_at_a_room_on_this_floor(floor: int, source:
     room_ids = {room.id for room in document.rooms}
 
     assert document.checkpoint in room_ids
+    assert document.stairs_room in room_ids
     assert document.boss.room in room_ids
     assert all(spawn.room in room_ids for spawn in document.spawns)
     assert all(persona.room in room_ids for persona in document.personas)
@@ -155,6 +156,27 @@ def test_the_boss_carries_the_floors_stat_curves(floor: int, source: RecordedPer
 
     assert document.boss.hp_max == curves.boss_hp_max(floor)
     assert document.boss.will_max == curves.boss_will_max(floor)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_every_spawn_carries_the_flat_toughness_s1_ships(floor: int, source: RecordedPersonaSource) -> None:
+    """S1 is contract-only: one number for every floor. A1 replaces these with the real curves."""
+    document = _build(floor, source)
+
+    assert document.spawns
+    for spawn in document.spawns:
+        assert spawn.hp_max == curves.HOSTILE_HP_MAX_DEFAULT
+        assert spawn.strike_power == curves.HOSTILE_STRIKE_POWER_DEFAULT
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_the_floor_carries_its_heal_setting_and_names_where_the_stairs_stand(
+    floor: int, source: RecordedPersonaSource
+) -> None:
+    document = _build(floor, source)
+
+    assert document.heal_on_kill == curves.HEAL_ON_KILL_DEFAULT
+    assert document.stairs_room == document.boss.room
 
 
 def test_at_least_one_persona_ends_up_holding_a_rumor(source: RecordedPersonaSource) -> None:

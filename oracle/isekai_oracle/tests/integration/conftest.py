@@ -114,7 +114,16 @@ def _legacy_floor_document(world: str, floor: int, seed: int) -> dict[str, Any]:
             {"id": "room:1", "kind": "boss", "depth": 1},
         ],
         "edges": [["room:0", "room:1"]],
-        "spawns": [],
+        "spawns": [
+            {
+                "room": "room:1",
+                "actor_kind": "hostile",
+                "archetype": "husk",
+                "telegraph_tier": 1,
+                "count": 1,
+                "persona_id": None,
+            }
+        ],
         "personas": [],
         "rumors": [],
         "boss": {"room": "room:1", "archetype": "the-warden", "telegraph_tier": 1},

@@ -27,7 +27,9 @@
       "archetype": "husk",
       "telegraph_tier": 3,
       "count": 2,
-      "persona_id": null
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
     },
     {
       "room": "room:2",
@@ -35,7 +37,9 @@
       "archetype": "pikeman",
       "telegraph_tier": 3,
       "count": 2,
-      "persona_id": null
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
     },
     {
       "room": "room:4",
@@ -43,7 +47,9 @@
       "archetype": "censer-bearer",
       "telegraph_tier": 3,
       "count": 2,
-      "persona_id": null
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
     }
   ],
   "personas": [],
@@ -62,5 +68,7 @@
     "hp_max": 480,
     "will_max": 280
   },
-  "checkpoint": "room:3"
+  "checkpoint": "room:3",
+  "heal_on_kill": 1.0,
+  "stairs_room": "room:5"
 }
