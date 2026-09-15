@@ -117,8 +117,6 @@ class ConditionOp(enum.StrEnum):
 
 
 VERB_PARAMS = ("cost", "window_ms", "range", "cooldown_ms", "power")
-RESOURCES = ("mana", "hp", "will")
-RESOURCE_STATS = ("max", "regen")
 RESOURCE_STATS_BY_RESOURCE: dict[str, tuple[str, ...]] = {
     "mana": ("max",),
     "hp": ("max", "regen"),
@@ -126,7 +124,7 @@ RESOURCE_STATS_BY_RESOURCE: dict[str, tuple[str, ...]] = {
 }
 """Which stats each resource actually has. Mana does not regen (D-MANA) -- it is
 restored by meditating, not by waiting -- so the resource segment of the target
-path enum is no longer a clean ``RESOURCES x RESOURCE_STATS`` product. Both this
+path enum is no longer a clean cross product of resources and stats. Both this
 module's ``TARGET_PATHS`` and ``skills.clamps.CLAMPS`` read the same mapping, so
 the clamp table cannot drift out of step with the enum it must cover."""
 

@@ -225,7 +225,7 @@ func test_resting_leaves_a_dead_boss_dead() -> void:
 		assert_object(after).override_failure_message("a rest stood the boss back up").is_same(boss)
 
 
-func test_resting_emits_a_rest_link_payload() -> void:
+func test_meditating_emits_a_meditate_link_payload() -> void:
 	_checkpoint.touch(_player)
 
 	_checkpoint.touch(_player)
