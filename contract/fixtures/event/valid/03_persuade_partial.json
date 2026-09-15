@@ -8,7 +8,8 @@
   "observers": ["npc:warden-1", "enemy:hollow-3", "npc:tallow-2"],
   "ctx": {
     "hp_pct": 100.0,
-    "stamina_pct": 88.25,
+    "mana_pct": 88.25,
+    "exhaustion": 0.0,
     "target_kind": "neutral",
     "target_will_pct": 46.5,
     "distance": 128.0,

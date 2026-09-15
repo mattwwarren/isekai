@@ -29,7 +29,47 @@
       "type": "object",
       "properties": {
         "hp_pct": { "type": "number", "minimum": 0, "maximum": 100 },
-        "stamina_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "mana_pct": {
+          "description": "Mana remaining as a share of the pool (D-MANA). Goes negative when the actor spends into the red (D-RED), so the floor is -100 rather than 0.",
+          "type": "number",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "exhaustion": {
+          "description": "How far the actor has run themselves down (D-EXHAUST). Climbs with red spending and drains with meditation; 0 is rested.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "red": {
+          "description": "The red roll this verb use paid for, present only when the actor spent mana they did not have (D-RED). Absent on every resolution funded out of a non-negative pool.",
+          "type": "object",
+          "properties": {
+            "deficit_pct": {
+              "description": "How far into the red the spend took them, as a share of the pool.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "chance": {
+              "description": "The roll's success probability at the moment it was taken.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "success": {
+              "description": "Whether the roll landed. A backfire is a success that also surged, not a third outcome.",
+              "type": "boolean"
+            },
+            "backlash_id": {
+              "description": "Names the dark-energy surge a successful roll backfired into. Absent on a clean success and on every failure.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": ["deficit_pct", "chance", "success"],
+          "additionalProperties": false
+        },
         "target_kind": { "$ref": "common.json#/$defs/target_kind" },
         "target_will_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
         "distance": { "type": "number", "minimum": 0, "description": "pixels" },
@@ -53,7 +93,8 @@
       },
       "required": [
         "hp_pct",
-        "stamina_pct",
+        "mana_pct",
+        "exhaustion",
         "target_kind",
         "target_will_pct",
         "distance",

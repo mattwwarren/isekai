@@ -1,9 +1,0 @@
-{
-  "_reason": "`actor` is required: a rest with nobody resting names no body to heal, and healing the whole floor is not what a checkpoint does",
-  "type": "rest",
-  "seq": 15,
-  "payload": {
-    "floor": 3,
-    "t_ms": 412600
-  }
-}
