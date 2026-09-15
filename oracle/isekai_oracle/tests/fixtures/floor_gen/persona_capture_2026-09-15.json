@@ -1,0 +1,10 @@
+{
+  "response": "{\n  \"personas\": [\n    \"The lamplighter tends the old lamp in the entry; the flame has outlived any stranger who tried to take it by force.\",\n    \"Holding the flame low, the lamplighter lets the corridor breathe before the stranger decides whether the dark is a threat.\",\n    \"The lamplighter has learned stillness, not steel, against the stranger\u2019s fear.\",\n    \"The market\u2019s chalk ledger, a record of debts rather than wounds, has taught the keeper to trust the quiet more than a blade.\",\n    \"The ledger-keeper counts the quiet, because a floor that forgets its promises begins to eat its own walls.\",\n    \"Older than the door, the ledger-keeper keeps the chamber\u2019s debts in stone.\",\n    \"When a fist strikes the chamber door, the gate-warden answers with patience, not iron.\",\n    \"The gate-warden opens only for those who can name the stone.\",\n    \"The bell-carrier rings the shrine bell only to mark the hour, never to call a fight.\",\n    \"If the bell is struck in anger, the bell-carrier lets the sound fall through the floor until the stranger hears its own breath.\",\n    \"The wall-listener is older than the gate, quieter than the market, and it has outlived all wars that tried to climb the floor.\",\n    \"Has the corridor\u2019s stone ever asked the wall-listener to choose a side?\"\n  ]\n}",
+  "model": "qwen3.8-27b@q3_k_xl",
+  "recorded_at": "2026-09-15T01:06:25.154991+00:00",
+  "_provenance": {
+    "captured_at": "2026-09-15T01:06:25.154991+00:00",
+    "source": "prompt-file:/tmp/claude-1000/-home-matthew-workspace/60341337-6e8b-494f-9e39-ed1367f442cb/scratchpad/persona-prompt.txt",
+    "note": "captured via python -m isekai_oracle.invention.record"
+  }
+}
