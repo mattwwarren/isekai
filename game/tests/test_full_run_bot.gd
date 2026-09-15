@@ -16,21 +16,39 @@ func test_generated_floor_rooms_have_a_deterministic_play_order() -> void:
 	var repeated := LocalFloorGenerator.build("world-1", 8, 4242)
 	var ids := FullRunBot.run_room_ids(first)
 	var expected: Array[String] = []
-	var boss_id := String(first["boss"]["room"])
+	var stairs_id := String(first["stairs_room"])
 	for room: Dictionary in first["rooms"]:
-		if String(room["id"]) != boss_id:
+		if String(room["id"]) != stairs_id:
 			expected.append(String(room["id"]))
-	expected.append(boss_id)
+	expected.append(stairs_id)
 
 	assert_array(ids).is_equal(FullRunBot.run_room_ids(repeated))
 	assert_array(ids).is_equal(expected)
 	assert_int(ids.size()).is_equal(first["rooms"].size())
 	assert_str(ids[0]).is_equal("room:0")
-	assert_str(ids.back()).is_equal(String(first["boss"]["room"]))
+	assert_str(ids.back()).is_equal(String(first["stairs_room"]))
+
+
+## D-CADENCE: the walk ends at the stairs on every floor, whether or not there
+## is a boss standing on them. Keyed off `boss.room`, a bossless floor dropped
+## its ending from the route entirely rather than routing to it.
+func test_the_play_order_ends_at_the_stairs_on_boss_and_bossless_floors_alike() -> void:
+	for floor: int in [0, 4, 7, 10, 13, 20]:
+		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
+		var ids := FullRunBot.run_room_ids(doc)
+		var stairs_id := String(doc["stairs_room"])
+
+		(
+			assert_str(ids.back())
+			. override_failure_message("floor %d: the walk does not end at the stairs" % floor)
+			. is_equal(stairs_id)
+		)
+		assert_int(ids.size()).is_equal((doc["rooms"] as Array).size())
+		assert_bool(doc.has("boss")).is_equal(floor > 0 and floor % 10 == 0)
 
 
 func test_generated_floor_graph_has_a_route_between_every_play_target() -> void:
-	for floor in [0, 1, 3, 8, 24]:
+	for floor in [0, 1, 3, 8, 10, 24]:
 		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
 		var built := FloorBuilder.build(doc)
 		var ids := FullRunBot.run_room_ids(doc)

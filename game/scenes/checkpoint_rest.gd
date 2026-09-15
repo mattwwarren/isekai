@@ -76,9 +76,10 @@ func _respawn_floor_hostiles(arena: Arena) -> void:
 	for body: Dictionary in wanted:
 		var spawn: Dictionary = body["spawn"]
 		var at := arena.spawn_position_for(spawn, int(body["index"]), entry_room_id)
-		arena.spawn_enemy(
+		var enemy := arena.spawn_enemy(
 			at, int(spawn["telegraph_tier"]), String(body["actor_id"]), String(spawn["archetype"])
 		)
+		arena._apply_spawn_toughness(enemy, spawn)
 
 
 ## Torn down before anything is placed, so the entry room's clear-candidate

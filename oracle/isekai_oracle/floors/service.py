@@ -223,7 +223,10 @@ def _fill_missing_fields(
             filled_spawn_indices.append(index)
         spawns.append(spawn)
 
-    boss, boss_filled = _fill_boss(document["boss"], floor)
+    # A floor off the boss cadence carries no `boss` at all (D-CADENCE), and an
+    # absent boss stays absent: there is nothing to fill and nothing to invent.
+    has_boss = "boss" in document
+    boss, boss_filled = _fill_boss(document["boss"], floor) if has_boss else ({}, False)
     changed = changed or boss_filled
 
     heal_on_kill_missing = "heal_on_kill" not in document
@@ -244,23 +247,30 @@ def _fill_missing_fields(
         "stairs_room_filled": stairs_room_missing,
         "respawn_after_s_filled": respawn_after_s_missing,
     }
-    return (
-        {
-            **document,
-            "rooms": rooms,
-            "personas": people,
-            "spawns": spawns,
-            "boss": boss,
-            # The already-filled boss, so a document predating both fields still
-            # lands the stairs on a room that exists rather than on a missing key.
-            "heal_on_kill": document.get("heal_on_kill", curves.HEAL_ON_KILL_DEFAULT),
-            "stairs_room": document.get("stairs_room", boss["room"]),
-            "respawn_after_s": document.get("respawn_after_s", curves.RESPAWN_AFTER_S_DEFAULT),
-            "events": document.get("events", []),
-        },
-        True,
-        delta,
-    )
+    # The already-filled boss, so a document predating both fields still lands
+    # the stairs on a room that exists rather than on a missing key. A bossless
+    # document has no such fallback and never needs one: it is generated with a
+    # `stairs_room` from the start, so only a legacy boss floor can reach here
+    # short of one. A document with neither key is not a legacy shape at all --
+    # nothing generates or backfills into that state -- so it is named as a
+    # violation here instead of falling through to `boss["room"]`'s KeyError.
+    if stairs_room_missing and not has_boss:
+        msg = f"floor {floor} document is missing both 'boss' and 'stairs_room' -- cannot backfill stairs_room"
+        raise ValueError(msg)
+    stairs_room = boss["room"] if stairs_room_missing else document["stairs_room"]
+    filled = {
+        **document,
+        "rooms": rooms,
+        "personas": people,
+        "spawns": spawns,
+        "heal_on_kill": document.get("heal_on_kill", curves.HEAL_ON_KILL_DEFAULT),
+        "stairs_room": stairs_room,
+        "respawn_after_s": document.get("respawn_after_s", curves.RESPAWN_AFTER_S_DEFAULT),
+        "events": document.get("events", []),
+    }
+    if has_boss:
+        filled["boss"] = boss
+    return filled, True, delta
 
 
 async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:

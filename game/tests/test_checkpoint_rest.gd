@@ -11,6 +11,8 @@ const NPC_ID := "npc:persona:0:0"
 const HURT_HP := 40.0
 const HURT_STAMINA := 5.0
 const HURT_WILL := 10.0
+const RESPAWN_HP_MAX := 44
+const RESPAWN_STRIKE_POWER := 6
 
 var _arena: Arena
 var _player: PlayerActor
@@ -130,6 +132,26 @@ func test_resting_respawns_dead_floor_hostiles_from_the_document() -> void:
 		assert_bool(_arena.floor_state.is_spawn_dead(_arena.floor_index, HOSTILE_ID))
 		. override_failure_message("a respawned hostile still reads as dead to a later rebuild")
 		. is_false()
+	)
+
+
+## D-FODDER survives a rest: a hostile stood back up carries the spawn entry's
+## own toughness, not `Actor`'s defaults. A rebuild that dropped it would make
+## the floor quietly harder every time the player rested.
+func test_a_respawned_hostile_carries_the_spawn_entrys_toughness() -> void:
+	_checkpoint.touch(_player)
+	var hostile := _arena.actor_for_id(HOSTILE_ID)
+	assert_float(hostile.hp_max).is_equal_approx(float(RESPAWN_HP_MAX), 0.001)
+	hostile.take_damage(hostile.hp_max * 2.0, "player:rested")
+
+	_checkpoint.touch(_player)
+
+	var standing := _arena.actor_for_id(HOSTILE_ID)
+	assert_object(standing).is_not_null()
+	assert_float(standing.hp_max).is_equal_approx(float(RESPAWN_HP_MAX), 0.001)
+	assert_float(standing.hp).is_equal_approx(float(RESPAWN_HP_MAX), 0.001)
+	assert_float(standing.verb_controller.verb_params.strike.power).is_equal_approx(
+		float(RESPAWN_STRIKE_POWER), 0.001
 	)
 
 
@@ -323,7 +345,13 @@ func _floor_doc() -> Dictionary:
 			{"id": "room:1", "kind": "boss", "depth": 1, "w": 12, "h": 8},
 		],
 		"edges": [["room:0", "room:1"]],
-		"spawns": [TestSupport.make_hostile_spawn(), _persona_spawn("persona:0:0")],
+		# Toughness unlike `Actor`'s defaults, so a rebuild that ignored the
+		# document would be visible rather than coincidentally right (D-FODDER).
+		"spawns":
+		[
+			TestSupport.make_hostile_spawn("room:0", 0, 1, RESPAWN_HP_MAX, RESPAWN_STRIKE_POWER),
+			_persona_spawn("persona:0:0"),
+		],
 		"personas": [TestSupport.make_persona("persona:0:0", "Oreni")],
 		"rumors": [],
 		"boss":

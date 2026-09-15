@@ -121,7 +121,9 @@ func test_the_sandbox_cap_still_embeds_every_generated_room() -> void:
 
 	assert_int(doc["rooms"].size()).is_equal(26)
 	assert_int(built["room_rects"].size()).is_equal(doc["rooms"].size())
-	assert_bool(built["room_centers"].has(doc["boss"]["room"])).is_true()
+	# Keyed on `stairs_room`, which every floor carries: 9999 is off the boss
+	# cadence and has no boss room to look for (D-CADENCE).
+	assert_bool(built["room_centers"].has(String(doc["stairs_room"]))).is_true()
 
 
 func test_generated_floor_is_reproducible_but_a_new_seed_changes_it() -> void:

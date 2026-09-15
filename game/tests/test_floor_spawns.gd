@@ -226,21 +226,217 @@ func test_camera_half_extents_follow_the_live_room_rect() -> void:
 
 
 ## The offline generator has to emit the same shape the oracle does, or a solo
-## run builds a floor the shared validator would reject. S1 ships one flat
-## number per field on every floor; A1 and B1 replace these with the curves.
+## run builds a floor the shared validator would reject.
 func test_the_local_generator_emits_the_toughness_and_heal_fields_the_contract_requires() -> void:
-	for floor in [0, 4, 9]:
+	for floor: int in [0, 4, 5, 7, 9, 10, 11]:
 		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
 
 		assert_array(ContractLoader.validate("floor", doc)).is_empty()
 		var spawns: Array = doc["spawns"]
 		assert_bool(spawns.is_empty()).is_false()
 		for spawn in spawns:
-			assert_int(int(spawn["hp_max"])).is_equal(100)
-			assert_int(int(spawn["strike_power"])).is_equal(12)
-		assert_float(float(doc["heal_on_kill"])).is_equal_approx(1.0, 0.001)
-		assert_str(String(doc["stairs_room"])).is_equal(String(doc["boss"]["room"]))
+			assert_int(int(spawn["hp_max"])).is_equal(LocalFloorGenerator.hostile_hp_max(floor))
+			assert_int(int(spawn["strike_power"])).is_equal(
+				LocalFloorGenerator.hostile_strike_power(floor)
+			)
+		assert_float(float(doc["heal_on_kill"])).is_equal_approx(
+			LocalFloorGenerator.heal_on_kill(floor), 0.001
+		)
 		assert_float(float(doc["respawn_after_s"])).is_equal_approx(300.0, 0.001)
+
+
+## D-FODDER: flat and untelegraphed through floor four, ramping to the first
+## boss floor's 100/12 and past it. Pinned as absolute numbers rather than
+## against the curve functions, so a curve rewritten to a different shape is a
+## failure here rather than a test that agrees with whatever it is handed.
+func test_the_toughness_curve_is_flat_through_the_fodder_floors_then_ramps() -> void:
+	for floor: int in range(0, 5):
+		assert_int(LocalFloorGenerator.hostile_hp_max(floor)).is_equal(30)
+		assert_int(LocalFloorGenerator.hostile_strike_power(floor)).is_equal(9)
+		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
+		for spawn in doc["spawns"]:
+			assert_int(int(spawn["telegraph_tier"])).is_equal(0)
+
+	# Mid-ramp. Strike power carries only three points across six floors, so
+	# rounding lands it on 12 a floor early; HP has the range to stay strictly
+	# under until the boss floor. The curve is pinned at its endpoints and
+	# required to never fall, which is the property that matters.
+	assert_int(LocalFloorGenerator.hostile_hp_max(7)).is_greater(30)
+	assert_int(LocalFloorGenerator.hostile_hp_max(7)).is_less(100)
+	assert_int(LocalFloorGenerator.hostile_strike_power(7)).is_greater(9)
+	assert_int(LocalFloorGenerator.hostile_strike_power(7)).is_less(12)
+
+	assert_int(LocalFloorGenerator.hostile_hp_max(10)).is_greater_equal(100)
+	assert_int(LocalFloorGenerator.hostile_strike_power(10)).is_greater_equal(12)
+	assert_int(LocalFloorGenerator.hostile_hp_max(11)).is_greater(100)
+	assert_int(LocalFloorGenerator.hostile_strike_power(11)).is_greater(12)
+
+	for floor: int in range(1, 21):
+		(
+			assert_int(LocalFloorGenerator.hostile_hp_max(floor))
+			. override_failure_message("hp_max fell at floor %d" % floor)
+			. is_greater_equal(LocalFloorGenerator.hostile_hp_max(floor - 1))
+		)
+		(
+			assert_int(LocalFloorGenerator.hostile_strike_power(floor))
+			. override_failure_message("strike_power fell at floor %d" % floor)
+			. is_greater_equal(LocalFloorGenerator.hostile_strike_power(floor - 1))
+		)
+
+
+## D-HEAL: a kill pays the whole bar back while the floors are fodder, half of
+## it once the curve bites, and a quarter on a boss floor.
+func test_the_heal_ramp_pays_less_the_deeper_the_floor() -> void:
+	for floor: int in range(0, 5):
+		assert_float(LocalFloorGenerator.heal_on_kill(floor)).is_equal_approx(1.0, 0.001)
+	for floor: int in [5, 7, 9, 11, 19]:
+		assert_float(LocalFloorGenerator.heal_on_kill(floor)).is_equal_approx(0.5, 0.001)
+	for floor: int in [10, 20, 30]:
+		assert_float(LocalFloorGenerator.heal_on_kill(floor)).is_equal_approx(0.25, 0.001)
+
+
+## D-CADENCE: a boss on every tenth floor from ten on, and nothing but the
+## stairs on the floors between. Floor zero is the first combat floor, not a
+## tenth one, so it never carries a boss.
+func test_only_every_tenth_floor_from_ten_on_carries_a_boss() -> void:
+	for floor: int in range(0, 31):
+		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
+		var expected := floor > 0 and floor % 10 == 0
+
+		assert_array(ContractLoader.validate("floor", doc)).is_empty()
+		(
+			assert_bool(doc.has("boss"))
+			. override_failure_message("floor %d: boss presence is wrong" % floor)
+			. is_equal(expected)
+		)
+		var stairs_room := String(doc["stairs_room"])
+		var kinds: Dictionary = {}
+		for room in doc["rooms"]:
+			kinds[String(room["id"])] = String(room["kind"])
+		(
+			assert_bool(kinds.has(stairs_room))
+			. override_failure_message("floor %d: stairs_room names no room" % floor)
+			. is_true()
+		)
+		assert_str(String(kinds[stairs_room])).is_equal("boss" if expected else "chamber")
+		if expected:
+			assert_str(String(doc["boss"]["room"])).is_equal(stairs_room)
+
+
+## A miniboss is a cadence beat, not a die roll: it lands only on the halfway
+## floors, however many seeds are swept looking for one elsewhere.
+func test_a_miniboss_event_only_appears_on_the_halfway_floors() -> void:
+	for floor: int in range(1, 21):
+		for seed: int in [1, 4242, 99991, 20260915]:
+			var doc := LocalFloorGenerator.build("world-1", floor, seed)
+			for event in doc["events"]:
+				if String(event["kind"]) != "miniboss":
+					continue
+				(
+					assert_int(floor % 10)
+					. override_failure_message(
+						"floor %d seed %d carries a miniboss off the cadence" % [floor, seed]
+					)
+					. is_equal(5)
+				)
+
+
+## Fodder floors run two rooms longer, so the opening of a descent is a place to
+## practise the verbs rather than a corridor.
+func test_the_fodder_floors_run_two_rooms_longer() -> void:
+	for floor: int in range(0, 5):
+		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
+		var expected := LocalFloorGenerator.ROOM_COUNT_BASE + floor / 2 + 2
+		assert_int((doc["rooms"] as Array).size()).is_equal(expected)
+	for floor: int in [5, 6, 8]:
+		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
+		var expected := LocalFloorGenerator.ROOM_COUNT_BASE + floor / 2
+		assert_int((doc["rooms"] as Array).size()).is_equal(expected)
+
+
+## D-FODDER on the dispatch side: what a body can take and what its strike costs
+## come from the spawn entry, not from `Actor`'s defaults. The values are
+## deliberately unlike the defaults, or this passes without anything reading the
+## document at all.
+func test_a_dispatched_hostile_carries_the_spawn_entrys_toughness() -> void:
+	var doc := _fixture("01_basic.json")
+	doc["spawns"] = [TestSupport.make_hostile_spawn("room:1", 0, 1, 55, 7)]
+	_arena.build_floor(doc)
+
+	var hostiles := _enemies_in_room(doc, "room:1")
+	assert_int(hostiles.size()).is_equal(1)
+	var enemy: EnemySquare = hostiles[0]
+	assert_float(enemy.hp_max).is_equal_approx(55.0, 0.001)
+	assert_float(enemy.hp).is_equal_approx(55.0, 0.001)
+	assert_float(enemy.verb_controller.verb_params.strike.power).is_equal_approx(7.0, 0.001)
+
+
+## The ticket's literal acceptance criterion: a fodder body (hp_max=30,
+## strike_power=9) dies in three player strikes, and its own strike needs
+## twelve to kill a fresh player. Driven through real `Actor.take_damage`
+## calls, counted to death, rather than asserting the values landed on the
+## body — every other test in this file would still pass if the damage
+## arithmetic (or a strike verb that never read `verb_params.strike.power`)
+## were broken.
+func test_the_fodder_body_dies_in_three_and_kills_a_fresh_player_in_twelve() -> void:
+	var doc := _fixture("01_basic.json")
+	doc["spawns"] = [TestSupport.make_hostile_spawn("room:1", 0, 1, 30, 9)]
+	_arena.build_floor(doc)
+	var hostiles := _enemies_in_room(doc, "room:1")
+	assert_int(hostiles.size()).is_equal(1)
+	var enemy: EnemySquare = hostiles[0]
+
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(player, true)
+
+	var player_power: float = player.verb_controller.verb_params.strike.power
+	var enemy_power: float = enemy.verb_controller.verb_params.strike.power
+
+	var strikes_to_kill_enemy := 0
+	while enemy.hp > 0.0:
+		enemy.take_damage(player_power, player.actor_id)
+		strikes_to_kill_enemy += 1
+	(
+		assert_int(strikes_to_kill_enemy)
+		. override_failure_message(
+			(
+				"expected 3 player strikes at power %s to kill a %s-hp fodder body, took %d"
+				% [player_power, enemy.hp_max, strikes_to_kill_enemy]
+			)
+		)
+		. is_equal(3)
+	)
+
+	player.hp = player.hp_max
+	var strikes_to_kill_player := 0
+	while player.hp > 0.0:
+		player.take_damage(enemy_power, enemy.actor_id)
+		strikes_to_kill_player += 1
+	(
+		assert_int(strikes_to_kill_player)
+		. override_failure_message(
+			(
+				"expected 12 fodder strikes at power %s to kill a fresh %s-hp player, took %d"
+				% [enemy_power, player.hp_max, strikes_to_kill_player]
+			)
+		)
+		. is_equal(12)
+	)
+
+
+## The stairs stand where `stairs_room` says, on a floor with no boss at all.
+func test_a_bossless_floor_builds_and_puts_the_stairs_in_its_stairs_room() -> void:
+	var doc := _fixture("04_no_boss.json")
+	_arena.build_floor(doc)
+
+	assert_bool(doc.has("boss")).is_false()
+	assert_object(_enemy_with_id(Arena.BOSS_ACTOR_ID)).is_null()
+	var stairs := _arena.find_child("Stairs", true, false) as Stairs
+	assert_object(stairs).is_not_null()
+	var centers: Dictionary = _arena.floor_state.room_centers
+	assert_vector(stairs.position).is_equal_approx(
+		centers[String(doc["stairs_room"])], Vector2.ONE * 0.001
+	)
 
 
 func _fixture(file_name: String) -> Dictionary:

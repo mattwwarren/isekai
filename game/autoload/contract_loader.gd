@@ -605,13 +605,13 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		"spawns",
 		"personas",
 		"rumors",
-		"boss",
 		"checkpoint",
 		"heal_on_kill",
 		"stairs_room",
 		"respawn_after_s",
 	]
-	if not ContractChecks.shape(doc, required, ["events"], where, errors):
+	# `boss` is optional: only a boss floor carries one (D-CADENCE).
+	if not ContractChecks.shape(doc, required, ["boss", "events"], where, errors):
 		return
 	ContractChecks.non_empty_string(doc, "id", where, errors)
 	ContractChecks.non_empty_string(doc, "world", where, errors)

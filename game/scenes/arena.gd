@@ -247,9 +247,11 @@ func build_floor(doc: Dictionary) -> void:
 			floor_state.place_at_entry(child as PlayerActor)
 
 	_dispatch_spawns(doc)
-	var boss: Dictionary = doc["boss"]
-	var boss_room := String(boss["room"])
-	_spawn_boss(_spawn_position_for_room(boss_room, centers.get(boss_room, Vector2.ZERO)), boss)
+	# Only a boss floor has one (D-CADENCE); elsewhere the stairs are the ending.
+	var boss: Dictionary = doc.get("boss", {})
+	if not boss.is_empty():
+		var boss_room := String(boss["room"])
+		_spawn_boss(_spawn_position_for_room(boss_room, centers.get(boss_room, Vector2.ZERO)), boss)
 	_place_triggers(doc, centers)
 	_place_events(doc, centers)
 	corpse_ledger.mount_all(floor_root, floor_index)
@@ -325,19 +327,33 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 			if floor_state.is_spawn_dead(floor_index, full_id):
 				continue
 			if hostile:
-				spawn_enemy(at, int(spawn["telegraph_tier"]), full_id, String(spawn["archetype"]))
+				var enemy := spawn_enemy(
+					at, int(spawn["telegraph_tier"]), full_id, String(spawn["archetype"])
+				)
+				_apply_spawn_toughness(enemy, spawn)
 				continue
 			_spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id, rumor_pool)
 
 
-## `boss.room` and the document's own top-level `checkpoint` field are both
-## required, so both triggers always have a room to stand in. Added under the
-## floor's root rather than the arena, so they are torn down with the geometry
-## they belong to.
+## The entry's own toughness, not `Actor`'s defaults: what a body can take and
+## what its strike costs are the document's call (D-FODDER). `enemy` is null on
+## every non-authority peer, where `spawn_enemy` builds no body at all.
+func _apply_spawn_toughness(enemy: Actor, spawn: Dictionary) -> void:
+	if enemy == null:
+		return
+	enemy.hp_max = float(spawn["hp_max"])
+	enemy.hp = enemy.hp_max
+	enemy.verb_controller.verb_params.strike.power = float(spawn["strike_power"])
+
+
+## The document's own top-level `checkpoint` field is required and `stairs_room`
+## names a room on every floor, boss or not, so both triggers always have a room
+## to stand in. Added under the floor's root rather than the arena, so they are
+## torn down with the geometry they belong to.
 func _place_triggers(doc: Dictionary, centers: Dictionary) -> void:
 	var stairs := Stairs.new()
 	stairs.name = "Stairs"
-	stairs.position = centers.get(doc["boss"]["room"], Vector2.ZERO)
+	stairs.position = centers.get(String(doc["stairs_room"]), Vector2.ZERO)
 	floor_state.floor_root.add_child(stairs)
 
 	var checkpoint_room := String(doc["checkpoint"])

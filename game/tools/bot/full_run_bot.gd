@@ -42,7 +42,7 @@ var _target_index := 0
 var _route: Array[String] = []
 var _route_index := 0
 var _bot_room_id := ""
-var _boss_room_id := ""
+var _stairs_room_id := ""
 var _cleared_floors: Dictionary = {}
 var _floors_cleared := 0
 var _final_clear_floor := -1
@@ -132,7 +132,7 @@ func _play_frame() -> void:
 		return
 	if _floors_cleared >= floors_to_clear:
 		# A clear is not the end of the playable path: make the bot actually
-		# reach the boss-room exit so the integration run covers stairs and floor
+		# reach the stairs room so the integration run covers stairs and floor
 		# loading too. If the trigger already loaded the next floor, the clear has
 		# necessarily completed its descent and the bounded run can finish.
 		if _arena.floor_index != _final_clear_floor:
@@ -167,13 +167,17 @@ static func room_route(
 	return _bfs(_room_adjacency(floor_doc, room_centers, false), start_id, goal_id)
 
 
-## The policy visits the entry, every non-boss room in document order, then the
-## boss. Walking every room is intentionally a little wasteful: it verifies
-## that a generated floor's graph, corridors, spawns, events and ending are all
-## reachable without embedding a second list of expected rooms in CI.
+## The policy visits the entry, every other room in document order, then the
+## stairs room last. Walking every room is intentionally a little wasteful: it
+## verifies that a generated floor's graph, corridors, spawns, events and ending
+## are all reachable without embedding a second list of expected rooms in CI.
+##
+## Keyed on `stairs_room` rather than the boss, which only a boss floor has
+## (D-CADENCE) — the stairs are on every floor, and they are the ending the walk
+## is actually checking is reachable.
 static func run_room_ids(floor_doc: Dictionary) -> Array[String]:
 	var entry_id := ""
-	var boss_id := String((floor_doc.get("boss", {}) as Dictionary).get("room", ""))
+	var stairs_id := String(floor_doc.get("stairs_room", ""))
 	var ordinary: Array[String] = []
 	for room: Dictionary in floor_doc.get("rooms", []):
 		var room_id := String(room.get("id", ""))
@@ -181,14 +185,14 @@ static func run_room_ids(floor_doc: Dictionary) -> Array[String]:
 			continue
 		if String(room.get("kind", "")) == FloorState.ENTRY_ROOM_KIND:
 			entry_id = room_id
-		elif room_id != boss_id:
+		elif room_id != stairs_id:
 			ordinary.append(room_id)
 	var result: Array[String] = []
 	if not entry_id.is_empty():
 		result.append(entry_id)
 	result.append_array(ordinary)
-	if not boss_id.is_empty() and not result.has(boss_id):
-		result.append(boss_id)
+	if not stairs_id.is_empty() and not result.has(stairs_id):
+		result.append(stairs_id)
 	return result
 
 
@@ -220,9 +224,7 @@ static func preferred_choice(choices: Array, points: int, embers: int) -> String
 
 func _begin_floor() -> void:
 	_last_floor = _arena.floor_index
-	_boss_room_id = String(
-		(_arena.floor_state.floor_doc.get("boss", {}) as Dictionary).get("room", "")
-	)
+	_stairs_room_id = String(_arena.floor_state.floor_doc.get("stairs_room", ""))
 	_target_rooms = run_room_ids(_arena.floor_state.floor_doc)
 	_target_index = 0
 	_route.clear()
@@ -231,8 +233,8 @@ func _begin_floor() -> void:
 	_path.append("floor:%d" % _arena.floor_index)
 	print(
 		(
-			"FULL_RUN_FLOOR floor=%d rooms=%d boss=%s"
-			% [_arena.floor_index, _target_rooms.size(), _boss_room_id]
+			"FULL_RUN_FLOOR floor=%d rooms=%d stairs=%s"
+			% [_arena.floor_index, _target_rooms.size(), _stairs_room_id]
 		)
 	)
 	_replan_from_current_position()
@@ -299,17 +301,17 @@ func _play_current_floor() -> void:
 
 
 func _walk_to_stairs() -> void:
-	if _boss_room_id.is_empty():
-		_finish(false, "floor-clear-without-boss")
+	if _stairs_room_id.is_empty():
+		_finish(false, "floor-clear-without-stairs-room")
 		return
-	if _route.is_empty() or String(_route.back()) != _boss_room_id:
-		_set_route_to(_boss_room_id)
+	if _route.is_empty() or String(_route.back()) != _stairs_room_id:
+		_set_route_to(_stairs_room_id)
 		if _route.is_empty():
-			_finish(false, "no-stairs-route:%s" % _boss_room_id)
+			_finish(false, "no-stairs-route:%s" % _stairs_room_id)
 			return
 	if not _walk_route():
 		return
-	var stairs_center: Vector2 = _arena.floor_state.room_centers.get(_boss_room_id, Vector2.ZERO)
+	var stairs_center: Vector2 = _arena.floor_state.room_centers.get(_stairs_room_id, Vector2.ZERO)
 	if actor.global_position.distance_to(stairs_center) > TRIGGER_EPSILON_PX:
 		_drive_to(stairs_center)
 	else:

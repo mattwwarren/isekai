@@ -21,10 +21,10 @@ const START_LEVEL := 1
 const DEFEAT_XP_BASE := 50
 const DEFEAT_XP_FLOOR_STEP := 10
 const FLOOR_CLEAR_XP_BASE := 25
-## Share of max HP a player recovers on the first credited defeat of a hostile.
-## 1.0 is the playtest setting: floor-one enemies trade blow for blow and there
-## is no other healing yet, so a fight should not carry its wounds into the next.
-## Tune down here once balance work starts; do not bury the number in a caller.
+## Share of max HP a player recovers on the first credited defeat of a hostile,
+## for a floor document that names no `heal_on_kill` of its own — an offline or
+## pre-D-HEAL doc. A real floor carries the number, because how much a kill is
+## worth is what the descent stops paying as it deepens.
 const KILL_HEAL_FRACTION := 1.0
 
 const UPGRADE_DEFS := [
@@ -207,19 +207,21 @@ func _record_hostile_defeat(
 	if gained <= 0:
 		return 0
 	print("progress: gained %d XP for defeating %s" % [gained, actor.actor_id])
-	_heal_victor(victor)
+	_heal_victor(victor, arena)
 	arena._sync_run_state_to_all_players()
 	arena.run_level_up._present_level_up_screens()
 	return gained
 
 
-## The kill heals its author. Paid from the same once-per-defeat ledger as the
-## XP so a replicated death cannot heal twice, and only a player benefits: an
-## enemy finishing an NPC is not a kill the run rewards.
-func _heal_victor(victor: Actor) -> void:
+## The kill heals its author, by the share the floor itself sets (D-HEAL). Paid
+## from the same once-per-defeat ledger as the XP so a replicated death cannot
+## heal twice, and only a player benefits: an enemy finishing an NPC is not a
+## kill the run rewards.
+func _heal_victor(victor: Actor, arena: Arena) -> void:
 	if not victor is PlayerActor or victor.hp_max <= 0.0:
 		return
-	var restored := minf(victor.hp_max, victor.hp + victor.hp_max * KILL_HEAL_FRACTION)
+	var fraction := float(arena.floor_state.floor_doc.get("heal_on_kill", KILL_HEAL_FRACTION))
+	var restored := minf(victor.hp_max, victor.hp + victor.hp_max * fraction)
 	if restored <= victor.hp:
 		return
 	victor.hp = restored

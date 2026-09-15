@@ -27,7 +27,7 @@
     },
     {
       "id": "room:3",
-      "kind": "boss",
+      "kind": "chamber",
       "depth": 2,
       "w": 12,
       "h": 10
@@ -55,8 +55,8 @@
       "telegraph_tier": 0,
       "count": 1,
       "persona_id": null,
-      "hp_max": 100,
-      "strike_power": 12
+      "hp_max": 30,
+      "strike_power": 9
     },
     {
       "room": "room:0",
@@ -65,19 +65,12 @@
       "telegraph_tier": 0,
       "count": 1,
       "persona_id": null,
-      "hp_max": 100,
-      "strike_power": 12
+      "hp_max": 30,
+      "strike_power": 9
     }
   ],
   "personas": [],
   "rumors": [],
-  "boss": {
-    "room": "room:3",
-    "archetype": "the-warden",
-    "telegraph_tier": 1,
-    "hp_max": 120,
-    "will_max": 100
-  },
   "checkpoint": "room:2",
   "heal_on_kill": 1.0,
   "stairs_room": "room:3",
