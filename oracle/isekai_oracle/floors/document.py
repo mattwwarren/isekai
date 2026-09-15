@@ -15,9 +15,12 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
     """
     graph = layout.generate_layout(floor, seed)
     hostiles, boss = roster.generate_roster(floor, seed, graph)
-    pool = rumors.generate_rumor_pool(floor, seed, boss.archetype, graph.rooms)
+    # The descent ends at the farthest chamber either way; a boss floor just
+    # has a boss standing in it (D-CADENCE).
+    stairs_room = boss.room if boss is not None else graph.boss_room
+    pool = rumors.generate_rumor_pool(floor, seed, boss.archetype if boss is not None else None, graph.rooms)
     people, persona_spawns = personas.generate_personas(floor, seed, graph.rooms, persona_source, pool)
-    floor_events = events.generate_events(floor, seed, graph)
+    floor_events = events.generate_events(floor, seed, graph, stairs_room)
 
     return Floor(
         id=f"floor:{world}:{floor}",
@@ -31,8 +34,8 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
         rumors=pool,
         boss=boss,
         checkpoint=graph.checkpoint_room,
-        heal_on_kill=curves.HEAL_ON_KILL_DEFAULT,
-        stairs_room=boss.room,
+        heal_on_kill=curves.heal_on_kill(floor),
+        stairs_room=stairs_room,
         respawn_after_s=curves.RESPAWN_AFTER_S_DEFAULT,
         events=floor_events,
     )

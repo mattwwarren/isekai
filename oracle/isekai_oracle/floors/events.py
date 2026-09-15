@@ -6,6 +6,7 @@ import random
 
 from isekai_oracle.contract.common import FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import FloorEvent
+from isekai_oracle.floors import curves
 from isekai_oracle.floors.layout import Layout
 
 EVENT_SALT = 0x61B
@@ -30,24 +31,29 @@ _COPY = {
 }
 
 
-def generate_events(floor: int, seed: int, graph: Layout) -> list[FloorEvent]:
+def generate_events(floor: int, seed: int, graph: Layout, stairs_room: str) -> list[FloorEvent]:
     """Put one or two deterministic opportunities on deeper floors.
 
-    The boss and entry rooms are never selected. The checkpoint is legal, and
-    deliberately remains a useful risk/reward stop rather than a room that is
-    only a teleport marker.
+    The entry room and the stairs room are never selected: the way down is
+    never also a shop, a fire or a fight. Naming ``stairs_room`` by id rather
+    than by kind is what makes that true off a boss floor too, where the room
+    holding the stairs is an ordinary chamber (D-CADENCE). The checkpoint is
+    legal, and deliberately remains a useful risk/reward stop rather than a
+    room that is only a teleport marker.
     """
     if floor <= 0:
         return []
 
     rng = random.Random(seed ^ floor ^ EVENT_SALT)
-    candidates = [room for room in graph.rooms if room.kind is not RoomKind.ENTRY and room.kind is not RoomKind.BOSS]
+    candidates = [room for room in graph.rooms if room.kind is not RoomKind.ENTRY and room.id != stairs_room]
     if not candidates:
         return []
 
     count = min(2, 1 + floor // 8)
     selected = rng.sample(candidates, min(count, len(candidates)))
-    kinds = list(FloorEventKind)
+    # A miniboss is a cadence beat, not a die roll: it can only land on the
+    # halfway floors D-CADENCE names.
+    kinds = [kind for kind in FloorEventKind if kind is not FloorEventKind.MINIBOSS or curves.is_miniboss_floor(floor)]
     events: list[FloorEvent] = []
     for index, room in enumerate(selected):
         kind = rng.choice(kinds)

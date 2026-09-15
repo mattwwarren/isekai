@@ -75,6 +75,29 @@ def test_a_persona_rumor_names_a_room_that_exists_on_this_floor(floor: int) -> N
             assert named_room in room_ids
 
 
+@pytest.mark.parametrize("floor", [0, 4, 7, 17])
+def test_a_bossless_floor_gets_the_no_boss_floor_rumor_template(floor: int) -> None:
+    """Most floors carry no boss (D-CADENCE), and a rumor naming one would name nothing."""
+    graph = layout.generate_layout(floor, SEED)
+
+    pool = rumors.generate_rumor_pool(floor, SEED, None, graph.rooms)
+
+    about_floor = [rumor for rumor in pool if rumor.about is RumorAbout.FLOOR]
+    assert about_floor
+    for rumor in about_floor:
+        assert rumor.text == rumors.FLOOR_TEMPLATE_NO_BOSS.format(n=floor)
+        assert rumor.subject == str(floor)
+
+
+def test_a_bossless_pool_still_carries_both_rumor_categories() -> None:
+    graph = layout.generate_layout(7, SEED)
+
+    pool = rumors.generate_rumor_pool(7, SEED, None, graph.rooms)
+
+    assert {rumor.about for rumor in pool} == {RumorAbout.FLOOR, RumorAbout.PERSONA}
+    assert len(pool) == curves.rumor_count(7)
+
+
 class TestAssignPersonaRumors:
     PERSONA_IDS: ClassVar[list[str]] = ["persona:4:0", "persona:4:1", "persona:4:2"]
 
