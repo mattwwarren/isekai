@@ -14,7 +14,7 @@ def observation(
     *,
     round_index: int = 0,
     telegraphed: bool = False,
-    stamina: float = FULL_POOL,
+    mana: float = FULL_POOL,
     observed: bool = False,
     social_uses: int = 0,
 ) -> policies.FightObservation:
@@ -22,7 +22,7 @@ def observation(
     return policies.FightObservation(
         round_index=round_index,
         telegraphed=telegraphed,
-        stamina=stamina,
+        mana=mana,
         player_hp=FULL_POOL,
         enemy_hp=FULL_POOL,
         enemy_will=FULL_POOL,

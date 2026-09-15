@@ -19,7 +19,7 @@ class FightObservation:
 
     round_index: int
     telegraphed: bool
-    stamina: float
+    mana: float
     player_hp: float
     enemy_hp: float
     enemy_will: float
