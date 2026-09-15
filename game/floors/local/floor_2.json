@@ -28,7 +28,7 @@
     },
     {
       "id": "room:3",
-      "kind": "boss",
+      "kind": "chamber",
       "depth": 2,
       "w": 12,
       "h": 10
@@ -53,11 +53,11 @@
       "room": "room:1",
       "actor_kind": "hostile",
       "archetype": "husk",
-      "telegraph_tier": 1,
+      "telegraph_tier": 0,
       "count": 1,
       "persona_id": null,
-      "hp_max": 100,
-      "strike_power": 12
+      "hp_max": 30,
+      "strike_power": 9
     },
     {
       "room": "room:1",
@@ -66,8 +66,8 @@
       "telegraph_tier": 0,
       "count": 1,
       "persona_id": "persona:world-1:4:0",
-      "hp_max": 100,
-      "strike_power": 12
+      "hp_max": 30,
+      "strike_power": 9
     },
     {
       "room": "room:2",
@@ -76,8 +76,8 @@
       "telegraph_tier": 0,
       "count": 1,
       "persona_id": "persona:world-1:4:1",
-      "hp_max": 100,
-      "strike_power": 12
+      "hp_max": 30,
+      "strike_power": 9
     }
   ],
   "personas": [
@@ -121,13 +121,6 @@
       "text": "Vess keeps a door in room:2 closed"
     }
   ],
-  "boss": {
-    "room": "room:3",
-    "archetype": "the-warden",
-    "telegraph_tier": 2,
-    "hp_max": 280,
-    "will_max": 180
-  },
   "checkpoint": "room:2",
   "heal_on_kill": 1.0,
   "stairs_room": "room:3"

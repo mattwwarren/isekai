@@ -6,9 +6,11 @@ extends RefCounted
 ## The oracle remains the authority when `--oracle` is supplied. This small
 ## generator exists so a local run does not hit a hard wall at floor 2 while
 ## someone is tuning the verbs. It follows the oracle's important guarantees:
-## one connected room graph, seeded geometry, increasing roster pressure and a
-## boss every floor. It is intentionally data-first: Arena still only builds a
-## validated floor document and never makes layout decisions itself.
+## one connected room graph, seeded geometry, increasing roster pressure, and
+## the boss cadence of D-CADENCE -- a boss every tenth floor, a miniboss event
+## halfway between, and nothing but the stairs on the floors in between. It is
+## intentionally data-first: Arena still only builds a validated floor document
+## and never makes layout decisions itself.
 
 const TILE_PX := 32
 const LAYOUT_SALT := 0x10F
@@ -19,12 +21,27 @@ const EXTRA_EDGES_MAX := 4
 const HOSTILES_PER_ROOM_MAX := 8
 const TELEGRAPH_TIER_MAX := 5
 
-## Flat stand-ins matching the oracle's own S1 defaults, not curves: the fields
-## exist so nothing downstream has to guess, and every floor gets today's
-## behaviour until A1 brings the per-floor curves and B1 the heal ramp.
-const SPAWN_HP_MAX := 100
-const SPAWN_STRIKE_POWER := 12
-const HEAL_ON_KILL := 1.0
+## The boss cadence (D-CADENCE): a boss lands on every tenth floor from ten on,
+## a miniboss event on the fives between. Floor zero is never a boss floor.
+const BOSS_FLOOR_INTERVAL := 10
+const MINIBOSS_FLOOR_OFFSET := 5
+
+## The toughness curve (D-FODDER). The opening floors are deliberately soft --
+## flat, telegraph-free, and two rooms longer, so a new descent is a place to
+## learn the verbs rather than a wall. From floor five the curve ramps to the
+## first boss floor's 100/12 and keeps climbing at the same slope past it.
+const FODDER_FLOOR_MAX := 4
+const FODDER_HP_MAX := 30
+const FODDER_STRIKE_POWER := 9
+const FODDER_EXTRA_ROOMS := 2
+const HP_MAX_PER_FLOOR := 70.0 / 6.0
+const STRIKE_POWER_PER_FLOOR := 3.0 / 6.0
+
+## The heal ramp (D-HEAL): a kill restores the whole bar while the floors are
+## fodder, half of it once the curve bites, and a quarter on a boss floor.
+const HEAL_ON_KILL_FODDER := 1.0
+const HEAL_ON_KILL_DEEP := 0.5
+const HEAL_ON_KILL_BOSS := 0.25
 
 const HOSTILE_ARCHETYPES := [
 	"husk",
@@ -40,7 +57,8 @@ const BOSS_ARCHETYPES := [
 	"the-first-descender",
 	"the-kennel-master",
 ]
-const EVENT_KINDS := ["shop", "firepit", "social", "miniboss"]
+const EVENT_KINDS := ["shop", "firepit", "social"]
+const MINIBOSS_EVENT_KIND := "miniboss"
 const EVENT_COPY := {
 	"shop":
 	{
@@ -79,9 +97,42 @@ static func seed_for_world(world: String) -> int:
 	return value
 
 
+## Whether `floor` ends in a boss (D-CADENCE). Floor numbering is literal, and
+## floor zero is the first combat floor rather than a tenth one.
+static func is_boss_floor(floor: int) -> bool:
+	return floor > 0 and floor % BOSS_FLOOR_INTERVAL == 0
+
+
+## Whether `floor` is the halfway mark that may carry a miniboss event.
+static func is_miniboss_floor(floor: int) -> bool:
+	return floor % BOSS_FLOOR_INTERVAL == MINIBOSS_FLOOR_OFFSET
+
+
+## How much damage an ordinary hostile on `floor` takes before it falls (D-FODDER).
+static func hostile_hp_max(floor: int) -> int:
+	return FODDER_HP_MAX + roundi(HP_MAX_PER_FLOOR * maxi(0, floor - FODDER_FLOOR_MAX))
+
+
+## What one ordinary hostile's strike takes off the player on `floor` (D-FODDER).
+static func hostile_strike_power(floor: int) -> int:
+	return FODDER_STRIKE_POWER + roundi(STRIKE_POWER_PER_FLOOR * maxi(0, floor - FODDER_FLOOR_MAX))
+
+
+## The share of max HP a credited kill restores on `floor` (D-HEAL).
+static func heal_on_kill(floor: int) -> float:
+	if floor <= FODDER_FLOOR_MAX:
+		return HEAL_ON_KILL_FODDER
+	return HEAL_ON_KILL_BOSS if is_boss_floor(floor) else HEAL_ON_KILL_DEEP
+
+
 static func build(world: String, floor: int, seed: int) -> Dictionary:
+	var boss_floor := is_boss_floor(floor)
+	var fodder_floor := floor <= FODDER_FLOOR_MAX
 	var layout_rng := _rng(seed, floor, LAYOUT_SALT)
-	var room_count := mini(ROOM_COUNT_BASE + floor / 2, ROOM_COUNT_MAX)
+	var wanted_rooms := ROOM_COUNT_BASE + floor / 2
+	if fodder_floor:
+		wanted_rooms += FODDER_EXTRA_ROOMS
+	var room_count := mini(wanted_rooms, ROOM_COUNT_MAX)
 	var room_ids: Array[String] = []
 	for index in room_count:
 		room_ids.append("room:%d" % index)
@@ -105,15 +156,18 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 		edges.append(edge)
 		wanted_loops -= 1
 
+	# The room farthest from the entry is where the descent ends, boss or not:
+	# the boss room on a boss floor, an ordinary chamber with the stairs in it
+	# everywhere else (D-CADENCE).
 	var depths := _depths(room_ids, edges)
-	var boss_room := room_ids[1]
+	var stairs_room := room_ids[1]
 	for room_id in room_ids.slice(1):
-		if int(depths[room_id]) >= int(depths[boss_room]):
-			boss_room = room_id
+		if int(depths[room_id]) >= int(depths[stairs_room]):
+			stairs_room = room_id
 
 	var checkpoint_candidates: Array[String] = []
 	for room_id in room_ids.slice(1):
-		if room_id != boss_room:
+		if room_id != stairs_room:
 			checkpoint_candidates.append(room_id)
 	var checkpoint_index := layout_rng.randi_range(0, checkpoint_candidates.size() - 1)
 	var checkpoint_room: String = checkpoint_candidates[checkpoint_index]
@@ -123,7 +177,7 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 		var kind := "chamber"
 		if room_id == room_ids[0]:
 			kind = "entry"
-		elif room_id == boss_room:
+		elif room_id == stairs_room and boss_floor:
 			kind = "boss"
 		elif room_id == checkpoint_room:
 			kind = "checkpoint"
@@ -141,8 +195,11 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 			)
 		)
 
-	var tier := mini(floor / 3, TELEGRAPH_TIER_MAX)
+	# Fodder floors read flat and untelegraphed: the tells arrive with the curve.
+	var tier := 0 if fodder_floor else mini(floor / 3, TELEGRAPH_TIER_MAX)
 	var count := mini(1 + floor / 5, HOSTILES_PER_ROOM_MAX)
+	var hp_max := hostile_hp_max(floor)
+	var strike_power := hostile_strike_power(floor)
 	var roster_rng := _rng(seed, floor, 0x2C3)
 	var spawns: Array = []
 	for room in rooms:
@@ -159,13 +216,13 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 					"telegraph_tier": tier,
 					"count": count,
 					"persona_id": null,
-					"hp_max": SPAWN_HP_MAX,
-					"strike_power": SPAWN_STRIKE_POWER,
+					"hp_max": hp_max,
+					"strike_power": strike_power,
 				}
 			)
 		)
 
-	var event_result := _events(world, floor, seed, rooms, boss_room)
+	var event_result := _events(world, floor, seed, rooms, stairs_room)
 	for event in event_result:
 		if event["kind"] == "social":
 			(
@@ -178,14 +235,13 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 						"telegraph_tier": 0,
 						"count": 1,
 						"persona_id": null,
-						"hp_max": SPAWN_HP_MAX,
-						"strike_power": SPAWN_STRIKE_POWER,
+						"hp_max": hp_max,
+						"strike_power": strike_power,
 					}
 				)
 			)
 
-	var boss_rng := _rng(seed, floor, 0x2C3 + 1)
-	return {
+	var doc := {
 		"id": "floor:%s:%d" % [world, floor],
 		"world": world,
 		"floor": floor,
@@ -195,29 +251,40 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 		"spawns": spawns,
 		"personas": [],
 		"rumors": [],
-		"boss":
-		{
-			"room": boss_room,
+		"checkpoint": checkpoint_room,
+		"heal_on_kill": heal_on_kill(floor),
+		"stairs_room": stairs_room,
+		"events": event_result,
+	}
+	# Off the cadence the key is absent rather than empty: a floor without a
+	# boss has none, and the stairs are the whole of what waits at the bottom.
+	if boss_floor:
+		var boss_rng := _rng(seed, floor, 0x2C3 + 1)
+		doc["boss"] = {
+			"room": stairs_room,
 			"archetype": BOSS_ARCHETYPES[boss_rng.randi_range(0, BOSS_ARCHETYPES.size() - 1)],
 			"telegraph_tier": mini(floor / 3 + 1, TELEGRAPH_TIER_MAX + 1),
 			"hp_max": 120 + floor * 40,
 			"will_max": 100 + floor * 20,
-		},
-		"checkpoint": checkpoint_room,
-		"heal_on_kill": HEAL_ON_KILL,
-		"stairs_room": boss_room,
-		"events": event_result,
-	}
+		}
+	return doc
 
 
-static func _events(world: String, floor: int, seed: int, rooms: Array, boss_room: String) -> Array:
+static func _events(
+	world: String, floor: int, seed: int, rooms: Array, stairs_room: String
+) -> Array:
 	if floor <= 0:
 		return []
 	var rng := _rng(seed, floor, EVENT_SALT)
 	var candidates: Array = []
 	for room in rooms:
-		if room["kind"] != "entry" and room["id"] != boss_room:
+		if room["kind"] != "entry" and room["id"] != stairs_room:
 			candidates.append(room["id"])
+	# A miniboss is a cadence beat, not a die roll: it can only land on the
+	# halfway floors D-CADENCE names.
+	var kinds := EVENT_KINDS.duplicate()
+	if is_miniboss_floor(floor):
+		kinds.append(MINIBOSS_EVENT_KIND)
 	var wanted := mini(1 + floor / 8, 2)
 	var generated: Array = []
 	for index in wanted:
@@ -226,7 +293,7 @@ static func _events(world: String, floor: int, seed: int, rooms: Array, boss_roo
 		var room_index := rng.randi_range(0, candidates.size() - 1)
 		var room_id: String = candidates[room_index]
 		candidates.remove_at(room_index)
-		var kind: String = EVENT_KINDS[rng.randi_range(0, EVENT_KINDS.size() - 1)]
+		var kind: String = kinds[rng.randi_range(0, kinds.size() - 1)]
 		var copy: Dictionary = EVENT_COPY[kind]
 		(
 			generated
