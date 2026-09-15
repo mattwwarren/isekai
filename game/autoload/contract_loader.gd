@@ -591,6 +591,8 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		"rumors",
 		"boss",
 		"checkpoint",
+		"heal_on_kill",
+		"stairs_room",
 	]
 	if not ContractChecks.shape(doc, required, ["events"], where, errors):
 		return
@@ -599,6 +601,10 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 	ContractChecks.integer(doc, "floor", 0.0, where, errors)
 	ContractChecks.integer(doc, "seed", 0.0, where, errors)
 	ContractChecks.non_empty_string(doc, "checkpoint", where, errors)
+	ContractChecks.number(doc, "heal_on_kill", 0.0, 1.0, where, errors)
+	# Checked as a bare room id, exactly like `checkpoint`: neither is verified
+	# against `rooms`, here or in the oracle's own model.
+	ContractChecks.non_empty_string(doc, "stairs_room", where, errors)
 	_validate_rooms(doc, where, errors)
 	_validate_edges(doc, where, errors)
 	_validate_spawns(doc, where, errors)
@@ -655,7 +661,16 @@ func _validate_spawns(doc: Dictionary, where: String, errors: Array) -> void:
 	if typeof(spawns) != TYPE_ARRAY:
 		errors.append("%s.spawns: expected an array" % where)
 		return
-	var required := ["room", "actor_kind", "archetype", "telegraph_tier", "count", "persona_id"]
+	var required := [
+		"room",
+		"actor_kind",
+		"archetype",
+		"telegraph_tier",
+		"count",
+		"persona_id",
+		"hp_max",
+		"strike_power",
+	]
 	for index in spawns.size():
 		var spawn_where := "%s.spawns[%d]" % [where, index]
 		var spawn: Variant = spawns[index]
@@ -666,6 +681,8 @@ func _validate_spawns(doc: Dictionary, where: String, errors: Array) -> void:
 		ContractChecks.non_empty_string(spawn, "archetype", spawn_where, errors)
 		ContractChecks.integer(spawn, "telegraph_tier", 0.0, spawn_where, errors)
 		ContractChecks.integer(spawn, "count", 1.0, spawn_where, errors)
+		ContractChecks.integer(spawn, "hp_max", 0.0, spawn_where, errors)
+		ContractChecks.integer(spawn, "strike_power", 0.0, spawn_where, errors)
 		# Null is the ordinary case: only a persona's own spawn names one.
 		if spawn.has("persona_id") and spawn["persona_id"] != null:
 			ContractChecks.non_empty_string(spawn, "persona_id", spawn_where, errors)
@@ -899,11 +916,48 @@ func _validate_link_rest(payload: Variant, where: String, errors: Array) -> void
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
 
 
-## The named floor's document has moved; re-read it (C4).
+## The named floor's document has moved; re-read it (C4). `vitals` and `verbs`
+## ride along when the credit engine has grown something on the player — not
+## floor state, and the one thing on this frame a re-fetch could not recover.
 func _validate_link_refresh(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["floor"], [], where, errors):
+	if not ContractChecks.shape(payload, ["floor"], ["vitals", "verbs"], where, errors):
 		return
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
+	if payload.has("vitals"):
+		_validate_vitals(payload["vitals"], "%s.vitals" % where, errors)
+	if payload.has("verbs"):
+		_validate_verb_modifiers(payload["verbs"], "%s.verbs" % where, errors)
+
+
+## Grown pools as bonuses over the player's starting numbers (D-VITALS). All
+## three are required together: a payload naming only what moved could not be
+## told apart from one reporting a zero.
+func _validate_vitals(vitals: Variant, where: String, errors: Array) -> void:
+	var required := ["hp_max_bonus", "will_max_bonus", "mana_max_bonus"]
+	if not ContractChecks.shape(vitals, required, [], where, errors):
+		return
+	for key in required:
+		ContractChecks.number(vitals, key, 0.0, INF, where, errors)
+
+
+## Per-verb offsets onto VerbSpec's five columns. Every column is optional and
+## unbounded in both directions — a modifier that lowers a cost is as ordinary
+## as one that raises a power.
+func _validate_verb_modifiers(verbs: Variant, where: String, errors: Array) -> void:
+	if typeof(verbs) != TYPE_DICTIONARY:
+		errors.append("%s: expected an object" % where)
+		return
+	var columns := ["cost", "window_ms", "range", "cooldown_ms", "power"]
+	for verb in verbs.keys():
+		if not verb in _verbs:
+			errors.append("%s: %s is not a verb" % [where, str(verb)])
+			continue
+		var verb_where := "%s.%s" % [where, str(verb)]
+		var modifier: Variant = verbs[verb]
+		if not ContractChecks.shape(modifier, [], columns, verb_where, errors):
+			continue
+		for column in columns:
+			ContractChecks.number(modifier, column, -INF, INF, verb_where, errors)
 
 
 func _validate_link_ack(payload: Variant, where: String, errors: Array) -> void:
