@@ -12,6 +12,9 @@ mana params; the telegraph table mirrors
 ``game/resources/telegraph_params.gd``. D-SPLIT keeps the two runtimes
 independent on purpose, so these are a deliberate copy, not a shared file --
 retuning either side means retuning both.
+
+Mana never regenerates on its own (D-MANA) -- meditation is the only refill,
+and that lives outside this stat-level sim entirely.
 """
 
 from __future__ import annotations
@@ -24,18 +27,7 @@ from isekai_oracle.contract.common import EffectOp
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 
 ROUND_MS = 500
-"""How much game time one simulated round stands for; regen is prorated to it."""
-
-MS_PER_SECOND = 1000.0
-
-MANA_REGEN_PER_SECOND = 18.0
-"""What the round loop trickles back into the pool each second.
-
-A module constant rather than a ``PLAYER_STATS`` entry because ``resource.mana.regen``
-is not a legal target path: mana has no regen leg (D-MANA), so no skill can move
-this number and it has no business sitting in a table of stats skills address.
-The rate itself is unchanged -- retuning it is A4's, alongside the red.
-"""
+"""How much game time one simulated round stands for."""
 
 PLAYER_STATS: Mapping[str, float] = MappingProxyType(
     {
@@ -91,10 +83,6 @@ def enemy_power(tier: int) -> float:
 def telegraph_ms(tier: int) -> int:
     """Out-of-range tiers clamp rather than fail, matching ``TelegraphParams.ms_for_tier``."""
     return TELEGRAPH_TIER_MS[min(max(tier, 0), len(TELEGRAPH_TIER_MS) - 1)]
-
-
-def regen_per_round() -> float:
-    return MANA_REGEN_PER_SECOND * ROUND_MS / MS_PER_SECOND
 
 
 def apply_effects(effects: Sequence[Effect] | None) -> dict[str, float]:

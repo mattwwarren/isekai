@@ -15,15 +15,10 @@ def test_base_block_mirrors_the_game_defaults() -> None:
     assert stats.PLAYER_STATS["verb.persuade.power"] == 10.0
     assert stats.PLAYER_STATS["verb.intimidate.power"] == 14.0
     assert stats.PLAYER_STATS["resource.mana.max"] == 100.0
-    assert stats.MANA_REGEN_PER_SECOND == 18.0
 
 
 def test_every_base_path_is_a_legal_contract_target_path() -> None:
     assert set(stats.PLAYER_STATS) <= TARGET_PATHS
-
-
-def test_regen_is_prorated_to_the_round_slice() -> None:
-    assert stats.regen_per_round() == 18.0 * stats.ROUND_MS / 1000.0
 
 
 @pytest.mark.parametrize(
