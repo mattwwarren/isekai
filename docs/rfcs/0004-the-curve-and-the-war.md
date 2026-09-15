@@ -211,14 +211,14 @@ control feels like for a player and never when it happens.
 | 0 (contract) | S1 — spawn toughness and floor heal fields; S2 — mana, the red, meditation, ascent | | |
 | 1 | A1 — fodder curves and boss cadence; A4 — mana and the red in the oracle | B1 — apply toughness, cadence, heal from the document; B4 — mana and the red in the game | C1 — the war paragraph |
 | 2 | A2 — vitality, resolve, mana credit; refresh vitals | B2 — apply vitals on refresh; B5 — meditation, stairs up, floor respawn | |
-| 3 | A3 — verb modifiers over refresh | B3 — apply verb modifiers | |
+| 3 | S3 — attributes and backlashes over refresh; A3 — verb modifiers over refresh | B3 — apply verb modifiers | |
 | 4 | A5 — attributes over refresh, con and luck credit | B6 — attribute-governed red odds | |
 | 5 | A6 — invented backlashes | B7 — draw backlashes from the invented pool | |
 
 ## Resolved decisions
 
 - **D-FODDER — Ordinary hostiles are weaker than the player until depth catches up.** A spawn entry carries `hp_max` and `strike_power`. Floors one to four: 30 HP, strike 9, telegraph tier zero. Curves reach the player's starting 100 and 12 near floor ten and exceed them after. The player's own starting numbers do not change.
-- **D-CADENCE — Bosses every ten floors, minibosses on the fives.** Boss rooms and boss entries exist only on floors divisible by ten. Miniboss events roll only on floors that are five modulo ten. Every other floor's stairs open on an ordinary clear. The first four floors get two extra rooms each.
+- **D-CADENCE — Bosses every ten floors, minibosses on the fives.** Boss rooms and boss entries exist only on floors divisible by ten. Miniboss events roll only on floors that are five modulo ten. Every other floor's stairs open on an ordinary clear. The floor document's required `stairs_room` names where the stairs down stand: the boss room on boss floors, the chamber farthest from the entry elsewhere. The first four floors get two extra rooms each.
 - **D-HEAL — Heal on kill is a floor field.** `heal_on_kill` on the floor document: 1.0 through floor four, 0.5 from floor five, 0.25 on boss floors. `RunState.KILL_HEAL_FRACTION` becomes the offline default only.
 - **D-VITALS — HP, will, and mana grow from use, through the credit engine.** Vitality credits damage taken and survived; resolve credits will damage dealt and taken; dexterity is already derived. They map to `hp_max`, `will_max`, and `mana_max` bonuses through oracle-owned base curves, travel in the refresh frame's `vitals` object, and decay at half the skill rate under D-DEATH.
 - **D-VERBMOD — Verb proficiency reaches the verb.** The refresh frame's `verbs` object carries per-verb parameter modifiers the oracle derives from proficiency. The game applies them on the authority to `VerbParams`; a cost modifier lowers a verb's mana cost. This is the channel D-CREDIT described and never built.
@@ -229,7 +229,7 @@ control feels like for a player and never when it happens.
 - **D-ASCENT — Stairs go up, and left floors refill.** Every floor past the first has stairs up in its entry room, landing at the previous floor's stairs down. Leaving a floor starts the floor document's `respawn_after_s` timer (default 300, tune at hardening); when it fires the roster stands again and the floor is not clear.
 - **D-RED — Any verb can be attempted past empty.** In combat, a verb costing more than the actor's mana is an attempt in the red, rolled on the authority from a draw seeded by the run seed and event sequence. Odds are 1.0 at zero deficit and fall with deficit over `mana_max` (linear to 0.2 at a full pool, tune at hardening); the deficit is capped at one full pool. Success resolves the verb and adds its cost to the deficit; failure resolves nothing and raises exhaustion. The event records the roll.
 - **D-EXHAUST — Exhaustion is continuous and its effects roll in.** Exhaustion is 0 to 100, raised by red failures, cleared by meditation or death. Effects have onset checkpoints, not steps: woozy near 20, steeper odds near 40, dark energy near 60, bodily harm near 80, catastrophe at 100 (tune at hardening). Each red attempt rolls every effect near or past its checkpoint, with odds rising by distance past it. Dark energy surges on a red success and sometimes backfires into a backlash. Catastrophe is reserved for a later RFC and rolls as bodily harm until then.
-- **D-BACKLASH — Losing control is a backlash, and the model invents them.** A backlash lasts a bounded number of turns (or the equivalent seconds in real-time) and does only what the backlash grammar allows: shuffle the turn action panel, substitute one chosen verb for another, drift aim. The contract fixtures carry a canned set the game uses until the last wave and offline after it. In the last wave the oracle invents a per-player pool from recent play off the hot path, validates it against the grammar, and sends it over refresh; the game chooses from it with the seeded draw. No test hits a model (D-LLM).
+- **D-BACKLASH — Losing control is a backlash, and the model invents them.** This extends RFC 0001's D-GEN: the model may invent into the backlash grammar as well as the Effect grammar, and anything outside either is a validation failure. A backlash lasts a bounded number of turns (or the equivalent seconds in real-time) and does only what the backlash grammar allows: shuffle the turn action panel, substitute one chosen verb for another, drift aim. The contract fixtures carry a canned set the game uses until the last wave and offline after it. In the last wave the oracle invents a per-player pool from recent play off the hot path, validates it against the grammar, and sends it over refresh; the game chooses from it with the seeded draw. No test hits a model (D-LLM).
 - **D-ATTR — The red is governed by attributes.** Attributes are absolute and derived from use. `con` (from vitality credit) and `lck` (credited per red roll survived) join `dex`, `str`, `wis`, `cha`. A verb's red odds fall at a slope set by its governing attribute from `GOVERNING_VERBS`, and luck shifts the whole curve. Attributes reach the game in the refresh frame's `attributes` object. Until that wave ships, every verb uses D-RED's single curve.
 
 ## Tickets
@@ -240,10 +240,10 @@ control feels like for a player and never when it happens.
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** none
-- **Context:** The spawn entry in `contract/schema/floor.json` carries no toughness and the floor document carries no heal setting, so nothing downstream can vary either. Add `hp_max` and `strike_power` to the spawn entry and `heal_on_kill` to the floor document, all required, with golden fixtures updated on both sides and the refresh frame's `vitals` and `verbs` objects defined now so waves 2 and 3 do not reopen the schema.
-- **Scope:** D-FODDER, D-HEAL, D-VITALS, D-VERBMOD
+- **Context:** The spawn entry in `contract/schema/floor.json` carries no toughness and the floor document carries no heal setting, so nothing downstream can vary either. Add `hp_max` and `strike_power` to the spawn entry, and `heal_on_kill` and a top-level `stairs_room` (shaped like the existing top-level `checkpoint`) to the floor document, all required, with golden fixtures updated on both sides and the refresh frame's `vitals` and `verbs` objects defined now so waves 2 and 3 do not reopen the schema. Both floor generators (`roster.py`/`layout.py` and `local_floor_generator.gd`) emit the new fields with today's behaviour in the same change (spawn `hp_max` 100 and `strike_power` 12, `heal_on_kill` 1.0, `stairs_room` the boss room) so main stays green; the curves belong to A1 and B1.
+- **Scope:** D-FODDER, D-CADENCE, D-HEAL, D-VITALS, D-VERBMOD
 - **Acceptance:**
-  - `floor.json` spawn entries require integer `hp_max` and `strike_power`; the floor document requires a number `heal_on_kill` in [0, 1].
+  - `floor.json` spawn entries require integer `hp_max` and `strike_power`; the floor document requires a number `heal_on_kill` in [0, 1] and a `stairs_room` naming one of its rooms; floors from both generators validate.
   - `link_message.json`'s refresh payload defines optional `vitals` (`hp_max_bonus`, `will_max_bonus`, `mana_max_bonus`) and `verbs` (per-verb modifier object) with fixtures for present and absent.
   - Every existing floor and refresh fixture is updated and both fixture matrices agree in CI.
 
@@ -253,13 +253,13 @@ control feels like for a player and never when it happens.
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** S1
-- **Context:** Stamina lives in `event.json` (`stamina_pct`, required), `common.json` (`resource.stamina.max`, `resource.stamina.regen`), and `skill.json` (`costs.stamina`); the `rest` link message describes #143's checkpoint rest; attributes are `dex`, `str`, `wis`, `cha`. Rename stamina to mana per D-MANA, add the red roll and continuous exhaustion to event context, add a backlash grammar schema with a canned set, rename `rest` to `meditate`, add `respawn_after_s` to the floor document, add `con` and `lck` to the attribute enum, and define the refresh frame's optional `attributes` object and `backlashes` array now so waves 4 and 5 do not reopen the schema. Update `ARCHITECTURE.md`'s D-SOCIAL restatement and note the supersession in RFC 0001.
-- **Scope:** D-MANA, D-MEDITATE, D-ASCENT, D-RED, D-EXHAUST, D-ATTR, D-BACKLASH
+- **Context:** Stamina lives in `event.json` (`stamina_pct`, required), `common.json` (`resource.stamina.max`, `resource.stamina.regen`), and `skill.json` (`costs.stamina`); the `rest` link message describes #143's checkpoint rest. Rename stamina to mana per D-MANA, add the red roll and continuous exhaustion to event context, add a backlash grammar schema with the canned set B4 draws from, rename `rest` to `meditate`, and add `respawn_after_s` to the floor document. Land the minimal mechanical rename and defaults on both sides in the same change (the game reports its current pool as `mana_pct`, skills cost `costs.mana`, both floor generators emit `respawn_after_s` at 300) so main stays green; behaviour changes belong to A4, B4, and B5. Update `ARCHITECTURE.md`'s D-SOCIAL and D-GEN restatements and note both amendments in RFC 0001.
+- **Scope:** D-MANA, D-MEDITATE, D-ASCENT, D-RED, D-EXHAUST, D-BACKLASH
 - **Acceptance:**
   - No schema, fixture, or contract model contains `stamina`; `mana_pct` accepts [-100, 100]; `resource.mana.max` is an effect target and there is no mana regen target; `costs.mana` replaces `costs.stamina`.
   - Event context carries number `exhaustion` in [0, 100] and an optional `red` object (`deficit_pct`, `chance`, `success`, optional `backlash_id`) with fixtures for a success, a failure, and a backfire.
-  - `backlash.json` defines the grammar (panel shuffle, verb substitution, aim drift, bounded duration) with a canned set in fixtures and invalid fixtures for an unknown operation and an over-long duration; the refresh frame defines an optional `backlashes` array.
-  - `meditate` replaces `rest`, the floor document requires number `respawn_after_s` >= 0, the attribute enum includes `con` and `lck`, the refresh frame defines optional `attributes`, and both fixture matrices agree in CI.
+  - `backlash.json` defines the grammar (panel shuffle, verb substitution, aim drift, bounded duration) with a canned set in fixtures and invalid fixtures for an unknown operation and an over-long duration.
+  - `meditate` replaces `rest`, the floor document requires number `respawn_after_s` >= 0, floors from both generators carry it, and both fixture matrices agree in CI.
 
 ### A1 — Oracle: fodder curves and boss cadence
 
@@ -267,11 +267,11 @@ control feels like for a player and never when it happens.
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** `curves.py` and `roster.py` set tier and pack size by floor and name a boss on every floor; `layout.py` reserves a boss room on every graph. Add `hostile_hp_max(floor)` and `hostile_strike_power(floor)` curves that start at 30 and 9 and cross 100 and 12 near floor ten, emit them on every spawn, make the boss and the boss room conditional on D-CADENCE, roll miniboss events only on miniboss floors, give floors one to four two extra chambers, and emit `heal_on_kill` per D-HEAL.
+- **Context:** `curves.py` and `roster.py` set tier and pack size by floor and name a boss on every floor; `layout.py` reserves a boss room on every graph. Add `hostile_hp_max(floor)` and `hostile_strike_power(floor)` curves that start at 30 and 9 and cross 100 and 12 near floor ten, emit them on every spawn, make the boss and the boss room conditional on D-CADENCE, roll miniboss events only on miniboss floors, give floors one to four two extra chambers, emit `heal_on_kill` per D-HEAL, and emit `stairs_room` per D-CADENCE.
 - **Scope:** D-FODDER, D-CADENCE, D-HEAL
 - **Acceptance:**
   - Generated floors one to four carry spawns at 30 HP and strike 9, tier zero, with two more chambers than the base curve; floor ten's spawns are at or above 100 and 12.
-  - Floors not divisible by ten have no boss entry and no boss room; floors divisible by ten do; minibosses appear only on floors that are five modulo ten.
+  - Floors not divisible by ten have no boss entry and no boss room, and their `stairs_room` is the chamber farthest from the entry; floors divisible by ten have both, with `stairs_room` the boss room; minibosses appear only on floors that are five modulo ten.
   - `heal_on_kill` is 1.0 on floors one to four, 0.5 on five to nine, 0.25 on boss floors; property tests over a seed corpus assert all of the above.
 
 ### B1 — Game: apply toughness, cadence, and heal from the document
@@ -280,7 +280,7 @@ control feels like for a player and never when it happens.
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** `_dispatch_spawns` never sets a hostile's HP or strike power, `stairs.gd` stands at the boss room's centre and gates descent on the boss, and `RunState.KILL_HEAL_FRACTION` is a constant. Apply the spawn entry's `hp_max` and `strike_power` at spawn, place the stairs down in the document's exit room and open them on an ordinary clear when the document has no boss, read `heal_on_kill` from `floor_state.floor_doc` with the constant as the offline default, and mirror D-CADENCE and D-FODDER in `local_floor_generator.gd` so offline floors match live ones.
+- **Context:** `_dispatch_spawns` never sets a hostile's HP or strike power, `stairs.gd` stands at the boss room's centre and gates descent on the boss, and `RunState.KILL_HEAL_FRACTION` is a constant. Apply the spawn entry's `hp_max` and `strike_power` at spawn, place the stairs down in the document's `stairs_room` and open them on an ordinary clear when the document has no boss, read `heal_on_kill` from `floor_state.floor_doc` with the constant as the offline default, and mirror D-CADENCE and D-FODDER in `local_floor_generator.gd` so offline floors match live ones.
 - **Scope:** D-FODDER, D-CADENCE, D-HEAL
 - **Acceptance:**
   - A spawned hostile's `hp_max` and its strike power come from its spawn entry; a fixture floor with 30 and 9 produces a body that dies in three player strikes and needs twelve to kill a fresh player.
@@ -307,7 +307,7 @@ control feels like for a player and never when it happens.
 - **Sprint:** 1
 - **Depends on:** S2, A1
 - **Context:** `balance/stats.py` seeds `resource.stamina.max` 100 and `resource.stamina.regen` 18, `balance/fight.py`'s `RoundState` spends and regenerates stamina per round, and the contract models, clamps, and invention prompt name stamina. Replace it with mana per D-MANA with no regeneration, model attempts in the red and exhaustion per D-RED and D-EXHAUST inside the seeded simulator using the existing injectable draw, and regenerate the recorded prompt fixtures.
-- **Scope:** D-MANA, D-RED, D-EXHAUST
+- **Scope:** D-MANA, D-RED, D-EXHAUST, D-BACKLASH
 - **Acceptance:**
   - No oracle module or test names stamina; `resource.mana.max` is clamped like the other resource targets and a skill costing `costs.mana` validates.
   - The simulator lets a policy act past empty, rolls D-RED's odds against the injected draw, raises exhaustion on failure, rolls each onset per D-EXHAUST including a dark-energy backfire that costs the policy its next turns, and a test pins each branch with a constant draw.
@@ -391,12 +391,25 @@ control feels like for a player and never when it happens.
   - Skill effects and verb modifiers compose in a fixed order documented in the interpreter, and a test pins it.
   - The turn-based and real-time paths both read the modified spec.
 
+### S3 — Contract: attributes and invented backlashes over refresh
+
+- **Epic:** IV
+- **Wave:** 3
+- **Sprint:** 3
+- **Depends on:** S2
+- **Context:** The contract's attribute enum is `dex`, `str`, `wis`, `cha`, and the refresh frame carries neither attributes nor backlashes. Add `con` and `lck` to the attribute enum and define the refresh frame's optional `attributes` object and `backlashes` array (items validated by S2's backlash grammar), with fixtures on both sides, ahead of A5 and A6. Nothing emits either field yet, so main stays green without code changes beyond the models.
+- **Scope:** D-ATTR, D-BACKLASH
+- **Acceptance:**
+  - The attribute enum includes `con` and `lck`, and an effect targeting `attr.con` or `attr.lck` validates and is clamped like the other attributes.
+  - The refresh frame defines optional `attributes` (all six) and `backlashes` (backlash-grammar items) with fixtures for present and absent, and an invalid fixture for a backlash outside the grammar.
+  - Both fixture matrices agree in CI.
+
 ### A5 — Oracle: attributes over refresh, con and luck credit
 
 - **Epic:** IV
 - **Wave:** 4
 - **Sprint:** 4
-- **Depends on:** A2, A4
+- **Depends on:** A2, A4, S3
 - **Context:** `credit.attribute_means` derives `dex`, `str`, `wis`, `cha` from `GOVERNING_VERBS` and only the invention prompt reads them. Derive `con` from vitality credit and credit `lck` on every red roll an actor survives per D-ATTR, persist and decay both like the other credits, and send all six attributes in the refresh frame's `attributes` object.
 - **Scope:** D-ATTR
 - **Acceptance:**
@@ -422,7 +435,7 @@ control feels like for a player and never when it happens.
 - **Epic:** IV
 - **Wave:** 5
 - **Sprint:** 5
-- **Depends on:** S2, A5
+- **Depends on:** S3, A5
 - **Context:** Level-up offers already invent candidate skills on demand off the frame hot path (`invention/service.py`, `link_service.mark_offer_ready`, #141). Invent a small pool of backlashes per player from recent play and attributes the same way, validate each against `backlash.json`'s grammar and bounds, persist the pool, and send it in the refresh frame's `backlashes` array per D-BACKLASH.
 - **Scope:** D-BACKLASH
 - **Acceptance:**
@@ -456,7 +469,7 @@ control feels like for a player and never when it happens.
 - `oracle/isekai_oracle/floors/curves.py:44` — tier, pack size, and boss curves by floor.
 - `oracle/isekai_oracle/floors/roster.py:36` — the roster and the per-floor boss.
 - `oracle/isekai_oracle/balance/fight.py` — the seeded round simulator that spends stamina today.
-- `oracle/isekai_oracle/domain/credit.py:114` — `GOVERNING_VERBS`, the attribute-to-verb map D-ATTR reuses.
+- `oracle/isekai_oracle/domain/credit.py:113` — `GOVERNING_VERBS`, the attribute-to-verb map D-ATTR reuses.
 - `oracle/isekai_oracle/invention/service.py` — on-demand offer invention (#141), the pattern D-BACKLASH reuses.
 - `game/combat/turn_based_combat.gd:13` — `TURN_ACTIONS`, the panel a backlash shuffles.
 - `game/floors/local_floor_generator.gd:10` — the offline generator's "boss every floor".
