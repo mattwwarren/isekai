@@ -57,10 +57,12 @@ The ticket's starting formula for enemy power (together with the starting
 dodge-avoid and strike-hit formulas) saturated the ``dodge_strike`` policy's
 win rate to ~1.0 at tier 0 and ~0.02 at tier 3. This value was tuned jointly
 with ``fight.DODGE_WINDOW_REFERENCE_MS`` and ``fight.strike_hit_chance``'s
-cooldown formula until ``dodge_strike`` produced win rates of 0.971, 0.711,
-0.412, 0.171 across tiers 0-3 (measured: ``fight.simulate(None,
-"dodge_strike", tier=<0..3>, seed=20260906, n=1000)``, pinned in
-``tests/unit/balance/test_calibration.py``).
+cooldown formula against the stamina-regen economy that shipped at the time
+(measured: ``fight.simulate(None, "dodge_strike", tier=<0..3>, seed=20260906,
+n=1000)``). D-MANA/D-RED/D-EXHAUST (#183) removed that regen and added the
+red and exhaustion, which re-measures ``dodge_strike``'s win rate sharply
+lower without retuning this constant -- see the current pin in
+``tests/unit/balance/test_calibration.py``.
 """
 ENEMY_POWER_PER_TIER = 4.0
 ENEMY_POOL = 100.0

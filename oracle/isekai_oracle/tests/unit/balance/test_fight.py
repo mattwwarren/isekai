@@ -270,7 +270,7 @@ def test_a_red_failure_resolves_nothing_and_raises_exhaustion() -> None:
 
 
 def test_exhaustion_never_exceeds_its_maximum() -> None:
-    start = state(mana=-50.0, exhaustion=95.0)
+    start = state(mana=-50.0, exhaustion=fight.EXHAUSTION_MAX - 1.0)
 
     after = fight.resolve_round(start, ARENA, always(0.999), verb=Verb.OBSERVE, telegraphed=False)
 

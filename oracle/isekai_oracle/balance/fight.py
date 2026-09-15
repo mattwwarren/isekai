@@ -1,10 +1,11 @@
 """The abstract 1v1 round loop and the Monte Carlo wrapper over it (D-SIM).
 
-One round is ``stats.ROUND_MS`` of game time: the bot names a verb, stamina
-either pays for it or the round becomes a wait, the verb resolves, any
-telegraphed attack lands or is dodged, and stamina regenerates. Nothing here
-models position -- reach, facing and spacing are Godot's problem (D-SPLIT), and
-folding them in would make this a second, worse copy of the game.
+One round is ``stats.ROUND_MS`` of game time: the bot names a verb, mana either
+pays for it or the attempt goes to the red (D-RED), the verb resolves, any
+telegraphed attack lands or is dodged. Mana never regenerates (D-MANA).
+Nothing here models position -- reach, facing and spacing are Godot's problem
+(D-SPLIT), and folding them in would make this a second, worse copy of the
+game.
 
 Randomness enters through one injected ``Roll`` so a whole simulation is
 reproducible from its seed, and so a test can pin a formula without hunting for
@@ -55,6 +56,29 @@ PROBABILITY_CEIL = 0.95
 ENEMY_DISPOSITION = -0.5
 """Hostile by default, which is what makes intimidate land and persuade struggle."""
 
+RED_CHANCE_FLOOR = 0.2
+"""A red attempt is never a sure thing, but it is never hopeless either."""
+
+EXHAUSTION_MAX = 100.0
+EXHAUSTION_GAIN_PER_RED_FAILURE = 2.0
+"""Gradual by design (D-EXHAUST: "continuous... no clean steps") -- 50 failures to fully exhaust."""
+
+ONSET_RAMP = 20.0
+"""How far past a checkpoint exhaustion has to climb before that onset is a certainty."""
+
+WOOZY_ONSET = 20.0
+STEEPER_ODDS_ONSET = 40.0
+DARK_ENERGY_ONSET = 60.0
+BODILY_HARM_ONSET = 80.0
+"""The ramp from here reaches certainty exactly at EXHAUSTION_MAX -- there is no checkpoint past it."""
+
+STEEPER_ODDS_PENALTY = 0.2
+WOOZY_COOLDOWN_MULTIPLIER = 1.5
+"""Worsens the same round's strike cooldown and shrinks the effective dodge window by the same factor."""
+
+DARK_ENERGY_BACKFIRE_CHANCE = 0.3
+BACKLASH_ROUNDS = 2
+
 SOCIAL_FACTORS: Mapping[Verb, float] = {
     # Ported from game/actors/verb_controller.gd::_social_will_damage. That function
     # only applies a WIS-defence multiplier when the target `is PlayerActor`; the
@@ -76,11 +100,13 @@ class RoundState:
     """Everything a fight carries from one round to the next."""
 
     player_hp: float
-    stamina: float
+    mana: float
     enemy_hp: float
     enemy_will: float
     social_uses: int
     observed: bool
+    exhaustion: float = 0.0
+    backlash_rounds: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,20 +157,28 @@ def social_will_damage(verb: Verb, power: float) -> float:
     return max(0.0, power * factor)
 
 
+def red_chance(deficit_pct: float) -> float:
+    """A certainty at zero deficit, falling to ``RED_CHANCE_FLOOR`` at a full pool in the red."""
+    fraction = min(max(deficit_pct, 0.0), 100.0) / 100.0
+    return 1.0 - (1.0 - RED_CHANCE_FLOOR) * fraction
+
+
+def onset_chance(exhaustion: float, checkpoint: float) -> float:
+    """Zero before ``checkpoint``, ramping to a certainty ``ONSET_RAMP`` past it."""
+    if exhaustion < checkpoint:
+        return 0.0
+    return min(1.0, (exhaustion - checkpoint) / ONSET_RAMP)
+
+
 def initial_state(arena: stats.Arena) -> RoundState:
     return RoundState(
         player_hp=arena.stats["resource.hp.max"],
-        stamina=arena.stats["resource.mana.max"],
+        mana=arena.stats["resource.mana.max"],
         enemy_hp=stats.ENEMY_POOL,
         enemy_will=stats.ENEMY_POOL,
         social_uses=0,
         observed=False,
     )
-
-
-def affordable(stat_block: Mapping[str, float], verb: Verb, *, stamina: float) -> Verb | None:
-    """The verb, or ``None`` when stamina cannot pay for it -- that round is a wait."""
-    return verb if stat_block.get(f"verb.{verb}.cost", 0.0) <= stamina else None
 
 
 def resolve_round(
@@ -155,11 +189,18 @@ def resolve_round(
     verb: Verb | None,
     telegraphed: bool,
 ) -> RoundState:
-    after = _spend(state, arena, verb)
-    after = _apply_verb(after, arena, roll, verb=verb)
-    after = _apply_attack(after, arena, roll, verb=verb, telegraphed=telegraphed)
-    ceiling = arena.stats["resource.mana.max"]
-    return replace(after, stamina=min(ceiling, after.stamina + stats.regen_per_round()))
+    if state.backlash_rounds > 0:
+        after = replace(state, backlash_rounds=state.backlash_rounds - 1)
+        return _apply_attack(after, arena, roll, verb=None, telegraphed=telegraphed)
+
+    cost = arena.stats.get(f"verb.{verb}.cost", 0.0) if verb is not None else 0.0
+    woozy = False
+    if verb is None or cost <= state.mana:
+        after = _spend(state, arena, verb)
+        after = _apply_verb(after, arena, roll, verb=verb)
+    else:
+        after, woozy = _attempt_red(state, arena, roll, verb=verb, cost=cost)
+    return _apply_attack(after, arena, roll, verb=verb, telegraphed=telegraphed, woozy=woozy)
 
 
 def play(
@@ -172,8 +213,7 @@ def play(
     for round_index in range(MAX_ROUNDS):
         telegraphed = is_telegraph_round(round_index)
         intent = policy(_observe(state, round_index, telegraphed=telegraphed))
-        chosen = affordable(arena.stats, intent, stamina=state.stamina)
-        state = resolve_round(state, arena, roll, verb=chosen, telegraphed=telegraphed)
+        state = resolve_round(state, arena, roll, verb=intent, telegraphed=telegraphed)
         outcome = _outcome(state)
         if outcome is not None:
             return outcome, round_index + 1
@@ -217,7 +257,7 @@ def _observe(state: RoundState, round_index: int, *, telegraphed: bool) -> Fight
     return FightObservation(
         round_index=round_index,
         telegraphed=telegraphed,
-        stamina=state.stamina,
+        mana=state.mana,
         player_hp=state.player_hp,
         enemy_hp=state.enemy_hp,
         enemy_will=state.enemy_will,
@@ -229,12 +269,58 @@ def _observe(state: RoundState, round_index: int, *, telegraphed: bool) -> Fight
 def _spend(state: RoundState, arena: stats.Arena, verb: Verb | None) -> RoundState:
     if verb is None:
         return state
-    return replace(state, stamina=state.stamina - arena.stats.get(f"verb.{verb}.cost", 0.0))
+    return replace(state, mana=state.mana - arena.stats.get(f"verb.{verb}.cost", 0.0))
 
 
-def _apply_verb(state: RoundState, arena: stats.Arena, roll: Roll, *, verb: Verb | None) -> RoundState:
+def _deficit_pct(mana: float, ceiling: float) -> float:
+    return max(0.0, -mana) / ceiling * 100.0
+
+
+def _attempt_red(
+    state: RoundState,
+    arena: stats.Arena,
+    roll: Roll,
+    *,
+    verb: Verb,
+    cost: float,
+) -> tuple[RoundState, bool]:
+    """A verb attempted past empty mana (D-RED): succeeds or fails on a seeded roll, at rising odds
+    against the deficit already carried. Exhaustion checkpoints (D-EXHAUST) layer their own onset
+    rolls on top -- woozy and steeper odds scoped to this same attempt, dark energy's rare backfire,
+    and bodily harm on a failure once exhaustion is deep enough.
+    """
+    ceiling = arena.stats["resource.mana.max"]
+    chance = red_chance(_deficit_pct(state.mana, ceiling))
+
+    woozy = state.exhaustion >= WOOZY_ONSET and roll() < onset_chance(state.exhaustion, WOOZY_ONSET)
+    if state.exhaustion >= STEEPER_ODDS_ONSET and roll() < onset_chance(state.exhaustion, STEEPER_ODDS_ONSET):
+        # A hard floor, not 0.0 -- stacked with a maxed deficit this would otherwise reach exactly
+        # zero and turn every future attempt into a guaranteed failure with no way back out.
+        chance = max(PROBABILITY_FLOOR, chance - STEEPER_ODDS_PENALTY)
+    dark_energy = state.exhaustion >= DARK_ENERGY_ONSET and roll() < onset_chance(state.exhaustion, DARK_ENERGY_ONSET)
+
+    if roll() < chance:
+        after = replace(state, mana=max(state.mana - cost, -ceiling))
+        after = _apply_verb(after, arena, roll, verb=verb, woozy=woozy)
+    else:
+        after = replace(state, exhaustion=min(EXHAUSTION_MAX, state.exhaustion + EXHAUSTION_GAIN_PER_RED_FAILURE))
+        if state.exhaustion >= BODILY_HARM_ONSET and roll() < onset_chance(state.exhaustion, BODILY_HARM_ONSET):
+            after = replace(after, player_hp=after.player_hp - cost)
+
+    if dark_energy and roll() < DARK_ENERGY_BACKFIRE_CHANCE:
+        after = replace(after, backlash_rounds=BACKLASH_ROUNDS)
+
+    return after, woozy
+
+
+def _apply_verb(
+    state: RoundState, arena: stats.Arena, roll: Roll, *, verb: Verb | None, woozy: bool = False
+) -> RoundState:
     if verb is Verb.STRIKE:
-        if roll() >= strike_hit_chance(arena.stats["verb.strike.cooldown_ms"]):
+        cooldown = arena.stats["verb.strike.cooldown_ms"]
+        if woozy:
+            cooldown *= WOOZY_COOLDOWN_MULTIPLIER
+        if roll() >= strike_hit_chance(cooldown):
             return state
         return replace(state, enemy_hp=state.enemy_hp - arena.stats["verb.strike.power"])
     if verb is Verb.OBSERVE:
@@ -252,11 +338,16 @@ def _apply_attack(
     *,
     verb: Verb | None,
     telegraphed: bool,
+    woozy: bool = False,
 ) -> RoundState:
     if not telegraphed:
         return state
-    if verb is Verb.DODGE and roll() < dodge_avoid_chance(arena.stats["verb.dodge.window_ms"], arena.telegraph_ms):
-        return state
+    if verb is Verb.DODGE:
+        window = arena.stats["verb.dodge.window_ms"]
+        if woozy:
+            window /= WOOZY_COOLDOWN_MULTIPLIER
+        if roll() < dodge_avoid_chance(window, arena.telegraph_ms):
+            return state
     return replace(state, player_hp=state.player_hp - arena.enemy_power)
 
 

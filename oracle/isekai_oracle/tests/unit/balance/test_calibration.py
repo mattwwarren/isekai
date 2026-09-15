@@ -16,8 +16,12 @@ SEED = 20260906
 TRIALS = 1000
 TOLERANCE = 0.03
 
-EXPECTED_WIN_RATES = (0.971, 0.711, 0.412, 0.171)
-"""Measured with SEED/TRIALS below; dodge_strike vs. a tier-0..3 enemy."""
+EXPECTED_WIN_RATES = (0.402, 0.211, 0.082, 0.040)
+"""Re-measured for D-MANA/D-RED/D-EXHAUST (#183): mana no longer regenerates, and
+dodge_strike spends past empty without restraint, so it now pays the red/exhaustion
+cost this policy was never written to manage. Measured the same way as before --
+``fight.simulate(None, "dodge_strike", tier=<0..3>, seed=20260906, n=1000)`` -- against
+the finished implementation."""
 
 
 @pytest.mark.slow
