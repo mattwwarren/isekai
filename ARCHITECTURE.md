@@ -106,7 +106,8 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 ### D-GEN — Fully generative above a fixed verb set
 The model invents skills and their effects, but never verbs — a verb is
 animation plus simulation code, not something a skill document can add.
-Effects are expressed only in the Effect grammar; anything outside that
+Effects are expressed only in the Effect grammar, and it invents into the
+backlash grammar the same way (D-BACKLASH); anything outside either
 grammar is a validation failure and is never applied.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
