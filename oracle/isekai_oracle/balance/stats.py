@@ -12,6 +12,9 @@ mana params; the telegraph table mirrors
 ``game/resources/telegraph_params.gd``. D-SPLIT keeps the two runtimes
 independent on purpose, so these are a deliberate copy, not a shared file --
 retuning either side means retuning both.
+
+Mana never regenerates on its own (D-MANA) -- meditation is the only refill,
+and that lives outside this stat-level sim entirely.
 """
 
 from __future__ import annotations
@@ -24,18 +27,7 @@ from isekai_oracle.contract.common import EffectOp
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 
 ROUND_MS = 500
-"""How much game time one simulated round stands for; regen is prorated to it."""
-
-MS_PER_SECOND = 1000.0
-
-MANA_REGEN_PER_SECOND = 18.0
-"""What the round loop trickles back into the pool each second.
-
-A module constant rather than a ``PLAYER_STATS`` entry because ``resource.mana.regen``
-is not a legal target path: mana has no regen leg (D-MANA), so no skill can move
-this number and it has no business sitting in a table of stats skills address.
-The rate itself is unchanged -- retuning it is A4's, alongside the red.
-"""
+"""How much game time one simulated round stands for."""
 
 PLAYER_STATS: Mapping[str, float] = MappingProxyType(
     {
@@ -65,10 +57,12 @@ The ticket's starting formula for enemy power (together with the starting
 dodge-avoid and strike-hit formulas) saturated the ``dodge_strike`` policy's
 win rate to ~1.0 at tier 0 and ~0.02 at tier 3. This value was tuned jointly
 with ``fight.DODGE_WINDOW_REFERENCE_MS`` and ``fight.strike_hit_chance``'s
-cooldown formula until ``dodge_strike`` produced win rates of 0.971, 0.711,
-0.412, 0.171 across tiers 0-3 (measured: ``fight.simulate(None,
-"dodge_strike", tier=<0..3>, seed=20260906, n=1000)``, pinned in
-``tests/unit/balance/test_calibration.py``).
+cooldown formula against the pre-mana regen economy that shipped at the time
+(measured: ``fight.simulate(None, "dodge_strike", tier=<0..3>, seed=20260906,
+n=1000)``). D-MANA/D-RED/D-EXHAUST (#183) removed that regen and added the
+red and exhaustion, which re-measures ``dodge_strike``'s win rate sharply
+lower without retuning this constant -- see the current pin in
+``tests/unit/balance/test_calibration.py``.
 """
 ENEMY_POWER_PER_TIER = 4.0
 ENEMY_POOL = 100.0
@@ -91,10 +85,6 @@ def enemy_power(tier: int) -> float:
 def telegraph_ms(tier: int) -> int:
     """Out-of-range tiers clamp rather than fail, matching ``TelegraphParams.ms_for_tier``."""
     return TELEGRAPH_TIER_MS[min(max(tier, 0), len(TELEGRAPH_TIER_MS) - 1)]
-
-
-def regen_per_round() -> float:
-    return MANA_REGEN_PER_SECOND * ROUND_MS / MS_PER_SECOND
 
 
 def apply_effects(effects: Sequence[Effect] | None) -> dict[str, float]:

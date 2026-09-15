@@ -2,7 +2,7 @@
 
 Three shipped policies, each a pure function of the round it can see, so a
 simulation's only source of randomness is the seeded roll in ``fight``. A policy
-names an intent; the round loop is what decides whether stamina can pay for it.
+names an intent; the round loop is what decides whether mana can pay for it.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ class FightObservation:
 
     round_index: int
     telegraphed: bool
-    stamina: float
+    mana: float
     player_hp: float
     enemy_hp: float
     enemy_will: float
