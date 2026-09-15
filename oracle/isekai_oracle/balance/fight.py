@@ -200,7 +200,8 @@ def resolve_round(
         after = _apply_verb(after, arena, roll, verb=verb)
     else:
         after, woozy = _attempt_red(state, arena, roll, verb=verb, cost=cost)
-    return _apply_attack(after, arena, roll, verb=verb, telegraphed=telegraphed, woozy=woozy)
+    attack_arena = _woozy_arena(arena) if woozy else arena
+    return _apply_attack(after, attack_arena, roll, verb=verb, telegraphed=telegraphed)
 
 
 def play(
@@ -276,6 +277,14 @@ def _deficit_pct(mana: float, ceiling: float) -> float:
     return max(0.0, -mana) / ceiling * 100.0
 
 
+def _woozy_arena(arena: stats.Arena) -> stats.Arena:
+    """The same worsened cooldown/window this round's woozy onset applies to strike and dodge."""
+    overridden = dict(arena.stats)
+    overridden["verb.strike.cooldown_ms"] *= WOOZY_COOLDOWN_MULTIPLIER
+    overridden["verb.dodge.window_ms"] /= WOOZY_COOLDOWN_MULTIPLIER
+    return replace(arena, stats=overridden)
+
+
 def _attempt_red(
     state: RoundState,
     arena: stats.Arena,
@@ -301,7 +310,7 @@ def _attempt_red(
 
     if roll() < chance:
         after = replace(state, mana=max(state.mana - cost, -ceiling))
-        after = _apply_verb(after, arena, roll, verb=verb, woozy=woozy)
+        after = _apply_verb(after, _woozy_arena(arena) if woozy else arena, roll, verb=verb)
     else:
         after = replace(state, exhaustion=min(EXHAUSTION_MAX, state.exhaustion + EXHAUSTION_GAIN_PER_RED_FAILURE))
         if state.exhaustion >= BODILY_HARM_ONSET and roll() < onset_chance(state.exhaustion, BODILY_HARM_ONSET):
@@ -313,14 +322,9 @@ def _attempt_red(
     return after, woozy
 
 
-def _apply_verb(
-    state: RoundState, arena: stats.Arena, roll: Roll, *, verb: Verb | None, woozy: bool = False
-) -> RoundState:
+def _apply_verb(state: RoundState, arena: stats.Arena, roll: Roll, *, verb: Verb | None) -> RoundState:
     if verb is Verb.STRIKE:
-        cooldown = arena.stats["verb.strike.cooldown_ms"]
-        if woozy:
-            cooldown *= WOOZY_COOLDOWN_MULTIPLIER
-        if roll() >= strike_hit_chance(cooldown):
+        if roll() >= strike_hit_chance(arena.stats["verb.strike.cooldown_ms"]):
             return state
         return replace(state, enemy_hp=state.enemy_hp - arena.stats["verb.strike.power"])
     if verb is Verb.OBSERVE:
@@ -338,16 +342,11 @@ def _apply_attack(
     *,
     verb: Verb | None,
     telegraphed: bool,
-    woozy: bool = False,
 ) -> RoundState:
     if not telegraphed:
         return state
-    if verb is Verb.DODGE:
-        window = arena.stats["verb.dodge.window_ms"]
-        if woozy:
-            window /= WOOZY_COOLDOWN_MULTIPLIER
-        if roll() < dodge_avoid_chance(window, arena.telegraph_ms):
-            return state
+    if verb is Verb.DODGE and roll() < dodge_avoid_chance(arena.stats["verb.dodge.window_ms"], arena.telegraph_ms):
+        return state
     return replace(state, player_hp=state.player_hp - arena.enemy_power)
 
 

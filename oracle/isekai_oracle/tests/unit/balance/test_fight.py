@@ -20,7 +20,8 @@ def sequence(*values: float) -> fight.Roll:
         try:
             return next(it)
         except StopIteration:
-            raise AssertionError("sequence() roll exhausted -- test under-provisioned draws") from None
+            message = "sequence() roll exhausted -- test under-provisioned draws"
+            raise AssertionError(message) from None
 
     return _roll
 
@@ -186,9 +187,7 @@ def test_enemy_hp_at_zero_is_a_win() -> None:
 
 def test_enemy_will_at_zero_is_a_yield() -> None:
     arena = stats.arena_for(None, tier=0)
-    start = fight.RoundState(
-        player_hp=100.0, mana=100.0, enemy_hp=100.0, enemy_will=1.0, social_uses=0, observed=True
-    )
+    start = fight.RoundState(player_hp=100.0, mana=100.0, enemy_hp=100.0, enemy_will=1.0, social_uses=0, observed=True)
 
     outcome, rounds = fight.play(arena, policies.talker, always(0.0), start=start)
 
@@ -198,9 +197,7 @@ def test_enemy_will_at_zero_is_a_yield() -> None:
 
 def test_player_hp_at_zero_is_a_loss() -> None:
     arena = stats.arena_for(None, tier=3)
-    start = fight.RoundState(
-        player_hp=1.0, mana=0.0, enemy_hp=100.0, enemy_will=100.0, social_uses=0, observed=False
-    )
+    start = fight.RoundState(player_hp=1.0, mana=0.0, enemy_hp=100.0, enemy_will=100.0, social_uses=0, observed=False)
 
     outcome, _ = fight.play(arena, policies.reckless, always(0.999), start=start)
 
@@ -322,9 +319,7 @@ def test_steeper_odds_never_triggers_below_its_checkpoint() -> None:
 def test_dark_energy_can_backfire_into_a_backlash() -> None:
     start = state(mana=-50.0, exhaustion=65.0)
 
-    after = fight.resolve_round(
-        start, ARENA, sequence(0.0, 0.0, 0.0, 0.0, 0.0), verb=Verb.OBSERVE, telegraphed=False
-    )
+    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.0, 0.0, 0.0), verb=Verb.OBSERVE, telegraphed=False)
 
     assert after.backlash_rounds == fight.BACKLASH_ROUNDS
 
