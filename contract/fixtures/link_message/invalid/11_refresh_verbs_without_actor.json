@@ -1,0 +1,14 @@
+{
+  "_reason": "the refresh payload carries verb modifiers but names no actor; each of the four growth fields is gated on actor independently, so verbs alone is as unattributable as vitals alone",
+  "type": "refresh",
+  "seq": 19,
+  "payload": {
+    "floor": 3,
+    "verbs": {
+      "dodge": {
+        "window_ms": 30,
+        "cost": -1.5
+      }
+    }
+  }
+}

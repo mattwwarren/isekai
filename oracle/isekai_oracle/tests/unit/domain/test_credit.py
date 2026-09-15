@@ -28,6 +28,7 @@ from isekai_oracle.domain.credit import (
     outcome_weight,
     proficiency_from_use_count,
     use_count_delta,
+    use_count_from_proficiency,
 )
 from isekai_oracle.tests.helpers import make_ctx, make_event
 
@@ -314,3 +315,22 @@ class TestAttributeMeans:
         means = attribute_means({Verb.STRIKE: 90.0})
 
         assert means["str"] == pytest.approx((90.0 + baseline + baseline) / 3)
+
+
+class TestUseCountFromProficiency:
+    """The inverse of the credit curve, which vitals decay needs for the reason skills do."""
+
+    def test_it_round_trips_the_curve(self) -> None:
+        for use_count in (0.0, 12.5, LOGISTIC_M, 200.0):
+            assert use_count_from_proficiency(proficiency_from_use_count(use_count)) == pytest.approx(use_count)
+
+    def test_the_midpoint_inverts_to_the_curve_midpoint(self) -> None:
+        assert use_count_from_proficiency(50.0) == pytest.approx(LOGISTIC_M)
+
+    def test_zero_proficiency_inverts_to_a_finite_use_count(self) -> None:
+        """Decay can drive a stored proficiency to exactly 0, and that row still needs a number."""
+        assert math.isfinite(use_count_from_proficiency(0.0))
+        assert use_count_from_proficiency(0.0) < 0.0
+
+    def test_full_proficiency_inverts_to_a_finite_use_count(self) -> None:
+        assert math.isfinite(use_count_from_proficiency(100.0))

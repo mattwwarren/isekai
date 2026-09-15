@@ -40,7 +40,7 @@ from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import backfill_service, credit_service, link_service, offer_service, stream_service
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.effects import make_skill_doc
-from isekai_oracle.tests.helpers.events import make_event
+from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import StubClient, verdict
 from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire
 
@@ -141,8 +141,31 @@ def _event_frame(seq: int, actor: str, t_ms: int = 0) -> dict[str, Any]:
     return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
 
 
-def _hello_frame(seq: int, last_ack: int = 0) -> dict[str, Any]:
-    return {"type": "hello", "seq": seq, "payload": {"world": settings.world_id, "last_ack": last_ack}}
+def _hello_frame(seq: int, last_ack: int = 0, actors: list[str] | None = None) -> dict[str, Any]:
+    payload: dict[str, Any] = {"world": settings.world_id, "last_ack": last_ack}
+    if actors is not None:
+        payload["actors"] = actors
+    return {"type": "hello", "seq": seq, "payload": payload}
+
+
+VITALS_FLOOR = 2
+
+
+def _damage_frame(seq: int, actor: str, hp_pct: float, t_ms: int) -> dict[str, Any]:
+    """An event whose only interesting field is the actor's own remaining HP."""
+    event = make_event(actor=actor, verb=Verb.DODGE, t_ms=t_ms, ctx=make_ctx(hp_pct=hp_pct, floor=VITALS_FLOOR))
+    return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
+
+
+def _social_frame(seq: int, actor: str, target: str, will_pct: float, t_ms: int) -> dict[str, Any]:
+    event = make_event(
+        actor=actor,
+        target=target,
+        verb=Verb.INTIMIDATE,
+        t_ms=t_ms,
+        ctx=make_ctx(target_will_pct=will_pct, floor=VITALS_FLOOR),
+    )
+    return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
 
 
 class TestHandshake:
@@ -718,3 +741,174 @@ class TestOfferFrames:
 
         assert reply["type"] == "hello"
         assert "link_unexpected_frame" in caplog.text
+
+
+class TestVitalsDelivery:
+    """The credit engine's grown pools reaching the body they were grown on (#185).
+
+    Two event frames, never one: vitality is the *drop* between two HP readings,
+    so the first frame only records the snapshot the second is measured against.
+    """
+
+    VITALS_KEYS = {"hp_max_bonus", "will_max_bonus", "mana_max_bonus"}
+
+    @staticmethod
+    def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
+
+    async def test_growth_rides_the_next_refresh_frame_and_names_its_actor(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        refreshes = self._refreshes(frames)
+        assert len(refreshes) == 1
+        assert refreshes[0]["actor"] == actor
+        assert refreshes[0]["floor"] == VITALS_FLOOR
+        assert set(refreshes[0]["vitals"]) == self.VITALS_KEYS
+        assert refreshes[0]["vitals"]["hp_max_bonus"] > 0.0
+
+    async def test_an_actor_with_no_growth_carries_no_vitals_frame(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
+            first = await socket.receive_json()
+            await socket.send(_damage_frame(2, actor, hp_pct=100.0, t_ms=1000))
+            second = await socket.receive_json()
+
+        assert first["type"] == "ack"
+        assert second["type"] == "ack"
+
+    async def test_a_social_exchange_sends_one_tagged_frame_per_side(
+        self, open_link: Callable[..., LinkSocket], actor_factory: Callable[[], str]
+    ) -> None:
+        speaker, listener = sorted([actor_factory(), actor_factory()])
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_social_frame(1, speaker, listener, will_pct=100.0, t_ms=0))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_social_frame(2, speaker, listener, will_pct=30.0, t_ms=1000))
+            frames = [await socket.receive_json() for _ in range(3)]
+
+        refreshes = self._refreshes(frames)
+        assert sorted(payload["actor"] for payload in refreshes) == [speaker, listener]
+        for payload in refreshes:
+            assert payload["vitals"]["will_max_bonus"] > 0.0
+
+    async def test_growth_also_rides_a_hello_reply(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        """``send_refreshes`` is reached from three branches; the hello one is the second."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
+            assert (await socket.receive_json())["type"] == "ack"
+            link_service.take_actor_growth()
+            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
+            assert (await socket.receive_json())["type"] == "ack"
+            link_service.mark_actor_growth_due(actor)
+            await socket.send(_hello_frame(3))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        assert frames[0]["type"] == "hello"
+        assert [payload["actor"] for payload in self._refreshes(frames)] == [actor]
+
+    async def test_growth_also_rides_an_offer_reply(
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The third branch: ``_dispatch_offer``'s shared tail."""
+
+        async def no_invention(*_args: object, **_kwargs: object) -> None:
+            return None
+
+        monkeypatch.setattr(offer_service, "request_offer", no_invention)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
+            assert (await socket.receive_json())["type"] == "ack"
+            assert (await socket.receive_json())["type"] == "refresh"
+            link_service.mark_actor_growth_due(actor)
+            await socket.send(
+                {
+                    "type": "offer_request",
+                    "seq": 3,
+                    "payload": {"actor": actor, "level": 2, "offer_id": "offer:vitals-1", "prefetch": False},
+                }
+            )
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        assert frames[0]["type"] == "ack"
+        assert [payload["actor"] for payload in self._refreshes(frames)] == [actor]
+
+
+class TestVitalsHelloResend:
+    """Durable delivery: a reconnect reconstructs growth from Postgres, scoped to ``hello.actors``."""
+
+    @staticmethod
+    def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
+
+    @staticmethod
+    async def _credit_and_forget(socket: LinkSocket, actor: str) -> None:
+        """Earn vitality, then drop the in-memory due-set the way a restart would."""
+        await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
+        assert (await socket.receive_json())["type"] == "ack"
+        await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
+        assert (await socket.receive_json())["type"] == "ack"
+        assert (await socket.receive_json())["type"] == "refresh"
+        link_service.reset()
+
+    async def test_a_hello_naming_an_actor_resends_its_persisted_vitals(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await self._credit_and_forget(socket, actor)
+            await socket.send(_hello_frame(3, actors=[actor]))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        assert frames[0]["type"] == "hello"
+        refreshes = self._refreshes(frames)
+        assert [payload["actor"] for payload in refreshes] == [actor]
+        assert refreshes[0]["floor"] == VITALS_FLOOR
+        assert refreshes[0]["vitals"]["hp_max_bonus"] > 0.0
+
+    async def test_a_hello_naming_an_uncredited_actor_sends_no_vitals(
+        self, open_link: Callable[..., LinkSocket], actor_factory: Callable[[], str]
+    ) -> None:
+        stranger = actor_factory()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, actors=[stranger]))
+            assert (await socket.receive_json())["type"] == "hello"
+            await socket.send(_event_frame(2, stranger))
+            second = await socket.receive_json()
+
+        assert second["type"] == "ack"
+
+    @pytest.mark.parametrize("actors", [None, []], ids=["absent", "empty"])
+    async def test_a_hello_that_names_nobody_sends_no_growth_at_all(
+        self, open_link: Callable[..., LinkSocket], actor: str, actors: list[str] | None
+    ) -> None:
+        """The pre-#186 state: the game does not populate ``actors`` yet, so nothing regresses."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await self._credit_and_forget(socket, actor)
+            await socket.send(_hello_frame(3, actors=actors))
+            assert (await socket.receive_json())["type"] == "hello"
+            await socket.send(_damage_frame(4, actor, hp_pct=100.0, t_ms=2000))
+            second = await socket.receive_json()
+
+        assert second["type"] == "ack"

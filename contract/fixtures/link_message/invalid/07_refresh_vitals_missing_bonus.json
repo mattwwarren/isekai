@@ -4,6 +4,7 @@
   "seq": 12,
   "payload": {
     "floor": 3,
+    "actor": "player:1",
     "vitals": {
       "hp_max_bonus": 12.5,
       "will_max_bonus": 4.0

@@ -183,7 +183,7 @@ class TestPipelineOrder:
         real_credit = credit_service.ingest
         real_batch = crowd_engine.ingest_batch
 
-        async def record_credit(db: AsyncSession, events: list[Event]) -> list[ProficiencyDelta]:
+        async def record_credit(db: AsyncSession, events: list[Event]) -> tuple[list[ProficiencyDelta], set[str]]:
             calls.append("credit")
             return await real_credit(db, events)
 
@@ -797,3 +797,78 @@ class TestAddMinedMotif:
         link_service.add_mined_motif(compile_motif(MINED_DOC))
 
         assert before <= {compiled.motif.id for compiled in crowd_engine._motifs}
+
+
+class TestActorGrowthDueSet:
+    """The in-session half of vitals delivery (#185), mirroring the floor-refresh trio."""
+
+    def test_marking_an_actor_makes_it_due(self) -> None:
+        link_service.mark_actor_growth_due("player:1")
+
+        assert link_service.actor_growth_due() == ["player:1"]
+
+    def test_reading_does_not_clear(self) -> None:
+        link_service.mark_actor_growth_due("player:1")
+
+        assert link_service.actor_growth_due() == ["player:1"]
+        assert link_service.actor_growth_due() == ["player:1"]
+
+    def test_taking_clears(self) -> None:
+        link_service.mark_actor_growth_due("player:2")
+        link_service.mark_actor_growth_due("player:1")
+
+        assert link_service.take_actor_growth() == ["player:1", "player:2"]
+        assert link_service.take_actor_growth() == []
+
+    def test_marking_the_same_actor_twice_owes_one_frame(self) -> None:
+        link_service.mark_actor_growth_due("player:1")
+        link_service.mark_actor_growth_due("player:1")
+
+        assert link_service.take_actor_growth() == ["player:1"]
+
+    def test_reset_clears_it_alongside_the_other_three(self) -> None:
+        link_service.mark_actor_growth_due("player:1")
+        link_service.mark_refresh_due(3)
+
+        link_service.reset()
+
+        assert link_service.take_actor_growth() == []
+        assert link_service.take_refreshes() == []
+
+
+class TestIngestMarksActorGrowth:
+    async def test_it_marks_exactly_the_actors_credit_named(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Driven by ``ingest``'s second return value, never by the verb deltas.
+
+        Verb credit fires on every event; growth-since-last-frame does not.
+        """
+        real_credit = credit_service.ingest
+
+        async def credit_naming_a_target(
+            db: AsyncSession, events: list[Event]
+        ) -> tuple[list[ProficiencyDelta], set[str]]:
+            deltas, _credited = await real_credit(db, events)
+            return deltas, {"npc:bystander"}
+
+        monkeypatch.setattr(credit_service, "ingest", credit_naming_a_target)
+
+        await link_service.ingest_events(session, _crossing_run(actor))
+
+        assert link_service.take_actor_growth() == ["npc:bystander"]
+
+    async def test_a_batch_that_credits_no_vitals_owes_no_growth_frame(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real_credit = credit_service.ingest
+
+        async def credit_naming_nobody(db: AsyncSession, events: list[Event]) -> tuple[list[ProficiencyDelta], set[str]]:
+            deltas, _credited = await real_credit(db, events)
+            return deltas, set()
+
+        monkeypatch.setattr(credit_service, "ingest", credit_naming_nobody)
+
+        await link_service.ingest_events(session, _crossing_run(actor))
+
+        assert link_service.take_actor_growth() == []
