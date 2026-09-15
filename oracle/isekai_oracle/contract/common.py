@@ -136,7 +136,7 @@ path enum is no longer a clean cross product of resources and stats. Both this
 module's ``TARGET_PATHS`` and ``skills.clamps.CLAMPS`` read the same mapping, so
 the clamp table cannot drift out of step with the enum it must cover."""
 
-ATTRIBUTES = ("dex", "str", "wis", "cha")
+ATTRIBUTES = ("dex", "str", "wis", "cha", "con", "lck")
 
 TARGET_PATHS: frozenset[str] = frozenset(
     [f"verb.{verb}.{param}" for verb in Verb for param in VERB_PARAMS]
