@@ -3,8 +3,8 @@
 **Date:** 2026-09-14
 **Status:** draft for operator review
 **Project:** isekai (異世界)
-**Milestone:** _(filled by `/sprint-buildout`)_
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** [v0.2.0 — The curve, the red, and the war](https://github.com/mattwwarren/isekai/milestone/2)
+**Issues:** Epics #173 (I), #174 (II), #175 (III), #176 (IV). Tickets S1 #177, S2 #178, S4 #179, A1 #180, B1 #181, C1 #182, A4 #183, B4 #184, A2 #185, B2 #186, B5 #187, A3 #188, B3 #189, S3 #190, A5 #191, B6 #192, A6 #193, B7 #194.
 
 ## Summary
 
@@ -492,4 +492,4 @@ control feels like for a player and never when it happens.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: Epics #173 (I), #174 (II), #175 (III), #176 (IV). Tickets S1 #177, S2 #178, S4 #179, A1 #180, B1 #181, C1 #182, A4 #183, B4 #184, A2 #185, B2 #186, B5 #187, A3 #188, B3 #189, S3 #190, A5 #191, B6 #192, A6 #193, B7 #194. Milestone: https://github.com/mattwwarren/isekai/milestone/2
