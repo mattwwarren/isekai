@@ -10,24 +10,12 @@ from __future__ import annotations
 import pytest
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import ActorKind, RoomKind
-from isekai_oracle.contract.floor import Floor
-from isekai_oracle.floors import curves, layout, personas
-from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind, RumorAbout
+from isekai_oracle.floors import curves, layout, personas, rumors
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD, _build
 
-SEED = 20260905
-WORLD = "world-1"
-FLOORS = [0, 1, 7, 22]
-
-
-@pytest.fixture
-def source() -> RecordedPersonaSource:
-    return RecordedPersonaSource()
-
-
-def _build(floor: int, source: RecordedPersonaSource, seed: int = SEED) -> Floor:
-    return build_floor_document(WORLD, floor, seed, source)
+FLOORS = [0, 1, 4, 5, 7, 10, 15, 22, 30]
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -66,10 +54,10 @@ def test_every_room_reference_points_at_a_room_on_this_floor(floor: int, source:
     document = _build(floor, source)
     room_ids = {room.id for room in document.rooms}
 
-    assert document.boss is not None
     assert document.checkpoint in room_ids
     assert document.stairs_room in room_ids
-    assert document.boss.room in room_ids
+    if document.boss is not None:
+        assert document.boss.room in room_ids
     assert all(spawn.room in room_ids for spawn in document.spawns)
     assert all(persona.room in room_ids for persona in document.personas)
     assert all(left in room_ids and right in room_ids for left, right in document.edges)
@@ -80,9 +68,12 @@ def test_the_checkpoint_and_boss_rooms_carry_their_kinds(floor: int, source: Rec
     document = _build(floor, source)
     by_id = {room.id: room for room in document.rooms}
 
-    assert document.boss is not None
     assert by_id[document.checkpoint].kind is RoomKind.CHECKPOINT
-    assert by_id[document.boss.room].kind is RoomKind.BOSS
+    if document.boss is not None:
+        assert by_id[document.boss.room].kind is RoomKind.BOSS
+        assert by_id[document.stairs_room].kind is RoomKind.BOSS
+    else:
+        assert by_id[document.stairs_room].kind is RoomKind.CHAMBER
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -91,10 +82,10 @@ def test_depth_drives_the_telegraph_tiers(floor: int, source: RecordedPersonaSou
     hostiles = [spawn for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE]
 
     assert hostiles
-    assert all(spawn.telegraph_tier == curves.telegraph_tier(floor) for spawn in hostiles)
+    assert all(spawn.telegraph_tier == curves.hostile_telegraph_tier(floor) for spawn in hostiles)
     assert all(spawn.count == curves.hostiles_per_room(floor) for spawn in hostiles)
-    assert document.boss is not None
-    assert document.boss.telegraph_tier == curves.boss_telegraph_tier(floor)
+    if document.boss is not None:
+        assert document.boss.telegraph_tier == curves.boss_telegraph_tier(floor)
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -167,23 +158,43 @@ def test_every_persona_carries_its_keyed_disposition_and_the_floors_stat_curves(
 
 
 @pytest.mark.parametrize("floor", FLOORS)
-def test_the_boss_carries_the_floors_stat_curves(floor: int, source: RecordedPersonaSource) -> None:
+def test_the_boss_carries_the_floors_stat_curves_only_on_a_boss_floor(
+    floor: int, source: RecordedPersonaSource
+) -> None:
     document = _build(floor, source)
 
-    assert document.boss is not None
-    assert document.boss.hp_max == curves.boss_hp_max(floor)
-    assert document.boss.will_max == curves.boss_will_max(floor)
+    if curves.is_boss_floor(floor):
+        assert document.boss is not None
+        assert document.boss.hp_max == curves.boss_hp_max(floor)
+        assert document.boss.will_max == curves.boss_will_max(floor)
+    else:
+        assert document.boss is None
 
 
 @pytest.mark.parametrize("floor", FLOORS)
-def test_every_spawn_carries_the_flat_toughness_s1_ships(floor: int, source: RecordedPersonaSource) -> None:
-    """S1 is contract-only: one number for every floor. A1 replaces these with the real curves."""
+def test_every_hostile_spawn_carries_the_fodder_curve_toughness_and_telegraph(
+    floor: int, source: RecordedPersonaSource
+) -> None:
+    """D-FODDER reaches the assembled document, not just ``curves``."""
+    document = _build(floor, source)
+    hostiles = [spawn for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE]
+
+    assert hostiles
+    for spawn in hostiles:
+        assert spawn.hp_max == curves.hostile_hp_max(floor)
+        assert spawn.strike_power == curves.hostile_strike_power(floor)
+        assert spawn.telegraph_tier == curves.hostile_telegraph_tier(floor)
+        if floor <= curves.FODDER_FLOOR_MAX:
+            assert (spawn.hp_max, spawn.strike_power, spawn.telegraph_tier) == (30, 9, 0)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_floors_zero_to_four_carry_two_more_chambers_than_the_base_curve(
+    floor: int, source: RecordedPersonaSource
+) -> None:
     document = _build(floor, source)
 
-    assert document.spawns
-    for spawn in document.spawns:
-        assert spawn.hp_max == 100
-        assert spawn.strike_power == 12
+    assert len(document.rooms) - 1 == curves.effective_chamber_count(floor)
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -191,11 +202,41 @@ def test_the_floor_carries_its_heal_setting_and_names_where_the_stairs_stand(
     floor: int, source: RecordedPersonaSource
 ) -> None:
     document = _build(floor, source)
+    by_id = {room.id: room for room in document.rooms}
 
-    assert document.boss is not None
-    assert document.heal_on_kill == 1.0
-    assert document.stairs_room == document.boss.room
+    assert document.heal_on_kill == curves.heal_on_kill(floor)
+    assert (document.boss is not None) == curves.is_boss_floor(floor)
     assert document.respawn_after_s == curves.RESPAWN_AFTER_S_DEFAULT
+    if document.boss is not None:
+        assert document.stairs_room == document.boss.room
+    else:
+        stairs = by_id[document.stairs_room]
+        assert stairs.depth == max(room.depth for room in document.rooms)
+        assert stairs.kind is RoomKind.CHAMBER
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_no_floor_event_ever_lands_in_the_stairs_room(floor: int, source: RecordedPersonaSource) -> None:
+    document = _build(floor, source)
+
+    assert all(event.room != document.stairs_room for event in document.events)
+
+
+@pytest.mark.parametrize("floor", [floor for floor in FLOORS if floor % 10 != 5])
+def test_a_miniboss_never_appears_off_a_miniboss_floor(floor: int, source: RecordedPersonaSource) -> None:
+    document = _build(floor, source)
+
+    assert all(event.kind is not FloorEventKind.MINIBOSS for event in document.events)
+
+
+@pytest.mark.parametrize("floor", [0, 1, 4, 7, 22])
+def test_a_bossless_floor_reaches_the_no_boss_rumor_template(floor: int, source: RecordedPersonaSource) -> None:
+    document = _build(floor, source)
+
+    assert document.boss is None
+    about_floor = [rumor for rumor in document.rumors if rumor.about is RumorAbout.FLOOR]
+    assert about_floor
+    assert all(rumor.text == rumors.FLOOR_TEMPLATE_NO_BOSS.format(n=floor) for rumor in about_floor)
 
 
 def test_at_least_one_persona_ends_up_holding_a_rumor(source: RecordedPersonaSource) -> None:

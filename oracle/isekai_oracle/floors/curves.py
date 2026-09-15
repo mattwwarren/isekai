@@ -5,11 +5,16 @@ complexity per a documented curve". These integer functions *are* that curve:
 they are the one place a change to how the descent escalates can be made, and
 ``tests/unit/floors/test_curves.py`` pins every one of them by table.
 
-Every curve is monotonic in ``floor`` and every cap is deliberate -- an
-uncapped telegraph tier eventually produces an enemy no player can read.
+Every curve here is monotonic in ``floor`` except ``effective_chamber_count``,
+which gives the fodder band two extra chambers and takes them back at floor
+five; that dip is pinned by its own test rather than swept with the rest. Every
+cap is deliberate -- an uncapped telegraph tier eventually produces an enemy no
+player can read.
 """
 
 from __future__ import annotations
+
+import math
 
 CHAMBER_BASE = 6
 CHAMBER_COUNT_MAX = 25
@@ -30,15 +35,39 @@ BOSS_HP_MAX_PER_FLOOR = 40
 BOSS_WILL_MAX_BASE = 100
 BOSS_WILL_MAX_PER_FLOOR = 20
 
-# Flat stand-ins, not curves: S1 only defines the fields, so every floor gets
-# today's behaviour -- a hostile that matches the player's own starting 100/12
-# and a kill that heals in full. A1 replaces the first two with the real
-# per-floor curves (D-FODDER) and B1 the third (D-HEAL); until then a constant
-# is the honest shape, because a function of `floor` that ignores `floor` would
-# read as a curve that had already been tuned.
+# The flat numbers a non-hostile spawn still carries. An ordinary hostile now
+# answers to the D-FODDER curves below, but a persona's neutral spawn does not:
+# D-FODDER is about what the descent throws at the player, and a persona is
+# someone to talk to rather than a difficulty dial.
 HOSTILE_HP_MAX_DEFAULT = 100
 HOSTILE_STRIKE_POWER_DEFAULT = 12
 HEAL_ON_KILL_DEFAULT = 1.0
+
+# The boss cadence (D-CADENCE): a boss on every tenth floor from ten on, a
+# miniboss event on the fives between. Floor zero is the first combat floor,
+# not a tenth one, so it never carries a boss.
+BOSS_FLOOR_INTERVAL = 10
+MINIBOSS_FLOOR_OFFSET = 5
+
+# The toughness curve (D-FODDER). The opening floors are deliberately soft --
+# flat, telegraph-free, and two chambers longer -- so a new descent is a place
+# to learn the verbs rather than a wall. From floor five the curve ramps to the
+# player's own starting 100/12 at the first boss floor and keeps the same slope
+# past it. These mirror `game/floors/local_floor_generator.gd`: D-SPLIT lets
+# the two runtimes be independent, not divergent, so retuning either means
+# retuning both.
+FODDER_FLOOR_MAX = 4
+FODDER_HP_MAX = 30
+FODDER_STRIKE_POWER = 9
+FODDER_EXTRA_CHAMBERS = 2
+HOSTILE_HP_MAX_PER_FLOOR = 70 / 6
+HOSTILE_STRIKE_POWER_PER_FLOOR = 3 / 6
+
+# The heal ramp (D-HEAL): a kill restores the whole bar while the floors are
+# fodder, half of it once the curve bites, and a quarter on a boss floor.
+HEAL_ON_KILL_FODDER = 1.0
+HEAL_ON_KILL_DEEP = 0.5
+HEAL_ON_KILL_BOSS = 0.25
 
 # How long a cleared floor stays cleared (D-ASCENT). A flat constant for the same
 # reason as the three above: B5 owns the pressure curve that makes this shorten
@@ -55,6 +84,75 @@ def chamber_count(floor: int) -> int:
     unauthenticated caller could otherwise drive arbitrarily high.
     """
     return min(CHAMBER_BASE + floor // 2, CHAMBER_COUNT_MAX)
+
+
+def effective_chamber_count(floor: int) -> int:
+    """``chamber_count`` plus the fodder band's two extra chambers (D-FODDER).
+
+    The one curve here that is deliberately not monotonic: floor five takes the
+    two back. They are a teaching space, not a difficulty dial -- by then the
+    roster curve is what should be growing, not the floor plan.
+    """
+    bonus = FODDER_EXTRA_CHAMBERS if is_fodder_floor(floor) else 0
+    return chamber_count(floor) + bonus
+
+
+def is_fodder_floor(floor: int) -> bool:
+    """Whether ``floor`` is in the opening band that stays flat and readable (D-FODDER)."""
+    return floor <= FODDER_FLOOR_MAX
+
+
+def is_boss_floor(floor: int) -> bool:
+    """Whether ``floor`` ends in a boss (D-CADENCE). Floor numbering is literal and zero-based."""
+    return floor > 0 and floor % BOSS_FLOOR_INTERVAL == 0
+
+
+def is_miniboss_floor(floor: int) -> bool:
+    """Whether ``floor`` is the halfway mark that may carry a miniboss event (D-CADENCE)."""
+    return floor % BOSS_FLOOR_INTERVAL == MINIBOSS_FLOOR_OFFSET
+
+
+def _round_half_away_from_zero(value: float) -> int:
+    """Round ``value`` the way Godot's ``roundi`` does, not the way Python's ``round`` does.
+
+    Python rounds a tie to even, Godot rounds it away from zero, and both
+    runtimes derive these curves independently (D-SPLIT). Floors 5, 9 and 13
+    land exactly on a half, so the builtin would put a hostile's strike one
+    point below the game's for the same floor. Only correct over the
+    non-negative domain these curves have.
+    """
+    return math.floor(value + 0.5)
+
+
+def hostile_hp_max(floor: int) -> int:
+    """How much damage an ordinary hostile on ``floor`` takes before it falls (D-FODDER)."""
+    return FODDER_HP_MAX + _round_half_away_from_zero(HOSTILE_HP_MAX_PER_FLOOR * _ramp(floor))
+
+
+def hostile_strike_power(floor: int) -> int:
+    """What one ordinary hostile's strike takes off the player on ``floor`` (D-FODDER)."""
+    return FODDER_STRIKE_POWER + _round_half_away_from_zero(HOSTILE_STRIKE_POWER_PER_FLOOR * _ramp(floor))
+
+
+def hostile_telegraph_tier(floor: int) -> int:
+    """Flat zero through the fodder band, then the roster curve (D-FODDER).
+
+    A fodder hostile is readable by construction: the opening floors are where
+    the player learns what a wind-up looks like, so they have none to misread.
+    """
+    return 0 if is_fodder_floor(floor) else telegraph_tier(floor)
+
+
+def heal_on_kill(floor: int) -> float:
+    """The share of max HP a credited kill restores on ``floor`` (D-HEAL)."""
+    if is_fodder_floor(floor):
+        return HEAL_ON_KILL_FODDER
+    return HEAL_ON_KILL_BOSS if is_boss_floor(floor) else HEAL_ON_KILL_DEEP
+
+
+def _ramp(floor: int) -> int:
+    """How many floors past the fodder band ``floor`` stands; zero inside it."""
+    return max(0, floor - FODDER_FLOOR_MAX)
 
 
 def telegraph_tier(floor: int) -> int:

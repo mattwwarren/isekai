@@ -1,0 +1,27 @@
+"""Shared fixtures for the floor-generation unit tests.
+
+``_build`` and its seed/world live here rather than in one test module because
+more than one module now asserts over whole assembled documents, and two
+private copies of the same builder would let the two modules quietly disagree
+about which floor they were describing.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from isekai_oracle.contract.floor import Floor
+from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.persona_source import RecordedPersonaSource
+
+SEED = 20260905
+WORLD = "world-1"
+
+
+@pytest.fixture
+def source() -> RecordedPersonaSource:
+    return RecordedPersonaSource()
+
+
+def _build(floor: int, source: RecordedPersonaSource, seed: int = SEED) -> Floor:
+    return build_floor_document(WORLD, floor, seed, source)

@@ -23,7 +23,9 @@ LAYOUT_SALT = 0x10F
 
 # Entry, checkpoint and boss rooms are authored spaces, not seeded ones: the
 # player is warped into two of them and fights in the third, so their
-# dimensions are a design decision rather than a draw.
+# dimensions are a design decision rather than a draw. Off a boss floor the
+# farthest chamber keeps a seeded size like any other chamber -- it holds the
+# stairs, not an arena.
 ENTRY_SIZE = (6, 6)
 CHECKPOINT_SIZE = (5, 5)
 BOSS_SIZE = (12, 10)
@@ -47,6 +49,12 @@ class Layout:
     rooms: tuple[Room, ...]
     edges: tuple[tuple[str, str], ...]
     boss_room: str
+    """Always the chamber farthest from the entry, which is where the descent ends.
+
+    It is relabelled ``RoomKind.BOSS`` only on a boss floor (D-CADENCE);
+    elsewhere it stays an ordinary chamber holding nothing but the stairs down.
+    """
+
     checkpoint_room: str
 
 
@@ -107,7 +115,7 @@ def generate_layout(floor: int, seed: int) -> Layout:
     """Build ``floor``'s room graph. Pure: equal ``(floor, seed)`` give an equal graph."""
     rng = random.Random(seed ^ floor ^ LAYOUT_SALT)
 
-    room_ids = [f"room:{index}" for index in range(curves.chamber_count(floor) + 1)]
+    room_ids = [f"room:{index}" for index in range(curves.effective_chamber_count(floor) + 1)]
     tree_edges = [(room_ids[rng.randrange(index)], room_ids[index]) for index in range(1, len(room_ids))]
     edges = tree_edges + _loop_edges(rng, room_ids, tree_edges, curves.extra_edges(floor))
 
@@ -120,7 +128,8 @@ def generate_layout(floor: int, seed: int) -> Layout:
 
     kinds = dict.fromkeys(room_ids, RoomKind.CHAMBER)
     kinds[room_ids[0]] = RoomKind.ENTRY
-    kinds[boss_room] = RoomKind.BOSS
+    if curves.is_boss_floor(floor):
+        kinds[boss_room] = RoomKind.BOSS
     kinds[checkpoint_room] = RoomKind.CHECKPOINT
 
     sizes = {room_id: room_size(seed, floor, room_id, kinds[room_id]) for room_id in room_ids}
