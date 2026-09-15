@@ -217,6 +217,7 @@ func validate(doc_type: String, doc: Variant) -> Array:
 				"link_message",
 				errors,
 				_verbs,
+				_backlash_ops,
 				Callable(self, "_validate_event"),
 				Callable(self, "_validate_skill")
 			)
@@ -231,7 +232,9 @@ func validate(doc_type: String, doc: Variant) -> Array:
 		"meditate":
 			ContractLinkChecks._validate_link_meditate(clean, "meditate", errors)
 		"refresh":
-			ContractLinkChecks._validate_link_refresh(clean, "refresh", errors, _verbs)
+			ContractLinkChecks._validate_link_refresh(
+				clean, "refresh", errors, _verbs, _backlash_ops
+			)
 		_:
 			errors.append("unknown document type: %s" % doc_type)
 	return errors

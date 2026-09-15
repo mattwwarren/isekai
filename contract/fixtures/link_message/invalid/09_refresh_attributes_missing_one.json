@@ -1,0 +1,15 @@
+{
+  "_reason": "the refresh payload's attributes object omits lck; attributes is optional as a whole, but a present one names all six or the game cannot tell a zero-credit attribute from an unreported one (D-ATTR)",
+  "type": "refresh",
+  "seq": 17,
+  "payload": {
+    "floor": 3,
+    "attributes": {
+      "dex": 41.5,
+      "str": 33.0,
+      "wis": 28.25,
+      "cha": 52.0,
+      "con": 19.75
+    }
+  }
+}

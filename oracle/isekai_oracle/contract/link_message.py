@@ -23,6 +23,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, TypeAdapter, model_validator
 
+from isekai_oracle.contract.backlash import Backlash
 from isekai_oracle.contract.common import ContractModel, NonEmptyStr, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.skill import Skill
@@ -93,6 +94,23 @@ class Vitals(ContractModel):
     mana_max_bonus: Annotated[float, Field(ge=0)]
 
 
+class Attributes(ContractModel):
+    """The credit engine's six attributes (D-ATTR), as absolute values.
+
+    Absolute rather than bonuses over a base, unlike ``Vitals``: an attribute
+    has no starting number the game owns, so the oracle's figure is the whole
+    figure. All six travel together for ``Vitals``'s reason -- a payload naming
+    only what moved could not be told apart from one reporting a zero.
+    """
+
+    dex: Annotated[float, Field(ge=0)]
+    str: Annotated[float, Field(ge=0)]
+    wis: Annotated[float, Field(ge=0)]
+    cha: Annotated[float, Field(ge=0)]
+    con: Annotated[float, Field(ge=0)]
+    lck: Annotated[float, Field(ge=0)]
+
+
 class VerbModifier(ContractModel):
     """An offset onto one verb's five columns, layered the way a skill effect is.
 
@@ -115,15 +133,18 @@ class RefreshPayload(ContractModel):
     personas it has spawned, so a re-read is both simpler than a patch and
     idempotent under the link's at-least-once delivery.
 
-    ``vitals`` and ``verbs`` are not floor state and so are not re-fetchable:
-    they are what the credit engine has grown on the player, which no document
-    the game could ask for would carry. Both are absent on a refresh that
-    carries no growth, which is every refresh the floor path sends.
+    ``vitals``, ``verbs``, ``attributes`` and ``backlashes`` are not floor state
+    and so are not re-fetchable: they are what the credit engine has grown on
+    the player, or a backlash that has befallen them, which no document the game
+    could ask for would carry. All four are absent on a refresh that carries no
+    growth, which is every refresh the floor path sends.
     """
 
     floor: Annotated[int, Field(ge=0)]
     vitals: Vitals | None = None
     verbs: dict[Verb, VerbModifier] | None = None
+    attributes: Attributes | None = None
+    backlashes: list[Backlash] | None = None
 
 
 MAX_OFFER_CANDIDATES = 3

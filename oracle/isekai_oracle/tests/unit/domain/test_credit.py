@@ -265,8 +265,10 @@ class TestBaseCurveModifiers:
 class TestAttributeMeans:
     """R8: derived attributes are the mean proficiency of their governing verbs."""
 
-    def test_governing_verbs_cover_every_attribute(self) -> None:
-        assert set(GOVERNING_VERBS) == set(ATTRIBUTES)
+    def test_governing_verbs_cover_every_verb_derived_attribute(self) -> None:
+        """con and lck are grown elsewhere (D-ATTR); the other four are verb means."""
+        assert set(GOVERNING_VERBS) < set(ATTRIBUTES)
+        assert set(ATTRIBUTES) - set(GOVERNING_VERBS) == {"con", "lck"}
 
     def test_governing_verbs_are_real_verbs(self) -> None:
         for verbs in GOVERNING_VERBS.values():
@@ -303,7 +305,7 @@ class TestAttributeMeans:
 
         means = attribute_means({})
 
-        for attribute in ATTRIBUTES:
+        for attribute in GOVERNING_VERBS:
             assert means[attribute] == pytest.approx(baseline)
 
     def test_partial_input_mixes_measured_and_baseline(self) -> None:
