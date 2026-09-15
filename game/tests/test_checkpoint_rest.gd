@@ -24,7 +24,7 @@ func before_test() -> void:
 	_rests = []
 	# A plain method rather than a lambda, so `after_test` disconnects exactly
 	# what this connected: `EventSink` is an autoload and outlives the suite.
-	EventSink.rest_submitted.connect(_record_rest)
+	EventSink.meditate_submitted.connect(_record_meditate)
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_player = auto_free(TestSupport.make_player("player:rested"))
@@ -34,7 +34,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	EventSink.rest_submitted.disconnect(_record_rest)
+	EventSink.meditate_submitted.disconnect(_record_meditate)
 	EventSink.clear()
 	DamageNumbers.clear()
 	# The rebuilt roster's old bodies leave on `queue_free`, which is what a
@@ -235,13 +235,13 @@ func test_resting_emits_a_rest_link_payload() -> void:
 	assert_str(str(payload["actor"])).is_equal("player:rested")
 	assert_int(int(payload["floor"])).is_equal(_arena.floor_index)
 	assert_int(int(payload["t_ms"])).is_greater_equal(0)
-	assert_array(ContractLoader.validate("rest", payload)).is_empty()
-	var frame := {"type": "rest", "seq": 1, "payload": payload}
+	assert_array(ContractLoader.validate("meditate", payload)).is_empty()
+	var frame := {"type": "meditate", "seq": 1, "payload": payload}
 	assert_array(ContractLoader.validate("link_message", frame)).is_empty()
 
 
-func test_a_rest_frame_missing_its_actor_is_refused() -> void:
-	var frame := {"type": "rest", "seq": 4, "payload": {"floor": 0, "t_ms": 10}}
+func test_a_meditate_frame_missing_its_actor_is_refused() -> void:
+	var frame := {"type": "meditate", "seq": 4, "payload": {"floor": 0, "t_ms": 10}}
 
 	assert_array(ContractLoader.validate("link_message", frame)).is_not_empty()
 
@@ -269,7 +269,7 @@ func test_resting_stamps_a_rested_beat_and_plays_no_menu() -> void:
 	)
 
 
-func _record_rest(payload: Dictionary) -> void:
+func _record_meditate(payload: Dictionary) -> void:
 	_rests.append(payload)
 
 
@@ -333,6 +333,7 @@ func _floor_doc() -> Dictionary:
 		"checkpoint": "room:0",
 		"heal_on_kill": 1.0,
 		"stairs_room": "room:1",
+		"respawn_after_s": 300.0,
 	}
 
 

@@ -288,7 +288,7 @@ func test_an_effect_whose_when_condition_is_unmet_is_not_folded() -> void:
 func test_insufficient_stamina_skips_the_fire_and_verb_resolves_as_if_ungranted() -> void:
 	# 22 (the verb's own cost) + 90 is more than the 100-point pool, so this
 	# skill can never fire — the verb still resolves, unmodified.
-	var skill := _widening_skill({"costs": {"stamina": 90.0}})
+	var skill := _widening_skill({"costs": {"mana": 90.0}})
 	SkillLedger.apply_grant("player:interp", skill)
 	_prime_dodge_burst()
 
@@ -310,7 +310,7 @@ func test_insufficient_stamina_skips_the_fire_and_verb_resolves_as_if_ungranted(
 
 
 func test_sufficient_stamina_spends_both_the_verbs_own_cost_and_the_skills_flat_cost() -> void:
-	var skill := _widening_skill({"costs": {"stamina": 10.0}})
+	var skill := _widening_skill({"costs": {"mana": 10.0}})
 	SkillLedger.apply_grant("player:interp", skill)
 	_prime_dodge_burst()
 
@@ -325,8 +325,8 @@ func test_sufficient_stamina_spends_both_the_verbs_own_cost_and_the_skills_flat_
 	assert_str(_player.last_skill_stamina_gate_fail_id).is_empty()
 
 
-func test_a_skill_with_no_stamina_cost_charges_only_the_verb() -> void:
-	# `costs: {}` and `costs: {"stamina": 0}` are indistinguishable in the schema
+func test_a_skill_with_no_mana_cost_charges_only_the_verb() -> void:
+	# `costs: {}` and `costs: {"mana": 0}` are indistinguishable in the schema
 	# and must behave identically.
 	SkillLedger.apply_grant("player:interp", _widening_skill())
 	_prime_dodge_burst()

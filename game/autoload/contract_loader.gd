@@ -217,8 +217,8 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			_validate_rumor_doc(clean, "rumor", errors)
 		"death":
 			ContractLinkChecks._validate_link_death(clean, "death", errors)
-		"rest":
-			ContractLinkChecks._validate_link_rest(clean, "rest", errors)
+		"meditate":
+			ContractLinkChecks._validate_link_meditate(clean, "meditate", errors)
 		"refresh":
 			ContractLinkChecks._validate_link_refresh(clean, "refresh", errors, _verbs)
 		_:
@@ -305,7 +305,8 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 	var required := [
 		"hp_pct",
-		"stamina_pct",
+		"mana_pct",
+		"exhaustion",
 		"target_kind",
 		"target_will_pct",
 		"distance",
@@ -315,14 +316,18 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 		"telegraph_tier",
 		"floor",
 	]
-	if not ContractChecks.shape(ctx, required, ["social_break"], where, errors):
+	if not ContractChecks.shape(ctx, required, ["social_break", "red"], where, errors):
 		return
 	# Optional and nullable: only the event that actually broke a will carries
 	# one, and every event written before C4 carries none at all.
 	if ctx.has("social_break") and ctx["social_break"] != null:
 		ContractChecks.enum_value(ctx, "social_break", _social_break_states, where, errors)
+	# Mana alone floors at -PCT_MAX rather than 0: spending into the red (D-RED)
+	# leaves the pool below empty, and the size of that hole prices the roll.
+	ContractChecks.number(ctx, "mana_pct", -PCT_MAX, PCT_MAX, where, errors)
+	ContractChecks.number(ctx, "exhaustion", 0.0, PCT_MAX, where, errors)
+	_validate_red(ctx, where, errors)
 	ContractChecks.number(ctx, "hp_pct", 0.0, PCT_MAX, where, errors)
-	ContractChecks.number(ctx, "stamina_pct", 0.0, PCT_MAX, where, errors)
 	ContractChecks.enum_value(ctx, "target_kind", _target_kinds, where, errors)
 	if ctx.has("target_will_pct") and ctx["target_will_pct"] != null:
 		ContractChecks.number(ctx, "target_will_pct", 0.0, PCT_MAX, where, errors)
@@ -332,6 +337,25 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 	ContractChecks.integer(ctx, "telegraph_tier", 0.0, where, errors)
 	ContractChecks.integer(ctx, "floor", 0.0, where, errors)
 	_validate_last_verbs(ctx, where, errors)
+
+
+## The roll a spend into the red bought (D-RED), absent whenever the pool covered
+## the cost. `backlash_id` names the surge a successful roll backfired into, so it
+## rides alongside `success` being true rather than standing in for it.
+func _validate_red(ctx: Dictionary, where: String, errors: Array) -> void:
+	if not ctx.has("red"):
+		return
+	var red: Variant = ctx["red"]
+	var red_where := "%s.red" % where
+	if not ContractChecks.shape(
+		red, ["deficit_pct", "chance", "success"], ["backlash_id"], red_where, errors
+	):
+		return
+	ContractChecks.number(red, "deficit_pct", 0.0, PCT_MAX, red_where, errors)
+	ContractChecks.number(red, "chance", 0.0, 1.0, red_where, errors)
+	ContractChecks.bool_value(red, "success", red_where, errors)
+	if red.has("backlash_id"):
+		ContractChecks.non_empty_string(red, "backlash_id", red_where, errors)
 
 
 func _validate_last_verbs(ctx: Dictionary, where: String, errors: Array) -> void:
@@ -540,9 +564,9 @@ func _validate_skill(doc: Variant, where: String, errors: Array) -> void:
 	_validate_skill_effects(doc, where, errors)
 	if (
 		doc.has("costs")
-		and ContractChecks.shape(doc["costs"], [], ["stamina"], "%s.costs" % where, errors)
+		and ContractChecks.shape(doc["costs"], [], ["mana"], "%s.costs" % where, errors)
 	):
-		ContractChecks.number(doc["costs"], "stamina", 0.0, INF, "%s.costs" % where, errors)
+		ContractChecks.number(doc["costs"], "mana", 0.0, INF, "%s.costs" % where, errors)
 	if doc.has("provenance"):
 		_validate_provenance(doc["provenance"], "%s.provenance" % where, errors)
 
@@ -585,6 +609,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		"checkpoint",
 		"heal_on_kill",
 		"stairs_room",
+		"respawn_after_s",
 	]
 	if not ContractChecks.shape(doc, required, ["events"], where, errors):
 		return
@@ -597,6 +622,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 	# Checked as a bare room id, exactly like `checkpoint`: neither is verified
 	# against `rooms`, here or in the oracle's own model.
 	ContractChecks.non_empty_string(doc, "stairs_room", where, errors)
+	ContractChecks.number(doc, "respawn_after_s", 0.0, INF, where, errors)
 	_validate_rooms(doc, where, errors)
 	_validate_edges(doc, where, errors)
 	_validate_spawns(doc, where, errors)

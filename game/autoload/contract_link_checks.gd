@@ -2,7 +2,7 @@ class_name ContractLinkChecks
 extends RefCounted
 
 ## The link envelope and every payload shape it carries: hello, event, ack,
-## grant, death, rest, refresh, and the three offer messages. Split out of
+## grant, death, meditate, refresh, and the three offer messages. Split out of
 ## `ContractLoader` the way `ContractChecks` was (#158) — the loader owns what a
 ## document type is and dispatches to here; this owns what a link payload looks
 ## like. Stateless: the verb list and the event/skill validators that some of
@@ -17,7 +17,7 @@ const LINK_MESSAGE_TYPES := [
 	"ack",
 	"grant",
 	"death",
-	"rest",
+	"meditate",
 	"refresh",
 	"offer_request",
 	"offer",
@@ -53,8 +53,8 @@ static func _validate_link_message(
 			_validate_link_grant(payload, payload_where, errors, validate_skill)
 		"death":
 			_validate_link_death(payload, payload_where, errors)
-		"rest":
-			_validate_link_rest(payload, payload_where, errors)
+		"meditate":
+			_validate_link_meditate(payload, payload_where, errors)
 		"refresh":
 			_validate_link_refresh(payload, payload_where, errors, known_verbs)
 		"offer_request":
@@ -84,11 +84,11 @@ static func _validate_link_death(payload: Variant, where: String, errors: Array)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
 
 
-## A player rested at a checkpoint (#143). Registered as a public doc type too,
-## for the same reason `death` is: `EventSink.submit_rest` validates on the way
+## A player meditated at a checkpoint (#143, D-MEDITATE). Registered as a public doc type too,
+## for the same reason `death` is: `EventSink.submit_meditate` validates on the way
 ## in rather than finding out when the socket closes. Narrower than a death —
 ## nothing is attributed, so there is no `killer` to carry.
-static func _validate_link_rest(payload: Variant, where: String, errors: Array) -> void:
+static func _validate_link_meditate(payload: Variant, where: String, errors: Array) -> void:
 	if not ContractChecks.shape(payload, ["actor", "floor", "t_ms"], [], where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)

@@ -229,7 +229,8 @@ static func make_stamina_component() -> StaminaComponent:
 static func make_ctx(overrides: Dictionary = {}) -> Dictionary:
 	var ctx := {
 		"hp_pct": 100.0,
-		"stamina_pct": 100.0,
+		"mana_pct": 100.0,
+		"exhaustion": 0.0,
 		"target_kind": "none",
 		"target_will_pct": null,
 		"distance": 0.0,

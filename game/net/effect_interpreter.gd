@@ -124,9 +124,9 @@ static func _stamina_cost(skill: Dictionary) -> float:
 	var costs: Variant = skill.get("costs", {})
 	if typeof(costs) != TYPE_DICTIONARY:
 		return 0.0
-	# `costs: {}` and `costs: {"stamina": 0}` are indistinguishable in the
+	# `costs: {}` and `costs: {"mana": 0}` are indistinguishable in the
 	# schema, so they must behave identically: no extra charge either way.
-	return float((costs as Dictionary).get("stamina", 0.0))
+	return float((costs as Dictionary).get("mana", 0.0))
 
 
 ## Folds one effect into `spec` when it addresses this verb. Silently ignores

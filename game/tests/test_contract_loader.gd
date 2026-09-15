@@ -65,7 +65,7 @@ func test_verb_enum_loaded_from_schema() -> void:
 
 
 func test_target_path_enum_loaded_from_schema() -> void:
-	assert_array(ContractLoader.target_paths()).has_size(75)
+	assert_array(ContractLoader.target_paths()).has_size(74)
 
 
 func test_unknown_doc_type_is_rejected() -> void:

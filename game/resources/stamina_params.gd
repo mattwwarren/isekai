@@ -1,8 +1,10 @@
 class_name StaminaParams
 extends Resource
 
-## Maps onto the contract's `resource.stamina.max` and `resource.stamina.regen`
-## target paths, so an invented balance effect addresses the same two numbers.
+## `max_stamina` maps onto the contract's `resource.mana.max` target path, so an
+## invented balance effect addresses the same number. The regen fields have no
+## target path of their own: mana is restored by meditating, not by waiting
+## (D-MANA), so no skill may move them. B4 renames this resource itself.
 
 @export var max_stamina: float = 100.0
 @export var regen_per_s: float = 18.0
