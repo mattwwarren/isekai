@@ -44,8 +44,8 @@ floor N, and Godot only instantiates the validated document. The local
 mechanics playground has a deliberately bounded, deterministic mirror for
 floor 3 onward so it remains playable without an oracle; that mirror is not an
 online source of truth and is never used when `--oracle` is configured.
-See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions); the
-boss-floor amendment is [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions)'s D-CADENCE.
+See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+The boss-floor amendment is [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions)'s D-CADENCE.
 
 ### D-NPC — NPCs run the player's engine
 NPCs accrue proficiency and detect motifs on events within their perception
@@ -186,8 +186,9 @@ two sentences long.
 See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
 
 ### D-HUB — No hostiles before the first descent
-The hub is safe: nothing hostile spawns before the first descent. The First
-Loan already fills the slot a tutorial fight would take.
+The hub is safe: nothing hostile spawns before the first descent. This is
+reversible at ticket hardening if the opening needs a tutorial fight, but the
+First Loan already fills that slot.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ### D-WAR — The war is one paragraph of lore
@@ -282,8 +283,7 @@ A floor document's spawn entry carries `hp_max` and `strike_power`. Hostiles on
 floors zero to four ship at 30 HP and strike 9 on telegraph tier zero, and the
 curves reach the player's starting 100 HP and strike 12 near floor ten and
 exceed them after. The player's own starting numbers do not change. Floor
-numbers in RFC 0004 are the stored and displayed floor index, and floor zero is
-the first combat floor.
+numbers follow D-CADENCE.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ### D-CADENCE — Bosses every ten floors, minibosses on the fives
@@ -293,7 +293,9 @@ Every other floor's stairs open on an ordinary clear. The floor document's
 `stairs_room` names where the stairs down stand: the boss room on a boss floor,
 the chamber farthest from the entry elsewhere. Floors zero to four get two
 extra rooms. This amends D-FLOOR: a floor document carries a boss only on a
-boss floor.
+boss floor. Floor numbers are the stored and displayed floor index, and floor
+zero is the first combat floor; RFC 0004 records this as a clarification made
+at B1 and A1 hardening (#181, #180, 2026-09-15), pending operator confirmation.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ### D-HEAL — Heal on kill is a floor field
@@ -323,7 +325,7 @@ cost mana only in combat, and nothing regenerates it on its own. Stamina is
 removed from the game, the contract, and the oracle: `stamina_pct` becomes
 `mana_pct`, `resource.stamina.max` becomes `resource.mana.max` with no regen
 target, and `costs.stamina` becomes `costs.mana`. D-SOCIAL's social verbs cost
-mana.
+mana; D-SOCIAL's own restatement above is updated by S2 (#178).
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ### D-MEDITATE — Meditation is the only refill, on neutral ground
@@ -344,8 +346,8 @@ See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 In combat, a verb costing more than the actor's mana is an attempt in the red,
 rolled on the authority from a draw seeded by the run seed and the event
 sequence, so replays and tests stay deterministic. Odds are 1.0 at zero deficit
-and fall with the deficit over `mana_max`, which is capped at one full pool. A
-success resolves the verb and adds its cost to the deficit; a failure resolves
+and fall with the deficit over `mana_max`; the deficit itself is capped at one
+full pool. A success resolves the verb and adds its cost to the deficit; a failure resolves
 nothing and raises exhaustion. The event records the roll.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
