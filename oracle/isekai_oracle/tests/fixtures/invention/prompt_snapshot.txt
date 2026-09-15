@@ -135,7 +135,7 @@ cha: 1.7124
           2.0
         ]
       },
-      "resource.stamina.max": {
+      "resource.mana.max": {
         "add": [
           -20.0,
           40.0
@@ -143,16 +143,6 @@ cha: 1.7124
         "mul": [
           0.8,
           1.6
-        ]
-      },
-      "resource.stamina.regen": {
-        "add": [
-          -5.0,
-          10.0
-        ],
-        "mul": [
-          0.5,
-          2.0
         ]
       },
       "resource.will.max": {
@@ -834,6 +824,6 @@ Reply with one JSON object and nothing else -- no prose, no code fence, no expla
 It carries exactly these keys: "name", "flavor", "effects", "costs", "decay_class".
 "name" is at most 40 characters and "flavor" at most 280.
 "effects" is a non-empty list drawn only from the grammar above.
-"costs" is an object, optionally carrying "stamina".
+"costs" is an object, optionally carrying "mana".
 "decay_class" is one of "fast", "normal", "slow" -- how fast the skill fades when unused.
 Do not invent "id", "trigger", "lineage", "provenance", "proficiency". Those describe the play that earned the skill, not the skill, and they are set for you.

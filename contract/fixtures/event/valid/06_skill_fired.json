@@ -9,7 +9,8 @@
   "skills_fired": ["skill:tide-step"],
   "ctx": {
     "hp_pct": 46.0,
-    "stamina_pct": 38.5,
+    "mana_pct": 38.5,
+    "exhaustion": 22.0,
     "target_kind": "none",
     "target_will_pct": null,
     "distance": 0.0,

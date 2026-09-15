@@ -48,6 +48,11 @@
       "type": "string",
       "minLength": 1
     },
+    "respawn_after_s": {
+      "description": "Seconds a cleared floor waits before its hostiles stand again (D-ASCENT). A floor field rather than a constant, so the pressure to keep descending can change with depth.",
+      "type": "number",
+      "minimum": 0
+    },
     "events": {
       "description": "Seeded opportunities or complications on this floor.",
       "type": "array",
@@ -67,7 +72,8 @@
     "boss",
     "checkpoint",
     "heal_on_kill",
-    "stairs_room"
+    "stairs_room",
+    "respawn_after_s"
   ],
   "additionalProperties": false,
   "$defs": {

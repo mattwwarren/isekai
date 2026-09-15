@@ -37,5 +37,6 @@
   },
   "checkpoint": "room:2",
   "heal_on_kill": 1.0,
-  "stairs_room": "room:3"
+  "stairs_room": "room:3",
+  "respawn_after_s": 300
 }

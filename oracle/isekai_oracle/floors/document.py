@@ -33,5 +33,6 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
         checkpoint=graph.checkpoint_room,
         heal_on_kill=curves.HEAL_ON_KILL_DEFAULT,
         stairs_room=boss.room,
+        respawn_after_s=curves.RESPAWN_AFTER_S_DEFAULT,
         events=floor_events,
     )

@@ -18,9 +18,13 @@ VERB_PARAM_CASES: list[tuple[str, tuple[float, float], tuple[float, float]]] = [
     ("power", (0.5, 2.5), (-8.0, 12.0)),
 ]
 
-RESOURCE_STAT_CASES: list[tuple[str, tuple[float, float], tuple[float, float]]] = [
-    ("max", (0.8, 1.6), (-20.0, 40.0)),
-    ("regen", (0.5, 2.0), (-5.0, 10.0)),
+RESOURCE_STAT_CLAMP_BY_STAT: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
+    "max": ((0.8, 1.6), (-20.0, 40.0)),
+    "regen": ((0.5, 2.0), (-5.0, 10.0)),
+}
+
+RESOURCE_STAT_CASES: list[tuple[str, str]] = [
+    (resource, stat) for resource, stats in common.RESOURCE_STATS_BY_RESOURCE.items() for stat in stats
 ]
 
 
@@ -38,14 +42,20 @@ def test_verb_param_clamps(case: tuple[str, tuple[float, float], tuple[float, fl
     assert clamp.add == expected_add
 
 
-@pytest.mark.parametrize("resource", common.RESOURCES)
-@pytest.mark.parametrize("case", RESOURCE_STAT_CASES, ids=lambda case: case[0])
-def test_resource_stat_clamps(case: tuple[str, tuple[float, float], tuple[float, float]], resource: str) -> None:
-    stat, expected_mul, expected_add = case
+@pytest.mark.parametrize("case", RESOURCE_STAT_CASES, ids=lambda case: f"{case[0]}.{case[1]}")
+def test_resource_stat_clamps(case: tuple[str, str]) -> None:
+    resource, stat = case
+    expected_mul, expected_add = RESOURCE_STAT_CLAMP_BY_STAT[stat]
     clamp = clamps.CLAMPS[f"resource.{resource}.{stat}"]
 
     assert clamp.mul == expected_mul
     assert clamp.add == expected_add
+
+
+def test_mana_has_no_regen_leg() -> None:
+    """D-MANA: mana is restored by meditating, not by waiting, so no skill may move its regen."""
+    assert "resource.mana.regen" not in common.TARGET_PATHS
+    assert "resource.mana.regen" not in clamps.CLAMPS
 
 
 @pytest.mark.parametrize("attribute", common.ATTRIBUTES)

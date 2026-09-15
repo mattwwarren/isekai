@@ -32,7 +32,7 @@ def test_initial_state_reads_its_pools_off_the_stat_block() -> None:
     start = fight.initial_state(arena)
 
     assert start.player_hp == arena.stats["resource.hp.max"]
-    assert start.stamina == arena.stats["resource.stamina.max"]
+    assert start.stamina == arena.stats["resource.mana.max"]
     assert start.enemy_hp == stats.ENEMY_POOL
     assert start.enemy_will == stats.ENEMY_POOL
 
@@ -94,7 +94,7 @@ def test_a_wait_round_spends_nothing_and_only_regenerates() -> None:
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=None, telegraphed=False)
 
-    assert after.stamina == pytest.approx(stats.regen_per_round(ARENA.stats))
+    assert after.stamina == pytest.approx(stats.regen_per_round())
     assert after.player_hp == start.player_hp
     assert after.enemy_hp == start.enemy_hp
     assert after.enemy_will == start.enemy_will
@@ -113,7 +113,7 @@ def test_a_landed_strike_spends_stamina_and_takes_enemy_hp() -> None:
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
 
-    spent = ARENA.stats["verb.strike.cost"] - stats.regen_per_round(ARENA.stats)
+    spent = ARENA.stats["verb.strike.cost"] - stats.regen_per_round()
     assert after.stamina == pytest.approx(start.stamina - spent)
     assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"])
 
@@ -161,7 +161,7 @@ def test_a_social_verb_spends_will_and_counts_toward_the_alternation() -> None:
 def test_stamina_never_exceeds_its_maximum() -> None:
     after = fight.resolve_round(state(), ARENA, always(0.0), verb=None, telegraphed=False)
 
-    assert after.stamina == ARENA.stats["resource.stamina.max"]
+    assert after.stamina == ARENA.stats["resource.mana.max"]
 
 
 def test_a_stamina_starved_policy_pick_becomes_a_wait() -> None:

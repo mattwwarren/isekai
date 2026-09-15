@@ -1,5 +1,5 @@
 {
-  "target": "resource.stamina.regen",
+  "target": "resource.hp.regen",
   "op": "set",
   "value": 12.5,
   "when": { "not": { "field": "enemies_in_range", "op": "ge", "value": 3 } },

@@ -402,7 +402,7 @@ def _instruction() -> str:
         f"It carries exactly these keys: {owned}.\n"
         f'"name" is at most {SKILL_NAME_MAX_LEN} characters and "flavor" at most {SKILL_FLAVOR_MAX_LEN}.\n'
         f'"effects" is a non-empty list drawn only from the grammar above.\n'
-        f'"costs" is an object, optionally carrying "stamina".\n'
+        f'"costs" is an object, optionally carrying "mana".\n'
         f'"decay_class" is one of "fast", "normal", "slow" -- how fast the skill fades when unused.\n'
         f"Do not invent {refused}. Those describe the play that earned the skill, not the skill, "
         f"and they are set for you."

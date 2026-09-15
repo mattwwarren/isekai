@@ -67,7 +67,7 @@ def test_valid_fixtures_round_trip_through_the_serializer(case: tuple[str, str, 
 
     Reading a fixture proves the schema and the models agree on what may arrive;
     it says nothing about what the oracle *emits*. #104 was exactly that gap: a
-    document parsed fine, then serialized ``taught_by``/``costs.stamina`` as
+    document parsed fine, then serialized ``taught_by``/``costs.mana`` as
     explicit nulls the schema rejects. Dump and re-validate closes it.
     """
     doc_type, _kind, path = case

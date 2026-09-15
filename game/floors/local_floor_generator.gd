@@ -25,6 +25,9 @@ const TELEGRAPH_TIER_MAX := 5
 const SPAWN_HP_MAX := 100
 const SPAWN_STRIKE_POWER := 12
 const HEAL_ON_KILL := 1.0
+## How long a cleared floor stays cleared (D-ASCENT). Flat for the same reason as
+## the three above; B5 brings the curve that shortens it with depth.
+const RESPAWN_AFTER_S := 300.0
 
 const HOSTILE_ARCHETYPES := [
 	"husk",
@@ -206,6 +209,7 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 		"checkpoint": checkpoint_room,
 		"heal_on_kill": HEAL_ON_KILL,
 		"stairs_room": boss_room,
+		"respawn_after_s": RESPAWN_AFTER_S,
 		"events": event_result,
 	}
 

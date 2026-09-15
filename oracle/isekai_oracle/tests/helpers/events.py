@@ -15,7 +15,8 @@ from isekai_oracle.contract.event import Event, EventCtx
 
 CTX_DEFAULTS: dict[str, Any] = {
     "hp_pct": 80.0,
-    "stamina_pct": 70.0,
+    "mana_pct": 70.0,
+    "exhaustion": 0.0,
     "target_kind": TargetKind.HOSTILE,
     "target_will_pct": 100.0,
     "distance": 1.5,

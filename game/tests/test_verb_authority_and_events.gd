@@ -230,8 +230,8 @@ func test_every_ctx_field_reports_its_named_source() -> void:
 		75.0, 0.001
 	)
 	(
-		assert_float(ctx["stamina_pct"])
-		. override_failure_message("stamina_pct is the component's current/max")
+		assert_float(ctx["mana_pct"])
+		. override_failure_message("mana_pct is the component's current/max")
 		. is_equal_approx(60.0, 0.001)
 	)
 	(

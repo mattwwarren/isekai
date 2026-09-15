@@ -13,9 +13,9 @@ signal event_submitted(event: Dictionary)
 ## fact the oracle acts on once, not a window anything replays.
 signal death_submitted(payload: Dictionary)
 
-## Fires once per accepted rest (#143). Not kept in the ring either: a rest is a
+## Fires once per accepted meditation (#143). Not kept in the ring either: it is a
 ## single fact about the world, not a verb the motif window replays.
-signal rest_submitted(payload: Dictionary)
+signal meditate_submitted(payload: Dictionary)
 
 const RING_SIZE := 256
 
@@ -48,16 +48,16 @@ func submit_death(payload: Dictionary) -> bool:
 	return true
 
 
-## A player rested at a checkpoint, on its way up the link (#143). Validated
+## A player meditated at a checkpoint, on its way up the link (#143). Validated
 ## here for the same reason a death is: drift between the two sides has to be
 ## loud at the moment it happens rather than at the CI matrix diff.
-func submit_rest(payload: Dictionary) -> bool:
-	var errors: Array = ContractLoader.validate("rest", payload)
+func submit_meditate(payload: Dictionary) -> bool:
+	var errors: Array = ContractLoader.validate("meditate", payload)
 	if not errors.is_empty():
-		push_error("rest: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
+		push_error("meditate: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
 		return false
-	print("rest: %s floor %s" % [payload["actor"], str(payload.get("floor", "?"))])
-	rest_submitted.emit(payload)
+	print("meditate: %s floor %s" % [payload["actor"], str(payload.get("floor", "?"))])
+	meditate_submitted.emit(payload)
 	return true
 
 

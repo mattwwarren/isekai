@@ -72,7 +72,7 @@ static func link_url(base_url: String, world: String) -> String:
 func _ready() -> void:
 	EventSink.event_submitted.connect(_on_event_submitted)
 	EventSink.death_submitted.connect(_on_death_submitted)
-	EventSink.rest_submitted.connect(_on_rest_submitted)
+	EventSink.meditate_submitted.connect(_on_meditate_submitted)
 
 
 ## Same argument order as `FloorLoader.configure`, and pointed at the same
@@ -224,8 +224,8 @@ func receive_frame(frame: Variant) -> void:
 			push_error("link: the oracle does not send events")
 		"death":
 			push_error("link: the oracle does not send deaths")
-		"rest":
-			push_error("link: the oracle does not send rests")
+		"meditate":
+			push_error("link: the oracle does not send meditations")
 		"refresh":
 			refresh_requested.emit(int(payload["floor"]))
 		"offer":
@@ -343,9 +343,9 @@ func _on_death_submitted(payload: Dictionary) -> void:
 
 
 ## Buffered like a death, and for the weaker version of the same reason: nothing
-## downstream acts on a rest yet, but a frame dropped because the socket happened
-## to be down is a gap in the record the oracle reads the run from.
-func _on_rest_submitted(payload: Dictionary) -> void:
+## downstream acts on a meditation yet, but a frame dropped because the socket
+## happened to be down is a gap in the record the oracle reads the run from.
+func _on_meditate_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue("rest", payload)
+	_buffer.enqueue("meditate", payload)

@@ -177,6 +177,7 @@ def test_the_floor_carries_its_heal_setting_and_names_where_the_stairs_stand(
 
     assert document.heal_on_kill == 1.0
     assert document.stairs_room == document.boss.room
+    assert document.respawn_after_s == curves.RESPAWN_AFTER_S_DEFAULT
 
 
 def test_at_least_one_persona_ends_up_holding_a_rumor(source: RecordedPersonaSource) -> None:

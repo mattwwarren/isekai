@@ -231,7 +231,10 @@ func cooldown_remaining_ms(verb: String) -> int:
 func build_ctx(target: Actor) -> Dictionary:
 	return {
 		"hp_pct": _actor.hp_percent(),
-		"stamina_pct": _actor.stamina_component.percent(),
+		"mana_pct": _actor.stamina_component.percent(),
+		# Flat until B4 tracks it: the contract requires the field from S2 on, but
+		# nothing on this side runs anyone down yet (D-EXHAUST).
+		"exhaustion": 0.0,
 		"target_kind": "none" if target == null else target.disposition_kind(),
 		"target_will_pct": null if target == null else target.will_percent(),
 		"distance": 0.0 if target == null else _actor.edge_distance_to(target),

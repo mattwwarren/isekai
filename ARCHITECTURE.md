@@ -223,7 +223,7 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 ## Game mechanics & economy
 
 ### D-SOCIAL — Social verbs are combat verbs
-Persuade, intimidate, deceive, and soothe are aimed, cost stamina, and carry
+Persuade, intimidate, deceive, and soothe are aimed, cost mana, and carry
 range, telegraph, and cooldown like a strike, damaging will instead of HP.
 Will reaching zero yields a break state — flee, yield, extract, follow, or
 betray — chosen by which verb broke it. Observe is cheap and reveals will,
@@ -325,7 +325,7 @@ cost mana only in combat, and nothing regenerates it on its own. Stamina is
 removed from the game, the contract, and the oracle: `stamina_pct` becomes
 `mana_pct`, `resource.stamina.max` becomes `resource.mana.max` with no regen
 target, and `costs.stamina` becomes `costs.mana`. D-SOCIAL's social verbs cost
-mana; D-SOCIAL's own restatement above is updated by S2 (#178).
+mana.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ### D-MEDITATE — Meditation is the only refill, on neutral ground

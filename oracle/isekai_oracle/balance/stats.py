@@ -7,8 +7,8 @@ round loop reads. Only ``SimpleEffect`` resolves here -- ``ChainEffect``,
 does not have (windows, pools feeding pools, spatial radius), so they pass
 through unapplied rather than being approximated into a number nobody can defend.
 
-The player defaults mirror ``game/resources/verb_params.gd`` and
-``stamina_params.gd``; the telegraph table mirrors
+The player defaults mirror ``game/resources/verb_params.gd`` and the game's own
+mana params; the telegraph table mirrors
 ``game/resources/telegraph_params.gd``. D-SPLIT keeps the two runtimes
 independent on purpose, so these are a deliberate copy, not a shared file --
 retuning either side means retuning both.
@@ -28,6 +28,15 @@ ROUND_MS = 500
 
 MS_PER_SECOND = 1000.0
 
+MANA_REGEN_PER_SECOND = 18.0
+"""What the round loop trickles back into the pool each second.
+
+A module constant rather than a ``PLAYER_STATS`` entry because ``resource.mana.regen``
+is not a legal target path: mana has no regen leg (D-MANA), so no skill can move
+this number and it has no business sitting in a table of stats skills address.
+The rate itself is unchanged -- retuning it is A4's, alongside the red.
+"""
+
 PLAYER_STATS: Mapping[str, float] = MappingProxyType(
     {
         "verb.dodge.cost": 22.0,
@@ -40,8 +49,7 @@ PLAYER_STATS: Mapping[str, float] = MappingProxyType(
         "verb.persuade.power": 10.0,
         "verb.intimidate.cost": 20.0,
         "verb.intimidate.power": 14.0,
-        "resource.stamina.max": 100.0,
-        "resource.stamina.regen": 18.0,
+        "resource.mana.max": 100.0,
         "resource.hp.max": 100.0,
         "resource.hp.regen": 0.0,
     }
@@ -85,8 +93,8 @@ def telegraph_ms(tier: int) -> int:
     return TELEGRAPH_TIER_MS[min(max(tier, 0), len(TELEGRAPH_TIER_MS) - 1)]
 
 
-def regen_per_round(stats: Mapping[str, float]) -> float:
-    return stats["resource.stamina.regen"] * ROUND_MS / MS_PER_SECOND
+def regen_per_round() -> float:
+    return MANA_REGEN_PER_SECOND * ROUND_MS / MS_PER_SECOND
 
 
 def apply_effects(effects: Sequence[Effect] | None) -> dict[str, float]:
