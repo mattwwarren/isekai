@@ -43,21 +43,20 @@ to answer with.
 - **E** — observe
 - **Left mouse** — strike
 - **Right mouse** — block; released tight against an incoming blow, it parries
-- **Q** (or middle mouse), held — the social radial in the real-time path; aim
-  with WASD and release to fire persuade, intimidate, deceive or soothe
+- **Q** (or middle mouse), held — the legacy social radial used by internal
+  regression runs; the player-facing combat build uses discrete named choices
 - **T** — near a named NPC, open its conversation; during a hostile turn, open
   the readable battle action panel and choose a social verb by name
 - **Tab** — warp menu
 - **Touchscreen** — virtual stick and action buttons; use `--touch` on a desktop
   to preview the mobile controls
 
-Battle starts in the turn-based mechanics playground: once a hostile enters a
-targeted-verb range, its tell waits for your decision, and WASD moves one board
-step per turn. Use `--realtime` to restore the original continuous combat clock
-for the dodge-bot loop or a real-time comparison run. Point-and-click applies
-to the action panel for now; Strike, Observe, Dodge, Block, Jump, and Talk are
-visible there, while world movement and target selection remain
-keyboard/nearest-target based while the rules are being tuned.
+Battle is turn-based: once a hostile enters a targeted-verb range, its tell waits
+for your decision, and movement advances one board step per turn. The player-
+facing build has no real-time combat. Point-and-click applies to the action panel
+for desktop; on touch devices, the virtual stick and named action/social buttons
+use the same turn resolver. Target selection remains nearest-target based while
+the rules are being tuned.
 
 With the live Oracle connected, walk up to either named NPC and press **T**, type
 a line, and press Enter. The Oracle supplies the NPC's next line and keeps the
@@ -91,7 +90,8 @@ godot --path game -- --touch
 When touch mode is active during a turn-based fight, its buttons replace the
 readable action panel and still use the same local input-action poll.
 
-Add `--realtime` to play the legacy continuous combat loop.
+The legacy `--realtime` switch remains only for internal regression harnesses; it
+is not a supported player mode.
 
 To run the real game with a no-input startup observer and print the
 player/input/camera/collision trace, use the game-only diagnostic driver. It
@@ -182,17 +182,16 @@ Exported clients include the small runtime contract payload under
 `game/contract`; CI checks that it stays synchronized with the canonical root
 `contract/` directory.
 
-Then export either desktop client (the output directory must already exist):
+Then export both desktop clients with the repository helper (it creates the
+output directory and resolves the game path from any working directory):
 
 ```
-mkdir -p builds
-godot --headless --path game --export-release "Linux" builds/isekai-linux.x86_64
-godot --headless --path game --export-release "Windows Desktop" builds/isekai-windows.exe
+scripts/build-desktop.sh builds
 ```
 
 Both desktop clients can connect with `--connect`; the same binaries can host a
-listen server with `-- --server`. CI repeats both exports on every pull request
-and push to `main`, then uploads them as the `desktop-builds` artifact.
+listen server with `-- --server`. Build them locally when you want a playtest
+package. The player-facing combat mode in both exports is turn-based.
 
 The Android preset is intentionally export-only, using the prebuilt APK
 template, arm64, landscape, the Godot 4.7.2 default minimum SDK, and Internet
@@ -210,19 +209,22 @@ Android export also needs a compatible Java SDK and Android SDK with
 prebuilt template avoids a Gradle build but Godot still uses those signing
 tools.
 
-Keep a personal address out of commits. For a local debug APK, configure a
-debug keystore outside the repository and pass its values through
-`GODOT_ANDROID_KEYSTORE_DEBUG_PATH`,
-`GODOT_ANDROID_KEYSTORE_DEBUG_USER`, and
-`GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD`, then run:
+Keep a personal address out of commits. Once Java, the Android SDK, and the
+Godot Android debug template are installed, export a debug APK with the helper:
 
 ```
-mkdir -p builds
-godot --headless --path game --export-debug "Android" builds/isekai-debug.apk
+scripts/export-android.sh debug builds/isekai-debug.apk
 ```
 
-CI or another build host may create the same keystore from a secret before
-running that command; no keystore or signing credential belongs in the repo.
+The helper validates `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `JAVA_HOME`,
+`adb`, and `apksigner`, then creates a cache-local debug keystore if one is not
+already present. No keystore or signing credential belongs in the repo. The
+default location is under the user cache directory so repeated local exports
+can update an installed client; set `GODOT_ANDROID_KEYSTORE_DEBUG_PATH` and
+`GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD` to choose another keystore. CI runs the
+game tests only. The separate [`Release builds` workflow](.github/workflows/release.yml)
+runs on `v*` tags or manual dispatch and uploads desktop binaries plus an arm64
+Android debug APK for a playtest device.
 
 ## Run the demo
 

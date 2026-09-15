@@ -82,11 +82,18 @@ func _build() -> void:
 	_content.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(_content)
 	var hint := Label.new()
-	hint.text = "B closes this panel"
+	hint.text = "B or Close to return"
 	hint.position = Vector2(28.0, PANEL_SIZE.y - 40.0)
-	hint.size = Vector2(PANEL_SIZE.x - 56.0, 24.0)
+	hint.size = Vector2(PANEL_SIZE.x - 210.0, 24.0)
 	hint.add_theme_font_size_override("font_size", 13)
 	panel.add_child(hint)
+	var close := Button.new()
+	close.name = "CloseButton"
+	close.text = "Close"
+	close.position = Vector2(PANEL_SIZE.x - 140.0, PANEL_SIZE.y - 52.0)
+	close.size = Vector2(112.0, 34.0)
+	close.pressed.connect(toggle)
+	panel.add_child(close)
 
 
 func open() -> void:

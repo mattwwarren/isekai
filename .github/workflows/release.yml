@@ -1,0 +1,142 @@
+name: Release builds
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: 4.7.2-stable
+  GODOT_TEMPLATES_VERSION: 4.7.2.stable
+
+jobs:
+  desktop:
+    name: desktop release builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-bin
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Download Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-bin
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot-bin
+          mv ~/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64 ~/godot-bin/godot
+          chmod +x ~/godot-bin/godot
+
+      - name: Add Godot to PATH
+        run: echo "$HOME/godot-bin" >> "$GITHUB_PATH"
+
+      - name: Cache desktop export templates
+        id: export-templates-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATES_VERSION }}
+          key: godot-export-templates-${{ env.GODOT_VERSION }}-desktop-release
+
+      - name: Download desktop export templates
+        if: steps.export-templates-cache.outputs.cache-hit != 'true'
+        run: |
+          template_dir="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_VERSION}"
+          mkdir -p "$template_dir"
+          curl -fsSL -o /tmp/godot-export-templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -p /tmp/godot-export-templates.tpz templates/linux_release.x86_64 > "$template_dir/linux_release.x86_64"
+          unzip -p /tmp/godot-export-templates.tpz templates/windows_release_x86_64.exe > "$template_dir/windows_release_x86_64.exe"
+          printf '%s\n' "$GODOT_TEMPLATES_VERSION" > "$template_dir/version.txt"
+          chmod +x "$template_dir/linux_release.x86_64"
+
+      - name: Import Godot project
+        run: godot --headless --path game --import
+
+      - name: Export desktop clients
+        run: ./scripts/build-desktop.sh "$RUNNER_TEMP/isekai-exports"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-builds-${{ github.sha }}
+          path: ${{ runner.temp }}/isekai-exports
+          if-no-files-found: error
+
+  android:
+    name: Android playtest build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-bin
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Download Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-bin
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot-bin
+          mv ~/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64 ~/godot-bin/godot
+          chmod +x ~/godot-bin/godot
+
+      - name: Add Godot to PATH
+        run: echo "$HOME/godot-bin" >> "$GITHUB_PATH"
+
+      - name: Cache Android export template
+        id: android-template-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATES_VERSION }}
+          key: godot-export-templates-${{ env.GODOT_VERSION }}-android-debug
+
+      - name: Download Android export template
+        if: steps.android-template-cache.outputs.cache-hit != 'true'
+        run: |
+          template_dir="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_VERSION}"
+          mkdir -p "$template_dir"
+          curl -fsSL -o /tmp/godot-export-templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -p /tmp/godot-export-templates.tpz templates/android_debug.apk > "$template_dir/android_debug.apk"
+          printf '%s\n' "$GODOT_TEMPLATES_VERSION" > "$template_dir/version.txt"
+
+      - name: Import Godot project
+        run: godot --headless --path game --import
+
+      - name: Export Android playtest client
+        run: ./scripts/export-android.sh debug "$RUNNER_TEMP/isekai-android/isekai-debug.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-playtest-${{ github.sha }}
+          path: ${{ runner.temp }}/isekai-android
+          if-no-files-found: error
