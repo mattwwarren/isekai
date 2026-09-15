@@ -63,6 +63,34 @@ func test_the_enemy_stays_frozen_until_the_player_answers() -> void:
 	assert_vector(_enemy.velocity).is_equal(Vector2.ZERO)
 
 
+func test_turn_based_mode_freezes_enemy_approach_before_combat_range() -> void:
+	_enemy.global_position = Vector2(500.0, 0.0)
+	_enemy.state = EnemySquare.State.APPROACH
+	_enemy.movement_component.input_direction = Vector2.LEFT
+	var before := _enemy.global_position
+
+	_enemy._physics_process(2.0)
+
+	assert_vector(_enemy.global_position).is_equal(before)
+	assert_vector(_enemy.velocity).is_equal(Vector2.ZERO)
+
+
+func test_a_touch_turn_button_submits_before_its_release_can_clear_the_input_edge() -> void:
+	var controls := auto_free(TouchControls.new()) as TouchControls
+	add_child(controls)
+	controls.player = _player
+	controls.size = Vector2(1152.0, 648.0)
+	_arena.turn_controller.begin_battle(_player)
+
+	controls._press_button(1001, "dodge")
+	controls._end_touch(1001)
+
+	assert_array(EventSink.events()).has_size(2)
+	assert_str(EventSink.events()[0]["verb"]).is_equal("dodge")
+	assert_str(EventSink.events()[1]["verb"]).is_equal("strike")
+	assert_int(_arena.turn_controller.turn_index).is_equal(2)
+
+
 func test_a_pending_level_up_freezes_enemy_motion_until_the_choice_is_made() -> void:
 	_arena.turn_controller.enabled = false
 	_enemy.state = EnemySquare.State.APPROACH

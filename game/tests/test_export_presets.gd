@@ -51,6 +51,23 @@ func test_android_preset_is_a_landscape_arm64_client_with_network_access() -> vo
 	)
 
 
+func test_android_uses_the_mobile_renderer_and_texture_compression() -> void:
+	(
+		assert_str(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile", ""))
+		. is_equal("mobile")
+	)
+	(
+		assert_bool(
+			bool(
+				ProjectSettings.get_setting(
+					"rendering/textures/vram_compression/import_etc2_astc", false
+				)
+			)
+		)
+		. is_true()
+	)
+
+
 func test_exports_bundle_the_runtime_contract_payload() -> void:
 	var canonical_dir := ContractLoader.contract_dir()
 	for relative_path in RUNTIME_CONTRACT_FILES:

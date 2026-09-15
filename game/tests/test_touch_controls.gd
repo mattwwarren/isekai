@@ -1,9 +1,8 @@
 extends GdUnitTestSuite
 
-# The touch layer is an input adapter, not a second gameplay path. These cases
-# send the same InputEventScreenTouch/InputEventScreenDrag shapes a phone emits
-# and assert on Input's action state, so the existing PlayerActor poll remains
-# the only consumer that can start a verb.
+# The touch layer is an input adapter for realtime exploration and a direct turn
+# request surface for combat. These cases send the same touch event shapes a
+# phone emits and pin both paths without adding a second verb resolver.
 
 var _controls: TouchControls
 var _player: PlayerActor
@@ -33,6 +32,9 @@ func after_test() -> void:
 		"crouch",
 		"sneak",
 		"social_menu",
+		"talk",
+		"build_menu",
+		"warp_menu",
 		"observe",
 		"strike",
 		"block",
@@ -73,7 +75,52 @@ func test_layout_keeps_stick_and_buttons_at_the_lower_edges_away_from_center_bar
 	for action in _controls.button_actions():
 		var center := _controls.button_center(action)
 		assert_float(center.x).is_greater(viewport_center.x)
-		assert_float(center.y).is_greater(viewport_center.y)
+	assert_float(_controls.button_center("strike").y).is_greater(viewport_center.y)
+	assert_float(_controls.button_center("sneak").y).is_less(viewport_center.y)
+	assert_float(_controls.button_center("strike").y + _controls.BUTTON_RADIUS_PX).is_less_equal(
+		_controls.size.y - _controls.safe_bottom_margin()
+	)
+	assert_bool(_controls.visible_button_actions().has("build_menu")).is_true()
+	assert_bool(_controls.visible_button_actions().has("warp_menu")).is_true()
+	assert_int(_controls.visible_button_actions().size()).is_equal(11)
+
+
+func test_safe_area_insets_scale_a_gesture_bar_out_of_the_viewport() -> void:
+	var insets := TouchControls.safe_area_insets(
+		Vector2(1280.0, 720.0),
+		Vector2i(2560, 1440),
+		Rect2i(Vector2i.ZERO, Vector2i(2560, 1320)),
+		Vector2i.ZERO
+	)
+	assert_float(insets.w).is_equal_approx(60.0, 0.001)
+
+
+func test_turn_based_touch_surface_exposes_named_social_actions() -> void:
+	for action in ["strike", "observe", "dodge", "block", "jump", "talk", "social_menu"]:
+		assert_bool(_controls.button_actions().has(action)).is_true()
+	for action in ["persuade", "intimidate", "deceive", "soothe"]:
+		var center := _controls.social_button_center(action)
+		assert_float(center.x).is_greater(_controls.size.x * 0.5)
+		assert_float(center.y).is_less(_controls.button_center("social_menu").y)
+	assert_array(TouchControls.COMBAT_BUTTON_ACTIONS).is_equal(
+		["strike", "observe", "dodge", "block", "jump", "social_menu"]
+	)
+
+
+func test_touch_modal_routes_to_existing_buttons_without_mouse_emulation() -> void:
+	var surface := auto_free(Control.new()) as Control
+	surface.size = Vector2(400.0, 300.0)
+	add_child(surface)
+	var button := Button.new()
+	button.position = Vector2(40.0, 40.0)
+	button.size = Vector2(160.0, 48.0)
+	surface.add_child(button)
+	var pressed := [false]
+	button.pressed.connect(func() -> void: pressed[0] = true)
+
+	assert_bool(_controls._handle_modal_touch(surface, Vector2(80.0, 60.0))).is_true()
+	await get_tree().process_frame
+	assert_bool(pressed[0]).is_true()
 
 
 func test_stick_drag_presses_directional_actions_with_strength_and_sprints_at_the_outer_radius(

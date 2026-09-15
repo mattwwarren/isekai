@@ -35,10 +35,14 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed("warp_menu"):
 		return
+	toggle()
+	get_viewport().set_input_as_handled()
+
+
+func toggle() -> void:
 	visible = not visible
 	if visible:
 		refresh()
-	get_viewport().set_input_as_handled()
 
 
 ## Rebuilds the list off the arena's own record. Reading it rather than keeping
