@@ -8,7 +8,8 @@
   "observers": [],
   "ctx": {
     "hp_pct": 18.0,
-    "stamina_pct": 34.5,
+    "mana_pct": 34.5,
+    "exhaustion": 12.0,
     "target_kind": "none",
     "target_will_pct": null,
     "distance": 0.0,

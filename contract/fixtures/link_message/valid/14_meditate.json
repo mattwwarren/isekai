@@ -1,0 +1,10 @@
+{
+  "_reason": "Game to oracle: a player meditated at a checkpoint they had already recorded, so the floor's hostiles stand again",
+  "type": "meditate",
+  "seq": 15,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "t_ms": 412600
+  }
+}

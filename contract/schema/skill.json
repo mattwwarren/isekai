@@ -41,7 +41,7 @@
     "costs": {
       "type": "object",
       "properties": {
-        "stamina": { "type": "number", "minimum": 0 }
+        "mana": { "type": "number", "minimum": 0 }
       },
       "additionalProperties": false
     },

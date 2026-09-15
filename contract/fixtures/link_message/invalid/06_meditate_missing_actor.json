@@ -1,0 +1,9 @@
+{
+  "_reason": "`actor` is required: a meditate with nobody meditating names no body to heal, and healing the whole floor is not what a checkpoint does",
+  "type": "meditate",
+  "seq": 15,
+  "payload": {
+    "floor": 3,
+    "t_ms": 412600
+  }
+}

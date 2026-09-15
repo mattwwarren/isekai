@@ -12,8 +12,7 @@ from dataclasses import dataclass
 
 from isekai_oracle.contract.common import (
     ATTRIBUTES,
-    RESOURCE_STATS,
-    RESOURCES,
+    RESOURCE_STATS_BY_RESOURCE,
     VERB_PARAMS,
     EffectOp,
     Verb,
@@ -50,7 +49,9 @@ _ATTR_CLAMP = Clamp(mul=None, add=(-5.0, 10.0))
 CLAMPS: dict[str, Clamp] = {
     **{f"verb.{verb}.{param}": _VERB_PARAM_CLAMPS[param] for verb in Verb for param in VERB_PARAMS},
     **{
-        f"resource.{resource}.{stat}": _RESOURCE_STAT_CLAMPS[stat] for resource in RESOURCES for stat in RESOURCE_STATS
+        f"resource.{resource}.{stat}": _RESOURCE_STAT_CLAMPS[stat]
+        for resource, stats in RESOURCE_STATS_BY_RESOURCE.items()
+        for stat in stats
     },
     **{f"attr.{attribute}": _ATTR_CLAMP for attribute in ATTRIBUTES},
 }

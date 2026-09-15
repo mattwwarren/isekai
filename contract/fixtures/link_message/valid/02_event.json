@@ -11,7 +11,8 @@
     "observers": ["npc:warden-1"],
     "ctx": {
       "hp_pct": 82.5,
-      "stamina_pct": 61.0,
+      "mana_pct": 61.0,
+      "exhaustion": 0.0,
       "target_kind": "hostile",
       "target_will_pct": 100.0,
       "distance": 56.0,

@@ -101,7 +101,7 @@ def malformed_probe_events() -> list[Event]:
     fixture cannot collide with the valid-flow capture above. The drop-path
     coverage of an ungrammatical reply belonged only to an inline ``StubClient``
     string before this -- the same window/fixture pair as ``mining_events()``/
-    ``8ee60ca741f20efb.json``, but for the malformed side of the drop path
+    ``a7034ddd696a1445.json``, but for the malformed side of the drop path
     (#20 R7), so that side gets a replaceable-by-a-real-capture file too.
     """
     return [make_event(id=f"malformed-probe:{index:04d}", t_ms=index * 100, verb=Verb.OBSERVE) for index in range(5)]

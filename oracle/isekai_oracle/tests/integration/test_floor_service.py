@@ -206,6 +206,7 @@ class TestReadFloor:
         assert [spawn.strike_power for spawn in read.spawns] == [curves.HOSTILE_STRIKE_POWER_DEFAULT]
         assert read.heal_on_kill == curves.HEAL_ON_KILL_DEFAULT
         assert read.stairs_room == read.boss.room
+        assert read.respawn_after_s == curves.RESPAWN_AFTER_S_DEFAULT
         assert "floor_document_filled" in logged_events(records)
 
         fill_record = next(r for r in records if r.getMessage() == "floor_document_filled")
@@ -216,6 +217,7 @@ class TestReadFloor:
         assert getattr(fill_record, "filled_spawn_indices", None) == [0]
         assert getattr(fill_record, "heal_on_kill_filled", None) is True
         assert getattr(fill_record, "stairs_room_filled", None) is True
+        assert getattr(fill_record, "respawn_after_s_filled", None) is True
 
     @pytest.mark.asyncio
     async def test_a_stored_bossless_document_reads_without_inventing_a_boss(
@@ -266,6 +268,7 @@ class TestReadFloor:
         assert all("hp_max" in spawn and "strike_power" in spawn for spawn in stored["spawns"])
         assert "heal_on_kill" in stored
         assert "stairs_room" in stored
+        assert "respawn_after_s" in stored
         assert stored["events"] == []
 
     @pytest.mark.asyncio
@@ -312,6 +315,7 @@ class TestReadFloor:
             checkpoint="room:1",
             heal_on_kill=0.25,
             stairs_room="room:1",
+            respawn_after_s=120.0,
         )
 
         read = await read_floor(session, WORLD, 3)
@@ -332,6 +336,7 @@ class TestReadFloor:
         assert (read.spawns[0].hp_max, read.spawns[0].strike_power) == (41, 7)
         assert read.heal_on_kill == 0.25
         assert read.stairs_room == "room:1"
+        assert read.respawn_after_s == 120.0
 
     @pytest.mark.asyncio
     async def test_leaves_a_partially_present_room_size_byte_identical(
@@ -423,6 +428,7 @@ class TestReadFloor:
         ]
         assert filled.heal_on_kill == generated.heal_on_kill
         assert filled.stairs_room == generated.stairs_room
+        assert filled.respawn_after_s == generated.respawn_after_s
 
     @pytest.mark.asyncio
     async def test_a_repeat_read_of_a_filled_document_does_not_log_or_write_again(
@@ -608,6 +614,7 @@ class TestApplyBackfill:
         assert after.heal_on_kill == curves.HEAL_ON_KILL_DEFAULT
         assert after.boss is not None
         assert after.stairs_room == after.boss.room
+        assert after.respawn_after_s == curves.RESPAWN_AFTER_S_DEFAULT
         surviving_spawn = next(entry for entry in after.spawns if entry.persona_id is None)
         assert surviving_spawn.hp_max == curves.HOSTILE_HP_MAX_DEFAULT
         assert surviving_spawn.strike_power == curves.HOSTILE_STRIKE_POWER_DEFAULT
@@ -615,6 +622,7 @@ class TestApplyBackfill:
         stored = await _stored_document(session, world, 3)
         assert stored["heal_on_kill"] == curves.HEAL_ON_KILL_DEFAULT
         assert stored["stairs_room"] == stored["boss"]["room"]
+        assert stored["respawn_after_s"] == curves.RESPAWN_AFTER_S_DEFAULT
         stored_surviving = next(entry for entry in stored["spawns"] if entry.get("persona_id") is None)
         assert stored_surviving["hp_max"] == curves.HOSTILE_HP_MAX_DEFAULT
         assert stored_surviving["strike_power"] == curves.HOSTILE_STRIKE_POWER_DEFAULT

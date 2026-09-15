@@ -9,7 +9,7 @@ passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
 Ten frame types and no more (``contract/schema/link_message.json``): ``hello``,
-``event``, ``ack``, ``grant``, ``death``, ``rest``, ``refresh``,
+``event``, ``ack``, ``grant``, ``death``, ``meditate``, ``refresh``,
 ``offer_request``, ``offer`` and ``offer_choice``. A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
@@ -33,9 +33,9 @@ from isekai_oracle.contract.link_message import (
     EventMessage,
     HelloMessage,
     LinkMessage,
+    MeditateMessage,
     OfferChoiceMessage,
     OfferRequestMessage,
-    RestMessage,
 )
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.auth import IsekaiTokenDep
@@ -200,14 +200,14 @@ async def _dispatch(
         await _dispatch_offer(connection, session, message)
         return
 
-    if isinstance(message, RestMessage):
-        # Baseline world event only (#143): the oracle is told a rest happened so
-        # a future motif can watch for it, the same division death/backfill keeps
+    if isinstance(message, MeditateMessage):
+        # Baseline world event only (#143): the oracle is told a meditation happened
+        # so a future motif can watch for it, the same division death/backfill keeps
         # between "the frame landed" and "what happens next". No side effect
         # here -- healing-as-skill and any motif reaction are model territory,
         # not this ticket's (#142 owns level-up healing separately).
         LOGGER.info(
-            "link_rest_reported",
+            "link_meditate_reported",
             extra={
                 **get_logging_context(),
                 "world": world,

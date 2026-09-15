@@ -17,16 +17,16 @@ const RESPAWN_STRIKE_POWER := 6
 var _arena: Arena
 var _player: PlayerActor
 var _checkpoint: Checkpoint
-var _rests: Array = []
+var _meditations: Array = []
 
 
 func before_test() -> void:
 	EventSink.clear()
 	DamageNumbers.clear()
-	_rests = []
+	_meditations = []
 	# A plain method rather than a lambda, so `after_test` disconnects exactly
 	# what this connected: `EventSink` is an autoload and outlives the suite.
-	EventSink.rest_submitted.connect(_record_rest)
+	EventSink.meditate_submitted.connect(_record_meditate)
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_player = auto_free(TestSupport.make_player("player:rested"))
@@ -36,7 +36,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	EventSink.rest_submitted.disconnect(_record_rest)
+	EventSink.meditate_submitted.disconnect(_record_meditate)
 	EventSink.clear()
 	DamageNumbers.clear()
 	# The rebuilt roster's old bodies leave on `queue_free`, which is what a
@@ -58,7 +58,7 @@ func test_a_checkpoint_not_yet_recorded_does_not_rest() -> void:
 
 	assert_float(_player.hp).is_equal(HURT_HP)
 	assert_float(_player.stamina_component.current).is_equal(HURT_STAMINA)
-	assert_array(_rests).is_empty()
+	assert_array(_meditations).is_empty()
 
 
 func test_resting_at_an_already_recorded_checkpoint_heals_to_max() -> void:
@@ -233,7 +233,7 @@ func test_resting_leaves_a_wounded_boss_wounded_and_in_place() -> void:
 	assert_float(after.hp).is_equal(boss.hp_max * 0.3)
 
 
-func test_resting_leaves_a_dead_boss_dead() -> void:
+func test_meditating_leaves_a_dead_boss_dead() -> void:
 	_checkpoint.touch(_player)
 	var boss := _arena.actor_for_id(Arena.BOSS_ACTOR_ID)
 	boss.take_damage(boss.hp_max * 2.0, "player:rested")
@@ -244,33 +244,37 @@ func test_resting_leaves_a_dead_boss_dead() -> void:
 	assert_bool(_arena.floor_state.is_spawn_dead(_arena.floor_index, Arena.BOSS_ACTOR_ID)).is_true()
 	var after := _arena.actor_for_id(Arena.BOSS_ACTOR_ID)
 	if after != null:
-		assert_object(after).override_failure_message("a rest stood the boss back up").is_same(boss)
+		(
+			assert_object(after)
+			. override_failure_message("a meditation stood the boss back up")
+			. is_same(boss)
+		)
 
 
-func test_resting_emits_a_rest_link_payload() -> void:
+func test_meditating_emits_a_meditate_link_payload() -> void:
 	_checkpoint.touch(_player)
 
 	_checkpoint.touch(_player)
 
-	assert_int(_rests.size()).is_equal(1)
-	var payload: Dictionary = _rests[0]
+	assert_int(_meditations.size()).is_equal(1)
+	var payload: Dictionary = _meditations[0]
 	assert_str(str(payload["actor"])).is_equal("player:rested")
 	assert_int(int(payload["floor"])).is_equal(_arena.floor_index)
 	assert_int(int(payload["t_ms"])).is_greater_equal(0)
-	assert_array(ContractLoader.validate("rest", payload)).is_empty()
-	var frame := {"type": "rest", "seq": 1, "payload": payload}
+	assert_array(ContractLoader.validate("meditate", payload)).is_empty()
+	var frame := {"type": "meditate", "seq": 1, "payload": payload}
 	assert_array(ContractLoader.validate("link_message", frame)).is_empty()
 
 
-func test_a_rest_frame_missing_its_actor_is_refused() -> void:
-	var frame := {"type": "rest", "seq": 4, "payload": {"floor": 0, "t_ms": 10}}
+func test_a_meditate_frame_missing_its_actor_is_refused() -> void:
+	var frame := {"type": "meditate", "seq": 4, "payload": {"floor": 0, "t_ms": 10}}
 
 	assert_array(ContractLoader.validate("link_message", frame)).is_not_empty()
 
 
 ## A rest is a beat, not a screen: the only thing it puts in front of the player
 ## is the same floating text every other reported moment uses.
-func test_resting_stamps_a_rested_beat_and_plays_no_menu() -> void:
+func test_meditating_stamps_a_meditated_beat_and_plays_no_menu() -> void:
 	_checkpoint.touch(_player)
 	var controls_before := _control_count()
 	var stamped_before := _player.last_rest_at_ms
@@ -291,8 +295,8 @@ func test_resting_stamps_a_rested_beat_and_plays_no_menu() -> void:
 	)
 
 
-func _record_rest(payload: Dictionary) -> void:
-	_rests.append(payload)
+func _record_meditate(payload: Dictionary) -> void:
+	_meditations.append(payload)
 
 
 func _hurt(player: PlayerActor) -> void:
@@ -361,6 +365,7 @@ func _floor_doc() -> Dictionary:
 		"checkpoint": "room:0",
 		"heal_on_kill": 1.0,
 		"stairs_room": "room:1",
+		"respawn_after_s": 300.0,
 	}
 
 

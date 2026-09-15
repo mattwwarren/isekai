@@ -1,4 +1,0 @@
-{
-  "_provenance": "placeholder authored 2026-09-06; not a model capture; replace via #40",
-  "response": "{\n  \"name\": \"Answering Step\",\n  \"flavor\": \"The roll is not an escape; it is the first half of the swing. Where the step ends, the blade is already going.\",\n  \"effects\": [\n    {\n      \"target\": \"verb.dodge.window_ms\",\n      \"op\": \"mul\",\n      \"value\": 1.2,\n      \"when\": null,\n      \"duration\": \"instant\"\n    },\n    {\n      \"target\": \"verb.strike.power\",\n      \"op\": \"mul\",\n      \"value\": 1.02,\n      \"when\": null,\n      \"duration\": \"instant\"\n    }\n  ],\n  \"costs\": {\n    \"stamina\": 4.0\n  },\n  \"decay_class\": \"normal\"\n}"
-}

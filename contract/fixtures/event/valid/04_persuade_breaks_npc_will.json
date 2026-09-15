@@ -11,7 +11,8 @@
   ],
   "ctx": {
     "hp_pct": 100.0,
-    "stamina_pct": 74.0,
+    "mana_pct": 74.0,
+    "exhaustion": 5.0,
     "target_kind": "neutral",
     "target_will_pct": 12.5,
     "distance": 96.0,

@@ -14,8 +14,8 @@ def test_base_block_mirrors_the_game_defaults() -> None:
     assert stats.PLAYER_STATS["verb.strike.power"] == 12.0
     assert stats.PLAYER_STATS["verb.persuade.power"] == 10.0
     assert stats.PLAYER_STATS["verb.intimidate.power"] == 14.0
-    assert stats.PLAYER_STATS["resource.stamina.max"] == 100.0
-    assert stats.PLAYER_STATS["resource.stamina.regen"] == 18.0
+    assert stats.PLAYER_STATS["resource.mana.max"] == 100.0
+    assert stats.MANA_REGEN_PER_SECOND == 18.0
 
 
 def test_every_base_path_is_a_legal_contract_target_path() -> None:
@@ -23,7 +23,7 @@ def test_every_base_path_is_a_legal_contract_target_path() -> None:
 
 
 def test_regen_is_prorated_to_the_round_slice() -> None:
-    assert stats.regen_per_round(stats.PLAYER_STATS) == 18.0 * stats.ROUND_MS / 1000.0
+    assert stats.regen_per_round() == 18.0 * stats.ROUND_MS / 1000.0
 
 
 @pytest.mark.parametrize(
@@ -67,9 +67,9 @@ def test_apply_effects_does_not_mutate_the_base_block() -> None:
         ("verb.strike.power", "add", -3.0, 9.0),
         ("verb.strike.power", "mul", 0.5, 6.0),
         ("verb.strike.power", "set", 30.0, 30.0),
-        ("resource.stamina.regen", "add", 6.0, 24.0),
-        ("resource.stamina.regen", "mul", 1.5, 27.0),
-        ("resource.stamina.regen", "set", 40.0, 40.0),
+        ("resource.mana.max", "add", 6.0, 106.0),
+        ("resource.mana.max", "mul", 1.5, 150.0),
+        ("resource.mana.max", "set", 40.0, 40.0),
     ],
 )
 def test_apply_effects_resolves_each_simple_op(target: str, op: str, value: float, expected: float) -> None:

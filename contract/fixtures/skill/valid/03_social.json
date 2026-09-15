@@ -25,7 +25,7 @@
       "duration": "while"
     }
   ],
-  "costs": { "stamina": 6.5 },
+  "costs": { "mana": 6.5 },
   "decay_class": "fast",
   "provenance": {
     "motif_id": "motif:persuade-after-observe",

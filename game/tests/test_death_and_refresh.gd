@@ -300,6 +300,7 @@ func _floor_doc(heal_on_kill: float = 1.0) -> Dictionary:
 		"checkpoint": "room:0",
 		"heal_on_kill": heal_on_kill,
 		"stairs_room": "room:1",
+		"respawn_after_s": 300.0,
 	}
 
 

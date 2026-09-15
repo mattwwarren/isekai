@@ -19,7 +19,7 @@
       "duration": 1500
     }
   ],
-  "costs": { "stamina": 12 },
+  "costs": { "mana": 12 },
   "decay_class": "slow",
   "provenance": {
     "motif_id": "motif:dodge-then-strike",

@@ -128,7 +128,7 @@
       ]
     },
     "target_path": {
-      "description": "Every legal Effect target. 13 verbs x 5 params + 3 resources x 2 stats + 4 attributes = 75. A3's clamp table asserts full coverage against this enum.",
+      "description": "Every legal Effect target. 13 verbs x 5 params + 2 resources x 2 stats (max, regen) + 1 resource x 1 stat (max) + 4 attributes = 74. A3's clamp table asserts full coverage against this enum.",
       "type": "string",
       "enum": [
         "verb.dodge.cost", "verb.dodge.window_ms", "verb.dodge.range", "verb.dodge.cooldown_ms", "verb.dodge.power",
@@ -144,7 +144,7 @@
         "verb.intimidate.cost", "verb.intimidate.window_ms", "verb.intimidate.range", "verb.intimidate.cooldown_ms", "verb.intimidate.power",
         "verb.deceive.cost", "verb.deceive.window_ms", "verb.deceive.range", "verb.deceive.cooldown_ms", "verb.deceive.power",
         "verb.soothe.cost", "verb.soothe.window_ms", "verb.soothe.range", "verb.soothe.cooldown_ms", "verb.soothe.power",
-        "resource.stamina.max", "resource.stamina.regen", "resource.hp.max", "resource.hp.regen", "resource.will.max",
+        "resource.mana.max", "resource.hp.max", "resource.hp.regen", "resource.will.max",
         "resource.will.regen", "attr.dex", "attr.str", "attr.wis", "attr.cha"
       ]
     }

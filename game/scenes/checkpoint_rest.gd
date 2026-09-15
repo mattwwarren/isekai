@@ -33,7 +33,7 @@ func rest(player: PlayerActor) -> void:
 	_respawn_floor_hostiles(arena)
 	(
 		EventSink
-		. submit_rest(
+		. submit_meditate(
 			{
 				"actor": player.actor_id,
 				"floor": arena.floor_index,
