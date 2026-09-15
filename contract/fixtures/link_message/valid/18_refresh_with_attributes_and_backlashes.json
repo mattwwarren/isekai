@@ -1,0 +1,41 @@
+{
+  "_reason": "Oracle to game: every optional the refresh frame carries at once -- grown vitals, layered verb modifiers, the six attributes, and a backlash. The four compose; none implies another",
+  "type": "refresh",
+  "seq": 15,
+  "payload": {
+    "floor": 5,
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0
+    },
+    "verbs": {
+      "dodge": {
+        "window_ms": 30,
+        "cost": -1.5
+      },
+      "strike": {
+        "power": 2.25,
+        "cooldown_ms": -40,
+        "range": 0.5
+      }
+    },
+    "attributes": {
+      "dex": 44.0,
+      "str": 35.5,
+      "wis": 30.0,
+      "cha": 55.25,
+      "con": 21.0,
+      "lck": 7.5
+    },
+    "backlashes": [
+      {
+        "id": "backlash:verb-substitute",
+        "op": "verb_substitute",
+        "from": "strike",
+        "to": "soothe",
+        "duration_turns": 4
+      }
+    ]
+  }
+}

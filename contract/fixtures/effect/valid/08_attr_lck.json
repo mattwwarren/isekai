@@ -1,0 +1,7 @@
+{
+  "target": "attr.lck",
+  "op": "add",
+  "value": 2,
+  "when": null,
+  "duration": "while"
+}
