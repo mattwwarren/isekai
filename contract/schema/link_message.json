@@ -142,8 +142,22 @@
       },
       "additionalProperties": false
     },
+    "attributes": {
+      "description": "The credit engine's six attributes (D-ATTR): con and lck join dex, str, wis, cha. Named together the same way vitals is -- an attributes object that reported only what moved would leave the game unable to tell a zero-credit attribute from an unreported one. Values are absolute (D-ATTR), not bonuses over a starting number the way vitals's are.",
+      "type": "object",
+      "properties": {
+        "dex": { "type": "number", "minimum": 0 },
+        "str": { "type": "number", "minimum": 0 },
+        "wis": { "type": "number", "minimum": 0 },
+        "cha": { "type": "number", "minimum": 0 },
+        "con": { "type": "number", "minimum": 0 },
+        "lck": { "type": "number", "minimum": 0 }
+      },
+      "required": ["dex", "str", "wis", "cha", "con", "lck"],
+      "additionalProperties": false
+    },
     "refresh": {
-      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff about the floor: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent. `vitals` and `verbs` are the exception, and are not floor state at all -- they are what the credit engine has grown on the player since the last frame, which the game cannot re-derive by fetching anything. Both are absent on a refresh that carries no growth.",
+      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff about the floor: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent. `vitals`, `verbs`, `attributes`, and `backlashes` are the exception, and are not floor state at all -- they are what the credit engine has grown on the player, or a backlash that has befallen them, since the last frame, which the game cannot re-derive by fetching anything. All four are absent on a refresh that carries no growth.",
       "type": "object",
       "properties": {
         "floor": { "type": "integer", "minimum": 0 },
@@ -152,6 +166,11 @@
           "type": "object",
           "propertyNames": { "$ref": "common.json#/$defs/verb" },
           "additionalProperties": { "$ref": "#/$defs/verb_modifier" }
+        },
+        "attributes": { "$ref": "#/$defs/attributes" },
+        "backlashes": {
+          "type": "array",
+          "items": { "$ref": "backlash.json" }
         }
       },
       "required": ["floor"],

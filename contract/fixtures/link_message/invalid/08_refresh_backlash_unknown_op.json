@@ -1,0 +1,20 @@
+{
+  "_reason": "the second item of the refresh payload's backlashes array names op \"confuse\", which is not one of the three operations in common.json#/$defs/backlash_op; a backlash riding a refresh frame is held to the same grammar backlash.json enforces standalone (D-GEN, D-BACKLASH)",
+  "type": "refresh",
+  "seq": 16,
+  "payload": {
+    "floor": 4,
+    "backlashes": [
+      {
+        "id": "backlash:panel-shuffle",
+        "op": "panel_shuffle",
+        "duration_turns": 3
+      },
+      {
+        "id": "backlash:confusion",
+        "op": "confuse",
+        "duration_turns": 2
+      }
+    ]
+  }
+}

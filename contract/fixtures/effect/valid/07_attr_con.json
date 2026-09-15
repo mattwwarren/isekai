@@ -1,0 +1,7 @@
+{
+  "target": "attr.con",
+  "op": "add",
+  "value": 4,
+  "when": null,
+  "duration": "while"
+}

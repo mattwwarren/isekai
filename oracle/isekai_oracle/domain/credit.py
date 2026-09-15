@@ -49,7 +49,10 @@ Constants
     resulting modifier set exactly the way it clamps skill effects.
 ``GOVERNING_VERBS``
     Which verbs each derived attribute averages. Attributes are computed, never
-    stored, so this mapping is the whole definition.
+    stored, so this mapping is the whole definition. It covers four of the six
+    attributes in ``contract.common.ATTRIBUTES``: ``con`` is grown by vitality
+    credit and ``lck`` by reds survived (D-ATTR), so neither has governing verbs
+    to average and neither belongs here.
 """
 
 from __future__ import annotations
@@ -57,7 +60,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 
-from isekai_oracle.contract.common import ATTRIBUTES, Outcome, Verb
+from isekai_oracle.contract.common import Outcome, Verb
 from isekai_oracle.contract.event import Event
 
 FAIL_CREDIT_FLOOR: float = 0.3
@@ -186,7 +189,6 @@ def attribute_means(proficiencies: Mapping[Verb, float]) -> dict[str, float]:
     """
     baseline = proficiency_from_use_count(0.0)
     means: dict[str, float] = {}
-    for attribute in ATTRIBUTES:
-        verbs = GOVERNING_VERBS[attribute]
+    for attribute, verbs in GOVERNING_VERBS.items():
         means[attribute] = sum(proficiencies.get(verb, baseline) for verb in verbs) / len(verbs)
     return means

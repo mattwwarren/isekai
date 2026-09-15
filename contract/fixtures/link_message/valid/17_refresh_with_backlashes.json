@@ -1,0 +1,21 @@
+{
+  "_reason": "Oracle to game: a refresh carrying backlashes that have befallen the player (D-BACKLASH). Each item validates against the same backlash.json grammar a standalone backlash document does",
+  "type": "refresh",
+  "seq": 14,
+  "payload": {
+    "floor": 4,
+    "backlashes": [
+      {
+        "id": "backlash:panel-shuffle",
+        "op": "panel_shuffle",
+        "duration_turns": 3
+      },
+      {
+        "id": "backlash:aim-drift",
+        "op": "aim_drift",
+        "magnitude": 12.5,
+        "duration_turns": 2
+      }
+    ]
+  }
+}

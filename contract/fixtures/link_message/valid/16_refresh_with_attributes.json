@@ -1,0 +1,16 @@
+{
+  "_reason": "Oracle to game: a refresh carrying the credit engine's six attributes (D-ATTR) and nothing else. attributes is optional as a whole -- 06_refresh.json is the same frame without it -- but a present one names all six absolute values",
+  "type": "refresh",
+  "seq": 13,
+  "payload": {
+    "floor": 3,
+    "attributes": {
+      "dex": 41.5,
+      "str": 33.0,
+      "wis": 28.25,
+      "cha": 52.0,
+      "con": 19.75,
+      "lck": 6.0
+    }
+  }
+}
