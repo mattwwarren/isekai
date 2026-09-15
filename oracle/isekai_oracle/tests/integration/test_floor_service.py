@@ -338,8 +338,7 @@ class TestReadFloor:
             boss={k: v for k, v in stripped["boss"].items() if k not in {"hp_max", "will_max"}},
             edges=stripped["edges"],
             spawns=[
-                {k: v for k, v in spawn.items() if k not in {"hp_max", "strike_power"}}
-                for spawn in stripped["spawns"]
+                {k: v for k, v in spawn.items() if k not in {"hp_max", "strike_power"}} for spawn in stripped["spawns"]
             ],
             rumors=stripped["rumors"],
             checkpoint=stripped["checkpoint"],
