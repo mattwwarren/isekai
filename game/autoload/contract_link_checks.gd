@@ -31,6 +31,7 @@ static func _validate_link_message(
 	where: String,
 	errors: Array,
 	known_verbs: Array,
+	known_backlash_ops: Array,
 	validate_event: Callable,
 	validate_skill: Callable
 ) -> void:
@@ -56,7 +57,7 @@ static func _validate_link_message(
 		"meditate":
 			_validate_link_meditate(payload, payload_where, errors)
 		"refresh":
-			_validate_link_refresh(payload, payload_where, errors, known_verbs)
+			_validate_link_refresh(payload, payload_where, errors, known_verbs, known_backlash_ops)
 		"offer_request":
 			_validate_link_offer_request(payload, payload_where, errors)
 		"offer":
@@ -96,19 +97,27 @@ static func _validate_link_meditate(payload: Variant, where: String, errors: Arr
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
 
 
-## The named floor's document has moved; re-read it (C4). `vitals` and `verbs`
-## ride along when the credit engine has grown something on the player — not
-## floor state, and the one thing on this frame a re-fetch could not recover.
+## The named floor's document has moved; re-read it (C4). `vitals`, `verbs`,
+## `attributes` and `backlashes` ride along when the credit engine has grown
+## something on the player or a backlash has befallen them — not floor state,
+## and the one thing on this frame a re-fetch could not recover.
 static func _validate_link_refresh(
-	payload: Variant, where: String, errors: Array, known_verbs: Array
+	payload: Variant, where: String, errors: Array, known_verbs: Array, known_backlash_ops: Array
 ) -> void:
-	if not ContractChecks.shape(payload, ["floor"], ["vitals", "verbs"], where, errors):
+	var optional := ["vitals", "verbs", "attributes", "backlashes"]
+	if not ContractChecks.shape(payload, ["floor"], optional, where, errors):
 		return
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	if payload.has("vitals"):
 		_validate_vitals(payload["vitals"], "%s.vitals" % where, errors)
 	if payload.has("verbs"):
 		_validate_verb_modifiers(payload["verbs"], "%s.verbs" % where, errors, known_verbs)
+	if payload.has("attributes"):
+		_validate_attributes(payload["attributes"], "%s.attributes" % where, errors)
+	if payload.has("backlashes"):
+		_validate_backlashes(
+			payload["backlashes"], "%s.backlashes" % where, errors, known_backlash_ops, known_verbs
+		)
 
 
 ## Grown pools as bonuses over the player's starting numbers (D-VITALS). All
@@ -120,6 +129,31 @@ static func _validate_vitals(vitals: Variant, where: String, errors: Array) -> v
 		return
 	for key in required:
 		ContractChecks.number(vitals, key, 0.0, INF, where, errors)
+
+
+## The credit engine's six attributes as absolute values (D-ATTR). All six are
+## required together for `_validate_vitals`'s reason: an object naming only what
+## moved could not be told apart from one reporting a zero.
+static func _validate_attributes(attributes: Variant, where: String, errors: Array) -> void:
+	var required := ["dex", "str", "wis", "cha", "con", "lck"]
+	if not ContractChecks.shape(attributes, required, [], where, errors):
+		return
+	for key in required:
+		ContractChecks.number(attributes, key, 0.0, INF, where, errors)
+
+
+## Backlashes that have befallen the player, each held to the same grammar a
+## standalone backlash document is (D-BACKLASH).
+static func _validate_backlashes(
+	backlashes: Variant, where: String, errors: Array, known_ops: Array, known_verbs: Array
+) -> void:
+	if typeof(backlashes) != TYPE_ARRAY:
+		errors.append("%s: expected an array" % where)
+		return
+	for index in backlashes.size():
+		ContractBacklashChecks._validate_backlash(
+			backlashes[index], "%s[%d]" % [where, index], errors, known_ops, known_verbs
+		)
 
 
 ## Per-verb offsets onto VerbSpec's five columns. Every column is optional and
