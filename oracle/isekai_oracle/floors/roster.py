@@ -45,6 +45,8 @@ def generate_roster(floor: int, seed: int, graph: Layout) -> tuple[list[Spawn], 
             telegraph_tier=curves.telegraph_tier(floor),
             count=curves.hostiles_per_room(floor),
             persona_id=None,
+            hp_max=curves.HOSTILE_HP_MAX_DEFAULT,
+            strike_power=curves.HOSTILE_STRIKE_POWER_DEFAULT,
         )
         for room in graph.rooms
         if room.kind is RoomKind.CHAMBER

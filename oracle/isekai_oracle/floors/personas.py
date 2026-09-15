@@ -129,6 +129,8 @@ def spawn_for(persona: Persona) -> Spawn:
         telegraph_tier=0,
         count=1,
         persona_id=persona.id,
+        hp_max=curves.HOSTILE_HP_MAX_DEFAULT,
+        strike_power=curves.HOSTILE_STRIKE_POWER_DEFAULT,
     )
 
 

@@ -37,6 +37,8 @@ class Spawn(ContractModel):
     telegraph_tier: Annotated[int, Field(ge=0)]
     count: Annotated[int, Field(ge=1)]
     persona_id: NonEmptyStr | None
+    hp_max: Annotated[int, Field(ge=0)]
+    strike_power: Annotated[int, Field(ge=0)]
 
 
 class Persona(ContractModel):
@@ -88,6 +90,8 @@ class Floor(ContractModel):
     rumors: list[Rumor]
     boss: Boss
     checkpoint: NonEmptyStr
+    heal_on_kill: Annotated[float, Field(ge=0, le=1)]
+    stairs_room: NonEmptyStr
     events: list[FloorEvent] = Field(default_factory=list)
 
     def persona(self, persona_id: str) -> Persona | None:

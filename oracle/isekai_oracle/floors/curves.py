@@ -30,6 +30,16 @@ BOSS_HP_MAX_PER_FLOOR = 40
 BOSS_WILL_MAX_BASE = 100
 BOSS_WILL_MAX_PER_FLOOR = 20
 
+# Flat stand-ins, not curves: S1 only defines the fields, so every floor gets
+# today's behaviour -- a hostile that matches the player's own starting 100/12
+# and a kill that heals in full. A1 replaces the first two with the real
+# per-floor curves (D-FODDER) and B1 the third (D-HEAL); until then a constant
+# is the honest shape, because a function of `floor` that ignores `floor` would
+# read as a curve that had already been tuned.
+HOSTILE_HP_MAX_DEFAULT = 100
+HOSTILE_STRIKE_POWER_DEFAULT = 12
+HEAL_ON_KILL_DEFAULT = 1.0
+
 
 def chamber_count(floor: int) -> int:
     """Rooms besides the entry. The boss and checkpoint relabel two of these.
