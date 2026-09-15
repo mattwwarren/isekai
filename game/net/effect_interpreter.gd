@@ -51,7 +51,7 @@ static func effective_spec(
 	for skill: Dictionary in SkillLedger.skills_for(actor.actor_id):
 		if not _trigger_matches(actor, skill):
 			continue
-		var cost := _stamina_cost(skill)
+		var cost := _mana_cost(skill)
 		# Checked against the verb's own *unmodified* cost, not against one a
 		# skill earlier in this loop may already have changed: the question is
 		# "can this actor afford this verb plus this skill", and answering it
@@ -120,7 +120,7 @@ static func _window_for(actor_id: String, window_ms: int) -> Array:
 	return window
 
 
-static func _stamina_cost(skill: Dictionary) -> float:
+static func _mana_cost(skill: Dictionary) -> float:
 	var costs: Variant = skill.get("costs", {})
 	if typeof(costs) != TYPE_DICTIONARY:
 		return 0.0
