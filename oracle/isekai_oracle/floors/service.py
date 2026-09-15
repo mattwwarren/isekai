@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.common import RoomKind
+from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout
@@ -155,22 +155,25 @@ def _fill_boss(stored_boss: dict[str, Any], floor: int) -> tuple[dict[str, Any],
     return boss, True
 
 
-def _fill_spawn(stored_spawn: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+def _fill_spawn(stored_spawn: dict[str, Any], floor: int) -> tuple[dict[str, Any], bool]:
     """Fill hp_max/strike_power independently, each from its own presence check.
 
-    Neither depends on the spawn's own key or on the floor: S1 ships one flat
-    number for every entry, so there is no stream to draw from and nothing for
-    generation and fill to disagree about.
+    A hostile's pair comes from the floor's D-FODDER curves, which is the same
+    arithmetic ``roster.generate_roster`` runs; anything else keeps the flat
+    numbers a persona's neutral spawn is generated with. Neither depends on the
+    spawn's own key -- both are pure functions of ``floor`` -- so there is no
+    stream to draw from and nothing for generation and fill to disagree about.
     """
     missing_hp = "hp_max" not in stored_spawn
     missing_strike = "strike_power" not in stored_spawn
     if not missing_hp and not missing_strike:
         return stored_spawn, False
+    hostile = stored_spawn.get("actor_kind") == ActorKind.HOSTILE.value
     spawn = dict(stored_spawn)
     if missing_hp:
-        spawn["hp_max"] = curves.HOSTILE_HP_MAX_DEFAULT
+        spawn["hp_max"] = curves.hostile_hp_max(floor) if hostile else curves.HOSTILE_HP_MAX_DEFAULT
     if missing_strike:
-        spawn["strike_power"] = curves.HOSTILE_STRIKE_POWER_DEFAULT
+        spawn["strike_power"] = curves.hostile_strike_power(floor) if hostile else curves.HOSTILE_STRIKE_POWER_DEFAULT
     return spawn, True
 
 
@@ -217,7 +220,7 @@ def _fill_missing_fields(
     spawns = []
     filled_spawn_indices: list[int] = []
     for index, stored_spawn in enumerate(document["spawns"]):
-        spawn, spawn_changed = _fill_spawn(stored_spawn)
+        spawn, spawn_changed = _fill_spawn(stored_spawn, floor)
         if spawn_changed:
             changed = True
             filled_spawn_indices.append(index)
@@ -263,7 +266,7 @@ def _fill_missing_fields(
         "rooms": rooms,
         "personas": people,
         "spawns": spawns,
-        "heal_on_kill": document.get("heal_on_kill", curves.HEAL_ON_KILL_DEFAULT),
+        "heal_on_kill": document.get("heal_on_kill", curves.heal_on_kill(floor)),
         "stairs_room": stairs_room,
         "respawn_after_s": document.get("respawn_after_s", curves.RESPAWN_AFTER_S_DEFAULT),
         "events": document.get("events", []),

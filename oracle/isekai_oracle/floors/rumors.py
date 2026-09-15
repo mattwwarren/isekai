@@ -21,6 +21,7 @@ ASSIGNMENT_SALT = 0x5D1
 MAX_RUMORS_PER_PERSONA = 2
 
 FLOOR_TEMPLATE = "Something on floor {n} answers to {boss_archetype}"
+FLOOR_TEMPLATE_NO_BOSS = "Something on floor {n} answers to no one down here"
 PERSONA_TEMPLATE = "{name} keeps a door in room {room} closed"
 
 # Shared with personas.py so a rumor and the persona it names can draw from one
@@ -39,8 +40,13 @@ NAMES = (
 )
 
 
-def generate_rumor_pool(floor: int, seed: int, boss_archetype: str, rooms: Sequence[Room]) -> list[Rumor]:
-    """Build ``floor``'s rumor pool. Pure in ``(floor, seed, boss_archetype, rooms)``."""
+def generate_rumor_pool(floor: int, seed: int, boss_archetype: str | None, rooms: Sequence[Room]) -> list[Rumor]:
+    """Build ``floor``'s rumor pool. Pure in ``(floor, seed, boss_archetype, rooms)``.
+
+    ``boss_archetype`` is ``None`` on a floor off the boss cadence (D-CADENCE),
+    which is most of them. Those floors still get a rumor about themselves --
+    it just has nothing to name.
+    """
     rng = random.Random(seed ^ floor ^ RUMOR_SALT)
 
     pool: list[Rumor] = []
@@ -50,14 +56,12 @@ def generate_rumor_pool(floor: int, seed: int, boss_archetype: str, rooms: Seque
         # six, and a random split would let a whole floor come out with no
         # rumor of one category at all.
         if index % 2 == 0:
-            pool.append(
-                Rumor(
-                    id=rumor_id,
-                    about=RumorAbout.FLOOR,
-                    subject=str(floor),
-                    text=FLOOR_TEMPLATE.format(n=floor, boss_archetype=boss_archetype),
-                )
+            text = (
+                FLOOR_TEMPLATE_NO_BOSS.format(n=floor)
+                if boss_archetype is None
+                else FLOOR_TEMPLATE.format(n=floor, boss_archetype=boss_archetype)
             )
+            pool.append(Rumor(id=rumor_id, about=RumorAbout.FLOOR, subject=str(floor), text=text))
             continue
         name = rng.choice(NAMES)
         room = rng.choice(list(rooms))
