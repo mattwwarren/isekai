@@ -324,6 +324,49 @@ def test_dark_energy_can_backfire_into_a_backlash() -> None:
     assert after.backlash_rounds == fight.BACKLASH_ROUNDS
 
 
+def test_dark_energy_surge_grants_a_power_bonus_on_a_red_success() -> None:
+    # Same attempt (woozy roll, steeper-odds roll, the success roll, then dark energy's onset
+    # roll) run twice: once where the surge roll misses the onset (no surge) and once where it
+    # hits and the sub-roll lands on the bonus branch (>= DARK_ENERGY_BACKFIRE_CHANCE).
+    start = state(mana=-50.0, exhaustion=65.0)
+
+    baseline = fight.resolve_round(
+        start, ARENA, sequence(0.0, 0.0, 0.0, 0.9, 0.0), verb=Verb.STRIKE, telegraphed=False
+    )
+    surged = fight.resolve_round(
+        start, ARENA, sequence(0.0, 0.0, 0.0, 0.0, 0.9, 0.0), verb=Verb.STRIKE, telegraphed=False
+    )
+
+    base_damage = start.enemy_hp - baseline.enemy_hp
+    surge_damage = start.enemy_hp - surged.enemy_hp
+    assert surge_damage == pytest.approx(base_damage * fight.DARK_ENERGY_POWER_MULTIPLIER)
+    assert surged.backlash_rounds == 0
+
+
+def test_dark_energy_surge_can_backfire_instead_of_a_bonus() -> None:
+    # The backfire sub-roll (< DARK_ENERGY_BACKFIRE_CHANCE) wins instead of the bonus -- the
+    # verb still resolves at its unmultiplied power, and only the backlash lands.
+    start = state(mana=-50.0, exhaustion=65.0)
+
+    after = fight.resolve_round(
+        start, ARENA, sequence(0.0, 0.0, 0.0, 0.0, 0.0, 0.0), verb=Verb.STRIKE, telegraphed=False
+    )
+
+    assert after.backlash_rounds == fight.BACKLASH_ROUNDS
+    assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"])
+
+
+def test_red_failure_at_high_exhaustion_never_surges_into_dark_energy() -> None:
+    # Exhaustion is past dark energy's checkpoint (60), but the attempt fails -- dark energy is
+    # scoped to the success branch only, so no onset roll happens and nothing can backfire.
+    start = state(mana=-50.0, exhaustion=65.0)
+
+    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.9), verb=Verb.STRIKE, telegraphed=False)
+
+    assert after.backlash_rounds == 0
+    assert after.enemy_hp == start.enemy_hp
+
+
 def test_a_backlash_costs_the_policys_next_turns() -> None:
     start = state(backlash_rounds=2)
 
@@ -338,9 +381,7 @@ def test_a_backlash_costs_the_policys_next_turns() -> None:
 def test_bodily_harm_deals_the_deficit_to_hp_on_a_red_failure() -> None:
     start = state(mana=-50.0, exhaustion=85.0)
 
-    after = fight.resolve_round(
-        start, ARENA, sequence(0.0, 0.0, 0.0, 0.5, 0.0, 0.9), verb=Verb.OBSERVE, telegraphed=False
-    )
+    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.5, 0.0), verb=Verb.OBSERVE, telegraphed=False)
 
     assert after.mana == start.mana
     assert after.player_hp == pytest.approx(start.player_hp - ARENA.stats["verb.observe.cost"])

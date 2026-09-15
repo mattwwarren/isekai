@@ -76,7 +76,12 @@ STEEPER_ODDS_PENALTY = 0.2
 WOOZY_COOLDOWN_MULTIPLIER = 1.5
 """Worsens the same round's strike cooldown and shrinks the effective dodge window by the same factor."""
 
-DARK_ENERGY_BACKFIRE_CHANCE = 0.3
+DARK_ENERGY_BACKFIRE_CHANCE = 0.25
+"""Tune-at-hardening value, mirrored by the game's ``ExhaustionParams`` (D-SPLIT)."""
+
+DARK_ENERGY_POWER_MULTIPLIER = 1.5
+"""Tune-at-hardening value, mirrored by the game's ``ExhaustionParams`` (D-SPLIT)."""
+
 BACKLASH_ROUNDS = 2
 
 SOCIAL_FACTORS: Mapping[Verb, float] = {
@@ -285,6 +290,15 @@ def _woozy_arena(arena: stats.Arena) -> stats.Arena:
     return replace(arena, stats=overridden)
 
 
+def _rolls_onset(roll: Roll, exhaustion: float, checkpoint: float) -> bool:
+    """Whether this attempt rolls into an onset checkpoint's effect (D-EXHAUST).
+
+    Below the checkpoint the odds are zero and the ``and`` short-circuits -- no roll is
+    consumed until exhaustion actually reaches it.
+    """
+    return exhaustion >= checkpoint and roll() < onset_chance(exhaustion, checkpoint)
+
+
 def _attempt_red(
     state: RoundState,
     arena: stats.Arena,
@@ -295,42 +309,76 @@ def _attempt_red(
 ) -> tuple[RoundState, bool]:
     """A verb attempted past empty mana (D-RED): succeeds or fails on a seeded roll, at rising odds
     against the deficit already carried. Exhaustion checkpoints (D-EXHAUST) layer their own onset
-    rolls on top -- woozy and steeper odds scoped to this same attempt, dark energy's rare backfire,
-    and bodily harm on a failure once exhaustion is deep enough.
+    rolls on top -- woozy and steeper odds scoped to this same attempt regardless of outcome, dark
+    energy's surge only on a success, and bodily harm only on a failure.
+
+    Roll order: woozy onset, steeper-odds onset, the success/failure roll, then whichever of dark
+    energy (success branch) or bodily harm (failure branch) the outcome calls for.
     """
     ceiling = arena.stats["resource.mana.max"]
     chance = red_chance(_deficit_pct(state.mana, ceiling))
 
-    woozy = state.exhaustion >= WOOZY_ONSET and roll() < onset_chance(state.exhaustion, WOOZY_ONSET)
-    if state.exhaustion >= STEEPER_ODDS_ONSET and roll() < onset_chance(state.exhaustion, STEEPER_ODDS_ONSET):
+    woozy = _rolls_onset(roll, state.exhaustion, WOOZY_ONSET)
+    if _rolls_onset(roll, state.exhaustion, STEEPER_ODDS_ONSET):
         # A hard floor, not 0.0 -- stacked with a maxed deficit this would otherwise reach exactly
         # zero and turn every future attempt into a guaranteed failure with no way back out.
         chance = max(PROBABILITY_FLOOR, chance - STEEPER_ODDS_PENALTY)
-    dark_energy = state.exhaustion >= DARK_ENERGY_ONSET and roll() < onset_chance(state.exhaustion, DARK_ENERGY_ONSET)
 
+    effective_arena = _woozy_arena(arena) if woozy else arena
     if roll() < chance:
-        after = replace(state, mana=max(state.mana - cost, -ceiling))
-        after = _apply_verb(after, _woozy_arena(arena) if woozy else arena, roll, verb=verb)
+        after = _resolve_red_success(state, effective_arena, roll, verb=verb, cost=cost)
     else:
-        after = replace(state, exhaustion=min(EXHAUSTION_MAX, state.exhaustion + EXHAUSTION_GAIN_PER_RED_FAILURE))
-        if state.exhaustion >= BODILY_HARM_ONSET and roll() < onset_chance(state.exhaustion, BODILY_HARM_ONSET):
-            after = replace(after, player_hp=after.player_hp - cost)
-
-    if dark_energy and roll() < DARK_ENERGY_BACKFIRE_CHANCE:
-        after = replace(after, backlash_rounds=BACKLASH_ROUNDS)
+        after = _resolve_red_failure(state, roll, cost=cost)
 
     return after, woozy
 
 
-def _apply_verb(state: RoundState, arena: stats.Arena, roll: Roll, *, verb: Verb | None) -> RoundState:
+def _resolve_red_success(
+    state: RoundState,
+    arena: stats.Arena,
+    roll: Roll,
+    *,
+    verb: Verb,
+    cost: float,
+) -> RoundState:
+    """A red attempt that beat its odds: the cost joins the deficit and the verb resolves, at a
+    power bonus or a rare backfire if dark energy surges (D-EXHAUST). The two are exclusive -- one
+    sub-roll decides between them, never both. ``arena`` already carries this round's woozy
+    adjustment, if any -- its ``resource.mana.max`` is unaffected by that, so the ceiling below
+    still reads correctly off it.
+    """
+    ceiling = arena.stats["resource.mana.max"]
+    after = replace(state, mana=max(state.mana - cost, -ceiling))
+    power_scale = 1.0
+    if _rolls_onset(roll, state.exhaustion, DARK_ENERGY_ONSET):
+        if roll() < DARK_ENERGY_BACKFIRE_CHANCE:
+            after = replace(after, backlash_rounds=BACKLASH_ROUNDS)
+        else:
+            power_scale = DARK_ENERGY_POWER_MULTIPLIER
+    return _apply_verb(after, arena, roll, verb=verb, power_scale=power_scale)
+
+
+def _resolve_red_failure(state: RoundState, roll: Roll, *, cost: float) -> RoundState:
+    """A red attempt that missed its odds: nothing resolves, exhaustion rises, and the deficit's
+    cost lands on HP instead if bodily harm's checkpoint is reached (D-EXHAUST).
+    """
+    after = replace(state, exhaustion=min(EXHAUSTION_MAX, state.exhaustion + EXHAUSTION_GAIN_PER_RED_FAILURE))
+    if _rolls_onset(roll, state.exhaustion, BODILY_HARM_ONSET):
+        after = replace(after, player_hp=after.player_hp - cost)
+    return after
+
+
+def _apply_verb(
+    state: RoundState, arena: stats.Arena, roll: Roll, *, verb: Verb | None, power_scale: float = 1.0
+) -> RoundState:
     if verb is Verb.STRIKE:
         if roll() >= strike_hit_chance(arena.stats["verb.strike.cooldown_ms"]):
             return state
-        return replace(state, enemy_hp=state.enemy_hp - arena.stats["verb.strike.power"])
+        return replace(state, enemy_hp=state.enemy_hp - arena.stats["verb.strike.power"] * power_scale)
     if verb is Verb.OBSERVE:
         return replace(state, observed=True)
     if verb is Verb.PERSUADE or verb is Verb.INTIMIDATE:
-        damage = social_will_damage(verb, arena.stats[f"verb.{verb}.power"])
+        damage = social_will_damage(verb, arena.stats[f"verb.{verb}.power"] * power_scale)
         return replace(state, enemy_will=state.enemy_will - damage, social_uses=state.social_uses + 1)
     return state
 
