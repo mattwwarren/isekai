@@ -331,6 +331,8 @@ func _floor_doc() -> Dictionary:
 			"will_max": 60,
 		},
 		"checkpoint": "room:0",
+		"heal_on_kill": 1.0,
+		"stairs_room": "room:1",
 	}
 
 
@@ -342,4 +344,6 @@ func _persona_spawn(persona_id: String) -> Dictionary:
 		"telegraph_tier": 0,
 		"count": 1,
 		"persona_id": persona_id,
+		"hp_max": 100,
+		"strike_power": 12,
 	}

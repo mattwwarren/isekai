@@ -23,7 +23,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, TypeAdapter, model_validator
 
-from isekai_oracle.contract.common import ContractModel, NonEmptyStr
+from isekai_oracle.contract.common import ContractModel, NonEmptyStr, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.skill import Skill
 
@@ -78,15 +78,52 @@ class RestPayload(ContractModel):
     t_ms: Annotated[int, Field(ge=0)]
 
 
+class Vitals(ContractModel):
+    """What the credit engine has grown the player's pools to (D-VITALS).
+
+    Bonuses over the starting numbers rather than totals: the game owns the
+    base, so a total would be the oracle's opinion of a number it does not
+    hold. All three travel together even when only one moved -- a payload that
+    reported only the changed pool would leave the game unable to tell a zero
+    bonus from an unreported one.
+    """
+
+    hp_max_bonus: Annotated[float, Field(ge=0)]
+    will_max_bonus: Annotated[float, Field(ge=0)]
+    mana_max_bonus: Annotated[float, Field(ge=0)]
+
+
+class VerbModifier(ContractModel):
+    """An offset onto one verb's five columns, layered the way a skill effect is.
+
+    Every column is optional -- a modifier names only what it moves -- and none
+    is bounded, because lowering a verb's cost or cooldown is as legitimate a
+    thing for growth to do as raising its power.
+    """
+
+    cost: float | None = None
+    window_ms: float | None = None
+    range: float | None = None
+    cooldown_ms: float | None = None
+    power: float | None = None
+
+
 class RefreshPayload(ContractModel):
     """The named floor's document has moved; re-fetch it (C4).
 
-    Carries no diff on purpose: the game already tracks which personas it has
-    spawned, so a re-read is both simpler than a patch and idempotent under the
-    link's at-least-once delivery.
+    Carries no diff about the floor on purpose: the game already tracks which
+    personas it has spawned, so a re-read is both simpler than a patch and
+    idempotent under the link's at-least-once delivery.
+
+    ``vitals`` and ``verbs`` are not floor state and so are not re-fetchable:
+    they are what the credit engine has grown on the player, which no document
+    the game could ask for would carry. Both are absent on a refresh that
+    carries no growth, which is every refresh the floor path sends.
     """
 
     floor: Annotated[int, Field(ge=0)]
+    vitals: Vitals | None = None
+    verbs: dict[Verb, VerbModifier] | None = None
 
 
 MAX_OFFER_CANDIDATES = 3

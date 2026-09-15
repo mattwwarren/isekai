@@ -21,7 +21,9 @@
       "archetype": "husk",
       "telegraph_tier": 0,
       "count": 1,
-      "persona_id": null
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
     }
   ],
   "personas": [],
@@ -34,6 +36,8 @@
     "will_max": 100
   },
   "checkpoint": "room:2",
+  "heal_on_kill": 1.0,
+  "stairs_room": "room:3",
   "events": [
     {
       "id": "event:world-1:0:0",

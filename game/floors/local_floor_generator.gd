@@ -19,6 +19,13 @@ const EXTRA_EDGES_MAX := 4
 const HOSTILES_PER_ROOM_MAX := 8
 const TELEGRAPH_TIER_MAX := 5
 
+## Flat stand-ins matching the oracle's own S1 defaults, not curves: the fields
+## exist so nothing downstream has to guess, and every floor gets today's
+## behaviour until A1 brings the per-floor curves and B1 the heal ramp.
+const SPAWN_HP_MAX := 100
+const SPAWN_STRIKE_POWER := 12
+const HEAL_ON_KILL := 1.0
+
 const HOSTILE_ARCHETYPES := [
 	"husk",
 	"pikeman",
@@ -152,6 +159,8 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 					"telegraph_tier": tier,
 					"count": count,
 					"persona_id": null,
+					"hp_max": SPAWN_HP_MAX,
+					"strike_power": SPAWN_STRIKE_POWER,
 				}
 			)
 		)
@@ -169,6 +178,8 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 						"telegraph_tier": 0,
 						"count": 1,
 						"persona_id": null,
+						"hp_max": SPAWN_HP_MAX,
+						"strike_power": SPAWN_STRIKE_POWER,
 					}
 				)
 			)
@@ -193,6 +204,8 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 			"will_max": 100 + floor * 20,
 		},
 		"checkpoint": checkpoint_room,
+		"heal_on_kill": HEAL_ON_KILL,
+		"stairs_room": boss_room,
 		"events": event_result,
 	}
 

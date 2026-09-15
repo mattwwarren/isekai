@@ -112,6 +112,8 @@ static func make_hostile_spawn(
 		"telegraph_tier": telegraph_tier,
 		"count": count,
 		"persona_id": null,
+		"hp_max": 100,
+		"strike_power": 12,
 	}
 
 

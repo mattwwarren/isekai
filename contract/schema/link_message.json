@@ -119,11 +119,40 @@
       "required": ["actor", "floor", "t_ms"],
       "additionalProperties": false
     },
-    "refresh": {
-      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent.",
+    "vitals": {
+      "description": "What the credit engine has grown the player's pools to (D-VITALS), as bonuses over their starting numbers rather than totals -- the game owns the base, so a total would be the oracle's opinion of a number it does not hold. All three are named together: a vitals that reported only what moved would leave the game unable to tell a zero bonus from an unreported one.",
       "type": "object",
       "properties": {
-        "floor": { "type": "integer", "minimum": 0 }
+        "hp_max_bonus": { "type": "number", "minimum": 0 },
+        "will_max_bonus": { "type": "number", "minimum": 0 },
+        "mana_max_bonus": { "type": "number", "minimum": 0 }
+      },
+      "required": ["hp_max_bonus", "will_max_bonus", "mana_max_bonus"],
+      "additionalProperties": false
+    },
+    "verb_modifier": {
+      "description": "An offset onto one verb's five columns, layered the way a skill effect is. Every column is optional -- a modifier names only what it moves -- and unbounded in both directions, because lowering a verb's cost or cooldown is as legitimate as raising its power.",
+      "type": "object",
+      "properties": {
+        "cost": { "type": "number" },
+        "window_ms": { "type": "number" },
+        "range": { "type": "number" },
+        "cooldown_ms": { "type": "number" },
+        "power": { "type": "number" }
+      },
+      "additionalProperties": false
+    },
+    "refresh": {
+      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff about the floor: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent. `vitals` and `verbs` are the exception, and are not floor state at all -- they are what the credit engine has grown on the player since the last frame, which the game cannot re-derive by fetching anything. Both are absent on a refresh that carries no growth.",
+      "type": "object",
+      "properties": {
+        "floor": { "type": "integer", "minimum": 0 },
+        "vitals": { "$ref": "#/$defs/vitals" },
+        "verbs": {
+          "type": "object",
+          "propertyNames": { "$ref": "common.json#/$defs/verb" },
+          "additionalProperties": { "$ref": "#/$defs/verb_modifier" }
+        }
       },
       "required": ["floor"],
       "additionalProperties": false

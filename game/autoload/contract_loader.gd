@@ -11,21 +11,6 @@ extends Node
 ## Not in common.json's $defs — local to the convert-effect shape, not part
 ## of the shared cross-side vocabulary, so there is nothing to load here.
 const CONVERT_POOLS := ["hp", "will"]
-## Same: the link envelope's ten types live in link_message.json, not in the
-## shared vocabulary, because nothing but the link speaks them.
-const LINK_MESSAGE_TYPES := [
-	"hello",
-	"event",
-	"ack",
-	"grant",
-	"death",
-	"rest",
-	"refresh",
-	"offer_request",
-	"offer",
-	"offer_choice",
-]
-const MAX_OFFER_CANDIDATES := 3
 const LAST_VERBS_LEN := 3
 const PCT_MAX := 100.0
 const NAME_MAX_LEN := 40
@@ -220,15 +205,22 @@ func validate(doc_type: String, doc: Variant) -> Array:
 		"decay_distribution":
 			_validate_decay_distribution(clean, "decay_distribution", errors)
 		"link_message":
-			_validate_link_message(clean, "link_message", errors)
+			ContractLinkChecks._validate_link_message(
+				clean,
+				"link_message",
+				errors,
+				_verbs,
+				Callable(self, "_validate_event"),
+				Callable(self, "_validate_skill")
+			)
 		"rumor":
 			_validate_rumor_doc(clean, "rumor", errors)
 		"death":
-			_validate_link_death(clean, "death", errors)
+			ContractLinkChecks._validate_link_death(clean, "death", errors)
 		"rest":
-			_validate_link_rest(clean, "rest", errors)
+			ContractLinkChecks._validate_link_rest(clean, "rest", errors)
 		"refresh":
-			_validate_link_refresh(clean, "refresh", errors)
+			ContractLinkChecks._validate_link_refresh(clean, "refresh", errors, _verbs)
 		_:
 			errors.append("unknown document type: %s" % doc_type)
 	return errors
@@ -591,6 +583,8 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		"rumors",
 		"boss",
 		"checkpoint",
+		"heal_on_kill",
+		"stairs_room",
 	]
 	if not ContractChecks.shape(doc, required, ["events"], where, errors):
 		return
@@ -599,6 +593,10 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 	ContractChecks.integer(doc, "floor", 0.0, where, errors)
 	ContractChecks.integer(doc, "seed", 0.0, where, errors)
 	ContractChecks.non_empty_string(doc, "checkpoint", where, errors)
+	ContractChecks.number(doc, "heal_on_kill", 0.0, 1.0, where, errors)
+	# Checked as a bare room id, exactly like `checkpoint`: neither is verified
+	# against `rooms`, here or in the oracle's own model.
+	ContractChecks.non_empty_string(doc, "stairs_room", where, errors)
 	_validate_rooms(doc, where, errors)
 	_validate_edges(doc, where, errors)
 	_validate_spawns(doc, where, errors)
@@ -655,7 +653,16 @@ func _validate_spawns(doc: Dictionary, where: String, errors: Array) -> void:
 	if typeof(spawns) != TYPE_ARRAY:
 		errors.append("%s.spawns: expected an array" % where)
 		return
-	var required := ["room", "actor_kind", "archetype", "telegraph_tier", "count", "persona_id"]
+	var required := [
+		"room",
+		"actor_kind",
+		"archetype",
+		"telegraph_tier",
+		"count",
+		"persona_id",
+		"hp_max",
+		"strike_power",
+	]
 	for index in spawns.size():
 		var spawn_where := "%s.spawns[%d]" % [where, index]
 		var spawn: Variant = spawns[index]
@@ -666,6 +673,8 @@ func _validate_spawns(doc: Dictionary, where: String, errors: Array) -> void:
 		ContractChecks.non_empty_string(spawn, "archetype", spawn_where, errors)
 		ContractChecks.integer(spawn, "telegraph_tier", 0.0, spawn_where, errors)
 		ContractChecks.integer(spawn, "count", 1.0, spawn_where, errors)
+		ContractChecks.integer(spawn, "hp_max", 0.0, spawn_where, errors)
+		ContractChecks.integer(spawn, "strike_power", 0.0, spawn_where, errors)
 		# Null is the ordinary case: only a persona's own spawn names one.
 		if spawn.has("persona_id") and spawn["persona_id"] != null:
 			ContractChecks.non_empty_string(spawn, "persona_id", spawn_where, errors)
@@ -834,138 +843,3 @@ func _validate_distribution_shares(doc: Dictionary, where: String, errors: Array
 			errors.append("%s.distribution: expected non-empty skill ids" % where)
 			continue
 		ContractChecks.number(shares, key, 0.0, INF, "%s.distribution" % where, errors)
-
-
-func _validate_link_message(doc: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(doc, ["type", "seq", "payload"], [], where, errors):
-		return
-	ContractChecks.enum_value(doc, "type", LINK_MESSAGE_TYPES, where, errors)
-	ContractChecks.integer(doc, "seq", 1.0, where, errors)
-	if not doc.has("payload") or not doc.has("type"):
-		return
-	var payload: Variant = doc["payload"]
-	var payload_where := "%s.payload" % where
-	match doc["type"]:
-		"hello":
-			_validate_link_hello(payload, payload_where, errors)
-		"event":
-			_validate_event(payload, payload_where, errors)
-		"ack":
-			_validate_link_ack(payload, payload_where, errors)
-		"grant":
-			_validate_link_grant(payload, payload_where, errors)
-		"death":
-			_validate_link_death(payload, payload_where, errors)
-		"rest":
-			_validate_link_rest(payload, payload_where, errors)
-		"refresh":
-			_validate_link_refresh(payload, payload_where, errors)
-		"offer_request":
-			_validate_link_offer_request(payload, payload_where, errors)
-		"offer":
-			_validate_link_offer(payload, payload_where, errors)
-		"offer_choice":
-			_validate_link_offer_choice(payload, payload_where, errors)
-
-
-func _validate_link_hello(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["world", "last_ack"], [], where, errors):
-		return
-	ContractChecks.non_empty_string(payload, "world", where, errors)
-	ContractChecks.integer(payload, "last_ack", 0.0, where, errors)
-
-
-## A body on the floor fell (C4). Registered as a public doc type too, so
-## `EventSink.submit_death` validates the payload on the way in rather than
-## discovering it is off-contract when the socket closes.
-func _validate_link_death(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["actor", "floor", "killer", "t_ms"], [], where, errors):
-		return
-	ContractChecks.non_empty_string(payload, "actor", where, errors)
-	ContractChecks.integer(payload, "floor", 0.0, where, errors)
-	ContractChecks.non_empty_string(payload, "killer", where, errors)
-	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
-
-
-## A player rested at a checkpoint (#143). Registered as a public doc type too,
-## for the same reason `death` is: `EventSink.submit_rest` validates on the way
-## in rather than finding out when the socket closes. Narrower than a death —
-## nothing is attributed, so there is no `killer` to carry.
-func _validate_link_rest(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["actor", "floor", "t_ms"], [], where, errors):
-		return
-	ContractChecks.non_empty_string(payload, "actor", where, errors)
-	ContractChecks.integer(payload, "floor", 0.0, where, errors)
-	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
-
-
-## The named floor's document has moved; re-read it (C4).
-func _validate_link_refresh(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["floor"], [], where, errors):
-		return
-	ContractChecks.integer(payload, "floor", 0.0, where, errors)
-
-
-func _validate_link_ack(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["seq"], [], where, errors):
-		return
-	ContractChecks.integer(payload, "seq", 1.0, where, errors)
-
-
-func _validate_link_grant(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["actor", "skill"], [], where, errors):
-		return
-	ContractChecks.non_empty_string(payload, "actor", where, errors)
-	if payload.has("skill"):
-		_validate_skill(payload["skill"], "%s.skill" % where, errors)
-
-
-## The actor reached a level and wants candidates to pick from (#141).
-func _validate_link_offer_request(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(
-		payload, ["actor", "level", "offer_id", "prefetch"], [], where, errors
-	):
-		return
-	ContractChecks.non_empty_string(payload, "actor", where, errors)
-	ContractChecks.integer(payload, "level", 1.0, where, errors)
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
-	ContractChecks.bool_value(payload, "prefetch", where, errors)
-
-
-## The candidates one offer_request produced. `exhausted` is true exactly when
-## there are none, so an empty offer reads as an answer rather than a gap.
-func _validate_link_offer(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(
-		payload, ["offer_id", "candidates", "exhausted"], [], where, errors
-	):
-		return
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
-	ContractChecks.bool_value(payload, "exhausted", where, errors)
-	if not payload.has("candidates"):
-		return
-	var candidates: Variant = payload["candidates"]
-	if typeof(candidates) != TYPE_ARRAY:
-		errors.append("%s.candidates: expected an array" % where)
-		return
-	if candidates.size() > MAX_OFFER_CANDIDATES:
-		errors.append("%s.candidates: at most %d candidates" % [where, MAX_OFFER_CANDIDATES])
-	for index in candidates.size():
-		_validate_skill(candidates[index], "%s.candidates[%d]" % [where, index], errors)
-	if typeof(payload.get("exhausted")) != TYPE_BOOL:
-		return
-	if payload["exhausted"] != candidates.is_empty():
-		errors.append("%s: exhausted is true exactly when candidates is empty" % where)
-
-
-## Exactly one outcome for an offer: the skill taken, or a decline.
-func _validate_link_offer_choice(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["offer_id"], ["skill_id", "declined"], where, errors):
-		return
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
-	ContractChecks.non_empty_string(payload, "skill_id", where, errors)
-	ContractChecks.bool_value(payload, "declined", where, errors)
-	var declined: Variant = payload.get("declined", false)
-	if typeof(declined) != TYPE_BOOL:
-		return
-	if payload.has("skill_id") == declined:
-		errors.append("%s: names either skill_id or declined, never both and never neither" % where)

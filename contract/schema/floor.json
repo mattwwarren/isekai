@@ -37,6 +37,17 @@
       "type": "string",
       "minLength": 1
     },
+    "heal_on_kill": {
+      "description": "Share of max HP the player recovers on the first credited defeat of a hostile on this floor (D-HEAL). A floor field rather than a constant, so the descent can stop paying for kills as it deepens.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "stairs_room": {
+      "description": "Room id the stairs down stand in (D-CADENCE): the boss room on a boss floor, the chamber farthest from the entry elsewhere.",
+      "type": "string",
+      "minLength": 1
+    },
     "events": {
       "description": "Seeded opportunities or complications on this floor.",
       "type": "array",
@@ -54,7 +65,9 @@
     "personas",
     "rumors",
     "boss",
-    "checkpoint"
+    "checkpoint",
+    "heal_on_kill",
+    "stairs_room"
   ],
   "additionalProperties": false,
   "$defs": {
@@ -100,9 +113,28 @@
           "description": "The persona this spawn embodies, or null for an anonymous actor.",
           "type": ["string", "null"],
           "minLength": 1
+        },
+        "hp_max": {
+          "description": "How much damage a body from this entry takes before it falls (D-FODDER).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "strike_power": {
+          "description": "What one of this entry's strikes takes off the player (D-FODDER).",
+          "type": "integer",
+          "minimum": 0
         }
       },
-      "required": ["room", "actor_kind", "archetype", "telegraph_tier", "count", "persona_id"],
+      "required": [
+        "room",
+        "actor_kind",
+        "archetype",
+        "telegraph_tier",
+        "count",
+        "persona_id",
+        "hp_max",
+        "strike_power"
+      ],
       "additionalProperties": false
     },
     "persona": {

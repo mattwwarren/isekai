@@ -55,7 +55,9 @@
       "archetype": "husk",
       "telegraph_tier": 1,
       "count": 1,
-      "persona_id": null
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
     },
     {
       "room": "room:1",
@@ -63,7 +65,9 @@
       "archetype": "npc",
       "telegraph_tier": 0,
       "count": 1,
-      "persona_id": "persona:world-1:4:0"
+      "persona_id": "persona:world-1:4:0",
+      "hp_max": 100,
+      "strike_power": 12
     },
     {
       "room": "room:2",
@@ -71,7 +75,9 @@
       "archetype": "npc",
       "telegraph_tier": 0,
       "count": 1,
-      "persona_id": "persona:world-1:4:1"
+      "persona_id": "persona:world-1:4:1",
+      "hp_max": 100,
+      "strike_power": 12
     }
   ],
   "personas": [
@@ -122,5 +128,7 @@
     "hp_max": 280,
     "will_max": 180
   },
-  "checkpoint": "room:2"
+  "checkpoint": "room:2",
+  "heal_on_kill": 1.0,
+  "stairs_room": "room:3"
 }

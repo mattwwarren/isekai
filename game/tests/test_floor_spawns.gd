@@ -225,6 +225,23 @@ func test_camera_half_extents_follow_the_live_room_rect() -> void:
 	assert_vector(half_extents).is_equal_approx(Vector2(192.0, 160.0), Vector2.ONE * 0.001)
 
 
+## The offline generator has to emit the same shape the oracle does, or a solo
+## run builds a floor the shared validator would reject. S1 ships one flat
+## number per field on every floor; A1 and B1 replace these with the curves.
+func test_the_local_generator_emits_the_toughness_and_heal_fields_the_contract_requires() -> void:
+	for floor in [0, 4, 9]:
+		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
+
+		assert_array(ContractLoader.validate("floor", doc)).is_empty()
+		var spawns: Array = doc["spawns"]
+		assert_bool(spawns.is_empty()).is_false()
+		for spawn in spawns:
+			assert_int(int(spawn["hp_max"])).is_equal(100)
+			assert_int(int(spawn["strike_power"])).is_equal(12)
+		assert_float(float(doc["heal_on_kill"])).is_equal_approx(1.0, 0.001)
+		assert_str(String(doc["stairs_room"])).is_equal(String(doc["boss"]["room"]))
+
+
 func _fixture(file_name: String) -> Dictionary:
 	var path := "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
 	var doc := TestSupport.make_floor_doc(path)
@@ -283,4 +300,6 @@ func _entry_neutral_spawn() -> Dictionary:
 		"telegraph_tier": 0,
 		"count": 1,
 		"persona_id": null,
+		"hp_max": 100,
+		"strike_power": 12,
 	}

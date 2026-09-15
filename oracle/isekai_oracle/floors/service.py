@@ -155,6 +155,25 @@ def _fill_boss(stored_boss: dict[str, Any], floor: int) -> tuple[dict[str, Any],
     return boss, True
 
 
+def _fill_spawn(stored_spawn: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Fill hp_max/strike_power independently, each from its own presence check.
+
+    Neither depends on the spawn's own key or on the floor: S1 ships one flat
+    number for every entry, so there is no stream to draw from and nothing for
+    generation and fill to disagree about.
+    """
+    missing_hp = "hp_max" not in stored_spawn
+    missing_strike = "strike_power" not in stored_spawn
+    if not missing_hp and not missing_strike:
+        return stored_spawn, False
+    spawn = dict(stored_spawn)
+    if missing_hp:
+        spawn["hp_max"] = curves.HOSTILE_HP_MAX_DEFAULT
+    if missing_strike:
+        spawn["strike_power"] = curves.HOSTILE_STRIKE_POWER_DEFAULT
+    return spawn, True
+
+
 def _fill_missing_fields(
     document: dict[str, Any], seed: int, floor: int
 ) -> tuple[dict[str, Any], bool, dict[str, Any]]:
@@ -170,7 +189,8 @@ def _fill_missing_fields(
 
     The third return value names which entities were actually filled, for the
     caller's audit log -- a bare "something changed" boolean can't tell a
-    future reader which rooms or personas gained values.
+    future reader which rooms or personas gained values. Spawns are named by
+    position rather than by id, because a spawn entry has none.
     """
     changed = False
     events_missing = "events" not in document
@@ -194,8 +214,21 @@ def _fill_missing_fields(
             filled_persona_ids.append(persona["id"])
         people.append(persona)
 
+    spawns = []
+    filled_spawn_indices: list[int] = []
+    for index, stored_spawn in enumerate(document["spawns"]):
+        spawn, spawn_changed = _fill_spawn(stored_spawn)
+        if spawn_changed:
+            changed = True
+            filled_spawn_indices.append(index)
+        spawns.append(spawn)
+
     boss, boss_filled = _fill_boss(document["boss"], floor)
     changed = changed or boss_filled
+
+    heal_on_kill_missing = "heal_on_kill" not in document
+    stairs_room_missing = "stairs_room" not in document
+    changed = changed or heal_on_kill_missing or stairs_room_missing
 
     if not changed:
         return document, False, {}
@@ -203,15 +236,23 @@ def _fill_missing_fields(
     delta = {
         "filled_room_ids": filled_room_ids,
         "filled_persona_ids": filled_persona_ids,
+        "filled_spawn_indices": filled_spawn_indices,
         "boss_filled": boss_filled,
         "events_filled": events_missing,
+        "heal_on_kill_filled": heal_on_kill_missing,
+        "stairs_room_filled": stairs_room_missing,
     }
     return (
         {
             **document,
             "rooms": rooms,
             "personas": people,
+            "spawns": spawns,
             "boss": boss,
+            # The already-filled boss, so a document predating both fields still
+            # lands the stairs on a room that exists rather than on a missing key.
+            "heal_on_kill": document.get("heal_on_kill", curves.HEAL_ON_KILL_DEFAULT),
+            "stairs_room": document.get("stairs_room", boss["room"]),
             "events": document.get("events", []),
         },
         True,
@@ -256,10 +297,13 @@ async def apply_backfill(
     """Retire a killed persona and put ``replacement`` on the floor in their place (C4).
 
     The immutability rule this module exists to enforce is specific, not blanket:
-    ``rooms``, ``edges``, ``seed``, ``boss``, ``checkpoint`` and ``rumors`` are
-    never touched, because a player may be standing in those rooms and the
-    rumor pool is a floor's own record. ``personas`` and ``spawns`` are the two
-    lists a death legitimately moves.
+    no value already stored in ``rooms``, ``edges``, ``seed``, ``boss``,
+    ``checkpoint``, ``stairs_room``, ``heal_on_kill`` or ``rumors`` ever changes,
+    because a player may be standing in those rooms and the rumor pool is a
+    floor's own record. A document that predates a contract field first gets the
+    same fill ``read_floor`` applies, from the same keyed functions, so a missing
+    field is added and nothing present moves. ``personas`` and ``spawns`` are the
+    two lists a death legitimately moves.
 
     The dead persona is retired in place rather than deleted. A rumor naming
     them still has someone to name, and a game holding the old document does not
@@ -278,6 +322,7 @@ async def apply_backfill(
         raise LookupError(msg)
 
     document: dict[str, Any] = dict(record.document)
+    document, _, _ = _fill_missing_fields(document, record.seed, floor)
     personas: list[dict[str, Any]] = [dict(entry) for entry in document["personas"]]
     if any(entry["id"] == replacement.id for entry in personas):
         return Floor.model_validate(document)

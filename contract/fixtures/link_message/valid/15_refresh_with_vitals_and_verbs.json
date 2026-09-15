@@ -1,0 +1,24 @@
+{
+  "_reason": "Oracle to game: the same refresh frame, now also carrying the credit engine's grown vitals and the verb modifiers a skill layered (D-VITALS). Both objects are optional -- 06_refresh.json is the same frame with neither",
+  "type": "refresh",
+  "seq": 11,
+  "payload": {
+    "floor": 3,
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0
+    },
+    "verbs": {
+      "dodge": {
+        "window_ms": 30,
+        "cost": -1.5
+      },
+      "strike": {
+        "power": 2.25,
+        "cooldown_ms": -40,
+        "range": 0.5
+      }
+    }
+  }
+}

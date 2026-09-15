@@ -1,0 +1,12 @@
+{
+  "_reason": "the refresh payload's vitals object omits mana_max_bonus; vitals is optional as a whole, but a vitals that is present names all three pools or the game cannot tell a zero bonus from an unreported one",
+  "type": "refresh",
+  "seq": 12,
+  "payload": {
+    "floor": 3,
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0
+    }
+  }
+}
