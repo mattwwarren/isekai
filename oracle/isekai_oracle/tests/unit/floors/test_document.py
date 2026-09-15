@@ -121,6 +121,19 @@ def test_a_hostile_spawn_never_claims_a_persona(floor: int, source: RecordedPers
 
 
 @pytest.mark.parametrize("floor", FLOORS)
+def test_the_hub_the_entry_room_never_gets_a_hostile_spawn(floor: int, source: RecordedPersonaSource) -> None:
+    """D-HUB: no hostile spawn exists in a floor's entry room, including floor zero's."""
+    document = _build(floor, source)
+    by_id = {room.id: room for room in document.rooms}
+
+    assert all(
+        by_id[spawn.room].kind is not RoomKind.ENTRY
+        for spawn in document.spawns
+        if spawn.actor_kind is ActorKind.HOSTILE
+    )
+
+
+@pytest.mark.parametrize("floor", FLOORS)
 def test_personas_hold_only_rumors_from_this_floors_pool(floor: int, source: RecordedPersonaSource) -> None:
     document = _build(floor, source)
     pool_ids = {rumor.id for rumor in document.rumors}
