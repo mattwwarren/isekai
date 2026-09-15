@@ -7,7 +7,8 @@ command, D-LLM); building a narrow live client here would land a model call
 with no job row and no provenance trail behind it.
 
 No test may reach a live model at all (D-LLM), so the recorded source is not a
-stand-in for production -- it is the only source that exists yet.
+stand-in for production -- it is the only source that exists yet. Its fixture
+is a real capture from the LAN model (#40), not authored text.
 """
 
 from __future__ import annotations
@@ -46,14 +47,27 @@ class PersonaSource(Protocol):
 
 
 class RecordedPersonaSource:
-    """Persona text drawn from a recorded fixture, shuffled by seed."""
+    """Persona text drawn from a recorded model capture, shuffled by seed.
 
-    DEFAULT_PATH = _FIXTURE_DIR / "persona_placeholder.json"
+    The fixture is what ``python -m isekai_oracle.invention.record`` wrote: the
+    model's raw ``response`` beside its provenance. The reply is parsed here,
+    not tidied on disk, so the file stays the observation it is (#40). The
+    capture on hand answered with the JSON object the prompt asked for and no
+    reasoning tags or code fence around it, so nothing is stripped; a capture
+    that shows either is the moment to add that, pinned to the ugly file.
+    """
+
+    DEFAULT_PATH = _FIXTURE_DIR / "persona_capture_2026-09-15.json"
     TEXT_MAX_LEN = 400
 
     def __init__(self, path: Path | None = None) -> None:
         document = json.loads((path or self.DEFAULT_PATH).read_text())
-        self._texts: tuple[str, ...] = tuple(document["personas"])
+        reply = json.loads(document["response"])
+        texts = reply["personas"]
+        if not isinstance(texts, list) or not all(isinstance(text, str) and text for text in texts):
+            msg = f"{path or self.DEFAULT_PATH}: the captured reply's 'personas' is not a list of non-empty strings"
+            raise ValueError(msg)
+        self._texts: tuple[str, ...] = tuple(texts)
 
     def personas(self, seed: int, count: int, flavor: PersonaFlavor) -> list[str]:
         pool = list(self._texts)

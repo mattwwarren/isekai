@@ -1,0 +1,15 @@
+The floors of 異世界 have people on them who are not here to fight. Write the lines they say for themselves.
+
+## The world
+
+The descent is a stack of stone floors under a city that has forgotten it. Light comes from lamps someone else lit. Nothing down here was built for you, and most of what lives here would rather be left alone than fought.
+
+## Who they are
+
+{"floor": 1, "room_kinds": ["entry", "corridor", "chamber", "shrine", "market"], "archetypes": ["lamplighter", "ledger-keeper", "gate-warden", "bell-carrier", "wall-listener"]}
+
+## Your answer
+
+Reply with one JSON object and nothing else -- no prose, no code fence, no explanation.
+It carries exactly one key: "personas", an array of exactly 12 strings.
+Each string is at most 400 characters, is what one body says for itself in the third person, names no proper names and no numbers, and reads as someone who has been down here longer than you. Spread the twelve across the five archetypes. Do not repeat a sentence shape twice.
