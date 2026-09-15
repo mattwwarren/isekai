@@ -197,7 +197,7 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 ## Game mechanics & economy
 
 ### D-SOCIAL — Social verbs are combat verbs
-Persuade, intimidate, deceive, and soothe are aimed, cost stamina, and carry
+Persuade, intimidate, deceive, and soothe are aimed, cost mana, and carry
 range, telegraph, and cooldown like a strike, damaging will instead of HP.
 Will reaching zero yields a break state — flee, yield, extract, follow, or
 betray — chosen by which verb broke it. Observe is cheap and reveals will,
