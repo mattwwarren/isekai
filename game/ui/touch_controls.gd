@@ -10,42 +10,64 @@ extends Control
 ## resolve them. The only state that does not fit an Input action is the current
 ## strike aim, which the player reads when it updates its replicated facing.
 
-const STICK_RADIUS_PX := 92.0
+const STICK_RADIUS_PX := 144.0
 const STICK_DEAD_ZONE_PX := 18.0
 ## A thumb held this far out is an intentional sprint rather than a walk.
 const STICK_SPRINT_THRESHOLD := 0.78
-const STICK_EDGE_MARGIN_PX := 32.0
+const STICK_EDGE_MARGIN_PX := 56.0
 
-const BUTTON_RADIUS_PX := 32.0
-const BUTTON_HIT_MARGIN_PX := 10.0
-const BUTTON_GAP_PX := 14.0
-const BUTTON_EDGE_MARGIN_PX := 32.0
-const BUTTON_BOTTOM_MARGIN_PX := 28.0
+const BUTTON_RADIUS_PX := 60.0
+const BUTTON_HIT_MARGIN_PX := 18.0
+const BUTTON_GAP_PX := 24.0
+const BUTTON_EDGE_MARGIN_PX := 60.0
+const BUTTON_BOTTOM_MARGIN_PX := 40.0
+## Android's gesture handle can remain over an immersive window. Keep the
+## bottom row above a conservative fallback even when the platform reports no
+## safe-area inset; `_display_safe_insets()` supplies the exact inset when it
+## is available.
+const GESTURE_GUARD_PX := 84.0
 const BUTTON_COLUMNS := 4
-const LABEL_FONT_SIZE := 11
+const LABEL_FONT_SIZE := 17
 
 const BUTTON_ACTIONS := [
+	"strike",
 	"observe",
-	"jump",
-	"social_menu",
 	"dodge",
+	"block",
+	"jump",
+	"talk",
+	"social_menu",
+	"build_menu",
+	"warp_menu",
 	"crouch",
 	"sneak",
-	"block",
+]
+const COMBAT_BUTTON_ACTIONS := [
 	"strike",
+	"observe",
+	"dodge",
+	"block",
+	"jump",
+	"talk",
+	"social_menu",
 ]
 const BUTTON_LABELS := {
+	"strike": "strike",
 	"observe": "observe",
 	"jump": "jump",
-	"social_menu": "talk",
 	"dodge": "dodge",
+	"block": "block",
+	"talk": "talk",
+	"social_menu": "social",
+	"build_menu": "build",
+	"warp_menu": "warp",
 	"crouch": "crouch",
 	"sneak": "sneak",
-	"block": "block",
-	"strike": "strike",
 }
+const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
 const STICK_ACTIONS := ["move_up", "move_down", "move_left", "move_right", "sprint"]
 const TOGGLE_ACTIONS := ["crouch", "sneak"]
+const LOCAL_MENU_ACTIONS := ["build_menu", "warp_menu"]
 
 const STICK_BASE_COLOR := Color(0.12, 0.15, 0.2, 0.72)
 const STICK_RING_COLOR := Color(0.72, 0.78, 0.9, 0.9)
@@ -54,6 +76,7 @@ const BUTTON_COLOR := Color(0.12, 0.15, 0.2, 0.78)
 const BUTTON_ACTIVE_COLOR := Color(0.35, 0.55, 0.82, 0.96)
 const BUTTON_RING_COLOR := Color(0.72, 0.78, 0.9, 0.9)
 const BUTTON_TEXT_COLOR := Color(0.92, 0.94, 1.0, 0.98)
+const BUTTON_TEXT_SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.9)
 
 var player: PlayerActor = null
 
@@ -61,9 +84,15 @@ var _stick_index := -1
 var _stick_vector := Vector2.ZERO
 var _last_stick_direction := Vector2.ZERO
 var _button_touches: Dictionary = {}
+var _social_touches: Dictionary = {}
 var _toggle_states := {"crouch": false, "sneak": false}
+var _social_menu_open := false
 var _aim_pointers: Dictionary = {}
 var _aim_pointer_index := -1
+var _modal_was_active := false
+var _safe_insets := Vector4.ZERO
+var _touch_surface_enabled := false
+var _combat_controls_active := false
 
 
 ## The desktop override is deliberately a user argument, not an editor or
@@ -75,6 +104,9 @@ static func should_show(touchscreen_available: bool, args: PackedStringArray) ->
 func _ready() -> void:
 	visible = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_touch_surface_enabled = should_show(
+		DisplayServer.is_touchscreen_available(), OS.get_cmdline_user_args()
+	)
 	_fit_viewport()
 	var viewport := get_viewport()
 	if viewport != null:
@@ -83,6 +115,16 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	var combat_controls_active := _is_turn_based_combat()
+	if combat_controls_active != _combat_controls_active:
+		reset_inputs()
+	_combat_controls_active = combat_controls_active
+	if _social_menu_open and not _can_choose_turn_action():
+		_social_menu_open = false
+	var modal := _modal_surface()
+	if modal != null and not _modal_was_active:
+		reset_inputs()
+	_modal_was_active = modal != null
 	queue_redraw()
 
 
@@ -92,13 +134,67 @@ func _fit_viewport() -> void:
 		return
 	position = Vector2.ZERO
 	size = viewport.get_visible_rect().size
+	_safe_insets = _display_safe_insets()
 	queue_redraw()
 
 
 func stick_center() -> Vector2:
 	return Vector2(
-		STICK_EDGE_MARGIN_PX + STICK_RADIUS_PX, size.y - STICK_EDGE_MARGIN_PX - STICK_RADIUS_PX
+		_safe_insets.x + STICK_EDGE_MARGIN_PX + STICK_RADIUS_PX,
+		size.y - _bottom_safe_margin() - STICK_EDGE_MARGIN_PX - STICK_RADIUS_PX
 	)
+
+
+func safe_insets() -> Vector4:
+	return _safe_insets
+
+
+func safe_bottom_margin() -> float:
+	return _bottom_safe_margin()
+
+
+## Converts the platform's display-pixel safe rectangle into viewport units.
+## Keeping this pure makes notches and gesture bars testable without requiring a
+## particular phone or Android window in the game test runner.
+static func safe_area_insets(
+	viewport_size: Vector2, window_size: Vector2i, safe_area: Rect2i, window_position: Vector2i
+) -> Vector4:
+	if (
+		viewport_size.x <= 0.0
+		or viewport_size.y <= 0.0
+		or window_size.x <= 0
+		or window_size.y <= 0
+		or safe_area.size.x <= 0
+		or safe_area.size.y <= 0
+	):
+		return Vector4.ZERO
+	var scale := viewport_size / Vector2(window_size)
+	var local_position := Vector2(safe_area.position - window_position) * scale
+	var local_end := Vector2(safe_area.end - window_position) * scale
+	var left := clampf(local_position.x, 0.0, viewport_size.x)
+	var top := clampf(local_position.y, 0.0, viewport_size.y)
+	var right := clampf(viewport_size.x - local_end.x, 0.0, viewport_size.x)
+	var bottom := clampf(viewport_size.y - local_end.y, 0.0, viewport_size.y)
+	return Vector4(left, top, right, bottom)
+
+
+func _display_safe_insets() -> Vector4:
+	if not _touch_surface_enabled:
+		return Vector4.ZERO
+	var window_size := DisplayServer.window_get_size()
+	if window_size.x <= 0 or window_size.y <= 0:
+		return Vector4.ZERO
+	return safe_area_insets(
+		size,
+		window_size,
+		DisplayServer.get_display_safe_area(),
+		DisplayServer.window_get_position()
+	)
+
+
+func _bottom_safe_margin() -> float:
+	var gesture_guard := GESTURE_GUARD_PX if _touch_surface_enabled else 0.0
+	return maxf(_safe_insets.w, gesture_guard)
 
 
 func button_actions() -> Array[String]:
@@ -108,8 +204,14 @@ func button_actions() -> Array[String]:
 	return actions
 
 
+func visible_button_actions() -> Array[String]:
+	if _is_turn_based_combat():
+		return COMBAT_BUTTON_ACTIONS.duplicate()
+	return button_actions()
+
+
 func button_center(action: String) -> Vector2:
-	var index := BUTTON_ACTIONS.find(action)
+	var index := visible_button_actions().find(action)
 	if index < 0:
 		return Vector2(-INF, -INF)
 	var column := index % BUTTON_COLUMNS
@@ -118,11 +220,43 @@ func button_center(action: String) -> Vector2:
 	return Vector2(
 		(
 			size.x
+			- _safe_insets.z
 			- BUTTON_EDGE_MARGIN_PX
 			- BUTTON_RADIUS_PX
 			- float(BUTTON_COLUMNS - 1 - column) * step
 		),
-		size.y - BUTTON_BOTTOM_MARGIN_PX - BUTTON_RADIUS_PX - float(row) * step
+		(
+			size.y
+			- _bottom_safe_margin()
+			- BUTTON_BOTTOM_MARGIN_PX
+			- BUTTON_RADIUS_PX
+			- float(row) * step
+		)
+	)
+
+
+func social_button_center(action: String) -> Vector2:
+	var index := SOCIAL_ACTIONS.find(action)
+	if index < 0:
+		return Vector2(-INF, -INF)
+	var column := index % BUTTON_COLUMNS
+	var step := BUTTON_RADIUS_PX * 2.0 + BUTTON_GAP_PX
+	var button_rows := ceili(float(visible_button_actions().size()) / float(BUTTON_COLUMNS))
+	return Vector2(
+		(
+			size.x
+			- _safe_insets.z
+			- BUTTON_EDGE_MARGIN_PX
+			- BUTTON_RADIUS_PX
+			- float(BUTTON_COLUMNS - 1 - column) * step
+		),
+		(
+			size.y
+			- _bottom_safe_margin()
+			- BUTTON_BOTTOM_MARGIN_PX
+			- BUTTON_RADIUS_PX
+			- float(button_rows + index / BUTTON_COLUMNS) * step
+		)
 	)
 
 
@@ -154,8 +288,22 @@ func _player_screen_position() -> Vector2:
 	return player.get_global_transform_with_canvas().origin
 
 
+func _modal_surface() -> Control:
+	if player == null or not is_instance_valid(player) or player.screens == null:
+		return null
+	return player.screens.active_touch_surface()
+
+
 func _input(event: InputEvent) -> void:
 	if not visible:
+		return
+	var modal := _modal_surface()
+	if modal != null:
+		if event is InputEventScreenTouch:
+			var touch := event as InputEventScreenTouch
+			if touch.pressed:
+				_handle_modal_touch(modal, touch.position)
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
@@ -171,6 +319,44 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+## The touch layer is above the normal CanvasLayers in the input pipeline. Route
+## only the controls that already own the decision, then consume the backdrop so
+## a tap cannot leak through a pause screen into movement or combat.
+func _handle_modal_touch(surface: Control, at: Vector2) -> bool:
+	if surface is IntroSequence:
+		return (surface as IntroSequence).advance()
+	var target := _touch_target(surface, at)
+	if target is Button:
+		var button := target as Button
+		if button.disabled:
+			return false
+		button.emit_signal("pressed")
+		return true
+	if target is LineEdit:
+		(target as LineEdit).grab_focus()
+		return true
+	return false
+
+
+func _touch_target(node: Node, at: Vector2) -> Control:
+	var children := node.get_children()
+	children.reverse()
+	for child: Node in children:
+		if not child is Control:
+			continue
+		var control := child as Control
+		if not control.visible or control.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+			continue
+		if not control.get_global_rect().has_point(at):
+			continue
+		var nested := _touch_target(control, at)
+		if nested != null:
+			return nested
+		if control is Button or control is LineEdit:
+			return control
+	return null
+
+
 func _begin_touch(index: int, at: Vector2) -> void:
 	if _stick_index == index or _button_touches.has(index) or _aim_pointers.has(index):
 		_end_touch(index)
@@ -180,6 +366,10 @@ func _begin_touch(index: int, at: Vector2) -> void:
 	):
 		_stick_index = index
 		_update_stick(at)
+		return
+	var social_action := _social_button_at(at)
+	if not social_action.is_empty():
+		_press_social_button(index, social_action)
 		return
 	var button := _button_at(at)
 	if not button.is_empty():
@@ -207,6 +397,7 @@ func _end_touch(index: int) -> void:
 		_button_touches.erase(index)
 		if not _button_touches.values().has(action):
 			Input.action_release(action)
+	_social_touches.erase(index)
 	if _aim_pointers.has(index):
 		_aim_pointers.erase(index)
 		_select_latest_pointer()
@@ -261,13 +452,29 @@ func _release_stick_actions() -> void:
 
 
 func _button_at(at: Vector2) -> String:
-	for action: String in BUTTON_ACTIONS:
+	for action: String in visible_button_actions():
 		if at.distance_to(button_center(action)) <= BUTTON_RADIUS_PX + BUTTON_HIT_MARGIN_PX:
 			return action
 	return ""
 
 
+func _social_button_at(at: Vector2) -> String:
+	if not _social_menu_open:
+		return ""
+	for action: String in SOCIAL_ACTIONS:
+		if at.distance_to(social_button_center(action)) <= BUTTON_RADIUS_PX + BUTTON_HIT_MARGIN_PX:
+			return action
+	return ""
+
+
 func _press_button(index: int, action: String) -> void:
+	if action == "social_menu" and _is_turn_based_combat():
+		_social_menu_open = not _social_menu_open
+		queue_redraw()
+		return
+	if action in LOCAL_MENU_ACTIONS:
+		_toggle_local_menu(action)
+		return
 	if action in TOGGLE_ACTIONS:
 		var on: bool = _toggle_states[action]
 		_toggle_states[action] = not on
@@ -284,6 +491,40 @@ func _press_button(index: int, action: String) -> void:
 	queue_redraw()
 
 
+func _press_social_button(index: int, action: String) -> void:
+	_social_touches[index] = action
+	if _can_choose_turn_action() and player != null:
+		player.request_battle_action(action)
+	queue_redraw()
+
+
+func _is_turn_based_combat() -> bool:
+	if player == null or not is_instance_valid(player):
+		return false
+	var arena := Arena.containing(player)
+	return arena != null and arena.turn_controller.is_combat_for(player)
+
+
+func _can_choose_turn_action() -> bool:
+	if not _is_turn_based_combat() or player == null:
+		return false
+	var arena := Arena.containing(player)
+	return arena != null and arena.turn_controller.is_player_turn(player)
+
+
+func _toggle_local_menu(action: String) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	if action == "build_menu":
+		var build := player.screens.build_screen()
+		if build != null:
+			build.toggle()
+	elif action == "warp_menu":
+		var warp := player.screens.warp_menu()
+		if warp != null:
+			warp.toggle()
+
+
 func reset_inputs() -> void:
 	_release_stick_actions()
 	for action: String in BUTTON_ACTIONS:
@@ -294,6 +535,8 @@ func reset_inputs() -> void:
 	_stick_vector = Vector2.ZERO
 	_last_stick_direction = Vector2.ZERO
 	_button_touches.clear()
+	_social_touches.clear()
+	_social_menu_open = false
 	_aim_pointers.clear()
 	_aim_pointer_index = -1
 	queue_redraw()
@@ -304,21 +547,34 @@ func _exit_tree() -> void:
 
 
 func _draw() -> void:
+	if _modal_surface() != null:
+		return
 	var center := stick_center()
 	draw_circle(center, STICK_RADIUS_PX, STICK_BASE_COLOR)
 	draw_arc(center, STICK_RADIUS_PX, 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
 	draw_circle(center + _stick_vector * STICK_RADIUS_PX, BUTTON_RADIUS_PX, STICK_KNOB_COLOR)
 
 	var font := ThemeDB.fallback_font
-	for action: String in BUTTON_ACTIONS:
+	for action: String in visible_button_actions():
 		var button := button_center(action)
 		var color := BUTTON_ACTIVE_COLOR if _button_is_active(action) else BUTTON_COLOR
 		draw_circle(button, BUTTON_RADIUS_PX, color)
 		draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 		_draw_label(font, button, String(BUTTON_LABELS[action]))
+	if _social_menu_open:
+		for action: String in SOCIAL_ACTIONS:
+			var button := social_button_center(action)
+			var color := (
+				BUTTON_ACTIVE_COLOR if _social_touches.values().has(action) else BUTTON_COLOR
+			)
+			draw_circle(button, BUTTON_RADIUS_PX, color)
+			draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
+			_draw_label(font, button, action)
 
 
 func _button_is_active(action: String) -> bool:
+	if action == "social_menu" and _social_menu_open:
+		return true
 	if action in TOGGLE_ACTIONS:
 		return bool(_toggle_states[action])
 	return _button_touches.values().has(action)
@@ -327,6 +583,15 @@ func _button_is_active(action: String) -> bool:
 func _draw_label(font: Font, center: Vector2, label: String) -> void:
 	var text_size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE)
 	var at := center - Vector2(text_size.x * 0.5, -font.get_ascent(LABEL_FONT_SIZE) * 0.5)
+	draw_string(
+		font,
+		at + Vector2(2.0, 2.0),
+		label,
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1.0,
+		LABEL_FONT_SIZE,
+		BUTTON_TEXT_SHADOW_COLOR
+	)
 	draw_string(
 		font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE, BUTTON_TEXT_COLOR
 	)

@@ -33,6 +33,10 @@ func build_screen() -> BuildScreen:
 	return _player.get_node_or_null("BuildLayer/BuildScreen") as BuildScreen
 
 
+func warp_menu() -> WarpMenu:
+	return _player.get_node_or_null("WarpMenu") as WarpMenu
+
+
 func battle_action_menu() -> BattleActionMenu:
 	return _player.get_node_or_null("BattleActionLayer/BattleActionMenu") as BattleActionMenu
 
@@ -72,3 +76,30 @@ func is_game_over_screen_open() -> bool:
 func is_decay_screen_open() -> bool:
 	var screen := decay_screen()
 	return screen != null and screen.visible
+
+
+## Returns the highest-priority local surface that should receive a phone tap.
+## TouchControls lives on a later CanvasLayer than the ordinary menus, so it
+## cannot rely on Godot's normal GUI dispatch: it asks this registry first and
+## forwards the tap to the existing Button/LineEdit instead. The order mirrors
+## the explicit CanvasLayer priorities and the attachment order in PlayerActor.
+func active_touch_surface() -> Control:
+	if _player == null or not is_instance_valid(_player):
+		return null
+	for path in [
+		"GameOverLayer/GameOverScreen",
+		"OriginLayer/IntroSequence",
+		"OriginLayer/OriginScreen",
+		"ConversationLayer/ConversationScreen",
+		"LevelUpLayer/LevelUpScreen",
+		"BuildLayer/BuildScreen",
+		"RebirthLayer/RebirthScreen",
+		"RunEventLayer/RunEventScreen",
+		"DecayLayer/DecayScreen",
+		"DeathLayer/DeathOverlay",
+		"WarpMenu",
+	]:
+		var candidate := _player.get_node_or_null(path) as Control
+		if candidate != null and candidate.visible:
+			return candidate
+	return null
