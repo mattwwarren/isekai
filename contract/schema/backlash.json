@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isekai.invalid/contract/backlash.json",
+  "title": "Backlash",
+  "description": "A bounded loss of control (D-BACKLASH). This extends D-GEN: the model may invent into this grammar as well as the Effect grammar, and anything outside either is a validation failure, never applied.",
+  "oneOf": [
+    { "$ref": "#/$defs/panel_shuffle" },
+    { "$ref": "#/$defs/verb_substitute" },
+    { "$ref": "#/$defs/aim_drift" }
+  ],
+  "$defs": {
+    "panel_shuffle": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "op": { "const": "panel_shuffle" },
+        "duration_turns": { "$ref": "#/$defs/duration_turns" }
+      },
+      "required": ["id", "op", "duration_turns"],
+      "additionalProperties": false
+    },
+    "verb_substitute": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "op": { "const": "verb_substitute" },
+        "from": { "$ref": "common.json#/$defs/verb" },
+        "to": { "$ref": "common.json#/$defs/verb" },
+        "duration_turns": { "$ref": "#/$defs/duration_turns" }
+      },
+      "required": ["id", "op", "from", "to", "duration_turns"],
+      "additionalProperties": false
+    },
+    "aim_drift": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "op": { "const": "aim_drift" },
+        "magnitude": { "type": "number", "exclusiveMinimum": 0 },
+        "duration_turns": { "$ref": "#/$defs/duration_turns" }
+      },
+      "required": ["id", "op", "magnitude", "duration_turns"],
+      "additionalProperties": false
+    },
+    "duration_turns": {
+      "description": "This many turns in turn-based combat, or the equivalent seconds in real time (D-BACKLASH); the real-time mapping is a game-side concern, not part of this contract.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    }
+  }
+}
