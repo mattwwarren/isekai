@@ -3,6 +3,9 @@
 ``PROMPT_INPUT_DEFAULTS`` derives its attribute profile and world flavor from
 the same sources ``invention.service`` rebuilds them from, so a test's prompt
 and the service's prompt hash the same and one recorded fixture serves both.
+The profile is the full six-attribute one (D-ATTR), matching what
+``credit_service.get_attribute_profile`` hands the service for an actor with no
+credit at all -- the four averaged attributes alone would hash differently.
 
 Two categories live here, not one. The builders (``make_crossing``,
 ``make_prompt_input``, ``verdict``, ``StubClient``) are pure and synchronous.
@@ -31,7 +34,7 @@ from sqlmodel import col
 from isekai_oracle.balance.check import BalanceVerdict
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import Settings, settings
-from isekai_oracle.domain.credit import attribute_means
+from isekai_oracle.domain.vitals import full_attribute_profile
 from isekai_oracle.invention import service
 from isekai_oracle.invention.prompt import PromptInput
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
@@ -110,7 +113,7 @@ def make_prompt_input(
     return PromptInput(
         motif=shipped_motif(motif_id),
         existing_skills=existing_skills if existing_skills is not None else [],
-        attribute_profile=attribute_profile if attribute_profile is not None else attribute_means({}),
+        attribute_profile=attribute_profile if attribute_profile is not None else full_attribute_profile({}, None, None),
         world_flavor=world_flavor if world_flavor is not None else settings.world_flavor,
         parent=parent,
     )

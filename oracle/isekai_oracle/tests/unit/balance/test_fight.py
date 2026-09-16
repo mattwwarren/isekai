@@ -231,6 +231,83 @@ def test_red_chance_is_a_certainty_at_zero_deficit_and_falls_to_the_floor_at_a_f
     assert fight.red_chance(100.0) == pytest.approx(fight.RED_CHANCE_FLOOR)
 
 
+# -- D-ATTR: attributes govern the red ------------------------------------
+
+
+def test_every_verb_is_governed_by_at_least_one_attribute() -> None:
+    """D-VERBS fixes the thirteen, so the reverse lookup is total and needs no fallback."""
+    assert all(fight.governing_attributes(verb) for verb in Verb)
+
+
+def test_a_singly_governed_verb_names_its_one_attribute() -> None:
+    assert fight.governing_attributes(Verb.STRIKE) == ("str",)
+    assert fight.governing_attributes(Verb.PERSUADE) == ("cha",)
+
+
+def test_deceive_is_governed_by_both_wis_and_cha() -> None:
+    """The one verb two attributes claim -- a first-match lookup would silently drop one."""
+    assert sorted(fight.governing_attributes(Verb.DECEIVE)) == ["cha", "wis"]
+
+
+def test_a_dual_governed_verbs_value_is_the_mean_of_both_contributors() -> None:
+    attributes = {**stats.NEUTRAL_ATTRIBUTES, "wis": 20.0, "cha": 80.0}
+
+    value = fight.governing_attribute_value(Verb.DECEIVE, attributes)
+
+    assert value == pytest.approx(50.0)
+    assert value != pytest.approx(20.0)
+    assert value != pytest.approx(80.0)
+
+
+def test_neutral_attributes_leave_the_red_curve_exactly_where_d_red_put_it() -> None:
+    neutral = stats.NEUTRAL_ATTRIBUTE_VALUE
+    for deficit in (0.0, 25.0, 50.0, 100.0):
+        assert fight.red_chance(deficit, attribute=neutral, luck=neutral) == pytest.approx(fight.red_chance(deficit))
+
+
+def test_a_high_governing_attribute_beats_a_low_one_at_the_same_deficit() -> None:
+    """The acceptance case: a strong body's strike outruns a charmless persuade in the red."""
+    neutral = stats.NEUTRAL_ATTRIBUTE_VALUE
+    strong = fight.red_chance(60.0, attribute=90.0, luck=neutral)
+    weak = fight.red_chance(60.0, attribute=10.0, luck=neutral)
+
+    assert strong > weak
+
+
+def test_luck_shifts_the_whole_curve_toward_a_certainty() -> None:
+    neutral = stats.NEUTRAL_ATTRIBUTE_VALUE
+    for deficit in (25.0, 60.0, 100.0):
+        lucky = fight.red_chance(deficit, attribute=neutral, luck=100.0)
+        unlucky = fight.red_chance(deficit, attribute=neutral, luck=0.0)
+        assert lucky > fight.red_chance(deficit) > unlucky
+
+
+def test_no_attribute_or_luck_makes_a_red_attempt_hopeless_or_certain() -> None:
+    """``RED_CHANCE_FLOOR``'s own promise, held against the widest inputs the curve takes."""
+    for attribute in (0.0, 100.0):
+        for luck in (0.0, 100.0):
+            chance = fight.red_chance(100.0, attribute=attribute, luck=luck)
+            assert fight.PROBABILITY_FLOOR <= chance < 1.0
+
+
+def test_an_arena_carries_neutral_attributes_unless_told_otherwise() -> None:
+    assert stats.arena_for(None, tier=0).attributes == stats.NEUTRAL_ATTRIBUTES
+
+
+def test_a_lucky_arena_survives_a_red_roll_its_neutral_twin_fails() -> None:
+    """The threading test: ``simulate``'s attributes have to reach ``_attempt_red``'s odds."""
+    start = state(mana=-100.0)
+    neutral_arena = stats.arena_for(None, tier=0)
+    lucky_arena = stats.arena_for(None, tier=0, attributes={**stats.NEUTRAL_ATTRIBUTES, "lck": 100.0, "str": 100.0})
+    roll = fight.red_chance(100.0) + 0.01
+
+    neutral_after = fight.resolve_round(start, neutral_arena, always(roll), verb=Verb.STRIKE, telegraphed=False)
+    lucky_after = fight.resolve_round(start, lucky_arena, always(roll), verb=Verb.STRIKE, telegraphed=False)
+
+    assert neutral_after.enemy_hp == pytest.approx(start.enemy_hp)
+    assert lucky_after.enemy_hp < start.enemy_hp
+
+
 def test_a_policy_can_act_past_empty() -> None:
     start = state(mana=0.0)
 
