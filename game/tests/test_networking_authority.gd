@@ -435,3 +435,66 @@ func test_a_costed_verb_replicates_mana_to_the_client() -> void:
 		)
 		. is_equal_approx(expected, 0.001)
 	)
+
+
+## B4 adds a second replicated pool and a replicated backlash beside the first,
+## and a `NodePath` that points at nothing resolves to nothing rather than to an
+## error — so a mistyped entry in the three actor scenes would fail silently, the
+## exact way `ManaComponent:current` once did. Driven through the real
+## authoritative path: a failed red roll is what credits exhaustion on the
+## server, and what the client has to see.
+func test_a_failed_red_roll_replicates_its_exhaustion_to_the_client() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.spawn_player(peer_id)
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+
+	var server_actor: Actor = _net.server_arena.actor_for_peer(peer_id)
+	var opponent := TestSupport.add_enemy_to_arena(
+		_net.server_arena, "enemy:red", server_actor.global_position + Vector2(40.0, 0.0)
+	)
+	auto_free(opponent)
+	opponent.set_physics_process(false)
+	TestSupport.force_red_failure(server_actor)
+	var event: Dictionary = server_actor.verb_controller.resolve("dodge", {})
+	assert_str(event["outcome"]).is_equal("fail")
+	var expected := server_actor.exhaustion_component.current
+	assert_float(expected).is_greater(0.0)
+
+	var client_actor: Actor = _net.client_arena.actor_for_peer(peer_id)
+	await _net.pump_until(
+		func() -> bool: return is_equal_approx(client_actor.exhaustion_component.current, expected)
+	)
+	(
+		assert_float(client_actor.exhaustion_component.current)
+		. override_failure_message(
+			(
+				"server holds exhaustion %f, client still reads %f"
+				% [expected, client_actor.exhaustion_component.current]
+			)
+		)
+		. is_equal_approx(expected, 0.001)
+	)
+
+
+## The backlash a dark-energy backfire stamps is replicated for the same reason:
+## every peer draws what a body is labouring under, and only one of them wrote it.
+func test_a_stamped_backlash_replicates_to_the_client() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.spawn_player(peer_id)
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+
+	var server_actor: Actor = _net.server_arena.actor_for_peer(peer_id)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var backlash := BacklashCatalog.pick(rng)
+	BacklashRemap.apply(server_actor, backlash, _net.server_arena, ExhaustionParams.new(), rng)
+	var expected := str(backlash["id"])
+
+	var client_actor: Actor = _net.client_arena.actor_for_peer(peer_id)
+	await _net.pump_until(func() -> bool: return client_actor.active_backlash_id == expected)
+	assert_str(client_actor.active_backlash_id).is_equal(expected)
+	assert_str(client_actor.active_backlash_op).is_equal(str(backlash["op"]))
