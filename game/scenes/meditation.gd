@@ -8,8 +8,8 @@ extends Node
 ## it no longer does. A rest paid for its refill by rebuilding the floor's
 ## hostile roster on the spot. Meditation pays for nothing and rebuilds nothing:
 ## standing a roster back up is the leave timer's job now (D-ASCENT,
-## `Arena._restand_left_roster`), and it costs the floor its clear flag when it
-## happens. Splitting the two is the whole of the B5 change here.
+## `FloorState._restand_hostile_roster`), and it costs the floor its clear flag
+## when it happens. Splitting the two is the whole of the B5 change here.
 ##
 ## A plain child of `arena.tscn` reached as `arena.meditation`, the same shape
 ## `GameOverFlow` and `FloorState` use. `Checkpoint.touch` decides *where* —

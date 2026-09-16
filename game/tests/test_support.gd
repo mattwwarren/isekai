@@ -14,6 +14,13 @@ const ARENA_SCENE := "res://scenes/arena.tscn"
 ## measure from it (layout bounds, spawn-order regression, approach budget) need
 ## the calibration value, not the bootstrap wiring that used to carry it.
 const ENEMY_START_OFFSET := Vector2(256.0, 0.0)
+## `Arena.spawn_actor_id`'s id for the one hostile `make_hostile_spawn("room:1",
+## 0, 1, ...)` puts in `room:1`'s first entry and first index -- the fixture
+## `test_meditation.gd`, `test_floor_respawn.gd` and `test_neutral_ground.gd`
+## all build with that exact call. Hoisted here once the three had each
+## redefined it identically, so a mint-side format change is one constant to
+## fix rather than three fixtures to notice have gone stale.
+const ROOM_ONE_HOSTILE_ID := "enemy:room:1:0:0"
 
 
 static func make_player(actor_id: String = "player:test") -> PlayerActor:

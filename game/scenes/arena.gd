@@ -22,6 +22,12 @@ const HOSTILE_ACTOR_KIND := "hostile"
 ## The one `actor_id` `_spawn_boss` ever uses. Spelled once so the dead-spawn
 ## record and the spawn that reads it cannot drift.
 const BOSS_ACTOR_ID := "enemy:boss"
+## What `spawn_actor_id` puts in front of every hostile id and nothing else —
+## the boss and any miniboss included, while every non-hostile body is
+## `npc:`-prefixed. `FloorState` references this same constant rather than
+## redefining it, so its roster-vs-persona split cannot drift from the id this
+## mints.
+const HOSTILE_ID_PREFIX := "enemy:"
 ## Granted to every player standing when a floor is called clear. Floor 0
 ## therefore pays nothing, which is the literal consequence of the rule.
 const CURRENCY_PER_FLOOR := 10
@@ -664,7 +670,8 @@ func spawn_actor_id(
 	var persona_id: Variant = spawn.get("persona_id")
 	if not hostile and persona_id != null and not String(persona_id).is_empty():
 		return _npc_actor_id(String(persona_id))
-	return "%s:%s:%d:%d" % ["enemy" if hostile else "npc", room_id, entry, index]
+	var kind := HOSTILE_ID_PREFIX.trim_suffix(":") if hostile else "npc"
+	return "%s:%s:%d:%d" % [kind, room_id, entry, index]
 
 
 ## The one place that mints a persona-backed NPC's `actor_id`, so a change to

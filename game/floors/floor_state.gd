@@ -20,8 +20,10 @@ const ENTRY_ROOM_KIND := "entry"
 ## What `Arena.spawn_actor_id` puts in front of every hostile id and nothing
 ## else — the boss (`Arena.BOSS_ACTOR_ID`) and any miniboss included, while every
 ## non-hostile body is `npc:`-prefixed. That split is the whole of what a floor's
-## refill needs to tell a roster from the personas standing in it.
-const HOSTILE_ID_PREFIX := "enemy:"
+## refill needs to tell a roster from the personas standing in it. Defined on
+## `Arena`, which owns the minting; referenced here rather than redefined, so
+## the two sides of the split cannot drift apart.
+const HOSTILE_ID_PREFIX := Arena.HOSTILE_ID_PREFIX
 
 ## The root the current floor's geometry hangs off, or null between floors. Held
 ## rather than owned — see the class comment.
@@ -156,9 +158,7 @@ func is_respawn_due(floor: int) -> bool:
 func _mark_floor_left(floor: int) -> void:
 	if not is_multiplayer_authority():
 		return
-	var respawn_after_s := float(
-		floor_doc.get("respawn_after_s", LocalFloorGenerator.RESPAWN_AFTER_S)
-	)
+	var respawn_after_s := float(floor_doc["respawn_after_s"])
 	var wait_ms := int(maxf(0.0, respawn_after_s) * 1000.0)
 	_floor_left_deadline_ms[floor] = Time.get_ticks_msec() + wait_ms
 

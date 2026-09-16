@@ -11,7 +11,7 @@ extends GdUnitTestSuite
 # waiting five minutes out, the same idiom `test_death_and_decay.gd` uses on
 # `GameOverFlow.death_deadline_ms`.
 
-const HOSTILE_ID := "enemy:room:1:0:0"
+const HOSTILE_ID := TestSupport.ROOM_ONE_HOSTILE_ID
 const NPC_ID := "npc:persona:0:0"
 const HOSTILE_HP_MAX := 44
 const HOSTILE_STRIKE_POWER := 6
@@ -111,6 +111,31 @@ func test_a_respawned_hostile_carries_the_spawn_entrys_toughness() -> void:
 	)
 
 
+## Settled Item A3's "whole hostile roster, no carve-out" for a hostile that
+## was only wounded when the party left, not killed outright: the rebuild is
+## a fresh spawn-entry instance either way, so a half-dead survivor comes back
+## whole rather than patched up from where it was left.
+func test_a_wounded_hostile_comes_back_at_full_health() -> void:
+	var hostile := _arena.actor_for_id(HOSTILE_ID)
+	assert_object(hostile).is_not_null()
+	hostile.take_damage(hostile.hp_max * 0.5, "player:returning")
+	assert_float(hostile.hp).is_less(float(HOSTILE_HP_MAX))
+	assert_bool(_arena.floor_state.is_spawn_dead(0, HOSTILE_ID)).is_false()
+
+	_leave()
+	_expire(0)
+	_return()
+
+	var standing := _arena.actor_for_id(HOSTILE_ID)
+	assert_object(standing).is_not_null()
+	assert_float(standing.hp_max).is_equal_approx(float(HOSTILE_HP_MAX), 0.001)
+	(
+		assert_float(standing.hp)
+		. override_failure_message("a wounded hostile came back at less than full hp")
+		. is_equal_approx(float(HOSTILE_HP_MAX), 0.001)
+	)
+
+
 ## Unlike #143's rest, which walked `doc["spawns"]` alone and so could never
 ## touch the boss, the leave timer restands the whole hostile roster: the floor
 ## is genuinely un-cleared, and a floor whose ending is already beaten would not
@@ -152,6 +177,34 @@ func test_a_respawned_floor_leaves_dead_persona_npcs_untouched() -> void:
 		. is_null()
 	)
 	assert_bool(_arena.floor_state.is_spawn_dead(0, NPC_ID)).is_true()
+
+
+## The other half of the persona carve-out: a persona still standing when the
+## party leaves is not the hostile roster the leave timer rebuilds, and is not
+## in the dead-spawn record either, so it comes through the cycle exactly as
+## it was left rather than being touched by a rebuild meant for something else.
+func test_a_respawned_floor_leaves_living_persona_npcs_untouched() -> void:
+	var npc := _arena.actor_for_id(NPC_ID)
+	assert_object(npc).is_not_null()
+
+	_leave()
+	_expire(0)
+	_return()
+
+	var standing := _arena.actor_for_id(NPC_ID)
+	(
+		assert_object(standing)
+		. override_failure_message("a floor respawn removed a living persona NPC")
+		. is_not_null()
+	)
+	(
+		assert_float(standing.hp)
+		. override_failure_message("a floor respawn left a living persona NPC dead")
+		. is_greater(0.0)
+	)
+	assert_str(standing.persona_id).is_equal("persona:0:0")
+	assert_str(standing.persona_name).is_equal("Oreni")
+	assert_bool(_arena.floor_state.is_spawn_dead(0, NPC_ID)).is_false()
 
 
 ## Each departure restarts the clock rather than stacking a second one, and a

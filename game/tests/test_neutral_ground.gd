@@ -6,7 +6,7 @@ extends GdUnitTestSuite
 # floor under D-CADENCE, and the first body a player meets is a husk in its
 # second room.
 
-const HOSTILE_ID := "enemy:room:1:0:0"
+const HOSTILE_ID := TestSupport.ROOM_ONE_HOSTILE_ID
 
 var _arena: Arena
 var _player: PlayerActor

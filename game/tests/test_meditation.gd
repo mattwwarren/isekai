@@ -10,7 +10,7 @@ extends GdUnitTestSuite
 # Driven through `Checkpoint.touch()` rather than real physics frames, the same
 # split `test_descent_and_warp.gd` uses.
 
-const HOSTILE_ID := "enemy:room:1:0:0"
+const HOSTILE_ID := TestSupport.ROOM_ONE_HOSTILE_ID
 const HURT_HP := 40.0
 const HURT_MANA := 5.0
 const HURT_WILL := 10.0
