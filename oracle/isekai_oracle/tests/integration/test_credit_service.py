@@ -1363,7 +1363,7 @@ class TestDecayVitalsBy:
     ) -> None:
         decayed = await credit_service.decay_vitals_by(session, actor_factory(), 10.0)
 
-        assert decayed == {VitalKind.VITALITY: 0.0, VitalKind.RESOLVE: 0.0}
+        assert decayed == dict.fromkeys(VitalKind, 0.0)
 
     @pytest.mark.asyncio
     async def test_it_subtracts_from_every_kind_the_actor_holds(

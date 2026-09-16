@@ -102,6 +102,10 @@ def make_crossing(**overrides: object) -> MotifCrossing:
     return MotifCrossing(**{**CROSSING_DEFAULTS, **overrides})
 
 
+UNTRAINED_ATTRIBUTE_PROFILE = full_attribute_profile({}, None, None)
+"""What ``credit_service.get_attribute_profile`` reports for an actor with no credit at all."""
+
+
 def make_prompt_input(
     *,
     motif_id: str = DODGE_THEN_STRIKE,
@@ -113,7 +117,7 @@ def make_prompt_input(
     return PromptInput(
         motif=shipped_motif(motif_id),
         existing_skills=existing_skills if existing_skills is not None else [],
-        attribute_profile=attribute_profile if attribute_profile is not None else full_attribute_profile({}, None, None),
+        attribute_profile=attribute_profile if attribute_profile is not None else UNTRAINED_ATTRIBUTE_PROFILE,
         world_flavor=world_flavor if world_flavor is not None else settings.world_flavor,
         parent=parent,
     )

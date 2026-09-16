@@ -302,16 +302,17 @@ def simulate(
     tier: int,
     seed: int,
     n: int = DEFAULT_TRIALS,
-    attributes: Mapping[str, float] | None = None,
 ) -> SimResult:
     """Play ``n`` fights of one policy against a tier-``tier`` enemy, with and without a skill.
 
-    ``attributes`` defaults to ``stats.NEUTRAL_ATTRIBUTES``, which is what the
-    balance check wants: a skill is judged on what it does, not on whose body
-    it landed on, so the same skill must score the same for every actor.
+    Always runs on ``stats.NEUTRAL_ATTRIBUTES``, and takes no parameter for
+    them: a skill is judged on what it does, not on whose body it landed on, so
+    the same skill has to score the same for every actor. A caller that wants a
+    body-specific fight builds its own ``stats.arena_for(..., attributes)`` and
+    drives ``play`` directly.
     """
     policy_fn = POLICIES[policy]
-    arena = stats.arena_for(skill.effects if skill is not None else None, tier, attributes)
+    arena = stats.arena_for(skill.effects if skill is not None else None, tier)
     roll = random.Random(seed).random
 
     tally = {outcome: 0 for outcome in FightOutcome}

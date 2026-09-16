@@ -121,9 +121,7 @@ def apply_effects(effects: Sequence[Effect] | None) -> dict[str, float]:
     return resolved
 
 
-def arena_for(
-    effects: Sequence[Effect] | None, tier: int, attributes: Mapping[str, float] | None = None
-) -> Arena:
+def arena_for(effects: Sequence[Effect] | None, tier: int, attributes: Mapping[str, float] | None = None) -> Arena:
     return Arena(
         stats=apply_effects(effects),
         enemy_power=enemy_power(tier),
