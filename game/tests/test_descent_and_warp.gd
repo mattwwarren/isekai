@@ -174,8 +174,8 @@ func test_warping_twice_before_either_resolves_leaves_one_pending_entry() -> voi
 	assert_bool(_arena.warp_to(first_key, _player)).is_true()
 	assert_bool(_arena.warp_to(second_key, _player)).is_true()
 
-	assert_int(_arena._pending_respawn.size()).is_equal(1)
-	assert_int(int(_arena._pending_respawn[0]["floor"])).is_equal(6)
+	assert_int(_arena.floor_transitions._pending_respawn.size()).is_equal(1)
+	assert_int(int(_arena.floor_transitions._pending_respawn[0]["floor"])).is_equal(6)
 
 
 ## D-ASCENT gives stairs up to "every floor past the first". Floor zero is the
@@ -196,7 +196,8 @@ func test_stairs_up_do_not_exist_on_floor_zero() -> void:
 
 ## The way back to neutral ground: stairs up land at the previous floor's stairs
 ## down, through the same load path `warp_to` uses.
-func test_taking_stairs_up_from_floor_two_builds_floor_one_and_places_the_player_at_its_stairs_down() -> void:
+func test_taking_stairs_up_from_floor_two_builds_floor_one_and_places_the_player_at_its_stairs_down(
+) -> void:
 	_arena.floor_loader.load_floor(2)
 	assert_int(_arena.floor_index).is_equal(2)
 
@@ -217,7 +218,8 @@ func test_taking_stairs_up_from_floor_two_builds_floor_one_and_places_the_player
 ## A descent lands the player at the entry room's centre, which is also the room
 ## D-ASCENT puts the stairs up in. Landing on top of them would bounce the player
 ## straight back to the floor they just left, once per descent.
-func test_arriving_on_a_new_floor_via_descent_does_not_immediately_trigger_its_own_stairs_up() -> void:
+func test_arriving_on_a_new_floor_via_descent_does_not_immediately_trigger_its_own_stairs_up(
+) -> void:
 	_clear_the_floor()
 	assert_bool(_stairs().touch(_player)).is_true()
 	assert_int(_arena.floor_index).is_equal(1)

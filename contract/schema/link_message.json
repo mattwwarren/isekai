@@ -114,7 +114,7 @@
       "additionalProperties": false
     },
     "meditate": {
-      "description": "A player meditated at a checkpoint they had already recorded (#143, D-MEDITATE): their hp and mana are back to full and the floor's hostiles stand again. Narrower than `death` on purpose -- nothing is attributed, so there is no counterpart to `killer`. Reported so the oracle can watch for the shape of a run that leans on meditation; it acts on nothing here.",
+      "description": "A player meditated at a checkpoint on neutral ground (D-MEDITATE): their hp and mana are restored and their exhaustion is cleared. Narrower than `death` on purpose -- nothing is attributed, so there is no counterpart to `killer`. Reported so the oracle can watch for the shape of a run that leans on meditation; it acts on nothing here.",
       "type": "object",
       "properties": {
         "actor": { "type": "string", "minLength": 1 },

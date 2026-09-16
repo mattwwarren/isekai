@@ -105,11 +105,7 @@ func _observe_floor() -> void:
 ## rather than restated here.
 func _record_roster_dead(floor: int) -> void:
 	var doc := TestSupport.make_floor_doc(_LOCAL_FLOOR_PATH % floor)
-	(
-		assert_bool(doc.is_empty())
-		. override_failure_message("cannot read floor %d" % floor)
-		. is_false()
-	)
+	assert_bool(doc.is_empty()).override_failure_message("cannot read floor %d" % floor).is_false()
 	var spawns: Array = doc["spawns"]
 	for entry in spawns.size():
 		var spawn: Dictionary = spawns[entry]

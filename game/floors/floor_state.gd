@@ -17,6 +17,12 @@ extends Node
 ## `rooms[0]` — the oracle names the entry, and index 0 only happens to be it.
 const ENTRY_ROOM_KIND := "entry"
 
+## What `Arena.spawn_actor_id` puts in front of every hostile id and nothing
+## else — the boss (`Arena.BOSS_ACTOR_ID`) and any miniboss included, while every
+## non-hostile body is `npc:`-prefixed. That split is the whole of what a floor's
+## refill needs to tell a roster from the personas standing in it.
+const HOSTILE_ID_PREFIX := "enemy:"
+
 ## The root the current floor's geometry hangs off, or null between floors. Held
 ## rather than owned — see the class comment.
 var floor_root: Node2D = null
@@ -45,6 +51,16 @@ var last_checkpoint_key := ""
 ## Floor index -> set of `actor_id` already killed there, so a floor rebuilt on
 ## the way back down does not stand its dead up again.
 var _dead_spawn_ids: Dictionary = {}
+## Floor index -> the `Time.get_ticks_msec()` reading at which a floor the party
+## has left refills (D-ASCENT). Compared against a deadline rather than awaited
+## on a `Timer`, the same shape `GameOverFlow.death_deadline_ms` uses: a
+## comparison is already exact, and it is the only version a suite can test by
+## back-dating.
+##
+## Read lazily, at the moment the floor is built again, rather than polled every
+## physics frame — a floor nobody is standing on has no bodies to stand up, and
+## the whole of its refill is the bookkeeping below.
+var _floor_left_deadline_ms: Dictionary = {}
 
 
 static func checkpoint_key(floor: int, room_id: String) -> String:
@@ -61,8 +77,8 @@ func record_checkpoint(floor: int, room_id: String) -> void:
 	last_checkpoint_key = key
 
 
-## Whether this checkpoint room has already been stood on, which is what
-## separates a recording touch from a rest (#143).
+## Whether this checkpoint room has already been stood on, which is what makes a
+## touch on it a recording rather than only an attempt to meditate.
 func is_checkpoint_visited(floor: int, room_id: String) -> bool:
 	return visited_checkpoints.has(checkpoint_key(floor, room_id))
 
@@ -99,10 +115,66 @@ func is_spawn_dead(floor: int, actor_id: String) -> bool:
 	return (_dead_spawn_ids.get(floor, {}) as Dictionary).has(actor_id)
 
 
-## Forgets that `actor_id` fell here, so a body a rest stood back up (#143) is
-## not thinned out again by the next rebuild — `apply_refresh`, or the walk back
-## down to a floor already visited.
+## Forgets that `actor_id` fell here, so a body a refilled floor stood back up
+## (D-ASCENT) is not thinned out again by the next rebuild — `apply_refresh`, or
+## the walk back down to a floor already visited.
 func clear_dead_spawn(floor: int, actor_id: String) -> void:
 	var dead: Dictionary = _dead_spawn_ids.get(floor, {})
 	dead.erase(actor_id)
 	_dead_spawn_ids[floor] = dead
+
+
+## The floor bookkeeping one `build_floor` performs, in the order the two halves
+## have to happen. Called while this object still describes the floor being left,
+## because the refill clock is armed from *that* floor's document: a
+## `respawn_after_s` read one line later would be the arriving floor's.
+##
+## The refill then runs before the arena dispatches spawns, so a floor left long
+## enough stands its whole roster again — and is therefore a floor that has to be
+## ended a second time, reversing #143's rule that a restood roster is not an
+## un-cleared floor (D-ASCENT).
+func enter_floor(arriving_floor: int, leaving_floor: int, was_loaded: bool) -> void:
+	if was_loaded and arriving_floor != leaving_floor:
+		_mark_floor_left(leaving_floor)
+	if not is_respawn_due(arriving_floor):
+		return
+	_restand_hostile_roster(arriving_floor)
+	_floor_left_deadline_ms.erase(arriving_floor)
+
+
+## Whether `floor` has been left for its document's `respawn_after_s`. Public so
+## a suite can read the timer it back-dates rather than inferring it from the
+## roster it is about to assert on.
+func is_respawn_due(floor: int) -> bool:
+	if not _floor_left_deadline_ms.has(floor):
+		return false
+	return Time.get_ticks_msec() >= int(_floor_left_deadline_ms[floor])
+
+
+## Each departure restarts the clock rather than stacking a second one: only the
+## most recent time the party left is what "left for `respawn_after_s`" can mean.
+func _mark_floor_left(floor: int) -> void:
+	if not is_multiplayer_authority():
+		return
+	var respawn_after_s := float(
+		floor_doc.get("respawn_after_s", LocalFloorGenerator.RESPAWN_AFTER_S)
+	)
+	var wait_ms := int(maxf(0.0, respawn_after_s) * 1000.0)
+	_floor_left_deadline_ms[floor] = Time.get_ticks_msec() + wait_ms
+
+
+## Forgets which of `floor`'s hostiles fell, so the next build stands them up
+## again from the document. No scene-tree work: this runs on a floor nobody is
+## on, and a roster's liveness is entirely the dead-spawn record.
+##
+## The whole hostile roster, boss and miniboss included. #143's rest carved those
+## out because it was repeatable on the spot and would have made a floor's ending
+## unreachable; a floor that refills only after being left for five minutes has
+## the opposite problem, where an ending already beaten would make the refill a
+## lie. Persona-backed NPCs are `npc:`-prefixed and stay dead: a persona that
+## fell is the oracle's to replace (C4).
+func _restand_hostile_roster(floor: int) -> void:
+	var dead: Dictionary = _dead_spawn_ids.get(floor, {})
+	for actor_id: String in dead.keys():
+		if actor_id.begins_with(HOSTILE_ID_PREFIX):
+			dead.erase(actor_id)
