@@ -2,7 +2,8 @@
 
 [ext_resource type="Script" path="res://actors/player_actor.gd" id="1_nlbyy"]
 [ext_resource type="Script" path="res://actors/movement_component.gd" id="2_b4kdd"]
-[ext_resource type="Script" path="res://actors/stamina_component.gd" id="3_7cftg"]
+[ext_resource type="Script" path="res://actors/mana_component.gd" id="3_7cftg"]
+[ext_resource type="Script" path="res://actors/exhaustion_component.gd" id="9_exh01"]
 [ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_kr6up"]
 [ext_resource type="Script" path="res://actors/hit_feedback_component.gd" id="5_hfc01"]
 [ext_resource type="Script" path="res://actors/verb_telegraph_component.gd" id="6_vtc01"]
@@ -16,8 +17,9 @@ size = Vector2(24, 24)
 ; authority, and D-AUTH splits this body two ways — so one synchronizer cannot
 ; carry both halves. The predicted half (position/velocity) flows client ->
 ; server; the server-owned half (hp, will, disposition, owner_peer_id,
-; height_layer, and StaminaComponent:current — VerbController is the only
-; thing that ever spends or refunds it) flows server -> client.
+; height_layer, ManaComponent:current and ExhaustionComponent:current —
+; VerbController is the only thing that ever spends, refunds or credits them)
+; flows server -> client.
 ; `arena.gd::_spawn_player_node` pins each one's authority to match.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_bgfcc"]
 properties/0/path = NodePath(".:position")
@@ -46,7 +48,7 @@ properties/3/replication_mode = 1
 properties/4/path = NodePath(".:height_layer")
 properties/4/spawn = true
 properties/4/replication_mode = 1
-properties/5/path = NodePath("StaminaComponent:current")
+properties/5/path = NodePath("ManaComponent:current")
 properties/5/spawn = true
 properties/5/replication_mode = 1
 properties/6/path = NodePath(".:will_break_state")
@@ -88,10 +90,10 @@ properties/17/replication_mode = 1
 properties/18/path = NodePath(".:last_social_from_position")
 properties/18/spawn = true
 properties/18/replication_mode = 1
-properties/19/path = NodePath(".:last_stamina_gate_fail_at_ms")
+properties/19/path = NodePath(".:last_mana_gate_fail_at_ms")
 properties/19/spawn = true
 properties/19/replication_mode = 1
-properties/20/path = NodePath(".:last_stamina_gate_fail_verb")
+properties/20/path = NodePath(".:last_mana_gate_fail_verb")
 properties/20/spawn = true
 properties/20/replication_mode = 1
 properties/21/path = NodePath(".:carried_currency")
@@ -118,10 +120,10 @@ properties/27/replication_mode = 1
 properties/28/path = NodePath(".:last_skill_fired_id")
 properties/28/spawn = true
 properties/28/replication_mode = 1
-properties/29/path = NodePath(".:last_skill_stamina_gate_fail_at_ms")
+properties/29/path = NodePath(".:last_skill_mana_gate_fail_at_ms")
 properties/29/spawn = true
 properties/29/replication_mode = 1
-properties/30/path = NodePath(".:last_skill_stamina_gate_fail_id")
+properties/30/path = NodePath(".:last_skill_mana_gate_fail_id")
 properties/30/spawn = true
 properties/30/replication_mode = 1
 properties/31/path = NodePath(".:is_game_over")
@@ -139,6 +141,24 @@ properties/34/replication_mode = 1
 properties/35/path = NodePath(".:will_break_until_ms")
 properties/35/spawn = true
 properties/35/replication_mode = 1
+properties/36/path = NodePath("ExhaustionComponent:current")
+properties/36/spawn = true
+properties/36/replication_mode = 1
+properties/37/path = NodePath(".:active_backlash_id")
+properties/37/spawn = true
+properties/37/replication_mode = 1
+properties/38/path = NodePath(".:active_backlash_op")
+properties/38/spawn = true
+properties/38/replication_mode = 1
+properties/39/path = NodePath(".:active_backlash_data")
+properties/39/spawn = true
+properties/39/replication_mode = 1
+properties/40/path = NodePath(".:active_backlash_until_turn")
+properties/40/spawn = true
+properties/40/replication_mode = 1
+properties/41/path = NodePath(".:active_backlash_until_ms")
+properties/41/spawn = true
+properties/41/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
@@ -177,7 +197,7 @@ offset_bottom = 1.0
 mouse_filter = 2
 color = Color(0.2, 0.22, 0.26, 1)
 
-[node name="StaminaBar" type="ProgressBar" parent="." unique_id=545439442]
+[node name="ManaBar" type="ProgressBar" parent="." unique_id=545439442]
 offset_left = -13.0
 offset_top = -23.0
 offset_right = 13.0
@@ -186,7 +206,7 @@ mouse_filter = 2
 max_value = 1.0
 show_percentage = false
 
-; Bottom to top: stamina, will, HP — the pool you spend nearest the body, and
+; Bottom to top: mana, will, HP — the pool you spend nearest the body, and
 ; above it the two numbers that decide whether the square is still in the
 ; fight. 26x4px each, slightly wider than the 24px body they sit over, with 2px
 ; of clear air between them: at 24x3 with a 4px gap, playtest round 1 read the
@@ -225,8 +245,14 @@ show_percentage = false
 [node name="MovementComponent" type="Node" parent="." unique_id=483983779]
 script = ExtResource("2_b4kdd")
 
-[node name="StaminaComponent" type="Node" parent="." unique_id=1550321911]
+[node name="ManaComponent" type="Node" parent="." unique_id=1550321911]
 script = ExtResource("3_7cftg")
+
+; Invisible on purpose (A1): exhaustion is tracked and replicated, but it gets
+; no bar of its own this ticket — what it does is read through the effects it
+; fires, not through a fourth line over the body.
+[node name="ExhaustionComponent" type="Node" parent="." unique_id=1550321912]
+script = ExtResource("9_exh01")
 
 [node name="VerbController" type="Node" parent="." unique_id=489731301]
 script = ExtResource("4_kr6up")

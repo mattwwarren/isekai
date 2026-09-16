@@ -26,13 +26,22 @@ const IFRAME_SLACK_MS := 50
 const WIDENING_MS := 240
 
 var _player: PlayerActor
+var _opponent: EnemySquare
 
 
+## The opponent is what puts the caster in combat: since B4 a verb's mana cost is
+## charged only there (D-MANA), and half this suite's cases are about what a fold
+## does to that cost. A body standing alone would resolve everything for free and
+## the assertions would read as folds that never happened.
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
 	_player = auto_free(TestSupport.make_player("player:interp"))
 	add_child(_player)
+	_opponent = auto_free(TestSupport.make_enemy("enemy:interp"))
+	add_child(_opponent)
+	_player.global_position = Vector2.ZERO
+	_opponent.global_position = Vector2(40.0, 0.0)
 
 
 func after_test() -> void:
@@ -67,7 +76,7 @@ func _widening_skill(overrides: Dictionary = {}) -> Dictionary:
 ## dodge never reaches `_apply`.
 func _dodge() -> Dictionary:
 	_player.cooldowns.clear()
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	return _player.verb_controller.resolve("dodge", {})
 
 
@@ -301,12 +310,12 @@ func test_insufficient_mana_skips_the_fire_and_verb_resolves_as_if_ungranted() -
 		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
 	)
 	(
-		assert_float(_player.stamina_component.current)
+		assert_float(_player.mana_component.current)
 		. override_failure_message("only the verb's own cost is spent")
 		. is_equal_approx(100.0 - BASE_DODGE_COST, 0.5)
 	)
-	assert_str(_player.last_skill_stamina_gate_fail_id).is_equal("skill:test")
-	assert_int(_player.last_skill_stamina_gate_fail_at_ms).is_greater(0)
+	assert_str(_player.last_skill_mana_gate_fail_id).is_equal("skill:test")
+	assert_int(_player.last_skill_mana_gate_fail_at_ms).is_greater(0)
 
 
 func test_sufficient_mana_spends_both_the_verbs_own_cost_and_the_skills_flat_cost() -> void:
@@ -318,11 +327,11 @@ func test_sufficient_mana_spends_both_the_verbs_own_cost_and_the_skills_flat_cos
 
 	assert_array(event["skills_fired"]).contains_exactly(["skill:test"])
 	(
-		assert_float(_player.stamina_component.current)
-		. override_failure_message("a fired skill costs its own stamina on top of the verb's")
+		assert_float(_player.mana_component.current)
+		. override_failure_message("a fired skill costs its own mana on top of the verb's")
 		. is_equal_approx(100.0 - BASE_DODGE_COST - 10.0, 0.5)
 	)
-	assert_str(_player.last_skill_stamina_gate_fail_id).is_empty()
+	assert_str(_player.last_skill_mana_gate_fail_id).is_empty()
 
 
 func test_a_skill_with_no_mana_cost_charges_only_the_verb() -> void:
@@ -333,7 +342,7 @@ func test_a_skill_with_no_mana_cost_charges_only_the_verb() -> void:
 
 	_dodge()
 
-	assert_float(_player.stamina_component.current).is_equal_approx(100.0 - BASE_DODGE_COST, 0.5)
+	assert_float(_player.mana_component.current).is_equal_approx(100.0 - BASE_DODGE_COST, 0.5)
 
 
 func test_a_parry_carries_an_empty_skills_fired_list() -> void:

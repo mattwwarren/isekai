@@ -2,7 +2,8 @@
 
 [ext_resource type="Script" path="res://actors/enemy_square.gd" id="1_lbo48"]
 [ext_resource type="Script" path="res://actors/movement_component.gd" id="2_wpql2"]
-[ext_resource type="Script" path="res://actors/stamina_component.gd" id="3_pmw46"]
+[ext_resource type="Script" path="res://actors/mana_component.gd" id="3_pmw46"]
+[ext_resource type="Script" path="res://actors/exhaustion_component.gd" id="8_exh02"]
 [ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_on418"]
 [ext_resource type="Script" path="res://actors/hit_feedback_component.gd" id="5_hfc02"]
 [ext_resource type="Script" path="res://actors/windup_preview.gd" id="6_wnd57"]
@@ -33,7 +34,7 @@ properties/5/replication_mode = 1
 properties/6/path = NodePath(".:height_layer")
 properties/6/spawn = true
 properties/6/replication_mode = 1
-properties/7/path = NodePath("StaminaComponent:current")
+properties/7/path = NodePath("ManaComponent:current")
 properties/7/spawn = true
 properties/7/replication_mode = 1
 properties/8/path = NodePath(".:will_break_state")
@@ -75,10 +76,10 @@ properties/19/replication_mode = 1
 properties/20/path = NodePath(".:last_social_from_position")
 properties/20/spawn = true
 properties/20/replication_mode = 1
-properties/21/path = NodePath(".:last_stamina_gate_fail_at_ms")
+properties/21/path = NodePath(".:last_mana_gate_fail_at_ms")
 properties/21/spawn = true
 properties/21/replication_mode = 1
-properties/22/path = NodePath(".:last_stamina_gate_fail_verb")
+properties/22/path = NodePath(".:last_mana_gate_fail_verb")
 properties/22/spawn = true
 properties/22/replication_mode = 1
 properties/23/path = NodePath(".:last_skill_fired_at_ms")
@@ -87,10 +88,10 @@ properties/23/replication_mode = 1
 properties/24/path = NodePath(".:last_skill_fired_id")
 properties/24/spawn = true
 properties/24/replication_mode = 1
-properties/25/path = NodePath(".:last_skill_stamina_gate_fail_at_ms")
+properties/25/path = NodePath(".:last_skill_mana_gate_fail_at_ms")
 properties/25/spawn = true
 properties/25/replication_mode = 1
-properties/26/path = NodePath(".:last_skill_stamina_gate_fail_id")
+properties/26/path = NodePath(".:last_skill_mana_gate_fail_id")
 properties/26/spawn = true
 properties/26/replication_mode = 1
 properties/27/path = NodePath(".:last_extracted_rumor_text")
@@ -102,6 +103,24 @@ properties/28/replication_mode = 1
 properties/29/path = NodePath(".:archetype")
 properties/29/spawn = true
 properties/29/replication_mode = 1
+properties/30/path = NodePath("ExhaustionComponent:current")
+properties/30/spawn = true
+properties/30/replication_mode = 1
+properties/31/path = NodePath(".:active_backlash_id")
+properties/31/spawn = true
+properties/31/replication_mode = 1
+properties/32/path = NodePath(".:active_backlash_op")
+properties/32/spawn = true
+properties/32/replication_mode = 1
+properties/33/path = NodePath(".:active_backlash_data")
+properties/33/spawn = true
+properties/33/replication_mode = 1
+properties/34/path = NodePath(".:active_backlash_until_turn")
+properties/34/spawn = true
+properties/34/replication_mode = 1
+properties/35/path = NodePath(".:active_backlash_until_ms")
+properties/35/spawn = true
+properties/35/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")
@@ -133,8 +152,12 @@ script = ExtResource("6_wnd57")
 [node name="MovementComponent" type="Node" parent="." unique_id=1952581266]
 script = ExtResource("2_wpql2")
 
-[node name="StaminaComponent" type="Node" parent="." unique_id=1541751228]
+[node name="ManaComponent" type="Node" parent="." unique_id=1541751228]
 script = ExtResource("3_pmw46")
+
+; Invisible on purpose (A1) — see the same node in `player_actor.tscn`.
+[node name="ExhaustionComponent" type="Node" parent="." unique_id=1541751230]
+script = ExtResource("8_exh02")
 
 [node name="VerbController" type="Node" parent="." unique_id=1422299403]
 script = ExtResource("4_on418")
@@ -152,7 +175,7 @@ replication_config = SubResource("SceneReplicationConfig_4l6qd")
 
 ; Stacked above the telegraph bar so the tell stays closest to the body — the
 ; tell is the read the fight turns on; the pool is reference.
-[node name="StaminaBar" type="ProgressBar" parent="." unique_id=1663949441]
+[node name="ManaBar" type="ProgressBar" parent="." unique_id=1663949441]
 offset_left = -13.0
 offset_top = -31.0
 offset_right = 13.0
@@ -171,7 +194,7 @@ max_value = 1.0
 show_percentage = false
 
 ; Will and HP stack above the existing pair, so the order bottom to top is
-; telegraph, stamina, will, HP — the tell stays closest to the body, then the
+; telegraph, mana, will, HP — the tell stays closest to the body, then the
 ; pool, then the two numbers that decide whether the square is still in the
 ; fight. 26x4px each, slightly wider than the 24px body they sit over, with 2px
 ; of clear air between them: at 24x3 with a 4px gap, playtest round 1 read the

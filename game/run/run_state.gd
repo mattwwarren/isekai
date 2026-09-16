@@ -62,7 +62,7 @@ const UPGRADE_DEFS := [
 		"id": "second_wind",
 		"category": "survival",
 		"name": "Second Wind",
-		"description": "+20 maximum HP and +15 maximum stamina.",
+		"description": "+20 maximum HP and +15 maximum mana.",
 	},
 ]
 
@@ -232,13 +232,13 @@ func _heal_victor(victor: Actor, arena: Arena) -> void:
 ## because "restored" means a different set at each call site: a firepit gives
 ## will back, a level-up and a checkpoint rest deliberately do not. Stating them
 ## at the call site is what keeps that difference readable.
-func _restore(player: PlayerActor, hp := true, stamina := true, will := false) -> void:
+func _restore(player: PlayerActor, hp := true, mana := true, will := false) -> void:
 	if player == null:
 		return
 	if hp:
 		player.hp = player.hp_max
-	if stamina:
-		player.stamina_component.reset()
+	if mana:
+		player.mana_component.reset()
 	if will:
 		player.will = player.will_max
 
@@ -246,7 +246,7 @@ func _restore(player: PlayerActor, hp := true, stamina := true, will := false) -
 func event_choices(event: Dictionary) -> Array:
 	var event_id := String(event.get("id", ""))
 	var kind := String(event.get("kind", ""))
-	var rng := _rng_for(event_id)
+	var rng := rng_for(event_id)
 	var pool: Array = UPGRADE_DEFS.duplicate(true)
 	for index in range(pool.size() - 1, 0, -1):
 		var swap_index := rng.randi_range(0, index)
@@ -400,7 +400,7 @@ func choose_event_option(event: Dictionary, choice_id: String, player: PlayerAct
 	if String(event.get("kind", "")) == "firepit" and player != null:
 		player.hp = player.hp_max
 		player.will = player.will_max
-		player.stamina_component.reset()
+		player.mana_component.reset()
 	if choice_id != "rest" and choice_id != "leave":
 		_apply_upgrade(choice_id, player)
 	changed.emit()
@@ -688,13 +688,17 @@ func _apply_upgrade_delta(player: PlayerActor, category: String, delta: int) -> 
 		"survival":
 			player.hp_max += 20.0 * delta
 			player.hp = minf(player.hp_max, player.hp + 20.0 * delta)
-			player.stamina_component.stamina_params.max_stamina += 15.0 * delta
-			player.stamina_component.current = player.stamina_component.stamina_params.max_stamina
+			player.mana_component.mana_params.max_mana += 15.0 * delta
+			player.mana_component.current = player.mana_component.mana_params.max_mana
 
 
-func _rng_for(event_id: String) -> RandomNumberGenerator:
+## A seeded draw stream for `key`, stable across processes and replays: the run
+## seed mixed with the key alone, never with a wall clock. Public since B4 —
+## `VerbController` draws every red roll and checkpoint onset from it, so the
+## authority and every peer replay the same outcomes from the same seed (D-RED).
+func rng_for(key: String) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int((run_seed ^ _stable_hash(event_id)) & 0x7FFFFFFFFFFFFFFF)
+	rng.seed = int((run_seed ^ _stable_hash(key)) & 0x7FFFFFFFFFFFFFFF)
 	return rng
 
 

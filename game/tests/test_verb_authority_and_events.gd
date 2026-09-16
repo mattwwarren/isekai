@@ -63,12 +63,32 @@ func test_every_verb_emits_a_contract_event() -> void:
 		)
 
 
-func test_insufficient_stamina_still_emits_a_failure() -> void:
-	_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
+## Since B4 an empty pool in combat buys a roll rather than a refusal, so the
+## failure this case is about is a roll that *missed* — pinned by seeding the
+## run, not by stubbing the roll out.
+func test_a_failed_red_roll_still_emits_a_failure() -> void:
+	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("fail")
+	(
+		assert_bool(event["ctx"]["red"]["success"])
+		. override_failure_message("the Event has to record the roll the press bought")
+		. is_false()
+	)
 	assert_array(ContractLoader.validate("event", event)).is_empty()
 	assert_array(EventSink.events()).has_size(1)
+
+
+## The other half of the same mechanic: a pool that cannot pay but carries no
+## deficit yet rolls at a literal certainty, so the verb resolves and the cost
+## joins the deficit.
+func test_a_successful_red_roll_resolves_the_verb() -> void:
+	_player.mana_component.current = 5.0
+	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
+	assert_str(event["outcome"]).is_equal("success")
+	assert_bool(event["ctx"]["red"]["success"]).is_true()
+	assert_float(_player.mana_component.current).is_less(0.0)
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 ## `_gate()` answers whether a verb may run; `_gate_fail_reason()` answers why it
@@ -79,7 +99,7 @@ func test_insufficient_stamina_still_emits_a_failure() -> void:
 ## other reason entirely.
 func test_gate_fail_reason_matches_gate_outcome_for_every_gate_condition() -> void:
 	var spec := _player.verb_controller.verb_params.get_spec("persuade")
-	for reason: String in ["staggered", "cooldown", "stamina", "range"]:
+	for reason: String in ["staggered", "cooldown", "mana", "range"]:
 		_clear_every_gate_condition()
 		_arm_gate_condition(reason)
 		(
@@ -99,16 +119,16 @@ func test_gate_fail_reason_matches_gate_outcome_for_every_gate_condition() -> vo
 ## The canonical copy of the R5 case; `test_social_rings.gd` keeps a thin
 ## visual-layer re-check of the same press. `Event.outcome` is a strict contract
 ## enum, so a refusal that now carries a *reason* still has to emit exactly the
-## `fail` this suite's `test_insufficient_stamina_still_emits_a_failure` already
+## `fail` this suite's `test_a_failed_red_roll_still_emits_a_failure` already
 ## pins — the reason is a sibling query, never a widening of the outcome.
-func test_a_stamina_gated_social_press_reports_stamina_and_keeps_the_fail_outcome() -> void:
+func test_a_mana_gated_social_press_reports_mana_and_keeps_the_fail_outcome() -> void:
 	var spec := _player.verb_controller.verb_params.get_spec("persuade")
-	_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
+	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
 
 	(
 		assert_str(_player.verb_controller._gate_fail_reason("persuade", spec, _enemy))
-		. override_failure_message("an in-range, off-cooldown, unstaggered caster fails on stamina")
-		. is_equal("stamina")
+		. override_failure_message("an in-range, off-cooldown, unstaggered caster fails on mana")
+		. is_equal("mana")
 	)
 
 	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": _enemy})
@@ -140,7 +160,7 @@ func test_a_stamina_gated_social_press_reports_stamina_and_keeps_the_fail_outcom
 func _clear_every_gate_condition() -> void:
 	_player.stagger_until_ms = 0
 	_player.cooldowns.clear()
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_enemy.global_position = Vector2(40.0, 0.0)
 
 
@@ -150,8 +170,8 @@ func _arm_gate_condition(reason: String) -> void:
 			_player.stagger(5000)
 		"cooldown":
 			_player.cooldowns["persuade"] = Time.get_ticks_msec() + 5000
-		"stamina":
-			_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
+		"mana":
+			_player.mana_component.spend(_player.mana_component.mana_params.max_mana)
 		"range":
 			_enemy.global_position = Vector2(5000.0, 0.0)
 
@@ -168,7 +188,7 @@ func test_out_of_range_still_emits_a_failure() -> void:
 ## `test_social_verbs.gd` — this only asserts the numbers now move at all.
 func test_social_verbs_now_mutate_will_and_disposition_in_b2() -> void:
 	for verb: String in ["persuade", "intimidate", "deceive"]:
-		_player.stamina_component.reset()
+		_player.mana_component.reset()
 		_player.cooldowns.clear()
 		_enemy.hp = 80.0
 		_enemy.will = 55.0
@@ -217,7 +237,7 @@ func test_observe_reveals_without_moving_any_number() -> void:
 func test_every_ctx_field_reports_its_named_source() -> void:
 	_player.hp = 75.0
 	_player.hp_max = 100.0
-	_player.stamina_component.current = 60.0
+	_player.mana_component.current = 60.0
 	_enemy.will = 50.0
 	_enemy.will_max = 100.0
 	_enemy.disposition = -1.0
@@ -263,7 +283,7 @@ func test_every_ctx_field_reports_its_named_source() -> void:
 func test_target_kind_reads_the_targets_disposition() -> void:
 	var cases := {-1.0: "hostile", 0.0: "neutral", 1.0: "friendly"}
 	for disposition in cases:
-		_player.stamina_component.reset()
+		_player.mana_component.reset()
 		_enemy.disposition = disposition
 		var event: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})
 		(

@@ -120,11 +120,31 @@ var last_extracted_rumor_text := ""
 
 ## The one breadcrumb a *refused* verb leaves. Stamped on the body that pressed
 ## the verb rather than on a target, because a refusal never reaches one — and
-## replicated for the same reason the four above are: the stamina bar that has to
-## answer for the press is drawn on every peer, and the gate that refused it ran
+## replicated for the same reason the four above are: the mana bar that has to
+## answer for the press is drawn on every peer, and the roll that refused it ran
 ## on exactly one of them.
-var last_stamina_gate_fail_at_ms := 0
-var last_stamina_gate_fail_verb := ""
+##
+## Since B4 this marks a *failed red roll*, not an outright refusal: in combat
+## an unaffordable verb is rolled for rather than gated, so what the bar has to
+## explain is a roll that missed.
+var last_mana_gate_fail_at_ms := 0
+var last_mana_gate_fail_verb := ""
+
+## The backlash this body is currently labouring under, or empty (D-BACKLASH).
+## `active_backlash_data` carries the canned document itself plus, for a panel
+## shuffle, the seeded verb permutation built when it landed — so a peer reads
+## the same mapping the authority applied rather than re-deriving one.
+## Replicated for the same reason `will_break_state`/`will_break_until_ms` are:
+## the deadline is written on exactly one process and read on all of them.
+##
+## Two deadlines because a backlash's duration is authored in turns and the game
+## runs in both modes: `until_turn` is read while turn-based combat is enabled,
+## `until_ms` otherwise (`ExhaustionParams.real_time_seconds_per_turn` converts).
+var active_backlash_id := ""
+var active_backlash_op := ""
+var active_backlash_data: Dictionary = {}
+var active_backlash_until_turn := 0
+var active_backlash_until_ms := 0
 
 ## When this body last rested at a checkpoint (#143). Only `PlayerActor` ever
 ## writes it — nothing else rests — and it is replicated for the same reason the
@@ -136,23 +156,23 @@ var last_rest_at_ms := 0
 ## breadcrumb above is: a skill folds on the authority and nothing else, and
 ## whatever draws it draws on every peer.
 ##
-## Deliberately named apart from `last_stamina_gate_fail_*` above, which is
+## Deliberately named apart from `last_mana_gate_fail_*` above, which is
 ## verb-keyed and scoped to the four social verbs. This pair is skill-keyed and
 ## answers a different question: not "was the pool too empty for this verb" but
 ## "was it too empty for this verb *plus* this specific skill's own cost", which
 ## refuses only that skill's fire and lets the verb resolve unchanged.
 var last_skill_fired_at_ms := 0
 var last_skill_fired_id := ""
-var last_skill_stamina_gate_fail_at_ms := 0
-var last_skill_stamina_gate_fail_id := ""
+var last_skill_mana_gate_fail_at_ms := 0
+var last_skill_mana_gate_fail_id := ""
 
 var _will_bar_fill: StyleBoxFlat = null
-var _stamina_bar_fill: StyleBoxFlat = null
-## The theme's own stamina fill, captured once so the flash has something to
+var _mana_bar_fill: StyleBoxFlat = null
+## The theme's own mana fill, captured once so the flash has something to
 ## revert to. Read off the theme rather than declared as a constant here: this
 ## bar never had a colour of its own specified for it, and inventing one now
-## would change how it draws outside the flash this ticket is adding.
-var _stamina_bar_base_fill_color := Color.WHITE
+## would change how it draws outside the flash.
+var _mana_bar_base_fill_color := Color.WHITE
 ## Where each half of the HP display was when the current hit landed, what it is
 ## heading for, and when it started. Two `from`s rather than one because the
 ## fill and the ghost run the same interpolation over different spans, and a
@@ -164,13 +184,14 @@ var _hp_anim_started_ms := 0
 var _hp_last_seen_percent := 0.0
 
 @onready var movement_component: MovementComponent = $MovementComponent
-@onready var stamina_component: StaminaComponent = $StaminaComponent
+@onready var mana_component: ManaComponent = $ManaComponent
+@onready var exhaustion_component: ExhaustionComponent = $ExhaustionComponent
 @onready var verb_controller: VerbController = $VerbController
 @onready var hit_feedback_component: HitFeedbackComponent = $HitFeedbackComponent
 @onready var verb_telegraph_component: VerbTelegraphComponent = $VerbTelegraphComponent
 
 @onready var _body: ColorRect = $VisualOffset/Body
-@onready var _stamina_bar: ProgressBar = $StaminaBar
+@onready var _mana_bar: ProgressBar = $ManaBar
 @onready var _hp_bar: ProgressBar = $HpBar
 @onready var _hp_bar_ghost: ProgressBar = $HpBarGhost
 @onready var _will_bar: ProgressBar = $WillBar
@@ -201,7 +222,7 @@ func _ready() -> void:
 ## Deliberately `_process`, not `_physics_process`: what a square looks like is
 ## every peer's business, but only the authority is allowed to tick the
 ## gameplay state underneath it (D-AUTH). Splitting them means a remote body
-## still draws its replicated disposition, height and stamina correctly.
+## still draws its replicated disposition, height and mana correctly.
 func _process(delta: float) -> void:
 	_advance_death_fade(delta)
 	_update_body_visual()
@@ -338,6 +359,26 @@ func is_targetable() -> bool:
 	return hp > 0.0
 
 
+## An opposite-disposition, targetable, standing body relative to the asking
+## actor: a hostile is this actor's opponent only if it is standing/targetable
+## and the two are on opposite sides of the player/hostile line (D-MANA symmetry
+## — combat is a relationship between a player and a hostile, not a disposition
+## read in isolation).
+##
+## Deliberately a sibling of `TurnBasedCombat._is_standing_hostile` rather than a
+## replacement for it: that one answers the absolute question ("is this body
+## still a live hostile"), which is still the right one where no second actor is
+## in the frame.
+func is_opponent_of(other: Actor) -> bool:
+	if other == null or other.hp <= 0.0 or not other.is_targetable():
+		return false
+	if self is PlayerActor:
+		return other.disposition_kind() == DISPOSITION_HOSTILE
+	if other is PlayerActor:
+		return disposition_kind() == DISPOSITION_HOSTILE
+	return false
+
+
 func has_rumor() -> bool:
 	return not rumors.is_empty()
 
@@ -350,18 +391,6 @@ func take_rumor() -> Dictionary:
 	var rumor: Dictionary = rumors[0]
 	rumors.remove_at(0)
 	return rumor
-
-
-## The peer this body is attending to, or null. `attention_id` is what
-## replicates; this is where the string turns back into a body.
-func resolve_attention_target() -> Actor:
-	if attention_id.is_empty():
-		return null
-	for peer in peers():
-		var other: Actor = peer
-		if other.actor_id == attention_id:
-			return other
-	return null
 
 
 ## How far another actor's perception reaches to spot this one — sneak and
@@ -454,13 +483,13 @@ func _update_body_visual() -> void:
 
 
 func _update_bars() -> void:
-	_stamina_bar.value = stamina_component.percent() / 100.0
+	_mana_bar.value = mana_component.percent() / 100.0
 	_track_hp_change()
 	_hp_bar_ghost.value = _hp_ghost_display_percent() / 100.0
 	_hp_bar.value = _hp_fill_display_percent() / 100.0
 	_will_bar.value = will_percent() / 100.0
 	_will_bar_fill.bg_color = _will_bar_fill_color()
-	_stamina_bar_fill.bg_color = _stamina_bar_fill_color()
+	_mana_bar_fill.bg_color = _mana_bar_fill_color()
 
 
 ## Nothing announces a hit to the side that draws it — `take_damage()` writes
@@ -521,20 +550,20 @@ func _style_bars() -> void:
 	_will_bar_fill = _flat_box(WILL_BAR_FILL_COLOR)
 	_will_bar.add_theme_stylebox_override("fill", _will_bar_fill)
 	_will_bar.add_theme_stylebox_override("background", _outlined_box(WILL_BAR_TRACK_COLOR))
-	# Stamina keeps the theme's own track: this ticket owes it the same outline
-	# as its neighbours, not a colour nothing ever specified for it.
-	var stamina_track := _stamina_bar.get_theme_stylebox("background") as StyleBoxFlat
-	if stamina_track == null:
-		stamina_track = StyleBoxFlat.new()
-	_stamina_bar.add_theme_stylebox_override("background", _outlined(stamina_track.duplicate()))
+	# Mana keeps the theme's own track: this bar owes the same outline as its
+	# neighbours, not a colour nothing ever specified for it.
+	var mana_track := _mana_bar.get_theme_stylebox("background") as StyleBoxFlat
+	if mana_track == null:
+		mana_track = StyleBoxFlat.new()
+	_mana_bar.add_theme_stylebox_override("background", _outlined(mana_track.duplicate()))
 	# Its fill keeps the theme's colour too, but now through an override this
 	# class owns, so the per-frame recompute has somewhere to write. Captured
 	# first: the flash has to have a base to revert to, and reading it back off
 	# the override afterwards would read whatever the flash last left there.
-	var stamina_fill := _stamina_bar.get_theme_stylebox("fill") as StyleBoxFlat
-	_stamina_bar_base_fill_color = Color.WHITE if stamina_fill == null else stamina_fill.bg_color
-	_stamina_bar_fill = _flat_box(_stamina_bar_base_fill_color)
-	_stamina_bar.add_theme_stylebox_override("fill", _stamina_bar_fill)
+	var mana_fill := _mana_bar.get_theme_stylebox("fill") as StyleBoxFlat
+	_mana_bar_base_fill_color = Color.WHITE if mana_fill == null else mana_fill.bg_color
+	_mana_bar_fill = _flat_box(_mana_bar_base_fill_color)
+	_mana_bar.add_theme_stylebox_override("fill", _mana_bar_fill)
 
 
 ## The same disposition reading the body already carries, on the will bar: a
@@ -556,10 +585,10 @@ func _will_bar_fill_color() -> Color:
 ## reading underneath it to preserve the way disposition tints the will bar —
 ## the pool's own colour is whatever the theme says — so the base is a captured
 ## constant rather than a second computed reading.
-func _stamina_bar_fill_color() -> Color:
-	if hit_feedback_component.is_stamina_bar_flashing():
-		return hit_feedback_component.stamina_bar_flash_color()
-	return _stamina_bar_base_fill_color
+func _mana_bar_fill_color() -> Color:
+	if hit_feedback_component.is_mana_bar_flashing():
+		return hit_feedback_component.mana_bar_flash_color()
+	return _mana_bar_base_fill_color
 
 
 func _flat_box(color: Color) -> StyleBoxFlat:

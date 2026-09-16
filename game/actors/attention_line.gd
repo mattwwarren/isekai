@@ -61,12 +61,26 @@ func visible_segments() -> Array[Dictionary]:
 		var other: Actor = peer
 		if not _is_revealed(other, owner_actor.actor_id):
 			continue
-		var target := other.resolve_attention_target()
+		var target := _attention_target_of(other)
 		if target == null:
 			continue
 		var from := other.global_position
 		segments.append({"from": from, "to": _clipped_endpoint(from, target.global_position)})
 	return segments
+
+
+## The peer `other` is attending to, or null. `attention_id` is what replicates;
+## this is where the string turns back into a body. It lives here rather than on
+## `Actor` because this line is the only thing that ever asks — a reading belongs
+## to whatever draws it.
+func _attention_target_of(other: Actor) -> Actor:
+	if other.attention_id.is_empty():
+		return null
+	for peer in other.peers():
+		var candidate: Actor = peer
+		if candidate.actor_id == other.attention_id:
+			return candidate
+	return null
 
 
 func _draw() -> void:

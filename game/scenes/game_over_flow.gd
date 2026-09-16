@@ -128,7 +128,11 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	player.is_dead = false
 	player.hp = player.hp_max
 	player.will = player.will_max
-	player.stamina_component.reset()
+	player.mana_component.reset()
+	# Death is one of the two things that clear exhaustion (D-EXHAUST); the other
+	# is meditation, which is B5's. A body that came back still carrying the
+	# spiral that killed it would respawn already losing.
+	player.exhaustion_component.reset()
 	var home := arena.floor_state.last_checkpoint_key
 	if home.is_empty() or not arena.warp_to(home, player):
 		arena.floor_state.place_at_entry(player)

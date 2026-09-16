@@ -226,11 +226,59 @@ static func make_movement_component() -> MovementComponent:
 	return component
 
 
-static func make_stamina_component() -> StaminaComponent:
-	var component := StaminaComponent.new()
-	component.stamina_params = StaminaParams.new()
+static func make_mana_component() -> ManaComponent:
+	var component := ManaComponent.new()
+	component.mana_params = ManaParams.new()
 	component.reset()
 	return component
+
+
+## Sibling of `make_mana_component`, in the same shape and for the same reason:
+## a bare component with its own params, so a suite asserting on exhaustion does
+## not have to stand a whole actor up.
+static func make_exhaustion_component() -> ExhaustionComponent:
+	var component := ExhaustionComponent.new()
+	component.exhaustion_params = ExhaustionParams.new()
+	component.reset()
+	return component
+
+
+## Drops `actor` a full pool into the red and seeds the run so its next red roll
+## is a known failure. Returns false when no seed in range produced one, which a
+## caller should assert on rather than ignore.
+##
+## "Pinned" means the draw is known, never that the roll is stubbed — the roll is
+## usually the thing under test. A full pool of deficit puts the chance at its
+## 0.2 floor, so the search below finds a failing seed almost immediately, and it
+## asks the same generator `VerbController` will ask rather than a parallel one.
+##
+## The mirror case needs no helper: an actor whose pool simply cannot cover the
+## cost, with no deficit yet, has a chance of exactly 1.0 and always succeeds.
+static func pin_failed_red_roll(arena: Arena, actor: Actor, limit: int = 5000) -> bool:
+	actor.mana_component.current = -actor.mana_component.mana_params.max_mana
+	actor.exhaustion_component.reset()
+	var key := "%s|red|%d" % [actor.actor_id, actor.verb_controller._sequence]
+	var chance := RedRoll.chance(RedRoll.PCT_MAX)
+	for candidate in range(1, limit):
+		arena.run_state.run_seed = candidate
+		if arena.run_state.rng_for(key).randf() >= chance:
+			return true
+	return false
+
+
+## Makes this actor's next red roll an impossibility rather than a low
+## probability, by driving steeper odds to its own extreme: the checkpoint fires
+## with certainty and takes the chance to zero. Needs no run seed, so it is the
+## one to reach for from a bare fixture with no arena behind it — at the cost of
+## perturbing the actor's own tunables, so a case asserting the recorded `chance`
+## wants `pin_failed_red_roll` instead.
+static func force_red_failure(actor: Actor) -> void:
+	var params := actor.exhaustion_component.exhaustion_params
+	params.onset_ramp = 1.0
+	params.steeper_odds_delta = -1.0
+	params.steeper_odds_floor = 0.0
+	actor.exhaustion_component.current = params.steeper_odds_at + 1.0
+	actor.mana_component.current = 0.0
 
 
 ## The minimal ctx the contract accepts, so a suite only states the fields it

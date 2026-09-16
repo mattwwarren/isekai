@@ -2,14 +2,14 @@ extends GdUnitTestSuite
 
 # Resting at a checkpoint (#143). The first touch records the room and nothing
 # else; a touch on a checkpoint already recorded is the rest: the resting
-# player's hp and stamina go back to full and the floor's hostile roster is
+# player's hp and mana go back to full and the floor's hostile roster is
 # rebuilt from the document. Driven through `Checkpoint.touch()` rather than
 # real physics frames, the same split `test_descent_and_warp.gd` uses.
 
 const HOSTILE_ID := "enemy:room:0:0:0"
 const NPC_ID := "npc:persona:0:0"
 const HURT_HP := 40.0
-const HURT_STAMINA := 5.0
+const HURT_MANA := 5.0
 const HURT_WILL := 10.0
 const RESPAWN_HP_MAX := 44
 const RESPAWN_STRIKE_POWER := 6
@@ -57,7 +57,7 @@ func test_a_checkpoint_not_yet_recorded_does_not_rest() -> void:
 	assert_bool(_checkpoint.touch(_player)).is_true()
 
 	assert_float(_player.hp).is_equal(HURT_HP)
-	assert_float(_player.stamina_component.current).is_equal(HURT_STAMINA)
+	assert_float(_player.mana_component.current).is_equal(HURT_MANA)
 	assert_array(_meditations).is_empty()
 
 
@@ -68,8 +68,8 @@ func test_resting_at_an_already_recorded_checkpoint_heals_to_max() -> void:
 	assert_bool(_checkpoint.touch(_player)).is_true()
 
 	assert_float(_player.hp).is_equal(_player.hp_max)
-	assert_float(_player.stamina_component.current).is_equal(
-		_player.stamina_component.stamina_params.max_stamina
+	assert_float(_player.mana_component.current).is_equal(
+		_player.mana_component.mana_params.max_mana
 	)
 
 
@@ -101,7 +101,7 @@ func test_resting_heals_only_the_resting_player() -> void:
 		. override_failure_message("a second player was healed by someone else's rest")
 		. is_equal(HURT_HP)
 	)
-	assert_float(other.stamina_component.current).is_equal(HURT_STAMINA)
+	assert_float(other.mana_component.current).is_equal(HURT_MANA)
 
 
 func test_resting_respawns_dead_floor_hostiles_from_the_document() -> void:
@@ -302,7 +302,7 @@ func _record_meditate(payload: Dictionary) -> void:
 func _hurt(player: PlayerActor) -> void:
 	player.hp = HURT_HP
 	player.will = HURT_WILL
-	player.stamina_component.current = HURT_STAMINA
+	player.mana_component.current = HURT_MANA
 
 
 func _settle() -> void:
