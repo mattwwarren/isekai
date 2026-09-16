@@ -20,15 +20,17 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
-from isekai_oracle.contract.common import Outcome, Verb
+from isekai_oracle.contract.common import EffectOp, Outcome, Verb
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
 from isekai_oracle.domain.credit import (
     attribute_means,
+    base_curve_modifiers,
     difficulty_weight,
     proficiency_from_use_count,
     use_count_delta,
     use_count_from_proficiency,
+    verb_modifier_delta,
 )
 from isekai_oracle.domain.vitals import hp_max_bonus, mana_max_bonus, vital_credit_delta
 from isekai_oracle.floors import service as floor_service
@@ -40,6 +42,7 @@ from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.services import credit_service
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
+from isekai_oracle.skills import clamps
 from isekai_oracle.tests.helpers import StatementGate, capture_logs, logged_events, make_ctx, make_event
 from isekai_oracle.tests.integration.conftest import ForUpdateCounter
 
@@ -1243,6 +1246,92 @@ class TestGetVitals:
         assert vitals.will_max_bonus == 0.0
         dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
         assert vitals.mana_max_bonus == pytest.approx(mana_max_bonus(dex))
+
+
+class TestGetVerbModifiers:
+    """A3 (D-VERBMOD): per-verb modifiers proficiency implies, gated like ``get_vitals``."""
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_verb_use_has_no_verbs(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        assert await credit_service.get_verb_modifiers(session, actor_factory()) is None
+
+    @pytest.mark.asyncio
+    async def test_zero_proficiency_yields_a_near_identity_modifier(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ms=1000, ctx=make_ctx(floor=0))])
+
+        modifiers = await credit_service.get_verb_modifiers(session, actor)
+
+        assert modifiers is not None
+        dodge = modifiers[Verb.DODGE]
+        assert dodge.window_ms == pytest.approx(0.0, abs=5.0)
+        assert dodge.cost == pytest.approx(0.0, abs=5.0)
+        assert dodge.range == pytest.approx(0.0, abs=5.0)
+
+    @pytest.mark.asyncio
+    async def test_mid_proficiency_widens_the_dodge_window_and_lowers_cost(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        events = [
+            make_event(
+                actor=actor,
+                verb=Verb.DODGE,
+                t_ms=t_ms,
+                ctx=make_ctx(telegraph_tier=3, hp_pct=0.0, enemies_in_range=5, floor=0),
+            )
+            for t_ms in range(0, 23000, 1000)
+        ]
+        await ingest(session, events)
+
+        modifiers = await credit_service.get_verb_modifiers(session, actor)
+
+        assert modifiers is not None
+        dodge = modifiers[Verb.DODGE]
+        proficiency = (await get_verb_proficiencies(session, actor))[Verb.DODGE]
+        multipliers = base_curve_modifiers(Verb.DODGE, proficiency)
+        assert dodge.window_ms == pytest.approx(
+            verb_modifier_delta(Verb.DODGE, "window_ms", multipliers["verb.dodge.window_ms"])
+        )
+        assert dodge.cost == pytest.approx(verb_modifier_delta(Verb.DODGE, "cost", multipliers["verb.dodge.cost"]))
+        assert dodge.window_ms is not None
+        assert dodge.cost is not None
+        assert dodge.window_ms > 0
+        assert dodge.cost < 0
+
+    @pytest.mark.asyncio
+    async def test_capped_proficiency_is_clamped_to_the_effect_validators_range(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        session.add(VerbProficiency(actor=actor, verb=Verb.DODGE, use_count=0.0, proficiency=100.0))
+        await session.commit()
+
+        modifiers = await credit_service.get_verb_modifiers(session, actor)
+
+        assert modifiers is not None
+        dodge = modifiers[Verb.DODGE]
+        multipliers = base_curve_modifiers(Verb.DODGE, 100.0)
+        for param, value in (("window_ms", dodge.window_ms), ("cost", dodge.cost), ("range", dodge.range)):
+            target = f"verb.dodge.{param}"
+            bounds = clamps.allowed_range(target, EffectOp.MUL)
+            assert bounds is not None
+            clamped_multiplier = min(max(multipliers[target], bounds[0]), bounds[1])
+            assert value == pytest.approx(verb_modifier_delta(Verb.DODGE, param, clamped_multiplier))
+
+    @pytest.mark.asyncio
+    async def test_it_is_scoped_to_the_actor_it_names(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        trained, untrained = actor_factory(), actor_factory()
+        await ingest(session, [make_event(actor=trained, verb=Verb.DODGE, t_ms=1000, ctx=make_ctx(floor=0))])
+
+        assert await credit_service.get_verb_modifiers(session, untrained) is None
+        assert await credit_service.get_verb_modifiers(session, trained) is not None
 
 
 class TestGetLastSeenFloor:

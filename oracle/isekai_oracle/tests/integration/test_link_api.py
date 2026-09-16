@@ -910,3 +910,66 @@ class TestVitalsHelloResend:
             second = await socket.receive_json()
 
         assert second["type"] == "ack"
+
+
+class TestVerbModifierDelivery:
+    """Per-verb modifiers reaching the body whose proficiency grew (#188, D-VERBMOD)."""
+
+    @staticmethod
+    def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
+
+    async def test_dodge_use_rides_the_next_vitals_triggered_refresh(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        refreshes = self._refreshes(frames)
+        assert len(refreshes) == 1
+        assert refreshes[0]["actor"] == actor
+        assert "dodge" in refreshes[0]["verbs"]
+        assert refreshes[0]["vitals"]["hp_max_bonus"] > 0.0
+
+    async def test_a_verb_only_event_triggers_no_live_refresh(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        """Verb-only growth rides no due-set of its own (``ingest``'s ``credited`` return, #185)."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor, t_ms=0))
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+
+    async def test_a_hello_naming_a_verb_only_actor_resends_its_verb_modifiers(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_event_frame(1, actor, t_ms=0))
+            assert (await socket.receive_json())["type"] == "ack"
+            link_service.reset()
+            await socket.send(_hello_frame(2, actors=[actor]))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        assert frames[0]["type"] == "hello"
+        refreshes = self._refreshes(frames)
+        assert len(refreshes) == 1
+        assert "verbs" in refreshes[0]
+        assert "vitals" not in refreshes[0]
+
+    async def test_a_hello_naming_an_untrained_actor_sends_no_growth_at_all(
+        self, open_link: Callable[..., LinkSocket], actor_factory: Callable[[], str]
+    ) -> None:
+        stranger = actor_factory()
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, actors=[stranger]))
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "hello"
