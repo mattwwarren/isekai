@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 # Godot instance would (D-AUTH).
 
 const POSITION_EPSILON := 0.5
+const VITALS_EPSILON := 0.001
 
 var _net: TestSupport.NetLoopback
 
@@ -498,3 +499,93 @@ func test_a_stamped_backlash_replicates_to_the_client() -> void:
 	await _net.pump_until(func() -> bool: return client_actor.active_backlash_id == expected)
 	assert_str(client_actor.active_backlash_id).is_equal(expected)
 	assert_str(client_actor.active_backlash_op).is_equal(str(backlash["op"]))
+
+
+## The oracle's grown vitals are the authority's to apply (D-AUTH), and every
+## peer draws the bar they move. The wire dispatch that gets a vitals frame this
+## far is `test_oracle_link.gd`'s; this test is about what replicates once it
+## lands — including the third maximum, which lives on a sub-resource of a child
+## node rather than on the body itself.
+func test_a_refresh_carrying_vitals_raises_maximums_on_every_peer() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	var expected_hp_max := server_actor.hp_max + 12.5
+	var expected_will_max := server_actor.will_max + 4.0
+	var expected_mana_max := server_actor.mana_component.mana_params.max_mana + 6.0
+
+	(
+		_net
+		. server_arena
+		. _on_vitals_received(
+			server_actor.actor_id,
+			{"hp_max_bonus": 12.5, "will_max_bonus": 4.0, "mana_max_bonus": 6.0},
+		)
+	)
+
+	await _net.pump_until(
+		func() -> bool: return absf(client_actor.hp_max - expected_hp_max) < VITALS_EPSILON
+	)
+	assert_float(client_actor.hp_max).is_equal_approx(expected_hp_max, VITALS_EPSILON)
+	await _net.pump_until(
+		func() -> bool: return absf(client_actor.will_max - expected_will_max) < VITALS_EPSILON
+	)
+	assert_float(client_actor.will_max).is_equal_approx(expected_will_max, VITALS_EPSILON)
+	await _net.pump_until(
+		func() -> bool: return (
+			absf(client_actor.mana_component.mana_params.max_mana - expected_mana_max)
+			< VITALS_EPSILON
+		)
+	)
+	(
+		assert_float(client_actor.mana_component.mana_params.max_mana)
+		. override_failure_message("the nested sub-resource path is what carries a grown pool")
+		. is_equal_approx(expected_mana_max, VITALS_EPSILON)
+	)
+
+
+## D-DEATH's decay sends a smaller bonus, never a negative one, so the ceiling
+## comes down and whatever was standing above it comes down with it — on the
+## client's copy as much as the server's.
+func test_a_lowered_refresh_after_decay_clamps_current_on_every_peer() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	var hp_max_start := server_actor.hp_max
+	var grown := {"hp_max_bonus": 40.0, "will_max_bonus": 40.0, "mana_max_bonus": 40.0}
+	_net.server_arena._on_vitals_received(server_actor.actor_id, grown)
+	server_actor.hp = server_actor.hp_max
+	server_actor.will = server_actor.will_max
+
+	var decayed := {"hp_max_bonus": 10.0, "will_max_bonus": 10.0, "mana_max_bonus": 10.0}
+	_net.server_arena._on_vitals_received(server_actor.actor_id, decayed)
+
+	var expected_hp_max := hp_max_start + 10.0
+	(
+		assert_float(server_actor.hp_max)
+		. override_failure_message("a decayed refresh lowers the ceiling on the authority first")
+		. is_equal_approx(expected_hp_max, VITALS_EPSILON)
+	)
+	(
+		assert_float(server_actor.hp)
+		. override_failure_message("a current left above the lowered ceiling is clamped to it")
+		. is_equal_approx(expected_hp_max, VITALS_EPSILON)
+	)
+	await _net.pump_until(
+		func() -> bool: return absf(client_actor.hp_max - expected_hp_max) < VITALS_EPSILON
+	)
+	assert_float(client_actor.hp_max).is_equal_approx(expected_hp_max, VITALS_EPSILON)
+	await _net.pump_until(
+		func() -> bool: return absf(client_actor.hp - expected_hp_max) < VITALS_EPSILON
+	)
+	(
+		assert_float(client_actor.hp)
+		. override_failure_message("the clamped current has to reach the peer drawing the bar")
+		. is_equal_approx(expected_hp_max, VITALS_EPSILON)
+	)

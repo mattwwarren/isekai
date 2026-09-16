@@ -48,6 +48,40 @@ func test_the_deficit_floors_at_one_full_pool() -> void:
 
 ## `mana_pct` is a signed percentage in `contract/schema/event.json`, floored at
 ## -100 rather than 0 — a body in the red has to be able to say so.
+## The same delta rule `PlayerActor.apply_vitals` carries, at the layer that
+## actually owns the field. A frame states an absolute bonus; only the change
+## since the last one moves the pool, which is what keeps `RunState`'s survival
+## upgrade and `DebugLoadout`'s dev flag — both of which write this same field on
+## their own — from being silently discarded by the next refresh.
+func test_apply_max_mana_bonus_applies_as_a_delta_against_the_last_bonus() -> void:
+	var component: ManaComponent = auto_free(TestSupport.make_mana_component())
+	var base := component.mana_params.max_mana
+
+	component.apply_max_mana_bonus(20.0)
+	assert_float(component.mana_params.max_mana).is_equal_approx(base + 20.0, 0.001)
+
+	component.apply_max_mana_bonus(20.0)
+	(
+		assert_float(component.mana_params.max_mana)
+		. override_failure_message("a repeated bonus is the same growth restated, not more of it")
+		. is_equal_approx(base + 20.0, 0.001)
+	)
+
+	component.apply_max_mana_bonus(35.0)
+	(
+		assert_float(component.mana_params.max_mana)
+		. override_failure_message("a larger bonus is worth its difference, not its whole self")
+		. is_equal_approx(base + 35.0, 0.001)
+	)
+
+	component.apply_max_mana_bonus(5.0)
+	(
+		assert_float(component.mana_params.max_mana)
+		. override_failure_message("a decayed refresh walks the same delta back down")
+		. is_equal_approx(base + 5.0, 0.001)
+	)
+
+
 func test_percent_reports_negative_in_the_red() -> void:
 	var component: ManaComponent = auto_free(TestSupport.make_mana_component())
 	component.spend(150.0)
