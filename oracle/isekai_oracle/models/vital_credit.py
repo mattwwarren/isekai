@@ -45,6 +45,14 @@ class VitalCreditBase(SQLModel):
     actor: str = Field(nullable=False)
     kind: VitalKind = Field(
         sa_column=sa.Column(
+            # Adding a member to VitalKind needs no migration while this stays
+            # a non-native enum: native_enum=False renders the column as
+            # VARCHAR, and create_constraint has defaulted to False since
+            # SQLAlchemy 1.4, so no CHECK pins the value set and a revision
+            # widening it would have nothing to run. Switching to a native
+            # enum, or turning create_constraint back on, is what would make
+            # the next member a schema change.
+            #
             # values_callable, for the reason VerbProficiency.verb uses it: a
             # row read raw out of Postgres should speak the contract's own
             # lowercase vocabulary, not SQLAlchemy's default of member names.
