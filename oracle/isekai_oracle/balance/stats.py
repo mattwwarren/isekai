@@ -68,6 +68,25 @@ ENEMY_POWER_PER_TIER = 4.0
 ENEMY_POOL = 100.0
 """The enemy's hp and will both start here; neither is a stat a player skill can move."""
 
+NEUTRAL_ATTRIBUTE_VALUE: float = 50.0
+"""The attribute value at which D-ATTR's curves are exactly D-RED's flat one.
+
+The midpoint of the 0..100 proficiency scale, and the reference every attribute
+effect in ``fight`` is expressed as a distance from -- which is what lets the
+balance check simulate an unnamed body without inventing one. Mirrored by the
+game (#192) and tuned at hardening -- a D-SPLIT parity requirement.
+"""
+
+NEUTRAL_ATTRIBUTES: Mapping[str, float] = MappingProxyType(
+    {attribute: NEUTRAL_ATTRIBUTE_VALUE for attribute in ("dex", "str", "wis", "cha", "lck")}
+)
+"""The attributes a fight runs with when the caller names none.
+
+``con`` is absent on purpose: it grows HP through ``vitals.hp_max_bonus``,
+which reaches this sim as ``resource.hp.max`` rather than as an attribute, and
+no verb is governed by it.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class Arena:
@@ -76,6 +95,7 @@ class Arena:
     stats: Mapping[str, float]
     enemy_power: float
     telegraph_ms: float
+    attributes: Mapping[str, float]
 
 
 def enemy_power(tier: int) -> float:
@@ -101,11 +121,14 @@ def apply_effects(effects: Sequence[Effect] | None) -> dict[str, float]:
     return resolved
 
 
-def arena_for(effects: Sequence[Effect] | None, tier: int) -> Arena:
+def arena_for(
+    effects: Sequence[Effect] | None, tier: int, attributes: Mapping[str, float] | None = None
+) -> Arena:
     return Arena(
         stats=apply_effects(effects),
         enemy_power=enemy_power(tier),
         telegraph_ms=float(telegraph_ms(tier)),
+        attributes=attributes if attributes is not None else NEUTRAL_ATTRIBUTES,
     )
 
 

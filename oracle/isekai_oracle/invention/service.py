@@ -35,7 +35,6 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
-from isekai_oracle.domain.credit import attribute_means
 from isekai_oracle.invention.client import LiveModelClient, ModelClient, RecordedModelClient, prompt_key
 from isekai_oracle.invention.model_calls import (
     MALFORMED_RETRY_ROUNDS,
@@ -856,14 +855,13 @@ async def _prompt_input_for(
     is in flight, and a prompt that rebuilt differently would not find its
     own capture.
     """
-    proficiencies = await credit_service.get_verb_proficiencies(session, crossing.actor)
     return PromptInput(
         # Either of D-MOTIF's two sources: since C3 a crossing can name a
         # model-mined motif, and a shipped-only lookup would fail every
         # invention the miner's own work produced.
         motif=await resolve_motif(session, crossing.motif_id),
         existing_skills=await _existing_skills(session, crossing.actor),
-        attribute_profile=attribute_means(proficiencies),
+        attribute_profile=await credit_service.get_attribute_profile(session, crossing.actor),
         world_flavor=settings.world_flavor,
         parent=parent,
         teacher_text=teacher_text,

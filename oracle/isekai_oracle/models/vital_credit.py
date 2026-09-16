@@ -25,10 +25,18 @@ from isekai_oracle.models.base import TimestampedTable
 
 
 class VitalKind(enum.StrEnum):
-    """The two pools credit grows directly. Mana is derived, so it has no member here."""
+    """What credit grows directly on a body. Mana is derived, so it has no member here.
+
+    ``LUCK`` is the odd one out: not a pool the body spends, but the tally of
+    red rolls it has survived, which D-ATTR reads as the ``lck`` attribute.
+    It lives here rather than in a table of its own because it is credited on
+    the same events, decayed by the same death (D-DEATH), and read back by the
+    same gate -- three behaviours it would otherwise have to restate.
+    """
 
     VITALITY = "vitality"
     RESOLVE = "resolve"
+    LUCK = "luck"
 
 
 class VitalCreditBase(SQLModel):

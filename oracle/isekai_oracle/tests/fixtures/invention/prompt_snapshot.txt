@@ -28,6 +28,8 @@ dex: 1.7124
 str: 1.7124
 wis: 1.7124
 cha: 1.7124
+con: 1.7124
+lck: 1.7124
 
 ## Skills they already have
 - Answering Step: The roll is already a swing.
