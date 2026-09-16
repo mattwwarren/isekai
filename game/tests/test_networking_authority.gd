@@ -535,10 +535,11 @@ func test_a_refresh_carrying_vitals_raises_maximums_on_every_peer() -> void:
 	)
 	assert_float(client_actor.will_max).is_equal_approx(expected_will_max, VITALS_EPSILON)
 	await _net.pump_until(
-		func() -> bool: return (
-			absf(client_actor.mana_component.mana_params.max_mana - expected_mana_max)
-			< VITALS_EPSILON
-		)
+		func() -> bool:
+			return (
+				absf(client_actor.mana_component.mana_params.max_mana - expected_mana_max)
+				< VITALS_EPSILON
+			)
 	)
 	(
 		assert_float(client_actor.mana_component.mana_params.max_mana)

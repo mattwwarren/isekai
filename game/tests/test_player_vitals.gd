@@ -53,9 +53,7 @@ func test_apply_vitals_applied_twice_with_the_same_bonus_is_a_no_op() -> void:
 		. is_equal_approx(hp_max_once, EPSILON)
 	)
 	assert_float(player.will_max).is_equal_approx(will_max_once, EPSILON)
-	assert_float(player.mana_component.mana_params.max_mana).is_equal_approx(
-		mana_max_once, EPSILON
-	)
+	assert_float(player.mana_component.mana_params.max_mana).is_equal_approx(mana_max_once, EPSILON)
 
 
 func test_two_vitals_frames_in_a_row_move_the_maximum_by_the_difference_only() -> void:

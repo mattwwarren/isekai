@@ -397,7 +397,9 @@ func test_hosted_actors_are_capped_at_the_contract_maximum() -> void:
 
 	(
 		assert_int(OracleLink._hosted_actors.size())
-		. override_failure_message("a hello over the cap is rejected whole, so the list stops there")
+		. override_failure_message(
+			"a hello over the cap is rejected whole, so the list stops there"
+		)
 		. is_equal(ContractLinkChecks.MAX_HELLO_ACTORS)
 	)
 
