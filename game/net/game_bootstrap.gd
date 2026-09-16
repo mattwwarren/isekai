@@ -244,6 +244,7 @@ func _start_bot(parsed: Dictionary) -> void:
 	if body == null:
 		push_error("bot: no body to drive")
 		return
+	OracleLink.add_hosted_actor(body.actor_id)
 	_apply_debug_loadout(body)
 	var bot: Node = load(bot_script).new()
 	bot.name = node_name
@@ -271,7 +272,10 @@ func _start_server(port: int) -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	if _mode == LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT:
-		_apply_debug_loadout(arena.spawn_player(multiplayer.get_unique_id()))
+		var body := arena.spawn_player(multiplayer.get_unique_id())
+		if body != null:
+			OracleLink.add_hosted_actor(body.actor_id)
+		_apply_debug_loadout(body)
 
 
 func _start_client(host: String, port: int) -> void:
@@ -286,7 +290,9 @@ func _start_client(host: String, port: int) -> void:
 func _on_peer_connected(peer_id: int) -> void:
 	# The playground loadout is a local host/bot convenience. Do not silently
 	# grant it to a remote player whose client was not launched with the flag.
-	arena.spawn_player(peer_id)
+	var body := arena.spawn_player(peer_id)
+	if body != null:
+		OracleLink.add_hosted_actor(body.actor_id)
 	arena.sync_floor_to_peer(peer_id)
 
 

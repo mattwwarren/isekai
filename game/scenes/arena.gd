@@ -119,6 +119,7 @@ func _ready() -> void:
 	decay_client.debt_received.connect(_on_debt_received)
 	conversation_client.conversation_completed.connect(conversation_flow._on_conversation_completed)
 	OracleLink.refresh_requested.connect(_on_refresh_requested)
+	OracleLink.vitals_received.connect(_on_vitals_received)
 	floor_clear.connect(_on_floor_clear)
 	## A plain `add_child` under `_spawnable_scenes` replicates the node but not
 	## a per-instance authority change — Godot only picks that up when the
@@ -589,6 +590,20 @@ func _on_debt_received(doc: Dictionary) -> void:
 	player.decay_seq += 1
 
 
+## Growth the credit engine has grown on one body (D-VITALS, RFC 0004 B2). Not
+## floor state, so unlike `_on_refresh_requested` this never re-reads anything —
+## it reaches straight for the body the frame names. A frame naming a body this
+## game does not host resolves to null and is silently ignored, the same "not
+## mine, no-op" shape `apply_refresh`'s own authority guard has.
+func _on_vitals_received(actor_id: String, vitals: Dictionary) -> void:
+	if not is_multiplayer_authority():
+		return
+	var player := _player_by_actor_id(actor_id)
+	if player == null:
+		return
+	player.apply_vitals(vitals)
+
+
 func _player_by_actor_id(actor_id: String) -> PlayerActor:
 	for child in actors.get_children():
 		if child is PlayerActor and (child as PlayerActor).actor_id == actor_id:
@@ -978,6 +993,7 @@ func despawn_player(peer_id: int) -> void:
 	_cancel_run_event_for_peer(peer_id)
 	if player != null:
 		game_over._dying_players.erase(player)
+		OracleLink.remove_hosted_actor(player.actor_id)
 		player.queue_free()
 	if game_over._rebirth_waiting and game_over._dying_players.is_empty():
 		game_over._rebirth_waiting = false
