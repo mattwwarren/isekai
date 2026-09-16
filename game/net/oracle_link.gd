@@ -26,6 +26,11 @@ signal refresh_requested(floor: int)
 ## the only thing that can name the player it belongs to.
 signal offer_received(offer_id: String, actor_id: String, candidates: Array, exhausted: bool)
 
+## The credit engine has grown one body's pools (D-VITALS, RFC 0004 B2). Emitted
+## rather than applied here for `refresh_requested`'s reason: this node owns the
+## socket, not what is standing on a floor.
+signal vitals_received(actor_id: String, vitals: Dictionary)
+
 const BACKOFF_START_S := 0.5
 const BACKOFF_MAX_S := 8.0
 const TOKEN_HEADER := "X-Isekai-Token"
@@ -53,6 +58,11 @@ var _round_trips: Array = []
 var _offer_actors: Dictionary = {}
 var _next_offer_seq := 0
 
+# The bodies this client plays, which is what scopes the oracle's resend of
+# durable growth on hello (RFC 0004 A2). Game state rather than link state: a
+# body stays spawned across a reconnect, so this survives one.
+var _hosted_actors: Array[String] = []
+
 
 ## The real socket, wrapped so a test can swap it and put the default back.
 static func default_peer_factory() -> Callable:
@@ -78,7 +88,14 @@ func _ready() -> void:
 ## Same argument order as `FloorLoader.configure`, and pointed at the same
 ## oracle: an empty base URL is the offline sandbox and opens nothing.
 func configure(base_url: String, world: String, token: String) -> void:
+	# Which bodies this process plays is not the socket's to forget. `_start_server`
+	# spawns the listen server's own player before this call (`game_bootstrap.gd`),
+	# so the `shutdown()` below would otherwise drop that registration on the floor
+	# and the first hello would ask for no resend at all. An explicit `shutdown()`
+	# is the link going away for good and still clears the list.
+	var hosted := _hosted_actors.duplicate()
 	shutdown()
+	_hosted_actors = hosted
 	_base_url = base_url.strip_edges()
 	_world = world
 	_token = token
@@ -108,6 +125,7 @@ func shutdown() -> void:
 	# Cleared here but deliberately not in `_on_socket_lost`: a new link is a new
 	# world, while a dropped socket is one the replay is expected to answer over.
 	_offer_actors.clear()
+	_hosted_actors.clear()
 	_next_offer_seq = 0
 
 
@@ -161,6 +179,38 @@ func send_offer_choice(offer_id: String, skill_id: String) -> void:
 ## `presented_offer_id` instead of the wire correlation.
 func release_offer(offer_id: String) -> void:
 	_offer_actors.erase(offer_id)
+
+
+## Registers a body this client plays, per RFC 0004 A2's `hello.actors`: what
+## scopes the oracle's resend of durable growth on hello. Idempotent by id. If
+## the socket has already greeted, a fresh hello goes out immediately carrying
+## the widened list.
+func add_hosted_actor(actor_id: String) -> void:
+	if actor_id.is_empty() or _hosted_actors.has(actor_id):
+		return
+	if _hosted_actors.size() >= ContractLinkChecks.MAX_HELLO_ACTORS:
+		push_error(
+			(
+				"link: hosted actors already at the hello cap (%d)"
+				% ContractLinkChecks.MAX_HELLO_ACTORS
+			)
+		)
+		return
+	_hosted_actors.append(actor_id)
+	if _greeted and _buffer != null:
+		_buffer.enqueue("hello", _hello_payload())
+
+
+## The inverse, called from `Arena.despawn_player` once a player has left. A list
+## that only ever grows will, on a long-running listen server with connect and
+## disconnect churn, cross `ContractLinkChecks.MAX_HELLO_ACTORS` — and an
+## over-cap hello is rejected whole, so the stale entry costs every body still
+## hosted rather than only itself. Idempotent; does not itself force a fresh
+## hello, since nothing needs the oracle to re-send growth for a body that just
+## left, and the next hello sent for any other reason already carries the
+## pruned list.
+func remove_hosted_actor(actor_id: String) -> void:
+	_hosted_actors.erase(actor_id)
 
 
 func _process(delta: float) -> void:
@@ -228,6 +278,10 @@ func receive_frame(frame: Variant) -> void:
 			push_error("link: the oracle does not send meditations")
 		"refresh":
 			refresh_requested.emit(int(payload["floor"]))
+			# `actor` is guaranteed alongside `vitals` by the schema's own
+			# dependentRequired, already enforced by the validate() above.
+			if payload.has("vitals"):
+				vitals_received.emit(str(payload["actor"]), payload["vitals"])
 		"offer":
 			_emit_offer(payload)
 	# Never ack an ack: the oracle's own dispatch never replies to one either
@@ -274,7 +328,16 @@ func _greet_once() -> void:
 		return
 	_greeted = true
 	_backoff = BACKOFF_START_S
-	_buffer.enqueue("hello", {"world": _world, "last_ack": _buffer.last_ack()})
+	_buffer.enqueue("hello", _hello_payload())
+
+
+## `actors` only when there is one: absent or empty asks for no resend, and the
+## contract treats them the same, so the narrower frame is the honest one.
+func _hello_payload() -> Dictionary:
+	var hello: Dictionary = {"world": _world, "last_ack": _buffer.last_ack()}
+	if not _hosted_actors.is_empty():
+		hello["actors"] = _hosted_actors.duplicate()
+	return hello
 
 
 func _flush() -> void:
