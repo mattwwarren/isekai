@@ -22,21 +22,26 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import Outcome, Verb
 from isekai_oracle.core.config import settings
-from isekai_oracle.core.metrics import verb_proficiency_updates_total
+from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
 from isekai_oracle.domain.credit import (
+    attribute_means,
     difficulty_weight,
     proficiency_from_use_count,
     use_count_delta,
+    use_count_from_proficiency,
 )
+from isekai_oracle.domain.vitals import hp_max_bonus, mana_max_bonus, vital_credit_delta
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.service import on_floor_entered
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import VerbProficiency
+from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.services import credit_service
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
 from isekai_oracle.tests.helpers import StatementGate, capture_logs, logged_events, make_ctx, make_event
+from isekai_oracle.tests.integration.conftest import ForUpdateCounter
 
 GATE_TIMEOUT_SECONDS = 10.0
 LEDGER_STATEMENT_MARKER = "ingested_event"
@@ -51,8 +56,9 @@ BATCH_ACTORS = 8
 BATCH_VERBS = (Verb.DODGE, Verb.STRIKE, Verb.PARRY, Verb.OBSERVE, Verb.SNEAK)
 BATCH_REPEATS = 5
 # One bulk ledger claim, one bulk actor_progress insert and lock, one bulk
-# verb_proficiency insert, lock, and upsert -- six, plus slack. Fixed: it is a
-# function of ingest's shape, not of how many pairs or events the batch holds.
+# verb_proficiency insert, lock, and upsert -- six, plus the three vital_credit
+# statements a batch that moves a pool adds, plus slack. Fixed: it is a function
+# of ingest's shape, not of how many pairs or events the batch holds.
 INGEST_STATEMENT_CEILING = 10
 
 
@@ -124,7 +130,7 @@ def _counter_value(verb: Verb, outcome: Outcome) -> float:
 class TestIngestEmptyBatch:
     @pytest.mark.asyncio
     async def test_empty_batch_is_a_no_op(self, session: AsyncSession) -> None:
-        deltas = await ingest(session, [])
+        deltas, _credited = await ingest(session, [])
 
         assert deltas == []
 
@@ -141,7 +147,7 @@ class TestIngestFirstEvent:
         event = make_event(actor=actor, verb=Verb.DODGE, outcome=Outcome.SUCCESS)
         expected_credit = use_count_delta(event)
 
-        deltas = await ingest(session, [event])
+        deltas, _credited = await ingest(session, [event])
 
         assert len(deltas) == 1
         delta = deltas[0]
@@ -185,8 +191,8 @@ class TestIngestAccumulates:
         first = make_event(actor=actor, verb=Verb.DODGE, t_ms=1000)
         second = make_event(actor=actor, verb=Verb.DODGE, t_ms=2000, ctx=make_ctx(hp_pct=25.0, telegraph_tier=1))
 
-        first_deltas = await ingest(session, [first])
-        second_deltas = await ingest(session, [second])
+        first_deltas, _credited = await ingest(session, [first])
+        second_deltas, _credited = await ingest(session, [second])
 
         second_credit = use_count_delta(second)
         expected_total = first_deltas[0].use_count + second_credit
@@ -212,8 +218,8 @@ class TestIngestAccumulates:
         success = make_event(actor=actor, verb=Verb.PARRY, outcome=Outcome.SUCCESS, t_ms=1000)
         failure = make_event(actor=actor, verb=Verb.PARRY, outcome=Outcome.FAIL, t_ms=2000)
 
-        after_success = await ingest(session, [success])
-        after_failure = await ingest(session, [failure])
+        after_success, _credited = await ingest(session, [success])
+        after_failure, _credited = await ingest(session, [failure])
 
         assert after_failure[0].credit > 0
         assert after_failure[0].use_count > after_success[0].use_count
@@ -228,7 +234,7 @@ class TestIngestAccumulates:
             make_event(actor=actor, verb=Verb.STRIKE, t_ms=2000),
         ]
 
-        deltas = await ingest(session, events)
+        deltas, _credited = await ingest(session, events)
 
         assert {delta.verb for delta in deltas} == {Verb.DODGE, Verb.STRIKE}
         assert await _row(session, actor, Verb.DODGE) is not None
@@ -262,8 +268,8 @@ class TestIngestIdempotency:
         actor = actor_factory()
         event = make_event(actor=actor, verb=Verb.DODGE)
 
-        first_deltas = await ingest(session, [event])
-        replay_deltas = await ingest(session, [event])
+        first_deltas, _credited = await ingest(session, [event])
+        replay_deltas, _credited = await ingest(session, [event])
 
         assert replay_deltas == []
 
@@ -284,7 +290,7 @@ class TestIngestIdempotency:
         actor = actor_factory()
         event = make_event(actor=actor, verb=Verb.DODGE)
 
-        deltas = await ingest(session, [event, event])
+        deltas, _credited = await ingest(session, [event, event])
 
         assert len(deltas) == 1
         row = await _row(session, actor, Verb.DODGE)
@@ -308,7 +314,7 @@ class TestIngestOrdering:
         later_success = make_event(actor=actor, verb=Verb.DODGE, t_ms=9000, outcome=Outcome.SUCCESS, ctx=ctx)
         earlier_fail = make_event(actor=actor, verb=Verb.DODGE, t_ms=1000, outcome=Outcome.FAIL, ctx=ctx)
 
-        deltas = await ingest(session, [later_success, earlier_fail])
+        deltas, _credited = await ingest(session, [later_success, earlier_fail])
 
         assert len(deltas) == 2
         assert deltas[0].credit == pytest.approx(use_count_delta(earlier_fail))
@@ -355,7 +361,7 @@ class TestIngestBatching:
         assert len({(one.actor, one.verb) for one in events}) == actor_count * len(verbs)
 
         with _capture_statements(engine) as log:
-            deltas = await ingest(session, events)
+            deltas, _credited = await ingest(session, events)
 
         assert len(deltas) == len(events)
         assert len(log.statements) <= INGEST_STATEMENT_CEILING, log.statements
@@ -383,7 +389,9 @@ class TestIngestConcurrentCredit:
         """
         actor = actor_factory()
         async with session_maker() as warmup_session:
-            warmup_deltas = await ingest(warmup_session, [make_event(actor=actor, verb=Verb.DODGE, t_ms=100)])
+            warmup_deltas, _credited = await ingest(
+                warmup_session, [make_event(actor=actor, verb=Verb.DODGE, t_ms=100)]
+            )
         baseline = warmup_deltas[0].use_count
 
         monkeypatch.setattr(credit_service, "_lock_actor_progress_rows", _unlocked_progress_rows)
@@ -444,7 +452,7 @@ class TestIngestDuplicateBatchTakesNoLock:
             await credit_service._lock_rows(holder_session, [(actor, Verb.DODGE)])
 
             with _capture_statements(engine) as log:
-                deltas = await asyncio.wait_for(
+                deltas, _credited = await asyncio.wait_for(
                     ingest(replay_session, [replayed]),
                     timeout=GATE_TIMEOUT_SECONDS,
                 )
@@ -487,7 +495,7 @@ class TestIngestLockOrdering:
         # Both rows are created and committed first, so the contention observed
         # below is the row lock rather than a first-writer INSERT race.
         async with session_maker() as warmup_session:
-            warmup_deltas = await ingest(
+            warmup_deltas, _credited = await ingest(
                 warmup_session,
                 [
                     make_event(actor=actor, verb=Verb.DODGE, t_ms=100),
@@ -520,7 +528,7 @@ class TestIngestLockOrdering:
             )
             try:
                 with _capture_statements(engine) as log:
-                    deltas_1, deltas_2 = await asyncio.wait_for(
+                    result_1, result_2 = await asyncio.wait_for(
                         asyncio.gather(ingest(session_1, batch_1), ingest(session_2, batch_2)),
                         timeout=GATE_TIMEOUT_SECONDS,
                     )
@@ -528,8 +536,8 @@ class TestIngestLockOrdering:
                 gate.remove_all()
 
         assert len(log.matching(PROFICIENCY_SELECT_MARKER)) == 2, log.statements
-        assert len(deltas_1) == 2
-        assert len(deltas_2) == 2
+        assert len(result_1[0]) == 2
+        assert len(result_2[0]) == 2
 
         async with session_maker() as verify_session:
             row_dodge = await _row(verify_session, actor, Verb.DODGE)
@@ -600,14 +608,14 @@ class TestIngestLedgerClaimOrdering:
                 gate.wrap(claim_events, pause_session=session_1, until=fired),
             )
             try:
-                deltas_1, deltas_2 = await asyncio.wait_for(
+                result_1, result_2 = await asyncio.wait_for(
                     asyncio.gather(ingest(session_1, batch_1), ingest(session_2, batch_2)),
                     timeout=GATE_TIMEOUT_SECONDS,
                 )
             finally:
                 gate.remove_all()
 
-        total_credited = len(deltas_1) + len(deltas_2)
+        total_credited = len(result_1[0]) + len(result_2[0])
         assert total_credited == 2
 
         # Whichever batch's claim wins for a given id is the only one credited;
@@ -743,7 +751,7 @@ class TestIngestFloorGenerationFailure:
         event = make_event(actor=actor, verb=Verb.DODGE, ctx=make_ctx(floor=6))
 
         with capture_logs(floor_service.LOGGER) as records:
-            deltas = await ingest(session, [event])
+            deltas, _credited = await ingest(session, [event])
 
         assert len(deltas) == 1
         assert deltas[0].credit == pytest.approx(use_count_delta(event))
@@ -891,3 +899,419 @@ class TestTopVerbsByUseCount:
         await self._row(session, mine, Verb.DODGE, 1.0)
 
         assert await credit_service.top_verbs_by_use_count(session, mine, 3) == [Verb.DODGE]
+
+
+async def _vital_row(session: AsyncSession, actor: str, kind: VitalKind) -> VitalCredit | None:
+    result = await session.execute(
+        select(VitalCredit).where(col(VitalCredit.actor) == actor, col(VitalCredit.kind) == kind)
+    )
+    row: VitalCredit | None = result.scalar_one_or_none()
+    return row
+
+
+def _vital_counter_value(kind: VitalKind) -> float:
+    try:
+        value: float = vital_credit_updates_total.labels(kind=kind.value)._value.get()
+    except AttributeError:  # pragma: no cover - prometheus_client always exposes _value
+        return 0.0
+    return value
+
+
+class TestIngestCreditsVitality:
+    """A2: vitality is damage taken and *survived*, read off the actor's own hp snapshots."""
+
+    @pytest.mark.asyncio
+    async def test_a_first_event_only_records_the_snapshot(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """There is no prior reading to subtract from, so nothing was survived yet."""
+        actor = actor_factory()
+
+        await ingest(session, [make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=80.0, floor=0))])
+
+        assert await _vital_row(session, actor, VitalKind.VITALITY) is None
+        progress = await _progress(session, actor)
+        assert progress is not None
+        assert progress.last_hp_pct == pytest.approx(80.0)
+
+    @pytest.mark.asyncio
+    async def test_damage_taken_and_survived_raises_vitality(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        events = [
+            make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+            make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+        ]
+
+        await ingest(session, events)
+
+        row = await _vital_row(session, actor, VitalKind.VITALITY)
+        assert row is not None
+        expected = vital_credit_delta(100.0, 60.0, Outcome.SUCCESS, require_survival=True)
+        assert row.use_count == pytest.approx(expected)
+        assert row.proficiency == pytest.approx(proficiency_from_use_count(expected))
+
+    @pytest.mark.asyncio
+    async def test_a_lethal_blow_credits_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Vitality is survival. A body that reached zero HP learned nothing from the blow."""
+        actor = actor_factory()
+        events = [
+            make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+            make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=0.0, floor=0)),
+        ]
+
+        await ingest(session, events)
+
+        assert await _vital_row(session, actor, VitalKind.VITALITY) is None
+
+    @pytest.mark.asyncio
+    async def test_a_failed_outcome_still_credits_a_nonzero_share(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        events = [
+            make_event(actor=actor, t_ms=1000, outcome=Outcome.FAIL, ctx=make_ctx(hp_pct=100.0, floor=0)),
+            make_event(actor=actor, t_ms=2000, outcome=Outcome.FAIL, ctx=make_ctx(hp_pct=60.0, floor=0)),
+        ]
+
+        await ingest(session, events)
+
+        row = await _vital_row(session, actor, VitalKind.VITALITY)
+        assert row is not None
+        assert row.use_count > 0.0
+        assert row.use_count == pytest.approx(vital_credit_delta(100.0, 60.0, Outcome.FAIL, require_survival=True))
+
+    @pytest.mark.asyncio
+    async def test_healing_between_events_credits_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        events = [
+            make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=40.0, floor=0)),
+            make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=95.0, floor=0)),
+        ]
+
+        await ingest(session, events)
+
+        assert await _vital_row(session, actor, VitalKind.VITALITY) is None
+
+
+class TestIngestCreditsResolve:
+    """A2: resolve is will damage dealt *or* taken, so one exchange credits both sides."""
+
+    @pytest.mark.asyncio
+    async def test_a_social_exchange_credits_both_the_actor_and_the_target(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor, target = actor_factory(), actor_factory()
+        events = [
+            make_event(
+                actor=actor,
+                target=target,
+                verb=Verb.INTIMIDATE,
+                t_ms=1000,
+                ctx=make_ctx(target_will_pct=100.0, floor=0),
+            ),
+            make_event(
+                actor=actor,
+                target=target,
+                verb=Verb.INTIMIDATE,
+                t_ms=2000,
+                ctx=make_ctx(target_will_pct=55.0, floor=0),
+            ),
+        ]
+
+        await ingest(session, events)
+
+        expected = vital_credit_delta(100.0, 55.0, Outcome.SUCCESS, require_survival=False)
+        actor_row = await _vital_row(session, actor, VitalKind.RESOLVE)
+        target_row = await _vital_row(session, target, VitalKind.RESOLVE)
+        assert actor_row is not None
+        assert target_row is not None
+        assert actor_row.use_count == pytest.approx(expected)
+        assert target_row.use_count == pytest.approx(expected)
+
+    @pytest.mark.asyncio
+    async def test_a_will_broken_outright_still_credits(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Unlike vitality, resolve has no survival gate -- a will driven to zero is the exchange."""
+        actor, target = actor_factory(), actor_factory()
+        events = [
+            make_event(
+                actor=actor, target=target, verb=Verb.PERSUADE, t_ms=1000, ctx=make_ctx(target_will_pct=100.0, floor=0)
+            ),
+            make_event(
+                actor=actor, target=target, verb=Verb.PERSUADE, t_ms=2000, ctx=make_ctx(target_will_pct=0.0, floor=0)
+            ),
+        ]
+
+        await ingest(session, events)
+
+        row = await _vital_row(session, target, VitalKind.RESOLVE)
+        assert row is not None
+        assert row.use_count > 0.0
+
+    @pytest.mark.asyncio
+    async def test_a_target_that_never_acts_still_gets_its_own_rows(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """The widened lock set exists for exactly this body: it is only ever a ``target``."""
+        actor, target = actor_factory(), actor_factory()
+        events = [
+            make_event(
+                actor=actor, target=target, verb=Verb.SOOTHE, t_ms=1000, ctx=make_ctx(target_will_pct=90.0, floor=0)
+            ),
+            make_event(
+                actor=actor, target=target, verb=Verb.SOOTHE, t_ms=2000, ctx=make_ctx(target_will_pct=30.0, floor=0)
+            ),
+        ]
+
+        await ingest(session, events)
+
+        assert await _progress(session, target) is not None
+        assert await _vital_row(session, target, VitalKind.RESOLVE) is not None
+        assert await _vital_row(session, target, VitalKind.VITALITY) is None
+
+    @pytest.mark.asyncio
+    async def test_an_event_with_no_will_reading_credits_no_resolve(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor, target = actor_factory(), actor_factory()
+        events = [
+            make_event(actor=actor, target=target, t_ms=1000, ctx=make_ctx(target_will_pct=100.0, floor=0)),
+            make_event(actor=actor, target=target, t_ms=2000, ctx=make_ctx(target_will_pct=None, floor=0)),
+        ]
+
+        await ingest(session, events)
+
+        assert await _vital_row(session, actor, VitalKind.RESOLVE) is None
+        assert await _vital_row(session, target, VitalKind.RESOLVE) is None
+
+
+class TestIngestVitalIdempotency:
+    @pytest.mark.asyncio
+    async def test_a_replayed_event_credits_vitals_exactly_once(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Vitals ride the same ``_claim_events`` ledger verb proficiency does."""
+        actor = actor_factory()
+        first = make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0))
+        second = make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0))
+
+        await ingest(session, [first, second])
+        row = await _vital_row(session, actor, VitalKind.VITALITY)
+        assert row is not None
+        after_first_pass = row.use_count
+
+        await ingest(session, [first, second])
+
+        await session.refresh(row)
+        assert row.use_count == pytest.approx(after_first_pass)
+
+
+class TestIngestVitalLocking:
+    @pytest.mark.asyncio
+    async def test_one_lock_batch_per_table_covers_the_actor_and_the_target(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        count_for_update_statements: ForUpdateCounter,
+    ) -> None:
+        """Three batched locks -- actor_progress, vital_credit, verb_proficiency -- never an N+1.
+
+        ``floor=0`` holds every actor at their starting depth, so the
+        post-commit floor fan-out contributes no locks of its own.
+        """
+        actor, target = actor_factory(), actor_factory()
+        events = [
+            make_event(
+                actor=actor,
+                target=target,
+                verb=Verb.DECEIVE,
+                t_ms=1000,
+                ctx=make_ctx(target_will_pct=100.0, hp_pct=100.0, floor=0),
+            ),
+            make_event(
+                actor=actor,
+                target=target,
+                verb=Verb.DECEIVE,
+                t_ms=2000,
+                ctx=make_ctx(target_will_pct=40.0, hp_pct=70.0, floor=0),
+            ),
+        ]
+
+        await ingest(session, events)
+
+        assert count_for_update_statements.count == 3
+        assert await _progress(session, actor) is not None
+        assert await _progress(session, target) is not None
+
+
+class TestIngestVitalCreditedActors:
+    """``ingest``'s widened return: who the caller must mark a growth frame due for."""
+
+    @pytest.mark.asyncio
+    async def test_it_names_exactly_the_actors_whose_vitals_moved(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor, target = actor_factory(), actor_factory()
+        events = [
+            make_event(
+                actor=actor,
+                target=target,
+                verb=Verb.INTIMIDATE,
+                t_ms=1000,
+                ctx=make_ctx(target_will_pct=100.0, floor=0),
+            ),
+            make_event(
+                actor=actor,
+                target=target,
+                verb=Verb.INTIMIDATE,
+                t_ms=2000,
+                ctx=make_ctx(target_will_pct=20.0, floor=0),
+            ),
+        ]
+
+        _deltas, credited = await ingest(session, events)
+
+        assert credited == {actor, target}
+
+    @pytest.mark.asyncio
+    async def test_a_batch_that_credits_only_verb_proficiency_names_nobody(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Deliberately not ``{delta.actor for delta in deltas}``: that fires on every event."""
+        actor = actor_factory()
+
+        deltas, credited = await ingest(session, [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=0))])
+
+        assert len(deltas) == 1
+        assert credited == set()
+
+
+class TestIngestVitalMetrics:
+    @pytest.mark.asyncio
+    async def test_the_counter_increments_once_per_credited_vitals_delta(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        before = _vital_counter_value(VitalKind.VITALITY)
+
+        await ingest(
+            session,
+            [
+                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+            ],
+        )
+
+        assert _vital_counter_value(VitalKind.VITALITY) == pytest.approx(before + 1)
+
+
+class TestGetVitals:
+    """Adopted Assumption 4: ``vitals`` rides a frame iff the actor has any vital credit."""
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_vital_credit_has_no_vitals(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        assert await credit_service.get_vitals(session, actor_factory()) is None
+
+    @pytest.mark.asyncio
+    async def test_it_maps_vitality_resolve_and_dex_onto_the_three_pools(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await ingest(
+            session,
+            [
+                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+            ],
+        )
+
+        vitals = await credit_service.get_vitals(session, actor)
+
+        assert vitals is not None
+        vitality = await _vital_row(session, actor, VitalKind.VITALITY)
+        assert vitality is not None
+        assert vitals.hp_max_bonus == pytest.approx(hp_max_bonus(vitality.proficiency))
+        assert vitals.will_max_bonus == 0.0
+        dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
+        assert vitals.mana_max_bonus == pytest.approx(mana_max_bonus(dex))
+
+
+class TestGetLastSeenFloor:
+    @pytest.mark.asyncio
+    async def test_an_unknown_actor_reads_zero(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        assert await credit_service.get_last_seen_floor(session, actor_factory()) == 0
+
+    @pytest.mark.asyncio
+    async def test_it_reads_the_actors_recorded_depth(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await ingest(session, [make_event(actor=actor, ctx=make_ctx(floor=4))])
+
+        assert await credit_service.get_last_seen_floor(session, actor) == 4
+
+
+class TestDecayVitalsBy:
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_rows_decays_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        decayed = await credit_service.decay_vitals_by(session, actor_factory(), 10.0)
+
+        assert decayed == {VitalKind.VITALITY: 0.0, VitalKind.RESOLVE: 0.0}
+
+    @pytest.mark.asyncio
+    async def test_it_subtracts_from_every_kind_the_actor_holds(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        session.add(VitalCredit(actor=actor, kind=VitalKind.VITALITY, use_count=0.0, proficiency=40.0))
+        await session.commit()
+
+        decayed = await credit_service.decay_vitals_by(session, actor, 15.0)
+        await session.commit()
+
+        assert decayed[VitalKind.VITALITY] == pytest.approx(15.0)
+        assert decayed[VitalKind.RESOLVE] == 0.0
+        row = await _vital_row(session, actor, VitalKind.VITALITY)
+        assert row is not None
+        assert row.proficiency == pytest.approx(25.0)
+        assert row.use_count == pytest.approx(use_count_from_proficiency(25.0))
+
+    @pytest.mark.asyncio
+    async def test_it_reports_what_it_actually_took_when_the_row_runs_out(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        session.add(VitalCredit(actor=actor, kind=VitalKind.RESOLVE, use_count=0.0, proficiency=5.0))
+        await session.commit()
+
+        decayed = await credit_service.decay_vitals_by(session, actor, 20.0)
+        await session.commit()
+
+        assert decayed[VitalKind.RESOLVE] == pytest.approx(5.0)
+        row = await _vital_row(session, actor, VitalKind.RESOLVE)
+        assert row is not None
+        assert row.proficiency == 0.0
+
+    @pytest.mark.asyncio
+    async def test_it_creates_no_row_for_a_kind_the_actor_has_never_earned(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Decay must not mint the very row ``get_vitals`` uses to decide there is growth to send."""
+        actor = actor_factory()
+
+        await credit_service.decay_vitals_by(session, actor, 10.0)
+        await session.commit()
+
+        assert await _vital_row(session, actor, VitalKind.VITALITY) is None
+        assert await credit_service.get_vitals(session, actor) is None

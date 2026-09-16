@@ -6,31 +6,48 @@ the ordering, the idempotency ledger, the row locks, and the writes.
 Ingest also advances each actor's recorded depth, which is what tells the
 oracle to build the floor below (D-FLOOR). That generation runs *after* the
 commit, in its own session, so a floor that fails to build cannot roll back
-the credit the player already earned. Two tables are now locked in one
+the credit the player already earned. Three tables are now locked in one
 transaction, so ``db/LOCK_ORDER.md`` fixes the order between them.
+
+Verb proficiency is not the only thing an event credits. A2 adds the two pools
+a body grows by using it -- vitality from damage survived, resolve from will
+traded -- read off successive events rather than off one, which is why
+``actor_progress`` carries a snapshot of each and why a target that never acts
+still gets its row locked.
 """
 
 from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import col
+from sqlmodel import SQLModel, col
 
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.link_message import Vitals
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.core.metrics import verb_proficiency_updates_total
+from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
 from isekai_oracle.db import session as db_session
-from isekai_oracle.domain.credit import proficiency_from_use_count, use_count_delta
+from isekai_oracle.domain.credit import (
+    attribute_means,
+    proficiency_from_use_count,
+    use_count_delta,
+    use_count_from_proficiency,
+)
+from isekai_oracle.domain.vitals import hp_max_bonus, mana_max_bonus, vital_credit_delta, will_max_bonus
 from isekai_oracle.floors.service import on_floor_entered
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta, VerbProficiency
+from isekai_oracle.models.vital_credit import VitalCredit, VitalCreditDelta, VitalKind
 
 LOGGER = logging.getLogger(__name__)
 
@@ -48,47 +65,129 @@ def _group_by_actor(events: list[Event]) -> dict[str, list[Event]]:
     return {actor: sorted(actor_events, key=lambda event: event.t_ms) for actor, actor_events in grouped.items()}
 
 
-async def _lock_rows(session: AsyncSession, pairs: list[tuple[str, Verb]]) -> dict[tuple[str, Verb], VerbProficiency]:
-    """Lock every ``(actor, verb)`` row in ``pairs``, sorted internally, in two statements.
+async def _claim_and_lock_rows[ModelT: SQLModel, KeyT](
+    session: AsyncSession,
+    model: type[ModelT],
+    key_field: str,
+    pairs: list[tuple[str, KeyT]],
+    row_default: Callable[[str, KeyT], dict[str, Any]],
+) -> dict[tuple[str, KeyT], ModelT]:
+    """Claim-then-lock every ``(actor, <key_field>)`` row in ``pairs``, sorted internally, in two statements.
 
-    The insert is the same claim idiom as the ledger: it settles the first-write
-    race so the following select is guaranteed a row to lock. Holding those
-    locks for the read-modify-write is what keeps two ingest paths (a live
-    stream and a backfill, say) from losing one another's ``use_count``
-    increment.
+    Shared by ``_lock_rows`` (``verb_proficiency``) and ``_lock_vital_rows``
+    (``vital_credit``) -- same model, same key column name, and same
+    row-default dict, differing only by the actual model class. The same
+    claim-then-lock idiom as ``db/locking.py``'s ``lock_or_create_rows``, but
+    batched into one insert and one select per call instead of one per key --
+    ``credit_service`` predates that module and keeps its own copy for that
+    reason (see that module's docstring). Field names are read dynamically off
+    ``model``/each row (mirroring ``lock_or_create_rows``'s own
+    ``getattr(model, field)``) so the same helper works for both key columns
+    without a literal attribute name baked in.
+
+    The insert is the same claim idiom as the ledger: it settles the
+    first-write race so the following select is guaranteed a row to lock.
+    Holding those locks for the read-modify-write is what keeps two ingest
+    paths (a live stream and a backfill, say) from losing one another's
+    ``use_count`` increment.
 
     Sorting inside the function (mirroring ``_claim_events``) means any
     caller, present or future, gets the deadlock-safety guarantee regardless
     of what order it passes ``pairs`` in: two concurrent ``ingest`` batches
     that both lock through this function can never form the circular wait a
-    Postgres deadlock needs. The order is now the select's ``ORDER BY``, which
+    Postgres deadlock needs. The order is the select's ``ORDER BY``, which
     Postgres locks rows in, rather than a Python loop -- so the guarantee
     survives the batching that removed the per-pair round trip.
+
+    Deliberately not ``_lock_existing_vital_rows``: that one locks without
+    claiming, which is right for decay and would be wrong here.
     """
     if not pairs:
         # values([]) compiles to INSERT ... DEFAULT VALUES, a real one-row
         # insert of column defaults, so an empty batch cannot be left to the
         # statement to no-op.
         return {}
-    sorted_pairs = sorted(pairs, key=lambda pair: (pair[0], pair[1].value))
+    sorted_pairs = sorted(pairs, key=lambda pair: (pair[0], str(pair[1])))
+    fields = ("actor", key_field)
+    columns = [getattr(model, field) for field in fields]
     await session.execute(
-        pg_insert(VerbProficiency)
-        .values(
-            [
-                {"actor": actor, "verb": verb, "use_count": 0.0, "proficiency": proficiency_from_use_count(0.0)}
-                for actor, verb in sorted_pairs
-            ]
-        )
-        .on_conflict_do_nothing(index_elements=["actor", "verb"])
+        pg_insert(model)
+        .values([row_default(actor, key) for actor, key in sorted_pairs])
+        .on_conflict_do_nothing(index_elements=list(fields))
     )
     result = await session.execute(
-        select(VerbProficiency)
-        .where(tuple_(col(VerbProficiency.actor), col(VerbProficiency.verb)).in_(sorted_pairs))
-        .order_by(col(VerbProficiency.actor), col(VerbProficiency.verb))
+        select(model)
+        .where(tuple_(*columns).in_(sorted_pairs))
+        .order_by(*columns)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    return {(row.actor, row.verb): row for row in result.scalars().all()}
+    locked: dict[tuple[str, KeyT], ModelT] = {}
+    for row in result.scalars().all():
+        actor, key = (getattr(row, field) for field in fields)
+        locked[(actor, key)] = row
+    return locked
+
+
+async def _lock_rows(session: AsyncSession, pairs: list[tuple[str, Verb]]) -> dict[tuple[str, Verb], VerbProficiency]:
+    """Lock every ``(actor, verb)`` row in ``pairs``, via the shared claim-then-lock helper.
+
+    See ``_claim_and_lock_rows`` for the idiom and the deadlock-safety
+    reasoning; this only binds it to ``VerbProficiency``.
+    """
+    return await _claim_and_lock_rows(
+        session,
+        VerbProficiency,
+        "verb",
+        pairs,
+        row_default=lambda actor, verb: {
+            "actor": actor,
+            "verb": verb,
+            "use_count": 0.0,
+            "proficiency": proficiency_from_use_count(0.0),
+        },
+    )
+
+
+async def _lock_vital_rows(
+    session: AsyncSession, pairs: list[tuple[str, VitalKind]]
+) -> dict[tuple[str, VitalKind], VitalCredit]:
+    """Lock every ``(actor, kind)`` row in ``pairs``, via the shared claim-then-lock helper.
+
+    Taken after ``actor_progress`` and before ``verb_proficiency``, per
+    ``db/LOCK_ORDER.md``. See ``_claim_and_lock_rows`` for the idiom.
+    """
+    return await _claim_and_lock_rows(
+        session,
+        VitalCredit,
+        "kind",
+        pairs,
+        row_default=lambda actor, kind: {
+            "actor": actor,
+            "kind": kind,
+            "use_count": 0.0,
+            "proficiency": proficiency_from_use_count(0.0),
+        },
+    )
+
+
+async def _lock_existing_vital_rows(session: AsyncSession, actor: str) -> dict[VitalKind, VitalCredit]:
+    """Lock whatever vital rows ``actor`` already holds, creating none.
+
+    Deliberately not ``_lock_vital_rows``: that one claims a row before locking
+    it, which is right for crediting and wrong for decay. ``get_vitals`` decides
+    an actor has growth worth sending by the *existence* of a row, so a decay
+    that minted an empty one would start sending a zero-bonus refresh frame to a
+    body that has never earned anything.
+    """
+    result = await session.execute(
+        select(VitalCredit)
+        .where(col(VitalCredit.actor) == actor)
+        .order_by(col(VitalCredit.kind))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return {row.kind: row for row in result.scalars().all()}
 
 
 async def _select_actor_progress_rows(
@@ -211,7 +310,141 @@ def _credit_event(event: Event, use_count: float) -> ProficiencyDelta:
     )
 
 
-async def ingest(session: AsyncSession, events: list[Event]) -> list[ProficiencyDelta]:
+@dataclass(frozen=True, slots=True)
+class _VitalCreditEntry:
+    """One event's weighted contribution to one actor's pool, before the running total is known."""
+
+    actor: str
+    kind: VitalKind
+    credit: float
+    event_id: str
+
+
+def _vital_credit_entries(progress_rows: dict[str, ActorProgress], events: list[Event]) -> list[_VitalCreditEntry]:
+    """Read pool *movements* off successive events, advancing each actor's snapshots.
+
+    Vitality and resolve are differences, not readings, so the first event an
+    actor is ever credited for has nothing to subtract from and only records
+    where the pools stood. That is why ``last_hp_pct`` and
+    ``last_target_will_pct`` are nullable and why a ``None`` prior credits
+    nothing rather than being read as a full pool.
+
+    Resolve lands on both sides of one exchange -- the actor dealt the will
+    damage and the target took it -- which is what puts targets in the locked
+    actor set even when they never act. Vitality does not: only the acting body
+    reports its own HP.
+
+    The snapshots move through local dicts and are written back at the end, so
+    the walk is a pure function of what the locked rows said when it started.
+    """
+    last_hp = {actor: row.last_hp_pct for actor, row in progress_rows.items()}
+    last_will = {actor: row.last_target_will_pct for actor, row in progress_rows.items()}
+    entries: list[_VitalCreditEntry] = []
+
+    for event in events:
+        prior_hp = last_hp.get(event.actor)
+        if prior_hp is not None:
+            credit = vital_credit_delta(prior_hp, event.ctx.hp_pct, event.outcome, require_survival=True)
+            if credit > 0.0:
+                entries.append(_VitalCreditEntry(event.actor, VitalKind.VITALITY, credit, event.id))
+        last_hp[event.actor] = event.ctx.hp_pct
+
+        will = event.ctx.target_will_pct
+        if will is None:
+            continue
+        prior_will = last_will.get(event.actor)
+        if prior_will is not None:
+            credit = vital_credit_delta(prior_will, will, event.outcome, require_survival=False)
+            if credit > 0.0:
+                entries.append(_VitalCreditEntry(event.actor, VitalKind.RESOLVE, credit, event.id))
+                if event.target is not None:
+                    entries.append(_VitalCreditEntry(event.target, VitalKind.RESOLVE, credit, event.id))
+        last_will[event.actor] = will
+
+    for actor, row in progress_rows.items():
+        row.last_hp_pct = last_hp[actor]
+        row.last_target_will_pct = last_will[actor]
+    return entries
+
+
+def _credit_vital_event(entry: _VitalCreditEntry, use_count: float) -> VitalCreditDelta:
+    """Snapshot one entry against the running total it applies to, mirroring ``_credit_event``."""
+    total = use_count + entry.credit
+    return VitalCreditDelta(
+        actor=entry.actor,
+        kind=entry.kind,
+        event_id=entry.event_id,
+        use_count=total,
+        proficiency=proficiency_from_use_count(total),
+        credit=entry.credit,
+    )
+
+
+async def _upsert_and_expire[ModelT: SQLModel, KeyT](
+    session: AsyncSession,
+    model: type[ModelT],
+    key_field: str,
+    running: dict[tuple[str, KeyT], float],
+    locked_rows: dict[tuple[str, KeyT], ModelT],
+) -> None:
+    """Bulk-upsert every ``(actor, <key_field>)`` running total and expire the rows it wrote.
+
+    Shared by the ``verb_proficiency`` write in ``ingest`` and
+    ``_write_vital_credit``: the running totals live in a dict rather than on
+    the ORM instances, so one bulk ``on_conflict_do_update`` statement lands
+    instead of one write per row. Only the locked rows this statement actually
+    wrote are expired -- ``session.expire_all()`` would also stale the
+    ``ActorProgress`` instances a caller still holds, and a later same-session
+    touch of one of those would need a lazy refresh an ``AsyncSession`` cannot
+    service synchronously.
+    """
+    if not running:
+        return
+    upsert = pg_insert(model).values(
+        [
+            {
+                "actor": actor,
+                key_field: key,
+                "use_count": use_count,
+                "proficiency": proficiency_from_use_count(use_count),
+            }
+            for (actor, key), use_count in running.items()
+        ]
+    )
+    await session.execute(
+        upsert.on_conflict_do_update(
+            index_elements=["actor", key_field],
+            set_={"use_count": upsert.excluded.use_count, "proficiency": upsert.excluded.proficiency},
+        )
+    )
+    for row in locked_rows.values():
+        session.expire(row)
+
+
+async def _write_vital_credit(
+    session: AsyncSession,
+    locked_rows: dict[tuple[str, VitalKind], VitalCredit],
+    entries: list[_VitalCreditEntry],
+) -> list[VitalCreditDelta]:
+    """Fold every entry into its row's running total and write the lot in one upsert.
+
+    The same shape ``ingest`` uses for ``verb_proficiency``, via
+    ``_upsert_and_expire``: the running totals live in a dict rather than on
+    the ORM instances, so one bulk statement lands instead of one per row.
+    """
+    running = {key: row.use_count for key, row in locked_rows.items()}
+    deltas: list[VitalCreditDelta] = []
+    for entry in entries:
+        key = (entry.actor, entry.kind)
+        delta = _credit_vital_event(entry, running[key])
+        running[key] = delta.use_count
+        deltas.append(delta)
+
+    await _upsert_and_expire(session, VitalCredit, "kind", running, locked_rows)
+    return deltas
+
+
+async def ingest(session: AsyncSession, events: list[Event]) -> tuple[list[ProficiencyDelta], set[str]]:
     """Credit a batch of events to per-actor, per-verb proficiency.
 
     Idempotent on ``event.id``: a replayed event is skipped entirely, credits
@@ -235,10 +468,19 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
     all-duplicate batch (a pure backfill replay) takes zero row locks, instead
     of locking every pair in the input only to credit none of them.
 
-    Each surviving actor's ``actor_progress`` row is locked first, ahead of
-    ``verb_proficiency``, per ``db/LOCK_ORDER.md``. Any actor whose depth
-    increased triggers generation of the floor below — after the commit, in a
-    separate session, and never raising into this function's return.
+    Each surviving actor's ``actor_progress`` row is locked first, then
+    ``vital_credit``, then ``verb_proficiency``, per ``db/LOCK_ORDER.md``. The
+    progress lock covers every event *target* as well as every actor: resolve
+    credits both sides of one exchange, and a target that never acts would
+    otherwise have its row written unlocked. Any actor whose depth increased
+    triggers generation of the floor below — after the commit, in a separate
+    session, and never raising into this function's return.
+
+    The second element of the return names every actor whose ``vital_credit``
+    row this call moved, which is what lets the link owe that body a growth
+    frame. Deliberately narrower than the set of credited actors: verb credit
+    fires on every event, so keying delivery off it would defeat "growth since
+    the last frame" entirely.
     """
     deltas: list[ProficiencyDelta] = []
     skipped_duplicates = 0
@@ -255,7 +497,13 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
             seen_ids.add(event.id)
             surviving.append(event)
 
-    progress_rows = await _lock_actor_progress_rows(session, {event.actor for event in surviving})
+    touched_actors = {event.actor for event in surviving} | {
+        event.target for event in surviving if event.target is not None
+    }
+    progress_rows = await _lock_actor_progress_rows(session, touched_actors)
+    vital_entries = _vital_credit_entries(progress_rows, surviving)
+    vital_pairs = list({(entry.actor, entry.kind) for entry in vital_entries})
+    locked_vital_rows = await _lock_vital_rows(session, vital_pairs)
     pairs = list({(event.actor, event.verb) for event in surviving})
     locked_rows = await _lock_rows(session, pairs)
 
@@ -266,32 +514,11 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
         running[key] = delta.use_count
         deltas.append(delta)
 
+    vital_deltas = await _write_vital_credit(session, locked_vital_rows, vital_entries)
+
     reached = _advance_progress(progress_rows, surviving)
 
-    if pairs:
-        upsert = pg_insert(VerbProficiency).values(
-            [
-                {
-                    "actor": actor,
-                    "verb": verb,
-                    "use_count": running[(actor, verb)],
-                    "proficiency": proficiency_from_use_count(running[(actor, verb)]),
-                }
-                for actor, verb in pairs
-            ]
-        )
-        await session.execute(
-            upsert.on_conflict_do_update(
-                index_elements=["actor", "verb"],
-                set_={"use_count": upsert.excluded.use_count, "proficiency": upsert.excluded.proficiency},
-            )
-        )
-        # Only the rows this statement wrote. expire_all() would also expire the
-        # ActorProgress instances in progress_rows, and a later same-session
-        # touch of one of those would need a lazy refresh AsyncSession cannot
-        # service synchronously.
-        for row in locked_rows.values():
-            session.expire(row)
+    await _upsert_and_expire(session, VerbProficiency, "verb", running, locked_rows)
 
     await session.commit()
 
@@ -301,6 +528,8 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
     # a counter incremented for a write that then rolls back is a lie.
     for event in surviving:
         verb_proficiency_updates_total.labels(verb=event.verb.value, outcome=event.outcome.value).inc()
+    for vital_delta in vital_deltas:
+        vital_credit_updates_total.labels(kind=vital_delta.kind.value).inc()
 
     LOGGER.info(
         "proficiency_ingested",
@@ -309,11 +538,12 @@ async def ingest(session: AsyncSession, events: list[Event]) -> list[Proficiency
             "actor": sorted({event.actor for event in events}),
             "events": len(events),
             "updated_rows": len(deltas),
+            "vital_updated_rows": len(vital_deltas),
             "skipped_duplicates": skipped_duplicates,
         },
     )
 
-    return deltas
+    return deltas, {vital_delta.actor for vital_delta in vital_deltas}
 
 
 async def get_verb_proficiencies(session: AsyncSession, actor: str) -> dict[Verb, float]:
@@ -324,6 +554,71 @@ async def get_verb_proficiencies(session: AsyncSession, actor: str) -> dict[Verb
     """
     result = await session.execute(select(VerbProficiency).where(col(VerbProficiency.actor) == actor))
     return {row.verb: row.proficiency for row in result.scalars().all()}
+
+
+async def get_vitals(session: AsyncSession, actor: str) -> Vitals | None:
+    """The three grown pools for one actor, or ``None`` when there is no growth to report.
+
+    ``None`` means the actor holds no ``vital_credit`` row at all, which is the
+    one gate deciding whether a refresh frame carries ``vitals``. A zero bonus
+    and an unreported one are different answers on this contract, and this is
+    where the difference is decided -- once, for both the in-session path and
+    the reconnect resend, so the two cannot disagree about what "has growth"
+    means.
+
+    ``mana_max_bonus`` is read off the derived ``dex`` attribute rather than a
+    stored pool, so it rides along with whatever the other two report rather
+    than justifying a row of its own.
+    """
+    result = await session.execute(select(VitalCredit).where(col(VitalCredit.actor) == actor))
+    rows = {row.kind: row.proficiency for row in result.scalars().all()}
+    if not rows:
+        return None
+    dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
+    return Vitals(
+        hp_max_bonus=hp_max_bonus(rows.get(VitalKind.VITALITY, 0.0)),
+        will_max_bonus=will_max_bonus(rows.get(VitalKind.RESOLVE, 0.0)),
+        mana_max_bonus=mana_max_bonus(dex),
+    )
+
+
+async def get_last_seen_floor(session: AsyncSession, actor: str) -> int:
+    """How deep the actor has been, or 0 for one the oracle has never credited.
+
+    The floor any actor-scoped growth frame carries. In a descent-only game
+    "deepest ever" and "where the last credited event happened" are the same
+    value, so this needs no column of its own.
+    """
+    result = await session.execute(select(ActorProgress.last_seen_floor).where(col(ActorProgress.actor) == actor))
+    floor = result.scalar_one_or_none()
+    return 0 if floor is None else int(floor)
+
+
+async def decay_vitals_by(session: AsyncSession, actor: str, amount: float) -> dict[VitalKind, float]:
+    """Take ``amount`` off each vital pool the actor holds, reporting what was actually taken.
+
+    Neither commits nor rolls back: this runs inside ``skill_service``'s decay
+    transaction so the body and the tree settle one death together, and it takes
+    its rank-2 lock before that caller reaches ``skills`` at rank 6.
+
+    The returned figure is the real subtraction, floor-clamped -- a pool with
+    five points left absorbs five of a twenty-point debt, not twenty -- which is
+    what the caller's log line reports. A kind the actor has never earned reads
+    0.0 and gains no row.
+    """
+    rows = await _lock_existing_vital_rows(session, actor)
+    taken: dict[VitalKind, float] = {}
+    for kind in VitalKind:
+        row = rows.get(kind)
+        if row is None:
+            taken[kind] = 0.0
+            continue
+        taken[kind] = min(amount, row.proficiency)
+        row.proficiency = max(row.proficiency - amount, 0.0)
+        # The inverse curve, not a matching subtraction from use_count: the two
+        # fields are one point on one curve, the way skill_service keeps them.
+        row.use_count = use_count_from_proficiency(row.proficiency)
+    return taken
 
 
 async def top_verbs_by_use_count(session: AsyncSession, actor: str, limit: int) -> list[Verb]:

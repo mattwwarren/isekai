@@ -31,11 +31,25 @@ from isekai_oracle.contract.skill import Skill
 Seq = Annotated[int, Field(ge=1)]
 
 
+MAX_HELLO_ACTORS = 8
+
+
 class HelloPayload(ContractModel):
-    """``last_ack`` is the highest seq the sender has applied from the *other* direction."""
+    """``last_ack`` is the highest seq the sender has applied from the *other* direction.
+
+    ``actors`` names the bodies the connecting client hosts, which is what
+    scopes the oracle's resend of persisted growth on a reconnect. Absent and
+    empty are one answer -- "send me no growth" -- so they collapse to one
+    Python value here, the way ``Event.skills_fired`` already does. A listen
+    server naming three bodies gets three bodies' growth and nothing else; the
+    oracle never scans for who might be interested. Capped at
+    ``MAX_HELLO_ACTORS``, a listen server's practical body count -- each named
+    actor costs about 3 queries on hello, so the worst case stays around 24.
+    """
 
     world: NonEmptyStr
     last_ack: Annotated[int, Field(ge=0)]
+    actors: Annotated[list[NonEmptyStr], Field(max_length=MAX_HELLO_ACTORS)] = Field(default_factory=list)
 
 
 class AckPayload(ContractModel):
@@ -138,13 +152,27 @@ class RefreshPayload(ContractModel):
     the player, or a backlash that has befallen them, which no document the game
     could ask for would carry. All four are absent on a refresh that carries no
     growth, which is every refresh the floor path sends.
+
+    ``actor`` says whose growth it is, and is required whenever any of those
+    four is present -- the same reason ``grant`` carries one. A floor is a
+    place and needs no owner, but a listen server can hold several player
+    bodies, so growth that named none would be applied to a guess.
     """
 
     floor: Annotated[int, Field(ge=0)]
+    actor: NonEmptyStr | None = None
     vitals: Vitals | None = None
     verbs: dict[Verb, VerbModifier] | None = None
     attributes: Attributes | None = None
     backlashes: list[Backlash] | None = None
+
+    @model_validator(mode="after")
+    def _growth_requires_actor(self) -> RefreshPayload:
+        growth = (self.vitals, self.verbs, self.attributes, self.backlashes)
+        if any(field is not None for field in growth) and self.actor is None:
+            msg = "a refresh carrying vitals, verbs, attributes or backlashes names the actor they grew on"
+            raise ValueError(msg)
+        return self
 
 
 MAX_OFFER_CANDIDATES = 3

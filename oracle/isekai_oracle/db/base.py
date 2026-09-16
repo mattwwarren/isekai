@@ -23,6 +23,7 @@ from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.user import User
 from isekai_oracle.models.verb_proficiency import VerbProficiency
+from isekai_oracle.models.vital_credit import VitalCredit
 
 __all__ = [
     "ActivityLog",
@@ -45,4 +46,5 @@ __all__ = [
     "Organization",
     "User",
     "VerbProficiency",
+    "VitalCredit",
 ]

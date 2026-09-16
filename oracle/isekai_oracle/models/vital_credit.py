@@ -1,0 +1,75 @@
+"""Per-actor vitality and resolve: the persisted side of RFC 0004 A2 (#185).
+
+One row per ``(actor, kind)``, the direct structural sibling of
+``verb_proficiency``. A separate table rather than two more members on
+``Verb``: D-VERBS fixes the verbs at thirteen and the whole engine reads that
+enum as closed, so smuggling two non-verbs into that column would quietly widen
+a contract the game validates against.
+
+``actor`` is the opaque contract-side id, not an ``app_user`` foreign key, for
+``verb_proficiency``'s reason: players and NPCs share one namespace and neither
+has a row to reference. Crediting is symmetric across actor kinds (D-MANA), so
+a hostile earns these rows exactly as a player does; how long an ephemeral
+hostile's rows are kept is a retention question, filed as #210.
+"""
+
+from __future__ import annotations
+
+import enum
+
+import sqlalchemy as sa
+from sqlmodel import Field, SQLModel
+
+from isekai_oracle.domain.credit import proficiency_from_use_count
+from isekai_oracle.models.base import TimestampedTable
+
+
+class VitalKind(enum.StrEnum):
+    """The two pools credit grows directly. Mana is derived, so it has no member here."""
+
+    VITALITY = "vitality"
+    RESOLVE = "resolve"
+
+
+class VitalCreditBase(SQLModel):
+    """Cumulative weighted pool movement, and the proficiency it maps to."""
+
+    actor: str = Field(nullable=False)
+    kind: VitalKind = Field(
+        sa_column=sa.Column(
+            # values_callable, for the reason VerbProficiency.verb uses it: a
+            # row read raw out of Postgres should speak the contract's own
+            # lowercase vocabulary, not SQLAlchemy's default of member names.
+            sa.Enum(
+                VitalKind,
+                name="vital_kind",
+                native_enum=False,
+                values_callable=lambda enum_cls: [member.value for member in enum_cls],
+            ),
+            nullable=False,
+        )
+    )
+    use_count: float = Field(default=0.0, nullable=False)
+    proficiency: float = Field(default_factory=lambda: proficiency_from_use_count(0.0), nullable=False)
+
+
+class VitalCredit(TimestampedTable, VitalCreditBase, table=True):
+    __tablename__ = "vital_credit"
+
+    __table_args__ = (
+        sa.UniqueConstraint("actor", "kind", name="uq_vital_credit_actor_kind"),
+        sa.Index("ix_vital_credit_actor", "actor"),
+    )
+
+
+class VitalCreditDelta(VitalCreditBase):
+    """One credited event's effect on a vital row, mirroring ``ProficiencyDelta``.
+
+    ``use_count`` and ``proficiency`` are the row's values *after* the update;
+    ``credit`` is what this single event contributed. ``event_id`` names the
+    event it was credited for, so a caller can tell a fresh credit from a
+    replayed one without re-deriving the ledger's verdict.
+    """
+
+    event_id: str
+    credit: float

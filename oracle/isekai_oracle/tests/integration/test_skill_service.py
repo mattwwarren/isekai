@@ -18,12 +18,15 @@ import logging
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from isekai_oracle.contract.decay import DecayDistribution
 from isekai_oracle.core.config import settings
-from isekai_oracle.core.metrics import skill_proficiency_updates_total
+from isekai_oracle.core.metrics import skill_proficiency_updates_total, vital_credit_updates_total
 from isekai_oracle.domain import skill_progress
+from isekai_oracle.domain.credit import use_count_from_proficiency as use_count_from_credit_proficiency
 from isekai_oracle.domain.skill_progress import (
     DORMANCY_FLOOR,
     DORMANT_CREDIT_MULTIPLIER,
@@ -33,6 +36,7 @@ from isekai_oracle.domain.skill_progress import (
 )
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.services import skill_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx
@@ -708,3 +712,187 @@ class TestObservability:
         enqueued = next(record for record in records if record.getMessage() == EVOLVE_LOG)
         assert logged_text(enqueued, "parent_skill_id") == skill.id
         assert logged_text(enqueued, "motif_id") == GRANTABLE_MOTIF
+
+
+async def _vital(session: AsyncSession, actor: str, kind: VitalKind) -> VitalCredit | None:
+    result = await session.execute(
+        select(VitalCredit).where(col(VitalCredit.actor) == actor, col(VitalCredit.kind) == kind)
+    )
+    row: VitalCredit | None = result.scalar_one_or_none()
+    if row is not None:
+        await session.refresh(row)
+    return row
+
+
+async def _seed_vitals(session: AsyncSession, actor: str, proficiency: float) -> None:
+    """Both kinds at one proficiency, so a per-kind drop is readable as a per-kind drop."""
+    for kind in VitalKind:
+        session.add(
+            VitalCredit(
+                actor=actor,
+                kind=kind,
+                use_count=use_count_from_credit_proficiency(proficiency),
+                proficiency=proficiency,
+            )
+        )
+    await session.commit()
+
+
+def _vital_counter_value(kind: VitalKind) -> float:
+    try:
+        value: float = vital_credit_updates_total.labels(kind=kind.value)._value.get()
+    except AttributeError:  # pragma: no cover - prometheus_client always exposes _value
+        return 0.0
+    return value
+
+
+class TestDecayReachesVitals:
+    """D-DEATH costs vitality and resolve half what it costs the skills (#185)."""
+
+    @pytest.mark.asyncio
+    async def test_apply_decay_takes_half_the_settled_debt_from_each_kind(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        actor = "player:vital-decay"
+        skill = await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
+        await _seed_vitals(session, actor, proficiency=40.0)
+        debt = await skill_service.record_death(session, actor, floor=0)
+
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor=actor, distribution={skill.id: debt.pending_decay})
+        )
+
+        decayed_skill = await _reload(session, skill)
+        assert decayed_skill.proficiency == pytest.approx(80.0 - debt.pending_decay)
+        for kind in VitalKind:
+            row = await _vital(session, actor, kind)
+            assert row is not None
+            assert row.proficiency == pytest.approx(40.0 - debt.pending_decay * 0.5)
+
+    @pytest.mark.asyncio
+    async def test_apply_decay_keeps_the_vital_pair_consistent(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        actor = "player:vital-pair"
+        skill = await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
+        await _seed_vitals(session, actor, proficiency=40.0)
+        debt = await skill_service.record_death(session, actor, floor=0)
+
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor=actor, distribution={skill.id: debt.pending_decay})
+        )
+
+        row = await _vital(session, actor, VitalKind.VITALITY)
+        assert row is not None
+        assert row.use_count == pytest.approx(use_count_from_credit_proficiency(row.proficiency))
+
+    @pytest.mark.asyncio
+    async def test_reset_decay_takes_half_the_pending_debt_rather_than_wiping(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """A reset zeroes the tree, not the body: vitals still only owe half the debt."""
+        actor = "player:vital-reset"
+        await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
+        await _seed_vitals(session, actor, proficiency=40.0)
+        debt = await skill_service.record_death(session, actor, floor=0)
+
+        await skill_service.reset_decay(session, actor)
+
+        for kind in VitalKind:
+            row = await _vital(session, actor, kind)
+            assert row is not None
+            assert row.proficiency == pytest.approx(40.0 - debt.pending_decay * 0.5)
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_vital_rows_decays_without_minting_any(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        actor = "player:vital-none"
+        skill = await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
+        debt = await skill_service.record_death(session, actor, floor=0)
+
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor=actor, distribution={skill.id: debt.pending_decay})
+        )
+
+        for kind in VitalKind:
+            assert await _vital(session, actor, kind) is None
+
+    @pytest.mark.asyncio
+    async def test_neither_decay_path_increments_the_credit_counter(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """``vital_credit_updates_total`` counts play, never decay.
+
+        The convention ``skill_proficiency_updates_total``'s own doc comment states.
+        """
+        actor = "player:vital-counter"
+        skill = await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
+        await _seed_vitals(session, actor, proficiency=40.0)
+        debt = await skill_service.record_death(session, actor, floor=0)
+        before = {kind: _vital_counter_value(kind) for kind in VitalKind}
+
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor=actor, distribution={skill.id: debt.pending_decay})
+        )
+        await skill_service.reset_decay(session, actor)
+
+        for kind in VitalKind:
+            assert _vital_counter_value(kind) == pytest.approx(before[kind])
+
+    @pytest.mark.asyncio
+    async def test_apply_decay_logs_what_each_kind_lost(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        actor = "player:vital-log"
+        skill = await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
+        await _seed_vitals(session, actor, proficiency=40.0)
+        debt = await skill_service.record_death(session, actor, floor=0)
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.apply_decay(
+                session, DecayDistribution(actor=actor, distribution={skill.id: debt.pending_decay})
+            )
+
+        assert DECAY_LOG in logged_events(records)
+        applied = next(record for record in records if record.getMessage() == DECAY_LOG)
+        assert logged_number(applied, "vitality_decay_amount") == pytest.approx(debt.pending_decay * 0.5)
+        assert logged_number(applied, "resolve_decay_amount") == pytest.approx(debt.pending_decay * 0.5)
+
+    @pytest.mark.asyncio
+    async def test_reset_decay_logs_what_each_kind_lost(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        actor = "player:vital-reset-log"
+        await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
+        await _seed_vitals(session, actor, proficiency=40.0)
+        debt = await skill_service.record_death(session, actor, floor=0)
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.reset_decay(session, actor)
+
+        assert RESET_LOG in logged_events(records)
+        reset = next(record for record in records if record.getMessage() == RESET_LOG)
+        assert logged_number(reset, "vitality_decay_amount") == pytest.approx(debt.pending_decay * 0.5)
+        assert logged_number(reset, "resolve_decay_amount") == pytest.approx(debt.pending_decay * 0.5)
+
+    @pytest.mark.asyncio
+    async def test_a_refused_distribution_rolls_back_the_vitals_subtraction(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """Mirrors ``TestApplyDecay.test_a_distribution_that_does_not_sum_to_the_debt_is_refused``:
+        ``decay_vitals_by`` runs before the distribution-sum check, in the same
+        transaction, so the refusal's rollback has to undo it too."""
+        actor = "player:vital-refused"
+        skill = await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
+        await _seed_vitals(session, actor, proficiency=40.0)
+        await skill_service.record_death(session, actor, floor=0)
+
+        with pytest.raises(ValueError, match="pending_decay"):
+            await skill_service.apply_decay(session, DecayDistribution(actor=actor, distribution={skill.id: 1.0}))
+
+        for kind in VitalKind:
+            row = await _vital(session, actor, kind)
+            assert row is not None
+            assert row.proficiency == pytest.approx(40.0)
+            assert row.use_count == pytest.approx(use_count_from_credit_proficiency(40.0))

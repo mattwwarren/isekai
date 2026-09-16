@@ -1,0 +1,12 @@
+{
+  "_reason": "the hello payload's actors array holds an empty string; actors names the bodies the connecting client hosts, and an unnameable body would scope the oracle's growth resend to nothing",
+  "type": "hello",
+  "seq": 22,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "actors": [
+      ""
+    ]
+  }
+}

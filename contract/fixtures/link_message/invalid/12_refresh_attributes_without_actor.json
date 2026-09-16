@@ -1,0 +1,16 @@
+{
+  "_reason": "the refresh payload carries the six attributes but names no actor; attributes are grown on one body (D-ATTR), so the frame has to say which",
+  "type": "refresh",
+  "seq": 20,
+  "payload": {
+    "floor": 3,
+    "attributes": {
+      "dex": 41.5,
+      "str": 33.0,
+      "wis": 28.25,
+      "cha": 52.0,
+      "con": 19.75,
+      "lck": 6.0
+    }
+  }
+}

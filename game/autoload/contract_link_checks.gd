@@ -24,6 +24,9 @@ const LINK_MESSAGE_TYPES := [
 	"offer_choice",
 ]
 const MAX_OFFER_CANDIDATES := 3
+## A listen server's practical body count. Each named actor costs the oracle
+## about 3 queries on hello, so this keeps the worst case around 24.
+const MAX_HELLO_ACTORS := 8
 
 
 static func _validate_link_message(
@@ -66,11 +69,18 @@ static func _validate_link_message(
 			_validate_link_offer_choice(payload, payload_where, errors)
 
 
+## Opens a connection in either direction. `actors` names the bodies this client
+## hosts, which is what scopes the oracle's resend of persisted growth — absent
+## or empty asks for none.
 static func _validate_link_hello(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["world", "last_ack"], [], where, errors):
+	if not ContractChecks.shape(payload, ["world", "last_ack"], ["actors"], where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "world", where, errors)
 	ContractChecks.integer(payload, "last_ack", 0.0, where, errors)
+	ContractChecks.string_array(payload, "actors", where, errors)
+	if payload.has("actors") and typeof(payload["actors"]) == TYPE_ARRAY:
+		if payload["actors"].size() > MAX_HELLO_ACTORS:
+			errors.append("%s.actors: at most %d actors" % [where, MAX_HELLO_ACTORS])
 
 
 ## A body on the floor fell (C4). Registered as a public doc type too, so
@@ -99,15 +109,23 @@ static func _validate_link_meditate(payload: Variant, where: String, errors: Arr
 
 ## The named floor's document has moved; re-read it (C4). `vitals`, `verbs`,
 ## `attributes` and `backlashes` ride along when the credit engine has grown
-## something on the player or a backlash has befallen them — not floor state,
-## and the one thing on this frame a re-fetch could not recover.
+## something on one body or a backlash has befallen it — not floor state,
+## and the one thing on this frame a re-fetch could not recover. Any of the four
+## obliges the frame to name its `actor`: a floor is a place and needs no owner,
+## but growth belongs to a body, and this listen server may hold several.
+## Written out by hand because GDScript has no `dependentRequired`.
 static func _validate_link_refresh(
 	payload: Variant, where: String, errors: Array, known_verbs: Array, known_backlash_ops: Array
 ) -> void:
-	var optional := ["vitals", "verbs", "attributes", "backlashes"]
+	var growth := ["vitals", "verbs", "attributes", "backlashes"]
+	var optional := growth + ["actor"]
 	if not ContractChecks.shape(payload, ["floor"], optional, where, errors):
 		return
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
+	ContractChecks.non_empty_string(payload, "actor", where, errors)
+	for key in growth:
+		if payload.has(key) and not payload.has("actor"):
+			errors.append("%s: %s needs the actor it grew on" % [where, key])
 	if payload.has("vitals"):
 		_validate_vitals(payload["vitals"], "%s.vitals" % where, errors)
 	if payload.has("verbs"):

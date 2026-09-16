@@ -1,0 +1,15 @@
+{
+  "_reason": "the refresh payload carries backlashes but names no actor; a backlash befalls a body, and the fourth gated field is held to the same dependency the other three are",
+  "type": "refresh",
+  "seq": 21,
+  "payload": {
+    "floor": 4,
+    "backlashes": [
+      {
+        "id": "backlash:panel-shuffle",
+        "op": "panel_shuffle",
+        "duration_turns": 3
+      }
+    ]
+  }
+}

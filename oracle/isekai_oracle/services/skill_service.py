@@ -12,10 +12,13 @@ without the inverse would leave a stale ``use_count`` behind, and the next
 credited fire would snap the proficiency straight back -- a whole floor's decay
 debt undone by one motif match.
 
-The second is that a decay transaction touches two tables, so it takes them in
-``db/LOCK_ORDER.md``'s order: ``actor_progress`` (rank 1) before ``skills``
-(rank 5). This is the first caller to hold ``skills`` alongside another table,
-which is what turns that rank from documentation into a live guarantee.
+The second is that a decay transaction touches three tables, so it takes them
+in ``db/LOCK_ORDER.md``'s order: ``actor_progress`` (rank 1), then
+``vital_credit`` (rank 2), then ``skills`` (rank 6). This is the first caller
+to hold ``skills`` alongside another table, which is what turns that rank from
+documentation into a live guarantee. ``vital_credit`` is spent where it is for
+the same reason and not because the body matters before the tree: a death costs
+both, half as much to the flesh (D-DEATH), and they settle in one commit.
 ``credit_fires`` touches ``skills`` alone and is exempt, the way any
 single-table transaction is.
 
@@ -50,11 +53,13 @@ from isekai_oracle.domain.skill_progress import (
     skill_proficiency_from_use_count,
     use_count_from_proficiency,
 )
+from isekai_oracle.domain.vitals import vitals_decay_amount
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.motifs.engine import SkillFire
-from isekai_oracle.services import stream_service
+from isekai_oracle.services import credit_service, stream_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -336,8 +341,13 @@ async def apply_decay(session: AsyncSession, distribution: DecayDistribution) ->
         return
 
     progress = await _lock_actor_progress(session, distribution.actor)
-    rows = await _lock_skills(session, {distribution.actor})
     owed = progress.pending_decay
+    # Before the skills lock, not after settling them: vital_credit is rank 2
+    # and skills rank 6 in db/LOCK_ORDER.md, and a transaction that took them
+    # the other way round would be the disagreement a deadlock needs. A
+    # validation failure below still rolls this back with everything else.
+    vitals_taken = await credit_service.decay_vitals_by(session, distribution.actor, vitals_decay_amount(owed))
+    rows = await _lock_skills(session, {distribution.actor})
 
     offered = sum(distribution.distribution.values())
     if abs(offered - owed) > DISTRIBUTION_TOLERANCE:
@@ -382,6 +392,8 @@ async def apply_decay(session: AsyncSession, distribution: DecayDistribution) ->
             "actor": distribution.actor,
             "pending_decay": owed,
             "skills_affected": len(distribution.distribution),
+            "vitality_decay_amount": vitals_taken[VitalKind.VITALITY],
+            "resolve_decay_amount": vitals_taken[VitalKind.RESOLVE],
         },
     )
 
@@ -396,6 +408,10 @@ async def reset_decay(session: AsyncSession, actor: str) -> None:
     zero is what a fresh grant already reads.
     """
     progress = await _lock_actor_progress(session, actor)
+    # Read before the debt is zeroed, and spent before the skills lock for the
+    # reason apply_decay spends it there. A reset zeroes the tree, not the body:
+    # the pools still owe only their half of the same debt.
+    vitals_taken = await credit_service.decay_vitals_by(session, actor, vitals_decay_amount(progress.pending_decay))
     rows = await _lock_skills(session, {actor})
 
     for row in rows:
@@ -414,5 +430,11 @@ async def reset_decay(session: AsyncSession, actor: str) -> None:
 
     LOGGER.info(
         "skill_decay_reset",
-        extra={**get_logging_context(), "actor": actor, "skills_reset": len(rows)},
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "skills_reset": len(rows),
+            "vitality_decay_amount": vitals_taken[VitalKind.VITALITY],
+            "resolve_decay_amount": vitals_taken[VitalKind.RESOLVE],
+        },
     )

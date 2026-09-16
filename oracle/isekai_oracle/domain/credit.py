@@ -81,6 +81,15 @@ LOGISTIC_M: float = 90.0
 
 PCT_SCALE: float = 100.0
 
+_EPS: float = 1e-6
+"""How far inside ``(0, 100)`` an inverted proficiency is pulled before the log.
+
+The logistic never actually reaches either end, so its inverse is infinite
+there -- but decay can drive a stored proficiency to exactly 0, and that row
+still has to carry a ``use_count`` Postgres will accept. The same guard
+``skill_progress`` keeps over its own curve.
+"""
+
 OUTCOME_WEIGHTS: dict[Outcome, float] = {
     Outcome.SUCCESS: SUCCESS_CREDIT_WEIGHT,
     Outcome.PARTIAL: PARTIAL_CREDIT_WEIGHT,
@@ -167,6 +176,18 @@ def use_count_delta(event: Event) -> float:
 def proficiency_from_use_count(use_count: float) -> float:
     """Proficiency 0..100 on the logistic curve over cumulative weighted use."""
     return PCT_SCALE / (1.0 + math.exp(-LOGISTIC_K * (use_count - LOGISTIC_M)))
+
+
+def use_count_from_proficiency(proficiency: float) -> float:
+    """The cumulative weighted use a proficiency implies -- the exact inverse of the curve above.
+
+    Needed by vitals decay for the reason ``skill_progress`` needs its own
+    inverse: decay is expressed in proficiency points, crediting runs off
+    ``use_count``, and moving one without the other would let the next credited
+    event snap the proficiency straight back to where the decay started.
+    """
+    clamped = min(max(proficiency, _EPS), PCT_SCALE - _EPS)
+    return LOGISTIC_M + math.log(clamped / (PCT_SCALE - clamped)) / LOGISTIC_K
 
 
 def base_curve_modifiers(verb: Verb, proficiency: float) -> dict[str, float]:

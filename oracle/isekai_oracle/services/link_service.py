@@ -91,6 +91,13 @@ class _LinkState:
     ``offer`` frame carries no actor, only the ``offer_id`` the game minted, and
     the game already knows whose level-up that was.
     """
+    pending_actor_growth: set[str] = field(default_factory=set)
+    """Actors whose vitals moved and whose growth frame no connection has carried
+    yet (A2). Keyed by actor rather than by floor, unlike ``pending_refresh``:
+    growth is a possession, not a place. This is the *live* path only -- losing
+    it to a restart costs nothing now that ``hello`` reconstructs persisted
+    growth for the actors the connecting client names.
+    """
 
 
 _STATE = _LinkState()
@@ -116,6 +123,7 @@ def reset() -> None:
     _STATE.delivery.clear()
     _STATE.pending_refresh.clear()
     _STATE.pending_offers.clear()
+    _STATE.pending_actor_growth.clear()
     _STATE.outbound_seq = 0
 
 
@@ -152,6 +160,33 @@ def take_refreshes() -> list[int]:
     """
     due = sorted(_STATE.pending_refresh)
     _STATE.pending_refresh.clear()
+    return due
+
+
+def mark_actor_growth_due(actor: str) -> None:
+    """Note that ``actor``'s vitals moved and the game should be told (A2).
+
+    Recorded rather than pushed, the same way a floor refresh is: the link only
+    ever replies to an inbound frame, so the growth frame rides the next one.
+    """
+    _STATE.pending_actor_growth.add(actor)
+
+
+def actor_growth_due() -> list[str]:
+    """Every actor still owed a growth frame, in id order. Read-only; ``take_actor_growth`` clears."""
+    return sorted(_STATE.pending_actor_growth)
+
+
+def take_actor_growth() -> list[str]:
+    """Every actor owed a growth frame, claimed by the caller about to send them.
+
+    Cleared on read rather than on acknowledgement, like a refresh: vitals are
+    an absolute value, so a frame lost to a dying socket is superseded by the
+    next one rather than missed, and the following ``hello`` reconstructs the
+    persisted figure regardless.
+    """
+    due = sorted(_STATE.pending_actor_growth)
+    _STATE.pending_actor_growth.clear()
     return due
 
 
@@ -241,7 +276,9 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     if not events:
         return []
 
-    deltas = await credit_service.ingest(session, list(events))
+    deltas, vital_credited_actors = await credit_service.ingest(session, list(events))
+    for grown in vital_credited_actors:
+        mark_actor_growth_due(grown)
     # MotifEngine.ingest_batch has no event-id idempotency of its own -- it
     # unconditionally folds every event it's given into the sliding window and
     # the tracker score. The link buffer guarantees at-least-once delivery, so

@@ -22,6 +22,14 @@ class ActorProgress(SQLModel, table=True):
     last_seen_floor: int = Field(default=0, nullable=False)
     pending_decay: float = Field(default=0.0, nullable=False)
     """Proficiency owed by a death and not yet distributed (A6). Zero means settled."""
+    last_hp_pct: float | None = Field(default=None, nullable=True)
+    """The actor's HP at its most recently credited event (A2). Vitality is the
+    *drop* between two readings, so the first event for an actor has nothing to
+    measure against and only records this. ``None`` means exactly that."""
+    last_target_will_pct: float | None = Field(default=None, nullable=True)
+    """The will reading this actor's most recently credited event reported for
+    its target (A2). Resolve is read off the same successive-snapshot shape
+    ``last_hp_pct`` is, and ``None`` means no reading has landed yet."""
     updated_at: datetime = Field(
         sa_type=sa.DateTime(timezone=True),
         sa_column_kwargs={

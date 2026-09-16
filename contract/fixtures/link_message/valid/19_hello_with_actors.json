@@ -1,0 +1,13 @@
+{
+  "_reason": "Game to oracle: a hello naming the bodies this client hosts, so the oracle's reconnect resend of persisted growth is scoped to exactly those actors. actors is optional -- 01_hello.json is the same frame without it, and an absent or empty list asks for no growth at all",
+  "type": "hello",
+  "seq": 16,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "actors": [
+      "player:1",
+      "npc:7"
+    ]
+  }
+}

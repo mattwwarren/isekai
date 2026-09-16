@@ -1,0 +1,13 @@
+{
+  "_reason": "the refresh payload carries vitals but names no actor; a listen server can hold several player bodies, so growth that does not say whose it is would be credited to a guess (dependentRequired on refresh)",
+  "type": "refresh",
+  "seq": 18,
+  "payload": {
+    "floor": 3,
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0
+    }
+  }
+}
