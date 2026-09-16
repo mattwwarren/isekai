@@ -77,7 +77,7 @@ func test_soothe_reports_the_follow_it_produced() -> void:
 	var event: Dictionary = {}
 	var attempts := 0
 	while _enemy.will_break_state != SocialParams.FOLLOW_STATE and attempts < 40:
-		_player.stamina_component.reset()
+		_player.mana_component.reset()
 		_player.cooldowns.clear()
 		event = _player.verb_controller.resolve("soothe", {"target": _enemy})
 		attempts += 1
@@ -95,7 +95,7 @@ func test_soothe_reports_the_follow_it_produced() -> void:
 ## The discriminator for every case above: an ordinary social verb that moved
 ## the bar without emptying it names no break at all.
 func test_a_verb_that_breaks_nothing_reports_no_social_break() -> void:
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.cooldowns.clear()
 	_enemy.disposition = -0.5
 	_enemy.will = _enemy.will_max
@@ -118,7 +118,7 @@ func test_a_refused_verb_reports_no_social_break() -> void:
 
 
 func test_a_non_social_verb_reports_no_social_break() -> void:
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.cooldowns.clear()
 
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
@@ -132,7 +132,7 @@ func test_a_non_social_verb_reports_no_social_break() -> void:
 func test_a_verb_landing_inside_a_running_break_reports_no_new_break() -> void:
 	_prime_break()
 	_player.verb_controller.resolve("persuade", {"target": _enemy})
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.cooldowns.clear()
 
 	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": _enemy})
@@ -150,7 +150,7 @@ func _rumor() -> Dictionary:
 
 
 func _prime_break() -> void:
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.cooldowns.clear()
 	_enemy.disposition = -0.5
 	_enemy.will = 1.0

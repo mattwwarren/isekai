@@ -204,5 +204,5 @@ func _drive_npc_follow() -> void:
 
 
 func _reset_caster() -> void:
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.cooldowns.clear()

@@ -214,7 +214,24 @@ func test_the_warp_home_waits_out_the_death_delay() -> void:
 	assert_vector(_player.global_position).is_equal_approx(checkpoint.global_position, Vector2.ONE)
 	assert_float(_player.hp).is_equal_approx(_player.hp_max, 0.01)
 	assert_float(_player.will).is_equal_approx(_player.will_max, 0.01)
-	assert_float(_player.stamina_component.percent()).is_equal_approx(100.0, 0.01)
+	assert_float(_player.mana_component.percent()).is_equal_approx(100.0, 0.01)
+
+
+## Death is one of the two things that clear exhaustion (D-EXHAUST); meditation,
+## the other, is B5's. A body that came back still carrying the spiral that
+## killed it would respawn already losing.
+func test_death_clears_exhaustion_beside_mana() -> void:
+	_player.exhaustion_component.current = 64.0
+	_player.hp = 0.0
+
+	_arena.game_over.handle_death(_player)
+	await _finish_death()
+
+	(
+		assert_float(_player.exhaustion_component.current)
+		. override_failure_message("the death reset clears the pool that was killing you")
+		. is_equal_approx(0.0, 0.01)
+	)
 
 
 func test_a_death_before_any_checkpoint_sends_the_player_to_the_entry_room() -> void:

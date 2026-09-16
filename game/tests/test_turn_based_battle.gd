@@ -30,6 +30,53 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
+## `is_combat_for` widened from `PlayerActor` to `Actor` for B4, because D-MANA
+## gates a hostile's own spend on the same question. The absolute
+## "is this a live hostile" check it used to loop over read correctly only while
+## the caller was always a player; asked by a hostile it would answer "is another
+## hostile nearby", and a hostile's mana would never gate.
+func test_combat_reads_the_same_both_ways_round() -> void:
+	(
+		assert_bool(_arena.turn_controller.is_combat_for(_player))
+		. override_failure_message("a hostile beside the player is the player's fight")
+		. is_true()
+	)
+	(
+		assert_bool(_arena.turn_controller.is_combat_for(_enemy))
+		. override_failure_message("and the player beside a hostile is that hostile's fight")
+		. is_true()
+	)
+
+
+func test_hostiles_standing_together_are_not_in_combat() -> void:
+	var other: EnemySquare = auto_free(TestSupport.make_enemy("enemy:second"))
+	_arena.actors.add_child(other, true)
+	other.global_position = Vector2(80.0, 0.0)
+	_player.global_position = Vector2(5000.0, 0.0)
+	(
+		assert_bool(_arena.turn_controller.is_combat_for(_enemy))
+		. override_failure_message("a hostile's neighbours are not its opponents")
+		. is_false()
+	)
+
+
+## The real-time fallback has to use the identical caller-relative rule rather
+## than reverting to the old hostile-only check.
+func test_the_real_time_fallback_reads_combat_the_same_both_ways_round() -> void:
+	_arena.turn_controller.enabled = false
+	assert_bool(_player.verb_controller._in_combat()).is_true()
+	assert_bool(_enemy.verb_controller._in_combat()).is_true()
+
+
+func test_the_real_time_fallback_ignores_a_hostile_s_neighbours() -> void:
+	_arena.turn_controller.enabled = false
+	var other: EnemySquare = auto_free(TestSupport.make_enemy("enemy:second"))
+	_arena.actors.add_child(other, true)
+	other.global_position = Vector2(80.0, 0.0)
+	_player.global_position = Vector2(5000.0, 0.0)
+	assert_bool(_enemy.verb_controller._in_combat()).is_false()
+
+
 func test_social_range_starts_battle_before_melee_range() -> void:
 	_enemy.global_position = Vector2(180.0, 0.0)
 
@@ -241,7 +288,7 @@ func test_a_turn_based_break_still_announces_and_marks() -> void:
 	_enemy.persona_name = "Vaine"
 	_enemy.disposition = -0.5
 	_enemy.will = 1.0
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.cooldowns.clear()
 
 	menu._choose("persuade")

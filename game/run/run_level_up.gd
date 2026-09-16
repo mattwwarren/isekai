@@ -165,7 +165,7 @@ func experience_percent() -> float:
 ## are reproducible without becoming a fixed class tree.
 func level_up_choices() -> Array:
 	var run_state := _run_state()
-	var rng := run_state._rng_for("level-up:%d" % run_state.level)
+	var rng := run_state.rng_for("level-up:%d" % run_state.level)
 	var pool: Array = RunState.UPGRADE_DEFS.duplicate(true)
 	for index in range(pool.size() - 1, 0, -1):
 		var swap_index := rng.randi_range(0, index)

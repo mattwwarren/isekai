@@ -25,7 +25,7 @@ const _BAR_OUTLINE_COLOR := Color("101014")
 ## Every bar that owns its own track. `HpBar` is the exception on purpose: it
 ## rides transparently on `HpBarGhost`, which is the one that draws the track
 ## and therefore the outline.
-const _OUTLINED_BARS := ["StaminaBar", "WillBar", "HpBarGhost"]
+const _OUTLINED_BARS := ["ManaBar", "WillBar", "HpBarGhost"]
 ## Enough headroom over a timed animation that a slow headless frame cannot
 ## fail the assertion that the animation has finished.
 const _ANIMATION_SLACK_S := 0.1
@@ -101,7 +101,7 @@ func test_enemy_squash_and_height_scale_compose() -> void:
 ## none of them would catch a broken or unwired `_process()` itself — the exact
 ## failure mode (visuals silently not applied) that shipped past a green suite
 ## before this ticket. This drives a real engine frame and asserts the
-## Body/StaminaBar nodes actually changed. The height readings themselves are
+## Body/ManaBar nodes actually changed. The height readings themselves are
 ## `HeightLayer`'s own suite; what this pins is that `_process()` applies them.
 func test_process_applies_body_visual_and_bars_on_a_real_frame() -> void:
 	var actor: Actor = auto_free(TestSupport.make_enemy())
@@ -113,7 +113,7 @@ func test_process_applies_body_visual_and_bars_on_a_real_frame() -> void:
 
 	actor.disposition = -1.0
 	actor.height_layer = HeightLayer.AIRBORNE
-	actor.stamina_component.spend(30.0)
+	actor.mana_component.spend(30.0)
 
 	await get_tree().process_frame
 
@@ -132,11 +132,11 @@ func test_process_applies_body_visual_and_bars_on_a_real_frame() -> void:
 		. override_failure_message("_process never applied HeightLayer.scale() to the Body node")
 		. is_equal_approx(HeightLayer.scale(actor.height_layer), Vector2.ONE * 0.001)
 	)
-	var bar: ProgressBar = actor.get_node("StaminaBar")
+	var bar: ProgressBar = actor.get_node("ManaBar")
 	(
 		assert_float(bar.value)
-		. override_failure_message("_process never applied stamina percent to the StaminaBar node")
-		. is_equal_approx(actor.stamina_component.percent() / 100.0, 0.001)
+		. override_failure_message("_process never applied mana percent to the ManaBar node")
+		. is_equal_approx(actor.mana_component.percent() / 100.0, 0.001)
 	)
 
 
@@ -163,16 +163,16 @@ func test_process_applies_hp_and_will_bars_on_a_real_frame() -> void:
 	)
 
 
-## Bottom to top: stamina, will, HP. The pool you spend sits nearest the body;
+## Bottom to top: mana, will, HP. The pool you spend sits nearest the body;
 ## the two numbers that decide whether the square is still in the fight sit
 ## above it. The enemy's telegraph bar keeps its own place under all three.
-func test_bar_stack_order_is_hp_above_will_above_stamina() -> void:
+func test_bar_stack_order_is_hp_above_will_above_mana() -> void:
 	for body: Actor in [TestSupport.make_player(), TestSupport.make_enemy()]:
 		var actor: Actor = auto_free(body)
 		add_child(actor)
 		var hp_y := _bar_top(actor, "HpBar")
 		var will_y := _bar_top(actor, "WillBar")
-		var stamina_y := _bar_top(actor, "StaminaBar")
+		var mana_y := _bar_top(actor, "ManaBar")
 		(
 			assert_float(hp_y)
 			. override_failure_message("%s: HP has to sit above will" % actor.name)
@@ -180,28 +180,28 @@ func test_bar_stack_order_is_hp_above_will_above_stamina() -> void:
 		)
 		(
 			assert_float(will_y)
-			. override_failure_message("%s: will has to sit above stamina" % actor.name)
-			. is_less(stamina_y)
+			. override_failure_message("%s: will has to sit above mana" % actor.name)
+			. is_less(mana_y)
 		)
 
 
 ## Relative ordering alone would still pass a bar shrunk back to 3px or a gap
 ## reopened to 4px. Playtest round 1 read all three as unreadable slivers, so
-## all three — stamina included, which the earlier pass exempted — are pinned to
+## all three — mana included, which the earlier pass exempted — are pinned to
 ## the ticket's 26x4px with 2px of clear air between them. The enemy's
 ## `TelegraphBar` keeps its own size: the pose replaced it as the read.
 func test_every_bar_is_26x4px_with_a_2px_gap_above_its_neighbor() -> void:
 	for body: Actor in [TestSupport.make_player(), TestSupport.make_enemy()]:
 		var actor: Actor = auto_free(body)
 		add_child(actor)
-		var stamina := actor.get_node("StaminaBar") as Control
+		var mana := actor.get_node("ManaBar") as Control
 		var will := actor.get_node("WillBar") as Control
 		var hp := actor.get_node("HpBar") as Control
-		for bar: Control in [stamina, will, hp, actor.get_node("HpBarGhost") as Control]:
+		for bar: Control in [mana, will, hp, actor.get_node("HpBarGhost") as Control]:
 			_assert_bar_geometry(bar, actor.name)
 		(
-			assert_float(stamina.offset_top - will.offset_bottom)
-			. override_failure_message("%s: will should sit 2px above stamina" % actor.name)
+			assert_float(mana.offset_top - will.offset_bottom)
+			. override_failure_message("%s: will should sit 2px above mana" % actor.name)
 			. is_equal_approx(_BAR_GAP_PX, 0.001)
 		)
 		(

@@ -447,9 +447,7 @@ func test_a_non_authority_peer_observes_a_parry_the_same_moment_the_authority_do
 	var expected_at := server_actor.last_parry_at_ms
 	(
 		assert_int(expected_at)
-		. override_failure_message(
-			"resolve_parry never landed on the server (insufficient stamina?)"
-		)
+		. override_failure_message("resolve_parry never landed on the server (insufficient mana?)")
 		. is_greater(0)
 	)
 
