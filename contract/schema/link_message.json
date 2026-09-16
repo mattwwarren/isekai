@@ -68,14 +68,15 @@
   ],
   "$defs": {
     "hello": {
-      "description": "Opens a connection in either direction. `last_ack` is the highest seq the sender has applied from the *other* direction, which is what drives the peer's resend. `actors` names the bodies the connecting client hosts, and is what scopes the oracle's resend of persisted growth: it sends grown vitals for exactly the actors named here and for no others. Optional, and an absent or empty list means no growth at all.",
+      "description": "Opens a connection in either direction. `last_ack` is the highest seq the sender has applied from the *other* direction, which is what drives the peer's resend. `actors` names the bodies the connecting client hosts, and is what scopes the oracle's resend of persisted growth: it sends grown vitals for exactly the actors named here and for no others. Optional, and an absent or empty list means no growth at all. Capped at 8, a listen server's practical body count -- each named actor costs the oracle about 3 queries on hello, so the worst case stays around 24.",
       "type": "object",
       "properties": {
         "world": { "type": "string", "minLength": 1 },
         "last_ack": { "type": "integer", "minimum": 0 },
         "actors": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "minLength": 1 },
+          "maxItems": 8
         }
       },
       "required": ["world", "last_ack"],

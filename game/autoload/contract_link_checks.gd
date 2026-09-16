@@ -24,6 +24,9 @@ const LINK_MESSAGE_TYPES := [
 	"offer_choice",
 ]
 const MAX_OFFER_CANDIDATES := 3
+## A listen server's practical body count. Each named actor costs the oracle
+## about 3 queries on hello, so this keeps the worst case around 24.
+const MAX_HELLO_ACTORS := 8
 
 
 static func _validate_link_message(
@@ -75,6 +78,9 @@ static func _validate_link_hello(payload: Variant, where: String, errors: Array)
 	ContractChecks.non_empty_string(payload, "world", where, errors)
 	ContractChecks.integer(payload, "last_ack", 0.0, where, errors)
 	ContractChecks.string_array(payload, "actors", where, errors)
+	if payload.has("actors") and typeof(payload["actors"]) == TYPE_ARRAY:
+		if payload["actors"].size() > MAX_HELLO_ACTORS:
+			errors.append("%s.actors: at most %d actors" % [where, MAX_HELLO_ACTORS])
 
 
 ## A body on the floor fell (C4). Registered as a public doc type too, so

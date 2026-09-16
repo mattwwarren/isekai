@@ -31,6 +31,9 @@ from isekai_oracle.contract.skill import Skill
 Seq = Annotated[int, Field(ge=1)]
 
 
+MAX_HELLO_ACTORS = 8
+
+
 class HelloPayload(ContractModel):
     """``last_ack`` is the highest seq the sender has applied from the *other* direction.
 
@@ -39,12 +42,14 @@ class HelloPayload(ContractModel):
     empty are one answer -- "send me no growth" -- so they collapse to one
     Python value here, the way ``Event.skills_fired`` already does. A listen
     server naming three bodies gets three bodies' growth and nothing else; the
-    oracle never scans for who might be interested.
+    oracle never scans for who might be interested. Capped at
+    ``MAX_HELLO_ACTORS``, a listen server's practical body count -- each named
+    actor costs about 3 queries on hello, so the worst case stays around 24.
     """
 
     world: NonEmptyStr
     last_ack: Annotated[int, Field(ge=0)]
-    actors: list[NonEmptyStr] = Field(default_factory=list)
+    actors: Annotated[list[NonEmptyStr], Field(max_length=MAX_HELLO_ACTORS)] = Field(default_factory=list)
 
 
 class AckPayload(ContractModel):

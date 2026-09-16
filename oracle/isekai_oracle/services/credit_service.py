@@ -20,12 +20,14 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import col
+from sqlmodel import SQLModel, col
 
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
@@ -63,81 +65,110 @@ def _group_by_actor(events: list[Event]) -> dict[str, list[Event]]:
     return {actor: sorted(actor_events, key=lambda event: event.t_ms) for actor, actor_events in grouped.items()}
 
 
-async def _lock_rows(session: AsyncSession, pairs: list[tuple[str, Verb]]) -> dict[tuple[str, Verb], VerbProficiency]:
-    """Lock every ``(actor, verb)`` row in ``pairs``, sorted internally, in two statements.
+async def _claim_and_lock_rows[ModelT: SQLModel, KeyT](
+    session: AsyncSession,
+    model: type[ModelT],
+    key_field: str,
+    pairs: list[tuple[str, KeyT]],
+    row_default: Callable[[str, KeyT], dict[str, Any]],
+) -> dict[tuple[str, KeyT], ModelT]:
+    """Claim-then-lock every ``(actor, <key_field>)`` row in ``pairs``, sorted internally, in two statements.
 
-    The insert is the same claim idiom as the ledger: it settles the first-write
-    race so the following select is guaranteed a row to lock. Holding those
-    locks for the read-modify-write is what keeps two ingest paths (a live
-    stream and a backfill, say) from losing one another's ``use_count``
-    increment.
+    Shared by ``_lock_rows`` (``verb_proficiency``) and ``_lock_vital_rows``
+    (``vital_credit``) -- same model, same key column name, and same
+    row-default dict, differing only by the actual model class. The same
+    claim-then-lock idiom as ``db/locking.py``'s ``lock_or_create_rows``, but
+    batched into one insert and one select per call instead of one per key --
+    ``credit_service`` predates that module and keeps its own copy for that
+    reason (see that module's docstring). Field names are read dynamically off
+    ``model``/each row (mirroring ``lock_or_create_rows``'s own
+    ``getattr(model, field)``) so the same helper works for both key columns
+    without a literal attribute name baked in.
+
+    The insert is the same claim idiom as the ledger: it settles the
+    first-write race so the following select is guaranteed a row to lock.
+    Holding those locks for the read-modify-write is what keeps two ingest
+    paths (a live stream and a backfill, say) from losing one another's
+    ``use_count`` increment.
 
     Sorting inside the function (mirroring ``_claim_events``) means any
     caller, present or future, gets the deadlock-safety guarantee regardless
     of what order it passes ``pairs`` in: two concurrent ``ingest`` batches
     that both lock through this function can never form the circular wait a
-    Postgres deadlock needs. The order is now the select's ``ORDER BY``, which
+    Postgres deadlock needs. The order is the select's ``ORDER BY``, which
     Postgres locks rows in, rather than a Python loop -- so the guarantee
     survives the batching that removed the per-pair round trip.
+
+    Deliberately not ``_lock_existing_vital_rows``: that one locks without
+    claiming, which is right for decay and would be wrong here.
     """
     if not pairs:
         # values([]) compiles to INSERT ... DEFAULT VALUES, a real one-row
         # insert of column defaults, so an empty batch cannot be left to the
         # statement to no-op.
         return {}
-    sorted_pairs = sorted(pairs, key=lambda pair: (pair[0], pair[1].value))
+    sorted_pairs = sorted(pairs, key=lambda pair: (pair[0], str(pair[1])))
+    fields = ("actor", key_field)
+    columns = [getattr(model, field) for field in fields]
     await session.execute(
-        pg_insert(VerbProficiency)
-        .values(
-            [
-                {"actor": actor, "verb": verb, "use_count": 0.0, "proficiency": proficiency_from_use_count(0.0)}
-                for actor, verb in sorted_pairs
-            ]
-        )
-        .on_conflict_do_nothing(index_elements=["actor", "verb"])
+        pg_insert(model)
+        .values([row_default(actor, key) for actor, key in sorted_pairs])
+        .on_conflict_do_nothing(index_elements=list(fields))
     )
     result = await session.execute(
-        select(VerbProficiency)
-        .where(tuple_(col(VerbProficiency.actor), col(VerbProficiency.verb)).in_(sorted_pairs))
-        .order_by(col(VerbProficiency.actor), col(VerbProficiency.verb))
+        select(model)
+        .where(tuple_(*columns).in_(sorted_pairs))
+        .order_by(*columns)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    return {(row.actor, row.verb): row for row in result.scalars().all()}
+    locked: dict[tuple[str, KeyT], ModelT] = {}
+    for row in result.scalars().all():
+        actor, key = (getattr(row, field) for field in fields)
+        locked[(actor, key)] = row
+    return locked
+
+
+async def _lock_rows(session: AsyncSession, pairs: list[tuple[str, Verb]]) -> dict[tuple[str, Verb], VerbProficiency]:
+    """Lock every ``(actor, verb)`` row in ``pairs``, via the shared claim-then-lock helper.
+
+    See ``_claim_and_lock_rows`` for the idiom and the deadlock-safety
+    reasoning; this only binds it to ``VerbProficiency``.
+    """
+    return await _claim_and_lock_rows(
+        session,
+        VerbProficiency,
+        "verb",
+        pairs,
+        row_default=lambda actor, verb: {
+            "actor": actor,
+            "verb": verb,
+            "use_count": 0.0,
+            "proficiency": proficiency_from_use_count(0.0),
+        },
+    )
 
 
 async def _lock_vital_rows(
     session: AsyncSession, pairs: list[tuple[str, VitalKind]]
 ) -> dict[tuple[str, VitalKind], VitalCredit]:
-    """Lock every ``(actor, kind)`` row in ``pairs``, sorted internally, in two statements.
+    """Lock every ``(actor, kind)`` row in ``pairs``, via the shared claim-then-lock helper.
 
-    The same claim-then-lock idiom as ``_lock_rows``, and sorted inside the
-    function for the same reason: a caller cannot opt out of the deadlock-safety
-    guarantee by passing its input in a different order. Taken after
-    ``actor_progress`` and before ``verb_proficiency``, per ``db/LOCK_ORDER.md``.
+    Taken after ``actor_progress`` and before ``verb_proficiency``, per
+    ``db/LOCK_ORDER.md``. See ``_claim_and_lock_rows`` for the idiom.
     """
-    if not pairs:
-        # See _lock_rows: values([]) is a real one-row insert, not a no-op.
-        return {}
-    sorted_pairs = sorted(pairs, key=lambda pair: (pair[0], pair[1].value))
-    await session.execute(
-        pg_insert(VitalCredit)
-        .values(
-            [
-                {"actor": actor, "kind": kind, "use_count": 0.0, "proficiency": proficiency_from_use_count(0.0)}
-                for actor, kind in sorted_pairs
-            ]
-        )
-        .on_conflict_do_nothing(index_elements=["actor", "kind"])
+    return await _claim_and_lock_rows(
+        session,
+        VitalCredit,
+        "kind",
+        pairs,
+        row_default=lambda actor, kind: {
+            "actor": actor,
+            "kind": kind,
+            "use_count": 0.0,
+            "proficiency": proficiency_from_use_count(0.0),
+        },
     )
-    result = await session.execute(
-        select(VitalCredit)
-        .where(tuple_(col(VitalCredit.actor), col(VitalCredit.kind)).in_(sorted_pairs))
-        .order_by(col(VitalCredit.actor), col(VitalCredit.kind))
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    return {(row.actor, row.kind): row for row in result.scalars().all()}
 
 
 async def _lock_existing_vital_rows(session: AsyncSession, actor: str) -> dict[VitalKind, VitalCredit]:
@@ -349,6 +380,47 @@ def _credit_vital_event(entry: _VitalCreditEntry, use_count: float) -> VitalCred
     )
 
 
+async def _upsert_and_expire[ModelT: SQLModel, KeyT](
+    session: AsyncSession,
+    model: type[ModelT],
+    key_field: str,
+    running: dict[tuple[str, KeyT], float],
+    locked_rows: dict[tuple[str, KeyT], ModelT],
+) -> None:
+    """Bulk-upsert every ``(actor, <key_field>)`` running total and expire the rows it wrote.
+
+    Shared by the ``verb_proficiency`` write in ``ingest`` and
+    ``_write_vital_credit``: the running totals live in a dict rather than on
+    the ORM instances, so one bulk ``on_conflict_do_update`` statement lands
+    instead of one write per row. Only the locked rows this statement actually
+    wrote are expired -- ``session.expire_all()`` would also stale the
+    ``ActorProgress`` instances a caller still holds, and a later same-session
+    touch of one of those would need a lazy refresh an ``AsyncSession`` cannot
+    service synchronously.
+    """
+    if not running:
+        return
+    upsert = pg_insert(model).values(
+        [
+            {
+                "actor": actor,
+                key_field: key,
+                "use_count": use_count,
+                "proficiency": proficiency_from_use_count(use_count),
+            }
+            for (actor, key), use_count in running.items()
+        ]
+    )
+    await session.execute(
+        upsert.on_conflict_do_update(
+            index_elements=["actor", key_field],
+            set_={"use_count": upsert.excluded.use_count, "proficiency": upsert.excluded.proficiency},
+        )
+    )
+    for row in locked_rows.values():
+        session.expire(row)
+
+
 async def _write_vital_credit(
     session: AsyncSession,
     locked_rows: dict[tuple[str, VitalKind], VitalCredit],
@@ -356,9 +428,9 @@ async def _write_vital_credit(
 ) -> list[VitalCreditDelta]:
     """Fold every entry into its row's running total and write the lot in one upsert.
 
-    The same shape ``ingest`` uses for ``verb_proficiency``: the running totals
-    live in a dict rather than on the ORM instances, so one bulk statement lands
-    instead of one per row, and only the rows that statement wrote are expired.
+    The same shape ``ingest`` uses for ``verb_proficiency``, via
+    ``_upsert_and_expire``: the running totals live in a dict rather than on
+    the ORM instances, so one bulk statement lands instead of one per row.
     """
     running = {key: row.use_count for key, row in locked_rows.items()}
     deltas: list[VitalCreditDelta] = []
@@ -368,28 +440,7 @@ async def _write_vital_credit(
         running[key] = delta.use_count
         deltas.append(delta)
 
-    if not running:
-        return deltas
-
-    upsert = pg_insert(VitalCredit).values(
-        [
-            {
-                "actor": actor,
-                "kind": kind,
-                "use_count": use_count,
-                "proficiency": proficiency_from_use_count(use_count),
-            }
-            for (actor, kind), use_count in running.items()
-        ]
-    )
-    await session.execute(
-        upsert.on_conflict_do_update(
-            index_elements=["actor", "kind"],
-            set_={"use_count": upsert.excluded.use_count, "proficiency": upsert.excluded.proficiency},
-        )
-    )
-    for row in locked_rows.values():
-        session.expire(row)
+    await _upsert_and_expire(session, VitalCredit, "kind", running, locked_rows)
     return deltas
 
 
@@ -467,30 +518,7 @@ async def ingest(session: AsyncSession, events: list[Event]) -> tuple[list[Profi
 
     reached = _advance_progress(progress_rows, surviving)
 
-    if pairs:
-        upsert = pg_insert(VerbProficiency).values(
-            [
-                {
-                    "actor": actor,
-                    "verb": verb,
-                    "use_count": running[(actor, verb)],
-                    "proficiency": proficiency_from_use_count(running[(actor, verb)]),
-                }
-                for actor, verb in pairs
-            ]
-        )
-        await session.execute(
-            upsert.on_conflict_do_update(
-                index_elements=["actor", "verb"],
-                set_={"use_count": upsert.excluded.use_count, "proficiency": upsert.excluded.proficiency},
-            )
-        )
-        # Only the rows this statement wrote. expire_all() would also expire the
-        # ActorProgress instances in progress_rows, and a later same-session
-        # touch of one of those would need a lazy refresh AsyncSession cannot
-        # service synchronously.
-        for row in locked_rows.values():
-            session.expire(row)
+    await _upsert_and_expire(session, VerbProficiency, "verb", running, locked_rows)
 
     await session.commit()
 

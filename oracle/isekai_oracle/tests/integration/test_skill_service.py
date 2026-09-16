@@ -875,3 +875,24 @@ class TestDecayReachesVitals:
         reset = next(record for record in records if record.getMessage() == RESET_LOG)
         assert logged_number(reset, "vitality_decay_amount") == pytest.approx(debt.pending_decay * 0.5)
         assert logged_number(reset, "resolve_decay_amount") == pytest.approx(debt.pending_decay * 0.5)
+
+    @pytest.mark.asyncio
+    async def test_a_refused_distribution_rolls_back_the_vitals_subtraction(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """Mirrors ``TestApplyDecay.test_a_distribution_that_does_not_sum_to_the_debt_is_refused``:
+        ``decay_vitals_by`` runs before the distribution-sum check, in the same
+        transaction, so the refusal's rollback has to undo it too."""
+        actor = "player:vital-refused"
+        skill = await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
+        await _seed_vitals(session, actor, proficiency=40.0)
+        await skill_service.record_death(session, actor, floor=0)
+
+        with pytest.raises(ValueError, match="pending_decay"):
+            await skill_service.apply_decay(session, DecayDistribution(actor=actor, distribution={skill.id: 1.0}))
+
+        for kind in VitalKind:
+            row = await _vital(session, actor, kind)
+            assert row is not None
+            assert row.proficiency == pytest.approx(40.0)
+            assert row.use_count == pytest.approx(use_count_from_credit_proficiency(40.0))
