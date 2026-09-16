@@ -70,9 +70,7 @@ def vital_difficulty_weight(fraction: float) -> float:
     return min(max(DIFFICULTY_MIN + VITAL_POOL_COEF * fraction, DIFFICULTY_MIN), DIFFICULTY_MAX)
 
 
-def vital_credit_delta(
-    prior_pct: float, current_pct: float, outcome: Outcome, *, require_survival: bool
-) -> float:
+def vital_credit_delta(prior_pct: float, current_pct: float, outcome: Outcome, *, require_survival: bool) -> float:
     """Weighted credit one pool movement is worth: ``w_outcome * w_difficulty``.
 
     ``require_survival`` is what separates the two kinds. Vitality is damage

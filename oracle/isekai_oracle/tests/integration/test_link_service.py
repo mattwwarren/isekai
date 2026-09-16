@@ -863,7 +863,9 @@ class TestIngestMarksActorGrowth:
     ) -> None:
         real_credit = credit_service.ingest
 
-        async def credit_naming_nobody(db: AsyncSession, events: list[Event]) -> tuple[list[ProficiencyDelta], set[str]]:
+        async def credit_naming_nobody(
+            db: AsyncSession, events: list[Event]
+        ) -> tuple[list[ProficiencyDelta], set[str]]:
             deltas, _credited = await real_credit(db, events)
             return deltas, set()
 

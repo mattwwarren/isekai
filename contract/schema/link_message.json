@@ -68,11 +68,15 @@
   ],
   "$defs": {
     "hello": {
-      "description": "Opens a connection in either direction. `last_ack` is the highest seq the sender has applied from the *other* direction, which is what drives the peer's resend.",
+      "description": "Opens a connection in either direction. `last_ack` is the highest seq the sender has applied from the *other* direction, which is what drives the peer's resend. `actors` names the bodies the connecting client hosts, and is what scopes the oracle's resend of persisted growth: it sends grown vitals for exactly the actors named here and for no others. Optional, and an absent or empty list means no growth at all.",
       "type": "object",
       "properties": {
         "world": { "type": "string", "minLength": 1 },
-        "last_ack": { "type": "integer", "minimum": 0 }
+        "last_ack": { "type": "integer", "minimum": 0 },
+        "actors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
       },
       "required": ["world", "last_ack"],
       "additionalProperties": false
@@ -157,10 +161,11 @@
       "additionalProperties": false
     },
     "refresh": {
-      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff about the floor: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent. `vitals`, `verbs`, `attributes`, and `backlashes` are the exception, and are not floor state at all -- they are what the credit engine has grown on the player, or a backlash that has befallen them, since the last frame, which the game cannot re-derive by fetching anything. All four are absent on a refresh that carries no growth.",
+      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff about the floor: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent. `vitals`, `verbs`, `attributes`, and `backlashes` are the exception, and are not floor state at all -- they are what the credit engine has grown on one body, or a backlash that has befallen it, since the last frame, which the game cannot re-derive by fetching anything. All four are absent on a refresh that carries no growth. `actor` says whose growth it is and is required whenever any of the four is present, the same way `grant` carries one: a floor is a place and needs no owner, but a listen server can hold several player bodies, so growth naming none would be applied to a guess.",
       "type": "object",
       "properties": {
         "floor": { "type": "integer", "minimum": 0 },
+        "actor": { "type": "string", "minLength": 1 },
         "vitals": { "$ref": "#/$defs/vitals" },
         "verbs": {
           "type": "object",
@@ -174,6 +179,12 @@
         }
       },
       "required": ["floor"],
+      "dependentRequired": {
+        "vitals": ["actor"],
+        "verbs": ["actor"],
+        "attributes": ["actor"],
+        "backlashes": ["actor"]
+      },
       "additionalProperties": false
     },
     "offer_request": {

@@ -146,6 +146,16 @@ verb_proficiency_updates_total = Counter(
     ["verb", "outcome"],
 )
 
+# Credited play only, never decay -- the convention skill_proficiency_updates_total
+# states below, for the same reason: this counts pools grown by surviving damage
+# and trading will, so folding D-DEATH's subtractions in would make the total
+# unreadable as either one.
+vital_credit_updates_total = Counter(
+    "vital_credit_updates_total",
+    "Total number of vitality/resolve credit updates earned by play",
+    ["kind"],
+)
+
 link_events_total = Counter(
     "link_events_total",
     "Total number of event envelopes ingested over the link",

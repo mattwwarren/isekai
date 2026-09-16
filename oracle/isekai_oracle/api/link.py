@@ -25,6 +25,7 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.link_message import (
     LINK_MESSAGE_ADAPTER,
@@ -43,7 +44,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_event_roundtrip_ms, link_events_total
 from isekai_oracle.db.session import SessionDep
-from isekai_oracle.services import backfill_service, link_service, offer_service, stream_service
+from isekai_oracle.services import backfill_service, credit_service, link_service, offer_service, stream_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -97,8 +98,8 @@ class _Connection:
             if not skill.lineage:
                 stream_service.broadcast(actor, "grant", {"actor": actor, "skill": document})
 
-    async def send_refreshes(self) -> None:
-        """Hand over every floor whose document has moved since anyone last looked.
+    async def send_refreshes(self, session: AsyncSession) -> None:
+        """Hand over every floor whose document has moved, and every body that grew.
 
         Nothing on this link is ever pushed unsolicited -- ``_dispatch`` only
         ever replies -- so a refresh rides the next inbound frame's reply, the
@@ -106,9 +107,47 @@ class _Connection:
         acknowledgement: re-reading a floor is idempotent, so a refresh lost to
         a dying socket costs one stale floor until the next backfill, where
         keeping it would resend the same frame on every frame forever.
+
+        The second loop is the live half of vitals delivery (A2). Read straight
+        through rather than queued, the way ``send_grants`` reads a grant: the
+        credit is already committed by the time the due-set names an actor, so
+        there is nothing to wait for. Losing one of these to a dying socket
+        costs nothing either -- vitals are an absolute value, so the next frame
+        supersedes it and the next ``hello`` reconstructs it from Postgres.
         """
         for floor in link_service.take_refreshes():
             await self.send("refresh", {"floor": floor})
+        for actor in link_service.take_actor_growth():
+            await self._send_actor_growth(session, actor)
+
+    async def send_hello_vitals(self, session: AsyncSession, actors: list[str]) -> None:
+        """Resend persisted growth for exactly the bodies this client says it hosts.
+
+        The durable half of vitals delivery, and the reason the in-memory
+        due-set above is allowed to be disposable: a restart or a dropped socket
+        loses the flag, not the growth, and the next reconnect reads the figure
+        back out of Postgres.
+
+        Scoped by the client's own ``hello.actors`` list and by nothing else --
+        never a scan of every credited actor. Hostiles mint a fresh id per spawn
+        and earn these rows on a trigger as ordinary as taking a hit, so a scan
+        would grow without bound and resend every husk ever survived. An empty
+        list is a no-op loop, which is exactly today's behaviour until #186
+        teaches the game to populate it.
+        """
+        for actor in actors:
+            await self._send_actor_growth(session, actor)
+
+    async def _send_actor_growth(self, session: AsyncSession, actor: str) -> None:
+        """One body's grown pools, or nothing at all if it has never grown any."""
+        vitals = await credit_service.get_vitals(session, actor)
+        if vitals is None:
+            return
+        floor = await credit_service.get_last_seen_floor(session, actor)
+        await self.send(
+            "refresh",
+            {"floor": floor, "actor": actor, "vitals": vitals.model_dump(mode="json")},
+        )
 
     async def send_offers(self) -> None:
         """Hand over every level-up offer whose collection has finished (#141).
@@ -168,7 +207,7 @@ async def _dispatch(
         link_event_roundtrip_ms.labels(world=world).observe((time.monotonic() - received_at) * MS_PER_SECOND)
         await connection.send("ack", {"seq": connection.inbound_watermark})
         await connection.send_grants(grants)
-        await connection.send_refreshes()
+        await connection.send_refreshes(session)
         await connection.send_offers()
         return
 
@@ -188,7 +227,8 @@ async def _dispatch(
         await connection.send("hello", {"world": world, "last_ack": connection.inbound_watermark})
         actors = await link_service.actors_with_undelivered_grants(session)
         await connection.send_grants(await link_service.undelivered_grants(session, actors))
-        await connection.send_refreshes()
+        await connection.send_hello_vitals(session, message.payload.actors)
+        await connection.send_refreshes(session)
         await connection.send_offers()
         return
 
@@ -257,5 +297,5 @@ async def _dispatch_offer(
             skill_id=message.payload.skill_id,
             declined=message.payload.declined,
         )
-    await connection.send_refreshes()
+    await connection.send_refreshes(session)
     await connection.send_offers()

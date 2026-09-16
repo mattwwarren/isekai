@@ -16,7 +16,7 @@ import logging
 from collections.abc import AsyncGenerator, Callable, MutableMapping
 from http import HTTPStatus
 from types import TracebackType
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from fastapi import FastAPI
@@ -750,7 +750,7 @@ class TestVitalsDelivery:
     so the first frame only records the snapshot the second is measured against.
     """
 
-    VITALS_KEYS = {"hp_max_bonus", "will_max_bonus", "mana_max_bonus"}
+    VITALS_KEYS: ClassVar[set[str]] = {"hp_max_bonus", "will_max_bonus", "mana_max_bonus"}
 
     @staticmethod
     def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -803,17 +803,15 @@ class TestVitalsDelivery:
         for payload in refreshes:
             assert payload["vitals"]["will_max_bonus"] > 0.0
 
-    async def test_growth_also_rides_a_hello_reply(
-        self, open_link: Callable[..., LinkSocket], actor: str
-    ) -> None:
+    async def test_growth_also_rides_a_hello_reply(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
         """``send_refreshes`` is reached from three branches; the hello one is the second."""
         async with open_link() as socket:
             assert await socket.accepted()
             await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
             assert (await socket.receive_json())["type"] == "ack"
-            link_service.take_actor_growth()
             await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
             assert (await socket.receive_json())["type"] == "ack"
+            assert (await socket.receive_json())["type"] == "refresh"
             link_service.mark_actor_growth_due(actor)
             await socket.send(_hello_frame(3))
             frames = [await socket.receive_json(), await socket.receive_json()]

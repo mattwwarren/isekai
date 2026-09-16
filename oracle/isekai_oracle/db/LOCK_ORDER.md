@@ -23,10 +23,11 @@ has to be total across all four rather than a pair of local conventions.
 ## The order
 
 1. **`actor_progress`** — rows sorted by `actor`, locked first.
-2. **`verb_proficiency`** — rows sorted by `(actor, verb)`, locked second.
-3. **`motif_tracker_state`** — rows sorted by `(actor, motif_id)`, locked third.
-4. **`actor_event_window`** — rows sorted by `actor`, locked fourth.
-5. **`skills`** — rows sorted by granted-skill id, locked fifth.
+2. **`vital_credit`** — rows sorted by `(actor, kind)`, locked second.
+3. **`verb_proficiency`** — rows sorted by `(actor, verb)`, locked third.
+4. **`motif_tracker_state`** — rows sorted by `(actor, motif_id)`, locked fourth.
+5. **`actor_event_window`** — rows sorted by `actor`, locked fifth.
+6. **`skills`** — rows sorted by granted-skill id, locked sixth.
 
 Any transaction touching two or more of these takes them in this order; a
 transaction touching only one table is unaffected: a single-table transaction
@@ -38,6 +39,18 @@ cannot be half of a cycle.
 thirteen, so locking the narrow table first holds the wider table's locks for
 a shorter interval. The direction is otherwise arbitrary — what matters is
 that it is fixed, not which way round it points.
+
+`vital_credit` sits between them on the same reasoning: at most two rows per
+actor, narrower than `verb_proficiency` and wider than `actor_progress`, so
+the widest table's locks are still held for the shortest interval. Its rank
+is live rather than future-proofing from the day it was written — A2's
+`credit_service.ingest` holds `actor_progress` (1), `vital_credit` (2) and
+`verb_proficiency` (3) under one commit, and `skill_service`'s `apply_decay`
+and `reset_decay` hold `actor_progress` (1), `vital_credit` (2) and `skills`
+(6) under another. That second transaction is why the vitals subtraction runs
+where it does: it settles the body's half of a death's debt before the skills
+are locked, because taking rank 2 after rank 6 is exactly the disagreement
+this page exists to rule out.
 
 `motif_tracker_state` before `actor_event_window` is the same reasoning turned
 the other way up: the tracker holds up to one row per `(actor, motif_id)` while
@@ -55,7 +68,7 @@ without a fixed order are the circular wait.
 writer and that transaction held no other table's locks. A6 is the first
 caller that actually holds it alongside another table — `skill_service`'s
 `record_death`, `apply_decay` and `reset_decay` each take `actor_progress`
-(rank 1) and then `skills` (rank 5) under one commit — so the rank is now a
+(rank 1) and then `skills` (rank 6) under one commit — so the rank is now a
 live guarantee rather than a note for whoever came next.
 
 `skill_service.credit_fires` touches `skills` alone and takes the same

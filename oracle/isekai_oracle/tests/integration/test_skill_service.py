@@ -822,7 +822,10 @@ class TestDecayReachesVitals:
     async def test_neither_decay_path_increments_the_credit_counter(
         self, session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
-        """``vital_credit_updates_total`` counts play, never decay -- ``skill_proficiency_updates_total``'s convention."""
+        """``vital_credit_updates_total`` counts play, never decay.
+
+        The convention ``skill_proficiency_updates_total``'s own doc comment states.
+        """
         actor = "player:vital-counter"
         skill = await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
         await _seed_vitals(session, actor, proficiency=40.0)
