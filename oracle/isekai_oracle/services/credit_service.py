@@ -6,8 +6,14 @@ the ordering, the idempotency ledger, the row locks, and the writes.
 Ingest also advances each actor's recorded depth, which is what tells the
 oracle to build the floor below (D-FLOOR). That generation runs *after* the
 commit, in its own session, so a floor that fails to build cannot roll back
-the credit the player already earned. Two tables are now locked in one
+the credit the player already earned. Three tables are now locked in one
 transaction, so ``db/LOCK_ORDER.md`` fixes the order between them.
+
+Verb proficiency is not the only thing an event credits. A2 adds the two pools
+a body grows by using it -- vitality from damage survived, resolve from will
+traded -- read off successive events rather than off one, which is why
+``actor_progress`` carries a snapshot of each and why a target that never acts
+still gets its row locked.
 """
 
 from __future__ import annotations

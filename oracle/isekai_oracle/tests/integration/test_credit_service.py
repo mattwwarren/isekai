@@ -56,8 +56,9 @@ BATCH_ACTORS = 8
 BATCH_VERBS = (Verb.DODGE, Verb.STRIKE, Verb.PARRY, Verb.OBSERVE, Verb.SNEAK)
 BATCH_REPEATS = 5
 # One bulk ledger claim, one bulk actor_progress insert and lock, one bulk
-# verb_proficiency insert, lock, and upsert -- six, plus slack. Fixed: it is a
-# function of ingest's shape, not of how many pairs or events the batch holds.
+# verb_proficiency insert, lock, and upsert -- six, plus the three vital_credit
+# statements a batch that moves a pool adds, plus slack. Fixed: it is a function
+# of ingest's shape, not of how many pairs or events the batch holds.
 INGEST_STATEMENT_CEILING = 10
 
 
