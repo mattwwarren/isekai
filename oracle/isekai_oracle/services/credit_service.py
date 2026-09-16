@@ -29,18 +29,20 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import SQLModel, col
 
-from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.common import EffectOp, Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.link_message import Vitals
+from isekai_oracle.contract.link_message import VerbModifier, Vitals
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain.credit import (
     attribute_means,
+    base_curve_modifiers,
     proficiency_from_use_count,
     use_count_delta,
     use_count_from_proficiency,
+    verb_modifier_delta,
 )
 from isekai_oracle.domain.vitals import hp_max_bonus, mana_max_bonus, vital_credit_delta, will_max_bonus
 from isekai_oracle.floors.service import on_floor_entered
@@ -48,6 +50,7 @@ from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta, VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalCreditDelta, VitalKind
+from isekai_oracle.skills import clamps
 
 LOGGER = logging.getLogger(__name__)
 
@@ -580,6 +583,30 @@ async def get_vitals(session: AsyncSession, actor: str) -> Vitals | None:
         will_max_bonus=will_max_bonus(rows.get(VitalKind.RESOLVE, 0.0)),
         mana_max_bonus=mana_max_bonus(dex),
     )
+
+
+async def get_verb_modifiers(session: AsyncSession, actor: str) -> dict[Verb, VerbModifier] | None:
+    """Per-verb parameter modifiers proficiency implies, clamped like a skill effect (D-VERBMOD).
+
+    ``None`` when the actor has never used a verb -- the same "no row, no
+    object" gate ``get_vitals`` applies to vitals credit.
+    """
+    proficiencies = await get_verb_proficiencies(session, actor)
+    if not proficiencies:
+        return None
+    modifiers: dict[Verb, VerbModifier] = {}
+    for verb, proficiency in proficiencies.items():
+        params: dict[str, float] = {}
+        for target, multiplier in base_curve_modifiers(verb, proficiency).items():
+            bounds = clamps.allowed_range(target, EffectOp.MUL)
+            if bounds is None:
+                msg = f"{target} has no clamp -- every verb param defines one"
+                raise AssertionError(msg)
+            clamped = min(max(multiplier, bounds[0]), bounds[1])
+            param = target.rsplit(".", 1)[-1]
+            params[param] = verb_modifier_delta(verb, param, clamped)
+        modifiers[verb] = VerbModifier(**params)
+    return modifiers
 
 
 async def get_last_seen_floor(session: AsyncSession, actor: str) -> int:

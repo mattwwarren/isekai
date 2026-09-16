@@ -47,6 +47,13 @@ Constants
     Per-verb slopes, in units of proficiency fraction, applied to verb
     parameters before any skill effect. Kept as data so A3 can clamp the
     resulting modifier set exactly the way it clamps skill effects.
+``VERB_PARAM_BASE``
+    Each verb's base parameter values (D-SPLIT: a deliberate copy of
+    ``game/resources/defaults/verb_params.tres``, mirroring ``balance/stats.py``'s
+    own copy for a different consumer), covering exactly the ``(verb, param)``
+    pairs ``BASE_CURVES`` names. ``base_curve_modifiers`` returns a multiplier,
+    but ``VerbModifier`` carries an additive delta -- this is what
+    ``verb_modifier_delta`` converts through.
 ``GOVERNING_VERBS``
     Which verbs each derived attribute averages. Attributes are computed, never
     stored, so this mapping is the whole definition. It covers four of the six
@@ -117,6 +124,27 @@ BASE_CURVES: dict[Verb, dict[str, float]] = {
     Verb.SNEAK: dict(_COST_ONLY_CURVE),
     Verb.SPRINT: dict(_COST_ONLY_CURVE),
     Verb.BLOCK: dict(_COST_ONLY_CURVE),
+}
+
+# A deliberate copy of game/resources/defaults/verb_params.tres, scoped to
+# exactly the (verb, param) pairs BASE_CURVES names -- see D-SPLIT's own
+# convention in balance/stats.py's PLAYER_STATS, a differently-scoped mirror of
+# the same source for a different consumer. Retuning the game's verb_params
+# means retuning this too.
+VERB_PARAM_BASE: dict[Verb, dict[str, float]] = {
+    Verb.DODGE: {"window_ms": 260.0, "cost": 22.0, "range": 140.0},
+    Verb.STRIKE: {"power": 12.0, "cooldown_ms": 420.0},
+    Verb.PARRY: {"window_ms": 140.0},
+    Verb.OBSERVE: {"cooldown_ms": 800.0, "range": 260.0},
+    Verb.PERSUADE: {"power": 10.0, "cost": 18.0},
+    Verb.INTIMIDATE: {"power": 14.0, "cost": 20.0},
+    Verb.DECEIVE: {"power": 12.0, "cost": 16.0},
+    Verb.SOOTHE: {"power": 8.0, "cost": 14.0},
+    Verb.JUMP: {"cost": 12.0},
+    Verb.CROUCH: {"cost": 0.0},
+    Verb.SNEAK: {"cost": 0.0},
+    Verb.SPRINT: {"cost": 4.0},
+    Verb.BLOCK: {"cost": 6.0},
 }
 
 # WIS's third slot is ``deceive``: the pre-flight resolution wrote
@@ -199,6 +227,18 @@ def base_curve_modifiers(verb: Verb, proficiency: float) -> dict[str, float]:
     """
     fraction = proficiency / PCT_SCALE
     return {f"verb.{verb.value}.{param}": 1.0 + slope * fraction for param, slope in BASE_CURVES[verb].items()}
+
+
+def verb_modifier_delta(verb: Verb, param: str, multiplier: float) -> float:
+    """Convert a ``base_curve_modifiers`` multiplier into the additive delta ``VerbModifier`` carries.
+
+    ``multiplier`` is a ratio around the identity 1.0; ``VerbModifier``'s fields
+    are unit-scale offsets (ms, mana, pixels), so the conversion needs the
+    verb's own base value: ``base * (multiplier - 1.0)``. A verb whose base is
+    0.0 (crouch, sneak's ``cost``) always yields exactly 0.0, regardless of
+    proficiency.
+    """
+    return VERB_PARAM_BASE[verb][param] * (multiplier - 1.0)
 
 
 def attribute_means(proficiencies: Mapping[Verb, float]) -> dict[str, float]:
