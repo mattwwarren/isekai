@@ -1,0 +1,23 @@
+class_name StairsUp
+extends FloorTrigger
+
+## The way back (D-ASCENT), and the reason neutral ground is reachable at all:
+## every floor past the first has one in its entry room, landing the player at
+## the previous floor's stairs down. Built in code by `Arena._place_triggers`;
+## the trigger scaffolding itself is `FloorTrigger`'s.
+##
+## Unlike `Stairs` this needs no clear flag and no overlap polling. Going back up
+## is never gated on ending the floor — a player who cannot win the fight in
+## front of them is exactly who the stairs up are for — so a `body_entered` is
+## the whole of the interaction.
+
+
+func touch(body: Node2D) -> bool:
+	if not is_inside_tree() or not is_multiplayer_authority():
+		return false
+	if not body is PlayerActor:
+		return false
+	var arena := Arena.containing(self)
+	if arena == null:
+		return false
+	return arena.floor_transitions.ascend(body as PlayerActor)

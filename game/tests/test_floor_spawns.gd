@@ -439,11 +439,13 @@ func test_a_bossless_floor_builds_and_puts_the_stairs_in_its_stairs_room() -> vo
 	)
 
 
-## D-HUB: the hub before the first descent is floor zero's own entry room; no
-## hostile spawn ever stands there, on any floor. Mirrors the oracle's
-## chamber-only roster (D-FLOOR parity). The floor sample covers a boss floor
-## (10) and non-boss floors (0, 4) per D-CADENCE.
-func test_the_hub_the_entry_room_holds_no_hostile_spawn() -> void:
+## Every floor's entry room holds no hostile spawn, so an arriving party is
+## never ambushed on landing. General to every floor rather than hub-specific:
+## the hub (D-HUB) is floor zero's entry room alone, and this rule covers floor
+## ten's entry room just the same. Mirrors the oracle's chamber-only roster
+## (D-FLOOR parity). The floor sample covers a boss floor (10) and non-boss
+## floors (0, 4) per D-CADENCE.
+func test_no_floors_entry_room_ever_gets_a_hostile_spawn() -> void:
 	for floor: int in [0, 4, 10]:
 		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
 		var entry_room := ""
