@@ -106,6 +106,16 @@ static func drift_of(aim: Dictionary) -> float:
 	return clampf(float(aim.get(DRIFT_KEY, 0.0)), 0.0, 1.0)
 
 
+## A drifting aim cannot line the shot up, so it costs reach — mutates
+## `effective.range` in place, the same pattern `VerbController._apply_woozy`
+## already uses for its own per-resolution fold. A no-op for every aim that
+## carries no drift.
+static func apply_drift(effective: VerbSpec, aim: Dictionary) -> void:
+	var drift := drift_of(aim)
+	if drift > 0.0:
+		effective.range *= maxf(0.0, 1.0 - drift)
+
+
 ## Clears the backlash once its deadline has passed — the turn counter in
 ## turn-based play, the wall clock in real time — restoring the unshuffled
 ## mapping. Called at resolve entry, so the first verb past the deadline is

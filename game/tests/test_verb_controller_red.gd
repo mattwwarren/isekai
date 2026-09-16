@@ -126,6 +126,7 @@ func test_a_held_stance_at_an_empty_pool_rolls_once_and_can_start_in_the_red() -
 	assert_str(event["outcome"]).is_equal("success")
 	assert_bool(event["ctx"]["red"]["success"]).is_true()
 	assert_int(_player.movement_component.mode).is_equal(MovementComponent.Mode.SPRINT)
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 func test_a_refused_held_stance_never_begins_draining() -> void:
@@ -136,6 +137,7 @@ func test_a_refused_held_stance_never_begins_draining() -> void:
 	assert_bool(event["ctx"]["red"]["success"]).is_false()
 	assert_int(_player.movement_component.mode).is_not_equal(MovementComponent.Mode.SPRINT)
 	assert_float(_player.mana_component.current).is_equal_approx(before, 0.001)
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 func test_block_reaches_the_roll_like_every_other_verb() -> void:
@@ -148,6 +150,7 @@ func test_block_reaches_the_roll_like_every_other_verb() -> void:
 	)
 	assert_str(event["outcome"]).is_equal("success")
 	assert_bool(_player.blocking).is_true()
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 ## Once held, the drain never re-rolls: it just runs, at the verb's own rate.

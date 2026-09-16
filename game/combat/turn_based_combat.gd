@@ -54,7 +54,7 @@ func _physics_process(_delta: float) -> void:
 ## Takes any `Actor`, not just a `PlayerActor` (B4): D-MANA gates a hostile's own
 ## mana spend on the same "in combat" question, and the body only ever reads
 ## `Actor`-level members.
-func reach_px(actor: Actor) -> float:
+static func reach_px(actor: Actor) -> float:
 	if actor == null or actor.verb_controller == null:
 		return 0.0
 	var reach := 0.0

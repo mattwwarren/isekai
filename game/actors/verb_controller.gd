@@ -169,9 +169,7 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 	# A drifting aim cannot line the shot up, so it costs reach — folded onto the
 	# same per-resolution duplicate woozy folds `cooldown_ms` onto, and gone with
 	# it the moment this resolution ends.
-	var drift := BacklashRemap.drift_of(aim)
-	if drift > 0.0:
-		effective.range *= maxf(0.0, 1.0 - drift)
+	BacklashRemap.apply_drift(effective, aim)
 	# The break deadline before the verb, so a break can be recognised as a
 	# *change* to it. `build_ctx` snapshots before the cost is paid, which is why
 	# the breaking event's own `target_will_pct` is still nonzero — and soothe
@@ -331,21 +329,14 @@ func _in_combat() -> bool:
 	var arena := Arena.containing(_actor)
 	if arena != null and arena.turn_controller != null and arena.turn_controller.enabled:
 		return arena.turn_controller.is_combat_for(_actor)
-	var reach := _widest_targeted_reach()
+	if not _actor.is_targetable():
+		return false
+	var reach := TurnBasedCombat.reach_px(_actor)
 	for peer in _actor.peers():
 		var other: Actor = peer
 		if _actor.is_opponent_of(other) and _actor.edge_distance_to(other) <= reach:
 			return true
 	return false
-
-
-func _widest_targeted_reach() -> float:
-	var reach := 0.0
-	for verb: String in TARGETED_VERBS:
-		var spec := verb_params.get_spec(verb)
-		if spec != null:
-			reach = maxf(reach, spec.range)
-	return reach
 
 
 ## A parry is not requested, it is what a well-timed block turns into when an

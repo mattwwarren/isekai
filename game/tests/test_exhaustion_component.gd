@@ -75,16 +75,45 @@ func test_every_checkpoint_shares_the_same_onset_curve() -> void:
 		)
 
 
-func test_exhaustion_below_every_checkpoint_consumes_no_draw() -> void:
-	var params := ExhaustionParams.new()
+## Split three ways (mirroring `test_red_roll.gd`'s own
+## `test_below_a_checkpoint_consumes_no_draw`), one fresh
+## `RandomNumberGenerator` per call, so a regression in any one of the three is
+## individually attributable rather than only visible on their combined state.
+func test_exhaustion_below_every_checkpoint_pre_consumes_no_draw() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 12345
 	var before := rng.state
-	RedRoll.roll_checkpoints_pre(0.0, params, rng)
-	RedRoll.roll_checkpoints_post(0.0, params, rng, true)
-	RedRoll.roll_checkpoints_post(0.0, params, rng, false)
+	RedRoll.roll_checkpoints_pre(0.0, ExhaustionParams.new(), rng)
 	(
 		assert_int(rng.state)
-		. override_failure_message("no checkpoint was reachable, so no draw may be spent")
+		. override_failure_message("no pre-checkpoint was reachable, so no draw may be spent")
+		. is_equal(before)
+	)
+
+
+func test_exhaustion_below_every_checkpoint_post_success_consumes_no_draw() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12345
+	var before := rng.state
+	RedRoll.roll_checkpoints_post(0.0, ExhaustionParams.new(), rng, true)
+	(
+		assert_int(rng.state)
+		. override_failure_message(
+			"no post-checkpoint was reachable on a success, so no draw may be spent"
+		)
+		. is_equal(before)
+	)
+
+
+func test_exhaustion_below_every_checkpoint_post_failure_consumes_no_draw() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12345
+	var before := rng.state
+	RedRoll.roll_checkpoints_post(0.0, ExhaustionParams.new(), rng, false)
+	(
+		assert_int(rng.state)
+		. override_failure_message(
+			"no post-checkpoint was reachable on a failure, so no draw may be spent"
+		)
 		. is_equal(before)
 	)

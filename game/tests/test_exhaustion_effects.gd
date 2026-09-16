@@ -106,6 +106,7 @@ func test_steeper_odds_subtracts_its_penalty_from_this_attempt() -> void:
 		. override_failure_message("a certainty less the penalty is 0.8, exactly")
 		. is_equal_approx(0.8, 0.0001)
 	)
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 ## A hard floor, not zero: stacked with a maxed deficit the naive subtraction
@@ -121,12 +122,27 @@ func test_steeper_odds_clamps_at_its_floor_rather_than_bottoming_out() -> void:
 		. override_failure_message("0.2 less 0.2 is 0.0, which the floor has to catch")
 		. is_equal_approx(_params.steeper_odds_floor, 0.0001)
 	)
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 ## Bodily harm reads the pool, never the attempted verb's own cost — the exact
 ## bug #183's review caught once on the oracle side.
 func test_bodily_harm_deals_the_accumulated_deficit_not_the_verb_s_cost() -> void:
 	var cost: float = _player.verb_controller.verb_params.dodge.cost
+	(
+		assert_bool(absf(cost - 20.0) > 0.001)
+		. override_failure_message(
+			(
+				(
+					"dodge.cost (%f) has drifted onto the test's own hardcoded 20.0 deficit — "
+					+ "if the two ever coincide, this test can no longer distinguish "
+					+ "deficit-based damage from cost-based damage"
+				)
+				% cost
+			)
+		)
+		. is_true()
+	)
 	_arm_failure(_params.bodily_harm_at + 1.0)
 	_player.mana_component.current = -20.0
 	var hp_before := _player.hp
@@ -137,6 +153,7 @@ func test_bodily_harm_deals_the_accumulated_deficit_not_the_verb_s_cost() -> voi
 		. override_failure_message("the deficit carried is 20, the verb's own cost is %f" % cost)
 		. is_equal_approx(20.0, 0.001)
 	)
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 ## A5: a failure that crosses the checkpoint cannot also trigger it — the onset
@@ -145,7 +162,8 @@ func test_a_checkpoint_crossing_failure_cannot_trigger_bodily_harm() -> void:
 	_arm_failure(_params.bodily_harm_at - 1.0)
 	_player.mana_component.current = -20.0
 	var hp_before := _player.hp
-	_player.verb_controller.resolve("dodge", {})
+	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 	(
 		assert_float(_player.exhaustion_component.current)
 		. override_failure_message(
@@ -164,8 +182,9 @@ func test_the_next_failure_past_the_checkpoint_does_fire() -> void:
 	_arm_failure(_params.bodily_harm_at + 1.0)
 	_player.mana_component.current = -20.0
 	var hp_before := _player.hp
-	_player.verb_controller.resolve("dodge", {})
+	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_float(_player.hp).is_equal_approx(hp_before - 20.0, 0.001)
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 ## Dark energy's either/or. One seeded sub-roll picks a branch; the two are
@@ -180,6 +199,8 @@ func test_a_dark_energy_surge_can_take_the_power_bonus() -> void:
 		. is_equal_approx(unsurged * _params.dark_energy_power_multiplier, 0.01)
 	)
 	assert_str(_player.active_backlash_op).is_empty()
+	var event: Dictionary = EventSink.events()[EventSink.events().size() - 1]
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 func test_a_dark_energy_surge_can_backfire_instead() -> void:
@@ -206,6 +227,7 @@ func test_a_failed_roll_never_surges() -> void:
 	assert_str(event["outcome"]).is_equal("fail")
 	assert_str(_player.active_backlash_op).is_empty()
 	assert_bool(event["ctx"]["red"].has("backlash_id")).is_false()
+	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 ## An unaffordable verb at zero deficit: the pool cannot pay, and the curve makes
