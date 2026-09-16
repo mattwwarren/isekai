@@ -183,14 +183,14 @@ func test_warping_twice_before_either_resolves_leaves_one_pending_entry() -> voi
 func test_stairs_up_do_not_exist_on_floor_zero() -> void:
 	assert_int(_arena.floor_index).is_equal(0)
 	(
-		assert_object(_stairs_up())
+		assert_object(TestSupport.find_stairs_up(_arena))
 		. override_failure_message("floor zero was given stairs up to nowhere")
 		. is_null()
 	)
 
 	_arena.floor_loader.load_floor(1)
 
-	assert_object(_stairs_up()).is_not_null()
+	assert_object(TestSupport.find_stairs_up(_arena)).is_not_null()
 	await get_tree().process_frame
 
 
@@ -201,7 +201,7 @@ func test_taking_stairs_up_from_floor_two_builds_floor_one_and_places_the_player
 	_arena.floor_loader.load_floor(2)
 	assert_int(_arena.floor_index).is_equal(2)
 
-	assert_bool(_stairs_up().touch(_player)).is_true()
+	assert_bool(TestSupport.find_stairs_up(_arena).touch(_player)).is_true()
 
 	assert_int(_arena.floor_index).is_equal(1)
 	assert_str(_arena.last_floor_error()).is_empty()
@@ -238,7 +238,7 @@ func test_arriving_on_a_new_floor_via_descent_does_not_immediately_trigger_its_o
 ## is clear, so a body put exactly on it would be sent straight back down.
 func test_arriving_by_stairs_up_does_not_immediately_take_the_stairs_back_down() -> void:
 	_arena.floor_loader.load_floor(2)
-	assert_bool(_stairs_up().touch(_player)).is_true()
+	assert_bool(TestSupport.find_stairs_up(_arena).touch(_player)).is_true()
 	assert_int(_arena.floor_index).is_equal(1)
 	_clear_the_floor()
 	assert_bool(_arena.is_floor_cleared()).is_true()
@@ -285,7 +285,3 @@ func _stairs() -> Stairs:
 
 func _checkpoint() -> Checkpoint:
 	return _arena.find_child("Checkpoint", true, false) as Checkpoint
-
-
-func _stairs_up() -> StairsUp:
-	return _arena.find_child("StairsUp", true, false) as StairsUp

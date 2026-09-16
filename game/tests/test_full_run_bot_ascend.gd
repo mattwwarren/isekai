@@ -64,7 +64,7 @@ func after_test() -> void:
 
 
 func test_the_full_run_bot_ascends_once_and_descends_again() -> void:
-	var stairs_up := _arena.floor_state.floor_root.get_node_or_null("StairsUp") as StairsUp
+	var stairs_up := TestSupport.find_stairs_up(_arena)
 	(
 		assert_object(stairs_up)
 		. override_failure_message("floor %d was built without stairs up" % _START_FLOOR)

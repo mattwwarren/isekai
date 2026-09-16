@@ -133,6 +133,14 @@ static func find_checkpoint(arena: Arena) -> Checkpoint:
 	return arena.find_child("Checkpoint", true, false) as Checkpoint
 
 
+## The stairs up on the floor currently built into `arena`, or null on floor
+## zero, which has none (D-ASCENT). Sibling of `find_checkpoint`, and named
+## rather than matched: `"Stairs"` is the way down and a pattern that caught both
+## would answer the wrong question.
+static func find_stairs_up(arena: Arena) -> StairsUp:
+	return arena.find_child("StairsUp", true, false) as StairsUp
+
+
 ## The read+parse `test_contract_loader.gd` already does for its own fixtures,
 ## promoted here so the three floor suites do not each hand-roll fixture I/O.
 ## Returns an empty dictionary when the path is unreadable or not an object —
