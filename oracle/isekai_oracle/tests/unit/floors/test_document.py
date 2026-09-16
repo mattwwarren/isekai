@@ -112,8 +112,11 @@ def test_a_hostile_spawn_never_claims_a_persona(floor: int, source: RecordedPers
 
 
 @pytest.mark.parametrize("floor", FLOORS)
-def test_the_hub_the_entry_room_never_gets_a_hostile_spawn(floor: int, source: RecordedPersonaSource) -> None:
-    """D-HUB: no hostile spawn exists in a floor's entry room, including floor zero's."""
+def test_no_floors_entry_room_ever_gets_a_hostile_spawn(floor: int, source: RecordedPersonaSource) -> None:
+    """Every floor's entry room holds no hostile spawn, so an arriving party is never ambushed on
+    landing. General to every floor rather than hub-specific: the hub (D-HUB) is floor zero's entry
+    room alone, and this rule covers the entry room of floor thirty just the same.
+    """
     document = _build(floor, source)
     by_id = {room.id: room for room in document.rooms}
 
@@ -122,6 +125,22 @@ def test_the_hub_the_entry_room_never_gets_a_hostile_spawn(floor: int, source: R
         for spawn in document.spawns
         if spawn.actor_kind is ActorKind.HOSTILE
     )
+
+
+def test_floor_zero_still_places_a_hostile_beyond_its_own_entry_room(source: RecordedPersonaSource) -> None:
+    """D-HUB scopes safety to the entry room, not to the whole of floor zero (D-CADENCE): floor zero
+    is an ordinary combat floor, and the first body a player meets is a husk in its second room.
+    """
+    document = _build(0, source)
+    by_id = {room.id: room for room in document.rooms}
+
+    beyond_the_entry = [
+        spawn
+        for spawn in document.spawns
+        if spawn.actor_kind is ActorKind.HOSTILE and by_id[spawn.room].kind is not RoomKind.ENTRY
+    ]
+
+    assert beyond_the_entry
 
 
 @pytest.mark.parametrize("floor", FLOORS)
