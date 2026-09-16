@@ -22,6 +22,12 @@ const HOSTILE_ACTOR_KIND := "hostile"
 ## The one `actor_id` `_spawn_boss` ever uses. Spelled once so the dead-spawn
 ## record and the spawn that reads it cannot drift.
 const BOSS_ACTOR_ID := "enemy:boss"
+## What `spawn_actor_id` puts in front of every hostile id and nothing else —
+## the boss and any miniboss included, while every non-hostile body is
+## `npc:`-prefixed. `FloorState` references this same constant rather than
+## redefining it, so its roster-vs-persona split cannot drift from the id this
+## mints.
+const HOSTILE_ID_PREFIX := "enemy:"
 ## Granted to every player standing when a floor is called clear. Floor 0
 ## therefore pays nothing, which is the literal consequence of the rule.
 const CURRENCY_PER_FLOOR := 10
@@ -63,13 +69,6 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 var _floor_cleared := false
 var _floor_loaded := false
 var _floor_error := ""
-## Where each player is going once the floor they asked for has actually been
-## built — the seam that makes a cross-floor warp one motion. An array rather
-## than one slot: two players can die together on a floor deeper than their
-## shared checkpoint (see `GameOverFlow._dying_players`), and each needs its own entry in
-## flight, or the second `warp_to()` call would overwrite the first's before
-## either floor load resolves.
-var _pending_respawn: Array[Dictionary] = []
 ## Event choices are opened by the server and answered by the owning peer. The
 ## copied document is the server's pending question; never trust an event or
 ## choice sent back by a client to identify what it was shown.
@@ -88,7 +87,8 @@ var _pending_run_events: Dictionary = {}
 @onready var conversation_client: ConversationClient = $ConversationClient
 @onready var conversation_flow: ConversationFlow = $ConversationFlow
 @onready var game_over: GameOverFlow = $GameOverFlow
-@onready var checkpoint_rest: CheckpointRest = $CheckpointRest
+@onready var meditation: Meditation = $Meditation
+@onready var floor_transitions: FloorTransitions = $FloorTransitions
 
 
 ## The `Arena` a node somewhere under a floor belongs to. A parent walk rather
@@ -185,6 +185,13 @@ func is_floor_cleared() -> bool:
 	return _floor_cleared
 
 
+## Where a meditation is allowed to land (D-MEDITATE), asked at the arena's own
+## level because that is where the floor's clear flag lives. The hub half of the
+## question is `FloorTransitions`'.
+func is_neutral_ground(player: PlayerActor) -> bool:
+	return is_floor_cleared() or floor_transitions.is_in_the_hub(player)
+
+
 func is_floor_loaded() -> bool:
 	return _floor_loaded
 
@@ -201,11 +208,17 @@ func last_floor_error() -> String:
 ## descent tears the old floor down in one move rather than leaving a stale
 ## stairwell behind.
 func build_floor(doc: Dictionary) -> void:
+	# Arms the floor being left and refills the one being entered (D-ASCENT).
+	# First, because every field it reads is about to be overwritten: `floor_index`
+	# and `floor_state.floor_doc` still describe the outgoing floor here, and
+	# `_floor_loaded` is still the answer to "was there one at all".
+	var arriving_floor := int(doc["floor"])
+	floor_state.enter_floor(arriving_floor, floor_index, _floor_loaded)
+	floor_index = arriving_floor
 	_floor_error = ""
 	_set_error_label("")
 	_floor_loaded = false
 	turn_controller._end_battle()
-	floor_index = int(doc["floor"])
 	_floor_cleared = false
 	conversation_flow._cancel_pending_conversations()
 	_cancel_pending_run_events()
@@ -255,9 +268,9 @@ func build_floor(doc: Dictionary) -> void:
 	_place_triggers(doc, centers)
 	_place_events(doc, centers)
 	corpse_ledger.mount_all(floor_root, floor_index)
-	# A pending respawn overrides the one player it names, once the checkpoint
-	# trigger `_place_triggers` just created actually exists for it to land on.
-	_apply_pending_respawn()
+	# A pending warp or ascent overrides the one player it names, once the
+	# triggers `_place_triggers` just created exist for it to land on.
+	floor_transitions.apply_pending(floor_index)
 	_floor_loaded = true
 	if not multiplayer.has_multiplayer_peer() or is_multiplayer_authority():
 		floor_loader.notify_entered(floor_index)
@@ -306,19 +319,20 @@ func _receive_floor_document(target_peer_id: int, doc: Dictionary) -> void:
 ## bodies use the safe candidate row below so they cannot overlap the arriving
 ## player; both rules are fixed, so peers agree without exchanging positions.
 ##
-## Placement itself is `spawn_position_for`'s, shared with the rebuild a rest
-## performs (`CheckpointRest`): a roster stood back up somewhere the build would
-## not have put it is a different floor wearing the same document.
+## Placement itself is `spawn_position_for`'s. A floor refilled by its leave
+## timer (D-ASCENT) re-enters through this same path rather than standing bodies
+## up beside it: a roster stood back up somewhere the build would not have put
+## it is a different floor wearing the same document.
 func _dispatch_spawns(doc: Dictionary) -> void:
-	var personas := _personas_by_id(doc)
-	var rumor_pool := _rumors_by_id(doc)
+	var personas := _by_id(doc["personas"])
+	var rumor_pool := _by_id(doc.get("rumors", []))
 	var spawns: Array = doc["spawns"]
 	var entry_room_id := _entry_room_id(doc)
 	for entry in spawns.size():
 		var spawn: Dictionary = spawns[entry]
 		var room_id := String(spawn["room"])
 		for index in int(spawn["count"]):
-			var at := spawn_position_for(spawn, index, entry_room_id)
+			var at := _spawn_position_for(spawn, index, entry_room_id)
 			var hostile := String(spawn["actor_kind"]) == HOSTILE_ACTOR_KIND
 			var full_id := spawn_actor_id(spawn, room_id, entry, index, hostile)
 			# What was killed here stays killed. The floor document is the same
@@ -362,6 +376,10 @@ func _place_triggers(doc: Dictionary, centers: Dictionary) -> void:
 	checkpoint.room_id = checkpoint_room
 	checkpoint.position = centers.get(checkpoint_room, Vector2.ZERO)
 	floor_state.floor_root.add_child(checkpoint)
+
+	# The third trigger only exists past the first floor (D-ASCENT), and where it
+	# stands is a question about arrival rather than about the document.
+	floor_transitions.place_stairs_up(doc, centers)
 
 
 func _place_events(doc: Dictionary, centers: Dictionary) -> void:
@@ -527,11 +545,8 @@ func warp_to(key: String, player: PlayerActor) -> bool:
 	if target_floor < 0:
 		return false
 	if target_floor == floor_index:
-		return _place_at_checkpoint(player, key)
-	_pending_respawn = _pending_respawn.filter(
-		func(entry: Dictionary) -> bool: return entry["player"] != player
-	)
-	_pending_respawn.append({"floor": target_floor, "key": key, "player": player})
+		return floor_transitions.place_at_checkpoint(player, key)
+	floor_transitions.queue_respawn(target_floor, key, player)
 	floor_loader.load_floor(target_floor)
 	return true
 
@@ -542,31 +557,6 @@ func warp_to(key: String, player: PlayerActor) -> bool:
 static func floor_from_checkpoint_key(key: String) -> int:
 	var head := key.get_slice(":", 0)
 	return head.to_int() if head.is_valid_int() else -1
-
-
-func _place_at_checkpoint(player: PlayerActor, key: String) -> bool:
-	if floor_state.floor_root == null:
-		return false
-	var checkpoint := floor_state.floor_root.get_node_or_null("Checkpoint") as Checkpoint
-	if checkpoint == null or FloorState.checkpoint_key(floor_index, checkpoint.room_id) != key:
-		return false
-	player.global_position = checkpoint.global_position
-	return true
-
-
-func _apply_pending_respawn() -> void:
-	var remaining: Array[Dictionary] = []
-	for entry in _pending_respawn:
-		if int(entry["floor"]) != floor_index:
-			remaining.append(entry)
-			continue
-		var player: PlayerActor = entry["player"]
-		if player == null or not is_instance_valid(player):
-			continue
-		# The entry-room placement above already ran, so a checkpoint that has
-		# gone missing leaves the player somewhere legal rather than nowhere.
-		_place_at_checkpoint(player, String(entry["key"]))
-	_pending_respawn = remaining
 
 
 ## The debt the oracle stated, flattened onto the body it belongs to. Written as
@@ -654,19 +644,14 @@ func _retire_current_floor() -> void:
 	_floor_loaded = false
 
 
-func _personas_by_id(doc: Dictionary) -> Dictionary:
+## The floor's personas or its rumor pool, keyed for the id -> object resolution
+## `NPCSquare` does when a persona is applied (R4). One function for both,
+## because both are a list of objects with an `id` and nothing about the keying
+## differs.
+func _by_id(entries: Array) -> Dictionary:
 	var by_id: Dictionary = {}
-	for persona: Dictionary in doc["personas"]:
-		by_id[persona["id"]] = persona
-	return by_id
-
-
-## The floor's rumor pool, keyed for the id -> object resolution `NPCSquare`
-## does when a persona is applied (R4). Mirrors `_personas_by_id` exactly.
-func _rumors_by_id(doc: Dictionary) -> Dictionary:
-	var by_id: Dictionary = {}
-	for rumor: Dictionary in doc.get("rumors", []):
-		by_id[rumor["id"]] = rumor
+	for entry: Dictionary in entries:
+		by_id[entry["id"]] = entry
 	return by_id
 
 
@@ -676,16 +661,17 @@ func _rumors_by_id(doc: Dictionary) -> Dictionary:
 ## anonymous body keeps the room/entry/index scheme, because it has no persona
 ## to be named after.
 ##
-## Public because a rest rebuilds the hostile half of the roster
-## (`CheckpointRest`) and has to reproduce this exact id-derivation rule to free
-## and respawn the same bodies `_dispatch_spawns` minted.
+## Public because the dead-spawn record is keyed by these ids and a suite has to
+## be able to name a body the build has not stood up yet — asking for the id
+## rather than restating the composite's shape beside it.
 func spawn_actor_id(
 	spawn: Dictionary, room_id: String, entry: int, index: int, hostile: bool
 ) -> String:
 	var persona_id: Variant = spawn.get("persona_id")
 	if not hostile and persona_id != null and not String(persona_id).is_empty():
 		return _npc_actor_id(String(persona_id))
-	return "%s:%s:%d:%d" % ["enemy" if hostile else "npc", room_id, entry, index]
+	var kind := HOSTILE_ID_PREFIX.trim_suffix(":") if hostile else "npc"
+	return "%s:%s:%d:%d" % [kind, room_id, entry, index]
 
 
 ## The one place that mints a persona-backed NPC's `actor_id`, so a change to
@@ -714,8 +700,8 @@ func _on_refresh_requested(floor: int) -> void:
 func apply_refresh(doc: Dictionary) -> void:
 	if not is_multiplayer_authority() or int(doc["floor"]) != floor_index:
 		return
-	var personas := _personas_by_id(doc)
-	var rumor_pool := _rumors_by_id(doc)
+	var personas := _by_id(doc["personas"])
+	var rumor_pool := _by_id(doc.get("rumors", []))
 	var standing := _spawned_npc_ids()
 	var spawns: Array = doc["spawns"]
 	for entry in spawns.size():
@@ -743,14 +729,11 @@ func _entry_room_id(doc: Dictionary) -> String:
 	return ""
 
 
-## Where one body of a spawn entry stands. Public because a rest rebuilds the
-## hostile half of the roster (`CheckpointRest`) and has to land its bodies
-## exactly where the build would have: two placement rules would be two floors
-## wearing the same document. `entry_room_id` is a caller-hoisted argument
-## rather than a re-derive-per-call: both `_dispatch_spawns` and the rest
-## rebuild call this once per body in a loop, and `_entry_room_id` is an
-## O(rooms) scan over the floor document.
-func spawn_position_for(spawn: Dictionary, index: int, entry_room_id: String) -> Vector2:
+## Where one body of a spawn entry stands. `entry_room_id` is a caller-hoisted
+## argument rather than a re-derive-per-call: `_dispatch_spawns` calls this once
+## per body in a loop, and `_entry_room_id` is an O(rooms) scan over the floor
+## document.
+func _spawn_position_for(spawn: Dictionary, index: int, entry_room_id: String) -> Vector2:
 	var room_id := String(spawn["room"])
 	var center: Vector2 = floor_state.room_centers.get(room_id, Vector2.ZERO)
 	if room_id == entry_room_id:

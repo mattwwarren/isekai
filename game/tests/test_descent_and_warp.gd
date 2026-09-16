@@ -174,8 +174,90 @@ func test_warping_twice_before_either_resolves_leaves_one_pending_entry() -> voi
 	assert_bool(_arena.warp_to(first_key, _player)).is_true()
 	assert_bool(_arena.warp_to(second_key, _player)).is_true()
 
-	assert_int(_arena._pending_respawn.size()).is_equal(1)
-	assert_int(int(_arena._pending_respawn[0]["floor"])).is_equal(6)
+	assert_int(_arena.floor_transitions._pending_respawn.size()).is_equal(1)
+	assert_int(int(_arena.floor_transitions._pending_respawn[0]["floor"])).is_equal(6)
+
+
+## D-ASCENT gives stairs up to "every floor past the first". Floor zero is the
+## first, and there is nowhere above it to land.
+func test_stairs_up_do_not_exist_on_floor_zero() -> void:
+	assert_int(_arena.floor_index).is_equal(0)
+	(
+		assert_object(TestSupport.find_stairs_up(_arena))
+		. override_failure_message("floor zero was given stairs up to nowhere")
+		. is_null()
+	)
+
+	_arena.floor_loader.load_floor(1)
+
+	assert_object(TestSupport.find_stairs_up(_arena)).is_not_null()
+	await get_tree().process_frame
+
+
+## The way back to neutral ground: stairs up land at the previous floor's stairs
+## down, through the same load path `warp_to` uses.
+func test_taking_stairs_up_from_floor_two_builds_floor_one_and_places_the_player_at_its_stairs_down(
+) -> void:
+	_arena.floor_loader.load_floor(2)
+	assert_int(_arena.floor_index).is_equal(2)
+
+	assert_bool(TestSupport.find_stairs_up(_arena).touch(_player)).is_true()
+
+	assert_int(_arena.floor_index).is_equal(1)
+	assert_str(_arena.last_floor_error()).is_empty()
+	var stairs := _stairs()
+	assert_object(stairs).is_not_null()
+	(
+		assert_float(_player.global_position.distance_to(stairs.global_position))
+		. override_failure_message("an ascent did not land the player at the stairs down")
+		. is_less(Arena.TILE_PX * 3.0)
+	)
+	await get_tree().process_frame
+
+
+## A descent lands the player at the entry room's centre, which is also the room
+## D-ASCENT puts the stairs up in. Landing on top of them would bounce the player
+## straight back to the floor they just left, once per descent.
+func test_arriving_on_a_new_floor_via_descent_does_not_immediately_trigger_its_own_stairs_up(
+) -> void:
+	_clear_the_floor()
+	assert_bool(_stairs().touch(_player)).is_true()
+	assert_int(_arena.floor_index).is_equal(1)
+
+	await _settle_physics()
+
+	(
+		assert_int(_arena.floor_index)
+		. override_failure_message("arriving on a floor took its own stairs back up")
+		. is_equal(1)
+	)
+
+
+## The mirror of the case above, and the reason an ascent lands *beside* the
+## stairs down rather than on them: `Stairs` polls its own overlap once a floor
+## is clear, so a body put exactly on it would be sent straight back down.
+func test_arriving_by_stairs_up_does_not_immediately_take_the_stairs_back_down() -> void:
+	_arena.floor_loader.load_floor(2)
+	assert_bool(TestSupport.find_stairs_up(_arena).touch(_player)).is_true()
+	assert_int(_arena.floor_index).is_equal(1)
+	_clear_the_floor()
+	assert_bool(_arena.is_floor_cleared()).is_true()
+
+	await _settle_physics()
+
+	(
+		assert_int(_arena.floor_index)
+		. override_failure_message("an ascent landed on the stairs down and fell through them")
+		. is_equal(1)
+	)
+
+
+## Three physics frames: `FloorTrigger` defers its `touch` by one, and the
+## deferred call lands on the next frame after that.
+func _settle_physics() -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().physics_frame
 
 
 func _clear_the_floor() -> void:

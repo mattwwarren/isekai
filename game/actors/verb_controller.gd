@@ -339,6 +339,14 @@ func _in_combat() -> bool:
 	return false
 
 
+## The same question, asked from outside. Meditation's combat gate (D-MEDITATE)
+## has to be the predicate mana is already spent under rather than a second
+## reading of it, and `_in_combat` is private because nothing outside this
+## controller had needed it before.
+func is_in_combat() -> bool:
+	return _in_combat()
+
+
 ## A parry is not requested, it is what a well-timed block turns into when an
 ## attack resolves against it — so the defender's Event is minted here rather
 ## than through `resolve`. A defender who cannot afford the cost does not get
