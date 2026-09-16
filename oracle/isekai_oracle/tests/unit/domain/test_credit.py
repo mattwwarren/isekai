@@ -22,6 +22,7 @@ from isekai_oracle.domain.credit import (
     LOGISTIC_M,
     PARTIAL_CREDIT_WEIGHT,
     SOCIAL_VERBS,
+    VERB_PARAM_BASE,
     attribute_means,
     base_curve_modifiers,
     difficulty_weight,
@@ -29,6 +30,7 @@ from isekai_oracle.domain.credit import (
     proficiency_from_use_count,
     use_count_delta,
     use_count_from_proficiency,
+    verb_modifier_delta,
 )
 from isekai_oracle.tests.helpers import make_ctx, make_event
 
@@ -261,6 +263,44 @@ class TestBaseCurveModifiers:
             assert {path.rsplit(".", 1)[-1]: value for path, value in actual.items()} == {
                 path.rsplit(".", 1)[-1]: value for path, value in expected.items()
             }
+
+
+class TestVerbParamBase:
+    """A3 (D-VERBMOD): the additive-delta conversion table for ``base_curve_modifiers``."""
+
+    def test_every_base_curve_param_has_a_base_value(self) -> None:
+        for verb, params in BASE_CURVES.items():
+            for param in params:
+                assert param in VERB_PARAM_BASE[verb]
+
+    @pytest.mark.parametrize(
+        ("verb", "param"),
+        [
+            (Verb.DODGE, "window_ms"),
+            (Verb.DODGE, "cost"),
+            (Verb.STRIKE, "power"),
+            (Verb.PARRY, "window_ms"),
+            (Verb.PERSUADE, "cost"),
+            (Verb.CROUCH, "cost"),
+        ],
+    )
+    def test_verb_modifier_delta_is_zero_at_the_identity_multiplier(self, verb: Verb, param: str) -> None:
+        assert verb_modifier_delta(verb, param, 1.0) == 0.0
+
+    @pytest.mark.parametrize(
+        ("verb", "param", "multiplier", "expected"),
+        [
+            (Verb.DODGE, "window_ms", 1.6, 260.0 * 0.6),
+            (Verb.DODGE, "cost", 0.65, 22.0 * -0.35),
+        ],
+    )
+    def test_verb_modifier_delta_scales_with_base_value(
+        self, verb: Verb, param: str, multiplier: float, expected: float
+    ) -> None:
+        assert verb_modifier_delta(verb, param, multiplier) == pytest.approx(expected)
+
+    def test_zero_base_verb_always_yields_zero_delta(self) -> None:
+        assert verb_modifier_delta(Verb.CROUCH, "cost", 0.5) == 0.0
 
 
 class TestAttributeMeans:

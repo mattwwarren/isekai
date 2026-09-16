@@ -139,15 +139,18 @@ class _Connection:
             await self._send_actor_growth(session, actor)
 
     async def _send_actor_growth(self, session: AsyncSession, actor: str) -> None:
-        """One body's grown pools, or nothing at all if it has never grown any."""
+        """One body's grown pools and verb modifiers, or nothing if it has grown neither."""
         vitals = await credit_service.get_vitals(session, actor)
-        if vitals is None:
+        verbs = await credit_service.get_verb_modifiers(session, actor)
+        if vitals is None and verbs is None:
             return
         floor = await credit_service.get_last_seen_floor(session, actor)
-        await self.send(
-            "refresh",
-            {"floor": floor, "actor": actor, "vitals": vitals.model_dump(mode="json")},
-        )
+        payload: dict[str, Any] = {"floor": floor, "actor": actor}
+        if vitals is not None:
+            payload["vitals"] = vitals.model_dump(mode="json")
+        if verbs is not None:
+            payload["verbs"] = {verb.value: modifier.model_dump(mode="json") for verb, modifier in verbs.items()}
+        await self.send("refresh", payload)
 
     async def send_offers(self) -> None:
         """Hand over every level-up offer whose collection has finished (#141).
