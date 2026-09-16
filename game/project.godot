@@ -35,6 +35,7 @@ default_connect_port.android=7777
 
 ContractLoader="*res://autoload/contract_loader.gd"
 MotifCatalog="*res://autoload/motif_catalog.gd"
+BacklashCatalog="*res://autoload/backlash_catalog.gd"
 OriginCatalog="*res://autoload/origin_catalog.gd"
 EventSink="*res://net/event_sink.gd"
 SkillLedger="*res://net/skill_ledger.gd"

@@ -76,7 +76,7 @@ func test_it_rolls_when_the_swing_is_about_to_land() -> void:
 	assert_str(_bot.choose_action()).is_equal("dodge")
 
 
-## A roll at the top of the tell burns 22 stamina and its i-frames are long
+## A roll at the top of the tell burns 22 mana and its i-frames are long
 ## closed by the time the blade arrives — and it would leave most of a second
 ## before the answering strike, which is outside `dodge_then_strike`'s window.
 func test_it_does_not_roll_at_the_top_of_the_tell() -> void:

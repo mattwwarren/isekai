@@ -16,7 +16,7 @@ extends FloorTrigger
 ## Recording a checkpoint is the authority's (D-AUTH), for the same reason
 ## descent is: a client that recorded its own would be able to warp somewhere it
 ## had never stood. The rest it can also be is the authority's for a stronger
-## reason still — it writes hp, stamina and the floor's whole hostile roster.
+## reason still — it writes hp, mana and the floor's whole hostile roster.
 ##
 ## The first touch only records. Resting on arrival would hand back the fight
 ## the player just walked through before they had done anything with it; the

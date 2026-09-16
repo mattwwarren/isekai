@@ -129,7 +129,7 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 ## only runs on the fixed physics tick, so a frame can legitimately see
 ## "nothing left standing, floor not yet flagged clear" without that being a
 ## real failure. Calls the private _play_current_floor() directly (house
-## precedent: test_first_loan.gd and test_stamina_component.gd call private
+## precedent: test_first_loan.gd and test_mana_component.gd call private
 ## _process()/_physics_process() the same way) so the race reproduces
 ## deterministically — no physics tick ever runs here, so is_floor_cleared()
 ## can never flip true on its own, and the grace window is the only thing

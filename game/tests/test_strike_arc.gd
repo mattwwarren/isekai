@@ -170,7 +170,7 @@ func test_a_second_strike_replaces_the_first_arc_rather_than_stacking() -> void:
 ## refused before it ever became a swing.
 func _strike() -> void:
 	_player.cooldowns.clear()
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.verb_controller.resolve("strike", {"target": _enemy, "shape": _STRIKE_SHAPE})
 
 

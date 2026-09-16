@@ -156,7 +156,7 @@ func _persona(held: Array) -> Dictionary:
 
 
 func _prime_break() -> void:
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.cooldowns.clear()
 	_enemy.disposition = -0.5
 	_enemy.will = 1.0

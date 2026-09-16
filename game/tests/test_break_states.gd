@@ -126,7 +126,7 @@ func test_intimidate_breaks_a_players_will_via_the_base_set_attention() -> void:
 	_player.will = 1.0
 	_player.disposition = 0.0
 	_player.wis = 0.0
-	_enemy.stamina_component.reset()
+	_enemy.mana_component.reset()
 	_enemy.cooldowns.clear()
 	var event: Dictionary = _enemy.verb_controller.resolve("intimidate", {"target": _player})
 
@@ -170,7 +170,7 @@ func test_soothe_enters_follow_once_disposition_crosses_the_threshold() -> void:
 
 	var attempts := 0
 	while _enemy.disposition < params.follow_disposition_threshold and attempts < 40:
-		_player.stamina_component.reset()
+		_player.mana_component.reset()
 		_player.cooldowns.clear()
 		_player.verb_controller.resolve("soothe", {"target": _enemy})
 		attempts += 1
@@ -320,7 +320,7 @@ func _params() -> SocialParams:
 ## what tips it — the break path is what these cases are about, not the grind
 ## down to it.
 func _prime_break(disposition: float) -> void:
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.cooldowns.clear()
 	_enemy.disposition = disposition
 	_enemy.will = 1.0

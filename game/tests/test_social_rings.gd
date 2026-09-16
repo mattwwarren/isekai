@@ -119,17 +119,17 @@ func test_a_gated_social_failure_draws_no_ring() -> void:
 ## The visual-layer half of the R5 case. The canonical copy — outcome, contract
 ## validity, and the single sink entry — lives in
 ## `test_verb_authority_and_events.gd`, which already owns
-## `test_insufficient_stamina_still_emits_a_failure`; this one asserts only that
+## `test_insufficient_mana_still_emits_a_failure`; this one asserts only that
 ## the reason the flash reads is the reason the gate actually failed on, and
 ## that neither the ring nor the breadcrumb followed it.
-func test_a_stamina_gated_social_press_reports_stamina_and_keeps_the_fail_outcome() -> void:
+func test_a_mana_gated_social_press_reports_mana_and_keeps_the_fail_outcome() -> void:
 	_starve_caster()
 	var spec := _player.verb_controller.verb_params.get_spec("persuade")
 	var reason: String = _player.verb_controller._gate_fail_reason("persuade", spec, _enemy)
 	(
 		assert_str(reason)
-		. override_failure_message("an in-range, off-cooldown, unstaggered caster fails on stamina")
-		. is_equal("stamina")
+		. override_failure_message("an in-range, off-cooldown, unstaggered caster fails on mana")
+		. is_equal("mana")
 	)
 
 	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": _enemy})
@@ -232,7 +232,7 @@ func _window_ms(verb: String) -> int:
 
 
 func _reset_caster() -> void:
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.cooldowns.clear()
 
 
@@ -247,9 +247,12 @@ func _reset_target() -> void:
 	_enemy.last_social_at_ms = 0
 
 
+## Since B4 an empty pool buys a roll rather than a refusal, so "starved" has to
+## mean a roll that cannot land — otherwise these cases would be asserting that a
+## verb which actually resolved drew nothing.
 func _starve_caster() -> void:
 	_player.cooldowns.clear()
-	_player.stamina_component.spend(_player.stamina_component.stamina_params.max_stamina)
+	TestSupport.force_red_failure(_player)
 
 
 ## Three frames, the same wait `test_hit_feedback.gd` uses: the feedback

@@ -48,7 +48,8 @@ func test_backlash_fixtures() -> void:
 ## is the one fixture captured from the oracle's serializer rather than hand-written,
 ## so it is the only proof the game accepts what the oracle actually sends. Every
 ## grant frame was rejected here until #104 stopped emitting `taught_by: null` and
-## `costs.stamina: null`; a sweep that says "one of twenty-nine files" would not
+## an explicit null for the pool entry under `costs`; a sweep that says "one of
+## twenty-nine files" would not
 ## name the frame that broke.
 func test_a_grant_frame_with_absent_optionals_is_accepted() -> void:
 	var path := (

@@ -4,7 +4,7 @@ extends RefCounted
 ## Where a granted skill stops being a document and starts changing the game.
 ##
 ## `VerbController.resolve` hands this the verb's authored `VerbSpec` and gets
-## back an effective copy, the extra stamina any skill that fired charges, and
+## back an effective copy, the extra mana any skill that fired charges, and
 ## the ids of the skills that fired. Nothing else in the pipeline changes: the
 ## gate, the apply and the Event all read the effective spec as though it had
 ## been the authored one.
@@ -40,14 +40,14 @@ const INT_FIELDS := ["window_ms", "cooldown_ms"]
 const FIELDS := ["cost", "window_ms", "range", "cooldown_ms", "power"]
 
 
-## `{"spec": VerbSpec, "skill_stamina_cost": float, "fired_skill_ids": Array}`.
+## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array}`.
 ## Called on the authority only, from inside `resolve`.
 static func effective_spec(
 	actor: Actor, verb: String, base_spec: VerbSpec, ctx: Dictionary
 ) -> Dictionary:
 	var folded: VerbSpec = base_spec.duplicate(true)
 	var fired_skill_ids: Array = []
-	var skill_stamina_cost := 0.0
+	var skill_mana_cost := 0.0
 	for skill: Dictionary in SkillLedger.skills_for(actor.actor_id):
 		if not _trigger_matches(actor, skill):
 			continue
@@ -56,20 +56,20 @@ static func effective_spec(
 		# skill earlier in this loop may already have changed: the question is
 		# "can this actor afford this verb plus this skill", and answering it
 		# against a moving number would make the verdict depend on ledger order.
-		if not actor.stamina_component.can_spend(base_spec.cost + cost):
-			actor.last_skill_stamina_gate_fail_at_ms = Time.get_ticks_msec()
-			actor.last_skill_stamina_gate_fail_id = str(skill["id"])
+		if not actor.mana_component.can_spend(base_spec.cost + cost):
+			actor.last_skill_mana_gate_fail_at_ms = Time.get_ticks_msec()
+			actor.last_skill_mana_gate_fail_id = str(skill["id"])
 			continue
 		var scale := effect_scale_for_proficiency(float(skill.get("proficiency", 0.0)))
 		for effect: Variant in skill.get("effects", []):
 			_fold(folded, verb, effect, scale, ctx)
-		skill_stamina_cost += cost
+		skill_mana_cost += cost
 		fired_skill_ids.append(str(skill["id"]))
 		actor.last_skill_fired_at_ms = Time.get_ticks_msec()
 		actor.last_skill_fired_id = str(skill["id"])
 	return {
 		"spec": folded,
-		"skill_stamina_cost": skill_stamina_cost,
+		"skill_mana_cost": skill_mana_cost,
 		"fired_skill_ids": fired_skill_ids,
 	}
 

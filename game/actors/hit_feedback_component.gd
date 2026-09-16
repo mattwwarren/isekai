@@ -41,7 +41,7 @@ var camera_shake_tween: Tween = null
 var _prev_hp := 0.0
 var _prev_will := 0.0
 var _prev_parry_at_ms := 0
-var _prev_stamina_gate_fail_at_ms := 0
+var _prev_mana_gate_fail_at_ms := 0
 var _prev_death_words_stamp_at_ms := 0
 var _prev_rest_at_ms := 0
 
@@ -54,12 +54,12 @@ var _flash_until_ms := 0
 var _flash_color := Color.WHITE
 var _will_flash_until_ms := 0
 var _will_flash_color := Actor.WILL_BAR_FILL_COLOR
-## The third deadline. Unlike hp and will, the stamina pool has no drop to diff
-## against on a refused verb — nothing was spent, which is the entire reason it
-## was refused — so `VerbController` leaves a breadcrumb on the actor and this
-## component diffs that instead, exactly as it does for a parry.
-var _stamina_flash_until_ms := 0
-var _stamina_flash_color := Color.WHITE
+## The third deadline. Unlike hp and will, the mana pool has no drop to diff
+## against on a failed red roll — nothing was spent, which is the entire reason
+## the verb went nowhere — so `VerbController` leaves a breadcrumb on the actor
+## and this component diffs that instead, exactly as it does for a parry.
+var _mana_flash_until_ms := 0
+var _mana_flash_color := Color.WHITE
 var _camera_shake_until_ms := 0
 var _camera_shake_px := 0.0
 
@@ -71,7 +71,7 @@ func _ready() -> void:
 	_prev_hp = _actor.hp
 	_prev_will = _actor.will
 	_prev_parry_at_ms = _actor.last_parry_at_ms
-	_prev_stamina_gate_fail_at_ms = _actor.last_stamina_gate_fail_at_ms
+	_prev_mana_gate_fail_at_ms = _actor.last_mana_gate_fail_at_ms
 	_prev_death_words_stamp_at_ms = _actor.death_words_stamp_at_ms
 	_prev_rest_at_ms = _actor.last_rest_at_ms
 
@@ -86,9 +86,9 @@ func _process(_delta: float) -> void:
 		# A parry takes no damage, so it reaches none of the struck-body
 		# channels — it buys the hold and nothing else.
 		HitStop.trigger(feedback_params.parry_hit_stop_ms)
-	if _actor.last_stamina_gate_fail_at_ms != _prev_stamina_gate_fail_at_ms:
-		_prev_stamina_gate_fail_at_ms = _actor.last_stamina_gate_fail_at_ms
-		flash_stamina_bar(feedback_params.social_color(_actor.last_stamina_gate_fail_verb))
+	if _actor.last_mana_gate_fail_at_ms != _prev_mana_gate_fail_at_ms:
+		_prev_mana_gate_fail_at_ms = _actor.last_mana_gate_fail_at_ms
+		flash_mana_bar(feedback_params.social_color(_actor.last_mana_gate_fail_verb))
 	if _actor.death_words_stamp_at_ms != _prev_death_words_stamp_at_ms:
 		_prev_death_words_stamp_at_ms = _actor.death_words_stamp_at_ms
 		_say_last_words()
@@ -121,21 +121,21 @@ func will_bar_flash_color() -> Color:
 	return _will_flash_color
 
 
-## Armed off `Actor.last_stamina_gate_fail_at_ms` above when a social verb is
-## refused for want of stamina, in that verb's own social colour — so the bar that
-## refused the press is the thing that answers for it. Public because the
-## plumbing case drives it directly rather than through a gate failure.
-func flash_stamina_bar(color: Color) -> void:
-	_stamina_flash_color = color
-	_stamina_flash_until_ms = Time.get_ticks_msec() + feedback_params.stamina_gate_flash_ms
+## Armed off `Actor.last_mana_gate_fail_at_ms` above when a social verb's red
+## roll fails, in that verb's own social colour — so the bar that could not pay
+## for the press is the thing that answers for it. Public because the plumbing
+## case drives it directly rather than through a failed roll.
+func flash_mana_bar(color: Color) -> void:
+	_mana_flash_color = color
+	_mana_flash_until_ms = Time.get_ticks_msec() + feedback_params.mana_gate_flash_ms
 
 
-func is_stamina_bar_flashing() -> bool:
-	return Time.get_ticks_msec() < _stamina_flash_until_ms
+func is_mana_bar_flashing() -> bool:
+	return Time.get_ticks_msec() < _mana_flash_until_ms
 
 
-func stamina_bar_flash_color() -> Color:
-	return _stamina_flash_color
+func mana_bar_flash_color() -> Color:
+	return _mana_flash_color
 
 
 func is_camera_shaking() -> bool:

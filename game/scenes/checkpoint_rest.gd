@@ -28,7 +28,7 @@ func rest(player: PlayerActor) -> void:
 	if arena == null or not arena.is_multiplayer_authority() or player == null:
 		return
 	player.hp = player.hp_max
-	player.stamina_component.reset()
+	player.mana_component.reset()
 	player.last_rest_at_ms = Time.get_ticks_msec()
 	_respawn_floor_hostiles(arena)
 	(

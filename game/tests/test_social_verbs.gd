@@ -141,7 +141,7 @@ func test_wis_defense_reduces_social_damage_to_the_player() -> void:
 	var spec := _spec("intimidate")
 	var divisor := _EXPECTED_WIS_DIVISOR
 	for wis: float in [0.0, 100.0, 200.0]:
-		_enemy.stamina_component.reset()
+		_enemy.mana_component.reset()
 		_enemy.cooldowns.clear()
 		_player.will = _player.will_max
 		_player.disposition = 0.0
@@ -179,7 +179,7 @@ func _params() -> SocialParams:
 ## Puts the target back at full will on a known disposition, with the attacker's
 ## pool and cooldowns cleared, so each row of a table starts from the same place.
 func _reset_target(disposition: float) -> void:
-	_player.stamina_component.reset()
+	_player.mana_component.reset()
 	_player.cooldowns.clear()
 	_enemy.will = _enemy.will_max
 	_enemy.disposition = disposition

@@ -98,7 +98,7 @@ func test_clearing_a_floor_with_observe_then_persuade_only_emits_zero_strikes() 
 	_player.verb_controller.resolve("observe", {"target": enemy})
 	var attempts := 0
 	while not enemy.is_will_broken() and attempts < 200:
-		_player.stamina_component.reset()
+		_player.mana_component.reset()
 		_player.cooldowns.clear()
 		_player.verb_controller.resolve("persuade", {"target": enemy})
 		attempts += 1

@@ -178,7 +178,7 @@ func test_a_firepit_choice_restores_the_player_and_adds_a_build_upgrade() -> voi
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	_arena.actors.add_child(player, true)
 	player.hp = 1.0
-	player.stamina_component.current = 0.0
+	player.mana_component.current = 0.0
 	var event := {
 		"id": "event:test:firepit",
 		"kind": "firepit",
@@ -189,8 +189,8 @@ func test_a_firepit_choice_restores_the_player_and_adds_a_build_upgrade() -> voi
 
 	assert_bool(_arena.run_state.choose_event_option(event, choice["id"], player)).is_true()
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
-	assert_float(player.stamina_component.current).is_equal_approx(
-		player.stamina_component.stamina_params.max_stamina, 0.001
+	assert_float(player.mana_component.current).is_equal_approx(
+		player.mana_component.mana_params.max_mana, 0.001
 	)
 	assert_int(int(_arena.run_state.upgrade_levels[choice["id"]])).is_equal(1)
 	assert_bool(_arena.run_state.is_event_claimed(event["id"])).is_true()
