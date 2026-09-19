@@ -30,6 +30,7 @@ var _leaning_id := ""
 var _buttons: Dictionary = {}
 var _status_label: Label = null
 var _status_override := ""
+var _awaiting_result := false
 var _backdrop: ColorRect = null
 var _panel: ColorRect = null
 
@@ -48,6 +49,7 @@ func open(owner: PlayerActor) -> void:
 	_step = Step.LEANING
 	_leaning_id = ""
 	_status_override = ""
+	_awaiting_result = false
 	visible = true
 	_rebuild()
 
@@ -59,6 +61,7 @@ func close() -> void:
 	_backdrop = null
 	_panel = null
 	_status_override = ""
+	_awaiting_result = false
 
 
 func is_open() -> bool:
@@ -78,13 +81,32 @@ func choices() -> Array:
 ## rite is what actually spends the decision, so nothing is applied until both
 ## halves are in hand.
 func choose(choice_id: String) -> bool:
-	if not visible or arena == null or player == null or not _buttons.has(choice_id):
+	if (
+		not visible
+		or _awaiting_result
+		or arena == null
+		or player == null
+		or not _buttons.has(choice_id)
+	):
 		return false
 	if _step == Step.LEANING:
 		_leaning_id = choice_id
 		_step = Step.RITE
 		_status_override = ""
 		_rebuild()
+		return true
+	if not arena.is_multiplayer_authority():
+		if not player._has_active_multiplayer_peer():
+			_status_override = "The multiplayer connection is not active."
+			if _status_label != null:
+				_status_label.text = _status_text()
+			return false
+		_awaiting_result = true
+		_status_override = "The host is accepting your starting skill…"
+		if _status_label != null:
+			_status_label.text = _status_text()
+		_set_buttons_disabled(true)
+		arena.run_state._request_origin_choice.rpc_id(1, player.actor_id, _leaning_id, choice_id)
 		return true
 	if not arena.run_state.choose_origin(player, _leaning_id, choice_id):
 		_status_override = "That loan is no longer on offer."
@@ -95,10 +117,23 @@ func choose(choice_id: String) -> bool:
 	return true
 
 
+func resolve_choice(accepted: bool, message: String = "") -> void:
+	if not visible or not _awaiting_result:
+		return
+	if accepted:
+		close()
+		return
+	_awaiting_result = false
+	_status_override = (
+		message if not message.is_empty() else "That starting skill is no longer available."
+	)
+	_rebuild()
+
+
 ## Back to the leaning. Offered because the second question is the one a player
 ## needs the first answer in mind for, and re-reading it should not cost a run.
 func back() -> bool:
-	if not visible or _step == Step.LEANING:
+	if not visible or _awaiting_result or _step == Step.LEANING:
 		return false
 	_step = Step.LEANING
 	_leaning_id = ""
@@ -198,6 +233,7 @@ func _rebuild() -> void:
 		panel.add_child(button)
 		_buttons[id] = button
 		y += ROW_STEP
+	_set_buttons_disabled(_awaiting_result)
 
 	var hint := "Press 1–%d or click." % maxi(1, _buttons.size())
 	if _step == Step.RITE:
@@ -224,6 +260,11 @@ func _status_text() -> String:
 		return "Step 1 of 2   •   the body"
 	var leaning := OriginCatalog.leaning_for(_leaning_id)
 	return "Step 2 of 2   •   the figure   •   %s" % String(leaning.get("name", _leaning_id))
+
+
+func _set_buttons_disabled(disabled: bool) -> void:
+	for button: Button in _buttons.values():
+		button.disabled = disabled
 
 
 func _label(text: String, font_size: int, color: Color) -> Label:

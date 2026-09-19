@@ -36,6 +36,11 @@ func test_camera_is_a_child_of_the_locally_controlled_player_only() -> void:
 		. override_failure_message("a remote peer's mirror must not carry a camera")
 		. is_null()
 	)
+	(
+		assert_bool(client_actor.get_node("Camera2D").is_current())
+		. override_failure_message("the local player camera must own the viewport")
+		. is_true()
+	)
 
 
 func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:

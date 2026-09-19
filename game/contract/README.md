@@ -1,7 +1,7 @@
 # Runtime contract payload
 
-The three JSON files below are the small runtime payload the exported game
-needs to validate floors, resolve shipped motifs, and offer the First Loan
+The JSON files below are the small runtime payload the exported game needs to
+validate floors, resolve shipped motifs and backlash, and offer the First Loan
 without a repository checkout.
 The canonical contract remains the sibling `contract/` directory. Keep this
 payload synchronized with:

@@ -120,15 +120,12 @@ func _ready() -> void:
 	conversation_client.conversation_completed.connect(conversation_flow._on_conversation_completed)
 	OracleLink.refresh_requested.connect(_on_refresh_requested)
 	floor_clear.connect(_on_floor_clear)
-	## A plain `add_child` under `_spawnable_scenes` replicates the node but not
-	## a per-instance authority change — Godot only picks that up when the
-	## authority is set inside the spawner's own `spawn_function` callback, at
-	## the point it calls `add_child` itself; setting it any other time leaves
-	## the spawned MultiplayerSynchronizer stuck with no network ID on the
-	## client. Player spawning routes through `spawner.spawn()` for exactly
-	## this reason; enemies keep the plain path since they never need
-	## authority off the server default.
-	spawner.spawn_function = _spawn_player_node
+	## Every networked actor routes through the spawner. With a custom
+	## `spawn_function`, a plain `add_child` is not an actor replication request;
+	## that was why the authority had hostiles while a remote client saw only
+	## players/NPCs that arrived through another path. The payload callback builds
+	## the same scene and initial state on both peers.
+	spawner.spawn_function = _spawn_networked_actor
 
 
 ## The floor's own state is the authority's to decide, the same as any verb's
@@ -291,6 +288,8 @@ func sync_floor_to_peer(peer_id: int) -> void:
 	):
 		return
 	_receive_floor_document.rpc_id(peer_id, peer_id, floor_state.floor_doc.duplicate(true))
+	if _floor_cleared:
+		_receive_floor_clear.rpc_id(peer_id, peer_id, floor_index)
 
 
 func _sync_floor_to_all_peers() -> void:
@@ -311,6 +310,23 @@ func _receive_floor_document(target_peer_id: int, doc: Dictionary) -> void:
 		push_error("net: server sent an invalid floor document: %s" % str(errors))
 		return
 	build_floor(doc)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_floor_clear(target_peer_id: int, cleared_floor: int) -> void:
+	if is_multiplayer_authority() or target_peer_id != multiplayer.get_unique_id():
+		return
+	if cleared_floor != floor_index:
+		return
+	_set_stairs_clear_marker(true)
+
+
+func _set_stairs_clear_marker(cleared: bool) -> void:
+	if floor_state.floor_root == null:
+		return
+	var stairs := floor_state.floor_root.get_node_or_null("Stairs") as Stairs
+	if stairs != null:
+		stairs.set_floor_clear(cleared)
 
 
 ## Hostiles become `EnemySquare`s and everything else an `NPCSquare`; `count` is
@@ -594,6 +610,9 @@ func _on_floor_clear() -> void:
 		return
 	if not _floor_loaded:
 		return
+	_set_stairs_clear_marker(true)
+	for peer_id in multiplayer.get_peers():
+		_receive_floor_clear.rpc_id(int(peer_id), int(peer_id), floor_index)
 	if not run_state.on_floor_clear(floor_index, floor_state.floor_doc):
 		return
 	for child in actors.get_children():
@@ -843,6 +862,10 @@ func spawn_player(peer_id: int) -> Actor:
 	if existing != null:
 		return existing
 	var player := spawner.spawn(peer_id) as PlayerActor
+	# The authority decides whether this body is owed its own starting skill before
+	# the deferred run snapshot is sent. That makes a joining client render the
+	# prompt from authoritative state rather than guessing from its launch mode.
+	run_state._arm_origin_for(player)
 	# A peer can ask the server to spawn its body in the same frame the ENet
 	# connection reports ready. Defer the optional build snapshot until the peer
 	# has entered SceneMultiplayer's peer table; an RPC to that not-yet-known id
@@ -851,14 +874,49 @@ func spawn_player(peer_id: int) -> Actor:
 	return player
 
 
-## `MultiplayerSpawner.spawn_function`: called with the same `peer_id` on
-## every peer, and the returned node is added under `spawn_path` by the
-## spawner itself. D-AUTH splits authority two ways — movement prediction is
-## the owning peer's, but verb resolution (and everything only a verb can
-## write, mana included) stays the server's regardless of who owns the
-## body — and this callback is the one place Godot lets a spawned node's
-## authority diverge from its spawner's without breaking its
-## MultiplayerSynchronizer.
+## `MultiplayerSpawner.spawn_function` receives either a peer id or a floor
+## body payload on every peer, and the returned node is added under
+## `spawn_path` by the spawner itself. Player payloads use the authority split
+## below; floor bodies remain server-authoritative.
+func _spawn_networked_actor(payload: Variant) -> Node:
+	if payload is int:
+		return _spawn_player_node(int(payload))
+	if not payload is Dictionary:
+		return null
+	var spec := payload as Dictionary
+	var kind := String(spec.get("kind", ""))
+	var actor_id := String(spec.get("actor_id", ""))
+	var actor: Actor = null
+	match kind:
+		"enemy":
+			var enemy := load(ENEMY_SCENE).instantiate() as EnemySquare
+			enemy.actor_id = actor_id
+			enemy.disposition = -1.0
+			enemy.tier = int(spec.get("tier", 0))
+			enemy.archetype = String(spec.get("archetype", ""))
+			actor = enemy
+		"npc":
+			var npc := load(NPC_SCENE).instantiate() as NPCSquare
+			npc.actor_id = actor_id
+			var persona: Variant = spec.get("persona", {})
+			var rumor_pool: Variant = spec.get("rumors", {})
+			if persona is Dictionary and rumor_pool is Dictionary:
+				npc.apply_persona(persona as Dictionary, rumor_pool as Dictionary)
+			actor = npc
+		_:
+			return null
+	actor.name = _network_actor_name(kind, actor_id)
+	var position: Variant = spec.get("position", Vector2.ZERO)
+	if position is Vector2:
+		actor.position = position
+	return actor
+
+
+func _network_actor_name(kind: String, actor_id: String) -> String:
+	var readable := actor_id.replace(":", "_").replace("/", "_")
+	return "%s_%s" % [kind.capitalize(), readable] if not readable.is_empty() else kind.capitalize()
+
+
 func _spawn_player_node(peer_id: int) -> PlayerActor:
 	var player: PlayerActor = load(PLAYER_SCENE).instantiate()
 	player.name = "Player%d" % peer_id
@@ -898,14 +956,21 @@ func spawn_enemy(
 ) -> Actor:
 	if not is_multiplayer_authority():
 		return null
-	var enemy: EnemySquare = load(ENEMY_SCENE).instantiate()
-	enemy.actor_id = _resolve_actor_id("enemy:hollow", actor_id)
-	enemy.disposition = -1.0
-	enemy.tier = tier
-	enemy.archetype = archetype
-	enemy.position = at
-	actors.add_child(enemy, true)
-	return enemy
+	return (
+		(
+			spawner
+			. spawn(
+				{
+					"kind": "enemy",
+					"actor_id": _resolve_actor_id("enemy:hollow", actor_id),
+					"position": at,
+					"tier": tier,
+					"archetype": archetype,
+				}
+			)
+		)
+		as Actor
+	)
 
 
 ## A body that is not a fight. An empty persona is legal — the schema lets
@@ -917,12 +982,21 @@ func _spawn_npc(
 ) -> Actor:
 	if not is_multiplayer_authority():
 		return null
-	var npc: NPCSquare = load(NPC_SCENE).instantiate()
-	npc.actor_id = _resolve_actor_id("npc:anonymous", actor_id)
-	npc.position = at
-	actors.add_child(npc, true)
-	npc.apply_persona(persona, rumor_pool)
-	return npc
+	return (
+		(
+			spawner
+			. spawn(
+				{
+					"kind": "npc",
+					"actor_id": _resolve_actor_id("npc:anonymous", actor_id),
+					"position": at,
+					"persona": persona.duplicate(true),
+					"rumors": rumor_pool.duplicate(true),
+				}
+			)
+		)
+		as Actor
+	)
 
 
 ## A caller's own id, or one numbered off the arena's current population. The
@@ -960,6 +1034,11 @@ func despawn_player(peer_id: int) -> void:
 	conversation_flow._cancel_conversations_for_peer(peer_id)
 	_cancel_run_event_for_peer(peer_id)
 	if player != null:
+		# Clear the turn controller before queue_free invalidates its typed active
+		# player reference. This is especially important when a disconnect lands
+		# during the server's enemy-response phase.
+		turn_controller._end_battle()
+		run_state._forget_origin_for(player)
 		game_over._dying_players.erase(player)
 		player.queue_free()
 	if game_over._rebirth_waiting and game_over._dying_players.is_empty():

@@ -106,7 +106,9 @@ has to say so.
 
 ### Epic VI — The First Loan
 
-The loan is one decision in two halves, taken once per run, on the authority.
+The loan is one decision in two halves, taken once per player body on the
+authority. The listen host also shows the opening cards; a joining peer starts
+at the loan screen after its body has replicated.
 
 The **leaning** spends the first level of an ordinary `RunState` upgrade. That
 is deliberate single-sourcing rather than a shortcut: the starting boost and
@@ -144,11 +146,12 @@ close in spirit and not quite the same claim.
 - **D-TRUTH — The one truth is the verb set.** The Thirteen are the world's only law, are never extended, and are never presented as skills. Every in-world explanation of what a body can do resolves to them. This is D-VERBS and D-GEN stated in the world's voice, and it mints no new mechanic.
 - **D-CHORUS — The dead are the engine's diegesis.** Events are what the dead can see; motifs are figures they notice; invention is them naming one; provenance is which of them watched; embers are one of them paying a death for you; teaching is one of them broken into handing a figure over. The model is never a designer outside the world handing out powers. No system is invented here — every clause names one that already exists.
 - **D-ROTE — The antagonist is the designed tree.** The Rote is one shape that wants to be the shape of everyone: the project's own motivation section made into a villain, which is what makes it generatable, since every new floor is another argument for the same claim. "A floor it holds has no figures, only one repeated in every body" is how the Chorus *describes* a deep floor, not a property the floor generator is asserted to have — no ticket here implements convergent hollows, and the description stands whether or not one ever does. The name is deliberately not "the Pattern": `invention/prompt.py` already spends "the pattern they played" on the player's own motif, and one word cannot mean a thing and its opposite in the same prompt.
-- **D-LOAN — The origin is the one authored skill, and it is authored to be replaced.** The run offers one leaning and one borrowed rite before floor zero. The leaning occupies the first level of an ordinary run upgrade — it costs no upgrade point, the same as a level-up reward — so the origin and every later level-up share one vocabulary, and so the oracle *can* later be given one categorical signal for biasing early invention (O5; nothing sends it today). The rite is a whole Skill document granted through the ordinary grant path at proficiency zero, triggered by a shipped motif. Nothing else in the game grants an authored skill, and a player who outgrows the loan never receives another authored one.
+- **D-LOAN — The origin is the one authored skill, and it is authored to be replaced.** Each player body is offered one leaning and one borrowed rite before its first descent. The leaning occupies the first level of the shared ordinary run-upgrade vocabulary — it costs no upgrade point, the same as a level-up reward — and the rite is a whole Skill document granted through the ordinary grant path at proficiency zero, triggered by a shipped motif. Nothing else in the game grants an authored skill, and a player who outgrows the loan never receives another authored one.
 - **D-SEED — An authored starting skill is inside D-GEN and outside D-SCOPE's exclusion.** D-GEN bounds what a *model* may invent and how any skill must express itself; it does not say the game may ship no skill document. The lent rite is validated by the same grammar an oracle grant is validated by, so nothing outside the Effect grammar is ever applied and D-GEN is untouched. D-SCOPE excludes *player-declared* skills: the player picks from a shipped list and authors nothing, so that exclusion is untouched too. This decision exists so a plan reviewer does not have to reconstruct the argument, and it is the only exception — widening it needs a new RFC.
 - **D-CARD — The world speaks on the card; the game speaks on the screen.** The opening is a silent-film intertitle: black ground, iris, serif type, a reel flicker, no art and no audio (D-SCOPE). It states and never explains. Every surface after it — the loan, the build panel, the decay screen — is visibly UI and explains without stating. Keeping that line clean is what lets the card stay two sentences long.
 - **D-LORE — Lore is imitable, never obeyable.** `docs/lore/` is prose, is not a contract, and gates nothing. Prompts may quote it; no prompt may turn a lore claim into a constraint the pipeline enforces, and no lore document may reject a document. A model that wanders off register produces a worse name, not a validation failure.
-- **D-ASK — Only a launch with somebody to answer is asked.** The opening and the loan are armed for an interactive launch and for nothing else: a `--bot=`, a `--server`, a tool driver, or `--skip-intro` starts a run with no loan, which is a legal run rather than a broken one. An unanswered modal would hang every scripted path the project tests with.
+- **D-ASK — Only a body with somebody to answer is asked.** The listen host's local body gets the opening and the loan. A headless `--server` has no local modal, but arms a loan for each remote body; a `--bot=`, tool driver, or `--skip-intro` has no local/remote offer when the latter flag is present. An unanswered modal never blocks a scripted body.
+- **D-O4 — The loan is per-body, not inherited.** A joining peer receives an authority-owned pending bit in the run snapshot, renders the same shipped offer without replaying the opening cards, and sends its two-part answer through a `RunState` request/result RPC pair. The leaning mutates the shared run upgrade vocabulary; the borrowed rite is keyed to the joining actor, so one player's starting skill never appears in another player's ledger.
 
 ## Tickets
 
@@ -230,13 +233,13 @@ close in spirit and not quite the same claim.
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** O1
-- **Context:** This is in-run co-presence on one authority, which D-AUTH has supported since the first commit — not the shared world D-SCOPE excludes and RFC 0002 is reserved for; nothing here travels between runs. The loan is a property of the run and is answered only by the authority's local player, so a peer joining over `--connect=` inherits a run whose loan is already taken and is never offered one, and a server arms no loan at all, so a client of one has none available. The right answer is not obvious and it is the one deliberate gap in the landed slice.
+- **Context:** This is in-run co-presence on one authority, which D-AUTH has supported since the first commit — not the shared world D-SCOPE excludes and RFC 0002 is reserved for; nothing here travels between runs. A player body needs a cold-start skill whether it is the listen host's body or a peer joining over `--connect=`. The authority therefore keeps a pending bit per body and presents the same shipped offer to each eligible joiner without giving a headless server an unanswered local modal.
 - **Scope:** D-LOAN, D-ASK, D-AUTH
 - **Acceptance:**
-  - A decision is recorded: the loan is per-run and inherited, or per-body and asked of each joining peer.
-  - Whichever is chosen, the choice resolves on the authority and the client only renders it (D-AUTH), with the request/result RPC pair `RunState` already uses for level-up.
-  - A two-peer gdUnit4 case covers a peer joining before and after the loan is taken.
-  - A headless server launched with `--server` reaches a state where its remote client can play, loan or no loan.
+  - The decision is per-body and is recorded as D-O4 above.
+  - The choice resolves on the authority and the client only renders it (D-AUTH), with the request/result RPC pair in `RunState`.
+  - A two-peer gdUnit4 case covers a peer joining and answering its loan.
+  - A headless server launched with `--server` reaches a state where its remote client can play after taking the loan.
 
 ### O5 — The leaning reaches the oracle
 

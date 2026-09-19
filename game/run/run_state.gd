@@ -76,23 +76,31 @@ var embers := 0
 var upgrade_points := 0
 var rebirths := 0
 var scars := 0
-## The First Loan (docs/lore/0001-the-one-truth.md). `origin_pending` is the run
-## asking; the two ids are what it was answered with, and stay empty for a
-## launch that never asked — a bot, a headless server, or `--skip-intro`.
+## The First Loan (docs/lore/0001-the-one-truth.md). `origin_pending` remains the
+## compatibility/readout field for the authority's local body. Joining players
+## use the per-body map below: their starting skill is their own choice, while
+## the authority still owns the answer.
 var origin_pending := false
 var origin_leaning := ""
 var origin_rite := ""
+var origin_pending_players: Dictionary = {}
+var origin_choices: Dictionary = {}
+var origin_joiners_enabled := false
 var upgrade_levels: Dictionary = {}
 var claimed_events: Dictionary = {}
 var rewarded_floors: Dictionary = {}
 var defeated_actor_ids: Dictionary = {}
 var active := false
+## A run snapshot can outrun the MultiplayerSpawner's player packet by one
+## frame. Keep it until that player's local body exists instead of silently
+## dropping the only state that arms its starting-skill prompt.
+var _pending_player_snapshots: Dictionary = {}
 
 
-## `with_origin` arms the First Loan for this run. Off by default, because the
-## scripted launches — a bot, a capture driver, a headless server — have nobody
-## to answer it and a run without a loan is a legal run, not a broken one.
-func start_run(seed: int = 0, with_origin: bool = false) -> void:
+## `with_origin` arms the First Loan for the authority's local body. `allow_joiners`
+## separately lets a headless server offer the same per-body choice to clients;
+## a server has no local body to show a modal to, but it can still host players.
+func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = false) -> void:
 	active = true
 	run_seed = seed if seed != 0 else _fresh_seed()
 	current_floor = 0
@@ -110,10 +118,14 @@ func start_run(seed: int = 0, with_origin: bool = false) -> void:
 	origin_pending = with_origin and OriginCatalog.is_offerable()
 	origin_leaning = ""
 	origin_rite = ""
+	origin_pending_players = {}
+	origin_choices = {}
+	origin_joiners_enabled = allow_joiners and OriginCatalog.is_offerable()
 	upgrade_levels = {}
 	claimed_events = {}
 	rewarded_floors = {}
 	defeated_actor_ids = {}
+	_pending_player_snapshots = {}
 	changed.emit()
 
 
@@ -310,22 +322,64 @@ func event_choices(event: Dictionary) -> Array:
 	return choices
 
 
-## Takes the First Loan: one leaning, applied as the first level of an ordinary
-## run upgrade so the starting boost and every later one spend one vocabulary,
-## and one borrowed rite, granted through `SkillLedger` so the single authored
-## skill in the game passes the validation an oracle grant passes (D-GEN).
-##
-## Authority-only, like every other durable run decision (D-AUTH). The loan is
-## a property of the run rather than of a body, so a peer that joins a run
-## already under way inherits the answer instead of being asked again.
+## Joining peers get their own loan. The leaning still spends the shared run's
+## ordinary upgrade vocabulary, while the borrowed rite is keyed to the player
+## actor. This preserves the party's shared progression counters without making
+## one player's authored skill appear in another player's ledger.
+func _configure_origin_for_joiners(enabled: bool) -> void:
+	origin_joiners_enabled = enabled and OriginCatalog.is_offerable()
+
+
+func _arm_origin_for(player: PlayerActor) -> bool:
+	var arena := _arena()
+	if (
+		arena == null
+		or not arena.is_multiplayer_authority()
+		or not active
+		or player == null
+		or not OriginCatalog.is_offerable()
+	):
+		return false
+	if _origin_pending_for(player):
+		return false
+	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
+	if player.owner_peer_id == local_peer_id:
+		if not origin_pending:
+			return false
+	else:
+		if not origin_joiners_enabled:
+			return false
+	origin_pending_players[player.actor_id] = true
+	return true
+
+
+func _origin_pending_for(player: PlayerActor) -> bool:
+	if player == null:
+		return false
+	if origin_pending_players.has(player.actor_id):
+		return bool(origin_pending_players[player.actor_id])
+	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
+	return origin_pending and player.owner_peer_id == local_peer_id
+
+
+func _forget_origin_for(player: PlayerActor) -> void:
+	if player == null:
+		return
+	origin_pending_players.erase(player.actor_id)
+
+
+## Takes the First Loan for one body: one leaning, applied as the first level of
+## an ordinary run upgrade, and one borrowed rite granted through
+## `SkillLedger.apply_grant` so the authored skill passes the same validation as
+## an oracle grant (D-GEN).
 func choose_origin(player: PlayerActor, leaning_id: String, rite_id: String) -> bool:
 	var arena := _arena()
 	if (
 		arena == null
 		or not arena.is_multiplayer_authority()
 		or not active
-		or not origin_pending
 		or player == null
+		or not _origin_pending_for(player)
 		or player.is_dead
 		or player.is_game_over
 	):
@@ -343,14 +397,75 @@ func choose_origin(player: PlayerActor, leaning_id: String, rite_id: String) -> 
 	if not SkillLedger.apply_grant(player.actor_id, rite):
 		return false
 	_apply_upgrade(upgrade_id, player)
-	origin_leaning = leaning_id
-	origin_rite = rite_id
-	origin_pending = false
+	origin_pending_players.erase(player.actor_id)
+	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
+	if player.owner_peer_id == local_peer_id:
+		origin_pending = false
+	if origin_leaning.is_empty():
+		origin_leaning = leaning_id
+		origin_rite = rite_id
+	origin_choices[player.actor_id] = {
+		"leaning": leaning_id,
+		"rite": rite_id,
+	}
 	print("origin: %s took %s" % [player.actor_id, OriginCatalog.summary_line(leaning_id, rite_id)])
 	arena._sync_run_state_to_all_players()
 	changed.emit()
 	build_changed.emit()
 	return true
+
+
+## The owner supplies both halves, but the authority checks the sender against
+## the body it owns before committing either one. This is the same request shape
+## as the level-up flow: the client renders a question, never mutates the run.
+@rpc("any_peer", "call_remote", "reliable")
+func _request_origin_choice(actor_id: String, leaning_id: String, rite_id: String) -> void:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id <= 0:
+		return
+	var player := arena.actor_for_peer(sender_id)
+	if player == null or player.actor_id != actor_id:
+		_send_origin_result(sender_id, actor_id, false, "That player does not own this body.")
+		return
+	var accepted := choose_origin(player, leaning_id, rite_id)
+	_send_origin_result(
+		sender_id,
+		actor_id,
+		accepted,
+		"That starting skill is no longer available." if not accepted else "",
+	)
+
+
+func _send_origin_result(peer_id: int, actor_id: String, accepted: bool, message: String) -> void:
+	if peer_id == multiplayer.get_unique_id() or not _peer_is_connected(peer_id):
+		return
+	_receive_origin_result.rpc_id(peer_id, peer_id, actor_id, accepted, message, snapshot())
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_origin_result(
+	target_peer_id: int,
+	actor_id: String,
+	accepted: bool,
+	message: String,
+	run_snapshot: Dictionary,
+) -> void:
+	var arena := _arena()
+	if (
+		arena == null
+		or not multiplayer.has_multiplayer_peer()
+		or target_peer_id != multiplayer.get_unique_id()
+	):
+		return
+	var player := _apply_run_snapshot(target_peer_id, run_snapshot, actor_id)
+	if player == null:
+		return
+	var screen := player._origin_screen()
+	if screen != null:
+		screen.resolve_choice(accepted, message)
 
 
 ## Gives up a loan that can no longer be taken, so the run stops being owed one.
@@ -367,6 +482,20 @@ func forgo_origin() -> bool:
 	changed.emit()
 	build_changed.emit()
 	return true
+
+
+func _forgo_origin_for(player: PlayerActor) -> bool:
+	if player == null:
+		return false
+	if origin_pending_players.has(player.actor_id):
+		origin_pending_players.erase(player.actor_id)
+		var arena := _arena()
+		if arena != null and arena.is_multiplayer_authority():
+			arena._sync_run_state_to_all_players()
+			changed.emit()
+			build_changed.emit()
+		return true
+	return forgo_origin()
 
 
 ## The `UPGRADE_DEFS` entry carrying `upgrade_id`, or an empty dictionary. The
@@ -427,6 +556,8 @@ func snapshot() -> Dictionary:
 		"origin_pending": origin_pending,
 		"origin_leaning": origin_leaning,
 		"origin_rite": origin_rite,
+		"origin_pending_players": origin_pending_players.duplicate(true),
+		"origin_choices": origin_choices.duplicate(true),
 		"upgrade_levels": upgrade_levels.duplicate(true),
 		"claimed_events": claimed_events.duplicate(true),
 		"rewarded_floors": rewarded_floors.duplicate(true),
@@ -451,6 +582,14 @@ func apply_snapshot(state: Dictionary) -> void:
 	origin_pending = bool(state.get("origin_pending", origin_pending))
 	origin_leaning = String(state.get("origin_leaning", origin_leaning))
 	origin_rite = String(state.get("origin_rite", origin_rite))
+	var incoming_origin_pending: Variant = state.get(
+		"origin_pending_players", origin_pending_players
+	)
+	if incoming_origin_pending is Dictionary:
+		origin_pending_players = (incoming_origin_pending as Dictionary).duplicate(true)
+	var incoming_origin_choices: Variant = state.get("origin_choices", origin_choices)
+	if incoming_origin_choices is Dictionary:
+		origin_choices = (incoming_origin_choices as Dictionary).duplicate(true)
 	var incoming_levels: Variant = state.get("upgrade_levels", upgrade_levels)
 	if incoming_levels is Dictionary:
 		upgrade_levels = (incoming_levels as Dictionary).duplicate(true)
@@ -580,8 +719,25 @@ func _receive_run_event_result(
 func _receive_run_state(target_peer_id: int, run_snapshot: Dictionary) -> void:
 	var player := _apply_run_snapshot(target_peer_id, run_snapshot)
 	if player == null:
+		_pending_player_snapshots[target_peer_id] = run_snapshot.duplicate(true)
 		return
 	_refresh_build(player)
+
+
+## The spawn packet and a deferred run snapshot may cross on a busy connection.
+## Once the owning client has its body, it asks once for the current snapshot so
+## a dropped-before-spawn packet cannot hide the starting-skill prompt.
+@rpc("any_peer", "call_remote", "reliable")
+func _request_run_state() -> void:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id <= 0:
+		return
+	var player := arena.actor_for_peer(sender_id)
+	if player != null:
+		arena._sync_run_state_to(player)
 
 
 func _apply_run_snapshot(
@@ -602,6 +758,18 @@ func _apply_run_snapshot(
 	return player
 
 
+func _apply_pending_snapshot_for(player: PlayerActor) -> void:
+	if player == null:
+		return
+	var pending: Variant = _pending_player_snapshots.get(player.owner_peer_id)
+	if not pending is Dictionary:
+		return
+	_pending_player_snapshots.erase(player.owner_peer_id)
+	var applied := _apply_run_snapshot(player.owner_peer_id, pending as Dictionary)
+	if applied != null:
+		_refresh_build(applied)
+
+
 func _refresh_build(player: PlayerActor) -> void:
 	if player == null:
 		return
@@ -615,10 +783,10 @@ func _arena() -> Arena:
 
 
 func _peer_is_connected(peer_id: int) -> bool:
-	if peer_id == multiplayer.get_unique_id():
-		return true
 	if not multiplayer.has_multiplayer_peer():
 		return false
+	if peer_id == multiplayer.get_unique_id():
+		return true
 	var scene_multiplayer := multiplayer as SceneMultiplayer
 	return scene_multiplayer != null and scene_multiplayer.get_peers().has(peer_id)
 

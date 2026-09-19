@@ -109,6 +109,7 @@ var _decay_seq_seen := 0
 var _death_beat_holding := false
 var _death_spot := Vector2.ZERO
 var _game_over_seen := false
+var _run_state_requested := false
 
 @onready var screens: PlayerScreens = $PlayerScreens
 @onready var camera_rig: PlayerCameraRig = $PlayerCameraRig
@@ -148,6 +149,17 @@ func _physics_process(_delta: float) -> void:
 		_reconcile()
 		return
 	var arena := Arena.containing(self)
+	if (
+		arena != null
+		and not arena.is_multiplayer_authority()
+		and not _run_state_requested
+		and _has_active_multiplayer_peer()
+	):
+		_run_state_requested = true
+		arena.run_state._request_run_state.rpc_id(1)
+	if arena != null:
+		arena.run_state._apply_pending_snapshot_for(self)
+	_ensure_origin_flow()
 	_watch_game_over()
 	_watch_origin_abandoned()
 	_watch_decay_debt()
@@ -280,7 +292,7 @@ func is_local_player() -> bool:
 	# A headless offline run has no ENet peer, but it still has one authoritative
 	# player. Treat that body as local so the same movement, overlays and camera
 	# path are exercised by the sandbox and by the networked listen server.
-	if not multiplayer.has_multiplayer_peer():
+	if not _has_active_multiplayer_peer():
 		return is_multiplayer_authority()
 	return multiplayer.get_unique_id() == owner_peer_id
 
@@ -295,7 +307,7 @@ func body_color() -> Color:
 ## death is, and `VerbController._target_for()` refuses the two aim shapes that
 ## name a target without searching.
 ## A body whose run has not begun is not in the fight yet. Read off the
-## authority-owned `RunState.origin_pending` rather than off the local screens,
+## authority-owned per-body origin state rather than off the local screens,
 ## so every peer answers this the same way -- `EnemySquare.prepare_turn_attack`,
 ## `TurnBasedCombat.is_combat_for` and `VerbController`'s aim filter all ask it,
 ## and a frozen body inside an aggro radius would otherwise be hit by an enemy
@@ -306,7 +318,7 @@ func is_targetable() -> bool:
 
 func _run_not_begun() -> bool:
 	var arena := Arena.containing(self)
-	return arena != null and arena.run_state.origin_pending
+	return arena != null and arena.run_state._origin_pending_for(self)
 
 
 ## A player's corpse remains for the death beat and stands back up, so it does
@@ -437,21 +449,23 @@ func _attach_game_over_screen() -> void:
 	add_child(layer)
 
 
-## The opening cards and the First Loan, in that order and only once per run.
-## `RunState.origin_pending` is the only thing that says the loan is still owed,
-## so a body that joins a run already under way gets neither surface — and
-## neither does a launch that never armed one (a bot, a capture driver, a
-## headless server, or `--skip-intro`).
-##
-## Authority-only: the loan is a durable run decision (D-AUTH), and a client
-## that cannot commit the answer must not be shown the question.
+## The authority's local body gets the opening cards and the First Loan. A
+## joining body gets the same First Loan directly once the authoritative
+## per-body pending bit reaches it. The client renders and requests; the
+## authority commits the answer.
 ##
 ## On its own high `CanvasLayer` for the reason the game-over screen is on one:
 ## the run has not started yet, so nothing underneath may be reachable. The
 ## intro is added after the screen so the cards draw over it while they play.
 func _attach_origin_flow() -> void:
 	var arena := Arena.containing(self)
-	if arena == null or not arena.is_multiplayer_authority() or not arena.run_state.origin_pending:
+	if (
+		arena == null
+		or not is_local_player()
+		or (not arena.is_multiplayer_authority() and not _has_remote_origin_transport())
+		or not arena.run_state._origin_pending_for(self)
+		or get_node_or_null("OriginLayer") != null
+	):
 		return
 	var layer := CanvasLayer.new()
 	layer.name = "OriginLayer"
@@ -461,12 +475,38 @@ func _attach_origin_flow() -> void:
 	screen.arena = arena
 	screen.player = self
 	layer.add_child(screen)
-	var intro := IntroSequence.new()
-	intro.name = "IntroSequence"
-	intro.finished.connect(_on_intro_finished)
-	layer.add_child(intro)
 	add_child(layer)
-	intro.play()
+	if arena.is_multiplayer_authority():
+		var intro := IntroSequence.new()
+		intro.name = "IntroSequence"
+		intro.finished.connect(_on_intro_finished)
+		layer.add_child(intro)
+		intro.play()
+	else:
+		screen.open(self)
+
+
+func _ensure_origin_flow() -> void:
+	var arena := Arena.containing(self)
+	if (
+		arena == null
+		or not is_local_player()
+		or (not arena.is_multiplayer_authority() and not _has_remote_origin_transport())
+		or not arena.run_state._origin_pending_for(self)
+		or get_node_or_null("OriginLayer") != null
+	):
+		return
+	_attach_origin_flow()
+
+
+func _has_remote_origin_transport() -> bool:
+	if not multiplayer.has_multiplayer_peer():
+		return false
+	var peer := multiplayer.multiplayer_peer
+	return (
+		peer is ENetMultiplayerPeer
+		and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	)
 
 
 func _on_intro_finished() -> void:
@@ -493,7 +533,7 @@ func _watch_origin_abandoned() -> void:
 		screen.close()
 	var arena := Arena.containing(self)
 	if arena != null and arena.is_multiplayer_authority():
-		arena.run_state.forgo_origin()
+		arena.run_state._forgo_origin_for(self)
 
 
 func _attach_run_event_screen() -> void:
@@ -735,7 +775,12 @@ func _watch_decay_debt() -> void:
 
 
 func _on_distribution_ready(distribution: Dictionary) -> void:
-	submit_decay.rpc_id(1, distribution)
+	if _has_active_multiplayer_peer():
+		submit_decay.rpc_id(1, distribution)
+	else:
+		# The offline sandbox has no RPC transport, but the authority still owns
+		# the same validation and oracle handoff path.
+		submit_decay(distribution)
 
 
 ## The answer travels to the authority the same way a verb request does, and
@@ -808,11 +853,9 @@ func _poll_turn_move() -> bool:
 	if _turn_move_held:
 		return false
 	_turn_move_held = true
-	facing_direction = direction.normalized()
-	movement_component.turn_step(direction, TURN_MOVE_STEP_PX)
 	var arena := Arena.containing(self)
 	if arena != null:
-		arena.turn_controller.player_move_resolved(self)
+		arena.turn_controller.request_player_move_step(self, direction)
 	return true
 
 
@@ -825,7 +868,7 @@ func request_battle_action(verb: String, target: Actor = null) -> void:
 			return
 	var aim := {}
 	if VerbController.TARGETED_VERBS.has(verb):
-		if multiplayer.has_multiplayer_peer():
+		if _has_active_multiplayer_peer():
 			if target != null:
 				aim["target_path"] = target.get_path()
 			else:
@@ -834,7 +877,7 @@ func request_battle_action(verb: String, target: Actor = null) -> void:
 			# Unit fixtures have no SceneMultiplayer path resolver. Keep the same
 			# target query, but pass its object directly to the local authority.
 			aim["target"] = target if target != null else aimed_target_for_verb(verb)
-	if multiplayer.has_multiplayer_peer():
+	if _has_active_multiplayer_peer():
 		verb_controller.request_verb.rpc_id(1, verb, aim)
 	else:
 		verb_controller.resolve(verb, aim)
@@ -859,7 +902,10 @@ func _poll_verbs(skip_social := false) -> void:
 	if Input.is_action_just_pressed("block"):
 		request_battle_action("block")
 	elif Input.is_action_just_released("block"):
-		verb_controller.release_block.rpc_id(1)
+		if _has_active_multiplayer_peer():
+			verb_controller.release_block.rpc_id(1)
+		else:
+			verb_controller.release_block()
 	if Input.is_action_just_pressed("observe"):
 		request_battle_action("observe")
 	_poll_stance()
@@ -877,9 +923,15 @@ func _poll_stance() -> void:
 ## reverts it, mirroring block's own hold/release handling above.
 func _poll_stance_verb(verb: String) -> void:
 	if Input.is_action_just_pressed(verb):
-		verb_controller.request_verb.rpc_id(1, verb, {})
+		if _has_active_multiplayer_peer():
+			verb_controller.request_verb.rpc_id(1, verb, {})
+		else:
+			verb_controller.request_verb(verb, {})
 	elif Input.is_action_just_released(verb):
-		verb_controller.release_stance.rpc_id(1, verb)
+		if _has_active_multiplayer_peer():
+			verb_controller.release_stance.rpc_id(1, verb)
+		else:
+			verb_controller.release_stance(verb)
 
 
 func _poll_social() -> void:

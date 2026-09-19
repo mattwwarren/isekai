@@ -14,6 +14,24 @@ extends FloorTrigger
 var _descended := false
 
 
+func _ready() -> void:
+	super()
+	_build_stair_marker("STAIRS DOWN", "CLEAR FLOOR FIRST", Color(0.25, 0.86, 0.96, 1.0), true)
+
+
+## The clear decision belongs to the server. The label is updated from that
+## decision (and not from a client's local actor list), so a remote player does
+## not mistake an incomplete replica for a live hostile.
+func set_floor_clear(cleared: bool) -> void:
+	var subtitle := get_node_or_null("Subtitle") as Label
+	if subtitle == null:
+		return
+	subtitle.text = "STEP HERE TO DESCEND" if cleared else "CLEAR FLOOR FIRST"
+	subtitle.add_theme_color_override(
+		"font_color", Color(0.35, 1.0, 0.65, 1.0) if cleared else Color(0.25, 0.86, 0.96, 1.0)
+	)
+
+
 ## A player can arrive before the last hostile falls. Polling the overlap after
 ## the clear keeps the stairs usable without requiring the player to step away
 ## and back into the one-tile trigger, and gives headless gameplay drivers the

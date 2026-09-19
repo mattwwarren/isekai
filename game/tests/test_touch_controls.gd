@@ -105,6 +105,11 @@ func test_turn_based_touch_surface_exposes_named_social_actions() -> void:
 	assert_array(TouchControls.COMBAT_BUTTON_ACTIONS).is_equal(
 		["strike", "observe", "dodge", "block", "jump", "social_menu"]
 	)
+	assert_array(_controls.turn_move_actions()).is_equal(
+		["move_up", "move_left", "move_right", "move_down"]
+	)
+	for action: String in _controls.turn_move_actions():
+		assert_float(_controls.turn_move_button_center(action).x).is_less(_controls.size.x * 0.5)
 
 
 func test_touch_modal_routes_to_existing_buttons_without_mouse_emulation() -> void:

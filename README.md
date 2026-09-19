@@ -11,13 +11,14 @@ Social verbs are combat verbs, so the game is beatable without a strike.
 
 ## The opening
 
-A launch that has somebody to ask starts on two silent-film cards — *There is
-but one truth. Death is infinite and impermanent.* / *We become one to vanquish
-evil. What we do from now on is entirely our own.* — and then asks for the
-**First Loan**: one leaning (the shape of the body the dead lend you) and one
-borrowed rite (a named figure that is not yours yet). Any press moves a card on;
-the loan is answered with `1`–`6` twice, and `Backspace` goes back to the first
-half.
+A listen host that has somebody to ask starts on two silent-film cards — *There
+is but one truth. Death is infinite and impermanent.* / *We become one to
+vanquish evil. What we do from now on is entirely our own.* — and then asks for
+the **First Loan**. Every player body gets its own loan: one leaning (the shape
+of the body the dead lend you) and one borrowed rite (a named figure that is
+not yours yet). A joining client receives the choice after it connects; it does
+not replay the opening cards. Any press moves a card on; the loan is answered
+with `1`–`6` twice, and `Backspace` goes back to the first half.
 
 The leaning spends the first level of an ordinary run upgrade, so the starting
 boost and every later level-up use one vocabulary. The borrowed rite is granted
@@ -28,9 +29,10 @@ reaches its authored strength once you have. See
 of that means, [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md) for why it
 works this way, and `contract/origins/shipped.json` for the offer itself.
 
-Add `--skip-intro` to launch straight into the run. A scripted launch — any
-`--bot=`, `--server`, or a tool driver — is never asked, because it has nobody
-to answer with.
+Add `--skip-intro` to launch straight into the run. A scripted local body — a
+`--bot=`, tool driver, or the server process itself — is never asked, because it
+has nobody to answer with. A headless `--server` still arms the per-player loan
+for clients that join it; `--skip-intro` disables that too.
 
 ## The controls
 
@@ -54,9 +56,9 @@ to answer with.
 Battle is turn-based: once a hostile enters a targeted-verb range, its tell waits
 for your decision, and movement advances one board step per turn. The player-
 facing build has no real-time combat. Point-and-click applies to the action panel
-for desktop; on touch devices, the virtual stick and named action/social buttons
-use the same turn resolver. Target selection remains nearest-target based while
-the rules are being tuned.
+for desktop; on touch devices, exploration uses the virtual stick while combat
+uses a four-way step pad and named action/social buttons. Target selection
+remains nearest-target based while the rules are being tuned.
 
 With the live Oracle connected, walk up to either named NPC and press **T**, type
 a line, and press Enter. The Oracle supplies the NPC's next line and keeps the
@@ -87,8 +89,8 @@ Add `--touch` after the `--` separator to show the mobile controls on a desktop:
 godot --path game -- --touch
 ```
 
-When touch mode is active during a turn-based fight, its buttons replace the
-readable action panel and still use the same local input-action poll.
+When touch mode is active during a turn-based fight, the step pad and named
+buttons replace the readable action panel while using the same turn resolver.
 
 The legacy `--realtime` switch remains only for internal regression harnesses; it
 is not a supported player mode.
@@ -221,8 +223,10 @@ The helper validates `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `JAVA_HOME`,
 already present. No keystore or signing credential belongs in the repo. The
 default location is under the user cache directory so repeated local exports
 can update an installed client; set `GODOT_ANDROID_KEYSTORE_DEBUG_PATH` and
-`GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD` to choose another keystore. CI runs the
-game tests only. The separate [`Release builds` workflow](.github/workflows/release.yml)
+`GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD` to choose another keystore. If its
+alias is not `androiddebugkey`, also set
+`GODOT_ANDROID_KEYSTORE_DEBUG_USER`. CI runs the game tests only. The separate
+[`Release builds` workflow](.github/workflows/release.yml)
 runs on `v*` tags or manual dispatch and uploads desktop binaries plus an arm64
 Android debug APK for a playtest device.
 

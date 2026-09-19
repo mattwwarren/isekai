@@ -90,7 +90,18 @@ func _keep_camera_body_visible() -> void:
 	var camera := _player.get_node_or_null("Camera2D") as Camera2D
 	if camera == null:
 		return
-	var half_view := _player.get_viewport_rect().size * 0.5 / camera.zoom
+	# A camera can lose its current flag while a scene is being reloaded or
+	# while a Windows viewport is being recreated for a DPI/size change. In that
+	# state Godot renders from the default canvas origin, which is the apparent
+	# bottom-right spawn reported by playtesters. Reclaim it before evaluating
+	# the normal smoothing path.
+	if not camera.is_current():
+		camera.make_current()
+		camera.align()
+		camera.reset_smoothing()
+		camera.force_update_scroll()
+		return
+	var half_view := _viewport_size(camera) * 0.5 / camera.zoom
 	var offset := _player.global_position - camera.get_screen_center_position()
 	var margin := _player.half_extent() + PlayerActor.CAMERA_BODY_SCREEN_MARGIN_PX
 	var safe_half_view := half_view - Vector2.ONE * margin
@@ -114,16 +125,15 @@ func _apply_camera_room_framing(camera: Camera2D) -> void:
 		_release_camera_limits(camera)
 		return
 
-	var viewport_width := _player.get_viewport_rect().size.x
+	var viewport_size := _viewport_size(camera)
+	var viewport_width := viewport_size.x
 	if viewport_width > 0.0:
 		var zoom := PlayerActor.bounded_zoom_for_room_width(room.size.x, viewport_width)
 		camera.zoom = Vector2.ONE * zoom
 
 	var arena := Arena.containing(_player)
 	if arena != null and arena.has_floor():
-		var limits := PlayerActor.camera_limit_rect(
-			room, _player.get_viewport_rect().size, camera.zoom
-		)
+		var limits := PlayerActor.camera_limit_rect(room, viewport_size, camera.zoom)
 		camera.limit_left = int(limits.position.x)
 		camera.limit_right = int(limits.end.x)
 		camera.limit_top = int(limits.position.y)
@@ -162,6 +172,17 @@ func _current_floor_root_id() -> int:
 	return arena.floor_state.floor_root.get_instance_id()
 
 
+## Camera2D's limits and its canvas transform use the logical viewport size, not
+## the desktop's physical display rectangle. Keep the fallback for the one
+## frame before a viewport is ready.
+func _viewport_size(camera: Camera2D) -> Vector2:
+	var logical_size := _player.get_viewport_rect().size
+	if logical_size.x > 0.0 and logical_size.y > 0.0:
+		return logical_size
+	var viewport := camera.get_viewport()
+	return viewport.get_visible_rect().size if viewport != null else Vector2.ZERO
+
+
 ## `_lead_vector` is its own eased state, layered underneath the camera's
 ## `position_smoothing`: that smoothing eases the rendered screen position
 ## toward whatever `camera.position` says, but without this inner ease the
@@ -176,7 +197,7 @@ func _update_camera_lead(instant := false) -> void:
 		return
 	var target := PlayerActor.camera_lead_offset(
 		PlayerActor.camera_lead_direction_for_velocity(_player.velocity),
-		_player.get_viewport_rect().size,
+		_viewport_size(camera),
 		camera.zoom
 	)
 	if instant:

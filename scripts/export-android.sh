@@ -58,6 +58,7 @@ fi
 config_root="$(mktemp -d "${TMPDIR:-/tmp}/isekai-godot-config.XXXXXX")"
 default_keystore_dir="${XDG_CACHE_HOME:-${HOME}/.cache}/isekai"
 keystore="${GODOT_ANDROID_KEYSTORE_DEBUG_PATH:-${default_keystore_dir}/android-debug.keystore}"
+keystore_user="${GODOT_ANDROID_KEYSTORE_DEBUG_USER:-androiddebugkey}"
 keystore_password="${GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD:-android}"
 trap 'rm -rf "${config_root}"' EXIT
 
@@ -69,7 +70,7 @@ if [[ ! -s "${keystore}" ]]; then
 	mkdir -p "$(dirname "${keystore}")"
 	keytool -genkeypair -noprompt \
 		-keystore "${keystore}" -storepass "${keystore_password}" \
-		-alias androiddebugkey -keypass "${keystore_password}" \
+		-alias "${keystore_user}" -keypass "${keystore_password}" \
 		-dname 'CN=Android Debug,O=isekai,C=US' -validity 10000 \
 		-keyalg RSA -keysize 2048
 fi
@@ -82,6 +83,7 @@ printf '%s\n' \
 	'' \
 	'[resource]' \
 	"export/android/debug_keystore = \"${keystore}\"" \
+	"export/android/debug_keystore_user = \"${keystore_user}\"" \
 	"export/android/debug_keystore_pass = \"${keystore_password}\"" \
 	"export/android/java_sdk_path = \"${java_home}\"" \
 	"export/android/android_sdk_path = \"${sdk_path}\"" \
@@ -90,6 +92,9 @@ printf '%s\n' \
 XDG_CONFIG_HOME="${config_root}" \
 	ANDROID_SDK_ROOT="${sdk_path}" \
 	JAVA_HOME="${java_home}" \
+	GODOT_ANDROID_KEYSTORE_DEBUG_PATH="${keystore}" \
+	GODOT_ANDROID_KEYSTORE_DEBUG_USER="${keystore_user}" \
+	GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="${keystore_password}" \
 	"${godot_bin}" --headless --path "${repo_root}/game" --export-debug "Android" "${output}"
 
 unzip -t "${output}" >/dev/null

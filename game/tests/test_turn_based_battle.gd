@@ -99,6 +99,20 @@ func test_beginning_battle_prepares_a_visible_enemy_tell() -> void:
 	assert_float(_enemy.telegraph_progress()).is_equal_approx(0.0, 0.001)
 
 
+func test_a_disconnected_turn_player_ends_the_battle_before_the_next_tick() -> void:
+	_arena.turn_controller.begin_battle(_player)
+	_player.queue_free()
+	await get_tree().process_frame
+
+	# The authority can tick once after a peer disconnects. The controller must
+	# clear its stale typed reference instead of passing a freed PlayerActor into
+	# is_combat_for().
+	_arena.turn_controller._physics_process(0.0)
+
+	assert_bool(_arena.turn_controller._battle_started).is_false()
+	assert_int(_arena.turn_controller.turn_index).is_equal(0)
+
+
 func test_the_enemy_stays_frozen_until_the_player_answers() -> void:
 	_arena.turn_controller.begin_battle(_player)
 	_enemy.movement_component.input_direction = Vector2.LEFT
@@ -122,6 +136,20 @@ func test_turn_based_mode_freezes_enemy_approach_before_combat_range() -> void:
 	assert_vector(_enemy.velocity).is_equal(Vector2.ZERO)
 
 
+func test_turn_based_mode_does_not_attack_neutral_npcs_while_origin_is_pending() -> void:
+	var npc := auto_free(TestSupport.make_npc("npc:origin-pending")) as NPCSquare
+	_arena.actors.add_child(npc, true)
+	npc.global_position = Vector2.ZERO
+	_enemy.global_position = Vector2.ZERO
+	_arena.run_state.origin_pending_players[_player.actor_id] = true
+
+	assert_bool(_player.is_targetable()).is_false()
+	_enemy._physics_process(5.0)
+
+	assert_int(_enemy.state).is_equal(EnemySquare.State.IDLE)
+	assert_array(EventSink.events()).is_empty()
+
+
 func test_a_touch_turn_button_submits_before_its_release_can_clear_the_input_edge() -> void:
 	var controls := auto_free(TouchControls.new()) as TouchControls
 	add_child(controls)
@@ -136,6 +164,48 @@ func test_a_touch_turn_button_submits_before_its_release_can_clear_the_input_edg
 	assert_str(EventSink.events()[0]["verb"]).is_equal("dodge")
 	assert_str(EventSink.events()[1]["verb"]).is_equal("strike")
 	assert_int(_arena.turn_controller.turn_index).is_equal(2)
+
+
+func test_a_touch_dpad_tap_submits_one_discrete_move_without_an_input_edge() -> void:
+	var controls := auto_free(TouchControls.new()) as TouchControls
+	add_child(controls)
+	controls.player = _player
+	controls.size = Vector2(1152.0, 648.0)
+	_player.global_position = Vector2(500.0, 0.0)
+	_enemy.global_position = Vector2(680.0, 0.0)
+	_arena.turn_controller.begin_battle(_player)
+	var before := _player.global_position
+
+	controls._begin_touch(1002, controls.turn_move_button_center("move_right"))
+	controls._end_touch(1002)
+
+	(
+		assert_float(_player.global_position.x)
+		. override_failure_message(
+			(
+				"a combat D-pad tap should move one board step: before=%s after=%s"
+				% [before, _player.global_position]
+			)
+		)
+		. is_equal_approx(before.x + PlayerActor.TURN_MOVE_STEP_PX, 0.001)
+	)
+	assert_int(_arena.turn_controller.turn_index).is_equal(2)
+	assert_bool(controls._turn_move_touches.is_empty()).is_true()
+	assert_bool(Input.is_action_pressed("move_right")).is_false()
+
+
+func test_a_combat_touch_at_the_old_stick_center_does_not_start_analog_movement() -> void:
+	var controls := auto_free(TouchControls.new()) as TouchControls
+	add_child(controls)
+	controls.player = _player
+	controls.size = Vector2(1152.0, 648.0)
+	_arena.turn_controller.begin_battle(_player)
+
+	controls._begin_touch(1003, controls.turn_move_center())
+
+	assert_int(controls._stick_index).is_equal(-1)
+	assert_bool(controls._aim_pointers.has(1003)).is_true()
+	controls._end_touch(1003)
 
 
 func test_a_pending_level_up_freezes_enemy_motion_until_the_choice_is_made() -> void:

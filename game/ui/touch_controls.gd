@@ -16,6 +16,12 @@ const STICK_DEAD_ZONE_PX := 18.0
 const STICK_SPRINT_THRESHOLD := 0.78
 const STICK_EDGE_MARGIN_PX := 56.0
 
+## Combat movement is a board decision, not an analog walk. The D-pad keeps
+## the same lower-left footprint as the exploration stick while making one tap
+## mean one 32px turn step.
+const TURN_MOVE_BUTTON_RADIUS_PX := 54.0
+const TURN_MOVE_BUTTON_OFFSET_PX := 82.0
+
 const BUTTON_RADIUS_PX := 60.0
 const BUTTON_HIT_MARGIN_PX := 18.0
 const BUTTON_GAP_PX := 24.0
@@ -50,6 +56,13 @@ const COMBAT_BUTTON_ACTIONS := [
 	"jump",
 	"social_menu",
 ]
+const TURN_MOVE_ACTIONS := ["move_up", "move_left", "move_right", "move_down"]
+const TURN_MOVE_LABELS := {
+	"move_up": "↑",
+	"move_left": "←",
+	"move_right": "→",
+	"move_down": "↓",
+}
 const BUTTON_LABELS := {
 	"strike": "strike",
 	"observe": "observe",
@@ -83,9 +96,12 @@ var _stick_index := -1
 var _stick_vector := Vector2.ZERO
 var _last_stick_direction := Vector2.ZERO
 var _button_touches: Dictionary = {}
+var _turn_move_touches: Dictionary = {}
 var _social_touches: Dictionary = {}
 var _toggle_states := {"crouch": false, "sneak": false}
 var _social_menu_open := false
+var _turn_feedback := ""
+var _turn_feedback_until_ms := 0
 var _aim_pointers: Dictionary = {}
 var _aim_pointer_index := -1
 var _modal_was_active := false
@@ -142,6 +158,21 @@ func stick_center() -> Vector2:
 		_safe_insets.x + STICK_EDGE_MARGIN_PX + STICK_RADIUS_PX,
 		size.y - _bottom_safe_margin() - STICK_EDGE_MARGIN_PX - STICK_RADIUS_PX
 	)
+
+
+func turn_move_center() -> Vector2:
+	return stick_center()
+
+
+func turn_move_button_center(action: String) -> Vector2:
+	var direction: Vector2 = TurnBasedCombat.TURN_MOVE_DIRECTIONS.get(action, Vector2.ZERO)
+	if direction.is_zero_approx():
+		return Vector2(-INF, -INF)
+	return turn_move_center() + direction * TURN_MOVE_BUTTON_OFFSET_PX
+
+
+func turn_move_actions() -> Array[String]:
+	return TURN_MOVE_ACTIONS.duplicate()
 
 
 func safe_insets() -> Vector4:
@@ -357,10 +388,23 @@ func _touch_target(node: Node, at: Vector2) -> Control:
 
 
 func _begin_touch(index: int, at: Vector2) -> void:
-	if _stick_index == index or _button_touches.has(index) or _aim_pointers.has(index):
-		_end_touch(index)
 	if (
-		_stick_index == -1
+		_stick_index == index
+		or _button_touches.has(index)
+		or _turn_move_touches.has(index)
+		or _aim_pointers.has(index)
+	):
+		_end_touch(index)
+	var combat := _is_turn_based_combat()
+	if combat:
+		var turn_move := _turn_move_at(at)
+		if not turn_move.is_empty():
+			_turn_move_touches[index] = turn_move
+			_press_turn_move(turn_move)
+			return
+	if (
+		not combat
+		and _stick_index == -1
 		and at.distance_to(stick_center()) <= STICK_RADIUS_PX + BUTTON_HIT_MARGIN_PX
 	):
 		_stick_index = index
@@ -396,6 +440,7 @@ func _end_touch(index: int) -> void:
 		_button_touches.erase(index)
 		if not _button_touches.values().has(action):
 			Input.action_release(action)
+	_turn_move_touches.erase(index)
 	_social_touches.erase(index)
 	if _aim_pointers.has(index):
 		_aim_pointers.erase(index)
@@ -457,6 +502,16 @@ func _button_at(at: Vector2) -> String:
 	return ""
 
 
+func _turn_move_at(at: Vector2) -> String:
+	for action: String in TURN_MOVE_ACTIONS:
+		if (
+			at.distance_to(turn_move_button_center(action))
+			<= TURN_MOVE_BUTTON_RADIUS_PX + BUTTON_HIT_MARGIN_PX
+		):
+			return action
+	return ""
+
+
 func _social_button_at(at: Vector2) -> String:
 	if not _social_menu_open:
 		return ""
@@ -469,6 +524,7 @@ func _social_button_at(at: Vector2) -> String:
 func _press_button(index: int, action: String) -> void:
 	if action == "social_menu" and _is_turn_based_combat():
 		_social_menu_open = not _social_menu_open
+		_set_turn_feedback("SOCIAL ACTIONS" if _social_menu_open else "")
 		queue_redraw()
 		return
 	if _is_turn_based_combat() and TurnBasedCombat.TURN_ACTIONS.has(action):
@@ -496,6 +552,7 @@ func _press_button(index: int, action: String) -> void:
 func _press_social_button(index: int, action: String) -> void:
 	_social_touches[index] = action
 	if _can_choose_turn_action() and player != null:
+		_set_turn_feedback(action.to_upper())
 		player.request_battle_action(action)
 		_social_menu_open = false
 	queue_redraw()
@@ -513,8 +570,28 @@ func _submit_turn_action(action: String) -> void:
 		player.open_iframes(player.verb_controller.verb_params.dodge.window_ms)
 		player.last_dodge_at_ms = Time.get_ticks_msec()
 	_social_menu_open = false
+	_set_turn_feedback(String(BUTTON_LABELS.get(action, action)).to_upper())
 	player.request_battle_action(action)
 	queue_redraw()
+
+
+func _press_turn_move(action: String) -> void:
+	if not _can_choose_turn_action() or player == null:
+		return
+	var direction: Vector2 = TurnBasedCombat.TURN_MOVE_DIRECTIONS.get(action, Vector2.ZERO)
+	if direction.is_zero_approx():
+		return
+	var arena := Arena.containing(player)
+	if arena == null or not arena.turn_controller.request_player_move_step(player, direction):
+		return
+	_last_stick_direction = direction
+	_set_turn_feedback("MOVE " + String(TURN_MOVE_LABELS[action]))
+	queue_redraw()
+
+
+func _set_turn_feedback(text: String) -> void:
+	_turn_feedback = text
+	_turn_feedback_until_ms = Time.get_ticks_msec() + 1400 if not text.is_empty() else 0
 
 
 func _is_turn_based_combat() -> bool:
@@ -554,8 +631,11 @@ func reset_inputs() -> void:
 	_stick_vector = Vector2.ZERO
 	_last_stick_direction = Vector2.ZERO
 	_button_touches.clear()
+	_turn_move_touches.clear()
 	_social_touches.clear()
 	_social_menu_open = false
+	_turn_feedback = ""
+	_turn_feedback_until_ms = 0
 	_aim_pointers.clear()
 	_aim_pointer_index = -1
 	queue_redraw()
@@ -568,15 +648,23 @@ func _exit_tree() -> void:
 func _draw() -> void:
 	if _modal_surface() != null:
 		return
-	var center := stick_center()
-	draw_circle(center, STICK_RADIUS_PX, STICK_BASE_COLOR)
-	draw_arc(center, STICK_RADIUS_PX, 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
-	draw_circle(center + _stick_vector * STICK_RADIUS_PX, BUTTON_RADIUS_PX, STICK_KNOB_COLOR)
-
 	var font := ThemeDB.fallback_font
+	var combat := _is_turn_based_combat()
+	if combat:
+		_draw_turn_move_pad(font)
+		_draw_turn_status(font)
+	else:
+		var center := stick_center()
+		draw_circle(center, STICK_RADIUS_PX, STICK_BASE_COLOR)
+		draw_arc(center, STICK_RADIUS_PX, 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
+		draw_circle(center + _stick_vector * STICK_RADIUS_PX, BUTTON_RADIUS_PX, STICK_KNOB_COLOR)
+
+	var buttons_enabled := not combat or _can_choose_turn_action()
 	for action: String in visible_button_actions():
 		var button := button_center(action)
 		var color := BUTTON_ACTIVE_COLOR if _button_is_active(action) else BUTTON_COLOR
+		if not buttons_enabled:
+			color.a = 0.38
 		draw_circle(button, BUTTON_RADIUS_PX, color)
 		draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 		_draw_label(font, button, String(BUTTON_LABELS[action]))
@@ -586,9 +674,47 @@ func _draw() -> void:
 			var color := (
 				BUTTON_ACTIVE_COLOR if _social_touches.values().has(action) else BUTTON_COLOR
 			)
+			if not buttons_enabled:
+				color.a = 0.38
 			draw_circle(button, BUTTON_RADIUS_PX, color)
 			draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 			_draw_label(font, button, action)
+
+
+func _draw_turn_move_pad(font: Font) -> void:
+	var center := turn_move_center()
+	var pad_radius := TURN_MOVE_BUTTON_OFFSET_PX + TURN_MOVE_BUTTON_RADIUS_PX + 12.0
+	draw_circle(center, pad_radius, Color(0.08, 0.1, 0.14, 0.52))
+	draw_arc(center, pad_radius, 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
+	draw_circle(center, 24.0, STICK_BASE_COLOR)
+	for action: String in TURN_MOVE_ACTIONS:
+		var button := turn_move_button_center(action)
+		var color := (
+			BUTTON_ACTIVE_COLOR if _turn_move_touches.values().has(action) else BUTTON_COLOR
+		)
+		if not _can_choose_turn_action():
+			color.a = 0.38
+		draw_circle(button, TURN_MOVE_BUTTON_RADIUS_PX, color)
+		draw_arc(button, TURN_MOVE_BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
+		_draw_label(font, button, String(TURN_MOVE_LABELS[action]))
+
+
+func _draw_turn_status(font: Font) -> void:
+	var status := "ENEMY RESPONSE"
+	if _can_choose_turn_action():
+		var arena := Arena.containing(player)
+		var pending := 0 if arena == null else arena.turn_controller.pending_attack_count(player)
+		status = "YOUR TURN  •  ANSWER THE TELL" if pending > 0 else "YOUR TURN  •  MOVE OR ACT"
+	if Time.get_ticks_msec() < _turn_feedback_until_ms:
+		status += "  •  " + _turn_feedback
+	var text_size := font.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE)
+	var rect := Rect2(
+		Vector2(size.x * 0.5 - text_size.x * 0.5 - 16.0, _safe_insets.y + 18.0),
+		Vector2(text_size.x + 32.0, 34.0)
+	)
+	draw_rect(rect, Color(0.06, 0.07, 0.1, 0.88), true)
+	draw_rect(rect, BUTTON_RING_COLOR, false, 2.0)
+	_draw_label(font, rect.position + rect.size * 0.5, status)
 
 
 func _button_is_active(action: String) -> bool:

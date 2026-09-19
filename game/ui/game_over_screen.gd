@@ -50,9 +50,9 @@ func restart() -> bool:
 		return false
 	if multiplayer.has_multiplayer_peer():
 		var peer := multiplayer.multiplayer_peer
+		multiplayer.multiplayer_peer = null
 		if peer != null:
 			peer.close()
-		multiplayer.multiplayer_peer = null
 	var tree := get_tree()
 	return tree != null and tree.reload_current_scene() == OK
 

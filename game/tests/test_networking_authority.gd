@@ -11,12 +11,14 @@ var _net: TestSupport.NetLoopback
 
 func before_test() -> void:
 	EventSink.clear()
+	SkillLedger.clear()
 	_net = TestSupport.NetLoopback.new(get_tree())
 
 
 func after_test() -> void:
 	_net.teardown()
 	EventSink.clear()
+	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
 
 
@@ -34,6 +36,35 @@ func test_a_client_connects_over_enet_loopback() -> void:
 	)
 
 
+func test_a_joining_player_receives_and_answers_a_starting_skill_choice() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.run_state.start_run(4246, false, true)
+	var server_player := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var client_player := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	await _net.pump_until(
+		func() -> bool:
+			var screen := client_player._origin_screen()
+			return screen != null and screen.is_open()
+	)
+	var screen := client_player._origin_screen()
+	assert_object(screen).is_not_null()
+	if screen == null or server_player == null:
+		return
+	assert_bool(_net.server_arena.run_state._origin_pending_for(server_player)).is_true()
+	assert_bool(screen.choose("leaning:swift")).is_true()
+	assert_bool(screen.choose("skill:loan:borrowed-step")).is_true()
+	await _net.pump_until(
+		func() -> bool: return SkillLedger.skills_for(server_player.actor_id).size() == 1
+	)
+	assert_array(SkillLedger.skills_for(server_player.actor_id)).has_size(1)
+	assert_bool(_net.server_arena.run_state._origin_pending_for(server_player)).is_false()
+	await _net.pump_until(func() -> bool: return not screen.is_open())
+	assert_bool(screen.is_open()).is_false()
+
+
 func test_the_server_spawns_an_actor_the_client_can_see() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
@@ -45,6 +76,26 @@ func test_the_server_spawns_an_actor_the_client_can_see() -> void:
 		. override_failure_message("the spawn never replicated to the client")
 		. is_not_null()
 	)
+
+
+func test_the_server_floor_hostile_replicates_to_a_remote_client() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	floor_doc["events"] = []
+	_net.server_arena.build_floor(floor_doc)
+
+	var hostile_id := "enemy:room:1:0:0"
+	await _net.pump_until(func() -> bool: return _net.server_arena.actor_for_id(hostile_id) != null)
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_id(hostile_id) != null)
+	var client_hostile := _net.client_arena.actor_for_id(hostile_id)
+	assert_object(client_hostile).is_not_null()
+	if client_hostile == null:
+		return
+	assert_bool(client_hostile is EnemySquare).is_true()
+	assert_str(client_hostile.disposition_kind()).is_equal(Actor.DISPOSITION_HOSTILE)
 
 
 func test_the_server_floor_document_reaches_a_remote_client_before_play_starts() -> void:
@@ -81,6 +132,31 @@ func test_the_server_floor_document_reaches_a_remote_client_before_play_starts()
 	assert_vector(client_player.global_position).is_equal_approx(
 		_net.client_arena.floor_state.entry_room_center(), Vector2.ONE * 0.001
 	)
+
+
+func test_floor_clear_state_reaches_a_remote_stairs_marker() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	floor_doc["spawns"] = []
+	floor_doc["events"] = []
+	_net.server_arena.build_floor(floor_doc)
+
+	await _net.pump_until(func() -> bool: return _net.server_arena.is_floor_cleared())
+	await _net.pump_until(func() -> bool: return _net.client_arena.is_floor_loaded())
+	await _net.pump_until(
+		func() -> bool:
+			var stairs := _net.client_arena.find_child("Stairs", true, false) as Stairs
+			var subtitle := stairs.get_node_or_null("Subtitle") as Label if stairs != null else null
+			return subtitle != null and subtitle.text == "STEP HERE TO DESCEND"
+	)
+	var client_stairs := _net.client_arena.find_child("Stairs", true, false) as Stairs
+	assert_object(client_stairs).is_not_null()
+	if client_stairs == null:
+		return
+	assert_str((client_stairs.get_node("Subtitle") as Label).text).is_equal("STEP HERE TO DESCEND")
 
 
 func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() -> void:
