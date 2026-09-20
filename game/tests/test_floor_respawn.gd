@@ -78,7 +78,7 @@ func test_leaving_a_floor_past_its_timer_stands_the_roster_back_up_on_return() -
 ## is a floor that has to be ended again.
 func test_a_respawned_floor_is_no_longer_clear_on_return() -> void:
 	_kill(HOSTILE_ID)
-	_kill(Arena.BOSS_ACTOR_ID)
+	_kill(FloorSpawner.BOSS_ACTOR_ID)
 	assert_bool(_arena.evaluate_floor_clear()).is_true()
 
 	_leave()
@@ -141,18 +141,18 @@ func test_a_wounded_hostile_comes_back_at_full_health() -> void:
 ## is genuinely un-cleared, and a floor whose ending is already beaten would not
 ## be.
 func test_a_respawned_floor_stands_a_dead_boss_back_up() -> void:
-	_kill(Arena.BOSS_ACTOR_ID)
+	_kill(FloorSpawner.BOSS_ACTOR_ID)
 
 	_leave()
 	_expire(0)
 	_return()
 
 	(
-		assert_object(_arena.actor_for_id(Arena.BOSS_ACTOR_ID))
+		assert_object(_arena.actor_for_id(FloorSpawner.BOSS_ACTOR_ID))
 		. override_failure_message("the floor's ending stayed beaten after its timer fired")
 		. is_not_null()
 	)
-	assert_bool(_arena.floor_state.is_spawn_dead(0, Arena.BOSS_ACTOR_ID)).is_false()
+	assert_bool(_arena.floor_state.is_spawn_dead(0, FloorSpawner.BOSS_ACTOR_ID)).is_false()
 
 
 ## Only the hostile half of the dead-spawn record is cleared. A persona that fell

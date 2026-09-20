@@ -7,56 +7,17 @@ extends Node2D
 ## Fires once, when nothing hostile is left standing (D-SOCIAL).
 signal floor_clear
 
-const PLAYER_SCENE := "res://scenes/player_actor.tscn"
-const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
-const NPC_SCENE := "res://scenes/npc_square.tscn"
-## A boss telegraphs one tier slower than its floor's hollows and stands half
-## again as wide: the fight has to read as a different kind before it swings.
-const BOSS_TIER_BONUS := 1
-const BOSS_BODY_PX := 36.0
-## The one `actor_kind` that becomes a fight. Spelled here rather than through
-## `Actor.DISPOSITION_HOSTILE`: the two strings match today, but a spawn's kind
-## and a body's disposition band are different contract vocabularies and one
-## moving would not mean the other did.
-const HOSTILE_ACTOR_KIND := "hostile"
-## The one `actor_id` `_spawn_boss` ever uses. Spelled once so the dead-spawn
-## record and the spawn that reads it cannot drift.
-const BOSS_ACTOR_ID := "enemy:boss"
-## What `spawn_actor_id` puts in front of every hostile id and nothing else —
-## the boss and any miniboss included, while every non-hostile body is
-## `npc:`-prefixed. `FloorState` references this same constant rather than
-## redefining it, so its roster-vs-persona split cannot drift from the id this
-## mints.
-const HOSTILE_ID_PREFIX := "enemy:"
 ## Granted to every player standing when a floor is called clear. Floor 0
 ## therefore pays nothing, which is the literal consequence of the rule.
 const CURRENCY_PER_FLOOR := 10
 
 ## The placeholder ground: 40x24 tiles centred on the origin, which is also
-## where `spawn_player` leaves a body. B3's real floors (D-FLOOR) replace the
+## where `FloorSpawner.spawn_player` leaves a body. B3's real floors (D-FLOOR) replace the
 ## drawn rectangle entirely; these constants exist so distances in the arena
 ## are expressed in tiles rather than round pixel numbers, and they back the
 ## `FloorFill`/`FloorBorder` offsets in `arena.tscn` by hand — the same
 ## convention `Body`'s 24x24 offsets already follow in the actor scenes.
 const TILE_PX := 32.0
-## An entry room can carry neutral social spawns. Keep those bodies one tile off
-## the arrival point so the player's first physics tick does not resolve an
-## overlap and look like unsolicited movement. Beside-the-player candidates are
-## tried first so a spawn stands where it is seen on arrival; the eight
-## below-the-player candidates remain as fallback for when both sides are
-## already taken (#153).
-const ENTRY_SPAWN_OFFSETS := [
-	Vector2(-TILE_PX, 0.0),
-	Vector2(TILE_PX, 0.0),
-	Vector2(0.0, TILE_PX),
-	Vector2(-TILE_PX, TILE_PX),
-	Vector2(TILE_PX, TILE_PX),
-	Vector2(0.0, TILE_PX * 2.0),
-	Vector2(-TILE_PX * 2.0, TILE_PX),
-	Vector2(TILE_PX * 2.0, TILE_PX),
-	Vector2(-TILE_PX, TILE_PX * 2.0),
-	Vector2(TILE_PX, TILE_PX * 2.0),
-]
 ## Half-extents keep the border (one tile wider on each side, see `arena.tscn`)
 ## inside the 1152x648 viewport's visible half-extents at the camera's fixed
 ## zoom of 1.0 (576px / 324px) — 640/384 put the border off-screen entirely.
@@ -89,6 +50,7 @@ var _pending_run_events: Dictionary = {}
 @onready var game_over: GameOverFlow = $GameOverFlow
 @onready var meditation: Meditation = $Meditation
 @onready var floor_transitions: FloorTransitions = $FloorTransitions
+@onready var floor_spawner: FloorSpawner = $FloorSpawner
 
 
 ## The `Arena` a node somewhere under a floor belongs to. A parent walk rather
@@ -125,7 +87,7 @@ func _ready() -> void:
 	## that was why the authority had hostiles while a remote client saw only
 	## players/NPCs that arrived through another path. The payload callback builds
 	## the same scene and initial state on both peers.
-	spawner.spawn_function = _spawn_networked_actor
+	spawner.spawn_function = floor_spawner._spawn_networked_actor
 
 
 ## The floor's own state is the authority's to decide, the same as any verb's
@@ -271,7 +233,9 @@ func build_floor(doc: Dictionary) -> void:
 	var boss: Dictionary = doc.get("boss", {})
 	if not boss.is_empty():
 		var boss_room := String(boss["room"])
-		_spawn_boss(_spawn_position_for_room(boss_room, centers.get(boss_room, Vector2.ZERO)), boss)
+		floor_spawner._spawn_boss(
+			_spawn_position_for_room(boss_room, centers.get(boss_room, Vector2.ZERO)), boss
+		)
 	_place_triggers(doc, centers)
 	_place_events(doc, centers)
 	corpse_ledger.mount_all(floor_root, floor_index)
@@ -359,25 +323,25 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 		var room_id := String(spawn["room"])
 		for index in int(spawn["count"]):
 			var at := _spawn_position_for(spawn, index, entry_room_id)
-			var hostile := String(spawn["actor_kind"]) == HOSTILE_ACTOR_KIND
-			var full_id := spawn_actor_id(spawn, room_id, entry, index, hostile)
+			var hostile := String(spawn["actor_kind"]) == FloorSpawner.HOSTILE_ACTOR_KIND
+			var full_id := floor_spawner.spawn_actor_id(spawn, room_id, entry, index, hostile)
 			# What was killed here stays killed. The floor document is the same
 			# on every descent, so without this the walk back down would be the
 			# same fight again.
 			if floor_state.is_spawn_dead(floor_index, full_id):
 				continue
 			if hostile:
-				var enemy := spawn_enemy(
+				var enemy := floor_spawner.spawn_enemy(
 					at, int(spawn["telegraph_tier"]), full_id, String(spawn["archetype"])
 				)
 				_apply_spawn_toughness(enemy, spawn)
 				continue
-			_spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id, rumor_pool)
+			floor_spawner._spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id, rumor_pool)
 
 
 ## The entry's own toughness, not `Actor`'s defaults: what a body can take and
 ## what its strike costs are the document's call (D-FODDER). `enemy` is null on
-## every non-authority peer, where `spawn_enemy` builds no body at all.
+## every non-authority peer, where `FloorSpawner.spawn_enemy` builds no body at all.
 func _apply_spawn_toughness(enemy: Actor, spawn: Dictionary) -> void:
 	if enemy == null:
 		return
@@ -427,7 +391,9 @@ func _spawn_miniboss(at: Vector2, event: Dictionary) -> Actor:
 	var actor_id := "enemy:miniboss:%s" % event_id
 	if floor_state.is_spawn_dead(floor_index, actor_id):
 		return null
-	var enemy := spawn_enemy(at + Vector2(52.0, 0.0), mini(floor_index / 3 + 1, 6), actor_id)
+	var enemy := floor_spawner.spawn_enemy(
+		at + Vector2(52.0, 0.0), mini(floor_index / 3 + 1, 6), actor_id
+	)
 	if enemy == null:
 		return null
 	enemy.hp_max = 80.0 + floor_index * 20.0
@@ -686,29 +652,11 @@ func _by_id(entries: Array) -> Dictionary:
 	return by_id
 
 
-## A persona-backed body is named after its persona, and an anonymous one after
-## where it stands. That is what lets the oracle map a death back to the persona
-## it has to replace (C4) — nothing else on the wire carries the link. An
-## anonymous body keeps the room/entry/index scheme, because it has no persona
-## to be named after.
-##
-## Public because the dead-spawn record is keyed by these ids and a suite has to
-## be able to name a body the build has not stood up yet — asking for the id
-## rather than restating the composite's shape beside it.
-func spawn_actor_id(
-	spawn: Dictionary, room_id: String, entry: int, index: int, hostile: bool
-) -> String:
-	var persona_id: Variant = spawn.get("persona_id")
-	if not hostile and persona_id != null and not String(persona_id).is_empty():
-		return _npc_actor_id(String(persona_id))
-	var kind := HOSTILE_ID_PREFIX.trim_suffix(":") if hostile else "npc"
-	return "%s:%s:%d:%d" % [kind, room_id, entry, index]
-
-
 ## The one place that mints a persona-backed NPC's `actor_id`, so a change to
-## the composite's shape cannot land in `spawn_actor_id` without also landing
-## in `apply_refresh` — both key off this exact string when matching against
-## `_dispatch_spawns`-minted bodies and the oracle's own death/teaching lookups.
+## the composite's shape cannot land in `FloorSpawner.spawn_actor_id` without
+## also landing in `apply_refresh` — both key off this exact string when
+## matching against `_dispatch_spawns`-minted bodies and the oracle's own
+## death/teaching lookups.
 func _npc_actor_id(persona_id: String) -> String:
 	return "npc:%s" % persona_id
 
@@ -738,14 +686,14 @@ func apply_refresh(doc: Dictionary) -> void:
 	for entry in spawns.size():
 		var spawn: Dictionary = spawns[entry]
 		var persona_id: Variant = spawn.get("persona_id")
-		if persona_id == null or String(spawn["actor_kind"]) == HOSTILE_ACTOR_KIND:
+		if persona_id == null or String(spawn["actor_kind"]) == FloorSpawner.HOSTILE_ACTOR_KIND:
 			continue
 		var full_id := _npc_actor_id(String(persona_id))
 		if standing.has(full_id) or floor_state.is_spawn_dead(floor_index, full_id):
 			continue
 		var center: Vector2 = floor_state.room_centers.get(String(spawn["room"]), Vector2.ZERO)
 		var room_id := String(spawn["room"])
-		_spawn_npc(
+		floor_spawner._spawn_npc(
 			_spawn_position_for_room(room_id, center),
 			personas.get(persona_id, {}),
 			full_id,
@@ -782,7 +730,7 @@ func _spawn_position_for_room(room_id: String, center: Vector2) -> Vector2:
 	var entry_room_id := _entry_room_id(floor_state.floor_doc)
 	if room_id != entry_room_id:
 		return center
-	for offset: Vector2 in ENTRY_SPAWN_OFFSETS:
+	for offset: Vector2 in FloorSpawner.ENTRY_SPAWN_OFFSETS:
 		var candidate := center + offset
 		var clear := true
 		for child in actors.get_children():
@@ -791,7 +739,7 @@ func _spawn_position_for_room(room_id: String, center: Vector2) -> Vector2:
 				break
 		if clear:
 			return candidate
-	return center + ENTRY_SPAWN_OFFSETS[0]
+	return center + FloorSpawner.ENTRY_SPAWN_OFFSETS[0]
 
 
 ## Which NPC bodies are on the floor right now, read off the tree rather than
@@ -863,182 +811,6 @@ func _local_player_for_camera() -> PlayerActor:
 		if child is PlayerActor:
 			return child as PlayerActor
 	return null
-
-
-## Only the authority spawns. A client reaches the same node through
-## replication, which is why this returns null there rather than building one.
-func spawn_player(peer_id: int) -> Actor:
-	if not is_multiplayer_authority():
-		return null
-	var existing := actor_for_peer(peer_id)
-	if existing != null:
-		return existing
-	var player := spawner.spawn(peer_id) as PlayerActor
-	# The authority decides whether this body is owed its own starting skill before
-	# the deferred run snapshot is sent. That makes a joining client render the
-	# prompt from authoritative state rather than guessing from its launch mode.
-	run_state._arm_origin_for(player)
-	# A peer can ask the server to spawn its body in the same frame the ENet
-	# connection reports ready. Defer the optional build snapshot until the peer
-	# has entered SceneMultiplayer's peer table; an RPC to that not-yet-known id
-	# is rejected by Godot even though the spawn itself is valid.
-	call_deferred("_sync_run_state_to", player)
-	return player
-
-
-## `MultiplayerSpawner.spawn_function` receives either a peer id or a floor
-## body payload on every peer, and the returned node is added under
-## `spawn_path` by the spawner itself. Player payloads use the authority split
-## below; floor bodies remain server-authoritative.
-func _spawn_networked_actor(payload: Variant) -> Node:
-	if payload is int:
-		return _spawn_player_node(int(payload))
-	if not payload is Dictionary:
-		return null
-	var spec := payload as Dictionary
-	var kind := String(spec.get("kind", ""))
-	var actor_id := String(spec.get("actor_id", ""))
-	var actor: Actor = null
-	match kind:
-		"enemy":
-			var enemy := load(ENEMY_SCENE).instantiate() as EnemySquare
-			enemy.actor_id = actor_id
-			enemy.disposition = -1.0
-			enemy.tier = int(spec.get("tier", 0))
-			enemy.archetype = String(spec.get("archetype", ""))
-			actor = enemy
-		"npc":
-			var npc := load(NPC_SCENE).instantiate() as NPCSquare
-			npc.actor_id = actor_id
-			var persona: Variant = spec.get("persona", {})
-			var rumor_pool: Variant = spec.get("rumors", {})
-			if persona is Dictionary and rumor_pool is Dictionary:
-				npc.apply_persona(persona as Dictionary, rumor_pool as Dictionary)
-			actor = npc
-		_:
-			return null
-	actor.name = _network_actor_name(kind, actor_id)
-	var position: Variant = spec.get("position", Vector2.ZERO)
-	if position is Vector2:
-		actor.position = position
-	return actor
-
-
-func _network_actor_name(kind: String, actor_id: String) -> String:
-	var readable := actor_id.replace(":", "_").replace("/", "_")
-	return "%s_%s" % [kind.capitalize(), readable] if not readable.is_empty() else kind.capitalize()
-
-
-func _spawn_player_node(peer_id: int) -> PlayerActor:
-	var player: PlayerActor = load(PLAYER_SCENE).instantiate()
-	player.name = "Player%d" % peer_id
-	player.actor_id = "player:%d" % peer_id
-	player.owner_peer_id = peer_id
-	# Two constraints hold this block's shape, and neither is visible from the
-	# lines themselves:
-	#
-	# 1. `get_node(...)` by name, not `Actor`'s typed `verb_controller` /
-	#    `@onready` accessors — the node has not entered the tree yet, so
-	#    `_ready` has not run and every `@onready` var here is still null.
-	#    "Simplifying" these to `player.verb_controller` null-crashes at spawn.
-	# 2. The recursive `set_multiplayer_authority(peer_id)` must come *before*
-	#    the per-node overrides below. It walks the whole subtree, so running it
-	#    after would stomp both of them back to the owning peer.
-	#
-	# The synchronizer override is the same D-AUTH split as VerbController's: a
-	# MultiplayerSynchronizer only pushes from whoever holds its own authority,
-	# so the server-owned half of the body (hp, will, disposition,
-	# height_layer, ManaComponent:current) needs a synchronizer that is
-	# still the server's, or those fields silently stop replicating
-	# server -> client.
-	player.set_multiplayer_authority(peer_id)
-	player.get_node("VerbController").set_multiplayer_authority(1)
-	player.get_node("ServerStateSynchronizer").set_multiplayer_authority(1)
-	return player
-
-
-## What stands on a floor is the floor document's call now that B3 wires real
-## ones; a bare arena still stays bare. `actor_id` is optional so a floor can
-## name a body after the room it stands in — which is how a suite asks for one
-## room's spawns without re-deriving the embedding to find them by position.
-## `archetype` is optional too — a miniboss event carries none — and left
-## empty falls back to the break banner's own "NPC" default.
-func spawn_enemy(
-	at: Vector2, tier: int = 0, actor_id: String = "", archetype: String = ""
-) -> Actor:
-	if not is_multiplayer_authority():
-		return null
-	return (
-		(
-			spawner
-			. spawn(
-				{
-					"kind": "enemy",
-					"actor_id": _resolve_actor_id("enemy:hollow", actor_id),
-					"position": at,
-					"tier": tier,
-					"archetype": archetype,
-				}
-			)
-		)
-		as Actor
-	)
-
-
-## A body that is not a fight. An empty persona is legal — the schema lets
-## `actor_kind` and `persona_id` vary independently — and leaves `Actor`'s own
-## defaults in place rather than dropping the spawn, which would silently
-## under-populate a floor the document legitimately described.
-func _spawn_npc(
-	at: Vector2, persona: Dictionary = {}, actor_id: String = "", rumor_pool: Dictionary = {}
-) -> Actor:
-	if not is_multiplayer_authority():
-		return null
-	return (
-		(
-			spawner
-			. spawn(
-				{
-					"kind": "npc",
-					"actor_id": _resolve_actor_id("npc:anonymous", actor_id),
-					"position": at,
-					"persona": persona.duplicate(true),
-					"rumors": rumor_pool.duplicate(true),
-				}
-			)
-		)
-		as Actor
-	)
-
-
-## A caller's own id, or one numbered off the arena's current population. The
-## count is read at spawn time and never re-derived, so two bodies of a kind
-## added back to back cannot land on the same name.
-func _resolve_actor_id(default_prefix: String, actor_id: String) -> String:
-	if not actor_id.is_empty():
-		return actor_id
-	return "%s-%d" % [default_prefix, actors.get_child_count()]
-
-
-## The floor's own ending: an `EnemySquare` a tier above the hollows around it,
-## carrying the document's own pools rather than the scene's defaults, on a
-## body half again as wide.
-func _spawn_boss(at: Vector2, boss: Dictionary) -> Actor:
-	# The same rule the hollows get: a boss already put down does not stand back
-	# up because the player walked past on the way somewhere else.
-	if floor_state.is_spawn_dead(floor_index, BOSS_ACTOR_ID):
-		return null
-	var enemy := spawn_enemy(
-		at, int(boss["telegraph_tier"]) + BOSS_TIER_BONUS, BOSS_ACTOR_ID, String(boss["archetype"])
-	)
-	if enemy == null:
-		return null
-	enemy.hp_max = float(boss["hp_max"])
-	enemy.hp = enemy.hp_max
-	enemy.will_max = float(boss["will_max"])
-	enemy.will = enemy.will_max
-	(enemy as EnemySquare).resize_body(BOSS_BODY_PX)
-	return enemy
 
 
 func despawn_player(peer_id: int) -> void:

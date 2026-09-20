@@ -313,12 +313,14 @@ func test_camera_keeps_a_moving_player_on_screen_through_rooms() -> void:
 func test_turn_based_steps_keep_the_host_player_on_screen_at_a_doorway() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
-	var host_player := _net.server_arena.spawn_player(1) as PlayerActor
+	var host_player := _net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
 	_assert_spawned(host_player)
 	var camera: Camera2D = host_player.get_node("Camera2D")
 	var doc := _camera_floor_doc(6, 6)
 	await _build_camera_floor(doc, true)
-	var enemy := _net.server_arena.spawn_enemy(host_player.global_position + Vector2(200.0, 0.0))
+	var enemy := _net.server_arena.floor_spawner.spawn_enemy(
+		host_player.global_position + Vector2(200.0, 0.0)
+	)
 	enemy.collision_layer = 0
 	enemy.collision_mask = 0
 	_net.server_arena.turn_controller.enabled = true
@@ -628,8 +630,12 @@ func _camera_floor_doc(room_width: int, room_height: int) -> Dictionary:
 
 func _build_camera_floor(doc: Dictionary, suppress_boss := false) -> void:
 	if suppress_boss:
-		_net.server_arena.floor_state.record_dead_spawn(int(doc["floor"]), Arena.BOSS_ACTOR_ID)
-		_net.client_arena.floor_state.record_dead_spawn(int(doc["floor"]), Arena.BOSS_ACTOR_ID)
+		_net.server_arena.floor_state.record_dead_spawn(
+			int(doc["floor"]), FloorSpawner.BOSS_ACTOR_ID
+		)
+		_net.client_arena.floor_state.record_dead_spawn(
+			int(doc["floor"]), FloorSpawner.BOSS_ACTOR_ID
+		)
 	var peer_id := _net.client_api.get_unique_id()
 	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
 	_net.server_arena.build_floor(doc.duplicate(true))

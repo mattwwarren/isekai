@@ -283,7 +283,7 @@ func _start_bot(parsed: Dictionary) -> void:
 	else:
 		push_error("bot: %s is not a bot this build knows" % parsed["bot"])
 		return
-	var body := arena.spawn_player(multiplayer.get_unique_id())
+	var body := arena.floor_spawner.spawn_player(multiplayer.get_unique_id())
 	if body == null:
 		push_error("bot: no body to drive")
 		return
@@ -360,7 +360,7 @@ func _start_server(port: int) -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	if _mode == LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT:
-		_apply_debug_loadout(arena.spawn_player(multiplayer.get_unique_id()))
+		_apply_debug_loadout(arena.floor_spawner.spawn_player(multiplayer.get_unique_id()))
 
 
 func _start_client(host: String, port: int) -> void:
@@ -568,7 +568,7 @@ func _on_peer_connected(peer_id: int) -> void:
 		_configure_enet_peer(peer.get_peer(peer_id))
 	# The playground loadout is a local host/bot convenience. Do not silently
 	# grant it to a remote player whose client was not launched with the flag.
-	arena.spawn_player(peer_id)
+	arena.floor_spawner.spawn_player(peer_id)
 	arena.sync_floor_to_peer(peer_id)
 
 

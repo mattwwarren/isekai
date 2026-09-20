@@ -308,7 +308,7 @@ func test_two_players_level_up_independently_with_own_offers() -> void:
 		net.teardown()
 		return
 	var client_peer_id := net.client_api.get_unique_id()
-	net.server_arena.spawn_player(1)
+	net.server_arena.floor_spawner.spawn_player(1)
 	await net.pump_until(func() -> bool: return net.server_arena.actor_for_peer(1) != null)
 	var host := net.server_arena.actor_for_peer(1)
 	var guest := net.server_arena.actor_for_peer(client_peer_id)
