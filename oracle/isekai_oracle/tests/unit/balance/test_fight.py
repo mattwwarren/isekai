@@ -249,7 +249,8 @@ def test_deceive_is_governed_by_both_wis_and_cha() -> None:
     assert sorted(fight.governing_attributes(Verb.DECEIVE)) == ["cha", "wis"]
 
 
-def test_a_dual_governed_verbs_value_is_the_mean_of_both_contributors() -> None:
+def test_a_dual_governed_verb_takes_the_mean_of_both_contributors() -> None:
+    """A dual-governed verb's value is the mean: neither contributor alone can stand for it."""
     attributes = {**stats.NEUTRAL_ATTRIBUTES, "wis": 20.0, "cha": 80.0}
 
     value = fight.governing_attribute_value(Verb.DECEIVE, attributes)
@@ -265,13 +266,27 @@ def test_neutral_attributes_leave_the_red_curve_exactly_where_d_red_put_it() -> 
         assert fight.red_chance(deficit, attribute=neutral, luck=neutral) == pytest.approx(fight.red_chance(deficit))
 
 
-def test_a_high_governing_attribute_beats_a_low_one_at_the_same_deficit() -> None:
-    """The acceptance case: a strong body's strike outruns a charmless persuade in the red."""
-    neutral = stats.NEUTRAL_ATTRIBUTE_VALUE
-    strong = fight.red_chance(60.0, attribute=90.0, luck=neutral)
-    weak = fight.red_chance(60.0, attribute=10.0, luck=neutral)
+def test_a_strong_bodys_strike_outlasts_its_charmless_persuade_in_the_red() -> None:
+    """AC3, driven through the real lookup rather than around it.
 
-    assert strong > weak
+    One body, two verbs: ``str`` and ``cha`` reach the curve only because
+    ``governing_attribute_value`` decides which of them a verb reads, so the
+    test names the verbs and lets that decide, rather than handing
+    ``red_chance`` two bare floats and asserting what it was told.
+
+    The second assertion is the acceptance criterion's own wording -- the
+    strike survives a *deeper* deficit than the persuade does a shallower one,
+    so any draw the persuade fails at 60 the strike still beats at 80.
+    """
+    body = {**stats.NEUTRAL_ATTRIBUTES, "str": 90.0, "cha": 10.0}
+    luck = body["lck"]
+    strike = fight.governing_attribute_value(Verb.STRIKE, body)
+    persuade = fight.governing_attribute_value(Verb.PERSUADE, body)
+
+    charmless_persuade = fight.red_chance(60.0, attribute=persuade, luck=luck)
+
+    assert fight.red_chance(60.0, attribute=strike, luck=luck) > charmless_persuade
+    assert fight.red_chance(80.0, attribute=strike, luck=luck) > charmless_persuade
 
 
 def test_luck_shifts_the_whole_curve_toward_a_certainty() -> None:

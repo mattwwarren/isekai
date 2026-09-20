@@ -34,11 +34,9 @@ Constants
     What share of a death's skill debt the body also pays (D-DEATH). Half: a
     death costs the tree more than it costs the flesh.
 ``LUCK_CREDIT_PER_SURVIVED_ROLL``
-    Weighted credit one survived red roll is worth (D-ATTR). Flat rather than
-    deficit-weighted: the other two credit models price *how hard* the thing
-    was, but a red roll already priced itself -- a deeper deficit bought worse
-    odds, so surviving it is rarer rather than worth more. Mirrored by the
-    game (#192) and tuned at hardening -- a D-SPLIT parity requirement.
+    Carries its own docstring below rather than an entry here, unlike its four
+    siblings: it is one of the five figures B6 (#192) mirrors, and that list is
+    only useful if each of the five is readable where it is defined.
 
 The last two functions are where D-ATTR's ``con`` and ``lck`` are read.
 Deliberately here rather than in ``credit.attribute_means``: those four
@@ -70,6 +68,13 @@ MANA_MAX_BONUS_CAP: float = 50.0
 VITALS_DECAY_RATE: float = 0.5
 
 LUCK_CREDIT_PER_SURVIVED_ROLL: float = 1.0
+"""Weighted credit one survived red roll is worth (D-ATTR).
+
+Flat rather than deficit-weighted: the other two credit models price *how hard*
+the thing was, but a red roll already priced itself -- a deeper deficit bought
+worse odds, so surviving it is rarer rather than worth more. Mirrored by the
+game (#192) and tuned at hardening -- a D-SPLIT parity requirement.
+"""
 
 
 def pool_fraction_moved(prior_pct: float, current_pct: float) -> float:

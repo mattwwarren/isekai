@@ -210,6 +210,11 @@ def governing_attribute_value(verb: Verb, attributes: Mapping[str, float]) -> fl
     ``GOVERNING_VERBS`` -- which is why there is no empty-tuple branch here and
     a unit test holds that coverage rather than a runtime fallback hiding a gap
     in it.
+
+    The mean, not the first match: ``deceive``'s two attributes are a deliberate
+    statement that both matter for it, and dict order is no way to pick between
+    them. This combination rule is mirrored by the game (#192) and tuned at
+    hardening -- a D-SPLIT parity requirement, like the three constants above.
     """
     names = governing_attributes(verb)
     return sum(attributes[name] for name in names) / len(names)
