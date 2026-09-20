@@ -43,8 +43,8 @@ propose the entry — never mint it on the way past.
   for a decision, never the decision.
 - `docs/evaluations/` — dated model and prompt evaluations with their captures.
   `README.md` there is the rubric every claim about generated output is
-  reported against: schema-valid is not engine-valid is not balanced is not
-  useful.
+  reported against: schema-valid is not engine-valid, engine-valid is not
+  balanced, and balanced is not implemented or reachable.
 
 Each subdir keeps its own tooling; nothing at the repo root but docs and
 cross-cutting config.

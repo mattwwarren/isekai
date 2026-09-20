@@ -155,14 +155,19 @@ it cannot drift from what the validator accepts; it takes part in the prompt
 hash, so a schema change re-keys the recorded fixtures. Constrained decoding
 narrows what the model may say and replaces no check: the client re-validates
 the reply against the schema it asked for, and the ordinary validator, D-BUDGET,
-and the balance gate still run. An invalid or truncated reply is kept raw as
-provenance and is not retried with the same request. Skill and dialogue calls
-disable reasoning and cap completion length (512 tokens for a skill).
+and the balance gate still run. A reply the client itself rejects — truncated,
+empty, or failing the schema it asked for — is kept raw as provenance and ends
+the call with no retry, because asking again at the same budget buys nothing.
+Only a reply that passes the client and still cannot be parsed into a skill
+document earns the one malformed retry round, and a validation or balance
+refusal is never retried. Skill and dialogue calls disable reasoning and cap
+completion length (512 tokens for a skill).
 Recorded directly, 2026-09-20: `a5b2fa0` and
 [the 2026-09-19 skill schema evaluation](docs/evaluations/2026-09-19-skill-schema.md);
 confirmed by the operator. A claim about generated output is reported against
 [the evaluation rubric](docs/evaluations/README.md): schema-valid is not
-engine-valid, engine-valid is not balanced, balanced is not useful.
+engine-valid, engine-valid is not balanced, and balanced is not implemented or
+reachable — usefulness and dialogue quality are judged separately again.
 
 ### D-BUDGET — Scale, do not reject
 Each motif earns a power budget from its difficulty. Effects that exceed the
