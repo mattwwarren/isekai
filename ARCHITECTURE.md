@@ -1,16 +1,33 @@
 # Architecture
 
-This document restates the `## Resolved decisions` of every approved RFC as
-standing principles, grouped by concern, for use in plan review. It mints no new
-decisions — every principle below traces to a `D-*` id already approved in an
-RFC, and each one names which. A gap found here belongs in a new RFC, not
-invented in this file.
+This document is the contract: the standing `D-*` decisions, one paragraph each,
+grouped by concern, for use in plan review. A decision that is not here is not
+yet the contract, whatever the code does.
 
-Approved and restated below: [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md),
-[RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md), and
-[RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md). When an RFC is approved, its decisions are
-added here in the same pass; a decision that is not here is not yet the
-contract.
+A decision reaches this file one of two ways, and each entry names which.
+
+- **From an RFC.** An RFC is for a design large enough to need a ticket block
+  (`docs/rfcs/` is the `cw sprint` format). When one is approved, its
+  `## Resolved decisions` are restated here in the same pass. Approved and
+  restated below: [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md),
+  [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md), and
+  [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md).
+- **Recorded directly.** A decision found during ticket hardening, implementation,
+  or a playtest does not need an RFC written around it. It is recorded here with
+  a `Recorded directly` line giving the date, the evidence (commit, ticket,
+  playtest or evaluation report), and the operator's confirmation. D-BUDGET's A3
+  exception and D-CADENCE's floor-numbering clarification were already made this
+  way; the entries marked below make it the stated practice.
+
+Either way, the gate is the operator's approval, not the document type. A `D-*`
+id is added, reworded, or renamed only in a pull request that touches
+`ARCHITECTURE.md`, with the operator's approval, and the operator merges it.
+This repo has no branch protection, so nothing checks that mechanically; the
+rule is therefore stated as conduct. An agent never merges a pull request that
+touches this file, never commits to it on main, and never writes a `confirmed by
+the operator` line unless the operator said so in the conversation or on the
+pull request — the merge is the confirmation. An RFC's resolved decisions are not
+edited in place without the matching change here.
 
 ## Process split
 
@@ -81,6 +98,23 @@ explicit authority guard; coincidentally empty client state is not a gate.
 A screen blocking on a downstream round-trip states a maximum wait and a
 fallback for every leg.
 
+### D-JOIN — A peer may arrive late, drop, and come back
+Every networked body — player, hostile, or NPC — is created through the
+`MultiplayerSpawner`'s spawn function with a payload that builds the same scene
+and initial state on every peer; a plain `add_child` on the authority is not a
+replication request. A joining client can receive the standing roster before the
+reliable floor-document RPC, so its first floor build keeps the bodies it
+already holds instead of clearing them. What a joining body is owed (D-BODY) is
+decided on the authority and sent in the run snapshot, never inferred from the
+client's launch flags. Each wait has a stated bound, per D-AUTH: the client
+connect and spawn waits time out, a dropped client pauses its arena, shows its
+status, and reconnects with a capped backoff, and the authority retries an
+oracle floor load five times a second apart on transport failures only — a
+malformed or contract-invalid floor document still fails at once.
+Recorded directly, 2026-09-20: `5468bc4`, `a3af9bb`, and
+[the 2026-09-19 touch and network report](docs/playtests/2026-09-19-touch-network.md);
+confirmed by the operator.
+
 ### D-MOVE — Momentum-based movement
 Movement is velocity plus friction on `CharacterBody2D` from the first
 commit, so that a slide verb can be added later without a movement rewrite.
@@ -110,6 +144,30 @@ Effects are expressed only in the Effect grammar, and it invents into the
 backlash grammar the same way (D-BACKLASH); anything outside either
 grammar is a validation failure and is never applied.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+
+### D-SCHEMA — The model fills five fields, and the schema is derived
+A skill request — invention, evolution, teaching, or a level-up offer — asks the
+model for exactly `name`, `flavor`, `effects`, `costs`, and `decay_class`. Ids,
+triggers, lineage, provenance, and proficiency belong to the pipeline and are
+never model output. The response schema sent with the request is derived from
+the contract models and the clamp table at call time, never written by hand, so
+it cannot drift from what the validator accepts; it takes part in the prompt
+hash, so a schema change re-keys the recorded fixtures. Constrained decoding
+narrows what the model may say and replaces no check: the client re-validates
+the reply against the schema it asked for, and the ordinary validator, D-BUDGET,
+and the balance gate still run. A reply the client itself rejects — truncated,
+empty, or failing the schema it asked for — is kept raw as provenance and ends
+the call with no retry, because asking again at the same budget buys nothing.
+Only a reply that passes the client and still cannot be parsed into a skill
+document earns the one malformed retry round, and a validation or balance
+refusal is never retried. Skill and dialogue calls disable reasoning and cap
+completion length (512 tokens for a skill).
+Recorded directly, 2026-09-20: `a5b2fa0` and
+[the 2026-09-19 skill schema evaluation](docs/evaluations/2026-09-19-skill-schema.md);
+confirmed by the operator. A claim about generated output is reported against
+[the evaluation rubric](docs/evaluations/README.md): schema-valid is not
+engine-valid, engine-valid is not balanced, and balanced is not implemented or
+reachable — usefulness and dialogue quality are judged separately again.
 
 ### D-BUDGET — Scale, do not reject
 Each motif earns a power budget from its difficulty. Effects that exceed the
@@ -220,8 +278,47 @@ completed turn stores both the answer and its model-call parent. The client
 renders only the authority's result, so a peer cannot invent a reply or send a
 conversation to an out-of-range body.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+Open, 2026-09-20, awaiting the operator: the configured default is still
+qwen3.8-27b, but three recorded invention fixtures are now
+`google/gemma-4-12b-qat` captures and the 2026-09-19 Android playtest ran a
+Gemma-backed oracle. Until this is settled, a plan treats the pin as standing
+and a second model as an evaluation subject, not a supported target.
 
 ## Game mechanics & economy
+
+### D-TURN — Combat pauses at the decision
+The player-facing game is turn-based, and there is no supported real-time
+player mode; `--realtime` stays only so regression harnesses and bots can
+exercise verb resolution without a clock. The turn clock is an authority-owned
+layer over the real-time simulation, not a second combat system: the verb
+controller still resolves every effect and emits every Event, so the contract,
+the oracle, and D-CREDIT see the same events either way. A fight begins when an
+opponent stands inside the widest targeted-verb range of the asking actor. Each
+turn, hostiles in strike range show their tell and wait; the player spends one
+decision — a panel verb or one 32px board step — that decision resolves first,
+and the waiting attacks land after it, which is what makes dodge, block, and
+parry an answer rather than a race. Hostile movement never advances on the wall
+clock while the mode is on, in or out of a fight. Read the real-time vocabulary
+elsewhere in this file through this entry: a telegraph tier is still a tell, a
+block lasts one response, and dodge, parry, and strike keep their existing
+resolution rules against the attack that lands after them. Not settled, and not to be assumed
+by a plan: turn order with more than one player in a fight (the clock tracks
+one player's battle today), explicit target selection (nearest-target for now),
+and how cooldowns count in turns.
+Recorded directly, 2026-09-20: shipped in #196 and stated in the README;
+RFC 0004 assumes it ("the game launches turn-based"); confirmed by the operator.
+
+### D-INPUT — Every input surface feeds one resolver
+Keyboard, the desktop action panel, and the touch surface submit the same
+decisions to the same turn resolver and none of them carries rules of its own.
+The touch surface is a four-way D-pad plus named action and social buttons:
+holding a direction outside a fight holds the ordinary movement action, tapping
+one inside a fight requests one board step directly rather than faking an input
+edge a phone can press and release between physics ticks. A new surface is a new
+way to ask, never a new thing that can be asked.
+Recorded directly, 2026-09-20: `a3af9bb` and
+[the 2026-09-19 touch and network report](docs/playtests/2026-09-19-touch-network.md);
+confirmed by the operator.
 
 ### D-SOCIAL — Social verbs are combat verbs
 Persuade, intimidate, deceive, and soothe are aimed, cost mana, and carry
@@ -252,7 +349,8 @@ an unanswerable decision screen.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ### D-LOAN — The origin is the one authored skill, authored to be replaced
-The run offers one leaning and one borrowed rite before floor zero. The leaning
+Each player body is offered one leaning and one borrowed rite before its first
+descent (D-BODY). The leaning
 occupies the first level of an ordinary run upgrade and costs no upgrade point,
 so the origin and every later level-up share one vocabulary. The rite is a whole
 Skill document granted through the ordinary grant path at proficiency zero on a
@@ -271,13 +369,28 @@ a shipped list and authors nothing. The loan is the only exception of its kind,
 and widening it needs a new RFC.
 See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
 
-### D-ASK — Only a launch with somebody to answer is asked
-The opening and the loan are armed for an interactive listen-server launch and
-for nothing else: a bot, a server, a remote client, a tool driver, or
-`--skip-intro` starts a run with no loan, which is a legal run rather than a
-broken one. A body whose run has not begun is also not targetable, so a frozen
-body is never attacked by something it has no legal answer to.
-See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+### D-ASK — Only a body with somebody to answer is asked
+The listen host's local body gets the opening cards and the loan. A headless
+`--server` has no local modal but arms a loan for each remote body that joins
+it. A bot or a tool driver is never asked, and `--skip-intro` disables the offer
+for local and remote bodies alike; a run with no loan is a legal run rather than
+a broken one, and an unanswered modal never blocks a scripted body. A body whose
+run has not begun is also not targetable, so a frozen body is never attacked by
+something it has no legal answer to.
+See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md), as amended by
+ticket O4 on 2026-09-19 (`5468bc4`) from "only a launch" to "only a body".
+
+### D-BODY — The loan is per body, not inherited
+A joining peer receives an authority-owned pending bit in the run snapshot,
+renders the same shipped offer without replaying the opening cards, and sends
+its two-part answer through a `RunState` request/result RPC pair. The leaning
+mutates the shared run-upgrade vocabulary; the borrowed rite is keyed to the
+joining actor, so one player's starting skill never appears in another player's
+ledger.
+See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md), where ticket O4
+asked for this decision to be recorded. First written there as `D-O4`; renamed
+here and in the RFC because a decision id names a principle, not the ticket
+that settled it.
 
 ### D-FODDER — Ordinary hostiles start weaker than the player
 A floor document's spawn entry carries `hp_max` and `strike_power`. Hostiles on

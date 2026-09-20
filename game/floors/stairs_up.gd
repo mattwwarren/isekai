@@ -12,6 +12,11 @@ extends FloorTrigger
 ## the whole of the interaction.
 
 
+func _ready() -> void:
+	super()
+	_build_stair_marker("STAIRS UP", "RETURN TO PREVIOUS FLOOR", Color(1.0, 0.76, 0.3, 1.0), false)
+
+
 func touch(body: Node2D) -> bool:
 	if not is_inside_tree() or not is_multiplayer_authority():
 		return false

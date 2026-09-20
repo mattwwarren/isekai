@@ -29,6 +29,13 @@ const LOCAL_FLOOR_PATH := "res://floors/local/floor_%d.json"
 ## going without an oracle. Live runs still use the oracle for every floor.
 const LOCAL_FLOOR_COUNT := 3
 const LOCAL_GENERATED_FLOOR_MAX := 9999
+## Oracle startup and a game launch are often racing each other. Retry only
+## transport/server failures; a malformed or contract-invalid document is a
+## real deployment error and must still fail immediately. Five attempts at one
+## second keeps the first floor from freezing the run because uvicorn needed a
+## moment to bind, without hiding a dead Oracle forever.
+const ORACLE_LOAD_RETRY_COUNT := 5
+const ORACLE_LOAD_RETRY_DELAY_S := 1.0
 
 var _oracle_base_url := ""
 var _world_id := ""
@@ -37,6 +44,9 @@ var _local_seed := 0
 var _http: HTTPRequest = null
 var _pending_floor := -1
 var _in_flight := false
+var _load_attempt := 0
+var _retry_floor := -1
+var _retry_remaining_s := 0.0
 ## A request node of its own, so a refresh cannot cancel a full floor load in
 ## flight (`load_floor` cancels `_http` on every call). The two answer different
 ## signals and must not be able to consume each other's reply.
@@ -49,6 +59,18 @@ func _ready() -> void:
 	_http.name = "HTTPRequest"
 	add_child(_http)
 	_http.request_completed.connect(_on_request_completed)
+	set_process(true)
+
+
+func _process(delta: float) -> void:
+	if _retry_floor < 0 or _in_flight:
+		return
+	_retry_remaining_s -= maxf(0.0, delta)
+	if _retry_remaining_s > 0.0:
+		return
+	var floor := _retry_floor
+	_retry_floor = -1
+	_request_floor(floor)
 
 
 ## Called once at startup by `GameBootstrap`, from the launch args. An empty
@@ -70,18 +92,29 @@ func configure(
 ## `ERR_BUSY`, which would be reported on screen as a floor that could not be
 ## reached when nothing was ever wrong with the transport.
 func load_floor(floor: int) -> void:
+	_retry_floor = -1
+	_retry_remaining_s = 0.0
+	_load_attempt = 0
 	if _oracle_base_url.is_empty():
+		_pending_floor = -1
 		_load_local(floor)
 		return
 	if _in_flight:
 		_http.cancel_request()
 		_in_flight = false
 	_pending_floor = floor
+	_request_floor(floor)
+
+
+func _request_floor(floor: int) -> void:
+	if floor != _pending_floor:
+		return
+	_load_attempt += 1
 	var error := _http.request(
 		floor_url(_oracle_base_url, _world_id, floor), OracleHttp.build_headers(_oracle_token)
 	)
 	if error != OK:
-		_fail("cannot reach the oracle for floor %d (%d)" % [floor, error])
+		_retry_or_fail(floor, "cannot reach the oracle for floor %d (%d)" % [floor, error], true)
 		return
 	_in_flight = true
 
@@ -187,14 +220,36 @@ func _on_request_completed(
 ) -> void:
 	_in_flight = false
 	var floor := _pending_floor
-	_pending_floor = -1
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_fail("oracle unreachable for floor %d (%d)" % [floor, result])
+		_retry_or_fail(floor, "oracle unreachable for floor %d (%d)" % [floor, result], true)
 		return
 	if code != OracleHttp.HTTP_OK:
-		_fail("oracle answered %d for floor %d" % [code, floor])
+		_retry_or_fail(
+			floor, "oracle answered %d for floor %d" % [code, floor], code >= 500 or code == 0
+		)
 		return
+	_pending_floor = -1
+	_load_attempt = 0
 	_accept(JSON.parse_string(body.get_string_from_utf8()), "floor %d" % floor)
+
+
+func _retry_or_fail(floor: int, reason: String, retryable: bool) -> void:
+	if floor < 0 or floor != _pending_floor:
+		return
+	if retryable and _load_attempt < ORACLE_LOAD_RETRY_COUNT:
+		_retry_floor = floor
+		_retry_remaining_s = ORACLE_LOAD_RETRY_DELAY_S
+		push_warning(
+			(
+				"floors: %s; retrying in %.0fs (%d/%d)"
+				% [reason, ORACLE_LOAD_RETRY_DELAY_S, _load_attempt, ORACLE_LOAD_RETRY_COUNT]
+			)
+		)
+		return
+	_pending_floor = -1
+	_retry_floor = -1
+	_retry_remaining_s = 0.0
+	_fail(reason)
 
 
 func _accept(parsed: Variant, source: String) -> void:

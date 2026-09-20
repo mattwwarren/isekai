@@ -31,7 +31,7 @@ from isekai_oracle.core.metrics import (
     model_calls_total,
 )
 from isekai_oracle.invention import model_calls, service
-from isekai_oracle.invention.client import ModelClient
+from isekai_oracle.invention.client import ModelClient, ModelOutputError
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallKind, ModelCallOutcome
@@ -171,6 +171,17 @@ class TestOneRowPerRoundTrip:
         assert len(rows) == 1
         assert rows[0].outcome is ModelCallOutcome.MALFORMED
         assert rows[0].response == UNPARSEABLE
+
+    @pytest.mark.asyncio
+    async def test_a_truncated_response_is_preserved_as_malformed(self, session: AsyncSession) -> None:
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
+        recorder = _recorder(StubClient(ModelOutputError("budget exhausted", "partial JSON")), job_id)
+        with pytest.raises(ModelOutputError, match="budget exhausted"):
+            await recorder.complete(PROMPT)
+        rows = await model_calls_for(session, job_id)
+        assert len(rows) == 1
+        assert rows[0].outcome is ModelCallOutcome.MALFORMED
+        assert rows[0].response == "partial JSON"
 
     @pytest.mark.asyncio
     async def test_successive_calls_number_their_attempts(self, session: AsyncSession) -> None:

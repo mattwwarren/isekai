@@ -90,6 +90,11 @@ func submit_text() -> bool:
 		_set_controls_disabled(false)
 		_set_status("No arena is connected.")
 		return false
+	if not player._has_active_multiplayer_peer():
+		_pending_request_id = ""
+		_set_controls_disabled(false)
+		_set_status("The multiplayer connection is not active.")
+		return false
 	arena.conversation_flow.request_conversation.rpc_id(
 		1, player.actor_id, _npc.actor_id, message, _pending_request_id
 	)

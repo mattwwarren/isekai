@@ -1,7 +1,17 @@
 extends GdUnitTestSuite
 
 const PRESETS_PATH := "res://export_presets.cfg"
-const RUNTIME_CONTRACT_FILES := ["schema/common.json", "motifs/shipped.json"]
+const RUNTIME_CONTRACT_FILES := [
+	"schema/common.json",
+	"schema/backlash.json",
+	"motifs/shipped.json",
+	"origins/shipped.json",
+	"fixtures/backlash/valid/01_panel_shuffle.json",
+	"fixtures/backlash/valid/02_verb_substitute.json",
+	"fixtures/backlash/valid/03_aim_drift.json",
+	"fixtures/backlash/valid/04_dark_surge.json",
+	"fixtures/backlash/valid/05_max_duration.json",
+]
 
 
 func after_test() -> void:
@@ -30,6 +40,17 @@ func test_desktop_presets_embed_the_project_pack() -> void:
 				bool(config.get_value("%s.options" % preset, "binary_format/embed_pck", false))
 			)
 			. override_failure_message("%s must embed the project pack" % preset)
+			. is_true()
+		)
+
+
+func test_all_presets_include_the_runtime_contract_directory() -> void:
+	var config := _load_presets()
+	for preset in ["preset.0", "preset.1", "preset.2"]:
+		var include_filter := String(config.get_value(preset, "include_filter", ""))
+		(
+			assert_bool(include_filter.split(",").has("contract"))
+			. override_failure_message("%s must include the runtime contract directory" % preset)
 			. is_true()
 		)
 

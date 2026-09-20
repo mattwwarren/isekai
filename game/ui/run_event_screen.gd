@@ -79,6 +79,11 @@ func choose(choice_id: String) -> bool:
 			return false
 		close()
 		return true
+	if not player._has_active_multiplayer_peer():
+		_status_override = "The multiplayer connection is not active."
+		if _status_label != null:
+			_status_label.text = _status_text()
+		return false
 	_awaiting_result = true
 	_set_buttons_disabled(true)
 	arena.run_state._request_run_event_choice.rpc_id(

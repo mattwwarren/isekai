@@ -17,13 +17,13 @@ extends Node
 ## `rooms[0]` — the oracle names the entry, and index 0 only happens to be it.
 const ENTRY_ROOM_KIND := "entry"
 
-## What `Arena.spawn_actor_id` puts in front of every hostile id and nothing
-## else — the boss (`Arena.BOSS_ACTOR_ID`) and any miniboss included, while every
-## non-hostile body is `npc:`-prefixed. That split is the whole of what a floor's
-## refill needs to tell a roster from the personas standing in it. Defined on
-## `Arena`, which owns the minting; referenced here rather than redefined, so
-## the two sides of the split cannot drift apart.
-const HOSTILE_ID_PREFIX := Arena.HOSTILE_ID_PREFIX
+## What `FloorSpawner.spawn_actor_id` puts in front of every hostile id and
+## nothing else — the boss (`FloorSpawner.BOSS_ACTOR_ID`) and any miniboss
+## included, while every non-hostile body is `npc:`-prefixed. That split is the
+## whole of what a floor's refill needs to tell a roster from the personas
+## standing in it. Defined on `FloorSpawner`, which owns the minting; referenced
+## here rather than redefined, so the two sides of the split cannot drift apart.
+const HOSTILE_ID_PREFIX := FloorSpawner.HOSTILE_ID_PREFIX
 
 ## The root the current floor's geometry hangs off, or null between floors. Held
 ## rather than owned — see the class comment.

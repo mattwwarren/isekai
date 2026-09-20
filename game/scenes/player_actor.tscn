@@ -20,7 +20,7 @@ size = Vector2(24, 24)
 ; height_layer, ManaComponent:current and ExhaustionComponent:current —
 ; VerbController is the only thing that ever spends, refunds or credits them)
 ; flows server -> client.
-; `arena.gd::_spawn_player_node` pins each one's authority to match.
+; `floor_spawner.gd::_spawn_player_node` pins each one's authority to match.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_bgfcc"]
 properties/0/path = NodePath(".:position")
 properties/0/spawn = true

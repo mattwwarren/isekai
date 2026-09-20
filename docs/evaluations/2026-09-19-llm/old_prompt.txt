@@ -1,0 +1,15 @@
+Somebody who stood on this floor of 異世界 is dead, and somebody else has taken their place. Write the new one's single line.
+
+## Who died
+{
+  "archetype": "ledger-keeper",
+  "killer": "enemy:room:4:3:0",
+  "name": "Oreni",
+  "room_kind": "entry"
+}
+
+## Your answer
+Reply with one JSON object and nothing else -- no prose, no code fence, no explanation.
+It carries exactly one key: "text".
+"text" is at most 400 characters, is what this new body says for itself, and names the one who died.
+Do not invent a name, a room or numbers for the new body. Those are set for you.

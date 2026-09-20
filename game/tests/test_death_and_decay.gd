@@ -875,7 +875,7 @@ func _corpses() -> Array:
 
 func _a_hollow() -> EnemySquare:
 	for child in _arena.actors.get_children():
-		if child is EnemySquare and (child as EnemySquare).actor_id != Arena.BOSS_ACTOR_ID:
+		if child is EnemySquare and (child as EnemySquare).actor_id != FloorSpawner.BOSS_ACTOR_ID:
 			return child as EnemySquare
 	return null
 
@@ -883,7 +883,7 @@ func _a_hollow() -> EnemySquare:
 func _hollow_ids() -> Array:
 	var ids: Array = []
 	for child in _arena.actors.get_children():
-		if child is EnemySquare and (child as EnemySquare).actor_id != Arena.BOSS_ACTOR_ID:
+		if child is EnemySquare and (child as EnemySquare).actor_id != FloorSpawner.BOSS_ACTOR_ID:
 			ids.append((child as EnemySquare).actor_id)
 	return ids
 

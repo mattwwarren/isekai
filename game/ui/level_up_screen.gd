@@ -81,22 +81,36 @@ func choose(choice_id: String) -> bool:
 	if not _buttons.has(choice_id):
 		return false
 	if _mode == Mode.ORACLE:
-		_awaiting_result = true
-		_set_buttons_disabled(true)
-		_set_status("The oracle is writing it down…")
-		# Always over the RPC, with no authority branch: unlike the canned pick
-		# there is no synchronous result to short-circuit, because the menu closes
-		# on the grant rather than on the click. `call_local` is what lets the
-		# listen server's own player take the same path a remote one does.
-		arena.run_level_up._request_oracle_offer_choice.rpc_id(
-			1, player.actor_id, _offer_id, choice_id
-		)
-		return true
+		return _choose_oracle(choice_id)
 	if arena.is_multiplayer_authority():
 		if not arena.run_level_up._complete_level_up(player, choice_id):
 			return false
 		resolve_choice(true)
 		return true
+	return _choose_remote(choice_id)
+
+
+func _choose_oracle(choice_id: String) -> bool:
+	if not arena.is_multiplayer_authority() and not player._has_active_multiplayer_peer():
+		_set_status("The multiplayer connection is not active.")
+		return false
+	_awaiting_result = true
+	_set_buttons_disabled(true)
+	_set_status("The oracle is writing it down…")
+	# The listen server handles its own choice locally; remote clients use RPC.
+	if arena.is_multiplayer_authority() and not player._has_active_multiplayer_peer():
+		arena.run_level_up._request_oracle_offer_choice(player.actor_id, _offer_id, choice_id)
+	else:
+		arena.run_level_up._request_oracle_offer_choice.rpc_id(
+			1, player.actor_id, _offer_id, choice_id
+		)
+	return true
+
+
+func _choose_remote(choice_id: String) -> bool:
+	if not player._has_active_multiplayer_peer():
+		_set_status("The multiplayer connection is not active.")
+		return false
 	_awaiting_result = true
 	_set_buttons_disabled(true)
 	arena.run_level_up._request_level_up_choice.rpc_id(1, player.actor_id, choice_id)

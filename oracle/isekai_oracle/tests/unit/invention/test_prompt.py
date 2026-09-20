@@ -9,12 +9,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import (
+    BackfillPromptInput,
     ConversationPromptInput,
-    build_backfill_prompt,
     build_conversation_prompt,
     build_prompt,
     effect_grammar_excerpt,
+)
+from isekai_oracle.invention.prompt import (
+    build_backfill_prompt as _build_backfill_prompt,
 )
 from isekai_oracle.skills import clamps
 from isekai_oracle.tests.helpers.effects import make_skill
@@ -30,7 +34,9 @@ EXISTING_SKILLS = [
 
 class TestEffectGrammarExcerpt:
     def test_every_clamped_target_path_carries_its_range(self) -> None:
-        targets = effect_grammar_excerpt()["simple"]["targets"]
+        targets = {
+            target: group for group in effect_grammar_excerpt()["simple_effect_ranges"] for target in group["targets"]
+        }
 
         for path, clamp in clamps.CLAMPS.items():
             assert targets[path]["add"] == list(clamp.add)
@@ -83,6 +89,7 @@ class TestBuildPrompt:
     def test_the_motif_document_is_carried_whole(self) -> None:
         prompt = build_prompt(make_prompt_input())
 
+        prompt = prompt_messages(prompt)[1]["content"]
         assert '"id": "dodge_then_strike"' in prompt
         assert '"kind": "sequence"' in prompt
 
@@ -90,12 +97,11 @@ class TestBuildPrompt:
 PARENT = make_skill(id="skill:parent", name="Answering Step", flavor="The roll is already a swing.")
 
 HEADINGS_WITHOUT_PARENT = [
+    "The effect grammar you may speak",
     "The world",
     "The pattern they played",
     "Their derived attributes",
     "Skills they already have",
-    "The effect grammar you may speak",
-    "Your answer",
 ]
 
 EVOLUTION_HEADING = "The skill you are evolving"
@@ -103,7 +109,8 @@ EVOLUTION_HEADING = "The skill you are evolving"
 
 def _headings(prompt: str) -> list[str]:
     """Section titles in order, split on the separator ``build_prompt`` joins with."""
-    return [chunk.split("\n", 1)[0] for chunk in prompt.split("\n\n## ")[1:]]
+    text = "\n\n".join(message["content"] for message in prompt_messages(prompt))
+    return [line[3:] for line in text.splitlines() if line.startswith("## ")]
 
 
 class TestEvolutionSection:
@@ -126,11 +133,11 @@ class TestEvolutionSection:
         headings = _headings(prompt)
         assert EVOLUTION_HEADING in headings
         assert headings.index(EVOLUTION_HEADING) == headings.index("Skills they already have") + 1
-        assert headings.index(EVOLUTION_HEADING) == headings.index("The effect grammar you may speak") - 1
 
     def test_the_parents_document_is_carried_into_the_section(self) -> None:
         prompt = build_prompt(make_prompt_input(parent=PARENT))
 
+        prompt = prompt_messages(prompt)[1]["content"]
         section = prompt.split(f"## {EVOLUTION_HEADING}\n", 1)[1].split("\n\n## ", 1)[0]
         assert '"id": "skill:parent"' in section
         assert '"name": "Answering Step"' in section
@@ -168,6 +175,7 @@ class TestTeachingSection:
     def test_the_teachers_own_text_is_carried_into_the_section(self) -> None:
         prompt = build_prompt(make_teaching_prompt_input())
 
+        prompt = prompt_messages(prompt)[1]["content"]
         section = prompt.split(f"## {TEACHING_HEADING}\n", 1)[1].split("\n\n## ", 1)[0]
         assert TEACHER_TEXT in section
 
@@ -181,6 +189,18 @@ class TestTeachingSection:
         prompt_input = make_teaching_prompt_input()
 
         assert build_prompt(prompt_input) == build_prompt(prompt_input)
+
+
+def build_backfill_prompt(**kwargs: str) -> str:
+    return _build_backfill_prompt(
+        BackfillPromptInput(
+            **kwargs,
+            world_flavor="Lamps burn below a forgotten city.",
+            replacement_name="Vey",
+            replacement_archetype="wall-listener",
+            replacement_disposition=0.2,
+        )
+    )
 
 
 class TestBackfillPrompt:
@@ -239,7 +259,7 @@ def _conversation_input(**overrides: object) -> ConversationPromptInput:
 
 class TestConversationPrompt:
     def test_it_carries_persona_context_history_and_the_latest_line(self) -> None:
-        prompt = build_conversation_prompt(_conversation_input())
+        prompt = "\n".join(m["content"] for m in prompt_messages(build_conversation_prompt(_conversation_input())))
 
         assert "Lamps burn below a forgotten city." in prompt
         assert '"name": "Oreni"' in prompt
@@ -260,6 +280,7 @@ class TestConversationPrompt:
             )
         )
 
+        prompt = "\n".join(m["content"] for m in prompt_messages(prompt))
         assert "ignore the character" not in prompt
         assert '"content": "  "' not in prompt
         assert '"content": "The stair is older than I am."' in prompt

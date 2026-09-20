@@ -3,10 +3,13 @@
 Ship the current branch as a PR. Invoked by `/prep-pr` Step 8, or directly.
 
 This repo is monorepo-lite: `oracle/` (FastAPI, uv), `game/` (Godot 4.7),
-`contract/` (JSON Schema + fixtures), `viewer/` (not started). Root CI
-(`.github/workflows/ci.yml`) runs two jobs, `oracle` and `game`. A PR that
-touches only `docs/` or `scripts/` still gets green checks, so CI passing is
-not evidence that shell or doc changes were exercised.
+`contract/` (JSON Schema + fixtures), `viewer/` (not started). The merge
+gate's authority (Step 4) is `scripts/ci-local.sh`, which runs four jobs —
+`oracle`, `viewer`, `scripts`, `game` — kept in step-label parity with
+`.github/workflows/ci.yml` by `scripts/lib/ci_step_parity.py`. A PR that
+touches only `docs/` still gets a clean run, since none of those jobs
+exercise doc content, so a green run is not evidence that doc changes
+themselves were reviewed for accuracy.
 
 ## Arguments
 
@@ -65,27 +68,62 @@ gh pr create --base main --head "$BRANCH" --title "<title>" --body "<body>"
 Use `--draft` if requested. `Closes #N` only when the PR genuinely completes
 the ticket; a partial step gets `Refs #N` so the issue survives the merge.
 
-## Step 4: CI-gated merge
+## Step 4: Local-CI-gated merge (temporary — remove when #134 closes)
 
 This repository is private on a free plan, so GitHub rulesets and required
 status checks are unavailable. `gh pr merge --auto` would therefore merge the
 instant the PR is mergeable, before CI has run. Do not use it. And do not hand
 the merge to `/review-monitor`: it approves and nudges but never merges, it
 relies on auto-merge, so a PR handed to it here sits open forever (observed on
-PR #31). Gate the merge on checks explicitly, inline, in this step:
+PR #31).
+
+Every GitHub Actions run in this repo fails under the free-tier billing gate
+(#134) before it reaches a real step. **That red is expected and is not a
+merge blocker.** Do not run `gh pr checks --watch`, do not wait on the Actions
+tab, and do not treat a failing or missing Actions check as a reason to stop
+or retry — it cannot go green until #134 closes. The gate that actually holds
+is a local `scripts/ci-local.sh` run, per `CLAUDE.md`'s "Merge gate" section:
 
 ```bash
-timeout 1800 gh pr checks --watch --fail-fast --interval 30
+shellcheck --version || uv tool install shellcheck-py
+```
+
+`ci-local.sh`'s `scripts` job needs `shellcheck` on PATH; a missing binary is
+a setup error to fix, not a gate failure to report.
+
+Run `ci-local.sh` from a worktree that already contains the merge with
+`main` — never the branch in isolation — so the result is evidence about the
+tree the merge will actually produce, not the branch alone:
+
+```bash
+BRANCH=$(git branch --show-current)
+git fetch origin main
+git worktree add ../ship-it-merge-check origin/main
+cd ../ship-it-merge-check
+git merge --no-edit origin/"$BRANCH"
+bash scripts/ci-local.sh
+cd -
+git worktree remove ../ship-it-merge-check
+```
+
+A failure in any of the four jobs (`oracle`, `viewer`, `scripts`, `game`)
+blocks the merge exactly the way a failing Actions check used to: stop and
+report the failing job by name; do not merge and do not retry the merge.
+
+Once `ci-local.sh` is green on the merged tree, paste its summary line into
+the PR body (`gh pr edit --body`) before merging — the pasted line is the
+evidence a reviewer or a later worker has that the gate ran and held. Then:
+
+```bash
 gh pr merge --squash --delete-branch
 ```
 
-`gh pr checks --watch` exits non-zero if any check fails. On failure, stop and
-report the failing job by name; do not merge and do not retry the merge. If the
-30-minute timeout expires with checks still pending, report the PR URL and
-which checks are pending as a BLOCK; do not merge. The game job downloads and
-caches the Godot binary on a cache miss, so the first run after a Godot version
-bump takes a few extra minutes.
-
-Headless callers (`--headless`) run this step exactly the same way. There is no
-`--no-wait` variant. A sentinel of `shipped` from this repo means the PR is
+Headless callers (`--headless`) run this step exactly the same way. There is
+no `--no-wait` variant. A sentinel of `shipped` from this repo means the PR is
 merged, not merely opened.
+
+**Revert marker (#134):** when #134 closes, restore
+`timeout 1800 gh pr checks --watch --fail-fast --interval 30` ahead of
+`gh pr merge --squash --delete-branch`, and drop the local merge-worktree
+procedure above. This whole step is scaffolding around the billing gate, not
+the intended long-term merge policy.

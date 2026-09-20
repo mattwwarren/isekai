@@ -105,6 +105,11 @@ func test_turn_based_touch_surface_exposes_named_social_actions() -> void:
 	assert_array(TouchControls.COMBAT_BUTTON_ACTIONS).is_equal(
 		["strike", "observe", "dodge", "block", "jump", "social_menu"]
 	)
+	assert_array(_controls.turn_move_actions()).is_equal(
+		["move_up", "move_left", "move_right", "move_down"]
+	)
+	for action: String in _controls.turn_move_actions():
+		assert_float(_controls.turn_move_button_center(action).x).is_less(_controls.size.x * 0.5)
 
 
 func test_touch_modal_routes_to_existing_buttons_without_mouse_emulation() -> void:
@@ -140,6 +145,19 @@ func test_stick_drag_presses_directional_actions_with_strength_and_sprints_at_th
 	_send_touch(0, center + Vector2(_controls.STICK_RADIUS_PX, 0.0), false)
 	assert_bool(Input.is_action_pressed("move_right")).is_false()
 	assert_bool(Input.is_action_pressed("sprint")).is_false()
+
+
+func test_dpad_presses_exploration_movement_without_requiring_combat() -> void:
+	var center := _controls.turn_move_button_center("move_right")
+	_send_touch(0, center, true)
+
+	assert_bool(Input.is_action_pressed("move_right")).is_true()
+	assert_vector(_controls.last_stick_direction()).is_equal_approx(
+		Vector2.RIGHT, Vector2.ONE * 0.001
+	)
+
+	_send_touch(0, center, false)
+	assert_bool(Input.is_action_pressed("move_right")).is_false()
 
 
 func test_stick_maps_each_cardinal_direction_to_the_matching_action() -> void:

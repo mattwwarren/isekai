@@ -21,6 +21,12 @@ const TURN_ACTIONS := [
 	"block",
 	"jump",
 ]
+const TURN_MOVE_DIRECTIONS := {
+	"move_up": Vector2.UP,
+	"move_down": Vector2.DOWN,
+	"move_left": Vector2.LEFT,
+	"move_right": Vector2.RIGHT,
+}
 
 ## The launch bootstrap explicitly enables this for the player playtest build.
 ## Keeping the scene default disabled preserves the older realtime fixture and
@@ -43,7 +49,16 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
-	if _battle_started and not is_combat_for(_turn_player):
+	if not _battle_started:
+		return
+	# A peer disconnect can queue_free the active body before this node gets its
+	# next physics tick. Check validity before passing the typed reference into
+	# is_combat_for(); otherwise GDScript rejects the already-freed object at the
+	# call boundary, before is_combat_for() can perform its own guard.
+	if not is_instance_valid(_turn_player):
+		_end_battle()
+		return
+	if not is_combat_for(_turn_player):
 		_end_battle()
 
 
@@ -96,12 +111,13 @@ func is_combat_for(actor: Actor) -> bool:
 func should_pause_enemy(enemy: EnemySquare) -> bool:
 	if not enabled or _arena == null or enemy == null or not _is_standing_hostile(enemy):
 		return false
-	for child in _arena.actors.get_children():
-		if child is PlayerActor:
-			var player := child as PlayerActor
-			if player.is_targetable():
-				return true
-	return false
+	# The First Loan prompt deliberately makes the player's body non-targetable
+	# until its choice is accepted. That must not reopen the realtime enemy FSM:
+	# otherwise a listen server with no remote clients lets hostiles spend turns
+	# against neutral NPCs while the local player is still choosing a skill.
+	# Turn-based mode owns hostile movement/attacks regardless of whether a
+	# targetable player currently exists; a player action is what advances it.
+	return true
 
 
 func is_player_turn(player: PlayerActor) -> bool:
@@ -191,10 +207,29 @@ func player_action_resolved(player: PlayerActor, verb: String) -> void:
 ## predict the step locally and send only this authority-owned turn advance.
 func player_move_resolved(player: PlayerActor) -> void:
 	if not is_multiplayer_authority():
-		if multiplayer.has_multiplayer_peer():
+		if player != null and player._has_active_multiplayer_peer():
 			request_player_move.rpc_id(1, player.actor_id)
 		return
 	_finish_player_move(player)
+
+
+## A touch D-pad and the keyboard both spend the same one-step movement
+## decision. Keeping the step here means the touch surface does not need to
+## fake an InputMap edge, which a phone can press and release between physics
+## ticks. The body move remains predicted for remote players just like the old
+## keyboard path.
+func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
+	if (
+		player == null
+		or direction.is_zero_approx()
+		or not can_player_act(player)
+		or player.movement_component == null
+	):
+		return false
+	player.facing_direction = direction.normalized()
+	player.movement_component.turn_step(direction, PlayerActor.TURN_MOVE_STEP_PX)
+	player_move_resolved(player)
+	return true
 
 
 @rpc("any_peer", "call_local", "reliable")

@@ -13,8 +13,14 @@ import pytest
 from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import service
-from isekai_oracle.invention.client import NON_THINKING_MODEL_OPTIONS, LiveModelClient, RecordedModelClient
+from isekai_oracle.invention.client import (
+    NON_THINKING_MODEL_OPTIONS,
+    LiveModelClient,
+    ModelOutputError,
+    RecordedModelClient,
+)
 from isekai_oracle.models.model_call import ModelCallKind
+from isekai_oracle.services import backfill_service
 from isekai_oracle.tests.helpers.invention import StubClient, _record_sleeps, make_crossing, verdict
 
 
@@ -88,6 +94,17 @@ class TestCompleteWithRetry:
         assert attempts == service.MAX_ATTEMPTS == 3
         assert client.calls == 3
         assert str(error) == "third"
+
+    @pytest.mark.asyncio
+    async def test_an_exhausted_budget_does_not_repeat_the_same_expensive_request(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        waited = _record_sleeps(monkeypatch)
+        failure = ModelOutputError("budget exhausted", "partial JSON")
+        client = StubClient(failure, "should not be called")
+        assert await service.complete_with_retry(client, "prompt") == (None, 1, failure)
+        assert client.calls == 1
+        assert waited == []
 
     def test_there_is_one_backoff_for_every_gap_between_attempts(self) -> None:
         assert len(service.BACKOFF_SECONDS) == service.MAX_ATTEMPTS - 1
@@ -181,4 +198,13 @@ class TestDefaultModelClientRequestOptions:
         client = service.default_model_client(request_options=NON_THINKING_MODEL_OPTIONS)
 
         assert isinstance(client, LiveModelClient)
-        assert client.request_options["chat_template_kwargs"] == {"enable_thinking": False}
+        assert client.request_options["reasoning_effort"] == "none"
+
+
+def test_backfill_uses_non_thinking_and_json_schema(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "oracle_model_mode", "live")
+    monkeypatch.setattr(settings, "oracle_model_base_url", "http://example.test/v1")
+    client = backfill_service.default_model_client()
+    assert isinstance(client, LiveModelClient)
+    assert client.request_options["reasoning_effort"] == "none"
+    assert client.request_options["response_format"]["type"] == "json_schema"

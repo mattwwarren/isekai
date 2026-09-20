@@ -1,0 +1,115 @@
+"""The model-owned portion of Skill, derived from the engine's contract.
+
+Generation excludes pipeline-owned facts and operations the validator forbids.
+The ordinary validator still checks cross-field clamps and the power budget;
+constrained decoding is not a substitute for those checks (D-GEN, D-BUDGET).
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from typing import Any, cast
+
+from isekai_oracle.contract.common import TARGET_PATHS, EffectOp
+from isekai_oracle.contract.event import EventCtx
+from isekai_oracle.contract.skill import Skill
+from isekai_oracle.skills import clamps
+
+MODEL_OWNED_FIELDS = ("name", "flavor", "effects", "costs", "decay_class")
+CONDITION_FIELDS = tuple(sorted(name for name, field in EventCtx.model_fields.items() if field.is_required()))
+"""The context available before a verb resolves; red/social_break arrive afterward."""
+
+
+def skill_output_schema() -> dict[str, Any]:
+    """Return a fresh schema; callers cannot mutate later requests' constraints."""
+    schema = Skill.model_json_schema(by_alias=True)
+    schema["properties"] = {key: schema["properties"][key] for key in MODEL_OWNED_FIELDS}
+    schema["required"] = list(MODEL_OWNED_FIELDS)
+    definitions = schema["$defs"]
+    definitions.pop("Provenance")
+    definitions["SimpleEffect"] = _simple_effect_schema(definitions["SimpleEffect"])
+    definitions["EffectOp"]["enum"] = [EffectOp.ADD.value, EffectOp.MUL.value]
+    context = EventCtx.model_json_schema()
+    definitions.update(context["$defs"])
+    definitions["LeafCondition"] = _condition_schema(context)
+    definitions["Costs"]["properties"]["mana"] = {"type": "number", "minimum": 0}
+    _range(definitions["ChainEffect"]["properties"]["window_ms"], clamps.CHAIN_WINDOW_MS_CLAMP)
+    _range(definitions["ConvertEffect"]["properties"]["ratio"], clamps.CONVERT_RATIO_CLAMP)
+    _range(definitions["AuraEffect"]["properties"]["radius"], clamps.AURA_RADIUS_CLAMP)
+    _range(definitions["AuraEffect"]["properties"]["disposition_delta"], clamps.AURA_DISPOSITION_DELTA_CLAMP)
+    return cast("dict[str, Any]", _without_annotations(schema))
+
+
+def _simple_effect_schema(base: dict[str, Any]) -> dict[str, Any]:
+    groups: dict[clamps.Clamp, list[str]] = {}
+    for target in sorted(TARGET_PATHS):
+        groups.setdefault(clamps.CLAMPS[target], []).append(target)
+    variants = []
+    for bounds, targets in groups.items():
+        for op, limits in (("add", bounds.add), ("mul", bounds.mul)):
+            if limits is None:
+                continue
+            variant = copy.deepcopy(base)
+            variant["properties"].update(
+                target={"type": "string", "enum": targets},
+                op={"type": "string", "const": op},
+                value={"type": "number", "minimum": limits[0], "maximum": limits[1]},
+            )
+            variants.append(variant)
+    return {"anyOf": variants}
+
+
+def _condition_schema(context: dict[str, Any]) -> dict[str, Any]:
+    """Bind each field to its value type and the operations the matcher supports.
+
+    In particular, `in` asks whether the *whole* actual value is in a list;
+    it does not search inside last_verbs. Preserve full-list equality and
+    membership rather than making up a history lookup the game cannot execute.
+    """
+    groups: dict[str, list[str]] = {}
+    for field in CONDITION_FIELDS:
+        value = dict(context["properties"][field])
+        if value.get("type") in {"number", "integer"}:
+            value = {"type": "number"}
+        value = cast("dict[str, Any]", _without_annotations(value))
+        groups.setdefault(json.dumps(value, sort_keys=True), []).append(field)
+    variants = []
+    for encoded, fields in groups.items():
+        value = json.loads(encoded)
+        numeric = value.get("type") == "number"
+        operators = ["eq", "ne", "lt", "le", "gt", "ge"] if numeric else ["eq", "ne"]
+        comparisons = [(operators, value), (["in"], {"type": "array", "items": value})]
+        if any(branch.get("type") == "number" for branch in value.get("anyOf", [])):
+            comparisons.append((["lt", "le", "gt", "ge"], {"type": "number"}))
+        for ops, operand in comparisons:
+            variants.append(
+                {
+                    "type": "object",
+                    "properties": {
+                        "field": {"type": "string", "enum": fields},
+                        "op": {"type": "string", "enum": ops},
+                        "value": operand,
+                    },
+                    "required": ["field", "op", "value"],
+                    "additionalProperties": False,
+                }
+            )
+    return {"anyOf": variants}
+
+
+def _range(schema: dict[str, Any], bounds: tuple[float, float]) -> None:
+    schema.pop("exclusiveMinimum", None)
+    schema.update(minimum=bounds[0], maximum=bounds[1])
+
+
+def _without_annotations(value: object) -> object:
+    if isinstance(value, dict):
+        return {
+            key: _without_annotations(item)
+            for key, item in value.items()
+            if key not in {"title", "description", "default"}
+        }
+    if isinstance(value, list):
+        return [_without_annotations(item) for item in value]
+    return value

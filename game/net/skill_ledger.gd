@@ -2,10 +2,9 @@ extends Node
 
 ## What the oracle has granted, held on every peer (RFC 0001 C1).
 ##
-## Grants are idempotent by skill id, and that is a requirement rather than a
-## nicety: the oracle resends every grant no ack has covered on each hello, so a
-## reconnect re-delivers skills this ledger already holds. A duplicate is a
-## no-op, not a bug.
+## Grants are idempotent per actor and skill id, and that is a requirement rather
+## than a nicety: the oracle resends every grant no ack has covered on each hello,
+## while two players may legitimately hold the same shipped starting rite.
 ##
 ## Every grant is validated against the same contract the oracle validated it
 ## against on the way out, for the reason `EventSink.submit` validates on the
@@ -36,7 +35,7 @@ func apply_grant(actor: String, skill: Dictionary) -> bool:
 		push_error("grant: %s rejected: %s" % [str(skill.get("id", "?")), str(errors)])
 		return false
 	var skill_id := str(skill["id"])
-	if has_skill(skill_id):
+	if has_skill_for(actor, skill_id):
 		return false
 	# The whole validated document, not just {actor, id, name}: `EffectInterpreter`
 	# folds `effects` at resolution time and reads `trigger`, `costs` and
@@ -57,6 +56,17 @@ func apply_grant(actor: String, skill: Dictionary) -> bool:
 func has_skill(skill_id: String) -> bool:
 	for entry in skills:
 		if entry["id"] == skill_id:
+			return true
+	return false
+
+
+## Two players may take the same shipped starting rite. The document id is
+## globally unique for oracle replay, but the actor owner is part of the actual
+## ledger entry, so duplicate ids on different bodies must not reject a valid
+## per-player starting choice.
+func has_skill_for(actor: String, skill_id: String) -> bool:
+	for entry in skills:
+		if String(entry.get("actor", "")) == actor and String(entry.get("id", "")) == skill_id:
 			return true
 	return false
 

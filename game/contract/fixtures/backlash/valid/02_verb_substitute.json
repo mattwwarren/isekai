@@ -1,0 +1,7 @@
+{
+  "id": "backlash:strike-becomes-block",
+  "op": "verb_substitute",
+  "from": "strike",
+  "to": "block",
+  "duration_turns": 2
+}

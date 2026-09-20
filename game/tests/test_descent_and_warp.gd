@@ -31,6 +31,24 @@ func test_the_first_floor_is_built_and_indexed_on_startup() -> void:
 	assert_bool(_checkpoint() != null).override_failure_message("no checkpoint").is_true()
 
 
+func test_stairs_down_have_a_directional_landmark() -> void:
+	var stairs := _stairs()
+	assert_object(stairs).is_not_null()
+	if stairs == null:
+		return
+	assert_object(stairs.get_node_or_null("StairMarker")).is_not_null()
+	var title := stairs.get_node_or_null("Title") as Label
+	assert_object(title).is_not_null()
+	if title == null:
+		return
+	assert_str(title.text).is_equal("STAIRS DOWN")
+	var subtitle := stairs.get_node_or_null("Subtitle") as Label
+	assert_object(subtitle).is_not_null()
+	if subtitle == null:
+		return
+	assert_str(subtitle.text).is_equal("CLEAR FLOOR FIRST")
+
+
 ## Draw order is child order in a `Node2D`, and a floor appended after `Actors`
 ## paints its room and corridor fills over every body standing on it — the
 ## player and the hollows go invisible until they walk into a gap.
@@ -66,6 +84,7 @@ func test_the_stairs_are_inert_until_the_floor_is_clear() -> void:
 func test_touching_the_stairs_on_a_cleared_floor_descends_one_floor() -> void:
 	_clear_the_floor()
 	assert_bool(_arena.is_floor_cleared()).is_true()
+	assert_str((_stairs().get_node("Subtitle") as Label).text).is_equal("STEP HERE TO DESCEND")
 	assert_bool(_stairs().touch(_player)).is_true()
 	assert_int(_arena.floor_index).is_equal(1)
 	assert_str(_arena.last_floor_error()).is_empty()
@@ -190,7 +209,15 @@ func test_stairs_up_do_not_exist_on_floor_zero() -> void:
 
 	_arena.floor_loader.load_floor(1)
 
-	assert_object(TestSupport.find_stairs_up(_arena)).is_not_null()
+	var stairs_up := TestSupport.find_stairs_up(_arena)
+	assert_object(stairs_up).is_not_null()
+	if stairs_up == null:
+		return
+	var title := stairs_up.get_node_or_null("Title") as Label
+	assert_object(title).is_not_null()
+	if title == null:
+		return
+	assert_str(title.text).is_equal("STAIRS UP")
 	await get_tree().process_frame
 
 
