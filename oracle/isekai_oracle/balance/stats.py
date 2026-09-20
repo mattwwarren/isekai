@@ -23,7 +23,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from isekai_oracle.contract.common import EffectOp
+from isekai_oracle.contract.common import ATTRIBUTES, EffectOp
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 
 ROUND_MS = 500
@@ -78,13 +78,20 @@ game (#192) and tuned at hardening -- a D-SPLIT parity requirement.
 """
 
 NEUTRAL_ATTRIBUTES: Mapping[str, float] = MappingProxyType(
-    {attribute: NEUTRAL_ATTRIBUTE_VALUE for attribute in ("dex", "str", "wis", "cha", "lck")}
+    {attribute: NEUTRAL_ATTRIBUTE_VALUE for attribute in ATTRIBUTES}
 )
 """The attributes a fight runs with when the caller names none.
 
-``con`` is absent on purpose: it grows HP through ``vitals.hp_max_bonus``,
-which reaches this sim as ``resource.hp.max`` rather than as an attribute, and
-no verb is governed by it.
+Derived from ``contract.common.ATTRIBUTES`` rather than restated, so a seventh
+attribute added there cannot be missed here.
+
+That coverage includes ``con``, which nothing in ``fight`` reads today: it grows
+HP through ``vitals.hp_max_bonus`` and reaches this sim as ``resource.hp.max``
+rather than as an attribute, and no verb is governed by it. It is carried anyway
+because ``Arena.attributes`` holds *a body's* attributes, and the only real one a
+caller has to hand -- ``credit_service.get_attribute_profile`` -- is all six. A
+five-key default would be a shape no caller ever produces, and a curve that
+later starts reading ``con`` would find it missing on the neutral body alone.
 """
 
 
