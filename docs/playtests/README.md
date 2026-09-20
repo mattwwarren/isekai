@@ -1,0 +1,135 @@
+# Playtest runbook
+
+This directory contains the reproducible playtest contract and dated evidence.
+The dated reports record what was observed; this file records how to reproduce
+it and what evidence is still missing.
+
+## Source of truth
+
+Use tracked RFCs and playtest reports for decisions. Claude Code transcripts
+and handoffs are useful provenance, but they are machine-local archives and are
+not a substitute for recording a decision here or in an RFC.
+
+The current design context comes from:
+
+- [RFC 0004](../rfcs/0004-the-curve-and-the-war.md): the hub stays free of
+  hostiles before the first descent, and the first hostile is a floor-zero
+  body in the second room; early floors are deliberately readable fodder.
+- [the entry-NPC capture](2026-09-14-153-entry-npc.md): the neutral entry body
+  is `npc:room:0:1:0` and the hostile is in the adjacent room.
+- [the historical touch capture](2026-09-09-round-3.md): the old visible
+  control was an analog stick. It must not be used as evidence for the current
+  D-pad contract.
+- [the current touch/network report](2026-09-19-touch-network.md): the
+  present mobile surface and late-join roster behavior.
+
+When a transcript or an agent review discovers a decision that matters to
+runtime behavior, add the decision, its test, and its capture requirement to a
+tracked document before treating it as settled.
+
+## Fast regression gate
+
+Run from the repository root:
+
+```bash
+scripts/game-tests.sh -a tests/test_networking_authority.gd \
+  -a tests/test_touch_controls.gd
+```
+
+This covers both the visible D-pad behavior and the late-join ordering bug. The
+2026-09-19 run passed 39/39 cases. The adjacent floor/spawn/battle suites also
+passed 52/52 cases:
+
+```bash
+scripts/game-tests.sh \
+  -a tests/test_turn_based_battle.gd \
+  -a tests/test_arena_spawn_order.gd \
+  -a tests/test_floor_spawns.gd \
+  -a tests/test_floor_fixture_instantiation.gd \
+  -a tests/test_full_run_bot.gd
+```
+
+Headless tests prove the input mapping and packet-ordering guard. They do not
+prove that a physical phone can reach the host or that two real devices render
+the roster correctly.
+
+## Desktop smoke
+
+Preview the player-facing touch surface:
+
+```bash
+godot --path game -- --touch
+```
+
+Expected result:
+
+- The lower-left surface is a four-way D-pad in exploration and combat.
+- Holding a direction in exploration holds its InputMap action.
+- Tapping a direction in combat advances one board step.
+- The lower-right action/social buttons remain available.
+
+For a network smoke, start a host in one terminal:
+
+```bash
+godot --path game -- --server --turn-based --port=7777
+```
+
+Join from a second desktop client with:
+
+```bash
+godot --path game -- --connect=<host-address>:7777
+```
+
+The host must be reachable on the same LAN or through an already-working
+WireGuard route. Public-internet play needs an explicit route or port forward;
+the game does not provide relay or NAT traversal.
+
+## Android LAN package
+
+The repository keeps `default_connect_host.android` empty so a personal address
+does not leak into source control. For a package intended to auto-join a host:
+
+1. Confirm the host's current address. DHCP addresses change; never reuse an
+   address from an older report.
+2. Make a temporary edit to `game/project.godot`:
+
+   ```ini
+   [isekai]
+   default_connect_host.android="<current-host-address>"
+   default_connect_port.android=7777
+   ```
+
+3. Export the package:
+
+   ```bash
+   ANDROID_SDK_ROOT=/path/to/android-sdk JAVA_HOME=/path/to/jdk \
+     scripts/export-android.sh debug builds/isekai-debug-lan.apk
+   ```
+
+4. Restore `default_connect_host.android` to an empty string and confirm
+   `git diff -- game/project.godot` is empty. The address belongs to the build
+   handoff, not the repository.
+5. Start the host and allow UDP 7777 through the host firewall.
+6. Record the APK SHA-256, host address, port, device OS, and whether the
+   client joined over LAN or WireGuard. Do not record a stale address as a
+   project default.
+
+The APK is a client package; the desktop host still owns the listen server and
+the authoritative floor. A real-device pass is required to close the LAN
+playtest even when the headless networking gate is green.
+
+## Evidence matrix
+
+Every finding should end in one row with a status, a regression test, and a
+capture or explicit statement that capture is still pending.
+
+| Finding | Expected behavior | Automated evidence | Human capture | Status |
+| --- | --- | --- | --- | --- |
+| Touch movement | D-pad is visible and works in exploration and combat | `test_touch_controls.gd` | Phone or `--touch` screenshot/video | Automated pass; current dated capture pending |
+| Late join | `enemy:room:1:0:0` and `npc:room:0:1:0` survive the first client floor build | `test_networking_authority.gd` | Two-client floor-zero screenshot/log | Automated pass; real-device capture pending |
+| LAN reachability | Friend's client connects to host on UDP 7777 | None in the headless suite | APK hash, topology, host log, remote-client screenshot | Pending until a friend/device run |
+| First-floor playability | A hostile and a neutral body are present, so the run has an actionable opening | Floor fixture and networking suites | Short opening-floor recording | Automated roster pass; player-facing capture pending |
+
+The old round-3 analog-stick image is historical evidence only. If a new
+capture disagrees with this matrix, first record the build commit and package
+hash; do not silently rewrite the expected behavior.

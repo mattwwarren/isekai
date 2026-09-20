@@ -50,15 +50,18 @@ for clients that join it; `--skip-intro` disables that too.
 - **T** — near a named NPC, open its conversation; during a hostile turn, open
   the readable battle action panel and choose a social verb by name
 - **Tab** — warp menu
-- **Touchscreen** — virtual stick and action buttons; use `--touch` on a desktop
-  to preview the mobile controls
+- **Touchscreen** — virtual D-pad and action buttons; hold a direction during
+  exploration, or tap a direction for one board step in combat. Use `--touch`
+  on a desktop to preview the mobile controls.
 
 Battle is turn-based: once a hostile enters a targeted-verb range, its tell waits
 for your decision, and movement advances one board step per turn. The player-
 facing build has no real-time combat. Point-and-click applies to the action panel
-for desktop; on touch devices, exploration uses the virtual stick while combat
-uses a four-way step pad and named action/social buttons. Target selection
-remains nearest-target based while the rules are being tuned.
+for desktop; on touch devices, exploration and combat share the same four-way
+D-pad, while combat adds named action/social buttons. Target selection remains
+nearest-target based while the rules are being tuned. The exact mobile and
+late-join smoke contract is in
+[docs/playtests/2026-09-19-touch-network.md](docs/playtests/2026-09-19-touch-network.md).
 
 With the live Oracle connected, walk up to either named NPC and press **T**, type
 a line, and press Enter. The Oracle supplies the NPC's next line and keeps the
@@ -71,7 +74,9 @@ budget. Names, flavor and valid effect combinations remain open to invention;
 the engine still checks clamps, power budget and balance before granting a skill.
 See the [NPC evaluation](docs/evaluations/2026-09-19-llm.md) and
 [skill schema evaluation](docs/evaluations/2026-09-19-skill-schema.md)
-for timings, captures and the limits of the model comparison.
+for timings, captures and the limits of the model comparison. The reusable
+[evaluation rubric](docs/evaluations/README.md) explains which claims require
+mechanical validation, balance checks, or human transcript review.
 LM Studio requires the exact model identifier shown by its `/v1/models` endpoint;
 for example, this machine's quantized model has used:
 
@@ -205,14 +210,20 @@ package. The player-facing combat mode in both exports is turn-based.
 
 The Android preset is intentionally export-only, using the prebuilt APK
 template, arm64, landscape, the Godot 4.7.2 default minimum SDK, and Internet
-permission. Set the Android-only project-setting override before exporting so a
-phone can join a LAN or WireGuard host without a command line:
+permission. For a LAN or WireGuard playtest, set the Android-only
+project-setting override in a temporary working change before exporting so a
+phone can join without a command line:
 
 ```
 [isekai]
 default_connect_host.android="192.168.1.50"
 default_connect_port.android=7777
 ```
+
+Replace the example address with the host's current reachable address. Do not
+commit a personal address: restore the empty setting after exporting. The
+complete host, firewall, APK, and evidence procedure is in
+[the touch/network playtest runbook](docs/playtests/README.md).
 
 Android export also needs a compatible Java SDK and Android SDK with
 `platform-tools` and `build-tools` configured in Godot's Editor Settings; the
@@ -224,6 +235,14 @@ Godot Android debug template are installed, export a debug APK with the helper:
 
 ```
 scripts/export-android.sh debug builds/isekai-debug.apk
+```
+
+The helper reads the SDK and Java locations from `ANDROID_SDK_ROOT` (or
+`ANDROID_HOME`) and `JAVA_HOME`. For a shell where they are not already set:
+
+```
+ANDROID_SDK_ROOT=/path/to/android-sdk JAVA_HOME=/path/to/jdk \
+  scripts/export-android.sh debug builds/isekai-debug.apk
 ```
 
 The helper validates `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `JAVA_HOME`,
