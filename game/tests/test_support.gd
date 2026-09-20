@@ -242,9 +242,9 @@ static func assert_input_flag_clear(suite: GdUnitTestSuite) -> void:
 
 
 ## Puts the `OracleLink` autoload back to its offline default -- no link, the real
-## socket factory -- and reports whether a link was live when it started. The one
-## idiom `test_oracle_link.gd` and `test_level_up_offers.gd` write by hand, so a
-## suite that configures a stub link can tear it down without a third copy.
+## socket factory -- and reports whether a link was live when it started. The
+## single home of this teardown idiom, so a suite that configures a stub link
+## tears it down here rather than with a hand-written copy.
 static func reset_oracle_link() -> bool:
 	var was_live: bool = OracleLink.is_active()
 	OracleLink.shutdown()

@@ -18,8 +18,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	OracleLink.shutdown()
-	OracleLink.peer_factory = OracleLink.default_peer_factory()
+	TestSupport.reset_oracle_link()
 	EventSink.clear()
 	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
