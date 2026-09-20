@@ -263,7 +263,10 @@ static func assert_oracle_link_idle(suite: GdUnitTestSuite) -> void:
 		suite
 		. assert_bool(reset_oracle_link())
 		. override_failure_message(
-			"left OracleLink configured for the next suite (a live link turns every level-up menu into the 20s LISTENING wait)"
+			(
+				"left OracleLink configured for the next suite "
+				+ "(a live link turns every level-up menu into the 20s LISTENING wait)"
+			)
 		)
 		. is_false()
 	)
