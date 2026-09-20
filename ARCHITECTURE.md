@@ -19,10 +19,15 @@ A decision reaches this file one of two ways, and each entry names which.
   exception and D-CADENCE's floor-numbering clarification were already made this
   way; the entries marked below make it the stated practice.
 
-Either way, the gate is the operator's approval, not the document type: a `D-*`
-id is added, reworded, or renamed only in a pull request that touches this file,
-and an RFC's resolved decisions are not edited in place without the matching
-change here.
+Either way, the gate is the operator's approval, not the document type. A `D-*`
+id is added, reworded, or renamed only in a pull request that touches
+`ARCHITECTURE.md`, with the operator's approval, and the operator merges it.
+This repo has no branch protection, so nothing checks that mechanically; the
+rule is therefore stated as conduct. An agent never merges a pull request that
+touches this file, never commits to it on main, and never writes a `confirmed by
+the operator` line unless the operator said so in the conversation or on the
+pull request — the merge is the confirmation. An RFC's resolved decisions are not
+edited in place without the matching change here.
 
 ## Process split
 

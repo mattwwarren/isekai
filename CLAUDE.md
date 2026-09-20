@@ -12,7 +12,11 @@ choice depends on one. Open an RFC —
 rationale behind a decision that came from one.
 
 A `D-*` id is added, reworded, or renamed only in a pull request that touches
-`ARCHITECTURE.md`, with the operator's approval. A decision found while
+`ARCHITECTURE.md`, with the operator's approval, and the operator merges it.
+There is no branch protection to enforce that, so it is a rule of conduct: never
+merge a pull request that touches `ARCHITECTURE.md`, never commit to it on main,
+and never write a `confirmed by the operator` line the operator did not give you
+— the merge is the confirmation. A decision found while
 implementing or playtesting is recorded there directly with its date and
 evidence; it does not need an RFC, and it does not become the contract by being
 written into an RFC, a README, a playtest report, or the code. If the work in
