@@ -283,7 +283,7 @@ func _start_bot(parsed: Dictionary) -> void:
 	else:
 		push_error("bot: %s is not a bot this build knows" % parsed["bot"])
 		return
-	var body := arena.spawn_player(multiplayer.get_unique_id())
+	var body := arena.floor_spawner.spawn_player(multiplayer.get_unique_id())
 	if body == null:
 		push_error("bot: no body to drive")
 		return
@@ -308,6 +308,14 @@ func _process(delta: float) -> void:
 	if _mode != LaunchMode.REMOTE_CLIENT:
 		_service_server_heartbeat(delta)
 		return
+	_service_remote_client(delta)
+
+
+## The remote client's own frame: the three states in which there is nothing to
+## make progress on — a reconnect still counting down, no peer at all, and a
+## transport that has dropped under a connection we still believed in — and
+## otherwise the progress pass below.
+func _service_remote_client(delta: float) -> void:
 	if _client_reconnect_remaining_s >= 0.0:
 		_client_reconnect_remaining_s -= maxf(0.0, delta)
 		if _client_reconnect_remaining_s <= 0.0:
@@ -318,6 +326,15 @@ func _process(delta: float) -> void:
 	if _client_connected and not _client_transport_is_connected():
 		_on_client_server_disconnected()
 		return
+	_service_client_progress(delta)
+
+
+## How far along a live client is: heartbeat, the spawned-actor check that
+## retires the status overlay, the spawn-wait timeout, and the connection-status
+## polling that either completes the handshake or schedules a retry. Only
+## reached with a peer that has not been seen to drop, so every
+## `get_connection_status()` here is still guarded by the null check above.
+func _service_client_progress(delta: float) -> void:
 	if _client_connected:
 		_service_client_heartbeat(delta)
 	if _client_connected and arena.actor_for_peer(_client_peer_id) != null:
@@ -360,7 +377,7 @@ func _start_server(port: int) -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	if _mode == LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT:
-		_apply_debug_loadout(arena.spawn_player(multiplayer.get_unique_id()))
+		_apply_debug_loadout(arena.floor_spawner.spawn_player(multiplayer.get_unique_id()))
 
 
 func _start_client(host: String, port: int) -> void:
@@ -568,7 +585,7 @@ func _on_peer_connected(peer_id: int) -> void:
 		_configure_enet_peer(peer.get_peer(peer_id))
 	# The playground loadout is a local host/bot convenience. Do not silently
 	# grant it to a remote player whose client was not launched with the flag.
-	arena.spawn_player(peer_id)
+	arena.floor_spawner.spawn_player(peer_id)
 	arena.sync_floor_to_peer(peer_id)
 
 

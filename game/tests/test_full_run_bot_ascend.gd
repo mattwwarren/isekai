@@ -109,9 +109,9 @@ func _record_roster_dead(floor: int) -> void:
 	var spawns: Array = doc["spawns"]
 	for entry in spawns.size():
 		var spawn: Dictionary = spawns[entry]
-		if String(spawn["actor_kind"]) != Arena.HOSTILE_ACTOR_KIND:
+		if String(spawn["actor_kind"]) != FloorSpawner.HOSTILE_ACTOR_KIND:
 			continue
 		var room_id := String(spawn["room"])
 		for index in int(spawn["count"]):
-			var actor_id := _arena.spawn_actor_id(spawn, room_id, entry, index, true)
+			var actor_id := _arena.floor_spawner.spawn_actor_id(spawn, room_id, entry, index, true)
 			_arena.floor_state.record_dead_spawn(floor, actor_id)

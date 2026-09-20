@@ -430,7 +430,7 @@ func test_a_bossless_floor_builds_and_puts_the_stairs_in_its_stairs_room() -> vo
 	_arena.build_floor(doc)
 
 	assert_bool(doc.has("boss")).is_false()
-	assert_object(_enemy_with_id(Arena.BOSS_ACTOR_ID)).is_null()
+	assert_object(_enemy_with_id(FloorSpawner.BOSS_ACTOR_ID)).is_null()
 	var stairs := _arena.find_child("Stairs", true, false) as Stairs
 	assert_object(stairs).is_not_null()
 	var centers: Dictionary = _arena.floor_state.room_centers

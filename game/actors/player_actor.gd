@@ -29,33 +29,6 @@ const TURN_MOVE_STEP_PX := 32.0
 ## Whose square this is has to be legible at a glance, so the player's fill is
 ## an identity rather than a disposition reading like every other body's.
 const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
-const CAMERA_SMOOTHING_SPEED := 60.0
-## How much of the viewport's width the current room is framed to cover.
-const ROOM_FILL_FRACTION := 0.8
-## A room-sized camera is useful once rooms become larger than the viewport, but
-## the opening rooms are intentionally small. Without these bounds a 6x6 entry
-## room magnifies to nearly 5x and hides the adjacent approach that can carry a
-## hostile. Keep at least a normal 1:1 view while exploring, and never zoom so
-## far out that a large room becomes unreadable.
-const CAMERA_MIN_ZOOM := 0.75
-const CAMERA_MAX_ZOOM := 1.0
-## Let the camera begin following a doorway before the body crosses the room's
-## exact edge. The corridor is three tiles wide, so half its width gives the
-## player room to step through without the room clamp pinning the view behind
-## them for one frame.
-const CAMERA_ROOM_LIMIT_MARGIN_PX := Arena.TILE_PX * 1.5
-## Reset the eased target before the body reaches the literal screen edge. A
-## few pixels of slack covers a physics/network correction between the physics
-## and rendered frames without making ordinary movement look unsmoothed.
-const CAMERA_BODY_SCREEN_MARGIN_PX := 4.0
-## How far ahead of the body the view sits, as a share of the viewport — so what
-## the player is walking into is on screen before they reach it.
-const CAMERA_LEAD_FACTOR := 0.08
-## The lead vector's own ease, independent of `CAMERA_SMOOTHING_SPEED`'s outer
-## camera-position ease. A facing flip during a strike aim is instant, but the
-## lead it could otherwise put on screen is not — this is what keeps that flip
-## from reading as a jolt while the player is still moving.
-const CAMERA_LEAD_EASE_SECONDS := 0.25
 ## How far the body has to have moved from where it fell before the respawn
 ## counts as having happened. Keyed off position drift rather than off `is_dead`
 ## directly: a cross-floor respawn clears `is_dead` while the new floor is still
@@ -233,49 +206,6 @@ func _physics_process(_delta: float) -> void:
 	_predicted_position = position
 
 
-## The zoom that frames a room `room_width_px` across so it covers
-## `fill_fraction` of the viewport's width. Godot 4's `Camera2D.zoom` magnifies —
-## a world span of W draws W * zoom pixels wide — so a larger room resolves to a
-## *smaller* zoom, which is what makes "the current room fills the view" hold
-## across floor sizes rather than only at B1's.
-static func zoom_for_room_width(
-	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
-) -> float:
-	return fill_fraction * viewport_width_px / room_width_px
-
-
-## The raw room-fit rule is still useful as a design measurement, but it cannot
-## be the live exploration rule: small entry rooms would make the player blind
-## to the next approach. The bounded value is what the camera actually uses.
-static func bounded_zoom_for_room_width(
-	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
-) -> float:
-	return clampf(
-		zoom_for_room_width(room_width_px, viewport_width_px, fill_fraction),
-		CAMERA_MIN_ZOOM,
-		CAMERA_MAX_ZOOM
-	)
-
-
-## How far off centre the view sits, in world units. The lead is stated as a
-## share of the *viewport*, which is a screen measurement, so it divides by the
-## zoom on the way into world space — otherwise the same constant would read as a
-## different fraction of the screen on every floor size. Per-axis rather than one
-## scalar, so a body moving south leads by a share of the viewport's height.
-static func camera_lead_offset(
-	direction: Vector2, viewport_size: Vector2, zoom: Vector2, lead_factor := CAMERA_LEAD_FACTOR
-) -> Vector2:
-	return direction * viewport_size * lead_factor / zoom
-
-
-## The direction the camera should lead toward. Driven by movement rather than
-## `facing_direction`: facing flips instantly (a strike aim flips it), which
-## would jolt the camera on every aim if the lead followed it, while a
-## stationary player gets no lead at all.
-static func camera_lead_direction_for_velocity(velocity: Vector2) -> Vector2:
-	return Vector2.ZERO if velocity.is_zero_approx() else velocity.normalized()
-
-
 ## Which wedge an aim vector selects, or "" for none. Dominant axis wins, and a
 ## dead heat between them resolves vertical — so a perfect diagonal still lands
 ## on exactly one wedge rather than on whichever comparison happened to run
@@ -343,36 +273,6 @@ func post_move_step() -> void:
 	camera_rig._update_camera_room_framing()
 	camera_rig._update_camera_lead()
 	camera_rig._keep_camera_body_visible()
-
-
-## Camera2D behaves undefinedly when a room's limits are smaller than the
-## visible world. Small entry rooms still use the normal exploration zoom, so
-## give their limits a viewport-sized envelope on each side of the room. This
-## keeps the room visible while still letting the camera follow a player to a
-## wall; an envelope centred on the room would pin the camera there and make a
-## corner walk look like the player left the floor.
-##
-## The floor bounds are deliberately not used to clamp that envelope. A live
-## floor can be wider than the viewport while its entry room still sits at the
-## floor edge. Clamping the viewport to the floor in that case moves the camera
-## away from the player before the player has moved, which looks exactly like a
-## zero-input launch into the void. Showing a little edge void is preferable to
-## losing the local body from the screen.
-static func camera_limit_rect(room: Rect2, viewport_size: Vector2, zoom: Vector2) -> Rect2:
-	var margin := Vector2.ONE * CAMERA_ROOM_LIMIT_MARGIN_PX
-	var minimum_half_view := viewport_size * 0.5 / zoom
-	var minimum_span := minimum_half_view * 2.0
-	var min_corner := room.position - margin
-	var max_corner := room.end + margin
-	for axis in 2:
-		var room_span := max_corner[axis] - min_corner[axis]
-		if room_span < minimum_span[axis]:
-			# Let the camera centre travel across the whole room envelope. This
-			# deliberately permits edge void so a body at the entry room's edge is
-			# still visible on a floor wider than the viewport.
-			min_corner[axis] = room.position[axis] - margin[axis] - minimum_half_view[axis]
-			max_corner[axis] = room.end[axis] + margin[axis] + minimum_half_view[axis]
-	return Rect2(min_corner, max_corner - min_corner)
 
 
 ## Same reasoning as the camera above, for the same reason: a reveal that rode
