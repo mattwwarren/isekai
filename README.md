@@ -332,8 +332,9 @@ HOST_PORT=5433 scripts/loop-test.sh
 - `game/` — Godot 4.7 project: the real-time simulation, server-authoritative
   from the first commit.
 - `viewer/` — the browser skill-tree viewer.
-- `docs/rfcs/` — the design. Start with
-  [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md); its
-  `## Resolved decisions` are the contract.
-- [ARCHITECTURE.md](ARCHITECTURE.md) — every one of those decisions restated as
-  a one-paragraph principle, which is the faster read.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — the contract: every standing decision as
+  a one-paragraph principle, whether it came from an RFC or was recorded
+  directly from a ticket or a playtest.
+- `docs/rfcs/` — the design, and the full rationale behind the decisions that
+  came from one. Start with
+  [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md).

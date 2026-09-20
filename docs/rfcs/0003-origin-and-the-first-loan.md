@@ -151,7 +151,7 @@ close in spirit and not quite the same claim.
 - **D-CARD — The world speaks on the card; the game speaks on the screen.** The opening is a silent-film intertitle: black ground, iris, serif type, a reel flicker, no art and no audio (D-SCOPE). It states and never explains. Every surface after it — the loan, the build panel, the decay screen — is visibly UI and explains without stating. Keeping that line clean is what lets the card stay two sentences long.
 - **D-LORE — Lore is imitable, never obeyable.** `docs/lore/` is prose, is not a contract, and gates nothing. Prompts may quote it; no prompt may turn a lore claim into a constraint the pipeline enforces, and no lore document may reject a document. A model that wanders off register produces a worse name, not a validation failure.
 - **D-ASK — Only a body with somebody to answer is asked.** The listen host's local body gets the opening and the loan. A headless `--server` has no local modal, but arms a loan for each remote body; a `--bot=`, tool driver, or `--skip-intro` has no local/remote offer when the latter flag is present. An unanswered modal never blocks a scripted body.
-- **D-O4 — The loan is per-body, not inherited.** A joining peer receives an authority-owned pending bit in the run snapshot, renders the same shipped offer without replaying the opening cards, and sends its two-part answer through a `RunState` request/result RPC pair. The leaning mutates the shared run upgrade vocabulary; the borrowed rite is keyed to the joining actor, so one player's starting skill never appears in another player's ledger.
+- **D-BODY — The loan is per-body, not inherited.** (Written as `D-O4` on 2026-09-19; renamed 2026-09-20, since a decision id names a principle rather than the ticket that settled it.) A joining peer receives an authority-owned pending bit in the run snapshot, renders the same shipped offer without replaying the opening cards, and sends its two-part answer through a `RunState` request/result RPC pair. The leaning mutates the shared run upgrade vocabulary; the borrowed rite is keyed to the joining actor, so one player's starting skill never appears in another player's ledger.
 
 ## Tickets
 
@@ -236,7 +236,7 @@ close in spirit and not quite the same claim.
 - **Context:** This is in-run co-presence on one authority, which D-AUTH has supported since the first commit — not the shared world D-SCOPE excludes and RFC 0002 is reserved for; nothing here travels between runs. A player body needs a cold-start skill whether it is the listen host's body or a peer joining over `--connect=`. The authority therefore keeps a pending bit per body and presents the same shipped offer to each eligible joiner without giving a headless server an unanswered local modal.
 - **Scope:** D-LOAN, D-ASK, D-AUTH
 - **Acceptance:**
-  - The decision is per-body and is recorded as D-O4 above.
+  - The decision is per-body and is recorded as D-BODY above.
   - The choice resolves on the authority and the client only renders it (D-AUTH), with the request/result RPC pair in `RunState`.
   - A two-peer gdUnit4 case covers a peer joining and answering its loan.
   - A headless server launched with `--server` reaches a state where its remote client can play after taking the loan.
