@@ -147,6 +147,19 @@ func test_stick_drag_presses_directional_actions_with_strength_and_sprints_at_th
 	assert_bool(Input.is_action_pressed("sprint")).is_false()
 
 
+func test_dpad_presses_exploration_movement_without_requiring_combat() -> void:
+	var center := _controls.turn_move_button_center("move_right")
+	_send_touch(0, center, true)
+
+	assert_bool(Input.is_action_pressed("move_right")).is_true()
+	assert_vector(_controls.last_stick_direction()).is_equal_approx(
+		Vector2.RIGHT, Vector2.ONE * 0.001
+	)
+
+	_send_touch(0, center, false)
+	assert_bool(Input.is_action_pressed("move_right")).is_false()
+
+
 func test_stick_maps_each_cardinal_direction_to_the_matching_action() -> void:
 	var cases := [
 		[Vector2.UP, "move_up"],

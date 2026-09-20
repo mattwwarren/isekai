@@ -16,9 +16,9 @@ const STICK_DEAD_ZONE_PX := 18.0
 const STICK_SPRINT_THRESHOLD := 0.78
 const STICK_EDGE_MARGIN_PX := 56.0
 
-## Combat movement is a board decision, not an analog walk. The D-pad keeps
-## the same lower-left footprint as the exploration stick while making one tap
-## mean one 32px turn step.
+## The mobile movement surface is a D-pad in every mode. In combat a press is
+## one 32px turn step; during exploration the same press holds the existing
+## InputMap direction so realtime movement keeps its old simulation path.
 const TURN_MOVE_BUTTON_RADIUS_PX := 54.0
 const TURN_MOVE_BUTTON_OFFSET_PX := 82.0
 
@@ -396,12 +396,10 @@ func _begin_touch(index: int, at: Vector2) -> void:
 	):
 		_end_touch(index)
 	var combat := _is_turn_based_combat()
-	if combat:
-		var turn_move := _turn_move_at(at)
-		if not turn_move.is_empty():
-			_turn_move_touches[index] = turn_move
-			_press_turn_move(turn_move)
-			return
+	var turn_move := _turn_move_at(at)
+	if not turn_move.is_empty():
+		_press_move_button(index, turn_move, combat)
+		return
 	if (
 		not combat
 		and _stick_index == -1
@@ -440,7 +438,11 @@ func _end_touch(index: int) -> void:
 		_button_touches.erase(index)
 		if not _button_touches.values().has(action):
 			Input.action_release(action)
-	_turn_move_touches.erase(index)
+	if _turn_move_touches.has(index):
+		var move_action: String = _turn_move_touches[index]
+		_turn_move_touches.erase(index)
+		if not _is_turn_based_combat() and not _turn_move_touches.values().has(move_action):
+			Input.action_release(move_action)
 	_social_touches.erase(index)
 	if _aim_pointers.has(index):
 		_aim_pointers.erase(index)
@@ -510,6 +512,19 @@ func _turn_move_at(at: Vector2) -> String:
 		):
 			return action
 	return ""
+
+
+func _press_move_button(index: int, action: String, combat: bool) -> void:
+	var already_held := _turn_move_touches.values().has(action)
+	_turn_move_touches[index] = action
+	var direction: Vector2 = TurnBasedCombat.TURN_MOVE_DIRECTIONS.get(action, Vector2.ZERO)
+	if not direction.is_zero_approx():
+		_last_stick_direction = direction
+	if combat:
+		_press_turn_move(action)
+	elif not already_held:
+		Input.action_press(action)
+	queue_redraw()
 
 
 func _social_button_at(at: Vector2) -> String:
@@ -650,14 +665,9 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var combat := _is_turn_based_combat()
+	_draw_turn_move_pad(font)
 	if combat:
-		_draw_turn_move_pad(font)
 		_draw_turn_status(font)
-	else:
-		var center := stick_center()
-		draw_circle(center, STICK_RADIUS_PX, STICK_BASE_COLOR)
-		draw_arc(center, STICK_RADIUS_PX, 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
-		draw_circle(center + _stick_vector * STICK_RADIUS_PX, BUTTON_RADIUS_PX, STICK_KNOB_COLOR)
 
 	var buttons_enabled := not combat or _can_choose_turn_action()
 	for action: String in visible_button_actions():
@@ -684,6 +694,7 @@ func _draw() -> void:
 func _draw_turn_move_pad(font: Font) -> void:
 	var center := turn_move_center()
 	var pad_radius := TURN_MOVE_BUTTON_OFFSET_PX + TURN_MOVE_BUTTON_RADIUS_PX + 12.0
+	var move_buttons_enabled := not _is_turn_based_combat() or _can_choose_turn_action()
 	draw_circle(center, pad_radius, Color(0.08, 0.1, 0.14, 0.52))
 	draw_arc(center, pad_radius, 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
 	draw_circle(center, 24.0, STICK_BASE_COLOR)
@@ -692,7 +703,7 @@ func _draw_turn_move_pad(font: Font) -> void:
 		var color := (
 			BUTTON_ACTIVE_COLOR if _turn_move_touches.values().has(action) else BUTTON_COLOR
 		)
-		if not _can_choose_turn_action():
+		if not move_buttons_enabled:
 			color.a = 0.38
 		draw_circle(button, TURN_MOVE_BUTTON_RADIUS_PX, color)
 		draw_arc(button, TURN_MOVE_BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)

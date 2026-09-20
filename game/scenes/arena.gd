@@ -212,6 +212,16 @@ func build_floor(doc: Dictionary) -> void:
 	var arriving_floor := int(doc["floor"])
 	floor_state.enter_floor(arriving_floor, floor_index, _floor_loaded)
 	floor_index = arriving_floor
+	# MultiplayerSpawner can deliver an existing server roster before the
+	# reliable floor-document RPC reaches a late-joining client. The first
+	# client build must keep that preloaded roster; otherwise this build removes
+	# the only copies and the spawner has no new request to replay them.
+	var preserve_preloaded_roster := (
+		multiplayer.has_multiplayer_peer()
+		and not is_multiplayer_authority()
+		and not _floor_loaded
+		and floor_state.floor_root == null
+	)
 	_floor_error = ""
 	_set_error_label("")
 	_floor_loaded = false
@@ -219,7 +229,7 @@ func build_floor(doc: Dictionary) -> void:
 	_floor_cleared = false
 	conversation_flow._cancel_pending_conversations()
 	_cancel_pending_run_events()
-	_retire_current_floor()
+	_retire_current_floor(preserve_preloaded_roster)
 
 	var built := FloorBuilder.build(doc)
 	var floor_root: Node2D = built["root"]
@@ -645,9 +655,11 @@ func _set_error_label(text: String) -> void:
 	label.visible = not text.is_empty()
 
 
-func _retire_current_floor() -> void:
+func _retire_current_floor(preserve_preloaded_roster: bool = false) -> void:
 	for child in actors.get_children():
 		if child is Actor and not child is PlayerActor:
+			if preserve_preloaded_roster:
+				continue
 			child.queue_free()
 			actors.remove_child(child)
 	var floor_root := floor_state.floor_root

@@ -98,6 +98,78 @@ func test_the_server_floor_hostile_replicates_to_a_remote_client() -> void:
 	assert_str(client_hostile.disposition_kind()).is_equal(Actor.DISPOSITION_HOSTILE)
 
 
+func test_a_client_joining_after_startup_receives_the_existing_floor_roster() -> void:
+	# This is the real launch order: the listen server has already built floor 0
+	# and dispatched its roster before the remote peer connects. A normal
+	# `connect_peers()` test builds the floor after both peers exist and therefore
+	# cannot catch a late-join spawn snapshot regression.
+	_net.server_peer = ENetMultiplayerPeer.new()
+	assert_int(_net.server_peer.create_server(0, 4)).is_equal(OK)
+	var port := _net.server_peer.host.get_local_port()
+	_net.server_api.multiplayer_peer = _net.server_peer
+
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	floor_doc["events"] = []
+	_net.server_arena.build_floor(floor_doc)
+
+	_net.client_peer = ENetMultiplayerPeer.new()
+	assert_int(_net.client_peer.create_client("127.0.0.1", port)).is_equal(OK)
+	_net.client_api.multiplayer_peer = _net.client_peer
+	await _net.pump_until(
+		func() -> bool:
+			return _net.client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
+	_net.server_arena.spawn_player(peer_id)
+	_net.server_arena.sync_floor_to_peer(peer_id)
+
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				_net.client_arena.actor_for_id("enemy:room:1:0:0") != null
+				and _net.client_arena.actor_for_id("npc:room:0:1:0") != null
+			)
+	)
+	assert_object(_net.client_arena.actor_for_id("enemy:room:1:0:0")).is_not_null()
+	assert_object(_net.client_arena.actor_for_id("npc:room:0:1:0")).is_not_null()
+
+
+func test_a_delayed_initial_floor_document_does_not_delete_a_preloaded_roster() -> void:
+	# Simulate the packet ordering that can happen during a real late join:
+	# MultiplayerSpawner's existing actors arrive before the floor RPC.
+	_net.server_peer = ENetMultiplayerPeer.new()
+	assert_int(_net.server_peer.create_server(0, 4)).is_equal(OK)
+	var port := _net.server_peer.host.get_local_port()
+	_net.server_api.multiplayer_peer = _net.server_peer
+
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	floor_doc["events"] = []
+	_net.server_arena.build_floor(floor_doc)
+
+	_net.client_peer = ENetMultiplayerPeer.new()
+	assert_int(_net.client_peer.create_client("127.0.0.1", port)).is_equal(OK)
+	_net.client_api.multiplayer_peer = _net.client_peer
+	await _net.pump_until(
+		func() -> bool:
+			return _net.client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				_net.client_arena.actor_for_id("enemy:room:1:0:0") != null
+				and _net.client_arena.actor_for_id("npc:room:0:1:0") != null
+			)
+	)
+
+	# Deliver the document only after the roster is already in the client tree.
+	_net.client_arena.build_floor(floor_doc)
+	assert_object(_net.client_arena.actor_for_id("enemy:room:1:0:0")).is_not_null()
+	assert_object(_net.client_arena.actor_for_id("npc:room:0:1:0")).is_not_null()
+
+
 func test_the_server_floor_document_reaches_a_remote_client_before_play_starts() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
