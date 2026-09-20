@@ -23,7 +23,7 @@ size = Vector2(24, 24)
 ; (hp_max, will_max and ManaComponent:mana_params:max_mana) flow the same way:
 ; the oracle's grown vitals land on the authority (D-VITALS), and every peer
 ; draws a bar as a share of them.
-; `arena.gd::_spawn_player_node` pins each one's authority to match.
+; `floor_spawner.gd::_spawn_player_node` pins each one's authority to match.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_bgfcc"]
 properties/0/path = NodePath(".:position")
 properties/0/spawn = true

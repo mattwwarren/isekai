@@ -34,7 +34,7 @@ from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.client import NON_THINKING_MODEL_OPTIONS
+from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
 from isekai_oracle.models.invention_job import (
     RETIRABLE_STATUSES,
     TERMINAL_STATUSES,
@@ -93,7 +93,7 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     if existing:
         job_ids = [job.id for job in existing]
     else:
-        client = invention_service.default_model_client(request_options=NON_THINKING_MODEL_OPTIONS)
+        client = invention_service.default_model_client(request_options=SKILL_MODEL_OPTIONS)
         job_ids = [
             await invention_service.enqueue(session, crossing, client)
             for crossing in await _candidate_crossings(session, actor, offer_id)

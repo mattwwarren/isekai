@@ -430,6 +430,15 @@ func _on_death() -> void:
 		arena.game_over.handle_death(self)
 
 
+## An attached ENet peer can remain present for one frame after it closes.
+## Only a connected transport is safe for RPC calls.
+func _has_active_multiplayer_peer() -> bool:
+	if not multiplayer.has_multiplayer_peer():
+		return false
+	var peer := multiplayer.multiplayer_peer
+	return peer != null and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
+
 ## Sibling bodies. B1's arena is one flat container, so an actor's neighbours
 ## are exactly the other Actors under the same parent.
 func peers() -> Array:

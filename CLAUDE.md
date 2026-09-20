@@ -4,14 +4,24 @@ A top-down soulsborne descent where every skill a player has was invented by
 an LLM from the way that player actually plays. No skill points, no designed
 tree. Social verbs are combat verbs, so the game is beatable without a strike.
 
-Read [docs/rfcs/0001-skill-engine-and-sandbox.md](docs/rfcs/0001-skill-engine-and-sandbox.md)
-before designing anything. Its `## Resolved decisions` are the contract; cite
-`D-*` ids when a choice depends on one.
+Read [ARCHITECTURE.md](ARCHITECTURE.md) before designing anything. It is the
+contract: every standing `D-*` decision as a one-paragraph principle grouped by
+concern, and what plan reviews check proposals against. Cite `D-*` ids when a
+choice depends on one. Open an RFC —
+[0001](docs/rfcs/0001-skill-engine-and-sandbox.md) first — only for the full
+rationale behind a decision that came from one.
 
-Plan reviews check proposals against
-[ARCHITECTURE.md](ARCHITECTURE.md), which restates every `D-*` decision as a
-one-paragraph principle grouped by concern; open the RFC itself only for the
-full rationale behind a decision.
+A `D-*` id is added, reworded, or renamed only in a pull request that touches
+`ARCHITECTURE.md`, with the operator's approval, and the operator merges it.
+There is no branch protection to enforce that, so it is a rule of conduct: never
+merge a pull request that touches `ARCHITECTURE.md`, never commit to it on main,
+and never write a `confirmed by the operator` line the operator did not give you
+— the merge is the confirmation. A decision found while
+implementing or playtesting is recorded there directly with its date and
+evidence; it does not need an RFC, and it does not become the contract by being
+written into an RFC, a README, a playtest report, or the code. If the work in
+front of you settles something a later plan would need to know, say so and
+propose the entry — never mint it on the way past.
 
 ## Layout
 
@@ -21,11 +31,20 @@ full rationale behind a decision.
   here). Owns motif detection, invention, validation, balance, floors,
   personas, persistence. Never on the frame hot path.
 - `game/` — Godot 4.7 project. Owns the real-time simulation and emits
-  events. Server-authoritative from the first commit (D-AUTH).
+  events. Server-authoritative from the first commit (D-AUTH). What a player
+  plays is turn-based: an authority-owned clock pauses that simulation at each
+  decision (D-TURN).
 - `viewer/` — browser skill-tree viewer (from `react-template`; C5 shipped).
 - `docs/rfcs/` — RFCs in the `cw sprint` format (`TEMPLATE.md`).
 - `docs/lore/` — the world bible. Reference material for screens, personas,
-  and oracle prompts; never a contract, never a gate.
+  and oracle prompts; never a contract, never a gate. Read
+  `0002-the-prompt-register.md` before editing an oracle prompt.
+- `docs/playtests/` — dated playtest reports and the capture runbook. Evidence
+  for a decision, never the decision.
+- `docs/evaluations/` — dated model and prompt evaluations with their captures.
+  `README.md` there is the rubric every claim about generated output is
+  reported against: schema-valid is not engine-valid, engine-valid is not
+  balanced, and balanced is not implemented or reachable.
 
 Each subdir keeps its own tooling; nothing at the repo root but docs and
 cross-cutting config.

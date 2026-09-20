@@ -234,11 +234,13 @@ func test_only_a_launch_with_somebody_to_ask_is_armed() -> void:
 	var server := GameBootstrap.parse_launch_mode(PackedStringArray(["--server"]))
 	assert_bool(GameBootstrap.origin_armed(server, false)).is_false()
 
-	# A remote client owns no run: the loan is the authority's to ask, and a
-	# client that armed one would hold a true `origin_pending` -- and so an
-	# untargetable body -- until the first run-state sync corrected it.
+	# A remote client does not arm a local run. The authority arms its body after
+	# it joins and sends the pending bit in the run snapshot.
 	var client := GameBootstrap.parse_launch_mode(PackedStringArray(["--connect=127.0.0.1"]))
 	assert_bool(GameBootstrap.origin_armed(client, false)).is_false()
+	assert_bool(GameBootstrap.origin_joiners_armed(client, false)).is_false()
+	var headless := GameBootstrap.parse_launch_mode(PackedStringArray(["--server"]))
+	assert_bool(GameBootstrap.origin_joiners_armed(headless, false)).is_true()
 
 
 func test_an_unarmed_run_never_shows_the_opening() -> void:

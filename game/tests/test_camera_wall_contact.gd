@@ -190,8 +190,12 @@ func _camera_floor_doc(
 
 func _build_camera_floor(doc: Dictionary, suppress_boss := false) -> void:
 	if suppress_boss:
-		_net.server_arena.floor_state.record_dead_spawn(int(doc["floor"]), Arena.BOSS_ACTOR_ID)
-		_net.client_arena.floor_state.record_dead_spawn(int(doc["floor"]), Arena.BOSS_ACTOR_ID)
+		_net.server_arena.floor_state.record_dead_spawn(
+			int(doc["floor"]), FloorSpawner.BOSS_ACTOR_ID
+		)
+		_net.client_arena.floor_state.record_dead_spawn(
+			int(doc["floor"]), FloorSpawner.BOSS_ACTOR_ID
+		)
 	var peer_id := _net.client_api.get_unique_id()
 	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
 	_net.server_arena.build_floor(doc.duplicate(true))

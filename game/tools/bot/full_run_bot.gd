@@ -52,6 +52,12 @@ var floors_to_clear := DEFAULT_FLOORS
 ## a shared SceneTree (gdUnit4 suites) set this false and observe `finished`
 ## instead. Defaults true so play_main/scripts/gameplay-test.sh are unchanged.
 var quit_on_finish := true
+## Opt-in D-ASCENT detour: once this floor is clear, walk to its entry room's
+## stairs up and ride them instead of the stairs down. The floor above is one
+## the bot has already cleared, so its own ordinary policy walks straight back
+## to the stairs down and the run continues where it left off. -1 leaves the
+## one-way descent policy alone, which is what every existing caller wants.
+var ascend_on_floor := -1
 ## The last report `_finish()` built. The JSON line is `scripts/gameplay-test.sh`'s
 ## seam; this is the one a suite inside the same process can read.
 var last_result: Dictionary = {}
@@ -73,6 +79,7 @@ var _final_clear_floor := -1
 var _events_completed := 0
 var _level_ups := 0
 var _deaths := 0
+var _ascents := 0
 var _path: Array[String] = []
 var _upgrades: Array[String] = []
 var _event_choices: Array[String] = []
@@ -166,7 +173,10 @@ func _play_frame() -> void:
 			_walk_to_stairs()
 		return
 	if _arena.is_floor_cleared():
-		_walk_to_stairs()
+		if _ascents == 0 and ascend_on_floor >= 0 and _arena.floor_index == ascend_on_floor:
+			_walk_to_stairs_up()
+		else:
+			_walk_to_stairs()
 		return
 	_play_current_floor()
 
@@ -248,6 +258,11 @@ static func preferred_choice(choices: Array, points: int, embers: int) -> String
 
 
 func _begin_floor() -> void:
+	# A floor index that went down is the ascent having landed. Counted here
+	# rather than in `ascend`'s caller because the trigger's return is
+	# optimistic — true means the load was set in motion, not that it arrived.
+	if _last_floor >= 0 and _arena.floor_index < _last_floor:
+		_ascents += 1
 	_last_floor = _arena.floor_index
 	_stairs_room_id = String(_arena.floor_state.floor_doc.get("stairs_room", ""))
 	_target_rooms = run_room_ids(_arena.floor_state.floor_doc)
@@ -356,6 +371,35 @@ func _walk_to_stairs() -> void:
 		_drive_to(stairs_center)
 	else:
 		_release_movement()
+
+
+## The mirror of `_walk_to_stairs`, aimed at the entry room's stairs up. Driven
+## to the trigger node's own position rather than the room centre, because the
+## stairs up deliberately stand one standoff off it (`Arena.TRIGGER_STANDOFF_PX`)
+## so an arriving player does not land on them.
+func _walk_to_stairs_up() -> void:
+	var stairs_up := _stairs_up()
+	if stairs_up == null:
+		_finish(false, "no-stairs-up:%d" % _arena.floor_index)
+		return
+	var entry_room := _entry_room_id()
+	if entry_room.is_empty():
+		_finish(false, "no-entry-room:%d" % _arena.floor_index)
+		return
+	if _route.is_empty() or String(_route.back()) != entry_room:
+		_set_route_to(entry_room)
+		if _route.is_empty():
+			_finish(false, "no-stairs-up-route:%s" % entry_room)
+			return
+	if not _walk_route():
+		return
+	_drive_to(stairs_up.global_position)
+
+
+func _stairs_up() -> StairsUp:
+	if _arena.floor_state.floor_root == null:
+		return null
+	return _arena.floor_state.floor_root.get_node_or_null("StairsUp") as StairsUp
 
 
 func _walk_route() -> bool:
@@ -692,6 +736,7 @@ func _finish(success: bool, reason: String) -> void:
 		"floors": _floors_cleared,
 		"target_floors": floors_to_clear,
 		"deaths": _deaths,
+		"ascents": _ascents,
 		"events": _events_completed,
 		"event_choices": _event_choices,
 		"level_ups": _level_ups,

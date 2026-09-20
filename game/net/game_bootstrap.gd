@@ -28,6 +28,19 @@ const DEFAULT_RUN_FLOORS := 3
 const ORACLE_TOKEN_ENV := "ISEKAI_ORACLE_TOKEN"
 const DEFAULT_CONNECT_HOST_SETTING := "isekai/default_connect_host"
 const DEFAULT_CONNECT_PORT_SETTING := "isekai/default_connect_port"
+const CLIENT_CONNECT_TIMEOUT_S := 8.0
+const CLIENT_SPAWN_TIMEOUT_S := 8.0
+## ENet already retransmits reliable packets. These bounds keep a temporary
+## Wi-Fi gap from looking like a dead host while still eventually surfacing a
+## real outage to the player.
+## ENet requires timeout_limit < timeout_minimum < timeout_maximum. The
+## limit is not the total outage window; it seeds ENet's timeout calculation.
+const ENET_TIMEOUT_LIMIT_MS := 5_000
+const ENET_TIMEOUT_MIN_MS := 10_000
+const ENET_TIMEOUT_MAX_MS := 120_000
+const ENET_HEARTBEAT_INTERVAL_S := 2.0
+const CLIENT_RECONNECT_INITIAL_DELAY_S := 1.0
+const CLIENT_RECONNECT_MAX_DELAY_S := 8.0
 
 ## Set by a tool main before it hands control to `main.tscn` (see
 ## `tools/play/play_main.gd`). A static rather than an argument because the
@@ -39,6 +52,21 @@ var arena: Arena = null
 
 var _mode := LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
 var _debug_categories: Array = []
+var _client_peer: ENetMultiplayerPeer = null
+var _client_peer_id := 0
+var _client_host := ""
+var _client_port := 0
+var _client_elapsed_s := 0.0
+var _client_connected := false
+var _client_timeout_shown := false
+var _client_reconnect_remaining_s := -1.0
+var _client_retry_delay_s := CLIENT_RECONNECT_INITIAL_DELAY_S
+var _client_retry_count := 0
+var _client_heartbeat_elapsed_s := 0.0
+var _server_heartbeat_elapsed_s := 0.0
+var _client_closing := false
+var _client_status_layer: CanvasLayer = null
+var _client_status: Label = null
 
 
 ## Pure so the three modes can be asserted without binding a socket.
@@ -69,7 +97,9 @@ var _debug_categories: Array = []
 ## the actual floor graph; `--run-floors=` controls how many floors it clears.
 ##
 ## `--skip-intro` drops the opening cards and the First Loan, for a launch that
-## wants the mechanics playground and not the run's first decision.
+## wants the mechanics playground and not the run's first decision. A joining
+## player gets a direct First Loan prompt once their body is spawned; the host
+## alone also sees the two opening cards.
 static func parse_launch_mode(
 	args: PackedStringArray,
 	environment_token: String = "",
@@ -155,10 +185,9 @@ static func parse_launch_mode(
 ## modal would hang each of them rather than stopping at a decision.
 ##
 ## The mode test is for the listen server specifically rather than "not
-## headless". A remote client owns no run: the loan is the authority's to ask
-## and its snapshot is what every peer reads, so a client that armed one would
-## hold a true `origin_pending` -- and therefore an untargetable body -- for the
-## window before the first run-state sync corrected it.
+## headless" because only it has a local body to show the opening cards. Remote
+## bodies are armed by the authority after they spawn through the per-body run
+## state, and get a direct prompt from that snapshot.
 static func origin_armed(parsed: Dictionary, suppressed: bool) -> bool:
 	var mode := int(parsed.get("mode", LaunchMode.HEADLESS_SERVER))
 	return (
@@ -166,6 +195,16 @@ static func origin_armed(parsed: Dictionary, suppressed: bool) -> bool:
 		and not bool(parsed.get("skip_intro", false))
 		and String(parsed.get("bot", "")).is_empty()
 		and mode == LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
+	)
+
+
+## Unlike `origin_armed`, this includes a headless server: it has no local body
+## to ask, but remote players still need a starting skill when they join.
+static func origin_joiners_armed(parsed: Dictionary, suppressed: bool) -> bool:
+	return (
+		not suppressed
+		and not bool(parsed.get("skip_intro", false))
+		and int(parsed.get("mode", LaunchMode.HEADLESS_SERVER)) != LaunchMode.REMOTE_CLIENT
 	)
 
 
@@ -197,7 +236,11 @@ func _ready() -> void:
 	arena = load(ARENA_SCENE).instantiate()
 	add_child(arena)
 	arena.turn_controller.enabled = bool(parsed["turn_based"])
-	arena.run_state.start_run(int(parsed["run_seed"]), origin_armed(parsed, suppress_intro))
+	arena.run_state.start_run(
+		int(parsed["run_seed"]),
+		origin_armed(parsed, suppress_intro),
+		origin_joiners_armed(parsed, suppress_intro)
+	)
 	arena.floor_index = maxi(0, int(parsed["floor"]))
 	arena.floor_loader.configure(
 		parsed["oracle"], parsed["world"], parsed["oracle_token"], arena.run_state.run_seed
@@ -240,7 +283,7 @@ func _start_bot(parsed: Dictionary) -> void:
 	else:
 		push_error("bot: %s is not a bot this build knows" % parsed["bot"])
 		return
-	var body := arena.spawn_player(multiplayer.get_unique_id())
+	var body := arena.floor_spawner.spawn_player(multiplayer.get_unique_id())
 	if body == null:
 		push_error("bot: no body to drive")
 		return
@@ -262,6 +305,69 @@ func is_headless_server() -> bool:
 	return _mode == LaunchMode.HEADLESS_SERVER
 
 
+func _process(delta: float) -> void:
+	if _mode != LaunchMode.REMOTE_CLIENT:
+		_service_server_heartbeat(delta)
+		return
+	_service_remote_client(delta)
+
+
+## The remote client's own frame: the three states in which there is nothing to
+## make progress on — a reconnect still counting down, no peer at all, and a
+## transport that has dropped under a connection we still believed in — and
+## otherwise the progress pass below.
+func _service_remote_client(delta: float) -> void:
+	if _client_reconnect_remaining_s >= 0.0:
+		_client_reconnect_remaining_s -= maxf(0.0, delta)
+		if _client_reconnect_remaining_s <= 0.0:
+			_begin_client_connection()
+		return
+	if _client_peer == null:
+		return
+	if _client_connected and not _client_transport_is_connected():
+		_on_client_server_disconnected()
+		return
+	_service_client_progress(delta)
+
+
+## How far along a live client is: heartbeat, the spawned-actor check that
+## retires the status overlay, the spawn-wait timeout, and the connection-status
+## polling that either completes the handshake or schedules a retry. Only
+## reached with a peer that has not been seen to drop, so every
+## `get_connection_status()` here is still guarded by the null check above.
+func _service_client_progress(delta: float) -> void:
+	if _client_connected:
+		_service_client_heartbeat(delta)
+	if _client_connected and arena.actor_for_peer(_client_peer_id) != null:
+		_hide_client_status()
+		return
+	_client_elapsed_s += maxf(0.0, delta)
+	if _client_connected:
+		if _client_elapsed_s >= CLIENT_SPAWN_TIMEOUT_S and not _client_timeout_shown:
+			_client_timeout_shown = true
+			_show_client_status(
+				(
+					"Connected, but the server has not spawned your player.\n"
+					+ "Make sure the host is running the same build."
+				)
+			)
+		return
+	if _client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_on_client_connected()
+		return
+	if _client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		_schedule_client_reconnect("The connection did not complete.")
+		return
+	if _client_elapsed_s >= CLIENT_CONNECT_TIMEOUT_S and not _client_timeout_shown:
+		_client_timeout_shown = true
+		_schedule_client_reconnect(
+			(
+				"Still trying to reach %s:%d. Check that the host is running and UDP %d is allowed."
+				% [_client_host, _client_port, _client_port]
+			)
+		)
+
+
 func _start_server(port: int) -> void:
 	var peer := ENetMultiplayerPeer.new()
 	var error := peer.create_server(port, MAX_CLIENTS)
@@ -272,25 +378,218 @@ func _start_server(port: int) -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	if _mode == LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT:
-		var body := arena.spawn_player(multiplayer.get_unique_id())
+		var body := arena.floor_spawner.spawn_player(multiplayer.get_unique_id())
 		if body != null:
 			OracleLink.add_hosted_actor(body.actor_id)
 		_apply_debug_loadout(body)
 
 
 func _start_client(host: String, port: int) -> void:
-	var peer := ENetMultiplayerPeer.new()
-	var error := peer.create_client(host, port)
+	_client_host = host
+	_client_port = port
+	_client_reconnect_remaining_s = -1.0
+	_client_retry_delay_s = CLIENT_RECONNECT_INITIAL_DELAY_S
+	_client_retry_count = 0
+	_begin_client_connection()
+
+
+func _begin_client_connection() -> void:
+	_client_elapsed_s = 0.0
+	_client_timeout_shown = false
+	_client_connected = false
+	_client_heartbeat_elapsed_s = 0.0
+	_client_reconnect_remaining_s = -1.0
+	_show_client_status(
+		(
+			("%s to %s:%d…\n" + "The host must be running the game server on UDP %d.")
+			% [
+				"Reconnecting" if _client_retry_count > 0 else "Connecting",
+				_client_host,
+				_client_port,
+				_client_port
+			]
+		)
+	)
+	_client_peer = ENetMultiplayerPeer.new()
+	var error := _client_peer.create_client(_client_host, _client_port)
 	if error != OK:
-		push_error("net: cannot reach %s:%d (%d)" % [host, port, error])
+		push_error("net: cannot reach %s:%d (%d)" % [_client_host, _client_port, error])
+		_schedule_client_reconnect("Could not start the connection.")
 		return
-	multiplayer.multiplayer_peer = peer
+	if not multiplayer.connected_to_server.is_connected(_on_client_connected):
+		multiplayer.connected_to_server.connect(_on_client_connected)
+	if not multiplayer.connection_failed.is_connected(_on_client_connection_failed):
+		multiplayer.connection_failed.connect(_on_client_connection_failed)
+	if not multiplayer.server_disconnected.is_connected(_on_client_server_disconnected):
+		multiplayer.server_disconnected.connect(_on_client_server_disconnected)
+	multiplayer.multiplayer_peer = _client_peer
+	_resume_remote_arena()
+
+
+func _on_client_connected() -> void:
+	_client_connected = true
+	_client_peer_id = multiplayer.get_unique_id()
+	_client_elapsed_s = 0.0
+	_client_timeout_shown = false
+	_client_heartbeat_elapsed_s = 0.0
+	_client_retry_count = 0
+	_client_retry_delay_s = CLIENT_RECONNECT_INITIAL_DELAY_S
+	_client_reconnect_remaining_s = -1.0
+	_configure_enet_peer(_client_peer.get_peer(1))
+	_show_client_status("Connected. Waiting for the host to spawn your player…")
+
+
+func _on_client_connection_failed() -> void:
+	_schedule_client_reconnect(
+		(
+			"Could not connect to %s:%d. Start the host and allow UDP %d through its firewall."
+			% [_client_host, _client_port, _client_port]
+		)
+	)
+
+
+func _on_client_server_disconnected() -> void:
+	_schedule_client_reconnect("The host connection was interrupted.")
+
+
+func _client_transport_is_connected() -> bool:
+	return (
+		_client_peer != null
+		and multiplayer.multiplayer_peer == _client_peer
+		and _client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	)
+
+
+func _schedule_client_reconnect(reason: String) -> void:
+	if _client_closing or _client_reconnect_remaining_s >= 0.0:
+		return
+	_client_connected = false
+	_client_timeout_shown = false
+	_close_client_peer()
+	var delay := minf(_client_retry_delay_s, CLIENT_RECONNECT_MAX_DELAY_S)
+	_client_reconnect_remaining_s = delay
+	_client_retry_count += 1
+	_client_retry_delay_s = minf(delay * 2.0, CLIENT_RECONNECT_MAX_DELAY_S)
+	_show_client_status("%s\nRetrying in %.0fs…" % [reason, ceilf(delay)])
+
+
+func _service_client_heartbeat(delta: float) -> void:
+	_client_heartbeat_elapsed_s += maxf(0.0, delta)
+	if _client_heartbeat_elapsed_s < ENET_HEARTBEAT_INTERVAL_S:
+		return
+	_client_heartbeat_elapsed_s = 0.0
+	if _client_peer == null or not _client_transport_is_connected():
+		return
+	_configure_enet_peer(_client_peer.get_peer(1))
+	var remote := _client_peer.get_peer(1)
+	if remote != null:
+		remote.ping()
+
+
+func _service_server_heartbeat(delta: float) -> void:
+	_server_heartbeat_elapsed_s += maxf(0.0, delta)
+	if _server_heartbeat_elapsed_s < ENET_HEARTBEAT_INTERVAL_S:
+		return
+	_server_heartbeat_elapsed_s = 0.0
+	if not multiplayer.has_multiplayer_peer():
+		return
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if peer == null:
+		return
+	for peer_id in multiplayer.get_peers():
+		var remote := peer.get_peer(int(peer_id))
+		if remote == null:
+			continue
+		_configure_enet_peer(remote)
+		remote.ping()
+
+
+static func _configure_enet_peer(peer: ENetPacketPeer) -> void:
+	if peer == null:
+		return
+	peer.set_timeout(ENET_TIMEOUT_LIMIT_MS, ENET_TIMEOUT_MIN_MS, ENET_TIMEOUT_MAX_MS)
+
+
+func _pause_remote_arena() -> void:
+	if arena != null:
+		# SceneMultiplayer can detach the peer before it emits
+		# `server_disconnected`. Stop authority checks before the next physics
+		# tick; otherwise every replicated child asks the now-empty API for its
+		# unique ID while the status panel is explaining the disconnect.
+		arena.process_mode = Node.PROCESS_MODE_DISABLED
+		# Do not free the old replicated body while SceneMultiplayer is still
+		# attached. That makes the client emit a local despawn for a net id the
+		# replication table may already have dropped, which is the source of
+		# `on_despawn_receive ... ERR_UNAUTHORIZED` during reconnects. The body is
+		# removed in `_close_client_peer` immediately after the API is detached.
+
+
+func _resume_remote_arena() -> void:
+	if arena != null:
+		arena.process_mode = Node.PROCESS_MODE_INHERIT
+
+
+func _close_client_peer() -> void:
+	if _client_closing:
+		return
+	_client_closing = true
+	_pause_remote_arena()
+	var peer := _client_peer
+	var stale_player: PlayerActor = null
+	if arena != null and _client_peer_id > 0:
+		stale_player = arena.actor_for_peer(_client_peer_id)
+	# Detach SceneMultiplayer before freeing the old replicated body. Any late
+	# despawn from the previous connection must not be matched against the new
+	# connection's replication table, and freeing after detachment cannot produce
+	# a second network despawn packet for the stale net id.
+	if multiplayer.multiplayer_peer != null:
+		multiplayer.multiplayer_peer = null
+	if stale_player != null and is_instance_valid(stale_player):
+		stale_player.queue_free()
+	if peer != null:
+		peer.close()
+	_client_peer = null
+	_client_peer_id = 0
+	_client_closing = false
+
+
+func _show_client_status(message: String) -> void:
+	if _client_status_layer == null:
+		_client_status_layer = CanvasLayer.new()
+		_client_status_layer.name = "ClientConnectionStatus"
+		_client_status_layer.layer = 200
+		var panel := ColorRect.new()
+		panel.name = "Panel"
+		panel.position = Vector2(24.0, 24.0)
+		panel.size = Vector2(820.0, 104.0)
+		panel.color = Color(0.04, 0.05, 0.08, 0.94)
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_client_status_layer.add_child(panel)
+		_client_status = Label.new()
+		_client_status.name = "Message"
+		_client_status.position = Vector2(18.0, 12.0)
+		_client_status.size = Vector2(784.0, 80.0)
+		_client_status.add_theme_font_size_override("font_size", 18)
+		_client_status.add_theme_color_override("font_color", Color.WHITE)
+		_client_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_client_status_layer.add_child(_client_status)
+		add_child(_client_status_layer)
+	_client_status.text = message
+	_client_status_layer.visible = true
+
+
+func _hide_client_status() -> void:
+	if _client_status_layer != null:
+		_client_status_layer.visible = false
 
 
 func _on_peer_connected(peer_id: int) -> void:
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if peer != null:
+		_configure_enet_peer(peer.get_peer(peer_id))
 	# The playground loadout is a local host/bot convenience. Do not silently
 	# grant it to a remote player whose client was not launched with the flag.
-	var body := arena.spawn_player(peer_id)
+	var body := arena.floor_spawner.spawn_player(peer_id)
 	if body != null:
 		OracleLink.add_hosted_actor(body.actor_id)
 	arena.sync_floor_to_peer(peer_id)

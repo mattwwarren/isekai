@@ -17,12 +17,16 @@ import pytest
 
 from isekai_oracle.core.config import Settings
 from isekai_oracle.invention.client import (
+    BACKFILL_MODEL_OPTIONS,
     NON_THINKING_MODEL_OPTIONS,
     FixtureMissingError,
     LiveModelClient,
+    ModelOutputError,
     RecordedModelClient,
 )
+from isekai_oracle.invention.messages import chat_prompt
 from isekai_oracle.invention.prompt import build_prompt
+from isekai_oracle.invention.schema import skill_output_schema
 from isekai_oracle.tests.helpers.invention import make_prompt_input
 
 PROMPT = "invent one skill for a player who dodges into the swing"
@@ -205,7 +209,7 @@ class TestLiveModelClient:
             model="qwen3.8-27b",
             request_options={
                 "max_tokens": 256,
-                "chat_template_kwargs": {"enable_thinking": False},
+                "reasoning_effort": "none",
                 "model": "wrong-model",
             },
         )
@@ -214,11 +218,110 @@ class TestLiveModelClient:
         assert captured["json"]["model"] == "qwen3.8-27b"
         assert captured["json"]["messages"] == [{"role": "user", "content": PROMPT}]
         assert captured["json"]["max_tokens"] == 256
-        assert captured["json"]["chat_template_kwargs"] == {"enable_thinking": False}
+        assert captured["json"]["reasoning_effort"] == "none"
+
+    @pytest.mark.asyncio
+    async def test_system_and_user_roles_reach_the_server(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        async def fake_post(_self: httpx.AsyncClient, url: str, **kwargs: object) -> httpx.Response:
+            payload = kwargs["json"]
+            assert isinstance(payload, dict)
+            assert payload["messages"] == [
+                {"role": "system", "content": "Write one line."},
+                {"role": "user", "content": "Oreni died."},
+            ]
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": "A line."}}]}, request=httpx.Request("POST", url)
+            )
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        client = LiveModelClient(base_url="http://example.test/v1", model="test")
+        assert await client.complete(chat_prompt(system="Write one line.", user="Oreni died.")) == "A line."
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("content", "finish_reason"), [(None, "stop"), ("", "stop"), ("  ", "stop"), ("cut off", "length")]
+    )
+    async def test_empty_or_truncated_answers_are_rejected(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        content: str | None,
+        finish_reason: str,
+    ) -> None:
+        async def fake_post(_self: httpx.AsyncClient, url: str, **_kwargs: object) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": content}, "finish_reason": finish_reason}]},
+                request=httpx.Request("POST", url),
+            )
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        with pytest.raises(ValueError, match=r"token budget|no answer content"):
+            await LiveModelClient(base_url="http://example.test/v1", model="test").complete(PROMPT)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("override_budget", [None, 768])
+    async def test_skill_schema_and_budget_reach_the_server(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        override_budget: int | None,
+    ) -> None:
+        schema = skill_output_schema()
+        response = json.dumps(
+            {
+                "name": "A Small Opening",
+                "flavor": "One breath sooner.",
+                "effects": [
+                    {"target": "verb.strike.power", "op": "mul", "value": 1.02, "when": None, "duration": "instant"}
+                ],
+                "costs": {},
+                "decay_class": "normal",
+            }
+        )
+
+        async def fake_post(_self: httpx.AsyncClient, url: str, **kwargs: object) -> httpx.Response:
+            payload = kwargs["json"]
+            assert isinstance(payload, dict)
+            assert payload["response_format"]["json_schema"]["schema"] == schema
+            assert payload["max_tokens"] == (override_budget or 512)
+            assert payload["reasoning_effort"] == "none"
+            assert [m["role"] for m in payload["messages"]] == ["system", "user"]
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": response}}]}, request=httpx.Request("POST", url)
+            )
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        client = LiveModelClient(
+            base_url="http://example.test/v1",
+            model="test",
+            request_options={
+                "response_format": {"type": "text"},
+                **({"max_tokens": override_budget} if override_budget else {}),
+            },
+        )
+        assert (
+            await client.complete(chat_prompt(system="Invent a skill", user="A dodge", response_schema=schema))
+            == response
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("response", ["{}", "not JSON"])
+    async def test_skill_schema_is_verified_even_if_backend_ignores_it(
+        self, monkeypatch: pytest.MonkeyPatch, response: str
+    ) -> None:
+        async def fake_post(_self: httpx.AsyncClient, url: str, **_kwargs: object) -> httpx.Response:
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": response}}]}, request=httpx.Request("POST", url)
+            )
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        client = LiveModelClient(base_url="http://example.test/v1", model="test")
+        with pytest.raises(ModelOutputError, match="skill schema") as error:
+            await client.complete(build_prompt(make_prompt_input()))
+        assert error.value.response == response
 
 
 class TestNonThinkingModelOptions:
-    """The one bundle two callers share: conversation turns and level-up offers.
+    """The inference controls shared by conversation, backfill and level-up offers.
 
     It lives on the leaf client module rather than in either service, because a
     second copy is a second thing to retune -- and because ``offer_service``
@@ -227,14 +330,14 @@ class TestNonThinkingModelOptions:
     """
 
     def test_it_turns_thinking_off(self) -> None:
-        assert NON_THINKING_MODEL_OPTIONS["chat_template_kwargs"] == {"enable_thinking": False}
+        assert NON_THINKING_MODEL_OPTIONS["reasoning_effort"] == "none"
 
     def test_a_client_built_from_settings_carries_it(self) -> None:
         settings = Settings(ORACLE_MODEL_BASE_URL="http://192.0.2.10:1234/v1")
 
         client = LiveModelClient.from_settings(settings, request_options=NON_THINKING_MODEL_OPTIONS)
 
-        assert client.request_options["chat_template_kwargs"] == {"enable_thinking": False}
+        assert client.request_options["reasoning_effort"] == "none"
 
     def test_the_client_copies_it_rather_than_holding_the_shared_dict(self) -> None:
         """A per-call mutation must not retune every other caller's inference."""
@@ -244,3 +347,10 @@ class TestNonThinkingModelOptions:
         client.request_options["max_tokens"] = 1
 
         assert NON_THINKING_MODEL_OPTIONS["max_tokens"] != 1
+
+
+def test_nested_options_are_not_shared_between_clients() -> None:
+    client = LiveModelClient(base_url="http://example.test/v1", model="test", request_options=BACKFILL_MODEL_OPTIONS)
+    client.request_options["response_format"]["json_schema"]["name"] = "changed"
+    other = LiveModelClient(base_url="http://example.test/v1", model="test", request_options=BACKFILL_MODEL_OPTIONS)
+    assert other.request_options["response_format"]["json_schema"]["name"] == "replacement_line"

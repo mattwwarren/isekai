@@ -14,6 +14,13 @@ const ARENA_SCENE := "res://scenes/arena.tscn"
 ## measure from it (layout bounds, spawn-order regression, approach budget) need
 ## the calibration value, not the bootstrap wiring that used to carry it.
 const ENEMY_START_OFFSET := Vector2(256.0, 0.0)
+## `FloorSpawner.spawn_actor_id`'s id for the one hostile `make_hostile_spawn("room:1",
+## 0, 1, ...)` puts in `room:1`'s first entry and first index -- the fixture
+## `test_meditation.gd`, `test_floor_respawn.gd` and `test_neutral_ground.gd`
+## all build with that exact call. Hoisted here once the three had each
+## redefined it identically, so a mint-side format change is one constant to
+## fix rather than three fixtures to notice have gone stale.
+const ROOM_ONE_HOSTILE_ID := "enemy:room:1:0:0"
 
 
 static func make_player(actor_id: String = "player:test") -> PlayerActor:
@@ -131,6 +138,14 @@ static func make_hostile_spawn(
 ## fourth belongs here rather than beside them.
 static func find_checkpoint(arena: Arena) -> Checkpoint:
 	return arena.find_child("Checkpoint", true, false) as Checkpoint
+
+
+## The stairs up on the floor currently built into `arena`, or null on floor
+## zero, which has none (D-ASCENT). Sibling of `find_checkpoint`, and named
+## rather than matched: `"Stairs"` is the way down and a pattern that caught both
+## would answer the wrong question.
+static func find_stairs_up(arena: Arena) -> StairsUp:
+	return arena.find_child("StairsUp", true, false) as StairsUp
 
 
 ## The read+parse `test_contract_loader.gd` already does for its own fixtures,
@@ -509,7 +524,7 @@ class NetLoopback:
 		if port <= 0:
 			return null
 		var peer_id := client_api.get_unique_id()
-		server_arena.spawn_player(peer_id)
+		server_arena.floor_spawner.spawn_player(peer_id)
 		await pump_until(func() -> bool: return client_arena.actor_for_peer(peer_id) != null)
 		return client_arena.actor_for_peer(peer_id)
 

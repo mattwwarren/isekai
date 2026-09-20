@@ -85,7 +85,10 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 		await get_tree().process_frame
 		if not boss_spawned:
 			for child in _arena.actors.get_children():
-				if child is Actor and String((child as Actor).actor_id) == Arena.BOSS_ACTOR_ID:
+				if (
+					child is Actor
+					and String((child as Actor).actor_id) == FloorSpawner.BOSS_ACTOR_ID
+				):
 					boss_spawned = true
 					break
 		if not reached_stairs and _arena.floor_index == start_floor:

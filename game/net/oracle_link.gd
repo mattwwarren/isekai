@@ -2,8 +2,9 @@ extends Node
 
 ## The game's half of C1's link: events up, grants back down (RFC 0001 C1).
 ##
-## Only the authority ever opens one (D-AUTH) — a joining peer receives skills
-## by replication through `SkillLedger`, not over its own socket — and with no
+## Only the authority ever resolves an offer (D-AUTH) — a joining peer renders
+## its starting choice locally and receives the resulting skill through the
+## normal replicated ledger, not through the oracle socket — and with no
 ## `--oracle` there is no link at all, which is the offline sandbox.
 ##
 ## A dropped socket is the ordinary case, not an error: the oracle closes on an

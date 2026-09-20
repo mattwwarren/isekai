@@ -1,6 +1,10 @@
 class_name FloorTrigger
 extends Area2D
 
+const STAIR_MARKER_WIDTH := 96.0
+const STAIR_MARKER_HEIGHT := 64.0
+const STAIR_STEP_COUNT := 5
+
 ## The scaffolding `Checkpoint` and `Stairs` share: one tile of trigger, built in
 ## code, and a body-entered hop onto the next frame. Neither is authored as a
 ## `.tscn` — an `Area2D` with one collision shape and no exported knobs is
@@ -22,6 +26,63 @@ func _ready() -> void:
 	# explicitly rather than relying on Area2D's wall-only default.
 	collision_mask = PhysicsLayers.ACTOR_AND_WALL
 	body_entered.connect(_on_body_entered)
+
+
+## A trigger that moves the run needs a readable landmark as well as a collision
+## box. The floor is built from flat colour blocks, so a high-contrast plate and
+## stepped bars make the descent visible without an asset that can drift from the
+## generated geometry. Subclasses choose the direction and copy.
+func _build_stair_marker(
+	title: String, subtitle: String, accent: Color, narrows_downward: bool
+) -> void:
+	var frame := ColorRect.new()
+	frame.name = "StairMarker"
+	frame.position = Vector2(-STAIR_MARKER_WIDTH * 0.5 - 3.0, -STAIR_MARKER_HEIGHT * 0.5 - 3.0)
+	frame.size = Vector2(STAIR_MARKER_WIDTH + 6.0, STAIR_MARKER_HEIGHT + 6.0)
+	frame.color = Color(accent.r, accent.g, accent.b, 0.9)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(frame)
+
+	var plate := ColorRect.new()
+	plate.name = "Plate"
+	plate.position = Vector2(-STAIR_MARKER_WIDTH * 0.5, -STAIR_MARKER_HEIGHT * 0.5)
+	plate.size = Vector2(STAIR_MARKER_WIDTH, STAIR_MARKER_HEIGHT)
+	plate.color = Color(0.035, 0.045, 0.07, 0.97)
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(plate)
+
+	for index in STAIR_STEP_COUNT:
+		var progress := float(index) / float(STAIR_STEP_COUNT - 1)
+		var width := lerpf(72.0, 40.0, progress if narrows_downward else 1.0 - progress)
+		var step := ColorRect.new()
+		step.name = "Step%d" % index
+		step.position = Vector2(-width * 0.5, -22.0 + index * 10.0)
+		step.size = Vector2(width, 6.0)
+		step.color = accent
+		step.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(step)
+
+	var title_label := Label.new()
+	title_label.name = "Title"
+	title_label.position = Vector2(-110.0, -57.0)
+	title_label.size = Vector2(220.0, 20.0)
+	title_label.text = title
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_label.add_theme_font_size_override("font_size", 14)
+	title_label.add_theme_color_override("font_color", Color.WHITE)
+	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(title_label)
+
+	var subtitle_label := Label.new()
+	subtitle_label.name = "Subtitle"
+	subtitle_label.position = Vector2(-130.0, 34.0)
+	subtitle_label.size = Vector2(260.0, 18.0)
+	subtitle_label.text = subtitle
+	subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle_label.add_theme_font_size_override("font_size", 10)
+	subtitle_label.add_theme_color_override("font_color", accent)
+	subtitle_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(subtitle_label)
 
 
 ## Overridden by every subclass. Public and physics-free so a suite decides when

@@ -1,0 +1,33 @@
+{
+  "id": "chatcmpl-vg2toxl6ptgcgh7x9stpy",
+  "object": "chat.completion",
+  "created": 1789822285,
+  "model": "qwen3.8-27b@q3_k_xl",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "reasoning_content": "We need answer user's request. Need produce final JSON only no prose. Need understand task. User: \"Somebody who stood on this floor of \u7570\u4e16\u754c is dead, and somebody else has taken their place. Write the new one's single line.\n\n## Who died\n{\n  \"archetype\": \"ledger-keeper\",\n  \"killer\": \"enemy:room:4:3:0\",\n  \"name\": \"Oreni\",\n  \"room_kind\": \"entry\"\n}\n\n## Your answer\nReply with one JSON object and nothing else -- no prose, no code fence, no explanation.\nIt carries exactly one key: \"text\".\n\"text\" is at most 400 characters, is what this new body says for itself, and names the one who died.\nDo not invent a name, a room or numbers for the new body. Those are set for you.\"\n\nWe need output JSON object with text only. Need likely line from new occupant of floor? It says somebody stood on this floor of \u7570\u4e16\u754c is dead, and somebody else has taken their place. Write new one's single line. Who died: Oreni, ledger-keeper, killer enemy:room:4",
+        "tool_calls": []
+      },
+      "logprobs": null,
+      "finish_reason": "length"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 220,
+    "completion_tokens": 256,
+    "total_tokens": 476,
+    "completion_tokens_details": {
+      "reasoning_tokens": 256
+    }
+  },
+  "stats": {
+    "total_draft_tokens_count": 179,
+    "accepted_draft_tokens_count": 173,
+    "rejected_draft_tokens_count": 6
+  },
+  "system_fingerprint": "qwen3.8-27b@q3_k_xl"
+}

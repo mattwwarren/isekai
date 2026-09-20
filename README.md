@@ -11,13 +11,14 @@ Social verbs are combat verbs, so the game is beatable without a strike.
 
 ## The opening
 
-A launch that has somebody to ask starts on two silent-film cards — *There is
-but one truth. Death is infinite and impermanent.* / *We become one to vanquish
-evil. What we do from now on is entirely our own.* — and then asks for the
-**First Loan**: one leaning (the shape of the body the dead lend you) and one
-borrowed rite (a named figure that is not yours yet). Any press moves a card on;
-the loan is answered with `1`–`6` twice, and `Backspace` goes back to the first
-half.
+A listen host that has somebody to ask starts on two silent-film cards — *There
+is but one truth. Death is infinite and impermanent.* / *We become one to
+vanquish evil. What we do from now on is entirely our own.* — and then asks for
+the **First Loan**. Every player body gets its own loan: one leaning (the shape
+of the body the dead lend you) and one borrowed rite (a named figure that is
+not yours yet). A joining client receives the choice after it connects; it does
+not replay the opening cards. Any press moves a card on; the loan is answered
+with `1`–`6` twice, and `Backspace` goes back to the first half.
 
 The leaning spends the first level of an ordinary run upgrade, so the starting
 boost and every later level-up use one vocabulary. The borrowed rite is granted
@@ -28,9 +29,10 @@ reaches its authored strength once you have. See
 of that means, [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md) for why it
 works this way, and `contract/origins/shipped.json` for the offer itself.
 
-Add `--skip-intro` to launch straight into the run. A scripted launch — any
-`--bot=`, `--server`, or a tool driver — is never asked, because it has nobody
-to answer with.
+Add `--skip-intro` to launch straight into the run. A scripted local body — a
+`--bot=`, tool driver, or the server process itself — is never asked, because it
+has nobody to answer with. A headless `--server` still arms the per-player loan
+for clients that join it; `--skip-intro` disables that too.
 
 ## The controls
 
@@ -48,20 +50,33 @@ to answer with.
 - **T** — near a named NPC, open its conversation; during a hostile turn, open
   the readable battle action panel and choose a social verb by name
 - **Tab** — warp menu
-- **Touchscreen** — virtual stick and action buttons; use `--touch` on a desktop
-  to preview the mobile controls
+- **Touchscreen** — virtual D-pad and action buttons; hold a direction during
+  exploration, or tap a direction for one board step in combat. Use `--touch`
+  on a desktop to preview the mobile controls.
 
 Battle is turn-based: once a hostile enters a targeted-verb range, its tell waits
 for your decision, and movement advances one board step per turn. The player-
 facing build has no real-time combat. Point-and-click applies to the action panel
-for desktop; on touch devices, the virtual stick and named action/social buttons
-use the same turn resolver. Target selection remains nearest-target based while
-the rules are being tuned.
+for desktop; on touch devices, exploration and combat share the same four-way
+D-pad, while combat adds named action/social buttons. Target selection remains
+nearest-target based while the rules are being tuned. The exact mobile and
+late-join smoke contract is in
+[docs/playtests/2026-09-19-touch-network.md](docs/playtests/2026-09-19-touch-network.md).
 
 With the live Oracle connected, walk up to either named NPC and press **T**, type
 a line, and press Enter. The Oracle supplies the NPC's next line and keeps the
-transcript for the next turn. Conversation requests use Qwen's non-thinking
-settings so a short line does not wait for an unnecessary chain of thought.
+transcript for the next turn. Conversation, replacement-NPC and skill requests use
+`reasoning_effort: none`, verified against LM Studio with Qwen and Gemma. NPC
+prompts include system instructions and world context; replacement dialogue also
+uses a JSON schema. Skill invention, evolution, teaching and offers use a shared
+output schema derived from the engine contract, with a 512-token completion
+budget. Names, flavor and valid effect combinations remain open to invention;
+the engine still checks clamps, power budget and balance before granting a skill.
+See the [NPC evaluation](docs/evaluations/2026-09-19-llm.md) and
+[skill schema evaluation](docs/evaluations/2026-09-19-skill-schema.md)
+for timings, captures and the limits of the model comparison. The reusable
+[evaluation rubric](docs/evaluations/README.md) explains which claims require
+mechanical validation, balance checks, or human transcript review.
 LM Studio requires the exact model identifier shown by its `/v1/models` endpoint;
 for example, this machine's quantized model has used:
 
@@ -87,8 +102,8 @@ Add `--touch` after the `--` separator to show the mobile controls on a desktop:
 godot --path game -- --touch
 ```
 
-When touch mode is active during a turn-based fight, its buttons replace the
-readable action panel and still use the same local input-action poll.
+When touch mode is active during a turn-based fight, the step pad and named
+buttons replace the readable action panel while using the same turn resolver.
 
 The legacy `--realtime` switch remains only for internal regression harnesses; it
 is not a supported player mode.
@@ -195,14 +210,20 @@ package. The player-facing combat mode in both exports is turn-based.
 
 The Android preset is intentionally export-only, using the prebuilt APK
 template, arm64, landscape, the Godot 4.7.2 default minimum SDK, and Internet
-permission. Set the Android-only project-setting override before exporting so a
-phone can join a LAN or WireGuard host without a command line:
+permission. For a LAN or WireGuard playtest, set the Android-only
+project-setting override in a temporary working change before exporting so a
+phone can join without a command line:
 
 ```
 [isekai]
 default_connect_host.android="192.168.1.50"
 default_connect_port.android=7777
 ```
+
+Replace the example address with the host's current reachable address. Do not
+commit a personal address: restore the empty setting after exporting. The
+complete host, firewall, APK, and evidence procedure is in
+[the touch/network playtest runbook](docs/playtests/README.md).
 
 Android export also needs a compatible Java SDK and Android SDK with
 `platform-tools` and `build-tools` configured in Godot's Editor Settings; the
@@ -216,13 +237,23 @@ Godot Android debug template are installed, export a debug APK with the helper:
 scripts/export-android.sh debug builds/isekai-debug.apk
 ```
 
+The helper reads the SDK and Java locations from `ANDROID_SDK_ROOT` (or
+`ANDROID_HOME`) and `JAVA_HOME`. For a shell where they are not already set:
+
+```
+ANDROID_SDK_ROOT=/path/to/android-sdk JAVA_HOME=/path/to/jdk \
+  scripts/export-android.sh debug builds/isekai-debug.apk
+```
+
 The helper validates `ANDROID_SDK_ROOT` (or `ANDROID_HOME`), `JAVA_HOME`,
 `adb`, and `apksigner`, then creates a cache-local debug keystore if one is not
 already present. No keystore or signing credential belongs in the repo. The
 default location is under the user cache directory so repeated local exports
 can update an installed client; set `GODOT_ANDROID_KEYSTORE_DEBUG_PATH` and
-`GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD` to choose another keystore. CI runs the
-game tests only. The separate [`Release builds` workflow](.github/workflows/release.yml)
+`GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD` to choose another keystore. If its
+alias is not `androiddebugkey`, also set
+`GODOT_ANDROID_KEYSTORE_DEBUG_USER`. CI runs the game tests only. The separate
+[`Release builds` workflow](.github/workflows/release.yml)
 runs on `v*` tags or manual dispatch and uploads desktop binaries plus an arm64
 Android debug APK for a playtest device.
 
@@ -301,8 +332,9 @@ HOST_PORT=5433 scripts/loop-test.sh
 - `game/` — Godot 4.7 project: the real-time simulation, server-authoritative
   from the first commit.
 - `viewer/` — the browser skill-tree viewer.
-- `docs/rfcs/` — the design. Start with
-  [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md); its
-  `## Resolved decisions` are the contract.
-- [ARCHITECTURE.md](ARCHITECTURE.md) — every one of those decisions restated as
-  a one-paragraph principle, which is the faster read.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — the contract: every standing decision as
+  a one-paragraph principle, whether it came from an RFC or was recorded
+  directly from a ticket or a playtest.
+- `docs/rfcs/` — the design, and the full rationale behind the decisions that
+  came from one. Start with
+  [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md).

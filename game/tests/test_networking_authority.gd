@@ -12,12 +12,14 @@ var _net: TestSupport.NetLoopback
 
 func before_test() -> void:
 	EventSink.clear()
+	SkillLedger.clear()
 	_net = TestSupport.NetLoopback.new(get_tree())
 
 
 func after_test() -> void:
 	_net.teardown()
 	EventSink.clear()
+	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
 
 
@@ -35,17 +37,138 @@ func test_a_client_connects_over_enet_loopback() -> void:
 	)
 
 
+func test_a_joining_player_receives_and_answers_a_starting_skill_choice() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.run_state.start_run(4246, false, true)
+	var server_player := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var client_player := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	await _net.pump_until(
+		func() -> bool:
+			var screen := client_player._origin_screen()
+			return screen != null and screen.is_open()
+	)
+	var screen := client_player._origin_screen()
+	assert_object(screen).is_not_null()
+	if screen == null or server_player == null:
+		return
+	assert_bool(_net.server_arena.run_state._origin_pending_for(server_player)).is_true()
+	assert_bool(screen.choose("leaning:swift")).is_true()
+	assert_bool(screen.choose("skill:loan:borrowed-step")).is_true()
+	await _net.pump_until(
+		func() -> bool: return SkillLedger.skills_for(server_player.actor_id).size() == 1
+	)
+	assert_array(SkillLedger.skills_for(server_player.actor_id)).has_size(1)
+	assert_bool(_net.server_arena.run_state._origin_pending_for(server_player)).is_false()
+	await _net.pump_until(func() -> bool: return not screen.is_open())
+	assert_bool(screen.is_open()).is_false()
+
+
 func test_the_server_spawns_an_actor_the_client_can_see() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
-	_net.server_arena.spawn_player(peer_id)
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	(
 		assert_object(_net.client_arena.actor_for_peer(peer_id))
 		. override_failure_message("the spawn never replicated to the client")
 		. is_not_null()
 	)
+
+
+func test_the_server_floor_hostile_replicates_to_a_remote_client() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	floor_doc["events"] = []
+	_net.server_arena.build_floor(floor_doc)
+
+	var hostile_id := "enemy:room:1:0:0"
+	await _net.pump_until(func() -> bool: return _net.server_arena.actor_for_id(hostile_id) != null)
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_id(hostile_id) != null)
+	var client_hostile := _net.client_arena.actor_for_id(hostile_id)
+	assert_object(client_hostile).is_not_null()
+	if client_hostile == null:
+		return
+	assert_bool(client_hostile is EnemySquare).is_true()
+	assert_str(client_hostile.disposition_kind()).is_equal(Actor.DISPOSITION_HOSTILE)
+
+
+func test_a_client_joining_after_startup_receives_the_existing_floor_roster() -> void:
+	# This is the real launch order: the listen server has already built floor 0
+	# and dispatched its roster before the remote peer connects. A normal
+	# `connect_peers()` test builds the floor after both peers exist and therefore
+	# cannot catch a late-join spawn snapshot regression.
+	_net.server_peer = ENetMultiplayerPeer.new()
+	assert_int(_net.server_peer.create_server(0, 4)).is_equal(OK)
+	var port := _net.server_peer.host.get_local_port()
+	_net.server_api.multiplayer_peer = _net.server_peer
+
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	floor_doc["events"] = []
+	_net.server_arena.build_floor(floor_doc)
+
+	_net.client_peer = ENetMultiplayerPeer.new()
+	assert_int(_net.client_peer.create_client("127.0.0.1", port)).is_equal(OK)
+	_net.client_api.multiplayer_peer = _net.client_peer
+	await _net.pump_until(
+		func() -> bool:
+			return _net.client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
+	_net.server_arena.sync_floor_to_peer(peer_id)
+
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				_net.client_arena.actor_for_id("enemy:room:1:0:0") != null
+				and _net.client_arena.actor_for_id("npc:room:0:1:0") != null
+			)
+	)
+	assert_object(_net.client_arena.actor_for_id("enemy:room:1:0:0")).is_not_null()
+	assert_object(_net.client_arena.actor_for_id("npc:room:0:1:0")).is_not_null()
+
+
+func test_a_delayed_initial_floor_document_does_not_delete_a_preloaded_roster() -> void:
+	# Simulate the packet ordering that can happen during a real late join:
+	# MultiplayerSpawner's existing actors arrive before the floor RPC.
+	_net.server_peer = ENetMultiplayerPeer.new()
+	assert_int(_net.server_peer.create_server(0, 4)).is_equal(OK)
+	var port := _net.server_peer.host.get_local_port()
+	_net.server_api.multiplayer_peer = _net.server_peer
+
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	floor_doc["events"] = []
+	_net.server_arena.build_floor(floor_doc)
+
+	_net.client_peer = ENetMultiplayerPeer.new()
+	assert_int(_net.client_peer.create_client("127.0.0.1", port)).is_equal(OK)
+	_net.client_api.multiplayer_peer = _net.client_peer
+	await _net.pump_until(
+		func() -> bool:
+			return _net.client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				_net.client_arena.actor_for_id("enemy:room:1:0:0") != null
+				and _net.client_arena.actor_for_id("npc:room:0:1:0") != null
+			)
+	)
+
+	# Deliver the document only after the roster is already in the client tree.
+	_net.client_arena.build_floor(floor_doc)
+	assert_object(_net.client_arena.actor_for_id("enemy:room:1:0:0")).is_not_null()
+	assert_object(_net.client_arena.actor_for_id("npc:room:0:1:0")).is_not_null()
 
 
 func test_the_server_floor_document_reaches_a_remote_client_before_play_starts() -> void:
@@ -72,7 +195,7 @@ func test_the_server_floor_document_reaches_a_remote_client_before_play_starts()
 		. is_equal(String(floor_doc.get("id", "")))
 	)
 
-	_net.server_arena.spawn_player(peer_id)
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var client_player := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	assert_object(client_player).is_not_null()
@@ -84,12 +207,37 @@ func test_the_server_floor_document_reaches_a_remote_client_before_play_starts()
 	)
 
 
+func test_floor_clear_state_reaches_a_remote_stairs_marker() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	floor_doc["spawns"] = []
+	floor_doc["events"] = []
+	_net.server_arena.build_floor(floor_doc)
+
+	await _net.pump_until(func() -> bool: return _net.server_arena.is_floor_cleared())
+	await _net.pump_until(func() -> bool: return _net.client_arena.is_floor_loaded())
+	await _net.pump_until(
+		func() -> bool:
+			var stairs := _net.client_arena.find_child("Stairs", true, false) as Stairs
+			var subtitle := stairs.get_node_or_null("Subtitle") as Label if stairs != null else null
+			return subtitle != null and subtitle.text == "STEP HERE TO DESCEND"
+	)
+	var client_stairs := _net.client_arena.find_child("Stairs", true, false) as Stairs
+	assert_object(client_stairs).is_not_null()
+	if client_stairs == null:
+		return
+	assert_str((client_stairs.get_node("Subtitle") as Label).text).is_equal("STEP HERE TO DESCEND")
+
+
 func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.run_state.start_run(4242)
-	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var event := {
 		"id": "event:remote:shop",
@@ -141,7 +289,7 @@ func test_a_non_miniboss_event_waits_for_a_hostile_room_to_clear() -> void:
 		}
 	]
 	_net.server_arena.build_floor(doc)
-	var server_actor := _net.server_arena.spawn_player(1) as PlayerActor
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
 	var event: Dictionary = doc["events"][0]
 
 	assert_bool(_net.server_arena.activate_run_event(event, server_actor)).is_false()
@@ -152,7 +300,7 @@ func test_a_remote_event_is_cancelled_when_the_server_rebuilds_the_floor() -> vo
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.run_state.start_run(4244)
-	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var event := {
 		"id": "event:remote:cancelled",
@@ -184,7 +332,7 @@ func test_a_remote_event_request_after_server_cancellation_closes_the_screen() -
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.run_state.start_run(4245)
-	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var event := {
 		"id": "event:remote:invalidated",
@@ -217,7 +365,7 @@ func test_a_remote_player_chooses_rebirth_instead_of_receiving_an_automatic_scar
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.run_state.start_run(5252)
-	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
 	_net.server_arena.game_over.handle_death(server_actor)
@@ -246,7 +394,7 @@ func test_game_over_state_reaches_a_remote_player() -> void:
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.run_state.start_run(5253)
-	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 
@@ -275,7 +423,7 @@ func test_an_authoritative_move_replicates_from_the_owning_peer() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
-	_net.server_arena.spawn_player(peer_id)
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
 	var client_actor: Actor = _net.client_arena.actor_for_peer(peer_id)
@@ -314,7 +462,7 @@ func test_a_non_host_peers_own_body_is_its_own_movement_authority() -> void:
 	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
 	_net.server_arena.build_floor(floor_doc)
 	_net.client_arena.build_floor(floor_doc)
-	_net.server_arena.spawn_player(peer_id)
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
 	var server_actor: Actor = _net.server_arena.actor_for_peer(peer_id)
@@ -360,7 +508,7 @@ func test_server_owned_state_replicates_to_the_client() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
-	_net.server_arena.spawn_player(peer_id)
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
 	var server_actor: Actor = _net.server_arena.actor_for_peer(peer_id)
@@ -402,7 +550,7 @@ func test_a_costed_verb_replicates_mana_to_the_client() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
-	_net.server_arena.spawn_player(peer_id)
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
 	var server_actor: Actor = _net.server_arena.actor_for_peer(peer_id)
@@ -448,7 +596,7 @@ func test_a_failed_red_roll_replicates_its_exhaustion_to_the_client() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
-	_net.server_arena.spawn_player(peer_id)
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
 	var server_actor: Actor = _net.server_arena.actor_for_peer(peer_id)
@@ -485,7 +633,7 @@ func test_a_stamped_backlash_replicates_to_the_client() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
-	_net.server_arena.spawn_player(peer_id)
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
 	var server_actor: Actor = _net.server_arena.actor_for_peer(peer_id)
@@ -510,7 +658,7 @@ func test_a_refresh_carrying_vitals_raises_maximums_on_every_peer() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
-	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	var expected_hp_max := server_actor.hp_max + 12.5
@@ -555,7 +703,7 @@ func test_a_lowered_refresh_after_decay_clamps_current_on_every_peer() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
-	var server_actor := _net.server_arena.spawn_player(peer_id) as PlayerActor
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	var hp_max_start := server_actor.hp_max

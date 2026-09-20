@@ -221,6 +221,84 @@ something you did rather than something you were handed.
 
 ---
 
+## Breath, the red, and quiet ground
+
+RFC 0004 gave the descent a curve and a cost, and none of it had been said in
+the world's voice. This section says it, under the same rule as the rest of the
+page: every sentence names a mechanic that exists, and nothing here is a new
+power, place, or side.
+
+**Breath.** A body below has so much breath. Doing any of the Thirteen to
+someone who can answer spends it, and nothing gives it back but stopping. The
+screen calls this mana (D-MANA) and should go on calling it that — the world
+speaks on the card, the game speaks on the screen (D-CARD). *Breath* is the word
+for a Rite's flavor, a persona's line, or a card: it is already how this page
+tells the living from the dead, since a standing is anyone still drawing it.
+
+**A body grows by what it has been through.** Nobody below is handed a larger
+body. One that has been hit and kept moving holds more; one that has broken
+wills and had its own leaned on holds more of that (D-VITALS). There is no sheet
+where this is written down, and no persona should talk as if there were. The
+bars are the only account.
+
+**The red.** Out of breath is not out of moves. A body can still reach for any
+of the Thirteen with nothing left (D-RED), and sometimes the reach lands. What it
+is reaching with is not its own. The Chorus can watch, name, and pay, and cannot
+act — so whatever moves an emptied body, it is not the Chorus. The only other
+thing below that moves bodies is the Rote.
+
+That is what the surge is (D-EXHAUST's dark energy): strength that arrives when
+a body has none, from the one thing in the Descent that wants to be inside every
+body. And it is what a **backlash** is (D-BACKLASH). The hands go where they were
+not sent; the wrong one of the Thirteen comes out; the aim walks. For a few
+turns the body moves in a shape that is not its own, which is the exact
+definition of the Rote this page already gave: *a body that moves in the Rote's
+shape is the Rote, wearing someone.* A backlash is that, briefly, and it ends.
+The Chorus lends and wants it outgrown; the Rote lends and wants it kept.
+
+**Exhaustion** is what going into the red leaves behind (D-EXHAUST). It does not
+lift by waiting and it has no clean steps: first the floor tilts, then the odds
+turn, then the surges start, then the body itself starts to pay. There is a
+worse thing below that, which the engine has reserved and this page does not
+name before it exists.
+
+**Quiet ground.** Breath comes back only where nothing hostile stands: above the
+first stair, and on any floor whose hollows are all down or talked round
+(D-MEDITATE). Sitting there is all meditation is. Nobody restores the body — the
+Chorus cannot act — it stops, and its breath returns, and what the red left in
+it drains off. A checkpoint is still only *crowded*; it puts a body back together
+after a death and does nothing for one that is merely spent.
+
+**A floor does not stay quiet.** Leave one and, after a while, it stands again
+(D-ASCENT). The Descent refills itself out of its own memory — that sentence was
+already here for personas, and it holds for hollows. The stairs go up as well as
+down, and going up is not a retreat the world remarks on; it is walking.
+
+**Depth is grip.** The Chorus tells the Rote's hold on a floor by how alike its
+hollows are. Near the top the hold is loose: hollows fall in a few blows and hit
+like people who have forgotten how (D-FODDER). It tightens on the way down, and
+at every tenth floor there is a body the Rote holds all the way through
+(D-CADENCE), and sometimes a lesser one on the fives between. Such a body gets its name
+the way a floor does, from the Chorus's account of what it did — never a title.
+No lords, no kings, no wardens.
+
+**The turn has no fiction, on purpose.** The tell that waits for an answer
+(D-TURN) is the screen speaking, not the world. Nothing Chorus-voiced should
+explain it, excuse it, or mention it.
+
+> The one interpretive claim in this section is that the red is the Rote's and
+> not a neutral reserve. It is here because the mechanic already had the
+> antagonist's signature — a backlash literally moves the player's body in a
+> shape they did not choose — and because the alternative, a second unexplained
+> source of power, *would* be new cosmology (D-WAR). Like everything on this
+> page it gates nothing (D-LORE): no prompt may require a model to say so.
+
+Not yet given a word, deliberately: luck and the other attributes (D-ATTR), and
+the catastrophe. A mechanic is better unspoken than spoken for badly; add the
+word when a screen or a prompt first needs it.
+
+---
+
 ## Reserved ground: the shared world
 
 Nothing in this section is implemented and nothing in it should be built from
@@ -281,6 +359,13 @@ than a standing can would be the line worth refusing.
   person knows is drawn from what actually happened there. The Descent refills
   itself out of its own memory, which is why a floor's people talk about that
   floor's events.
+- **Breath** — what the Thirteen cost in a fight. The screen's word is mana; the
+  world's word is breath. Never "energy," never "power," never "stamina."
+- **The red** — acting with no breath left. The engine's word and the world's
+  are the same here, and it is the only place they are.
+- **Quiet ground** — anywhere nothing hostile stands: above the first stair, or
+  a floor whose hollows are all down or talked round. The engine says neutral
+  ground. Not "safe": a quiet floor fills again.
 - **A rumor** — something a standing knows about this place and can be talked or
   frightened out of. A rumor is an object rather than a line of dialogue because
   it is meant to travel further than one conversation one day. Nothing travels

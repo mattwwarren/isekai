@@ -36,7 +36,13 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
 from isekai_oracle.domain.credit import attribute_means
-from isekai_oracle.invention.client import LiveModelClient, ModelClient, RecordedModelClient, prompt_key
+from isekai_oracle.invention.client import (
+    LiveModelClient,
+    ModelClient,
+    ModelOutputError,
+    RecordedModelClient,
+    prompt_key,
+)
 from isekai_oracle.invention.model_calls import (
     MALFORMED_RETRY_ROUNDS,
     CallProvenance,
@@ -558,6 +564,8 @@ async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | N
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             return await client.complete(prompt), attempt, None
+        except ModelOutputError as exc:
+            return None, attempt, exc
         # Broad on purpose: every way a transport can fail is retryable, and
         # narrowing this to httpx's hierarchy would make the retry policy a
         # property of whichever client happens to be installed.

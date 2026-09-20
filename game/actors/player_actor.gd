@@ -29,33 +29,6 @@ const TURN_MOVE_STEP_PX := 32.0
 ## Whose square this is has to be legible at a glance, so the player's fill is
 ## an identity rather than a disposition reading like every other body's.
 const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
-const CAMERA_SMOOTHING_SPEED := 60.0
-## How much of the viewport's width the current room is framed to cover.
-const ROOM_FILL_FRACTION := 0.8
-## A room-sized camera is useful once rooms become larger than the viewport, but
-## the opening rooms are intentionally small. Without these bounds a 6x6 entry
-## room magnifies to nearly 5x and hides the adjacent approach that can carry a
-## hostile. Keep at least a normal 1:1 view while exploring, and never zoom so
-## far out that a large room becomes unreadable.
-const CAMERA_MIN_ZOOM := 0.75
-const CAMERA_MAX_ZOOM := 1.0
-## Let the camera begin following a doorway before the body crosses the room's
-## exact edge. The corridor is three tiles wide, so half its width gives the
-## player room to step through without the room clamp pinning the view behind
-## them for one frame.
-const CAMERA_ROOM_LIMIT_MARGIN_PX := Arena.TILE_PX * 1.5
-## Reset the eased target before the body reaches the literal screen edge. A
-## few pixels of slack covers a physics/network correction between the physics
-## and rendered frames without making ordinary movement look unsmoothed.
-const CAMERA_BODY_SCREEN_MARGIN_PX := 4.0
-## How far ahead of the body the view sits, as a share of the viewport — so what
-## the player is walking into is on screen before they reach it.
-const CAMERA_LEAD_FACTOR := 0.08
-## The lead vector's own ease, independent of `CAMERA_SMOOTHING_SPEED`'s outer
-## camera-position ease. A facing flip during a strike aim is instant, but the
-## lead it could otherwise put on screen is not — this is what keeps that flip
-## from reading as a jolt while the player is still moving.
-const CAMERA_LEAD_EASE_SECONDS := 0.25
 ## How far the body has to have moved from where it fell before the respawn
 ## counts as having happened. Keyed off position drift rather than off `is_dead`
 ## directly: a cross-floor respawn clears `is_dead` while the new floor is still
@@ -109,6 +82,7 @@ var _decay_seq_seen := 0
 var _death_beat_holding := false
 var _death_spot := Vector2.ZERO
 var _game_over_seen := false
+var _run_state_requested := false
 ## What the last vitals frame this body applied was worth. See `apply_vitals`.
 var _applied_vitals_hp_bonus := 0.0
 var _applied_vitals_will_bonus := 0.0
@@ -151,6 +125,17 @@ func _physics_process(_delta: float) -> void:
 		_reconcile()
 		return
 	var arena := Arena.containing(self)
+	if (
+		arena != null
+		and not arena.is_multiplayer_authority()
+		and not _run_state_requested
+		and _has_active_multiplayer_peer()
+	):
+		_run_state_requested = true
+		arena.run_state._request_run_state.rpc_id(1)
+	if arena != null:
+		arena.run_state._apply_pending_snapshot_for(self)
+	_ensure_origin_flow()
 	_watch_game_over()
 	_watch_origin_abandoned()
 	_watch_decay_debt()
@@ -224,49 +209,6 @@ func _physics_process(_delta: float) -> void:
 	_predicted_position = position
 
 
-## The zoom that frames a room `room_width_px` across so it covers
-## `fill_fraction` of the viewport's width. Godot 4's `Camera2D.zoom` magnifies —
-## a world span of W draws W * zoom pixels wide — so a larger room resolves to a
-## *smaller* zoom, which is what makes "the current room fills the view" hold
-## across floor sizes rather than only at B1's.
-static func zoom_for_room_width(
-	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
-) -> float:
-	return fill_fraction * viewport_width_px / room_width_px
-
-
-## The raw room-fit rule is still useful as a design measurement, but it cannot
-## be the live exploration rule: small entry rooms would make the player blind
-## to the next approach. The bounded value is what the camera actually uses.
-static func bounded_zoom_for_room_width(
-	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
-) -> float:
-	return clampf(
-		zoom_for_room_width(room_width_px, viewport_width_px, fill_fraction),
-		CAMERA_MIN_ZOOM,
-		CAMERA_MAX_ZOOM
-	)
-
-
-## How far off centre the view sits, in world units. The lead is stated as a
-## share of the *viewport*, which is a screen measurement, so it divides by the
-## zoom on the way into world space — otherwise the same constant would read as a
-## different fraction of the screen on every floor size. Per-axis rather than one
-## scalar, so a body moving south leads by a share of the viewport's height.
-static func camera_lead_offset(
-	direction: Vector2, viewport_size: Vector2, zoom: Vector2, lead_factor := CAMERA_LEAD_FACTOR
-) -> Vector2:
-	return direction * viewport_size * lead_factor / zoom
-
-
-## The direction the camera should lead toward. Driven by movement rather than
-## `facing_direction`: facing flips instantly (a strike aim flips it), which
-## would jolt the camera on every aim if the lead followed it, while a
-## stationary player gets no lead at all.
-static func camera_lead_direction_for_velocity(velocity: Vector2) -> Vector2:
-	return Vector2.ZERO if velocity.is_zero_approx() else velocity.normalized()
-
-
 ## Which wedge an aim vector selects, or "" for none. Dominant axis wins, and a
 ## dead heat between them resolves vertical — so a perfect diagonal still lands
 ## on exactly one wedge rather than on whichever comparison happened to run
@@ -283,7 +225,7 @@ func is_local_player() -> bool:
 	# A headless offline run has no ENet peer, but it still has one authoritative
 	# player. Treat that body as local so the same movement, overlays and camera
 	# path are exercised by the sandbox and by the networked listen server.
-	if not multiplayer.has_multiplayer_peer():
+	if not _has_active_multiplayer_peer():
 		return is_multiplayer_authority()
 	return multiplayer.get_unique_id() == owner_peer_id
 
@@ -298,7 +240,7 @@ func body_color() -> Color:
 ## death is, and `VerbController._target_for()` refuses the two aim shapes that
 ## name a target without searching.
 ## A body whose run has not begun is not in the fight yet. Read off the
-## authority-owned `RunState.origin_pending` rather than off the local screens,
+## authority-owned per-body origin state rather than off the local screens,
 ## so every peer answers this the same way -- `EnemySquare.prepare_turn_attack`,
 ## `TurnBasedCombat.is_combat_for` and `VerbController`'s aim filter all ask it,
 ## and a frozen body inside an aggro radius would otherwise be hit by an enemy
@@ -309,7 +251,7 @@ func is_targetable() -> bool:
 
 func _run_not_begun() -> bool:
 	var arena := Arena.containing(self)
-	return arena != null and arena.run_state.origin_pending
+	return arena != null and arena.run_state._origin_pending_for(self)
 
 
 ## A player's corpse remains for the death beat and stands back up, so it does
@@ -358,36 +300,6 @@ func apply_vitals(vitals: Dictionary) -> void:
 	hp = minf(hp, hp_max)
 	will = minf(will, will_max)
 	mana_component.current = minf(mana_component.current, mana_component.mana_params.max_mana)
-
-
-## Camera2D behaves undefinedly when a room's limits are smaller than the
-## visible world. Small entry rooms still use the normal exploration zoom, so
-## give their limits a viewport-sized envelope on each side of the room. This
-## keeps the room visible while still letting the camera follow a player to a
-## wall; an envelope centred on the room would pin the camera there and make a
-## corner walk look like the player left the floor.
-##
-## The floor bounds are deliberately not used to clamp that envelope. A live
-## floor can be wider than the viewport while its entry room still sits at the
-## floor edge. Clamping the viewport to the floor in that case moves the camera
-## away from the player before the player has moved, which looks exactly like a
-## zero-input launch into the void. Showing a little edge void is preferable to
-## losing the local body from the screen.
-static func camera_limit_rect(room: Rect2, viewport_size: Vector2, zoom: Vector2) -> Rect2:
-	var margin := Vector2.ONE * CAMERA_ROOM_LIMIT_MARGIN_PX
-	var minimum_half_view := viewport_size * 0.5 / zoom
-	var minimum_span := minimum_half_view * 2.0
-	var min_corner := room.position - margin
-	var max_corner := room.end + margin
-	for axis in 2:
-		var room_span := max_corner[axis] - min_corner[axis]
-		if room_span < minimum_span[axis]:
-			# Let the camera centre travel across the whole room envelope. This
-			# deliberately permits edge void so a body at the entry room's edge is
-			# still visible on a floor wider than the viewport.
-			min_corner[axis] = room.position[axis] - margin[axis] - minimum_half_view[axis]
-			max_corner[axis] = room.end[axis] + margin[axis] + minimum_half_view[axis]
-	return Rect2(min_corner, max_corner - min_corner)
 
 
 ## Same reasoning as the camera above, for the same reason: a reveal that rode
@@ -464,21 +376,23 @@ func _attach_game_over_screen() -> void:
 	add_child(layer)
 
 
-## The opening cards and the First Loan, in that order and only once per run.
-## `RunState.origin_pending` is the only thing that says the loan is still owed,
-## so a body that joins a run already under way gets neither surface — and
-## neither does a launch that never armed one (a bot, a capture driver, a
-## headless server, or `--skip-intro`).
-##
-## Authority-only: the loan is a durable run decision (D-AUTH), and a client
-## that cannot commit the answer must not be shown the question.
+## The authority's local body gets the opening cards and the First Loan. A
+## joining body gets the same First Loan directly once the authoritative
+## per-body pending bit reaches it. The client renders and requests; the
+## authority commits the answer.
 ##
 ## On its own high `CanvasLayer` for the reason the game-over screen is on one:
 ## the run has not started yet, so nothing underneath may be reachable. The
 ## intro is added after the screen so the cards draw over it while they play.
 func _attach_origin_flow() -> void:
 	var arena := Arena.containing(self)
-	if arena == null or not arena.is_multiplayer_authority() or not arena.run_state.origin_pending:
+	if (
+		arena == null
+		or not is_local_player()
+		or (not arena.is_multiplayer_authority() and not _has_remote_origin_transport())
+		or not arena.run_state._origin_pending_for(self)
+		or get_node_or_null("OriginLayer") != null
+	):
 		return
 	var layer := CanvasLayer.new()
 	layer.name = "OriginLayer"
@@ -488,12 +402,38 @@ func _attach_origin_flow() -> void:
 	screen.arena = arena
 	screen.player = self
 	layer.add_child(screen)
-	var intro := IntroSequence.new()
-	intro.name = "IntroSequence"
-	intro.finished.connect(_on_intro_finished)
-	layer.add_child(intro)
 	add_child(layer)
-	intro.play()
+	if arena.is_multiplayer_authority():
+		var intro := IntroSequence.new()
+		intro.name = "IntroSequence"
+		intro.finished.connect(_on_intro_finished)
+		layer.add_child(intro)
+		intro.play()
+	else:
+		screen.open(self)
+
+
+func _ensure_origin_flow() -> void:
+	var arena := Arena.containing(self)
+	if (
+		arena == null
+		or not is_local_player()
+		or (not arena.is_multiplayer_authority() and not _has_remote_origin_transport())
+		or not arena.run_state._origin_pending_for(self)
+		or get_node_or_null("OriginLayer") != null
+	):
+		return
+	_attach_origin_flow()
+
+
+func _has_remote_origin_transport() -> bool:
+	if not multiplayer.has_multiplayer_peer():
+		return false
+	var peer := multiplayer.multiplayer_peer
+	return (
+		peer is ENetMultiplayerPeer
+		and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	)
 
 
 func _on_intro_finished() -> void:
@@ -520,7 +460,7 @@ func _watch_origin_abandoned() -> void:
 		screen.close()
 	var arena := Arena.containing(self)
 	if arena != null and arena.is_multiplayer_authority():
-		arena.run_state.forgo_origin()
+		arena.run_state._forgo_origin_for(self)
 
 
 func _attach_run_event_screen() -> void:
@@ -762,7 +702,12 @@ func _watch_decay_debt() -> void:
 
 
 func _on_distribution_ready(distribution: Dictionary) -> void:
-	submit_decay.rpc_id(1, distribution)
+	if _has_active_multiplayer_peer():
+		submit_decay.rpc_id(1, distribution)
+	else:
+		# The offline sandbox has no RPC transport, but the authority still owns
+		# the same validation and oracle handoff path.
+		submit_decay(distribution)
 
 
 ## The answer travels to the authority the same way a verb request does, and
@@ -835,11 +780,9 @@ func _poll_turn_move() -> bool:
 	if _turn_move_held:
 		return false
 	_turn_move_held = true
-	facing_direction = direction.normalized()
-	movement_component.turn_step(direction, TURN_MOVE_STEP_PX)
 	var arena := Arena.containing(self)
 	if arena != null:
-		arena.turn_controller.player_move_resolved(self)
+		arena.turn_controller.request_player_move_step(self, direction)
 	return true
 
 
@@ -852,7 +795,7 @@ func request_battle_action(verb: String, target: Actor = null) -> void:
 			return
 	var aim := {}
 	if VerbController.TARGETED_VERBS.has(verb):
-		if multiplayer.has_multiplayer_peer():
+		if _has_active_multiplayer_peer():
 			if target != null:
 				aim["target_path"] = target.get_path()
 			else:
@@ -861,7 +804,7 @@ func request_battle_action(verb: String, target: Actor = null) -> void:
 			# Unit fixtures have no SceneMultiplayer path resolver. Keep the same
 			# target query, but pass its object directly to the local authority.
 			aim["target"] = target if target != null else aimed_target_for_verb(verb)
-	if multiplayer.has_multiplayer_peer():
+	if _has_active_multiplayer_peer():
 		verb_controller.request_verb.rpc_id(1, verb, aim)
 	else:
 		verb_controller.resolve(verb, aim)
@@ -886,7 +829,10 @@ func _poll_verbs(skip_social := false) -> void:
 	if Input.is_action_just_pressed("block"):
 		request_battle_action("block")
 	elif Input.is_action_just_released("block"):
-		verb_controller.release_block.rpc_id(1)
+		if _has_active_multiplayer_peer():
+			verb_controller.release_block.rpc_id(1)
+		else:
+			verb_controller.release_block()
 	if Input.is_action_just_pressed("observe"):
 		request_battle_action("observe")
 	_poll_stance()
@@ -904,9 +850,15 @@ func _poll_stance() -> void:
 ## reverts it, mirroring block's own hold/release handling above.
 func _poll_stance_verb(verb: String) -> void:
 	if Input.is_action_just_pressed(verb):
-		verb_controller.request_verb.rpc_id(1, verb, {})
+		if _has_active_multiplayer_peer():
+			verb_controller.request_verb.rpc_id(1, verb, {})
+		else:
+			verb_controller.request_verb(verb, {})
 	elif Input.is_action_just_released(verb):
-		verb_controller.release_stance.rpc_id(1, verb)
+		if _has_active_multiplayer_peer():
+			verb_controller.release_stance.rpc_id(1, verb)
+		else:
+			verb_controller.release_stance(verb)
 
 
 func _poll_social() -> void:

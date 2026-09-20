@@ -36,6 +36,11 @@ func test_camera_is_a_child_of_the_locally_controlled_player_only() -> void:
 		. override_failure_message("a remote peer's mirror must not carry a camera")
 		. is_null()
 	)
+	(
+		assert_bool(client_actor.get_node("Camera2D").is_current())
+		. override_failure_message("the local player camera must own the viewport")
+		. is_true()
+	)
 
 
 func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
@@ -48,7 +53,7 @@ func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
 		. is_true()
 	)
 	assert_float(camera.position_smoothing_speed).is_equal_approx(
-		PlayerActor.CAMERA_SMOOTHING_SPEED, 0.001
+		PlayerCameraRig.CAMERA_SMOOTHING_SPEED, 0.001
 	)
 	assert_bool(camera.limit_smoothed).is_false()
 	# Read off the live viewport rather than the project's 1152x648 default, so
@@ -56,7 +61,7 @@ func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
 	var viewport_width := camera.get_viewport().get_visible_rect().size.x
 	var arena := Arena.containing(client_actor)
 	var room_width := arena.current_room_half_extents_px().x * 2.0
-	var expected := PlayerActor.bounded_zoom_for_room_width(room_width, viewport_width)
+	var expected := PlayerCameraRig.bounded_zoom_for_room_width(room_width, viewport_width)
 	(
 		assert_vector(camera.zoom)
 		. override_failure_message("the camera should use the bounded live room framing rule")
@@ -101,10 +106,10 @@ func test_camera_zoom_changes_when_descent_enters_a_wider_room() -> void:
 	var wide_zoom := camera.zoom.x
 
 	assert_float(entry_zoom).is_equal_approx(
-		PlayerActor.bounded_zoom_for_room_width(1.0 * Arena.TILE_PX, viewport_width), 0.001
+		PlayerCameraRig.bounded_zoom_for_room_width(1.0 * Arena.TILE_PX, viewport_width), 0.001
 	)
 	assert_float(wide_zoom).is_equal_approx(
-		PlayerActor.bounded_zoom_for_room_width(40.0 * Arena.TILE_PX, viewport_width), 0.001
+		PlayerCameraRig.bounded_zoom_for_room_width(40.0 * Arena.TILE_PX, viewport_width), 0.001
 	)
 	assert_float(wide_zoom).is_less(entry_zoom)
 
@@ -132,7 +137,7 @@ func test_camera_limits_clamp_the_live_rooms_right_wall() -> void:
 	var right_screen_edge := (
 		camera.get_screen_center_position().x + viewport.x * 0.5 / camera.zoom.x
 	)
-	var margin := PlayerActor.CAMERA_ROOM_LIMIT_MARGIN_PX
+	var margin := PlayerCameraRig.CAMERA_ROOM_LIMIT_MARGIN_PX
 	assert_int(camera.limit_left).is_equal(int(room_rect.position.x - margin))
 	assert_int(camera.limit_right).is_equal(int(room_rect.end.x + margin))
 	assert_int(camera.limit_top).is_equal(int(room_rect.position.y - margin))
@@ -163,8 +168,8 @@ func test_camera_starts_at_its_first_lead_target() -> void:
 	_assert_spawned(client_actor)
 	var client_player: PlayerActor = client_actor as PlayerActor
 	var camera: Camera2D = client_player.get_node("Camera2D")
-	var expected := PlayerActor.camera_lead_offset(
-		PlayerActor.camera_lead_direction_for_velocity(client_player.velocity),
+	var expected := PlayerCameraRig.camera_lead_offset(
+		PlayerCameraRig.camera_lead_direction_for_velocity(client_player.velocity),
 		camera.get_viewport().get_visible_rect().size,
 		camera.zoom
 	)
@@ -205,9 +210,9 @@ func test_camera_resets_when_the_first_floor_replaces_the_placeholder() -> void:
 	var expected := (
 		client_player.global_position
 		+ (
-			PlayerActor
+			PlayerCameraRig
 			. camera_lead_offset(
-				PlayerActor.camera_lead_direction_for_velocity(client_player.velocity),
+				PlayerCameraRig.camera_lead_direction_for_velocity(client_player.velocity),
 				camera.get_viewport().get_visible_rect().size,
 				camera.zoom,
 			)
@@ -308,12 +313,14 @@ func test_camera_keeps_a_moving_player_on_screen_through_rooms() -> void:
 func test_turn_based_steps_keep_the_host_player_on_screen_at_a_doorway() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
-	var host_player := _net.server_arena.spawn_player(1) as PlayerActor
+	var host_player := _net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
 	_assert_spawned(host_player)
 	var camera: Camera2D = host_player.get_node("Camera2D")
 	var doc := _camera_floor_doc(6, 6)
 	await _build_camera_floor(doc, true)
-	var enemy := _net.server_arena.spawn_enemy(host_player.global_position + Vector2(200.0, 0.0))
+	var enemy := _net.server_arena.floor_spawner.spawn_enemy(
+		host_player.global_position + Vector2(200.0, 0.0)
+	)
 	enemy.collision_layer = 0
 	enemy.collision_mask = 0
 	_net.server_arena.turn_controller.enabled = true
@@ -347,9 +354,9 @@ func _clear_movement_input() -> void:
 ## is the failure this case exists to catch.
 func test_zoom_for_room_width_scales_with_room_size() -> void:
 	var viewport_width := 1152.0
-	var fill := PlayerActor.ROOM_FILL_FRACTION
-	var default_room := PlayerActor.zoom_for_room_width(960.0, viewport_width)
-	var large_room := PlayerActor.zoom_for_room_width(1600.0, viewport_width)
+	var fill := PlayerCameraRig.ROOM_FILL_FRACTION
+	var default_room := PlayerCameraRig.zoom_for_room_width(960.0, viewport_width)
+	var large_room := PlayerCameraRig.zoom_for_room_width(1600.0, viewport_width)
 
 	(
 		assert_float(960.0 * default_room)
@@ -370,29 +377,29 @@ func test_zoom_for_room_width_scales_with_room_size() -> void:
 
 func test_bounded_zoom_keeps_small_rooms_from_hiding_the_approach() -> void:
 	var viewport_width := 1152.0
-	var entry_room := PlayerActor.bounded_zoom_for_room_width(192.0, viewport_width)
-	var oversized_room := PlayerActor.bounded_zoom_for_room_width(4000.0, viewport_width)
+	var entry_room := PlayerCameraRig.bounded_zoom_for_room_width(192.0, viewport_width)
+	var oversized_room := PlayerCameraRig.bounded_zoom_for_room_width(4000.0, viewport_width)
 
 	(
 		assert_float(entry_room)
 		. override_failure_message("a small entry room must not magnify away its approach")
-		. is_equal_approx(PlayerActor.CAMERA_MAX_ZOOM, 0.001)
+		. is_equal_approx(PlayerCameraRig.CAMERA_MAX_ZOOM, 0.001)
 	)
 	(
 		assert_float(oversized_room)
 		. override_failure_message("an oversized room must respect the minimum exploration zoom")
-		. is_equal_approx(PlayerActor.CAMERA_MIN_ZOOM, 0.001)
+		. is_equal_approx(PlayerCameraRig.CAMERA_MIN_ZOOM, 0.001)
 	)
 
 
 func test_small_room_limits_expand_to_fit_a_large_viewport() -> void:
 	var room := Rect2(Vector2.ZERO, Vector2(6.0, 6.0) * Arena.TILE_PX)
 	var viewport := Vector2(1152.0, 648.0)
-	var limits := PlayerActor.camera_limit_rect(room, viewport, Vector2.ONE)
+	var limits := PlayerCameraRig.camera_limit_rect(room, viewport, Vector2.ONE)
 
 	assert_float(limits.size.x).is_greater_equal(viewport.x)
 	assert_float(limits.size.y).is_greater_equal(viewport.y)
-	var margin := PlayerActor.CAMERA_ROOM_LIMIT_MARGIN_PX
+	var margin := PlayerCameraRig.CAMERA_ROOM_LIMIT_MARGIN_PX
 	var half_view := viewport * 0.5
 	(
 		assert_vector(limits.position)
@@ -415,20 +422,20 @@ func test_small_room_limits_expand_to_fit_a_large_viewport() -> void:
 ## different fraction of the screen on every floor size.
 func test_camera_lead_offsets_toward_facing_direction() -> void:
 	var viewport := Vector2(1152.0, 648.0)
-	var lead := PlayerActor.CAMERA_LEAD_FACTOR
-	var east := PlayerActor.camera_lead_offset(Vector2.RIGHT, viewport, Vector2.ONE)
+	var lead := PlayerCameraRig.CAMERA_LEAD_FACTOR
+	var east := PlayerCameraRig.camera_lead_offset(Vector2.RIGHT, viewport, Vector2.ONE)
 	(
 		assert_vector(east)
 		. override_failure_message("facing east should lead east by a share of the viewport width")
 		. is_equal_approx(Vector2(viewport.x * lead, 0.0), Vector2.ONE * 0.001)
 	)
-	var south := PlayerActor.camera_lead_offset(Vector2.DOWN, viewport, Vector2.ONE)
+	var south := PlayerCameraRig.camera_lead_offset(Vector2.DOWN, viewport, Vector2.ONE)
 	(
 		assert_vector(south)
 		. override_failure_message("the lead is per-axis, so facing south reads off the height")
 		. is_equal_approx(Vector2(0.0, viewport.y * lead), Vector2.ONE * 0.001)
 	)
-	var zoomed := PlayerActor.camera_lead_offset(Vector2.RIGHT, viewport, Vector2.ONE * 2.0)
+	var zoomed := PlayerCameraRig.camera_lead_offset(Vector2.RIGHT, viewport, Vector2.ONE * 2.0)
 	(
 		assert_vector(zoomed)
 		. override_failure_message(
@@ -440,7 +447,7 @@ func test_camera_lead_offsets_toward_facing_direction() -> void:
 
 func test_camera_lead_direction_is_zero_for_a_stationary_player() -> void:
 	(
-		assert_vector(PlayerActor.camera_lead_direction_for_velocity(Vector2.ZERO))
+		assert_vector(PlayerCameraRig.camera_lead_direction_for_velocity(Vector2.ZERO))
 		. override_failure_message("a stationary player must not lead the camera anywhere")
 		. is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
 	)
@@ -448,12 +455,12 @@ func test_camera_lead_direction_is_zero_for_a_stationary_player() -> void:
 
 func test_camera_lead_direction_matches_velocitys_heading() -> void:
 	(
-		assert_vector(PlayerActor.camera_lead_direction_for_velocity(Vector2(100.0, 0.0)))
+		assert_vector(PlayerCameraRig.camera_lead_direction_for_velocity(Vector2(100.0, 0.0)))
 		. override_failure_message("lead direction should follow straight-line velocity")
 		. is_equal_approx(Vector2.RIGHT, Vector2.ONE * 0.001)
 	)
 	(
-		assert_vector(PlayerActor.camera_lead_direction_for_velocity(Vector2(3.0, 4.0)))
+		assert_vector(PlayerCameraRig.camera_lead_direction_for_velocity(Vector2(3.0, 4.0)))
 		. override_failure_message("lead direction should normalize a diagonal velocity")
 		. is_equal_approx(Vector2(0.6, 0.8), Vector2.ONE * 0.001)
 	)
@@ -473,11 +480,11 @@ func test_a_local_players_camera_leads_toward_velocity_direction_on_a_real_frame
 	for _step in 60:
 		await get_tree().physics_frame
 
-	var expected := PlayerActor.camera_lead_offset(
+	var expected := PlayerCameraRig.camera_lead_offset(
 		Vector2.RIGHT, camera.get_viewport().get_visible_rect().size, camera.zoom
 	)
 	var viewport_width := camera.get_viewport().get_visible_rect().size.x
-	var residual_tolerance := viewport_width * PlayerActor.CAMERA_LEAD_FACTOR * 0.03
+	var residual_tolerance := viewport_width * PlayerCameraRig.CAMERA_LEAD_FACTOR * 0.03
 	(
 		assert_vector(camera.position)
 		. override_failure_message("an inert camera sits on the body instead of leading it")
@@ -623,8 +630,12 @@ func _camera_floor_doc(room_width: int, room_height: int) -> Dictionary:
 
 func _build_camera_floor(doc: Dictionary, suppress_boss := false) -> void:
 	if suppress_boss:
-		_net.server_arena.floor_state.record_dead_spawn(int(doc["floor"]), Arena.BOSS_ACTOR_ID)
-		_net.client_arena.floor_state.record_dead_spawn(int(doc["floor"]), Arena.BOSS_ACTOR_ID)
+		_net.server_arena.floor_state.record_dead_spawn(
+			int(doc["floor"]), FloorSpawner.BOSS_ACTOR_ID
+		)
+		_net.client_arena.floor_state.record_dead_spawn(
+			int(doc["floor"]), FloorSpawner.BOSS_ACTOR_ID
+		)
 	var peer_id := _net.client_api.get_unique_id()
 	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
 	_net.server_arena.build_floor(doc.duplicate(true))

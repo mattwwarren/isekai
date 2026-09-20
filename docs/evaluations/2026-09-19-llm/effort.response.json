@@ -1,0 +1,33 @@
+{
+  "id": "chatcmpl-8xsb6z0fel50ehd1r6h5gwn",
+  "object": "chat.completion",
+  "created": 1789822315,
+  "model": "qwen3.8-27b@q3_k_xl",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"text\":\"The ink is dry on Oreni's last entry. I do not know their name, only that the ledger is empty and the room breathes. I stand where they stood, the pen cold in my hand. The debt is unpaid. The page is blank. I am the new silence between the numbers, and the weight of their absence is the only line I can write.\"}",
+        "reasoning_content": "",
+        "tool_calls": []
+      },
+      "logprobs": null,
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 180,
+    "completion_tokens": 82,
+    "total_tokens": 262,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "stats": {
+    "total_draft_tokens_count": 36,
+    "accepted_draft_tokens_count": 24,
+    "rejected_draft_tokens_count": 12
+  },
+  "system_fingerprint": "qwen3.8-27b@q3_k_xl"
+}

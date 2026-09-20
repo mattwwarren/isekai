@@ -23,9 +23,9 @@ func test_spawn_player_after_an_enemy_still_creates_a_player() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var server_id := _net.server_api.get_unique_id()
-	_net.server_arena.spawn_enemy(TestSupport.ENEMY_START_OFFSET)
+	_net.server_arena.floor_spawner.spawn_enemy(TestSupport.ENEMY_START_OFFSET)
 
-	var spawned := _net.server_arena.spawn_player(server_id)
+	var spawned := _net.server_arena.floor_spawner.spawn_player(server_id)
 
 	(
 		assert_bool(spawned is PlayerActor)
@@ -54,7 +54,7 @@ func test_despawn_player_never_frees_an_enemy_at_the_same_peer_id() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var server_id := _net.server_api.get_unique_id()
-	var enemy := _net.server_arena.spawn_enemy(TestSupport.ENEMY_START_OFFSET)
+	var enemy := _net.server_arena.floor_spawner.spawn_enemy(TestSupport.ENEMY_START_OFFSET)
 
 	_net.server_arena.despawn_player(server_id)
 
@@ -75,7 +75,7 @@ func test_despawn_player_prunes_the_hosted_actor() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var server_id := _net.server_api.get_unique_id()
-	var spawned := _net.server_arena.spawn_player(server_id)
+	var spawned := _net.server_arena.floor_spawner.spawn_player(server_id)
 	OracleLink.add_hosted_actor(spawned.actor_id)
 	assert_array(OracleLink._hosted_actors).contains([spawned.actor_id])
 
