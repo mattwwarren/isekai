@@ -51,7 +51,7 @@ from isekai_oracle.core.metrics import (
 )
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import parse
-from isekai_oracle.invention.client import LiveModelClient, ModelClient, RecordedModelClient
+from isekai_oracle.invention.client import LiveModelClient, ModelClient, ModelOutputError, RecordedModelClient
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 
 LOGGER = logging.getLogger(__name__)
@@ -237,6 +237,9 @@ class RecordingModelClient:
         started = time.perf_counter()
         try:
             raw = await self._inner.complete(prompt)
+        except ModelOutputError as exc:
+            await self._record(prompt, exc.response, ModelCallOutcome.MALFORMED, time.perf_counter() - started)
+            raise
         except Exception as exc:
             await self._record(prompt, None, _classify_transport_exception(exc), time.perf_counter() - started)
             raise

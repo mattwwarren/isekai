@@ -22,14 +22,16 @@ from sqlmodel import col
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.core.config import settings
 from isekai_oracle.floors.service import generate_floor, read_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.services import backfill_service, link_service
-from isekai_oracle.tests.helpers.invention import StubClient, model_calls_for
+from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, model_calls_for
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
 
 WORLD = "backfill-world"
@@ -493,6 +495,18 @@ class TestModelCallRecorded:
         assert row.motif_id is None
         assert row.event_ids == [f"npc:{dead.id}", f"floor:{FLOOR}"]
         assert row.outcome is ModelCallOutcome.OK
+        messages = prompt_messages(row.prompt)
+        updated = await read_floor(session, world, FLOOR)
+        job = await _reload(session, job_id)
+        assert updated is not None
+        replacement = _persona(updated, str(job.new_persona_id))
+        assert replacement is not None
+        assert messages[0]["role"] == "system"
+        speaker_section = messages[1]["content"].split("## Who is speaking\n", 1)[1].split("\n\n", 1)[0]
+        speaker = json.loads(speaker_section)
+        assert speaker["name"] == replacement.name
+        assert speaker["archetype"] == replacement.archetype
+        assert speaker["disposition"] == round(replacement.disposition, 4)
 
     @pytest.mark.asyncio
     async def test_two_transport_failures_then_a_success_write_three_rows(
@@ -555,7 +569,12 @@ class TestRecordedCapture:
     RECORDED_WORLD = "backfill-recorded"
 
     @pytest.mark.asyncio
-    async def test_the_recorded_capture_becomes_the_replacements_own_line(self, session: AsyncSession) -> None:
+    async def test_the_recorded_capture_becomes_the_replacements_own_line(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
         # The capture is keyed by a prompt built from these exact facts, so the
         # floor is staged to name them rather than generated and hoped over.
         world = self.RECORDED_WORLD

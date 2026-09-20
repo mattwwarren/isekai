@@ -62,8 +62,16 @@ remains nearest-target based while the rules are being tuned.
 
 With the live Oracle connected, walk up to either named NPC and press **T**, type
 a line, and press Enter. The Oracle supplies the NPC's next line and keeps the
-transcript for the next turn. Conversation requests use Qwen's non-thinking
-settings so a short line does not wait for an unnecessary chain of thought.
+transcript for the next turn. Conversation, replacement-NPC and skill requests use
+`reasoning_effort: none`, verified against LM Studio with Qwen and Gemma. NPC
+prompts include system instructions and world context; replacement dialogue also
+uses a JSON schema. Skill invention, evolution, teaching and offers use a shared
+output schema derived from the engine contract, with a 512-token completion
+budget. Names, flavor and valid effect combinations remain open to invention;
+the engine still checks clamps, power budget and balance before granting a skill.
+See the [NPC evaluation](docs/evaluations/2026-09-19-llm.md) and
+[skill schema evaluation](docs/evaluations/2026-09-19-skill-schema.md)
+for timings, captures and the limits of the model comparison.
 LM Studio requires the exact model identifier shown by its `/v1/models` endpoint;
 for example, this machine's quantized model has used:
 

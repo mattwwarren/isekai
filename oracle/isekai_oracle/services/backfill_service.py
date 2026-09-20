@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import RoomKind
-from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
@@ -45,10 +45,10 @@ from isekai_oracle.domain import social
 from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.client import ModelClient
+from isekai_oracle.invention.client import BACKFILL_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
 from isekai_oracle.invention.parse import strip_wrapper
-from isekai_oracle.invention.prompt import build_backfill_prompt
+from isekai_oracle.invention.prompt import BackfillPromptInput, build_backfill_prompt
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
@@ -66,7 +66,7 @@ def default_model_client() -> ModelClient:
     it here without also replacing invention's, which would make one suite's
     stub answer the other suite's prompts.
     """
-    return invention_service.default_model_client()
+    return invention_service.default_model_client(request_options=BACKFILL_MODEL_OPTIONS)
 
 
 async def schedule_backfill(session: AsyncSession, world: str, death: DeathPayload) -> UUID | None:
@@ -213,11 +213,26 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         )
         return
 
+    # Draft the deterministic identity before writing its voice. The old text is
+    # only a valid placeholder; this draft is never persisted.
+    replacement = persona_builder.backfill_persona(
+        floor=floor,
+        seed=floor_service.seed_for_world(world),
+        room=dead.room,
+        text=dead.text,
+        existing=document.personas,
+    )
     prompt = build_backfill_prompt(
-        dead_name=dead.name,
-        archetype=dead.archetype,
-        room_kind=_room_kind(document, dead.room),
-        killer=killer,
+        BackfillPromptInput(
+            dead_name=dead.name,
+            archetype=dead.archetype,
+            room_kind=_room_kind(document, dead.room),
+            killer=killer,
+            world_flavor=settings.world_flavor,
+            replacement_name=replacement.name,
+            replacement_archetype=replacement.archetype,
+            replacement_disposition=replacement.disposition,
+        )
     )
     prompt_hash = invention_service.compute_prompt_hash(prompt)
     await session.execute(update(BackfillJob).where(col(BackfillJob.id) == job_id).values(prompt_hash=prompt_hash))
@@ -261,13 +276,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     # neither is retried: asking again gets the same illegal answer.
     try:
         text = _persona_text(raw)
-        replacement = persona_builder.backfill_persona(
-            floor=floor,
-            seed=floor_service.seed_for_world(world),
-            room=dead.room,
-            text=text,
-            existing=document.personas,
-        )
+        replacement = Persona.model_validate(replacement.model_dump() | {"text": text})
     except (ValueError, ValidationError) as exc:
         reason = _reason(exc)
         await _finish(

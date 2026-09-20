@@ -16,6 +16,7 @@ earns, and an exact capture still wins wherever one exists.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import logging
@@ -25,10 +26,12 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
+import jsonschema
 
 from isekai_oracle.core.config import Settings
 from isekai_oracle.core.http_client import http_client
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.invention.messages import prompt_messages, prompt_response_format
 from isekai_oracle.invention.prompt import MOTIF_SECTION_HEADING
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "invention"
@@ -39,24 +42,45 @@ LOGGER = logging.getLogger(__name__)
 
 NON_THINKING_MODEL_OPTIONS: dict[str, object] = {
     "max_tokens": 256,
-    "top_p": 0.8,
-    "top_k": 20,
-    "presence_penalty": 1.5,
-    "chat_template_kwargs": {"enable_thinking": False},
+    "reasoning_effort": "none",
 }
-"""The Qwen3.8 non-thinking settings, for a call that does not need a long chain
-of thought: a spoken NPC line, and a level-up offer candidate.
+"""Bound short generation and disable reasoning through LM Studio's API.
 
-Here rather than in either service that uses it. ``services/conversation_service``
-imports ``invention.service``, so an offer service reaching the other way for
-this constant would close an import cycle; this module is the leaf both already
-depend on. Skill invention and motif mining keep the configuration meant for
-them.
+Verified on Qwen and Gemma: chat_template_kwargs.enable_thinking was ignored
+by the deployed server. Keep sampling defaults model-neutral; callers choose
+only the work's output budget and whether it needs reasoning.
 """
+
+SKILL_MODEL_OPTIONS: dict[str, object] = {"max_tokens": 512, "reasoning_effort": "none"}
+
+BACKFILL_MODEL_OPTIONS: dict[str, object] = {
+    **NON_THINKING_MODEL_OPTIONS,
+    "response_format": {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "replacement_line",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+                "additionalProperties": False,
+            },
+        },
+    },
+}
 
 _SECTION_START = f"## {MOTIF_SECTION_HEADING}\n"
 _SECTION_END = "\n## "
 _MOTIF_ID = re.compile(r'"id":\s*"([^"]+)"')
+
+
+class ModelOutputError(ValueError):
+    """A completed request with no usable answer; do not retry at the same budget."""
+
+    def __init__(self, message: str, response: str | None = None) -> None:
+        super().__init__(message)
+        self.response = response
 
 
 class FixtureMissingError(LookupError):
@@ -82,6 +106,7 @@ def motif_id_in(prompt: str) -> str | None:
     ``build_prompt`` always writes one, and a parser that raised would turn a
     plainly missing fixture into a stack trace.
     """
+    prompt = "\n\n".join(message["content"] for message in prompt_messages(prompt))
     start = prompt.find(_SECTION_START)
     if start == -1:
         return None
@@ -168,7 +193,7 @@ class LiveModelClient:
         self.model = model
         self.timeout_s = timeout_s
         self.temperature = temperature
-        self.request_options = dict(request_options or {})
+        self.request_options = copy.deepcopy(dict(request_options or {}))
 
     @classmethod
     def from_settings(
@@ -189,7 +214,13 @@ class LiveModelClient:
         )
 
     async def complete(self, prompt: str) -> str:
-        payload: dict[str, Any] = dict(self.request_options)
+        response_format = prompt_response_format(prompt)
+        # A skill prompt owns its output schema. This also covers direct calls
+        # from the recording CLI and an injected LiveModelClient.
+        payload: dict[str, Any] = dict(SKILL_MODEL_OPTIONS) if response_format is not None else {}
+        payload.update(self.request_options)
+        if response_format is not None:
+            payload["response_format"] = response_format
         # Request options are for backend-specific inference knobs. Keep the
         # protocol fields owned by this client so an option bundle cannot change
         # the selected model or replace the prompt it was given.
@@ -197,7 +228,7 @@ class LiveModelClient:
             {
                 "model": self.model,
                 "temperature": self.temperature,
-                "messages": [{"role": "user", "content": prompt}],
+                "messages": prompt_messages(prompt),
             }
         )
         async with http_client(timeout=self.timeout_s) as client:
@@ -207,8 +238,34 @@ class LiveModelClient:
             )
         _raise_for_status_with_detail(response)
         body: dict[str, Any] = response.json()
-        content = body["choices"][0]["message"]["content"]
-        return str(content)
+        choice = body["choices"][0]
+        LOGGER.info(
+            "model_completion_usage",
+            extra={
+                **get_logging_context(),
+                "model": self.model,
+                "usage": body.get("usage", {}),
+                "finish_reason": choice.get("finish_reason"),
+            },
+        )
+        content = choice["message"].get("content")
+        if choice.get("finish_reason") == "length":
+            msg = "model response exhausted its output token budget"
+            raise ModelOutputError(msg, content if isinstance(content, str) else None)
+        if not isinstance(content, str) or not content.strip():
+            msg = "model returned no answer content"
+            raise ModelOutputError(msg)
+        if response_format is not None:
+            # Backends may enforce grammar while ignoring numeric/type bounds.
+            # Keep their answer for provenance, but never grant an inert or
+            # malformed draft just because constrained decoding returned it.
+            try:
+                draft = json.loads(content)
+                jsonschema.Draft202012Validator(response_format["json_schema"]["schema"]).validate(draft)
+            except (json.JSONDecodeError, jsonschema.ValidationError) as exc:
+                msg = "model response violates the requested skill schema"
+                raise ModelOutputError(msg, content) from exc
+        return content
 
 
 def _raise_for_status_with_detail(response: httpx.Response) -> None:
