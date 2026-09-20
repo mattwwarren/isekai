@@ -1,7 +1,8 @@
 # Current touch and multiplayer smoke report — 2026-09-19
 
-This is the current playtest contract for the mobile surface and the first
-multiplayer floor. The older [round 3 capture](2026-09-09-round-3.md) is a
+This is the current smoke checklist for the mobile surface and the first
+multiplayer floor. The decisions it is evidence for are D-INPUT and D-JOIN in
+[ARCHITECTURE.md](../../ARCHITECTURE.md); this report is not the contract. The older [round 3 capture](2026-09-09-round-3.md) is a
 historical recording: it shows the virtual stick that preceded the current
 D-pad. Use the [runbook](README.md) for setup, package export, and the full
 finding-to-evidence matrix.
