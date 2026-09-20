@@ -33,12 +33,31 @@ Constants
 ``VITALS_DECAY_RATE``
     What share of a death's skill debt the body also pays (D-DEATH). Half: a
     death costs the tree more than it costs the flesh.
+``LUCK_CREDIT_PER_SURVIVED_ROLL``
+    Carries its own docstring below rather than an entry here, unlike its four
+    siblings: it is one of the five figures B6 (#192) mirrors, and that list is
+    only useful if each of the five is readable where it is defined.
+
+The last two functions are where D-ATTR's ``con`` and ``lck`` are read.
+Deliberately here rather than in ``credit.attribute_means``: those four
+attributes are the mean of governing verbs and these two are not, so folding
+them into that comprehension would mean inventing verbs for them.
 """
 
 from __future__ import annotations
 
-from isekai_oracle.contract.common import Outcome
-from isekai_oracle.domain.credit import DIFFICULTY_MAX, DIFFICULTY_MIN, PCT_SCALE, outcome_weight
+from collections.abc import Mapping
+
+from isekai_oracle.contract.common import Outcome, Verb
+from isekai_oracle.contract.event import RedRoll
+from isekai_oracle.domain.credit import (
+    DIFFICULTY_MAX,
+    DIFFICULTY_MIN,
+    PCT_SCALE,
+    attribute_means,
+    outcome_weight,
+    proficiency_from_use_count,
+)
 
 VITAL_POOL_COEF: float = DIFFICULTY_MAX - DIFFICULTY_MIN
 
@@ -47,6 +66,15 @@ WILL_MAX_BONUS_CAP: float = 50.0
 MANA_MAX_BONUS_CAP: float = 50.0
 
 VITALS_DECAY_RATE: float = 0.5
+
+LUCK_CREDIT_PER_SURVIVED_ROLL: float = 1.0
+"""Weighted credit one survived red roll is worth (D-ATTR).
+
+Flat rather than deficit-weighted: the other two credit models price *how hard*
+the thing was, but a red roll already priced itself -- a deeper deficit bought
+worse odds, so surviving it is rarer rather than worth more. Mirrored by the
+game (#192) and tuned at hardening -- a D-SPLIT parity requirement.
+"""
 
 
 def pool_fraction_moved(prior_pct: float, current_pct: float) -> float:
@@ -115,3 +143,46 @@ def mana_max_bonus(dex: float) -> float:
 def vitals_decay_amount(skill_decay_amount: float) -> float:
     """What a death costs each vital pool, given what it costs the skill tree (D-DEATH)."""
     return skill_decay_amount * VITALS_DECAY_RATE
+
+
+def con_from_vitality(vitality_proficiency: float) -> float:
+    """The ``con`` attribute, read off vitality's own stored proficiency (D-ATTR).
+
+    Identity, and a named function rather than a bare read for
+    ``mana_max_bonus``'s reason: the attribute has no pool of its own, so this
+    is the whole definition of where it comes from. A second credit model for
+    "toughness" would be measuring damage survived twice.
+    """
+    return vitality_proficiency
+
+
+def luck_credit_delta(red: RedRoll | None) -> float:
+    """Weighted credit one event's red roll is worth to ``lck`` (D-ATTR).
+
+    ``None`` is the common case -- mana covered the cost, so no gamble was
+    taken. A failed roll credits nothing rather than ``credit``'s fail floor:
+    the other models credit a failed *attempt at a verb*, which taught the body
+    something, while a lost red roll resolved nothing at all.
+    """
+    if red is None or not red.success:
+        return 0.0
+    return LUCK_CREDIT_PER_SURVIVED_ROLL
+
+
+def full_attribute_profile(
+    proficiencies: Mapping[Verb, float],
+    vitality_proficiency: float | None,
+    luck_proficiency: float | None,
+) -> dict[str, float]:
+    """All six of D-ATTR's attributes: ``attribute_means``'s four, plus ``con`` and ``lck``.
+
+    A ``None`` proficiency is a kind the actor holds no ``vital_credit`` row
+    for, and reports the curve's own untrained baseline for the reason
+    ``attribute_means`` gives an unused verb one: a body that has never been
+    hit is untested, not feeble.
+    """
+    baseline = proficiency_from_use_count(0.0)
+    profile = attribute_means(proficiencies)
+    profile["con"] = con_from_vitality(vitality_proficiency if vitality_proficiency is not None else baseline)
+    profile["lck"] = luck_proficiency if luck_proficiency is not None else baseline
+    return profile

@@ -25,10 +25,18 @@ from isekai_oracle.models.base import TimestampedTable
 
 
 class VitalKind(enum.StrEnum):
-    """The two pools credit grows directly. Mana is derived, so it has no member here."""
+    """What credit grows directly on a body. Mana is derived, so it has no member here.
+
+    ``LUCK`` is the odd one out: not a pool the body spends, but the tally of
+    red rolls it has survived, which D-ATTR reads as the ``lck`` attribute.
+    It lives here rather than in a table of its own because it is credited on
+    the same events, decayed by the same death (D-DEATH), and read back by the
+    same gate -- three behaviours it would otherwise have to restate.
+    """
 
     VITALITY = "vitality"
     RESOLVE = "resolve"
+    LUCK = "luck"
 
 
 class VitalCreditBase(SQLModel):
@@ -37,6 +45,14 @@ class VitalCreditBase(SQLModel):
     actor: str = Field(nullable=False)
     kind: VitalKind = Field(
         sa_column=sa.Column(
+            # Adding a member to VitalKind needs no migration while this stays
+            # a non-native enum: native_enum=False renders the column as
+            # VARCHAR, and create_constraint has defaulted to False since
+            # SQLAlchemy 1.4, so no CHECK pins the value set and a revision
+            # widening it would have nothing to run. Switching to a native
+            # enum, or turning create_constraint back on, is what would make
+            # the next member a schema change.
+            #
             # values_callable, for the reason VerbProficiency.verb uses it: a
             # row read raw out of Postgres should speak the contract's own
             # lowercase vocabulary, not SQLAlchemy's default of member names.

@@ -23,7 +23,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from isekai_oracle.contract.common import EffectOp
+from isekai_oracle.contract.common import ATTRIBUTES, EffectOp
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 
 ROUND_MS = 500
@@ -68,6 +68,32 @@ ENEMY_POWER_PER_TIER = 4.0
 ENEMY_POOL = 100.0
 """The enemy's hp and will both start here; neither is a stat a player skill can move."""
 
+NEUTRAL_ATTRIBUTE_VALUE: float = 50.0
+"""The attribute value at which D-ATTR's curves are exactly D-RED's flat one.
+
+The midpoint of the 0..100 proficiency scale, and the reference every attribute
+effect in ``fight`` is expressed as a distance from -- which is what lets the
+balance check simulate an unnamed body without inventing one. Mirrored by the
+game (#192) and tuned at hardening -- a D-SPLIT parity requirement.
+"""
+
+NEUTRAL_ATTRIBUTES: Mapping[str, float] = MappingProxyType(
+    {attribute: NEUTRAL_ATTRIBUTE_VALUE for attribute in ATTRIBUTES}
+)
+"""The attributes a fight runs with when the caller names none.
+
+Derived from ``contract.common.ATTRIBUTES`` rather than restated, so a seventh
+attribute added there cannot be missed here.
+
+That coverage includes ``con``, which nothing in ``fight`` reads today: it grows
+HP through ``vitals.hp_max_bonus`` and reaches this sim as ``resource.hp.max``
+rather than as an attribute, and no verb is governed by it. It is carried anyway
+because ``Arena.attributes`` holds *a body's* attributes, and the only real one a
+caller has to hand -- ``credit_service.get_attribute_profile`` -- is all six. A
+five-key default would be a shape no caller ever produces, and a curve that
+later starts reading ``con`` would find it missing on the neutral body alone.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class Arena:
@@ -76,6 +102,7 @@ class Arena:
     stats: Mapping[str, float]
     enemy_power: float
     telegraph_ms: float
+    attributes: Mapping[str, float]
 
 
 def enemy_power(tier: int) -> float:
@@ -101,11 +128,12 @@ def apply_effects(effects: Sequence[Effect] | None) -> dict[str, float]:
     return resolved
 
 
-def arena_for(effects: Sequence[Effect] | None, tier: int) -> Arena:
+def arena_for(effects: Sequence[Effect] | None, tier: int, attributes: Mapping[str, float] | None = None) -> Arena:
     return Arena(
         stats=apply_effects(effects),
         enemy_power=enemy_power(tier),
         telegraph_ms=float(telegraph_ms(tier)),
+        attributes=attributes if attributes is not None else NEUTRAL_ATTRIBUTES,
     )
 
 

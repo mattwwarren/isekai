@@ -1,4 +1,0 @@
-{
-  "_provenance": "placeholder authored 2026-09-07 for C4's teaching prompt; not a model capture; replace via #40",
-  "response": "{\n  \"name\": \"Hands In Sight\",\n  \"flavor\": \"She kept her hands where you could see them, and the room stopped deciding what to do about her. So do yours.\",\n  \"effects\": [\n    {\n      \"target\": \"verb.persuade.power\",\n      \"op\": \"mul\",\n      \"value\": 1.08,\n      \"when\": null,\n      \"duration\": \"instant\"\n    },\n    {\n      \"target\": \"verb.observe.cooldown_ms\",\n      \"op\": \"add\",\n      \"value\": -40,\n      \"when\": null,\n      \"duration\": \"instant\"\n    }\n  ],\n  \"costs\": {\n    \"mana\": 3.0\n  },\n  \"decay_class\": \"normal\"\n}"
-}

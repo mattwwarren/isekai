@@ -1,4 +1,0 @@
-{
-  "_provenance": "placeholder authored 2026-09-06; not a model capture; replace via #40",
-  "response": "Sure, here's a skill for that pattern:\n\n```json\n{\n  \"name\": \"Endless Window\",\n  \"flavor\": \"The step lasts as long as it needs to, which is longer than the world allows.\",\n  \"effects\": [\n    {\n      \"target\": \"verb.dodge.window_ms\",\n      \"op\": \"mul\",\n      \"value\": 50.0,\n      \"when\": null,\n      \"duration\": \"instant\"\n    }\n  ],\n  \"costs\": {},\n  \"decay_class\": \"slow\"\n}\n```\n\nLet me know!"
-}

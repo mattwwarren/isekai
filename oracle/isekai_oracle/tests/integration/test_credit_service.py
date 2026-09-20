@@ -20,7 +20,8 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
-from isekai_oracle.contract.common import EffectOp, Outcome, Verb
+from isekai_oracle.contract.common import ATTRIBUTES, EffectOp, Outcome, Verb
+from isekai_oracle.contract.event import RedRoll
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
 from isekai_oracle.domain.credit import (
@@ -32,7 +33,13 @@ from isekai_oracle.domain.credit import (
     use_count_from_proficiency,
     verb_modifier_delta,
 )
-from isekai_oracle.domain.vitals import hp_max_bonus, mana_max_bonus, vital_credit_delta
+from isekai_oracle.domain.vitals import (
+    LUCK_CREDIT_PER_SURVIVED_ROLL,
+    con_from_vitality,
+    hp_max_bonus,
+    mana_max_bonus,
+    vital_credit_delta,
+)
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.service import on_floor_entered
 from isekai_oracle.models.actor_progress import ActorProgress
@@ -1356,7 +1363,7 @@ class TestDecayVitalsBy:
     ) -> None:
         decayed = await credit_service.decay_vitals_by(session, actor_factory(), 10.0)
 
-        assert decayed == {VitalKind.VITALITY: 0.0, VitalKind.RESOLVE: 0.0}
+        assert decayed == dict.fromkeys(VitalKind, 0.0)
 
     @pytest.mark.asyncio
     async def test_it_subtracts_from_every_kind_the_actor_holds(
@@ -1404,3 +1411,178 @@ class TestDecayVitalsBy:
 
         assert await _vital_row(session, actor, VitalKind.VITALITY) is None
         assert await credit_service.get_vitals(session, actor) is None
+
+
+def _survived_red(*, success: bool) -> RedRoll:
+    return RedRoll(deficit_pct=40.0, chance=0.6, success=success)
+
+
+class TestIngestCreditsLuck:
+    """D-ATTR: ``lck`` grows on reds survived, and on nothing else."""
+
+    @pytest.mark.asyncio
+    async def test_a_survived_red_roll_credits_luck(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+
+        await ingest(
+            session,
+            [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=0, red=_survived_red(success=True)))],
+        )
+
+        row = await _vital_row(session, actor, VitalKind.LUCK)
+        assert row is not None
+        assert row.use_count == pytest.approx(LUCK_CREDIT_PER_SURVIVED_ROLL)
+        assert row.proficiency == pytest.approx(proficiency_from_use_count(LUCK_CREDIT_PER_SURVIVED_ROLL))
+
+    @pytest.mark.asyncio
+    async def test_luck_accumulates_across_survived_rolls(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Unlike vitality, a red roll is a reading in its own right -- the first one already counts."""
+        actor = actor_factory()
+
+        await ingest(
+            session,
+            [
+                make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=0, red=_survived_red(success=True))),
+                make_event(actor=actor, t_ms=2000, ctx=make_ctx(floor=0, red=_survived_red(success=True))),
+            ],
+        )
+
+        row = await _vital_row(session, actor, VitalKind.LUCK)
+        assert row is not None
+        assert row.use_count == pytest.approx(2 * LUCK_CREDIT_PER_SURVIVED_ROLL)
+
+    @pytest.mark.asyncio
+    async def test_a_failed_red_roll_credits_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+
+        await ingest(
+            session,
+            [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=0, red=_survived_red(success=False)))],
+        )
+
+        assert await _vital_row(session, actor, VitalKind.LUCK) is None
+
+    @pytest.mark.asyncio
+    async def test_an_event_that_never_went_to_the_red_credits_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Mana covered the cost, so there was no gamble to survive."""
+        actor = actor_factory()
+
+        await ingest(session, [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=0))])
+
+        assert await _vital_row(session, actor, VitalKind.LUCK) is None
+
+    @pytest.mark.asyncio
+    async def test_it_credits_only_the_actor_who_took_the_gamble(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Resolve lands on both sides of an exchange; a red roll is one body's own risk."""
+        actor = actor_factory()
+        target = actor_factory()
+
+        await ingest(
+            session,
+            [
+                make_event(
+                    actor=actor,
+                    target=target,
+                    t_ms=1000,
+                    ctx=make_ctx(floor=0, red=_survived_red(success=True)),
+                )
+            ],
+        )
+
+        assert await _vital_row(session, target, VitalKind.LUCK) is None
+
+
+class TestGetAttributeProfile:
+    """The always-full six-key profile the invention prompt conditions on."""
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_credit_still_gets_every_attribute(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        profile = await credit_service.get_attribute_profile(session, actor_factory())
+
+        assert sorted(profile) == sorted(ATTRIBUTES)
+        baseline = proficiency_from_use_count(0.0)
+        assert all(value == pytest.approx(baseline) for value in profile.values())
+
+    @pytest.mark.asyncio
+    async def test_it_reads_con_and_lck_off_the_stored_vital_rows(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await ingest(
+            session,
+            [
+                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(
+                    actor=actor,
+                    t_ms=2000,
+                    ctx=make_ctx(hp_pct=60.0, floor=0, red=_survived_red(success=True)),
+                ),
+            ],
+        )
+
+        profile = await credit_service.get_attribute_profile(session, actor)
+
+        vitality = await _vital_row(session, actor, VitalKind.VITALITY)
+        luck = await _vital_row(session, actor, VitalKind.LUCK)
+        assert vitality is not None
+        assert luck is not None
+        assert profile["con"] == pytest.approx(con_from_vitality(vitality.proficiency))
+        assert profile["lck"] == pytest.approx(luck.proficiency)
+
+
+class TestGetAttributes:
+    """D-ATTR: all six attributes ride the refresh frame, gated like ``get_vitals``."""
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_credit_at_all_has_no_attributes(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        assert await credit_service.get_attributes(session, actor_factory()) is None
+
+    @pytest.mark.asyncio
+    async def test_verb_credit_alone_is_enough_to_report_all_six(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """An actor who has only ever dodged still has a ``con`` -- the baseline one."""
+        actor = actor_factory()
+        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ms=1000, ctx=make_ctx(floor=0))])
+
+        attributes = await credit_service.get_attributes(session, actor)
+
+        assert attributes is not None
+        assert attributes.con == pytest.approx(proficiency_from_use_count(0.0))
+
+    @pytest.mark.asyncio
+    async def test_it_reports_the_same_six_values_the_profile_does(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await ingest(
+            session,
+            [
+                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(
+                    actor=actor,
+                    t_ms=2000,
+                    ctx=make_ctx(hp_pct=60.0, floor=0, red=_survived_red(success=True)),
+                ),
+            ],
+        )
+
+        attributes = await credit_service.get_attributes(session, actor)
+        profile = await credit_service.get_attribute_profile(session, actor)
+
+        assert attributes is not None
+        assert attributes.model_dump() == pytest.approx(profile)
