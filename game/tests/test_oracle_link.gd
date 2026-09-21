@@ -480,7 +480,17 @@ func test_a_refresh_carrying_verbs_emits_verbs_received() -> void:
 
 	assert_array(seen).has_size(1)
 	assert_str(seen[0][0]).is_equal("player:1")
-	assert_dict(seen[0][1]).is_equal(_FIXTURE_VERBS)
+	# Column by column rather than dictionary against dictionary: the frame goes
+	# through a real JSON round trip on the way in, and JSON has one number type
+	# — the fixture's `30` and `-40` arrive as 30.0 and -40.0. That is the shape
+	# the socket really hands over, which is why `apply_verb_modifiers` casts.
+	var verbs: Dictionary = seen[0][1]
+	assert_array(verbs.keys()).contains_exactly_in_any_order(["dodge", "strike"])
+	assert_float(float(verbs["dodge"]["window_ms"])).is_equal_approx(30.0, 0.001)
+	assert_float(float(verbs["dodge"]["cost"])).is_equal_approx(-1.5, 0.001)
+	assert_float(float(verbs["strike"]["power"])).is_equal_approx(2.25, 0.001)
+	assert_float(float(verbs["strike"]["cooldown_ms"])).is_equal_approx(-40.0, 0.001)
+	assert_float(float(verbs["strike"]["range"])).is_equal_approx(0.5, 0.001)
 
 
 func test_a_floor_only_refresh_does_not_emit_verbs_received() -> void:

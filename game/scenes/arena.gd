@@ -82,6 +82,7 @@ func _ready() -> void:
 	conversation_client.conversation_completed.connect(conversation_flow._on_conversation_completed)
 	OracleLink.refresh_requested.connect(_on_refresh_requested)
 	OracleLink.vitals_received.connect(_on_vitals_received)
+	OracleLink.verbs_received.connect(_on_verbs_received)
 	floor_clear.connect(_on_floor_clear)
 	## Every networked actor routes through the spawner. With a custom
 	## `spawn_function`, a plain `add_child` is not an actor replication request;
@@ -584,6 +585,20 @@ func _on_vitals_received(actor_id: String, vitals: Dictionary) -> void:
 	if player == null:
 		return
 	player.apply_vitals(vitals)
+
+
+## Proficiency the credit engine has trained into one body's verbs (D-VERBMOD,
+## RFC 0004 B3). Same shape as `_on_vitals_received` above, and silent in the
+## same two cases: a peer that is not the authority never applies a frame
+## (D-AUTH), and a frame naming a body this game does not host resolves to null
+## and is dropped. The layer then replicates out from the authority's copy.
+func _on_verbs_received(actor_id: String, verbs: Dictionary) -> void:
+	if not is_multiplayer_authority():
+		return
+	var player := _player_by_actor_id(actor_id)
+	if player == null:
+		return
+	player.verb_controller.apply_verb_modifiers(verbs)
 
 
 func _player_by_actor_id(actor_id: String) -> PlayerActor:

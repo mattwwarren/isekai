@@ -23,7 +23,11 @@ size = Vector2(24, 24)
 ; flows server -> client. The three maximums those currents are drawn against
 ; (hp_max, will_max and ManaComponent:mana_params:max_mana) flow the same way:
 ; the oracle's grown vitals land on the authority (D-VITALS), and every peer
-; draws a bar as a share of them.
+; draws a bar as a share of them. VerbController:verb_modifiers is the third
+; server-owned, oracle-fed value and rides the same path (D-VERBMOD): the
+; authority applies the refresh frame's offsets, and the owning peer needs them
+; to predict its own dodge window against the same numbers the authority
+; resolves with.
 ; `floor_spawner.gd::_spawn_player_node` pins each one's authority to match.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_bgfcc"]
 properties/0/path = NodePath(".:position")
@@ -172,6 +176,9 @@ properties/43/replication_mode = 1
 properties/44/path = NodePath("ManaComponent:mana_params:max_mana")
 properties/44/spawn = true
 properties/44/replication_mode = 1
+properties/45/path = NodePath("VerbController:verb_modifiers")
+properties/45/spawn = true
+properties/45/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
