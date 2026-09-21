@@ -477,3 +477,28 @@ def test_bodily_harm_deals_the_deficit_to_hp_on_a_red_failure() -> None:
 
     assert after.mana == start.mana
     assert after.player_hp == pytest.approx(start.player_hp - 50.0)
+
+
+def test_a_red_failure_that_crosses_bodily_harms_checkpoint_takes_no_hp_damage_on_that_attempt() -> None:
+    # 79 -> 81 through this failure's own credit. The onset rolls against the 79 the attempt began
+    # with, so it is below the checkpoint and consumes no draw: the trailing 0.0 (a draw that WOULD
+    # fire against the post-credit 81, odds 0.05) is never read. Draws: woozy onset, steeper-odds
+    # onset, the success roll (0.9 fails at either the base 0.6 or the steeper 0.4), bodily harm.
+    start = state(mana=-50.0, exhaustion=fight.BODILY_HARM_ONSET - 1.0)
+
+    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.9, 0.0), verb=Verb.OBSERVE, telegraphed=False)
+
+    assert after.mana == start.mana
+    assert after.exhaustion == pytest.approx(start.exhaustion + fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
+    assert after.exhaustion > fight.BODILY_HARM_ONSET
+    assert after.player_hp == pytest.approx(start.player_hp)
+
+
+def test_the_next_red_failure_past_bodily_harms_checkpoint_does_draw_it() -> None:
+    # The same four draws, one failure later: at 81 the onset odds are 0.05, and 0.0 fires.
+    start = state(mana=-50.0, exhaustion=fight.BODILY_HARM_ONSET + 1.0)
+
+    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.9, 0.0), verb=Verb.OBSERVE, telegraphed=False)
+
+    assert after.mana == start.mana
+    assert after.player_hp == pytest.approx(start.player_hp - 50.0)

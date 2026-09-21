@@ -10,8 +10,9 @@ A decision reaches this file one of two ways, and each entry names which.
   (`docs/rfcs/` is the `cw sprint` format). When one is approved, its
   `## Resolved decisions` are restated here in the same pass. Approved and
   restated below: [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md),
-  [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md), and
-  [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md).
+  [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md),
+  [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md), and
+  [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md).
 - **Recorded directly.** A decision found during ticket hardening, implementation,
   or a playtest does not need an RFC written around it. It is recorded here with
   a `Recorded directly` line giving the date, the evidence (commit, ticket,
@@ -302,11 +303,19 @@ clock while the mode is on, in or out of a fight. Read the real-time vocabulary
 elsewhere in this file through this entry: a telegraph tier is still a tell, a
 block lasts one response, and dodge, parry, and strike keep their existing
 resolution rules against the attack that lands after them. Not settled, and not to be assumed
-by a plan: turn order with more than one player in a fight (the clock tracks
-one player's battle today), explicit target selection (nearest-target for now),
-and how cooldowns count in turns.
+by a plan: explicit target selection (nearest-target for now) and how
+cooldowns count in turns. Turn order with more than one player in a fight,
+once the clock's other open item, is settled by D-ORDER.
 Recorded directly, 2026-09-20: shipped in #196 and stated in the README;
 RFC 0004 assumes it ("the game launches turn-based"); confirmed by the operator.
+
+### D-ORDER — The clock tracks every player in a fight
+Turn order with more than one player in a fight is resolved on the authority,
+in one queue, by the same rule that governs one: a second player is another
+body with decisions, not a second clock. This closes one of D-TURN's three
+stated open items and is a prerequisite for a living body answering another's
+call-out (D-DOWNED, D-EMBER).
+See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 
 ### D-INPUT — Every input surface feeds one resolver
 Keyboard, the desktop action panel, and the touch surface submit the same
@@ -336,10 +345,36 @@ still credits a nonzero fraction. Proficiency feeds verb parameters through
 base curves even before any generated skill exists.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
-### D-DEATH — Selective decay
-Death computes a decay debt scaled by floor depth. The player chooses how to
-distribute that debt across skills, or resets instead. Skills that fall below
-a floor go dormant and re-earn proficiency faster than normal.
+### D-BLEED — HP is the deepest currency, not a life bar
+A body spends mana first, accumulates exhaustion when it spends past mana, and
+spends HP when there is nothing else. This generalizes the rule the red
+already applies at the bodily-harm checkpoint, where an unpayable mana deficit
+is charged to health with the killer recorded as self. HP stays easy to
+refill — D-HEAL and D-MEDITATE are unchanged — because what makes it costly is
+that spending it is the last thing a body can do, not that it is hard to get
+back.
+See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
+
+### D-DOWNED — Emptying HP downs a body; it does not kill it
+A downed body is offered a panel of four: struggle, aggress, escape, and call
+out. Each option spends, so acting while downed shortens the time left to act.
+Downed panel actions spend from `hp_max` — a temporary reduction of the
+ceiling, not of the current pool — so a downed body trades the size of its
+recovery for the chance to act, and death arrives when the ceiling can no
+longer cover any option. At least one option is always affordable, or the
+panel falls through to a stated default, per the rule D-DEATH already states:
+the authority never opens a decision screen with no available answer. Downed
+is its own state and is not a D-SOCIAL break; break remains what emptying will
+produces.
+See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
+
+### D-DEATH — Death is what a downed body can no longer pay
+HP reaching zero enters the downed state (D-DOWNED) rather than ending the
+run. Death fires when a downed body can no longer pay for any remaining panel
+option. From there, death computes a decay debt scaled by floor depth. The
+player chooses how to distribute that debt across skills, or resets instead.
+Skills that fall below a floor go dormant and re-earn proficiency faster than
+normal.
 In the offline mechanics playground, where no oracle can own that debt, the
 same fork is represented by spending an ember, sacrificing proficiency from one
 LLM skill, or taking a per-run scar; the connected path keeps the oracle-owned
@@ -347,6 +382,14 @@ decay flow above. A positive connected debt with no available skill is terminal:
 the authority ends the run and replicates a game-over state rather than opening
 an unanswerable decision screen.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
+
+### D-EMBER — An ember is what the dead spend to answer a call-out
+D-CHORUS already defines an ember as one of the dead paying a death for you,
+and the run already accrues them per floor clear and per miniboss. A call-out
+with nobody living to answer it may be answered by the dead, at the cost of
+one ember. This mints no new resource and changes no accrual.
+See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 
 ### D-LOAN — The origin is the one authored skill, authored to be replaced
 Each player body is offered one leaning and one borrowed rite before its first
@@ -418,13 +461,24 @@ floor five, and 0.25 on boss floors. `RunState.KILL_HEAL_FRACTION` is only the
 offline default.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
-### D-VITALS — HP, will, and mana grow from use
+### D-CALM — Calm is a fourth vital and sets how deep a meditation reaches
+Calm takes D-VITALS's existing shape: credited from the `meditate` event the
+game already emits, mapped by an oracle-owned base curve, and delivered in the
+refresh frame's `vitals` object. It governs how much exhaustion a meditation
+clears and nothing else. There is no duration, no channel, and no timer: a
+body cannot meditate longer, only deeper, and only by having meditated before.
+See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
+
+### D-VITALS — Vitals are four
 Vitality credits damage taken and survived, resolve credits will damage dealt
 and taken, and dexterity is already derived from use. Oracle-owned base curves
 map them to `hp_max`, `will_max`, and `mana_max` bonuses that travel in the
 refresh frame's `vitals` object, and they decay at half the skill rate under
-D-DEATH. There is no stat screen; the bars are the display.
+D-DEATH. Calm joins them as a fourth credited vital (D-CALM), travelling in
+the same `vitals` object and decaying at the same half rate. There is no stat
+screen; the bars are the display.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 
 ### D-VERBMOD — Verb proficiency reaches the verb
 The refresh frame's `verbs` object carries per-verb parameter modifiers the
@@ -442,12 +496,15 @@ target, and `costs.stamina` becomes `costs.mana`. D-SOCIAL's social verbs cost
 mana.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
-### D-MEDITATE — Meditation is the only refill, on neutral ground
+### D-MEDITATE — Meditation clears to the depth calm allows
 Neutral ground is the hub and any floor whose clear flag is set. Meditation,
-out of combat on neutral ground, restores mana and HP and clears exhaustion. It
-replaces the checkpoint rest: checkpoints keep the death return and the warp
-menu, and the `rest` link message becomes `meditate`.
+out of combat on neutral ground, still restores mana and HP in full. It no
+longer fully clears exhaustion: it clears to the depth D-CALM sets, and what
+remains is residue the body carries to the next floor. It replaces the
+checkpoint rest: checkpoints keep the death return and the warp menu, and the
+`rest` link message becomes `meditate`.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 
 ### D-ASCENT — Stairs go up, and a left floor refills
 Every floor past the first has stairs up in its entry room, landing at the
@@ -465,14 +522,16 @@ full pool. A success resolves the verb and adds its cost to the deficit; a failu
 nothing and raises exhaustion. The event records the roll.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
-### D-EXHAUST — Exhaustion is continuous and its effects roll in
-Exhaustion runs from 0 to 100, rises on red failures, and clears on meditation
-or death. Its effects have onset checkpoints rather than steps (woozy, steeper
-odds, dark energy, bodily harm, catastrophe), and each red attempt rolls every
-effect at or near its checkpoint, likelier the further past it. Dark energy
-surges on a red success and sometimes backfires into a backlash. Catastrophe is
-reserved for a later RFC and rolls as bodily harm until then.
+### D-EXHAUST — Exhaustion answers damage, not only the red
+Exhaustion runs from 0 to 100 and rises on red failures and on damage taken.
+Its effects have onset checkpoints rather than steps (woozy, steeper odds, dark
+energy, bodily harm, catastrophe), and each red attempt rolls every effect at
+or near its checkpoint, likelier the further past it. Dark energy surges on a
+red success and sometimes backfires into a backlash. Exhaustion clears fully
+on death and partially on meditation, per D-MEDITATE. Catastrophe is reserved
+for a later RFC and rolls as bodily harm until then.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 
 ### D-ATTR — Attributes govern the red
 Attributes are absolute and derived from use: `con` from vitality credit and

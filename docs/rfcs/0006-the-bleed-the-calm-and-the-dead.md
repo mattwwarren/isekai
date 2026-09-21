@@ -1,10 +1,10 @@
 # RFC 0006 — The bleed, the calm, and the dead
 
 **Date:** 2026-09-20
-**Status:** draft — awaiting the operator
+**Status:** accepted — 2026-09-21
 **Project:** isekai (異世界)
-**Milestone:** _(filled by `/sprint-buildout`)_
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** [v0.3.0 — The bleed, the calm, and the dead](https://github.com/mattwwarren/isekai/milestone/3)
+**Issues:** #247–#263
 
 ## Summary
 
@@ -155,15 +155,15 @@ Rewords of standing entries are marked as such.
 - **D-EMBER — An ember is what the dead spend to answer a call-out.** D-CHORUS already defines an ember as one of the dead paying a death for you, and the run already accrues them per floor clear and per miniboss. This gives them the moment they were defined for: a call-out with nobody living to answer it may be answered by the dead, at the cost of one ember. This mints no new resource and changes no accrual.
 - **D-ORDER — The clock tracks every player in a fight.** *Closes one of D-TURN's three stated open items.* Turn order with more than one player is resolved on the authority, in one queue, by the same rule that governs one — so a second player is another body with decisions, not a second clock. This is a prerequisite for a living body answering a call-out.
 
-### Flagged for the operator
+### Settled on review
 
-One question in D-DOWNED is stated as an assumption rather than settled, and is
-the thing to check first on review. A body that has been downed by reaching zero
-HP has, by definition, no HP left to spend on the panel. This draft assumes the
-panel spends from `hp_max` — a temporary reduction of the ceiling rather than of
-the current pool, matching the operator's "hp debuff, not permanent like it is
-now" — so a downed body is trading the size of its recovery for the chance to
-act, and death arrives when the ceiling can no longer cover an option. The two
+One question in D-DOWNED was stated as an assumption rather than settled, and
+was the thing to check first on review. A body that has been downed by
+reaching zero HP has, by definition, no HP left to spend on the panel. The
+operator resolved this on 2026-09-21: downed panel actions spend from
+`hp_max` — a temporary reduction of the ceiling, not of the current pool — so
+a downed body trades the size of its recovery for the chance to act, and
+death arrives when the ceiling can no longer cover any option. The two
 alternatives not taken: downed opens above zero at a threshold, leaving a
 reserve; or downed actions spend a different resource entirely.
 
@@ -241,7 +241,7 @@ reserve; or downed actions spend a different resource entirely.
 - **Sprint:** 2
 - **Depends on:** A2, A3
 - **Context:** Residue spans floors, so a descent cannot be judged floor by floor once it exists. Carry exhaustion between floors in the run-scoped simulator, so a descent that is survivable fight by fight but not cumulatively is caught. This assumes RFC 0005's run-scoped simulator has landed; if it has not, this ticket blocks on it rather than rebuilding it.
-- **Scope:** D-EXHAUST, D-MEDITATE, D-SIM
+- **Scope:** D-EXHAUST, D-MEDITATE
 - **Acceptance:**
   - A simulated descent carries exhaustion across floors, reduced at each meditation by the calm depth.
   - A descent that is survivable per floor and unsurvivable cumulatively is reported as such.
@@ -306,7 +306,7 @@ reserve; or downed actions spend a different resource entirely.
 - **Sprint:** 2
 - **Depends on:** B4
 - **Context:** Exhaustion has no display of any kind, and residue makes it a run-spanning hidden punishment. Give it a body-level tell rather than a number, per D-SHOW and D-VITALS: a tiring body reads as tiring, and the checkpoint the body is approaching is legible from watching it.
-- **Scope:** D-SHOW, D-EXHAUST
+- **Scope:** D-VITALS, D-EXHAUST
 - **Acceptance:**
   - A body's appearance changes measurably as it crosses each onset checkpoint, and reverts as exhaustion falls.
   - No exhaustion figure is displayed as a number anywhere.
@@ -351,4 +351,7 @@ reserve; or downed actions spend a different resource entirely.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: Epics #247 (I), #248 (II), #249 (III), #250 (IV). Tickets S1 #251, S2
+#252, A1 #253, A2 #254, A3 #255, A4 #256, B1 #257, B2 #258, B3 #259, B4 #260,
+B5 #261, B6 #262, C1 #263. Pulled in: #242, #211, #209. Milestone:
+https://github.com/mattwwarren/isekai/milestone/3
