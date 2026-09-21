@@ -228,6 +228,55 @@ func test_an_off_contract_frame_is_dropped_rather_than_applied() -> void:
 	assert_array(SkillLedger.skills).is_empty()
 
 
+## `downed` and `panel_resolved` travel game-to-oracle only (RFC 0006 S2), the
+## same way `event`, `death` and `meditate` do. The match in `receive_frame`
+## has no default arm, so without an arm of its own an inbound one would pass
+## validation, match nothing, and still be acked — refused silently is not
+## refused. Payloads verbatim from the valid fixtures 23 and 25.
+func test_an_inbound_downed_frame_is_refused_by_the_direction_guard() -> void:
+	_connect()
+	var frame := {
+		"type": "downed",
+		"seq": 1,
+		"payload":
+		{
+			"actor": "player:1",
+			"floor": 3,
+			"downed_by": "npc:persona:3:0",
+			"hp_max": 96.0,
+			"t_ms": 421300,
+		},
+	}
+
+	(
+		await assert_error(func() -> void: OracleLink.receive_frame(frame))
+		. is_push_error("link: the oracle does not send downed frames")
+	)
+
+
+func test_an_inbound_panel_resolved_frame_is_refused_by_the_direction_guard() -> void:
+	_connect()
+	var frame := {
+		"type": "panel_resolved",
+		"seq": 1,
+		"payload":
+		{
+			"actor": "player:1",
+			"floor": 3,
+			"option": "struggle",
+			"outcome": "success",
+			"cost": 8.0,
+			"hp_max": 88.0,
+			"t_ms": 422100,
+		},
+	}
+
+	(
+		await assert_error(func() -> void: OracleLink.receive_frame(frame))
+		. is_push_error("link: the oracle does not send panel resolutions")
+	)
+
+
 func test_processing_an_inbound_frame_sends_an_ack_back_with_its_watermark() -> void:
 	_connect()
 

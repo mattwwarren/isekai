@@ -72,48 +72,160 @@ func test_a_grant_frame_with_absent_optionals_is_accepted() -> void:
 ## cannot say which distinction broke, and absent-versus-zero is precisely a
 ## distinction only a named test states.
 func test_the_vitals_fixtures_carrying_calm_are_accepted() -> void:
-	var file_names := [
-		"20_refresh_with_calm.json",
-		"21_refresh_vitals_omitting_calm.json",
-		"22_refresh_vitals_calm_zero.json",
-	]
-
-	for file_name in file_names:
-		var path := "%s/fixtures/link_message/valid/%s" % [ContractLoader.contract_dir(), file_name]
-
-		var errors: Array = ContractLoader.validate("link_message", _load_doc(path))
-
-		(
-			assert_array(errors)
-			. override_failure_message("%s should be accepted, got %s" % [file_name, str(errors)])
-			. is_empty()
-		)
+	_assert_named_fixtures(
+		"valid",
+		[
+			"20_refresh_with_calm.json",
+			"21_refresh_vitals_omitting_calm.json",
+			"22_refresh_vitals_calm_zero.json",
+		],
+		true
+	)
 
 
 ## The other side of the same field: a negative bonus, a non-number, an explicit
 ## null, the near-miss key `calm`, and a vitals naming calm alone — making calm
 ## optional must not loosen the three pool bonuses that still travel together.
 func test_the_vitals_fixtures_breaking_the_calm_grammar_are_rejected() -> void:
+	_assert_named_fixtures(
+		"invalid",
+		[
+			"16_refresh_vitals_calm_negative.json",
+			"17_refresh_vitals_calm_not_a_number.json",
+			"18_refresh_vitals_calm_null.json",
+			"19_refresh_vitals_unknown_key.json",
+			"20_refresh_vitals_calm_alone.json",
+		],
+		false
+	)
+
+
+## A body whose HP reached zero is downed, not dead (D-DOWNED, RFC 0006 S2).
+## Named beside the sweep for the calm fixtures' reason: the sweep counts files,
+## and what matters here is that the downed frame and the death that may follow
+## it are two separate shapes the game accepts.
+func test_the_downed_fixtures_are_accepted() -> void:
+	_assert_named_fixtures(
+		"valid",
+		[
+			"23_downed.json",
+			"24_downed_by_self.json",
+			"30_death_after_downed.json",
+			"31_death_after_downed_by_self.json",
+		],
+		true
+	)
+
+
+## One valid frame per panel option, plus the ceiling that reads 0 after its
+## spend — a legal figure the contract deliberately says nothing more about.
+func test_the_panel_option_fixtures_are_accepted() -> void:
+	_assert_named_fixtures(
+		"valid",
+		[
+			"25_panel_struggle.json",
+			"26_panel_aggress.json",
+			"27_panel_escape.json",
+			"28_panel_call_out.json",
+			"29_panel_ceiling_spent.json",
+		],
+		true
+	)
+
+
+## The other side of the same grammar: a missing attribution, a negative
+## ceiling, a killer on a body that has not been killed, four ways to spell an
+## option wrong, a missing option, an outcome outside the vocabulary, a negative
+## cost, and a death that tried to grow a field.
+func test_the_fixtures_breaking_the_downed_grammar_are_rejected() -> void:
+	_assert_named_fixtures(
+		"invalid",
+		[
+			"21_downed_missing_downed_by.json",
+			"22_downed_negative_hp_max.json",
+			"23_downed_unknown_key.json",
+			"24_panel_option_outside_the_set.json",
+			"25_panel_option_call_out_with_a_space.json",
+			"26_panel_option_is_a_verb.json",
+			"27_panel_missing_option.json",
+			"28_panel_outcome_outside_the_set.json",
+			"29_panel_negative_cost.json",
+			"30_death_with_panel_option.json",
+		],
+		false
+	)
+
+
+## A verdict says the frame was refused; only the message says it was refused
+## for being outside the closed set of four rather than for some other key.
+func test_an_option_outside_the_set_is_refused_with_the_error_naming_option() -> void:
 	var file_names := [
-		"16_refresh_vitals_calm_negative.json",
-		"17_refresh_vitals_calm_not_a_number.json",
-		"18_refresh_vitals_calm_null.json",
-		"19_refresh_vitals_unknown_key.json",
-		"20_refresh_vitals_calm_alone.json",
+		"24_panel_option_outside_the_set.json",
+		"25_panel_option_call_out_with_a_space.json",
+		"26_panel_option_is_a_verb.json",
 	]
 
 	for file_name in file_names:
 		var path := (
 			"%s/fixtures/link_message/invalid/%s" % [ContractLoader.contract_dir(), file_name]
 		)
+		var doc: Dictionary = _load_doc(path)
 
-		var errors: Array = ContractLoader.validate("link_message", _load_doc(path))
+		var errors: Array = ContractLoader.validate("link_message", doc)
 
+		var expected := (
+			"link_message.payload.option: %s is not a legal value"
+			% str(doc["payload"]["option"])
+		)
 		(
 			assert_array(errors)
-			. override_failure_message("%s should be rejected, got no errors" % file_name)
-			. is_not_empty()
+			. override_failure_message("%s: expected [%s], got %s" % [file_name, expected, str(errors)])
+			. is_equal([expected])
 		)
+
+
+## The three frames one downed state produces, for each of the four options.
+## The death carries no option — its shape is frozen — so the only thing tying
+## it to the downed frame is the killer, which is that frame's `downed_by`.
+func test_a_downed_sequence_validates_for_every_option() -> void:
+	for option in ContractLoader.downed_options():
+		var frames := _downed_sequence(str(option))
+
+		for frame in frames:
+			var errors: Array = ContractLoader.validate("link_message", frame)
+			(
+				assert_array(errors)
+				. override_failure_message(
+					"%s (%s) should be accepted, got %s" % [frame["type"], str(option), str(errors)]
+				)
+				. is_empty()
+			)
+
+		(
+			assert_str(str(frames[2]["payload"]["killer"]))
+			. override_failure_message("the death's killer is the downed frame's downed_by")
+			. is_equal(str(frames[0]["payload"]["downed_by"]))
+		)
+
+
+## Death did not grow a field: a death from downed is the ordinary death frame,
+## and a `panel_option` on one is an unexpected key rather than a new column.
+func test_the_death_frame_did_not_grow_a_panel_option() -> void:
+	_assert_named_fixtures("valid", ["05_death.json"], true)
+	_assert_named_fixtures("invalid", ["30_death_with_panel_option.json"], false)
+
+	var path := (
+		"%s/fixtures/link_message/invalid/30_death_with_panel_option.json"
+		% ContractLoader.contract_dir()
+	)
+
+	var errors: Array = ContractLoader.validate("link_message", _load_doc(path))
+
+	(
+		assert_array(errors)
+		. override_failure_message("expected the unexpected-key message, got %s" % str(errors))
+		. contains(["link_message.payload: unexpected key panel_option"])
+	)
 
 
 ## _validate_red's rejection branches (D-RED) have no coverage anywhere else:
@@ -222,6 +334,7 @@ func test_enums_mirror_the_schema() -> void:
 		["floor_event_kind", ContractLoader.floor_event_kinds()],
 		["actor_kind", ContractLoader.actor_kinds()],
 		["rumor_about", ContractLoader.rumor_abouts()],
+		["downed_option", ContractLoader.downed_options()],
 	]
 	for case in cases:
 		var defs_key: String = case[0]
@@ -246,6 +359,34 @@ func test_enums_mirror_the_schema() -> void:
 		)
 		. contains_exactly_in_any_order(expected_durations)
 	)
+
+
+## Judges `link_message` fixtures named one by one, where the sweep above globs
+## a whole directory. Every named test in this file is a link_message one, so
+## the doc type is fixed rather than taken as an argument; a second doc type
+## needing names is what would earn the parameter.
+func _assert_named_fixtures(kind: String, file_names: Array, expect_valid: bool) -> void:
+	for file_name in file_names:
+		var path := (
+			"%s/fixtures/link_message/%s/%s" % [ContractLoader.contract_dir(), kind, file_name]
+		)
+
+		var errors: Array = ContractLoader.validate("link_message", _load_doc(path))
+
+		if expect_valid:
+			(
+				assert_array(errors)
+				. override_failure_message(
+					"%s should be accepted, got %s" % [file_name, str(errors)]
+				)
+				. is_empty()
+			)
+		else:
+			(
+				assert_array(errors)
+				. override_failure_message("%s should be rejected, got no errors" % file_name)
+				. is_not_empty()
+			)
 
 
 func _assert_fixture_verdicts(doc_type: String) -> void:
@@ -300,3 +441,18 @@ func _load_doc(path: String) -> Dictionary:
 	if not parsed is Dictionary:
 		return {}
 	return parsed
+
+
+## The three frames one downed state produces: downed, the panel resolution,
+## and the death that ends it. The panel frame's option is replaced rather than
+## a fixture being added per option, because the death carries no option and
+## would be byte-identical four times over.
+func _downed_sequence(option: String) -> Array:
+	var dir := ContractLoader.contract_dir()
+	var downed: Dictionary = _load_doc("%s/fixtures/link_message/valid/23_downed.json" % dir)
+	var panel: Dictionary = _load_doc("%s/fixtures/link_message/valid/25_panel_struggle.json" % dir)
+	var death: Dictionary = _load_doc(
+		"%s/fixtures/link_message/valid/30_death_after_downed.json" % dir
+	)
+	panel["payload"]["option"] = option
+	return [downed, panel, death]
