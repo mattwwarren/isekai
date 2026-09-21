@@ -1,0 +1,15 @@
+{
+  "_reason": "the vitals object carries the near-miss key \"calm\" beside its three pools; vitals stays closed under additionalProperties, so the field is calm_bonus and nothing else. If calm is ever renamed to \"calm\", this fixture must move to valid/",
+  "type": "refresh",
+  "seq": 26,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0,
+      "calm": 7.5
+    }
+  }
+}

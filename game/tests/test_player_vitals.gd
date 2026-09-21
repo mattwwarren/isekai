@@ -14,6 +14,7 @@ extends GdUnitTestSuite
 const HP_BONUS := 12.5
 const WILL_BONUS := 4.0
 const MANA_BONUS := 6.0
+const CALM_BONUS := 7.5
 const EPSILON := 0.001
 
 
@@ -155,15 +156,86 @@ func test_a_scar_survives_a_later_vitals_frame() -> void:
 	)
 
 
+## The fourth vital, and the only optional one (D-CALM, RFC 0006 S1). It is a
+## bonus over a base meditation depth this body does not hold yet — B4 (#260)
+## brings the base and the clear — so the assertions below are about what
+## `apply_vitals` stores, not about what meditation does with it.
+func test_apply_vitals_stores_the_calm_bonus() -> void:
+	var player := _player()
+
+	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS, CALM_BONUS))
+
+	assert_float(player.calm_bonus).is_equal_approx(CALM_BONUS, EPSILON)
+
+
+## The whole point of the field being optional: a frame with no calm says "the
+## base depth", which is a zero bonus — not zero depth, and not a reason to
+## reject the frame.
+func test_a_vitals_frame_omitting_calm_leaves_the_bonus_at_the_base() -> void:
+	var player := _player()
+	var hp_max_before := player.hp_max
+
+	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
+
+	(
+		assert_float(player.calm_bonus)
+		. override_failure_message("an absent calm is a zero bonus over the base, not zero depth")
+		. is_equal_approx(0.0, EPSILON)
+	)
+	assert_float(player.hp_max).is_equal_approx(hp_max_before + HP_BONUS, EPSILON)
+
+
+## Vitals frames are absolute snapshots, not deltas about what moved, so a later
+## frame that names no calm takes the body back to the base depth.
+func test_a_later_frame_without_calm_resets_the_bonus_to_the_base() -> void:
+	var player := _player()
+	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS, CALM_BONUS))
+
+	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
+
+	(
+		assert_float(player.calm_bonus)
+		. override_failure_message(
+			"a snapshot without calm states the base, it does not keep the old bonus"
+		)
+		. is_equal_approx(0.0, EPSILON)
+	)
+
+
+func test_calm_does_not_move_the_three_maximums() -> void:
+	var player := _player()
+	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
+	var hp_max_before := player.hp_max
+	var will_max_before := player.will_max
+	var mana_max_before := player.mana_component.mana_params.max_mana
+
+	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS, CALM_BONUS))
+
+	assert_float(player.hp_max).is_equal_approx(hp_max_before, EPSILON)
+	assert_float(player.will_max).is_equal_approx(will_max_before, EPSILON)
+	assert_float(player.mana_component.mana_params.max_mana).is_equal_approx(
+		mana_max_before, EPSILON
+	)
+
+
 func _player() -> PlayerActor:
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	add_child(player)
 	return player
 
 
-func _vitals(hp_bonus: float, will_bonus: float, mana_bonus: float) -> Dictionary:
-	return {
+## `calm` trails the three pools and defaults to `null`, which means *omit the
+## key* — never `0.0`. The two mean the same depth but are not the same frame,
+## so a test about an omitted calm cannot silently become a test about a zero
+## one; passing `0.0` is a real argument and yields a present key.
+func _vitals(
+	hp_bonus: float, will_bonus: float, mana_bonus: float, calm: Variant = null
+) -> Dictionary:
+	var vitals := {
 		"hp_max_bonus": hp_bonus,
 		"will_max_bonus": will_bonus,
 		"mana_max_bonus": mana_bonus,
 	}
+	if calm != null:
+		vitals["calm_bonus"] = calm
+	return vitals

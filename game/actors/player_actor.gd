@@ -72,6 +72,15 @@ var decay_skills: Array = []
 ## convention `Actor._track_hp_change` uses.
 var decay_seq := 0
 
+## Provisional, ahead of B4 (#260): the bonus over the base meditation depth
+## from the last vitals frame. 0.0 is the base depth, never zero depth.
+## Nothing reads it yet. Authority-only and deliberately not replicated —
+## `Arena._on_vitals_received` is the only writer's door. It sits among the
+## public fields rather than beside `_applied_vitals_*`, where it belongs by
+## subject, because gdlint's class-definitions-order puts every public field
+## ahead of the private ones.
+var calm_bonus := 0.0
+
 var _predicted_position := Vector2.ZERO
 var _social_wedge := ""
 var _turn_move_held := false
@@ -276,6 +285,11 @@ func post_move_step() -> void:
 ## makes a smaller frame (D-DEATH decay) move the field down by only the
 ## difference. `ManaComponent.apply_max_mana_bonus` carries the same pattern for
 ## the third maximum. Authority-only: `Arena._on_vitals_received` guards the call.
+##
+## `calm_bonus` (D-CALM) is the frame's one optional figure and is stored whole
+## rather than composed: nothing else writes it. A frame that omits it states
+## the base depth, which is what a zero bonus means, so an omitted key resets
+## it — a vitals object is an absolute snapshot, not a diff about what moved.
 func apply_vitals(vitals: Dictionary) -> void:
 	var hp_bonus := float(vitals["hp_max_bonus"])
 	var will_bonus := float(vitals["will_max_bonus"])
@@ -284,6 +298,7 @@ func apply_vitals(vitals: Dictionary) -> void:
 	_applied_vitals_hp_bonus = hp_bonus
 	_applied_vitals_will_bonus = will_bonus
 	mana_component.apply_max_mana_bonus(float(vitals["mana_max_bonus"]))
+	calm_bonus = float(vitals.get("calm_bonus", 0.0))
 	hp = minf(hp, hp_max)
 	will = minf(will, will_max)
 	mana_component.current = minf(mana_component.current, mana_component.mana_params.max_mana)

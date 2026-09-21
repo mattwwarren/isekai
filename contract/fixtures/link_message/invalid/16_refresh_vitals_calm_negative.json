@@ -1,0 +1,15 @@
+{
+  "_reason": "the vitals object's calm_bonus is -1.0, below the minimum of 0; a negative bonus would clear less residue than the base meditation depth, which the field cannot say",
+  "type": "refresh",
+  "seq": 23,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0,
+      "calm_bonus": -1.0
+    }
+  }
+}

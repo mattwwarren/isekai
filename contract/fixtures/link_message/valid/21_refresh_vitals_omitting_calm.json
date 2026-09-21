@@ -1,0 +1,14 @@
+{
+  "_reason": "the same frame with the three pool bonuses and no calm_bonus: absent means the base meditation depth, i.e. no residue clearing bonus, never zero depth. 15 and 18 are older frames of the same shape, so this pins that they stay legal",
+  "type": "refresh",
+  "seq": 21,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "_reason": "calm_bonus of 0.0 is legal -- the minimum of 0 is inclusive -- and says the same thing as omitting the key, because a bonus of zero over the base is the base meditation depth. Zero depth is not expressible here at all",
+  "type": "refresh",
+  "seq": 22,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0,
+      "calm_bonus": 0.0
+    }
+  }
+}
