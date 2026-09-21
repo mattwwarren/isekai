@@ -74,7 +74,7 @@ static func reach_px(actor: Actor) -> float:
 		return 0.0
 	var reach := 0.0
 	for verb: String in VerbController.TARGETED_VERBS:
-		var spec := actor.verb_controller.verb_params.get_spec(verb)
+		var spec := actor.verb_controller.modified_spec(verb)
 		if spec != null:
 			reach = maxf(reach, spec.range)
 	return reach

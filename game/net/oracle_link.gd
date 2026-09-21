@@ -32,6 +32,12 @@ signal offer_received(offer_id: String, actor_id: String, candidates: Array, exh
 ## socket, not what is standing on a floor.
 signal vitals_received(actor_id: String, vitals: Dictionary)
 
+## The credit engine has trained one body's verbs (D-VERBMOD, RFC 0004 B3). An
+## absolute, complete set of per-verb offsets, already clamped on the oracle.
+## Emitted rather than applied here for `vitals_received`'s reason: this node
+## owns the socket, not what is standing on a floor.
+signal verbs_received(actor_id: String, verbs: Dictionary)
+
 const BACKOFF_START_S := 0.5
 const BACKOFF_MAX_S := 8.0
 const TOKEN_HEADER := "X-Isekai-Token"
@@ -279,10 +285,13 @@ func receive_frame(frame: Variant) -> void:
 			push_error("link: the oracle does not send meditations")
 		"refresh":
 			refresh_requested.emit(int(payload["floor"]))
-			# `actor` is guaranteed alongside `vitals` by the schema's own
-			# dependentRequired, already enforced by the validate() above.
+			# `actor` is guaranteed alongside `vitals` and `verbs` alike by the
+			# schema's own dependentRequired, already enforced by the validate()
+			# above.
 			if payload.has("vitals"):
 				vitals_received.emit(str(payload["actor"]), payload["vitals"])
+			if payload.has("verbs"):
+				verbs_received.emit(str(payload["actor"]), payload["verbs"])
 		"offer":
 			_emit_offer(payload)
 	# Never ack an ack: the oracle's own dispatch never replies to one either

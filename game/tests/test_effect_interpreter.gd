@@ -240,6 +240,128 @@ func test_the_base_spec_is_never_mutated_by_a_fold() -> void:
 	)
 
 
+## B3's composition order in one assertion: base -> verb modifier -> skill
+## effects (D-VERBMOD). `add` commutes with `add`, but not with `mul`, so the
+## order is a real choice — 290 x 2 is 580, and the 520 + 30 of the other order
+## is 550. Modifier first means a skill's multiplier scales the *trained* value.
+##
+## Driven through `effective_spec` directly rather than through `resolve`, so
+## the reading is the composed column itself with no i-frame timing slack in it.
+func test_verb_modifier_is_applied_before_a_skills_mul() -> void:
+	var skill := _widening_skill(
+		{
+			"effects":
+			[
+				{
+					"target": "verb.dodge.window_ms",
+					"op": "mul",
+					"value": 2.0,
+					"when": null,
+					"duration": "instant",
+				}
+			],
+		}
+	)
+	SkillLedger.apply_grant("player:interp", skill)
+	_player.verb_controller.apply_verb_modifiers({"dodge": {"window_ms": 30.0}})
+	_prime_dodge_burst()
+
+	var interpreted := EffectInterpreter.effective_spec(
+		_player,
+		"dodge",
+		_player.verb_controller.verb_params.get_spec("dodge"),
+		TestSupport.make_ctx()
+	)
+
+	var folded: VerbSpec = interpreted["spec"]
+	(
+		assert_int(folded.window_ms)
+		. override_failure_message("a skill's mul scales the trained value, so (260 + 30) x 2")
+		. is_equal(580)
+	)
+
+
+## The other half of the same choice: `set` is an absolute override a proficiency
+## offset cannot shift. Modifier last would let an offset silently perturb a
+## value the oracle validated as absolute.
+func test_a_skills_set_overrides_the_verb_modifier() -> void:
+	var skill := _widening_skill(
+		{
+			"effects":
+			[
+				{
+					"target": "verb.dodge.window_ms",
+					"op": "set",
+					"value": 100.0,
+					"when": null,
+					"duration": "instant",
+				}
+			],
+		}
+	)
+	SkillLedger.apply_grant("player:interp", skill)
+	_player.verb_controller.apply_verb_modifiers({"dodge": {"window_ms": 30.0}})
+	_prime_dodge_burst()
+
+	var interpreted := EffectInterpreter.effective_spec(
+		_player,
+		"dodge",
+		_player.verb_controller.verb_params.get_spec("dodge"),
+		TestSupport.make_ctx()
+	)
+
+	var folded: VerbSpec = interpreted["spec"]
+	(
+		assert_int(folded.window_ms)
+		. override_failure_message("a set is absolute; the offset underneath it is overwritten")
+		. is_equal(100)
+	)
+
+
+## The gate asks "can this actor afford this verb plus this skill", and the
+## verb's real cost now includes its offset. 22 + 85 is 107 and never fires; the
+## modified 12 + 85 is 97 and does. `_prime_dodge_burst` leaves the pool near 78,
+## so it is refilled before the reading — otherwise the check would fail for the
+## wrong reason.
+func test_the_skill_mana_gate_reads_the_post_modifier_cost() -> void:
+	SkillLedger.apply_grant("player:interp", _widening_skill({"costs": {"mana": 85.0}}))
+	_player.verb_controller.apply_verb_modifiers({"dodge": {"cost": -10.0}})
+	_prime_dodge_burst()
+	_player.mana_component.reset()
+
+	var interpreted := EffectInterpreter.effective_spec(
+		_player,
+		"dodge",
+		_player.verb_controller.verb_params.get_spec("dodge"),
+		TestSupport.make_ctx()
+	)
+
+	(
+		assert_array(interpreted["fired_skill_ids"])
+		. override_failure_message("a cheaper verb leaves room the unmodified cost would not")
+		. contains_exactly(["skill:test"])
+	)
+
+
+func test_the_base_spec_is_never_mutated_by_a_verb_modifier() -> void:
+	SkillLedger.apply_grant("player:interp", _widening_skill())
+	_player.verb_controller.apply_verb_modifiers({"dodge": {"window_ms": 30.0, "cost": -5.0}})
+	_prime_dodge_burst()
+
+	_dodge()
+
+	(
+		assert_int(_player.verb_controller.verb_params.dodge.window_ms)
+		. override_failure_message("the modifier layers onto a copy, never onto the authored spec")
+		. is_equal(BASE_DODGE_WINDOW_MS)
+	)
+	(
+		assert_float(_player.verb_controller.verb_params.dodge.cost)
+		. override_failure_message("a RunState or DebugLoadout write to the base must survive it")
+		. is_equal_approx(BASE_DODGE_COST, 0.001)
+	)
+
+
 func test_an_effect_aimed_at_another_verb_is_not_folded_into_this_one() -> void:
 	var skill := _widening_skill(
 		{

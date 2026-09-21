@@ -7,6 +7,13 @@ extends GdUnitTestSuite
 const ORACLE_URL := "http://oracle.invalid:8000"
 const WORLD := "world-1"
 const TICK := 1.0 / 60.0
+## The `verbs` object of `contract/fixtures/link_message/valid/
+## 15_refresh_with_vitals_and_verbs.json`, verbatim — two verbs, five columns
+## between them, and a negative offset among them.
+const _FIXTURE_VERBS := {
+	"dodge": {"window_ms": 30, "cost": -1.5},
+	"strike": {"power": 2.25, "cooldown_ms": -40, "range": 0.5},
+}
 
 var _peer: TestSupport.StubPeer
 
@@ -458,6 +465,118 @@ func test_a_refresh_with_vitals_still_emits_refresh_requested_too() -> void:
 	assert_array(vitals_seen).has_size(1)
 
 
+## The verb offsets the credit engine derived from proficiency (D-VERBMOD, RFC
+## 0004 B3). Emitted rather than applied here for the same reason vitals are:
+## this node owns the socket, not what is standing on a floor.
+func test_a_refresh_carrying_verbs_emits_verbs_received() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.verbs_received.connect(
+		func(actor_id: String, verbs: Dictionary) -> void: seen.append([actor_id, verbs])
+	)
+
+	_peer.deliver(_vitals_refresh_frame(1, 0, "player:1", 0.0, 0.0, 0.0, _FIXTURE_VERBS, false))
+	OracleLink.poll(TICK)
+
+	assert_array(seen).has_size(1)
+	assert_str(seen[0][0]).is_equal("player:1")
+	# Column by column rather than dictionary against dictionary: the frame goes
+	# through a real JSON round trip on the way in, and JSON has one number type
+	# — the fixture's `30` and `-40` arrive as 30.0 and -40.0. That is the shape
+	# the socket really hands over, which is why `apply_verb_modifiers` casts.
+	var verbs: Dictionary = seen[0][1]
+	assert_array(verbs.keys()).contains_exactly_in_any_order(["dodge", "strike"])
+	assert_float(float(verbs["dodge"]["window_ms"])).is_equal_approx(30.0, 0.001)
+	assert_float(float(verbs["dodge"]["cost"])).is_equal_approx(-1.5, 0.001)
+	assert_float(float(verbs["strike"]["power"])).is_equal_approx(2.25, 0.001)
+	assert_float(float(verbs["strike"]["cooldown_ms"])).is_equal_approx(-40.0, 0.001)
+	assert_float(float(verbs["strike"]["range"])).is_equal_approx(0.5, 0.001)
+
+
+func test_a_floor_only_refresh_does_not_emit_verbs_received() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.verbs_received.connect(
+		func(_actor_id: String, _verbs: Dictionary) -> void: seen.append(true)
+	)
+
+	_peer.deliver({"type": "refresh", "seq": 1, "payload": {"floor": 3}})
+	OracleLink.poll(TICK)
+
+	(
+		assert_array(seen)
+		. override_failure_message("a floor-only refresh has trained nothing on any body")
+		. is_empty()
+	)
+
+
+func test_a_vitals_only_refresh_does_not_emit_verbs_received() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.verbs_received.connect(
+		func(_actor_id: String, _verbs: Dictionary) -> void: seen.append(true)
+	)
+
+	_peer.deliver(_vitals_refresh_frame(1, 0, "player:1", 12.5, 4.0, 0.0))
+	OracleLink.poll(TICK)
+
+	(
+		assert_array(seen)
+		. override_failure_message("the two growth objects are independently optional")
+		. is_empty()
+	)
+
+
+func test_fixture_15_emits_vitals_and_verbs_and_refresh_once_each() -> void:
+	_connect()
+	var floors: Array = []
+	var vitals_seen: Array = []
+	var verbs_seen: Array = []
+	OracleLink.refresh_requested.connect(func(floor: int) -> void: floors.append(floor))
+	OracleLink.vitals_received.connect(
+		func(_actor_id: String, _vitals: Dictionary) -> void: vitals_seen.append(true)
+	)
+	OracleLink.verbs_received.connect(
+		func(_actor_id: String, _verbs: Dictionary) -> void: verbs_seen.append(true)
+	)
+
+	_peer.deliver(_vitals_refresh_frame(11, 3, "player:1", 12.5, 4.0, 0.0, _FIXTURE_VERBS))
+	OracleLink.poll(TICK)
+
+	(
+		assert_array(floors)
+		. override_failure_message("both growth objects ride along; neither replaces the refresh")
+		. is_equal([3])
+	)
+	assert_array(vitals_seen).has_size(1)
+	assert_array(verbs_seen).has_size(1)
+
+
+## D-VERBS is the fixed thirteen, and `ContractLinkChecks._validate_verb_modifiers`
+## already holds the wire to it — so an off-contract verb never reaches a
+## subscriber at all, rather than reaching one and being dropped there.
+func test_a_refresh_naming_an_unknown_verb_is_rejected_and_emits_nothing() -> void:
+	_connect()
+	var seen: Array = []
+	var floors: Array = []
+	OracleLink.refresh_requested.connect(func(floor: int) -> void: floors.append(floor))
+	OracleLink.verbs_received.connect(
+		func(_actor_id: String, _verbs: Dictionary) -> void: seen.append(true)
+	)
+
+	_peer.deliver(
+		_vitals_refresh_frame(1, 3, "player:1", 0.0, 0.0, 0.0, {"flurry": {"cost": 1.0}}, false)
+	)
+	OracleLink.poll(TICK)
+
+	assert_array(seen).is_empty()
+	(
+		assert_array(floors)
+		. override_failure_message("a frame the schema refuses is dropped whole, refresh and all")
+		. is_empty()
+	)
+
+
 func test_removing_a_hosted_actor_omits_it_from_the_next_hello() -> void:
 	OracleLink.add_hosted_actor("player:1")
 	_connect()
@@ -520,21 +639,29 @@ func _all_of_type(envelopes: Array, type_name: String) -> Array:
 ## Field names verbatim from `contract/fixtures/link_message/valid/
 ## 15_refresh_with_vitals_and_verbs.json`, which is what the schema validates
 ## every inbound frame against on the way through `receive_frame`.
+##
+## `verbs` and `include_vitals` trail the vitals arguments so every positional
+## caller above stays byte-identical: a non-empty `verbs` adds the object the
+## fixture carries beside the vitals, and `include_vitals = false` drops the
+## vitals to leave a verbs-only frame. `actor` stays either way — the schema's
+## `dependentRequired` needs it for both.
 func _vitals_refresh_frame(
-	seq: int, floor: int, actor_id: String, hp_bonus: float, will_bonus: float, mana_bonus: float
+	seq: int,
+	floor: int,
+	actor_id: String,
+	hp_bonus: float,
+	will_bonus: float,
+	mana_bonus: float,
+	verbs: Dictionary = {},
+	include_vitals: bool = true
 ) -> Dictionary:
-	return {
-		"type": "refresh",
-		"seq": seq,
-		"payload":
-		{
-			"floor": floor,
-			"actor": actor_id,
-			"vitals":
-			{
-				"hp_max_bonus": hp_bonus,
-				"will_max_bonus": will_bonus,
-				"mana_max_bonus": mana_bonus,
-			},
-		},
-	}
+	var payload := {"floor": floor, "actor": actor_id}
+	if include_vitals:
+		payload["vitals"] = {
+			"hp_max_bonus": hp_bonus,
+			"will_max_bonus": will_bonus,
+			"mana_max_bonus": mana_bonus,
+		}
+	if not verbs.is_empty():
+		payload["verbs"] = verbs
+	return {"type": "refresh", "seq": seq, "payload": payload}

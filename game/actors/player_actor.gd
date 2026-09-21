@@ -537,7 +537,7 @@ func _poll_verbs(skip_social := false) -> void:
 	if Input.is_action_just_pressed("talk") and open_conversation():
 		return
 	if Input.is_action_just_pressed("dodge"):
-		open_iframes(verb_controller.verb_params.dodge.window_ms)
+		open_iframes(verb_controller.modified_spec("dodge").window_ms)
 		# The same predicted dual-write as the i-frames beside it, for the same
 		# reason: waiting for the authority's stamp to replicate back would put
 		# the trail a round trip behind the roll it is drawing. The authoritative
@@ -623,14 +623,14 @@ func is_social_menu_visible() -> bool:
 ## The old helper always used strike.range, which made the social verbs appear
 ## unusable anywhere beyond melee even though their table ranges are larger.
 func _aimed_target_path(verb := "strike") -> NodePath:
-	var spec := verb_controller.verb_params.get_spec(verb)
-	var reach := verb_controller.verb_params.strike.range if spec == null else spec.range
+	var spec := verb_controller.modified_spec(verb)
+	var reach := verb_controller.modified_spec("strike").range if spec == null else spec.range
 	var nearest := nearest_peer_in_range(reach)
 	return NodePath() if nearest == null else nearest.get_path()
 
 
 func aimed_target_for_verb(verb: String) -> Actor:
-	var spec := verb_controller.verb_params.get_spec(verb)
+	var spec := verb_controller.modified_spec(verb)
 	if spec == null:
 		return null
 	return nearest_peer_in_range(spec.range)

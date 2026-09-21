@@ -738,3 +738,89 @@ func test_a_lowered_refresh_after_decay_clamps_current_on_every_peer() -> void:
 		. override_failure_message("the clamped current has to reach the peer drawing the bar")
 		. is_equal_approx(expected_hp_max, VITALS_EPSILON)
 	)
+
+
+## The oracle's verb offsets are the authority's to apply (D-AUTH), and every
+## peer predicts and draws against them. The wire dispatch that gets a verbs
+## frame this far is `test_oracle_link.gd`'s; this is about what replicates once
+## it lands — a Dictionary on a *child* node, which neither existing precedent
+## (`.:active_backlash_data`, `ManaComponent:mana_params:max_mana`) covers on its
+## own.
+func test_a_refresh_carrying_verbs_changes_the_modified_spec_on_every_peer() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+
+	_net.server_arena._on_verbs_received(
+		server_actor.actor_id, {"dodge": {"window_ms": 30.0, "cost": -1.5}}
+	)
+
+	await _net.pump_until(
+		func() -> bool: return not client_actor.verb_controller.verb_modifiers.is_empty()
+	)
+	var client_spec := client_actor.verb_controller.modified_spec("dodge")
+	(
+		assert_int(client_spec.window_ms)
+		. override_failure_message("the offset has to reach the peer that predicts its own dodge")
+		. is_equal(290)
+	)
+	assert_float(client_spec.cost).is_equal_approx(20.5, VITALS_EPSILON)
+	(
+		assert_int(client_actor.verb_controller.verb_params.dodge.window_ms)
+		. override_failure_message("the authored table is untouched on the client")
+		. is_equal(260)
+	)
+	(
+		assert_float(server_actor.verb_controller.verb_params.dodge.cost)
+		. override_failure_message("the authored table is untouched on the authority")
+		. is_equal_approx(22.0, VITALS_EPSILON)
+	)
+
+
+## D-DEATH's decay lowers what proficiency has bought, so a later frame carries a
+## smaller offset — and the smaller one has to replace the larger everywhere, not
+## sit behind it.
+func test_a_lower_verbs_frame_after_decay_replicates_the_lower_offset() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	_net.server_arena._on_verbs_received(server_actor.actor_id, {"dodge": {"window_ms": 120.0}})
+	await _net.pump_until(
+		func() -> bool: return client_actor.verb_controller.modified_spec("dodge").window_ms == 380
+	)
+
+	_net.server_arena._on_verbs_received(server_actor.actor_id, {"dodge": {"window_ms": 20.0}})
+
+	await _net.pump_until(
+		func() -> bool: return client_actor.verb_controller.modified_spec("dodge").window_ms == 280
+	)
+	(
+		assert_int(client_actor.verb_controller.modified_spec("dodge").window_ms)
+		. override_failure_message("a decayed frame replaces the offset rather than adding to it")
+		. is_equal(280)
+	)
+
+
+## D-AUTH's half of the same story: the frame arrives on the socket every peer
+## shares, and only the authority's arena is allowed to act on it.
+func test_a_client_arena_ignores_a_verbs_frame() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+
+	_net.client_arena._on_verbs_received(server_actor.actor_id, {"dodge": {"window_ms": 30.0}})
+
+	(
+		assert_dict(client_actor.verb_controller.verb_modifiers)
+		. override_failure_message("a client that applied its own frame would fight the authority")
+		. is_empty()
+	)

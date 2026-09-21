@@ -31,6 +31,19 @@ const SOCIAL_VERBS := ["persuade", "intimidate", "deceive", "soothe"]
 
 var last_verb_at_ms := 0
 
+## The oracle's per-verb offsets for this body (D-VERBMOD): `{verb: {column:
+## delta}}`, absolute and additive, already clamped on the oracle. Written by
+## `apply_verb_modifiers` and by nothing else, on the authority (D-AUTH), and
+## replicated to every peer by the server-owned synchronizer in
+## `player_actor.tscn` — the owning peer predicts its own dodge window off this,
+## so a layer only the authority held would put that prediction a round trip
+## behind the window it is drawing.
+##
+## Nothing clears it on death, rebirth or reset (A1). The oracle owns verb
+## proficiency, and the next complete `verbs` object on a refresh replaces the
+## whole set — the same treatment vitals get.
+var verb_modifiers: Dictionary = {}
+
 var _history: Array = [null, null, null]
 var _sequence := 0
 
@@ -40,6 +53,51 @@ var _sequence := 0
 func _ready() -> void:
 	verb_params = verb_params.duplicate(true)
 	social_params = social_params.duplicate(true)
+
+
+## One refresh frame's `verbs` object, stored whole. The frame is an absolute,
+## complete set derived from current proficiency, so it *replaces* the stored
+## layer rather than accumulating onto it: an empty object clears the layer, and
+## a reconnect's resend cannot double-count.
+##
+## Filtered to the fixed thirteen and to `VerbSpec`'s five columns even though
+## `ContractLinkChecks` already refuses anything else on the wire — this is
+## reachable by a direct call too, and garbage stored here would replicate to
+## every peer. Reassigned rather than edited in place, the convention
+## `SkillLedger` already follows: a `MultiplayerSynchronizer` watches the
+## property, not the Dictionary behind it.
+func apply_verb_modifiers(verbs: Dictionary) -> void:
+	var known := verb_params.verbs()
+	var filtered := {}
+	for key: Variant in verbs:
+		var verb := str(key)
+		if not verb in known or typeof(verbs[key]) != TYPE_DICTIONARY:
+			continue
+		var offsets: Dictionary = verbs[key]
+		var columns := {}
+		for field: String in EffectInterpreter.FIELDS:
+			if offsets.has(field):
+				columns[field] = float(offsets[field])
+		if not columns.is_empty():
+			filtered[verb] = columns
+	verb_modifiers = filtered
+
+
+## The verb's spec as this body actually has it: the authored columns with the
+## proficiency layer on top. Null outside the fixed thirteen, the same answer
+## `VerbParams.get_spec` gives and for the same reason.
+##
+## With no offset for the verb it hands back the live sub-resource rather than a
+## copy. `TurnBasedCombat.reach_px` asks this six times per `_physics_process`
+## tick through `_in_combat`, and a duplicate per verb per tick is not worth
+## paying for a layer that is empty in every offline run. The result is read-only
+## to callers; every mutator (`RunState`, `DebugLoadout`, the arena's spawn)
+## keeps writing through `verb_params` directly.
+func modified_spec(verb: String) -> VerbSpec:
+	var spec := verb_params.get_spec(verb)
+	if spec == null or not verb_modifiers.has(verb):
+		return spec
+	return EffectInterpreter.apply_verb_modifier(spec, verb, verb_modifiers)
 
 
 ## Where a held stance's cost is actually taken: block and sprint drain per
@@ -60,7 +118,7 @@ func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority() or not _in_combat():
 		return
 	if _actor.blocking:
-		_actor.mana_component.spend(verb_params.block.cost * delta)
+		_actor.mana_component.spend(modified_spec("block").cost * delta)
 		if _at_drain_floor():
 			# Set inline rather than through `release_block()`, the same way
 			# sprint's own reversion below is written: this is the drain's own
@@ -70,7 +128,7 @@ func _physics_process(delta: float) -> void:
 	if _actor.movement_component == null:
 		return
 	if _actor.movement_component.mode == MovementComponent.Mode.SPRINT:
-		_actor.mana_component.spend(verb_params.sprint.cost * delta)
+		_actor.mana_component.spend(modified_spec("sprint").cost * delta)
 		# Rolling for the press is not enough on its own: a sprint that started
 		# on a full pool would otherwise keep running for free once the pool
 		# emptied under it. Same reversion `release_stance("sprint")` performs.
@@ -371,12 +429,15 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 	return event
 
 
+## Both read the modified columns: a parry is a conversion rather than a
+## requested verb, so neither of these goes through `effective_spec` and the
+## proficiency layer has to be applied here or not at all.
 func can_afford_parry() -> bool:
-	return _actor.mana_component.can_spend(verb_params.parry.cost)
+	return _actor.mana_component.can_spend(modified_spec("parry").cost)
 
 
 func parry_window_ms() -> int:
-	return verb_params.parry.window_ms
+	return modified_spec("parry").window_ms
 
 
 ## True when this actor's block was pressed recently enough to convert.
@@ -579,7 +640,7 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 		return "fail"
 	var multiplier := 1.0
 	if target.is_blocking() and guard != null:
-		multiplier = guard.verb_params.block.power
+		multiplier = guard.modified_spec("block").power
 	_stamp_attacker(target)
 	target.take_damage(attack.power * multiplier, _actor.actor_id)
 	_stamp_strike(target, true)
