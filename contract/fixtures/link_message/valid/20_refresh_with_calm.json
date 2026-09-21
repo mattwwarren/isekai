@@ -1,0 +1,15 @@
+{
+  "_reason": "Oracle to game: a refresh whose vitals object carries a fourth vital, calm_bonus -- an optional bonus over the base meditation depth (D-CALM, D-VITALS). The three pool bonuses still travel together beside it",
+  "type": "refresh",
+  "seq": 20,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0,
+      "calm_bonus": 7.5
+    }
+  }
+}

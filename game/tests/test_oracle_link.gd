@@ -465,6 +465,62 @@ func test_a_refresh_with_vitals_still_emits_refresh_requested_too() -> void:
 	assert_array(vitals_seen).has_size(1)
 
 
+## Calm is the fourth vital and the only optional one (D-CALM, RFC 0006 S1).
+## This node emits the vitals object it was handed, so the test is that calm
+## survives the trip through `receive_frame`'s validation untouched.
+func test_a_refresh_carrying_calm_emits_it_inside_the_vitals() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.vitals_received.connect(
+		func(_actor_id: String, vitals: Dictionary) -> void: seen.append(vitals)
+	)
+
+	_peer.deliver(_vitals_refresh_frame(1, 0, "player:1", 12.5, 4.0, 0.0, {}, true, 7.5))
+	OracleLink.poll(TICK)
+
+	assert_array(seen).has_size(1)
+	var vitals: Dictionary = seen[0]
+	assert_float(float(vitals["calm_bonus"])).is_equal_approx(7.5, 0.001)
+
+
+## The old frame shape, which stays legal: the three pools and no calm at all.
+func test_a_refresh_omitting_calm_is_accepted_and_carries_no_calm_key() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.vitals_received.connect(
+		func(_actor_id: String, vitals: Dictionary) -> void: seen.append(vitals)
+	)
+
+	_peer.deliver(_vitals_refresh_frame(1, 0, "player:1", 12.5, 4.0, 0.0))
+	OracleLink.poll(TICK)
+
+	assert_array(seen).has_size(1)
+	var vitals: Dictionary = seen[0]
+	(
+		assert_bool(vitals.has("calm_bonus"))
+		. override_failure_message("an omitted calm must not arrive as a figure the game reads")
+		. is_false()
+	)
+
+
+## The distinction the default argument exists to keep: an explicit zero is a
+## present key, even though it means the same depth as an absent one.
+func test_a_refresh_carrying_an_explicit_zero_calm_keeps_the_key() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.vitals_received.connect(
+		func(_actor_id: String, vitals: Dictionary) -> void: seen.append(vitals)
+	)
+
+	_peer.deliver(_vitals_refresh_frame(1, 0, "player:1", 12.5, 4.0, 0.0, {}, true, 0.0))
+	OracleLink.poll(TICK)
+
+	assert_array(seen).has_size(1)
+	var vitals: Dictionary = seen[0]
+	assert_bool(vitals.has("calm_bonus")).is_true()
+	assert_float(float(vitals["calm_bonus"])).is_equal_approx(0.0, 0.001)
+
+
 ## The verb offsets the credit engine derived from proficiency (D-VERBMOD, RFC
 ## 0004 B3). Emitted rather than applied here for the same reason vitals are:
 ## this node owns the socket, not what is standing on a floor.
@@ -645,6 +701,11 @@ func _all_of_type(envelopes: Array, type_name: String) -> Array:
 ## fixture carries beside the vitals, and `include_vitals = false` drops the
 ## vitals to leave a verbs-only frame. `actor` stays either way — the schema's
 ## `dependentRequired` needs it for both.
+##
+## `calm` trails them all and defaults to `null`, which means *omit the key* —
+## never `0.0`. The two are the same depth but not the same frame, so a test
+## about an omitted calm must not be able to become a test about a zero one by
+## accident; passing `0.0` is a real argument and puts a present `0.0` on the wire.
 func _vitals_refresh_frame(
 	seq: int,
 	floor: int,
@@ -653,7 +714,8 @@ func _vitals_refresh_frame(
 	will_bonus: float,
 	mana_bonus: float,
 	verbs: Dictionary = {},
-	include_vitals: bool = true
+	include_vitals: bool = true,
+	calm: Variant = null
 ) -> Dictionary:
 	var payload := {"floor": floor, "actor": actor_id}
 	if include_vitals:
@@ -662,6 +724,8 @@ func _vitals_refresh_frame(
 			"will_max_bonus": will_bonus,
 			"mana_max_bonus": mana_bonus,
 		}
+		if calm != null:
+			(payload["vitals"] as Dictionary)["calm_bonus"] = calm
 	if not verbs.is_empty():
 		payload["verbs"] = verbs
 	return {"type": "refresh", "seq": seq, "payload": payload}

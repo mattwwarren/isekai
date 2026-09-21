@@ -1,0 +1,15 @@
+{
+  "_reason": "the vitals object's calm_bonus is an explicit null; omission is the only way to omit calm, the way every other optional on this link is absent rather than null (#104)",
+  "type": "refresh",
+  "seq": 25,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0,
+      "calm_bonus": null
+    }
+  }
+}
