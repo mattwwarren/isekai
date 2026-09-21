@@ -31,7 +31,7 @@ from sqlmodel import SQLModel, col
 
 from isekai_oracle.contract.common import EffectOp, Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.link_message import VerbModifier, Vitals
+from isekai_oracle.contract.link_message import Attributes, VerbModifier, Vitals
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
@@ -44,7 +44,14 @@ from isekai_oracle.domain.credit import (
     use_count_from_proficiency,
     verb_modifier_delta,
 )
-from isekai_oracle.domain.vitals import hp_max_bonus, mana_max_bonus, vital_credit_delta, will_max_bonus
+from isekai_oracle.domain.vitals import (
+    full_attribute_profile,
+    hp_max_bonus,
+    luck_credit_delta,
+    mana_max_bonus,
+    vital_credit_delta,
+    will_max_bonus,
+)
 from isekai_oracle.floors.service import on_floor_entered
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.ingested_event import IngestedEvent
@@ -337,6 +344,11 @@ def _vital_credit_entries(progress_rows: dict[str, ActorProgress], events: list[
     actor set even when they never act. Vitality does not: only the acting body
     reports its own HP.
 
+    Luck is the one kind that is not a difference at all: the event carries the
+    red roll it took, so the first event an actor is ever credited for can
+    already credit it. Like vitality it lands on the acting body alone -- the
+    gamble was its own.
+
     The snapshots move through local dicts and are written back at the end, so
     the walk is a pure function of what the locked rows said when it started.
     """
@@ -351,6 +363,10 @@ def _vital_credit_entries(progress_rows: dict[str, ActorProgress], events: list[
             if credit > 0.0:
                 entries.append(_VitalCreditEntry(event.actor, VitalKind.VITALITY, credit, event.id))
         last_hp[event.actor] = event.ctx.hp_pct
+
+        luck = luck_credit_delta(event.ctx.red)
+        if luck > 0.0:
+            entries.append(_VitalCreditEntry(event.actor, VitalKind.LUCK, luck, event.id))
 
         will = event.ctx.target_will_pct
         if will is None:
@@ -573,8 +589,7 @@ async def get_vitals(session: AsyncSession, actor: str) -> Vitals | None:
     stored pool, so it rides along with whatever the other two report rather
     than justifying a row of its own.
     """
-    result = await session.execute(select(VitalCredit).where(col(VitalCredit.actor) == actor))
-    rows = {row.kind: row.proficiency for row in result.scalars().all()}
+    rows = await get_vital_proficiencies(session, actor)
     if not rows:
         return None
     dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
@@ -583,6 +598,52 @@ async def get_vitals(session: AsyncSession, actor: str) -> Vitals | None:
         will_max_bonus=will_max_bonus(rows.get(VitalKind.RESOLVE, 0.0)),
         mana_max_bonus=mana_max_bonus(dex),
     )
+
+
+async def get_vital_proficiencies(session: AsyncSession, actor: str) -> dict[VitalKind, float]:
+    """Persisted vital proficiencies for one actor, keyed by kind.
+
+    Only kinds the actor has actually earned appear -- an absent key is what
+    ``get_vitals`` reads as "no growth to report" and what
+    ``vitals.full_attribute_profile`` fills with the untrained baseline.
+    """
+    result = await session.execute(select(VitalCredit).where(col(VitalCredit.actor) == actor))
+    return {row.kind: row.proficiency for row in result.scalars().all()}
+
+
+async def get_attribute_profile(session: AsyncSession, actor: str) -> dict[str, float]:
+    """All six of D-ATTR's attributes for one actor, always complete.
+
+    The invention prompt's own view, and ungated on purpose where
+    ``get_attributes`` below is gated: a prompt conditions on every attribute
+    or its hash changes, so an actor with no credit at all still gets six
+    baseline figures rather than an empty dict.
+    """
+    return full_attribute_profile(
+        await get_verb_proficiencies(session, actor),
+        *_con_and_luck(await get_vital_proficiencies(session, actor)),
+    )
+
+
+async def get_attributes(session: AsyncSession, actor: str) -> Attributes | None:
+    """The six attributes as the refresh frame carries them, or ``None`` for an untouched body.
+
+    The same "no row, no object" gate ``get_vitals`` and ``get_verb_modifiers``
+    apply, but over the union of both their sources: an attribute is the mean
+    of governing verbs *or* a read off a vital row, so credit of either kind is
+    enough to have something to say. Sending six baselines to a body that has
+    never acted would be the game applying a figure it could have assumed.
+    """
+    proficiencies = await get_verb_proficiencies(session, actor)
+    vitals = await get_vital_proficiencies(session, actor)
+    if not proficiencies and not vitals:
+        return None
+    return Attributes(**full_attribute_profile(proficiencies, *_con_and_luck(vitals)))
+
+
+def _con_and_luck(vitals: dict[VitalKind, float]) -> tuple[float | None, float | None]:
+    """The two vital proficiencies ``full_attribute_profile`` reads ``con`` and ``lck`` off."""
+    return vitals.get(VitalKind.VITALITY), vitals.get(VitalKind.LUCK)
 
 
 async def get_verb_modifiers(session: AsyncSession, actor: str) -> dict[Verb, VerbModifier] | None:

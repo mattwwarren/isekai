@@ -8,20 +8,26 @@ from __future__ import annotations
 
 import pytest
 
-from isekai_oracle.contract.common import Outcome
+from isekai_oracle.contract.common import ATTRIBUTES, Outcome, Verb
+from isekai_oracle.contract.event import RedRoll
 from isekai_oracle.domain.credit import (
     DIFFICULTY_MAX,
     DIFFICULTY_MIN,
     FAIL_CREDIT_FLOOR,
     PARTIAL_CREDIT_WEIGHT,
+    proficiency_from_use_count,
 )
 from isekai_oracle.domain.vitals import (
     HP_MAX_BONUS_CAP,
+    LUCK_CREDIT_PER_SURVIVED_ROLL,
     MANA_MAX_BONUS_CAP,
     VITAL_POOL_COEF,
     VITALS_DECAY_RATE,
     WILL_MAX_BONUS_CAP,
+    con_from_vitality,
+    full_attribute_profile,
     hp_max_bonus,
+    luck_credit_delta,
     mana_max_bonus,
     pool_fraction_moved,
     vital_credit_delta,
@@ -134,3 +140,60 @@ class TestVitalsDecayAmount:
 
     def test_no_debt_costs_nothing(self) -> None:
         assert vitals_decay_amount(0.0) == 0.0
+
+
+def _red(*, success: bool) -> RedRoll:
+    return RedRoll(deficit_pct=40.0, chance=0.6, success=success)
+
+
+class TestConFromVitality:
+    """D-ATTR: ``con`` is what vitality credit already measures, read under another name."""
+
+    def test_it_reports_the_vitality_proficiency_unchanged(self) -> None:
+        assert con_from_vitality(37.5) == pytest.approx(37.5)
+
+    def test_an_untrained_body_reads_the_curves_own_baseline(self) -> None:
+        baseline = proficiency_from_use_count(0.0)
+        assert con_from_vitality(baseline) == pytest.approx(baseline)
+
+
+class TestLuckCreditDelta:
+    """D-ATTR: ``lck`` is grown by reds survived, and only by reds survived."""
+
+    def test_a_survived_roll_credits_the_flat_constant(self) -> None:
+        assert luck_credit_delta(_red(success=True)) == pytest.approx(LUCK_CREDIT_PER_SURVIVED_ROLL)
+
+    def test_a_failed_roll_credits_nothing(self) -> None:
+        assert luck_credit_delta(_red(success=False)) == 0.0
+
+    def test_an_event_that_never_went_to_the_red_credits_nothing(self) -> None:
+        """Mana covered the cost, so no gamble was taken and no luck was proved."""
+        assert luck_credit_delta(None) == 0.0
+
+
+class TestFullAttributeProfile:
+    """All six attributes in one object -- the four averaged ones plus ``con`` and ``lck``."""
+
+    def test_it_reports_every_contract_attribute(self) -> None:
+        profile = full_attribute_profile({}, None, None)
+
+        assert sorted(profile) == sorted(ATTRIBUTES)
+
+    def test_an_actor_with_no_credit_at_all_sits_on_the_curves_baseline(self) -> None:
+        baseline = proficiency_from_use_count(0.0)
+        profile = full_attribute_profile({}, None, None)
+
+        assert all(value == pytest.approx(baseline) for value in profile.values())
+
+    def test_con_and_lck_read_their_stored_proficiencies(self) -> None:
+        profile = full_attribute_profile({Verb.DODGE: 80.0}, 61.0, 14.0)
+
+        assert profile["con"] == pytest.approx(61.0)
+        assert profile["lck"] == pytest.approx(14.0)
+
+    def test_the_averaged_four_are_left_to_attribute_means(self) -> None:
+        """``con``/``lck`` are merged in beside them, never folded into their average."""
+        baseline = proficiency_from_use_count(0.0)
+        profile = full_attribute_profile({Verb.DODGE: 100.0}, 61.0, 14.0)
+
+        assert profile["dex"] == pytest.approx((100.0 + baseline * 3) / 4)

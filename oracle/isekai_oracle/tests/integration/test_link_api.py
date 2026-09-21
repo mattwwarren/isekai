@@ -27,7 +27,7 @@ from sqlmodel import col
 from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
-from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.common import ATTRIBUTES, Verb
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
@@ -848,6 +848,78 @@ class TestVitalsDelivery:
 
         assert frames[0]["type"] == "ack"
         assert [payload["actor"] for payload in self._refreshes(frames)] == [actor]
+
+
+class TestAttributeDelivery:
+    """D-ATTR's six attributes riding the same refresh frame vitals and verbs ride (#191).
+
+    Covered at the wire like its two siblings rather than at ``get_attributes``,
+    because the thing worth pinning is the payload key and the three-way gate in
+    ``_send_actor_growth`` -- neither of which a service-level test can see.
+    """
+
+    @staticmethod
+    def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
+
+    async def test_a_credited_body_carries_all_six_attributes(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        """All six travel together or the game cannot tell a zero from an absence."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        refreshes = self._refreshes(frames)
+        assert len(refreshes) == 1
+        assert tuple(refreshes[0]["attributes"]) == ATTRIBUTES
+        assert all(isinstance(value, float) for value in refreshes[0]["attributes"].values())
+
+    async def test_no_attributes_to_report_leaves_the_key_off_the_frame(
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The key is optional, exactly as ``vitals`` and ``verbs`` are.
+
+        Stubbed rather than driven, and deliberately so: ``get_attributes``
+        gates on the *union* of the other two getters' sources, so a body with
+        no attributes has no vitals and no verbs either and is refused the whole
+        frame by the test below. The branch is still the one a narrower future
+        gate would reach, and an untested optional key is how a payload starts
+        carrying ``"attributes": null``.
+        """
+
+        async def no_attributes(*_args: object, **_kwargs: object) -> None:
+            return None
+
+        monkeypatch.setattr(credit_service, "get_attributes", no_attributes)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+
+        refreshes = self._refreshes(frames)
+        assert len(refreshes) == 1
+        assert "attributes" not in refreshes[0]
+        assert refreshes[0]["vitals"]["hp_max_bonus"] > 0.0
+
+    async def test_a_body_with_no_growth_of_any_kind_is_sent_no_frame(
+        self, open_link: Callable[..., LinkSocket], actor_factory: Callable[[], str]
+    ) -> None:
+        """The three-way gate: vitals, verbs and attributes all absent means silence, not an empty frame."""
+        stranger = actor_factory()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, actors=[stranger]))
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "hello"
 
 
 class TestVitalsHelloResend:

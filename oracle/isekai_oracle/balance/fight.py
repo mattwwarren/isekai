@@ -23,6 +23,7 @@ from isekai_oracle.balance import stats
 from isekai_oracle.balance.policies import POLICIES, FightObservation, PolicyFn
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.skill import Skill
+from isekai_oracle.domain.credit import GOVERNING_VERBS
 
 Roll = Callable[[], float]
 """A draw in ``[0, 1)`` -- ``random.Random(seed).random`` in production, a constant in tests."""
@@ -57,7 +58,31 @@ ENEMY_DISPOSITION = -0.5
 """Hostile by default, which is what makes intimidate land and persuade struggle."""
 
 RED_CHANCE_FLOOR = 0.2
-"""A red attempt is never a sure thing, but it is never hopeless either."""
+"""A red attempt is never a sure thing, but it is never hopeless either.
+
+The floor a *neutral* body faces at a full deficit. ``RED_FLOOR_LIFT_PER_POINT``
+moves it, and ``PROBABILITY_FLOOR`` is what keeps "never hopeless" true once it
+has (D-ATTR).
+"""
+
+RED_FLOOR_LIFT_PER_POINT = 0.004
+"""How much a verb's governing attribute lifts its red floor, per point off neutral.
+
+Sized so the floor spans ``[0.0, 0.4]`` across the whole 0..100 attribute
+scale, keeping ``RED_CHANCE_FLOOR`` at its exact midpoint -- a body that has
+never trained the verb it is gambling on is as far below the flat curve as a
+mastered one is above it. Mirrored by the game (#192) and tuned at hardening --
+a D-SPLIT parity requirement.
+"""
+
+RED_LUCK_SHIFT_PER_POINT = 0.004
+"""How far luck shifts the whole curve toward a certainty, per point off neutral.
+
+Applied to the *gap* left to 1.0 rather than to the chance itself, so no amount
+of luck can make a zero-deficit attempt more than certain, and so luck is worth
+most exactly where the odds are worst. Mirrored by the game (#192) and tuned at
+hardening -- a D-SPLIT parity requirement.
+"""
 
 EXHAUSTION_MAX = 100.0
 EXHAUSTION_GAIN_PER_RED_FAILURE = 2.0
@@ -162,10 +187,59 @@ def social_will_damage(verb: Verb, power: float) -> float:
     return max(0.0, power * factor)
 
 
-def red_chance(deficit_pct: float) -> float:
-    """A certainty at zero deficit, falling to ``RED_CHANCE_FLOOR`` at a full pool in the red."""
+def governing_attributes(verb: Verb) -> tuple[str, ...]:
+    """Every attribute that averages ``verb``, in ``GOVERNING_VERBS`` order (D-ATTR).
+
+    Imported from ``domain.credit`` rather than copied, unlike ``stats``'s
+    deliberate mirror of the game's verb params: that mapping has a Godot-side
+    counterpart D-SPLIT keeps independent, and this one has none -- it is the
+    oracle's own definition of what an attribute means, and two copies could
+    only disagree.
+
+    Returns every match, not the first. ``deceive`` is governed by both ``wis``
+    and ``cha``, and a first-match lookup would decide which silently, by dict
+    order.
+    """
+    return tuple(attribute for attribute, verbs in GOVERNING_VERBS.items() if verb in verbs)
+
+
+def governing_attribute_value(verb: Verb, attributes: Mapping[str, float]) -> float:
+    """The figure a verb's red odds read: the mean of every attribute governing it.
+
+    Total over D-VERBS' thirteen -- every one of them appears in
+    ``GOVERNING_VERBS`` -- which is why there is no empty-tuple branch here and
+    a unit test holds that coverage rather than a runtime fallback hiding a gap
+    in it.
+
+    The mean, not the first match: ``deceive``'s two attributes are a deliberate
+    statement that both matter for it, and dict order is no way to pick between
+    them. This combination rule is mirrored by the game (#192) and tuned at
+    hardening -- a D-SPLIT parity requirement, like the three constants above.
+    """
+    names = governing_attributes(verb)
+    return sum(attributes[name] for name in names) / len(names)
+
+
+def red_chance(
+    deficit_pct: float,
+    *,
+    attribute: float = stats.NEUTRAL_ATTRIBUTE_VALUE,
+    luck: float = stats.NEUTRAL_ATTRIBUTE_VALUE,
+) -> float:
+    """A certainty at zero deficit, falling toward a floor the governing attribute sets (D-ATTR).
+
+    Two effects over D-RED's flat curve, both referenced to
+    ``stats.NEUTRAL_ATTRIBUTE_VALUE`` so that a neutral body reproduces that
+    curve exactly rather than approximately: the governing attribute lifts the
+    floor the curve falls to, and luck shifts whatever is left toward a
+    certainty. Zero deficit stays a certainty either way -- there is no gap for
+    luck to close and the floor is never reached.
+    """
     fraction = min(max(deficit_pct, 0.0), 100.0) / 100.0
-    return 1.0 - (1.0 - RED_CHANCE_FLOOR) * fraction
+    floor = RED_CHANCE_FLOOR + RED_FLOOR_LIFT_PER_POINT * (attribute - stats.NEUTRAL_ATTRIBUTE_VALUE)
+    chance = 1.0 - (1.0 - floor) * fraction
+    chance += RED_LUCK_SHIFT_PER_POINT * (luck - stats.NEUTRAL_ATTRIBUTE_VALUE) * (1.0 - chance)
+    return min(1.0, max(PROBABILITY_FLOOR, chance))
 
 
 def onset_chance(exhaustion: float, checkpoint: float) -> float:
@@ -234,7 +308,14 @@ def simulate(
     seed: int,
     n: int = DEFAULT_TRIALS,
 ) -> SimResult:
-    """Play ``n`` fights of one policy against a tier-``tier`` enemy, with and without a skill."""
+    """Play ``n`` fights of one policy against a tier-``tier`` enemy, with and without a skill.
+
+    Always runs on ``stats.NEUTRAL_ATTRIBUTES``, and takes no parameter for
+    them: a skill is judged on what it does, not on whose body it landed on, so
+    the same skill has to score the same for every actor. A caller that wants a
+    body-specific fight builds its own ``stats.arena_for(..., attributes)`` and
+    drives ``play`` directly.
+    """
     policy_fn = POLICIES[policy]
     arena = stats.arena_for(skill.effects if skill is not None else None, tier)
     roll = random.Random(seed).random
@@ -316,7 +397,11 @@ def _attempt_red(
     energy (success branch) or bodily harm (failure branch) the outcome calls for.
     """
     ceiling = arena.stats["resource.mana.max"]
-    chance = red_chance(_deficit_pct(state.mana, ceiling))
+    chance = red_chance(
+        _deficit_pct(state.mana, ceiling),
+        attribute=governing_attribute_value(verb, arena.attributes),
+        luck=arena.attributes["lck"],
+    )
 
     woozy = _rolls_onset(roll, state.exhaustion, WOOZY_ONSET)
     if _rolls_onset(roll, state.exhaustion, STEEPER_ODDS_ONSET):
