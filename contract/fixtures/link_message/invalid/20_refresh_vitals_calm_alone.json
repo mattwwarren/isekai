@@ -1,0 +1,12 @@
+{
+  "_reason": "the vitals object names calm_bonus alone; making calm optional must not loosen the three pool bonuses, which are still required together whenever a vitals is present",
+  "type": "refresh",
+  "seq": 27,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "vitals": {
+      "calm_bonus": 5.0
+    }
+  }
+}

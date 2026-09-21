@@ -65,6 +65,59 @@ func test_a_grant_frame_with_absent_optionals_is_accepted() -> void:
 	)
 
 
+## `calm_bonus` is the vitals object's one optional figure (D-CALM, RFC 0006 S1):
+## a bonus over the base meditation depth, so an absent key and an explicit 0.0
+## are the same answer and neither is zero depth. Named beside the sweep above
+## for the grant frame's reason — a sweep that says "one of thirty-seven files"
+## cannot say which distinction broke, and absent-versus-zero is precisely a
+## distinction only a named test states.
+func test_the_vitals_fixtures_carrying_calm_are_accepted() -> void:
+	var file_names := [
+		"20_refresh_with_calm.json",
+		"21_refresh_vitals_omitting_calm.json",
+		"22_refresh_vitals_calm_zero.json",
+	]
+
+	for file_name in file_names:
+		var path := (
+			"%s/fixtures/link_message/valid/%s" % [ContractLoader.contract_dir(), file_name]
+		)
+
+		var errors: Array = ContractLoader.validate("link_message", _load_doc(path))
+
+		(
+			assert_array(errors)
+			. override_failure_message("%s should be accepted, got %s" % [file_name, str(errors)])
+			. is_empty()
+		)
+
+
+## The other side of the same field: a negative bonus, a non-number, an explicit
+## null, the near-miss key `calm`, and a vitals naming calm alone — making calm
+## optional must not loosen the three pool bonuses that still travel together.
+func test_the_vitals_fixtures_breaking_the_calm_grammar_are_rejected() -> void:
+	var file_names := [
+		"16_refresh_vitals_calm_negative.json",
+		"17_refresh_vitals_calm_not_a_number.json",
+		"18_refresh_vitals_calm_null.json",
+		"19_refresh_vitals_unknown_key.json",
+		"20_refresh_vitals_calm_alone.json",
+	]
+
+	for file_name in file_names:
+		var path := (
+			"%s/fixtures/link_message/invalid/%s" % [ContractLoader.contract_dir(), file_name]
+		)
+
+		var errors: Array = ContractLoader.validate("link_message", _load_doc(path))
+
+		(
+			assert_array(errors)
+			. override_failure_message("%s should be rejected, got no errors" % file_name)
+			. is_not_empty()
+		)
+
+
 ## _validate_red's rejection branches (D-RED) have no coverage anywhere else:
 ## the fixture sweep above only ever feeds it well-formed `red` objects.
 ## Mutating a captured valid one keeps each case sparse and targeted instead
