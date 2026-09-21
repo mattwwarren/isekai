@@ -3,7 +3,7 @@ extends Node
 
 ## Where the local player's screens are looked up from.
 ##
-## `PlayerActor`'s `_attach_*` methods add each screen under its own
+## `PlayerLocalSurfaces`'s `_attach_*` methods add each screen under its own
 ## `CanvasLayer` child of the *actor*, so every lookup here is deliberately
 ## rooted at `_player` rather than at this node: a bare `get_node_or_null()`
 ## would resolve against this component's own empty child list and return
@@ -82,7 +82,8 @@ func is_decay_screen_open() -> bool:
 ## TouchControls lives on a later CanvasLayer than the ordinary menus, so it
 ## cannot rely on Godot's normal GUI dispatch: it asks this registry first and
 ## forwards the tap to the existing Button/LineEdit instead. The order mirrors
-## the explicit CanvasLayer priorities and the attachment order in PlayerActor.
+## the explicit CanvasLayer priorities and the attachment order in
+## PlayerLocalSurfaces.
 func active_touch_surface() -> Control:
 	if _player == null or not is_instance_valid(_player):
 		return null
