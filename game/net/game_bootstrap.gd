@@ -49,7 +49,16 @@ const CLIENT_RECONNECT_MAX_DELAY_S := 8.0
 static var suppress_intro := false
 
 var arena: Arena = null
+## The port `_start_server` actually bound: -1 before it has, and when it could
+## not. Under `--port=0` this is the OS's pick, which is what a test needs to
+## prove it is not on `DEFAULT_PORT`.
+var listen_port := -1
+## Why `_start_server` could not listen: `OK` until it fails, then the error
+## `create_server` returned.
+var listen_error: Error = OK
 
+var _launch_args := PackedStringArray()
+var _launch_args_set := false
 var _mode := LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
 var _debug_categories: Array = []
 var _client_peer: ENetMultiplayerPeer = null
@@ -217,6 +226,15 @@ static func _parse_endpoint(endpoint: String, into: Dictionary) -> void:
 	into["port"] = int(endpoint.substr(colon + 1))
 
 
+## Test seam: replaces `OS.get_cmdline_user_args()` for this node's `_ready()`. A
+## node a test adds to the tree cannot be given command-line arguments, so without
+## this it reads the runner's empty ones and takes `DEFAULT_PORT` (#244). Call it
+## before the node enters the tree. Same idiom as `HitStop.headless_override`.
+func use_launch_args(args: PackedStringArray) -> void:
+	_launch_args = args
+	_launch_args_set = true
+
+
 func _ready() -> void:
 	var default_connect_host := (
 		String(ProjectSettings.get_setting_with_override(DEFAULT_CONNECT_HOST_SETTING))
@@ -226,7 +244,7 @@ func _ready() -> void:
 		ProjectSettings.get_setting_with_override(DEFAULT_CONNECT_PORT_SETTING)
 	)
 	var parsed := parse_launch_mode(
-		OS.get_cmdline_user_args(),
+		_launch_args if _launch_args_set else OS.get_cmdline_user_args(),
 		OS.get_environment(ORACLE_TOKEN_ENV),
 		default_connect_host,
 		default_connect_port
@@ -372,8 +390,10 @@ func _start_server(port: int) -> void:
 	var peer := ENetMultiplayerPeer.new()
 	var error := peer.create_server(port, MAX_CLIENTS)
 	if error != OK:
+		listen_error = error
 		push_error("net: cannot listen on %d (%d)" % [port, error])
 		return
+	listen_port = peer.host.get_local_port()
 	multiplayer.multiplayer_peer = peer
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
