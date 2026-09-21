@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, TypeAdapter, model_validator
+from pydantic import Field, TypeAdapter, field_validator, model_validator
 
 from isekai_oracle.contract.backlash import Backlash
 from isekai_oracle.contract.common import ContractModel, NonEmptyStr, Verb
@@ -98,14 +98,31 @@ class Vitals(ContractModel):
 
     Bonuses over the starting numbers rather than totals: the game owns the
     base, so a total would be the oracle's opinion of a number it does not
-    hold. All three travel together even when only one moved -- a payload that
-    reported only the changed pool would leave the game unable to tell a zero
-    bonus from an unreported one.
+    hold. The three pool bonuses travel together even when only one moved -- a
+    payload that reported only the changed pool would leave the game unable to
+    tell a zero bonus from an unreported one. ``calm_bonus`` (D-CALM) is the one
+    optional figure: a bonus over the base meditation depth, so absent and 0.0
+    both mean the base depth and never zero depth.
     """
 
     hp_max_bonus: Annotated[float, Field(ge=0)]
     will_max_bonus: Annotated[float, Field(ge=0)]
     mana_max_bonus: Annotated[float, Field(ge=0)]
+    calm_bonus: Annotated[float, Field(ge=0)] | None = None
+
+    @field_validator("calm_bonus", mode="before")
+    @classmethod
+    def _calm_is_absent_not_null(cls, value: object) -> object:
+        """``float | None`` would accept a null the schema rejects; this closes that drift.
+
+        An omitted field never reaches a before-validator, so the default path
+        is untouched -- only a frame that spelled the key out as ``null`` is
+        refused.
+        """
+        if value is None:
+            msg = "calm_bonus must be omitted, not null: absent means the base depth (D-CALM)"
+            raise ValueError(msg)
+        return value
 
 
 class Attributes(ContractModel):
