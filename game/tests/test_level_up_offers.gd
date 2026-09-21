@@ -33,8 +33,7 @@ func after_test() -> void:
 	# several times inside one frame, so without the flush the run reports orphan
 	# nodes and exits 101 with every case passing.
 	await get_tree().process_frame
-	OracleLink.shutdown()
-	OracleLink.peer_factory = OracleLink.default_peer_factory()
+	TestSupport.reset_oracle_link()
 	EventSink.clear()
 	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
