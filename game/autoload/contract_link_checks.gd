@@ -138,14 +138,19 @@ static func _validate_link_refresh(
 		)
 
 
-## Grown pools as bonuses over the player's starting numbers (D-VITALS). All
-## three are required together: a payload naming only what moved could not be
-## told apart from one reporting a zero.
+## Grown pools as bonuses over the player's starting numbers (D-VITALS). The
+## three pool bonuses are required together: a payload naming only what moved
+## could not be told apart from one reporting a zero. `calm_bonus` (D-CALM) is
+## the one optional figure — a bonus over the base meditation depth, so an
+## absent key means the base depth, which an explicit 0.0 says too. A null is
+## not absence: `number()` skips a key that is missing and refuses one that is
+## present and not a number.
 static func _validate_vitals(vitals: Variant, where: String, errors: Array) -> void:
 	var required := ["hp_max_bonus", "will_max_bonus", "mana_max_bonus"]
-	if not ContractChecks.shape(vitals, required, [], where, errors):
+	var optional := ["calm_bonus"]
+	if not ContractChecks.shape(vitals, required, optional, where, errors):
 		return
-	for key in required:
+	for key in required + optional:
 		ContractChecks.number(vitals, key, 0.0, INF, where, errors)
 
 
