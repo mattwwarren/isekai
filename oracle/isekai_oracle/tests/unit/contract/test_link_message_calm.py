@@ -14,27 +14,15 @@ question for a field whose absence is meaningful.
 
 from __future__ import annotations
 
-import json
-
 import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.link_message import Vitals
+from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
 
 POOL_KEYS = {"hp_max_bonus", "will_max_bonus", "mana_max_bonus"}
 POOLS: dict[str, float] = {"hp_max_bonus": 12.5, "will_max_bonus": 4.0, "mana_max_bonus": 0.0}
-
-
-def _fixture(kind: str, name: str) -> JsonValue:
-    """One golden fixture, annotations stripped the way ``check_fixture`` strips them.
-
-    ``_reason`` is a fixture annotation, and ``ContractModel`` forbids extra
-    keys, so every document is stripped before it reaches a model -- the same
-    two lines ``test_fixtures.py`` runs.
-    """
-    path = next(p for p in validate.iter_fixtures("link_message", kind) if p.name == name)
-    return validate.strip_underscore_keys(json.loads(path.read_text()))
 
 
 def _vitals_of(document: JsonValue) -> dict[str, JsonValue]:
@@ -67,7 +55,7 @@ def test_calm_bonus_is_an_unbounded_non_negative_number() -> None:
 
 
 def test_a_refresh_carrying_calm_round_trips_it() -> None:
-    document = _fixture("valid", "20_refresh_with_calm.json")
+    document = link_message_fixture("valid", "20_refresh_with_calm.json")
 
     vitals = _vitals_of(validate.round_trip("link_message", document))
 
@@ -77,7 +65,7 @@ def test_a_refresh_carrying_calm_round_trips_it() -> None:
 
 def test_a_vitals_omitting_calm_dumps_without_the_key() -> None:
     """Absent must stay absent through the serializer, never become a ``0.0`` the game reads as a figure."""
-    document = _fixture("valid", "21_refresh_vitals_omitting_calm.json")
+    document = link_message_fixture("valid", "21_refresh_vitals_omitting_calm.json")
 
     vitals = _vitals_of(validate.round_trip("link_message", document))
 
@@ -87,7 +75,7 @@ def test_a_vitals_omitting_calm_dumps_without_the_key() -> None:
 
 def test_an_explicit_zero_stays_a_present_zero() -> None:
     """0.0 and absent mean the same depth, but the wire keeps whichever one arrived."""
-    document = _fixture("valid", "22_refresh_vitals_calm_zero.json")
+    document = link_message_fixture("valid", "22_refresh_vitals_calm_zero.json")
 
     vitals = _vitals_of(validate.round_trip("link_message", document))
 
@@ -96,7 +84,7 @@ def test_an_explicit_zero_stays_a_present_zero() -> None:
 
 
 def test_a_vitals_parsed_from_an_omitted_calm_holds_none() -> None:
-    document = _fixture("valid", "21_refresh_vitals_omitting_calm.json")
+    document = link_message_fixture("valid", "21_refresh_vitals_omitting_calm.json")
     assert isinstance(document, dict)
     payload = document["payload"]
     assert isinstance(payload, dict)

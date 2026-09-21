@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 
 import pytest
 from fastapi import FastAPI
+from pydantic import JsonValue
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
@@ -39,9 +40,11 @@ from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import backfill_service, credit_service, link_service, offer_service, stream_service
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
+from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import StubClient, verdict
+from isekai_oracle.tests.helpers.logs import logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire
 
 
@@ -459,6 +462,131 @@ class TestMeditateFrame:
 
         assert closed["type"] == "websocket.close"
         assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
+
+
+class TestDownedFrames:
+    """RFC 0006 S2: the game reports a body downed and each panel option it takes; the oracle acks and logs.
+
+    The meditate precedent, widened: the oracle is told a world fact so a later
+    ticket can read it, and acts on none of it here. Nothing is persisted, so
+    the only observable behaviour is the ack and the log line -- which is why
+    the log line is asserted field by field rather than by substring.
+    """
+
+    NUMERIC_FIELDS: ClassVar[set[str]] = {"floor", "hp_max", "cost"}
+    PLAIN_STRING_FIELDS: ClassVar[set[str]] = {"option", "outcome"}
+    LOGGED_FRAMES: ClassVar[list[tuple[str, str, tuple[str, ...]]]] = [
+        ("14_meditate.json", "link_meditate_reported", ("actor", "floor")),
+        ("23_downed.json", "link_downed_reported", ("actor", "floor", "downed_by", "hp_max")),
+        (
+            "25_panel_struggle.json",
+            "link_panel_resolved_reported",
+            ("actor", "floor", "option", "outcome", "cost", "hp_max"),
+        ),
+    ]
+
+    @staticmethod
+    def _frame(name: str, seq: int, **payload: JsonValue) -> dict[str, Any]:
+        """One golden frame, resequenced, with any payload key overridden.
+
+        Built from a fixture rather than a literal so the frames this route is
+        driven with are the same ones both validators judge.
+        """
+        document = link_message_fixture("valid", name)
+        document["seq"] = seq
+        frame_payload = document["payload"]
+        assert isinstance(frame_payload, dict)
+        frame_payload.update(payload)
+        return document
+
+    async def test_a_downed_frame_is_acked(self, open_link: Callable[..., LinkSocket]) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("23_downed.json", 1))
+
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+        assert reply["payload"]["seq"] == 1
+
+    async def test_a_panel_resolved_frame_is_acked(self, open_link: Callable[..., LinkSocket]) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("25_panel_struggle.json", 1))
+
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+        assert reply["payload"]["seq"] == 1
+
+    async def test_neither_frame_schedules_a_backfill(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        """Downed is not death: the persona is still standing, so nothing is queued to replace it.
+
+        The actor is overridden to the id shape a death *would* schedule for,
+        so a job appearing could only mean the frame was mistaken for a death.
+        """
+        floor = await generate_floor(session, settings.world_id, 2, seed_for_world(settings.world_id))
+        dead = floor.personas[0]
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("23_downed.json", 1, actor=f"npc:{dead.id}"))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(self._frame("25_panel_struggle.json", 2, actor=f"npc:{dead.id}"))
+            assert (await socket.receive_json())["type"] == "ack"
+        await backfill_service.drain_jobs()
+
+        session.expire_all()
+        result = await session.execute(select(func.count()).select_from(BackfillJob))
+        assert int(result.scalar_one()) == 0
+
+    async def test_a_panel_option_outside_the_set_closes_the_socket(
+        self, open_link: Callable[..., LinkSocket]
+    ) -> None:
+        """An off-contract frame is a policy violation, the same as any other."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(link_message_fixture("invalid", "24_panel_option_outside_the_set.json"))
+
+            closed = await socket.receive()
+
+        assert closed["type"] == "websocket.close"
+        assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
+
+    @pytest.mark.parametrize(("name", "event", "fields"), LOGGED_FRAMES, ids=lambda case: str(case))
+    async def test_a_reported_frame_logs_its_own_payload(
+        self,
+        open_link: Callable[..., LinkSocket],
+        caplog: pytest.LogCaptureFixture,
+        name: str,
+        event: str,
+        fields: tuple[str, ...],
+    ) -> None:
+        """The three report frames share one dispatch helper, so all three are pinned here together."""
+        payload = link_message_fixture("valid", name)["payload"]
+        assert isinstance(payload, dict)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
+                await socket.send(self._frame(name, 1))
+                assert (await socket.receive_json())["type"] == "ack"
+
+        records = [record for record in caplog.records if record.message == event]
+        assert len(records) == 1, f"{name} logged {len(records)} {event} records"
+        record = records[0]
+        assert logged_text(record, "world") == settings.world_id
+        for field in fields:
+            if field in self.NUMERIC_FIELDS:
+                assert logged_number(record, field) == payload[field]
+            else:
+                assert logged_text(record, field) == payload[field]
+            if field in self.PLAIN_STRING_FIELDS:
+                # A StrEnum member would satisfy logged_text and still reach a
+                # log consumer as "DownedOption.STRUGGLE"; this pins the value.
+                assert type(record.__dict__[field]) is str
 
 
 class TestRefreshFrame:

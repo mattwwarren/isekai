@@ -131,6 +131,7 @@ MIRRORED_ENUMS = [
     (common.FloorEventKind, "floor_event_kind"),
     (common.ActorKind, "actor_kind"),
     (common.RumorAbout, "rumor_about"),
+    (common.DownedOption, "downed_option"),
 ]
 
 
