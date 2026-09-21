@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://actors/verb_telegraph_component.gd" id="6_vtc01"]
 [ext_resource type="Script" path="res://actors/player_screens.gd" id="7_pscr1"]
 [ext_resource type="Script" path="res://actors/player_camera_rig.gd" id="8_pcam1"]
+[ext_resource type="Script" path="res://actors/player_local_surfaces.gd" id="10_plsf1"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_6ytb4"]
 size = Vector2(24, 24)
@@ -287,6 +288,13 @@ script = ExtResource("7_pscr1")
 ; not a CanvasItem and would break the camera out of the body's transform chain.
 [node name="PlayerCameraRig" type="Node" parent="." unique_id=489731305]
 script = ExtResource("8_pcam1")
+
+; Builds the local player's screens, menus and overlays, and runs the origin
+; flow. A plain Node with no RPC and no synchronizer, so adding it to this
+; replicated scene costs a remote mirror nothing: PlayerActor._ready only calls
+; attach_all() behind its is_local_player() gate.
+[node name="PlayerLocalSurfaces" type="Node" parent="." unique_id=489731306]
+script = ExtResource("10_plsf1")
 
 [node name="PredictedStateSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=381960003]
 replication_config = SubResource("SceneReplicationConfig_bgfcc")

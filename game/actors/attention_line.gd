@@ -21,7 +21,7 @@ const CLIP_TILES := 4.0
 
 var owner_actor: PlayerActor = null
 
-## Set once by `PlayerActor._attach_attention_line()`, from its own
+## Set once by `PlayerLocalSurfaces._attach_attention_line()`, from its own
 ## `verb_controller.social_params.observed_by_ttl_ms` — read there rather than
 ## here so this node never reaches three hops into `owner_actor`'s
 ## composition just to learn a config value it could be handed directly.

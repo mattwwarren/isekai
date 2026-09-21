@@ -89,6 +89,7 @@ var _applied_vitals_will_bonus := 0.0
 
 @onready var screens: PlayerScreens = $PlayerScreens
 @onready var camera_rig: PlayerCameraRig = $PlayerCameraRig
+@onready var local_surfaces: PlayerLocalSurfaces = $PlayerLocalSurfaces
 @onready var _facing_tick: ColorRect = $VisualOffset/FacingTick
 
 
@@ -97,21 +98,7 @@ func _ready() -> void:
 	_predicted_position = position
 	if is_local_player():
 		camera_rig._attach_local_camera()
-		_attach_attention_line()
-		_attach_social_radial()
-		_attach_warp_menu()
-		_attach_decay_screen()
-		_attach_death_overlay()
-		_attach_run_event_screen()
-		_attach_rebirth_screen()
-		_attach_build_screen()
-		_attach_level_up_screen()
-		_attach_battle_action_menu()
-		_attach_conversation_screen()
-		_attach_teach_prompt()
-		_attach_touch_controls()
-		_attach_game_over_screen()
-		_attach_origin_flow()
+		local_surfaces.attach_all()
 
 
 func _process(delta: float) -> void:
@@ -135,9 +122,9 @@ func _physics_process(_delta: float) -> void:
 		arena.run_state._request_run_state.rpc_id(1)
 	if arena != null:
 		arena.run_state._apply_pending_snapshot_for(self)
-	_ensure_origin_flow()
+	local_surfaces.ensure_origin_flow()
 	_watch_game_over()
-	_watch_origin_abandoned()
+	local_surfaces.watch_origin_abandoned()
 	_watch_decay_debt()
 	_watch_death_beat()
 	camera_rig._update_camera_room_framing()
@@ -300,270 +287,6 @@ func apply_vitals(vitals: Dictionary) -> void:
 	hp = minf(hp, hp_max)
 	will = minf(will, will_max)
 	mana_component.current = minf(mana_component.current, mana_component.mana_params.max_mana)
-
-
-## Same reasoning as the camera above, for the same reason: a reveal that rode
-## every replicated copy would show every player what every *other* player has
-## observed, which is exactly what observe is supposed to be spent on.
-func _attach_attention_line() -> void:
-	var line := AttentionLine.new()
-	line.name = "AttentionLine"
-	line.owner_actor = self
-	line.ttl_ms = verb_controller.social_params.observed_by_ttl_ms
-	add_child(line)
-
-
-## And again for the radial: the menu is this player's own selection, so drawing
-## it on every replicated copy would show the whole table what one player is
-## about to say.
-func _attach_social_radial() -> void:
-	var menu := SocialRadialMenu.new()
-	menu.name = "SocialRadialMenu"
-	menu.owner_player = self
-	add_child(menu)
-
-
-## Third of the same kind: where the local player has been is the local
-## player's screen's business, so the menu is attached here rather than baked
-## into the replicated scene every peer receives.
-func _attach_warp_menu() -> void:
-	var menu := WarpMenu.new()
-	menu.name = "WarpMenu"
-	menu.arena = Arena.containing(self)
-	menu.player = self
-	add_child(menu)
-
-
-## Fourth of the same kind, and the only one opened by the authority rather than
-## by a key: which skills fade is this player's choice about this player's tree.
-func _attach_decay_screen() -> void:
-	# Under a CanvasLayer rather than straight onto the body: a Control parented
-	# to a Node2D inherits the camera's transform, so the panel would slide and
-	# rescale with the square it belongs to.
-	var layer := CanvasLayer.new()
-	layer.name = "DecayLayer"
-	var screen := DecayScreen.new()
-	screen.name = "DecayScreen"
-	screen.distribution_ready.connect(_on_distribution_ready)
-	layer.add_child(screen)
-	add_child(layer)
-
-
-## Fifth of the same kind, and under its own `CanvasLayer` for the reason
-## `_attach_decay_screen` states: a Control parented to a Node2D rides the
-## camera's transform, and a full-screen dim that scaled with the square would
-## not cover the screen at all.
-func _attach_death_overlay() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "DeathLayer"
-	var overlay := DeathOverlay.new()
-	overlay.name = "DeathOverlay"
-	layer.add_child(overlay)
-	add_child(layer)
-
-
-## Last in the local UI stack and on an explicit high CanvasLayer: game over is
-## terminal, so a lower build, combat, decay, or conversation surface cannot
-## remain interactive underneath it.
-func _attach_game_over_screen() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "GameOverLayer"
-	layer.layer = 100
-	var screen := GameOverScreen.new()
-	screen.name = "GameOverScreen"
-	screen.arena = Arena.containing(self)
-	layer.add_child(screen)
-	add_child(layer)
-
-
-## The authority's local body gets the opening cards and the First Loan. A
-## joining body gets the same First Loan directly once the authoritative
-## per-body pending bit reaches it. The client renders and requests; the
-## authority commits the answer.
-##
-## On its own high `CanvasLayer` for the reason the game-over screen is on one:
-## the run has not started yet, so nothing underneath may be reachable. The
-## intro is added after the screen so the cards draw over it while they play.
-func _attach_origin_flow() -> void:
-	var arena := Arena.containing(self)
-	if (
-		arena == null
-		or not is_local_player()
-		or (not arena.is_multiplayer_authority() and not _has_remote_origin_transport())
-		or not arena.run_state._origin_pending_for(self)
-		or get_node_or_null("OriginLayer") != null
-	):
-		return
-	var layer := CanvasLayer.new()
-	layer.name = "OriginLayer"
-	layer.layer = 90
-	var screen := OriginScreen.new()
-	screen.name = "OriginScreen"
-	screen.arena = arena
-	screen.player = self
-	layer.add_child(screen)
-	add_child(layer)
-	if arena.is_multiplayer_authority():
-		var intro := IntroSequence.new()
-		intro.name = "IntroSequence"
-		intro.finished.connect(_on_intro_finished)
-		layer.add_child(intro)
-		intro.play()
-	else:
-		screen.open(self)
-
-
-func _ensure_origin_flow() -> void:
-	var arena := Arena.containing(self)
-	if (
-		arena == null
-		or not is_local_player()
-		or (not arena.is_multiplayer_authority() and not _has_remote_origin_transport())
-		or not arena.run_state._origin_pending_for(self)
-		or get_node_or_null("OriginLayer") != null
-	):
-		return
-	_attach_origin_flow()
-
-
-func _has_remote_origin_transport() -> bool:
-	if not multiplayer.has_multiplayer_peer():
-		return false
-	var peer := multiplayer.multiplayer_peer
-	return (
-		peer is ENetMultiplayerPeer
-		and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
-	)
-
-
-func _on_intro_finished() -> void:
-	var screen := _origin_screen()
-	if screen != null:
-		screen.open(self)
-
-
-## A body that goes down before it answered gives the loan up. `is_targetable`
-## should make this unreachable -- nothing may attack a run that has not begun --
-## so this is the second line rather than the first: a question nobody can answer
-## must still stop being asked, or every screen behind it stays unreachable.
-func _watch_origin_abandoned() -> void:
-	if not is_dead and not is_game_over:
-		return
-	var layer := get_node_or_null("OriginLayer")
-	if layer == null:
-		return
-	var intro := _intro_sequence()
-	if intro != null and intro.is_playing():
-		intro.skip()
-	var screen := _origin_screen()
-	if screen != null and screen.is_open():
-		screen.close()
-	var arena := Arena.containing(self)
-	if arena != null and arena.is_multiplayer_authority():
-		arena.run_state._forgo_origin_for(self)
-
-
-func _attach_run_event_screen() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "RunEventLayer"
-	var screen := RunEventScreen.new()
-	screen.name = "RunEventScreen"
-	screen.arena = Arena.containing(self)
-	layer.add_child(screen)
-	add_child(layer)
-
-
-func _attach_rebirth_screen() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "RebirthLayer"
-	var screen := RebirthScreen.new()
-	screen.name = "RebirthScreen"
-	screen.arena = Arena.containing(self)
-	layer.add_child(screen)
-	add_child(layer)
-
-
-func _attach_build_screen() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "BuildLayer"
-	var screen := BuildScreen.new()
-	screen.name = "BuildScreen"
-	screen.arena = Arena.containing(self)
-	screen.player = self
-	layer.add_child(screen)
-	add_child(layer)
-
-
-func _attach_level_up_screen() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "LevelUpLayer"
-	var screen := LevelUpScreen.new()
-	screen.name = "LevelUpScreen"
-	screen.arena = Arena.containing(self)
-	screen.player = self
-	layer.add_child(screen)
-	add_child(layer)
-
-
-## The readable battle controls live on a CanvasLayer for the same reason as
-## BuildScreen: a panel parented directly to this square would move with the
-## camera. It is attached only to the local player, never to replicated copies.
-func _attach_battle_action_menu() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "BattleActionLayer"
-	var menu := BattleActionMenu.new()
-	menu.name = "BattleActionMenu"
-	menu.arena = Arena.containing(self)
-	menu.player = self
-	layer.add_child(menu)
-	add_child(layer)
-
-
-func _attach_conversation_screen() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "ConversationLayer"
-	var screen := ConversationScreen.new()
-	screen.name = "ConversationScreen"
-	screen.arena = Arena.containing(self)
-	layer.add_child(screen)
-	add_child(layer)
-
-
-## Attached after the conversation screen it points at, on its own CanvasLayer
-## for the same reason every other local surface is: a prompt parented to this
-## square would ride the camera.
-func _attach_teach_prompt() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "TeachPromptLayer"
-	var prompt := TeachPrompt.new()
-	prompt.name = "TeachPrompt"
-	prompt.player = self
-	layer.add_child(prompt)
-	add_child(layer)
-
-
-## Touch is an opt-in local surface: a desktop needs `--touch`, while a phone
-## advertises itself through the display server. Like the camera and every
-## other local UI, this is attached after the replicated player exists and
-## never appears on a remote mirror.
-func _attach_touch_controls() -> void:
-	if not TouchControls.should_show(
-		DisplayServer.is_touchscreen_available(), OS.get_cmdline_user_args()
-	):
-		return
-	var layer := CanvasLayer.new()
-	layer.name = "TouchControlsLayer"
-	var controls := TouchControls.new()
-	controls.name = "TouchControls"
-	controls.player = self
-	layer.add_child(controls)
-	add_child(layer)
-	var battle_menu := screens.battle_action_menu()
-	if battle_menu != null:
-		battle_menu.touch_controls_active = true
-	var teach_prompt := screens.teach_prompt()
-	if teach_prompt != null:
-		teach_prompt.touch_controls_active = true
 
 
 func _level_up_screen() -> LevelUpScreen:

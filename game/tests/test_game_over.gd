@@ -40,7 +40,7 @@ func test_a_positive_debt_with_no_skills_ends_the_run() -> void:
 	assert_bool(_arena.run_state.is_active()).is_false()
 	assert_bool(_arena.evaluate_floor_clear()).is_false()
 	assert_bool(_player.is_targetable()).is_false()
-	_player._attach_game_over_screen()
+	_player.local_surfaces._attach_game_over_screen()
 	_player._watch_game_over()
 	assert_bool(_player.screens.is_game_over_screen_open()).is_true()
 

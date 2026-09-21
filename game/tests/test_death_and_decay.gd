@@ -888,9 +888,9 @@ func _hollow_ids() -> Array:
 	return ids
 
 
-## The same two fields `PlayerActor._attach_warp_menu` sets, built here so the
-## suite drives `select()` without a local peer for `is_local_player()` to agree
-## with — the same helper `test_descent_and_warp.gd` carries.
+## The same two fields `PlayerLocalSurfaces._attach_warp_menu` sets, built here
+## so the suite drives `select()` without a local peer for `is_local_player()`
+## to agree with — the same helper `test_descent_and_warp.gd` carries.
 func _menu_for(player: PlayerActor) -> WarpMenu:
 	var menu: WarpMenu = auto_free(WarpMenu.new())
 	add_child(menu)
