@@ -47,7 +47,7 @@ func test_wedge_for_input_selects_persuade_intimidate_deceive_soothe_by_quadrant
 	}
 	for aim: Vector2 in cases:
 		(
-			assert_str(PlayerActor.wedge_for_input(aim))
+			assert_str(PlayerSocialAim.wedge_for_input(aim))
 			. override_failure_message("aiming %s should select %s" % [str(aim), cases[aim]])
 			. is_equal(cases[aim])
 		)
@@ -55,44 +55,44 @@ func test_wedge_for_input_selects_persuade_intimidate_deceive_soothe_by_quadrant
 
 func test_wedge_for_input_returns_empty_inside_the_dead_zone() -> void:
 	(
-		assert_str(PlayerActor.wedge_for_input(Vector2(0.05, 0.0)))
+		assert_str(PlayerSocialAim.wedge_for_input(Vector2(0.05, 0.0)))
 		. override_failure_message("a barely-nudged stick is not an aim")
 		. is_equal("")
 	)
-	assert_str(PlayerActor.wedge_for_input(Vector2.ZERO)).is_equal("")
+	assert_str(PlayerSocialAim.wedge_for_input(Vector2.ZERO)).is_equal("")
 
 
 func test_holding_the_menu_updates_the_aimed_wedge_without_firing() -> void:
-	_player.social_menu_open = true
+	_player.social_aim.menu_open = true
 
 	(
-		assert_str(_player.update_social_aim(Vector2.RIGHT))
+		assert_str(_player.social_aim.update_aim(Vector2.RIGHT))
 		. override_failure_message("a held menu must never fire — that is what release is for")
 		. is_equal("")
 	)
-	assert_str(_player.aimed_wedge()).is_equal("intimidate")
-	assert_bool(_player.is_social_menu_visible()).is_true()
+	assert_str(_player.social_aim.aimed_wedge()).is_equal("intimidate")
+	assert_bool(_player.social_aim.is_menu_visible()).is_true()
 
 	# Re-aiming inside the same hold is how a mis-tap gets taken back.
-	_player.update_social_aim(Vector2.LEFT)
-	assert_str(_player.aimed_wedge()).is_equal("soothe")
+	_player.social_aim.update_aim(Vector2.LEFT)
+	assert_str(_player.social_aim.aimed_wedge()).is_equal("soothe")
 	assert_array(EventSink.events()).is_empty()
 
 
 func test_releasing_the_menu_on_a_wedge_fires_that_verb() -> void:
 	var before_will := _enemy.will
-	_player.social_menu_open = true
-	_player.update_social_aim(Vector2.RIGHT)
+	_player.social_aim.menu_open = true
+	_player.social_aim.update_aim(Vector2.RIGHT)
 
-	_player.social_menu_open = false
-	var fired := _player.update_social_aim(Vector2.ZERO)
+	_player.social_aim.menu_open = false
+	var fired := _player.social_aim.update_aim(Vector2.ZERO)
 	(
 		assert_str(fired)
 		. override_failure_message("releasing on a wedge should hand back that wedge's verb")
 		. is_equal("intimidate")
 	)
 	(
-		assert_str(_player.aimed_wedge())
+		assert_str(_player.social_aim.aimed_wedge())
 		. override_failure_message("a fired wedge has to clear, or the next release repeats it")
 		. is_equal("")
 	)
@@ -108,13 +108,13 @@ func test_releasing_the_menu_on_a_wedge_fires_that_verb() -> void:
 
 
 func test_releasing_the_menu_on_no_wedge_cancels() -> void:
-	_player.social_menu_open = true
-	_player.update_social_aim(Vector2(0.05, 0.0))
-	assert_str(_player.aimed_wedge()).is_equal("")
+	_player.social_aim.menu_open = true
+	_player.social_aim.update_aim(Vector2(0.05, 0.0))
+	assert_str(_player.social_aim.aimed_wedge()).is_equal("")
 
-	_player.social_menu_open = false
+	_player.social_aim.menu_open = false
 	(
-		assert_str(_player.update_social_aim(Vector2.ZERO))
+		assert_str(_player.social_aim.update_aim(Vector2.ZERO))
 		. override_failure_message(
 			"releasing without an aim is how a mis-opened menu is backed out"
 		)
@@ -124,7 +124,7 @@ func test_releasing_the_menu_on_no_wedge_cancels() -> void:
 
 
 func test_every_wedge_names_a_real_social_verb() -> void:
-	for verb: String in PlayerActor.WEDGE_ANGLES:
+	for verb: String in PlayerSocialAim.WEDGE_ANGLES:
 		(
 			assert_object(_player.verb_controller.verb_params.get_spec(verb))
 			. override_failure_message("the radial offers %s, which is not a verb" % verb)
@@ -139,7 +139,7 @@ func test_every_wedge_names_a_real_social_verb() -> void:
 ## and read as a silent white wedge instead of a failing test.
 func test_every_wedge_verb_has_its_own_colour() -> void:
 	var params := _player.feedback_params
-	for verb: String in PlayerActor.WEDGE_ANGLES:
+	for verb: String in PlayerSocialAim.WEDGE_ANGLES:
 		(
 			assert_that(params.social_color(verb))
 			. override_failure_message(
@@ -151,11 +151,11 @@ func test_every_wedge_verb_has_its_own_colour() -> void:
 
 func test_social_menu_open_and_aimed_wedge_are_readable_headless() -> void:
 	(
-		assert_bool(_player.is_social_menu_visible())
+		assert_bool(_player.social_aim.is_menu_visible())
 		. override_failure_message("a fresh player opens with the menu closed")
 		. is_false()
 	)
-	assert_str(_player.aimed_wedge()).is_equal("")
+	assert_str(_player.social_aim.aimed_wedge()).is_equal("")
 
 
 ## The drawn menu owns no state of its own — it is a reading of the player's,
@@ -167,7 +167,7 @@ func test_the_drawn_menu_reads_its_state_off_the_player() -> void:
 
 	assert_bool(menu.is_visible_now()).is_false()
 
-	_player.social_menu_open = true
-	_player.update_social_aim(Vector2.DOWN)
+	_player.social_aim.menu_open = true
+	_player.social_aim.update_aim(Vector2.DOWN)
 	assert_bool(menu.is_visible_now()).is_true()
 	assert_str(menu.aimed_wedge()).is_equal("deceive")
