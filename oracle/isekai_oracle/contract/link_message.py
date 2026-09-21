@@ -10,6 +10,12 @@ prune a buffer without either side agreeing on a per-message id.
 game reports a body that fell, and the oracle answers -- once it has written the
 replacement -- by naming the floor whose document has moved.
 
+``downed`` and ``panel_resolved`` are the downed state's pair (D-DOWNED): a body
+whose HP reached zero, and each panel option it then took. The death that ends
+that state is the ordinary ``death`` frame -- D-DEATH moved its trigger, not its
+shape -- so the pair tells the oracle nothing ``death`` already told it, and
+carries no option of its own.
+
 ``offer_request``, ``offer`` and ``offer_choice`` are the level-up trio: the game
 asks, the oracle answers with what it invented, and the game names what the
 player took. The oracle's answer rides a later frame rather than the request's
