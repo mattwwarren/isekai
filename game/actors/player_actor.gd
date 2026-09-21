@@ -99,6 +99,7 @@ var _applied_vitals_will_bonus := 0.0
 @onready var screens: PlayerScreens = $PlayerScreens
 @onready var camera_rig: PlayerCameraRig = $PlayerCameraRig
 @onready var local_surfaces: PlayerLocalSurfaces = $PlayerLocalSurfaces
+@onready var social_aim: PlayerSocialAim = $PlayerSocialAim
 @onready var _facing_tick: ColorRect = $VisualOffset/FacingTick
 
 

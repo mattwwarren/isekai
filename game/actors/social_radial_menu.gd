@@ -39,11 +39,11 @@ func _process(_delta: float) -> void:
 
 
 func is_visible_now() -> bool:
-	return owner_player != null and owner_player.is_social_menu_visible()
+	return owner_player != null and owner_player.social_aim.is_menu_visible()
 
 
 func aimed_wedge() -> String:
-	return "" if owner_player == null else owner_player.aimed_wedge()
+	return "" if owner_player == null else owner_player.social_aim.aimed_wedge()
 
 
 func _draw() -> void:
@@ -53,8 +53,8 @@ func _draw() -> void:
 	var center := to_local(owner_player.global_position)
 	var aimed := aimed_wedge()
 	var font := ThemeDB.fallback_font
-	for verb: String in PlayerActor.WEDGE_ANGLES:
-		var angle: float = PlayerActor.WEDGE_ANGLES[verb]
+	for verb: String in PlayerSocialAim.WEDGE_ANGLES:
+		var angle: float = PlayerSocialAim.WEDGE_ANGLES[verb]
 		var color := params.social_color(verb)
 		# The gap between opaque and dimmed *is* the selection reading, so it is
 		# the alpha that carries it rather than a second highlight colour.
