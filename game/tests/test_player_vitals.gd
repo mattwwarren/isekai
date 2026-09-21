@@ -195,7 +195,9 @@ func test_a_later_frame_without_calm_resets_the_bonus_to_the_base() -> void:
 
 	(
 		assert_float(player.calm_bonus)
-		. override_failure_message("a snapshot without calm states the base, it does not keep the old bonus")
+		. override_failure_message(
+			"a snapshot without calm states the base, it does not keep the old bonus"
+		)
 		. is_equal_approx(0.0, EPSILON)
 	)
 

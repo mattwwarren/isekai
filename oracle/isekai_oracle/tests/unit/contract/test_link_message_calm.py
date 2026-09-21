@@ -15,7 +15,6 @@ question for a field whose absence is meaningful.
 from __future__ import annotations
 
 import json
-from typing import Any
 
 import pytest
 from pydantic import JsonValue, ValidationError
@@ -73,7 +72,7 @@ def test_a_refresh_carrying_calm_round_trips_it() -> None:
     vitals = _vitals_of(validate.round_trip("link_message", document))
 
     assert vitals["calm_bonus"] == 7.5
-    assert POOL_KEYS <= set(vitals), "calm rides beside the three pools, it does not replace them"
+    assert set(vitals) >= POOL_KEYS, "calm rides beside the three pools, it does not replace them"
 
 
 def test_a_vitals_omitting_calm_dumps_without_the_key() -> None:
@@ -122,7 +121,7 @@ def test_an_explicit_null_calm_is_refused() -> None:
 
 
 @pytest.mark.parametrize("calm", [-1.0, "deep"], ids=["negative", "not_a_number"])
-def test_an_out_of_grammar_calm_is_refused(calm: Any) -> None:
+def test_an_out_of_grammar_calm_is_refused(calm: float | str) -> None:
     with pytest.raises(ValidationError):
         Vitals.model_validate({**POOLS, "calm_bonus": calm})
 

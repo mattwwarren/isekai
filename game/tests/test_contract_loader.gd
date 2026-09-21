@@ -79,9 +79,7 @@ func test_the_vitals_fixtures_carrying_calm_are_accepted() -> void:
 	]
 
 	for file_name in file_names:
-		var path := (
-			"%s/fixtures/link_message/valid/%s" % [ContractLoader.contract_dir(), file_name]
-		)
+		var path := "%s/fixtures/link_message/valid/%s" % [ContractLoader.contract_dir(), file_name]
 
 		var errors: Array = ContractLoader.validate("link_message", _load_doc(path))
 

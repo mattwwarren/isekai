@@ -72,6 +72,15 @@ var decay_skills: Array = []
 ## convention `Actor._track_hp_change` uses.
 var decay_seq := 0
 
+## Provisional, ahead of B4 (#260): the bonus over the base meditation depth
+## from the last vitals frame. 0.0 is the base depth, never zero depth.
+## Nothing reads it yet. Authority-only and deliberately not replicated —
+## `Arena._on_vitals_received` is the only writer's door. It sits among the
+## public fields rather than beside `_applied_vitals_*`, where it belongs by
+## subject, because gdlint's class-definitions-order puts every public field
+## ahead of the private ones.
+var calm_bonus := 0.0
+
 var _predicted_position := Vector2.ZERO
 var _social_wedge := ""
 var _turn_move_held := false
@@ -86,10 +95,6 @@ var _run_state_requested := false
 ## What the last vitals frame this body applied was worth. See `apply_vitals`.
 var _applied_vitals_hp_bonus := 0.0
 var _applied_vitals_will_bonus := 0.0
-## Provisional, ahead of B4 (#260): the bonus over the base meditation depth
-## from the last vitals frame. 0.0 is the base depth, never zero depth.
-## Nothing reads it yet.
-var calm_bonus := 0.0
 
 @onready var screens: PlayerScreens = $PlayerScreens
 @onready var camera_rig: PlayerCameraRig = $PlayerCameraRig
