@@ -75,6 +75,11 @@
       "type": "string",
       "enum": ["yield", "flee", "extract", "betray", "follow"]
     },
+    "downed_option": {
+      "description": "The four things a downed body may do (D-DOWNED). Each spends from hp_max. A closed set: anything else is a validation failure, and the fallthrough when none is payable is death (D-DEATH), not a fifth option.",
+      "type": "string",
+      "enum": ["struggle", "aggress", "escape", "call_out"]
+    },
     "rumor_about": {
       "description": "What a rumor is about. `player` is reserved for C4; A7 never mints one (D-SCOPE).",
       "type": "string",

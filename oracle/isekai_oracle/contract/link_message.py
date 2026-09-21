@@ -1,4 +1,4 @@
-"""The ten frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
+"""The twelve frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
 
 One envelope shape, discriminated on ``type``, so a frame that does not name a
 known type is refused before anything reads its payload. ``seq`` is monotonic
@@ -24,7 +24,7 @@ from typing import Annotated, Literal
 from pydantic import Field, TypeAdapter, field_validator, model_validator
 
 from isekai_oracle.contract.backlash import Backlash
-from isekai_oracle.contract.common import ContractModel, NonEmptyStr, Verb
+from isekai_oracle.contract.common import ContractModel, DownedOption, NonEmptyStr, Outcome, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.skill import Skill
 
@@ -90,6 +90,58 @@ class MeditatePayload(ContractModel):
 
     actor: NonEmptyStr
     floor: Annotated[int, Field(ge=0)]
+    t_ms: Annotated[int, Field(ge=0)]
+
+
+class DownedPayload(ContractModel):
+    """A body's HP reached zero and it is downed rather than dead (D-DOWNED, RFC 0006 S2).
+
+    ``downed_by`` is whoever emptied its HP, or the body's own id when the harm
+    was its own -- a bodily-harm bleed, whose killer D-BLEED already records as
+    self. There is no ``killer`` here, because a downed body has not been
+    killed; the death that may end this state is the ordinary ``DeathMessage``,
+    unchanged, and its ``killer`` is this frame's ``downed_by``. Nothing on the
+    wire enforces that pairing -- a contract judges one frame at a time -- so
+    the linkage is stream order plus ``actor``, kept by the game.
+
+    ``hp_max`` is the ceiling at the moment of entry, in HP points, before any
+    panel option has spent from it. Zero is legal: a body may enter downed with
+    no ceiling left, and what is then payable belongs to the game's rules, not
+    to this shape.
+    """
+
+    actor: NonEmptyStr
+    floor: Annotated[int, Field(ge=0)]
+    downed_by: NonEmptyStr
+    hp_max: Annotated[float, Field(ge=0)]
+    t_ms: Annotated[int, Field(ge=0)]
+
+
+class PanelResolvedPayload(ContractModel):
+    """One panel option a downed body took, and what it cost (D-DOWNED, RFC 0006 S2).
+
+    ``outcome`` is the resolver's verdict on that one option and nothing more:
+    it makes no claim about whether the body stays downed or leaves downed, and
+    it is neither a recovery signal nor a credit.
+
+    ``cost`` is the HP points the option took off the ``hp_max`` ceiling, never
+    off the current pool, which is already 0. It may be 0, and it is tied to no
+    particular ``outcome`` -- a failed option is paid for like any other.
+    ``hp_max`` is the ceiling *after* that spend, where ``DownedPayload``'s is
+    the ceiling at entry. Neither the prices nor the ceiling at which nothing is
+    payable is fixed here, and nothing can check that ``hp_max`` fell by
+    ``cost`` from the frame before, because that is a claim about two frames.
+
+    When no option is payable no panel opens and no frame of this kind is sent:
+    the next frame is a ``death`` (D-DEATH), not a fifth option.
+    """
+
+    actor: NonEmptyStr
+    floor: Annotated[int, Field(ge=0)]
+    option: DownedOption
+    outcome: Outcome
+    cost: Annotated[float, Field(ge=0)]
+    hp_max: Annotated[float, Field(ge=0)]
     t_ms: Annotated[int, Field(ge=0)]
 
 
@@ -313,6 +365,18 @@ class OfferChoiceMessage(ContractModel):
     payload: OfferChoicePayload
 
 
+class DownedMessage(ContractModel):
+    type: Literal["downed"]
+    seq: Seq
+    payload: DownedPayload
+
+
+class PanelResolvedMessage(ContractModel):
+    type: Literal["panel_resolved"]
+    seq: Seq
+    payload: PanelResolvedPayload
+
+
 LinkMessage = Annotated[
     HelloMessage
     | EventMessage
@@ -323,7 +387,9 @@ LinkMessage = Annotated[
     | RefreshMessage
     | OfferRequestMessage
     | OfferMessage
-    | OfferChoiceMessage,
+    | OfferChoiceMessage
+    | DownedMessage
+    | PanelResolvedMessage,
     Field(discriminator="type"),
 ]
 
