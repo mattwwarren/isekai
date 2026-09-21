@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://actors/player_screens.gd" id="7_pscr1"]
 [ext_resource type="Script" path="res://actors/player_camera_rig.gd" id="8_pcam1"]
 [ext_resource type="Script" path="res://actors/player_local_surfaces.gd" id="10_plsf1"]
+[ext_resource type="Script" path="res://actors/player_social_aim.gd" id="11_psaim1"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_6ytb4"]
 size = Vector2(24, 24)
@@ -302,6 +303,12 @@ script = ExtResource("8_pcam1")
 ; attach_all() behind its is_local_player() gate.
 [node name="PlayerLocalSurfaces" type="Node" parent="." unique_id=489731306]
 script = ExtResource("10_plsf1")
+
+; The social radial's held state and aimed wedge. A plain Node with no RPC and no
+; synchronizer entry: it is local input state, so neither the replication config
+; below nor a remote mirror ever sees it.
+[node name="PlayerSocialAim" type="Node" parent="." unique_id=489731307]
+script = ExtResource("11_psaim1")
 
 [node name="PredictedStateSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=381960003]
 replication_config = SubResource("SceneReplicationConfig_bgfcc")

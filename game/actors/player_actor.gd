@@ -6,21 +6,6 @@ extends Actor
 ## verb actually *decides* is the authority's, arriving back through the
 ## synchronizer.
 
-## The radial's four wedges while `social_menu` is held, as the angle each one
-## is drawn at — the menu *is* the movement stick, redirected, so up is
-## persuade, right intimidate, and so round. Godot's +y runs down the screen, so
-## up is the negative quarter-turn. Keyed off `SocialVerbs` rather than spelled
-## out here — see that file for why.
-const WEDGE_ANGLES := {
-	SocialVerbs.PERSUADE: -PI * 0.5,
-	SocialVerbs.INTIMIDATE: 0.0,
-	SocialVerbs.DECEIVE: PI * 0.5,
-	SocialVerbs.SOOTHE: PI,
-}
-## How far the stick has to leave centre before it counts as an aim. Below it
-## the menu is open with nothing selected, which is what makes releasing on
-## nothing a cancel rather than a coin flip between two wedges.
-const SOCIAL_AIM_DEAD_ZONE := 0.2
 const RECONCILE_EPSILON := 24.0
 ## One board-sized step makes WASD a legible movement decision while a hostile
 ## is engaged. Outside battle, the existing acceleration/friction movement stays
@@ -43,7 +28,6 @@ const RESPAWN_CUT_EPSILON_PX := 2.0
 ## number, only on the formula reading it.
 @export var wis := 50.0
 
-var social_menu_open := false
 ## Movement input zeroes the instant a key is released, but a standing player
 ## still faces somewhere — so the tick tracks the last direction actually
 ## travelled rather than the current input.
@@ -82,7 +66,6 @@ var decay_seq := 0
 var calm_bonus := 0.0
 
 var _predicted_position := Vector2.ZERO
-var _social_wedge := ""
 var _turn_move_held := false
 var _decay_seq_seen := 0
 ## Open from the frame the death is noticed until the frame the respawn has
@@ -99,6 +82,7 @@ var _applied_vitals_will_bonus := 0.0
 @onready var screens: PlayerScreens = $PlayerScreens
 @onready var camera_rig: PlayerCameraRig = $PlayerCameraRig
 @onready var local_surfaces: PlayerLocalSurfaces = $PlayerLocalSurfaces
+@onready var social_aim: PlayerSocialAim = $PlayerSocialAim
 @onready var _facing_tick: ColorRect = $VisualOffset/FacingTick
 
 
@@ -176,9 +160,9 @@ func _physics_process(_delta: float) -> void:
 		# Touch supplies the same main actions plus a named social palette. The
 		# real-time radial is deliberately unavailable in this mode: every combat
 		# decision must be a discrete turn response while the system is settling.
-		social_menu_open = false
+		social_aim.menu_open = false
 		movement_component.input_direction = Vector2.ZERO
-		if not social_menu_open and _poll_turn_move():
+		if not social_aim.menu_open and _poll_turn_move():
 			_predicted_position = position
 			return
 		var battle_menu := screens.battle_action_menu()
@@ -194,8 +178,8 @@ func _physics_process(_delta: float) -> void:
 		_predicted_position = position
 		return
 	_turn_move_held = false
-	social_menu_open = is_social_menu_held()
-	var direction := Vector2.ZERO if social_menu_open else _movement_input()
+	social_aim.menu_open = social_aim.is_menu_held()
+	var direction := Vector2.ZERO if social_aim.menu_open else _movement_input()
 	movement_component.input_direction = direction
 	if not direction.is_zero_approx():
 		facing_direction = direction.normalized()
@@ -203,18 +187,6 @@ func _physics_process(_delta: float) -> void:
 	camera_rig._update_camera_lead()
 	_poll_verbs()
 	_predicted_position = position
-
-
-## Which wedge an aim vector selects, or "" for none. Dominant axis wins, and a
-## dead heat between them resolves vertical — so a perfect diagonal still lands
-## on exactly one wedge rather than on whichever comparison happened to run
-## first.
-static func wedge_for_input(vector: Vector2) -> String:
-	if vector.length() < SOCIAL_AIM_DEAD_ZONE:
-		return ""
-	if absf(vector.x) > absf(vector.y):
-		return SocialVerbs.INTIMIDATE if vector.x > 0.0 else SocialVerbs.SOOTHE
-	return SocialVerbs.DECEIVE if vector.y > 0.0 else SocialVerbs.PERSUADE
 
 
 func is_local_player() -> bool:
@@ -497,12 +469,6 @@ func _body_rest_position_center() -> Vector2:
 	return _body_rest_position + _body.size * 0.5
 
 
-## Held rather than tapped: the radial menu is open for as long as the key is
-## down, and the social verb fires from the menu's selection.
-func is_social_menu_held() -> bool:
-	return Input.is_action_pressed("social_menu")
-
-
 func _movement_input() -> Vector2:
 	return Input.get_vector("move_left", "move_right", "move_up", "move_down")
 
@@ -600,37 +566,10 @@ func _poll_stance_verb(verb: String) -> void:
 
 
 func _poll_social() -> void:
-	var fired := update_social_aim(_movement_input())
+	var fired := social_aim.update_aim(_movement_input())
 	if fired.is_empty():
 		return
 	request_battle_action(fired)
-
-
-## The radial as one step: while the menu is held the aim only moves the
-## selection, and the verb fires on release — so a mis-tap can be aimed off
-## before letting go, and releasing on nothing cancels. Returns the verb to
-## fire, or "".
-##
-## Kept apart from `Input` and from the RPC that carries the verb, the same split
-## `EnemySquare.tick()` uses, so a headless suite can drive the mechanic without
-## a multiplayer peer to make `_physics_process` run.
-func update_social_aim(aim: Vector2) -> String:
-	if social_menu_open:
-		_social_wedge = wedge_for_input(aim)
-		return ""
-	var fired := _social_wedge
-	_social_wedge = ""
-	return fired
-
-
-## What the drawn menu reads, and the only two things about it a headless run can
-## see.
-func aimed_wedge() -> String:
-	return _social_wedge
-
-
-func is_social_menu_visible() -> bool:
-	return social_menu_open
 
 
 ## The nearest body inside the chosen verb's own range, by path so the
