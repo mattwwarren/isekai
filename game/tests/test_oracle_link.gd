@@ -248,8 +248,8 @@ func test_an_inbound_downed_frame_is_refused_by_the_direction_guard() -> void:
 		},
 	}
 
-	(
-		await assert_error(func() -> void: OracleLink.receive_frame(frame))
+	await (
+		assert_error(func() -> void: OracleLink.receive_frame(frame))
 		. is_push_error("link: the oracle does not send downed frames")
 	)
 
@@ -271,8 +271,8 @@ func test_an_inbound_panel_resolved_frame_is_refused_by_the_direction_guard() ->
 		},
 	}
 
-	(
-		await assert_error(func() -> void: OracleLink.receive_frame(frame))
+	await (
+		assert_error(func() -> void: OracleLink.receive_frame(frame))
 		. is_push_error("link: the oracle does not send panel resolutions")
 	)
 

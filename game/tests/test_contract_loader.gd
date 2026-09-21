@@ -174,12 +174,13 @@ func test_an_option_outside_the_set_is_refused_with_the_error_naming_option() ->
 		var errors: Array = ContractLoader.validate("link_message", doc)
 
 		var expected := (
-			"link_message.payload.option: %s is not a legal value"
-			% str(doc["payload"]["option"])
+			"link_message.payload.option: %s is not a legal value" % str(doc["payload"]["option"])
 		)
 		(
 			assert_array(errors)
-			. override_failure_message("%s: expected [%s], got %s" % [file_name, expected, str(errors)])
+			. override_failure_message(
+				"%s: expected [%s], got %s" % [file_name, expected, str(errors)]
+			)
 			. is_equal([expected])
 		)
 

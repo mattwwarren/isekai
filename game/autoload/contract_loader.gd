@@ -44,6 +44,7 @@ var _floor_event_kinds: Array = []
 var _actor_kinds: Array = []
 var _rumor_abouts: Array = []
 var _social_break_states: Array = []
+var _downed_options: Array = []
 
 
 func _ready() -> void:
@@ -135,6 +136,11 @@ func social_break_states() -> Array:
 	return _social_break_states
 
 
+func downed_options() -> Array:
+	_ensure_loaded()
+	return _downed_options
+
+
 ## Lazy rather than _ready()-only: a `-s` headless script becomes the main loop
 ## and runs _initialize() before the autoload's _ready() is ever processed, so
 ## the matrix dump would otherwise see an empty vocabulary and reject everything.
@@ -162,6 +168,7 @@ func _ensure_loaded() -> void:
 	_actor_kinds = _schema_enum(schema, "actor_kind")
 	_rumor_abouts = _schema_enum(schema, "rumor_about")
 	_social_break_states = _schema_enum(schema, "social_break_state")
+	_downed_options = _schema_enum(schema, "downed_option")
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
 	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
 
@@ -218,6 +225,8 @@ func validate(doc_type: String, doc: Variant) -> Array:
 				errors,
 				_verbs,
 				_backlash_ops,
+				_downed_options,
+				_outcomes,
 				Callable(self, "_validate_event"),
 				Callable(self, "_validate_skill")
 			)

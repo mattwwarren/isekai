@@ -2,14 +2,15 @@ class_name ContractLinkChecks
 extends RefCounted
 
 ## The link envelope and every payload shape it carries: hello, event, ack,
-## grant, death, meditate, refresh, and the three offer messages. Split out of
+## grant, death, meditate, refresh, the three offer messages, downed and
+## panel_resolved. Split out of
 ## `ContractLoader` the way `ContractChecks` was (#158) — the loader owns what a
 ## document type is and dispatches to here; this owns what a link payload looks
 ## like. Stateless: the verb list and the event/skill validators that some of
 ## these payloads need are loader state, so they arrive as arguments rather than
 ## being reached back for.
 
-## The link envelope's ten types live in link_message.json, not in the shared
+## The link envelope's twelve types live in link_message.json, not in the shared
 ## vocabulary, because nothing but the link speaks them.
 const LINK_MESSAGE_TYPES := [
 	"hello",
@@ -22,6 +23,8 @@ const LINK_MESSAGE_TYPES := [
 	"offer_request",
 	"offer",
 	"offer_choice",
+	"downed",
+	"panel_resolved",
 ]
 const MAX_OFFER_CANDIDATES := 3
 ## A listen server's practical body count. Each named actor costs the oracle
@@ -35,6 +38,8 @@ static func _validate_link_message(
 	errors: Array,
 	known_verbs: Array,
 	known_backlash_ops: Array,
+	known_downed_options: Array,
+	known_outcomes: Array,
 	validate_event: Callable,
 	validate_skill: Callable
 ) -> void:
@@ -67,6 +72,12 @@ static func _validate_link_message(
 			_validate_link_offer(payload, payload_where, errors, validate_skill)
 		"offer_choice":
 			_validate_link_offer_choice(payload, payload_where, errors)
+		"downed":
+			_validate_link_downed(payload, payload_where, errors)
+		"panel_resolved":
+			_validate_link_panel_resolved(
+				payload, payload_where, errors, known_downed_options, known_outcomes
+			)
 
 
 ## Opens a connection in either direction. `actors` names the bodies this client
@@ -104,6 +115,50 @@ static func _validate_link_meditate(payload: Variant, where: String, errors: Arr
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
+	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
+
+
+## A body's HP reached zero and it is downed rather than dead (D-DOWNED,
+## RFC 0006 S2). `downed_by` is whoever emptied its HP, or the body's own id
+## when the harm was its own (D-BLEED). There is no `killer` — a downed body
+## has not been killed — and the death that may follow is the ordinary death
+## frame, whose `killer` is this frame's `downed_by`. Nothing here can check
+## that: a validator judges one frame, and the pairing is stream order.
+## `hp_max` is the ceiling at entry, and 0 is a legal ceiling.
+static func _validate_link_downed(payload: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(
+		payload, ["actor", "floor", "downed_by", "hp_max", "t_ms"], [], where, errors
+	):
+		return
+	ContractChecks.non_empty_string(payload, "actor", where, errors)
+	ContractChecks.integer(payload, "floor", 0.0, where, errors)
+	ContractChecks.non_empty_string(payload, "downed_by", where, errors)
+	ContractChecks.number(payload, "hp_max", 0.0, INF, where, errors)
+	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
+
+
+## One panel option a downed body took (D-DOWNED, RFC 0006 S2). `outcome` is the
+## resolver's verdict on that one option and says nothing about whether the body
+## leaves the downed state. `cost` is what the option took off the `hp_max`
+## ceiling — never off the current pool, which is already 0 — and may be 0;
+## `hp_max` is the ceiling left after that spend. No price and no death
+## threshold is fixed here.
+static func _validate_link_panel_resolved(
+	payload: Variant,
+	where: String,
+	errors: Array,
+	known_downed_options: Array,
+	known_outcomes: Array
+) -> void:
+	var required := ["actor", "floor", "option", "outcome", "cost", "hp_max", "t_ms"]
+	if not ContractChecks.shape(payload, required, [], where, errors):
+		return
+	ContractChecks.non_empty_string(payload, "actor", where, errors)
+	ContractChecks.integer(payload, "floor", 0.0, where, errors)
+	ContractChecks.enum_value(payload, "option", known_downed_options, where, errors)
+	ContractChecks.enum_value(payload, "outcome", known_outcomes, where, errors)
+	ContractChecks.number(payload, "cost", 0.0, INF, where, errors)
+	ContractChecks.number(payload, "hp_max", 0.0, INF, where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
 
 
