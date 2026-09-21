@@ -22,6 +22,18 @@ extends RefCounted
 ## A4: only `verb.<verb>.*` targets are folded this ticket. `resource.*` and
 ## `attr.*` targets, and the chain/convert/aura forms, stay schema-valid and
 ## unapplied.
+##
+## Composition order (B3, D-VERBMOD): base spec -> verb modifier -> skill effects
+## in `SkillLedger.skills_for` order -> the per-resolution backlash and
+## exhaustion adjustments `VerbController` already makes. The verb modifier is
+## the proficiency layer, and it goes underneath the skills because D-CREDIT puts
+## proficiency there ("even before any generated skill exists"). The order is a
+## real choice rather than a convention: `add` commutes with `add` but not with
+## `mul` or `set`, so modifier-first means a skill's multiplier scales the
+## *trained* value and a skill's `set` is an absolute a proficiency offset cannot
+## shift. It is also not re-scaled by `effect_scale_for_proficiency` — the oracle
+## already derived it from proficiency, and scaling it here would apply
+## proficiency twice.
 
 ## Mirror of `oracle/isekai_oracle/domain/skill_progress.py`'s
 ## EFFECT_SCALE_MIN / EFFECT_SCALE_MAX. D-SPLIT keeps the two runtimes
@@ -41,22 +53,28 @@ const FIELDS := ["cost", "window_ms", "range", "cooldown_ms", "power"]
 
 
 ## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array}`.
-## Called on the authority only, from inside `resolve`.
+## Called on the authority only, from inside `resolve`. The returned spec is the
+## composition order in the class docstring, run top to bottom.
 static func effective_spec(
 	actor: Actor, verb: String, base_spec: VerbSpec, ctx: Dictionary
 ) -> Dictionary:
-	var folded: VerbSpec = base_spec.duplicate(true)
+	var folded := apply_verb_modifier(base_spec, verb, actor.verb_controller.verb_modifiers)
+	# The verb's real cost once proficiency is in it, captured before the loop
+	# for the gate below.
+	var proficient_cost := folded.cost
 	var fired_skill_ids: Array = []
 	var skill_mana_cost := 0.0
 	for skill: Dictionary in SkillLedger.skills_for(actor.actor_id):
 		if not _trigger_matches(actor, skill):
 			continue
 		var cost := _mana_cost(skill)
-		# Checked against the verb's own *unmodified* cost, not against one a
-		# skill earlier in this loop may already have changed: the question is
-		# "can this actor afford this verb plus this skill", and answering it
+		# Checked against the verb's own cost unmodified *by skills*, not against
+		# one a skill earlier in this loop may already have changed: the question
+		# is "can this actor afford this verb plus this skill", and answering it
 		# against a moving number would make the verdict depend on ledger order.
-		if not actor.mana_component.can_spend(base_spec.cost + cost):
+		# The verb modifier is already in it, because a trained verb's real cost
+		# is the modified one.
+		if not actor.mana_component.can_spend(proficient_cost + cost):
 			actor.last_skill_mana_gate_fail_at_ms = Time.get_ticks_msec()
 			actor.last_skill_mana_gate_fail_id = str(skill["id"])
 			continue
@@ -72,6 +90,36 @@ static func effective_spec(
 		"skill_mana_cost": skill_mana_cost,
 		"fired_skill_ids": fired_skill_ids,
 	}
+
+
+## The proficiency layer: one additive, unscaled offset per column, laid over a
+## *copy* of the authored spec. Always returns a duplicate, so the per-actor
+## `VerbParams` is never the thing that moves and a RunState survival upgrade or
+## a DebugLoadout write to the base still composes with it rather than being
+## clobbered by a base-plus-bonus write (the lesson `apply_vitals` documents).
+##
+## `modifiers` is the whole stored set (`VerbController.verb_modifiers`), keyed
+## by verb, so a caller hands it straight across instead of picking the entry out
+## first. An absent verb, an absent column and a malformed entry all layer
+## nothing.
+##
+## Each result is floored at 0.0: a negative cost would refund mana on every
+## press, and the same floor covers a base the oracle has not seen. The magnitude
+## clamp itself belongs to the oracle (A3), not here.
+static func apply_verb_modifier(
+	base_spec: VerbSpec, verb: String, modifiers: Dictionary
+) -> VerbSpec:
+	var layered: VerbSpec = base_spec.duplicate(true)
+	var offsets: Variant = modifiers.get(verb)
+	if typeof(offsets) != TYPE_DICTIONARY:
+		return layered
+	var deltas: Dictionary = offsets
+	for field: String in FIELDS:
+		if not deltas.has(field):
+			continue
+		var moved := maxf(0.0, float(layered.get(field)) + float(deltas[field]))
+		layered.set(field, roundi(moved) if field in INT_FIELDS else moved)
+	return layered
 
 
 ## How much of a skill's authored strength its owner can express. Port of
