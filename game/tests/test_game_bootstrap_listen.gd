@@ -1,0 +1,62 @@
+extends GdUnitTestSuite
+
+# What `GameBootstrap._start_server` reports about its bind, and the two
+# `TestSupport` helpers built on it (#244): a booted game listens on a port the OS
+# chose, and a game that could not bind fails the calling test with a message
+# naming the port. `NetLoopback` is built without `connect_peers()` -- the game
+# under test brings its own peer -- and its `teardown()` tolerates that.
+
+var _net: TestSupport.NetLoopback
+var _bootstrap: GameBootstrap
+var _blocker: ENetMultiplayerPeer
+
+
+func before_test() -> void:
+	EventSink.clear()
+	_net = TestSupport.NetLoopback.new(get_tree())
+
+
+func after_test() -> void:
+	# Freed before `_net.teardown()`, for the reason given in
+	# `test_game_bootstrap_start_bot.gd`: the booted game spawned a replicated body.
+	if is_instance_valid(_bootstrap):
+		_bootstrap.free()
+	_bootstrap = null
+	if _blocker != null:
+		_blocker.close()
+	_blocker = null
+	_net.teardown()
+	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
+
+
+func test_a_booted_game_listens_on_an_os_chosen_port() -> void:
+	_bootstrap = TestSupport.boot_game(self, _net.server_root)
+
+	assert_int(_bootstrap.listen_port).is_greater(0)
+	assert_int(_bootstrap.listen_port).is_not_equal(GameBootstrap.DEFAULT_PORT)
+	assert_int(_bootstrap.listen_error).is_equal(OK)
+
+
+## The run log for this test carries the engine's "Couldn't create an ENet host."
+## and `net: cannot listen on <port>` errors, by design: they are the failure this
+## test provokes. gdUnit4 does not fail a test on `push_error`, so the message is
+## the only thing that makes a game that cannot bind loud, and this is what proves
+## it names the port.
+func test_a_bind_failure_names_the_port() -> void:
+	_blocker = ENetMultiplayerPeer.new()
+	assert_int(_blocker.create_server(0)).is_equal(OK)
+	var port := _blocker.host.get_local_port()
+	# Not in the tree: the failure path returns before `_start_server` reaches
+	# `multiplayer`, so a bare node can be asked to bind.
+	var bootstrap: GameBootstrap = auto_free(GameBootstrap.new())
+
+	bootstrap._start_server(port)
+
+	assert_int(bootstrap.listen_port).is_equal(-1)
+	assert_int(bootstrap.listen_error).is_not_equal(OK)
+	(
+		assert_failure(func() -> void: TestSupport.assert_game_listening(self, bootstrap, port))
+		. is_failed()
+		. contains_message("port %d" % port)
+	)

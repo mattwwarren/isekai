@@ -272,6 +272,51 @@ static func assert_oracle_link_idle(suite: GdUnitTestSuite) -> void:
 	)
 
 
+## The only way a test boots `GameBootstrap` and lets its `_ready()` run. A literal
+## 7777 (`GameBootstrap.DEFAULT_PORT`, which is what `_ready()` takes when nothing
+## hands it a port) collides with a game server already running on this machine
+## and silently changes what the suite does (#244), so the node is given `port` on
+## its command line instead. Port 0 is a literal on purpose, the same as
+## `NetLoopback`: it asks the OS for a free one. Fails the calling test, naming the
+## port, if the game did not bind or bound `DEFAULT_PORT` anyway.
+##
+## Takes the calling suite for the reason `assert_input_flag_clear` does. The node
+## is added to `root`, which the caller owns and frees.
+static func boot_game(suite: GdUnitTestSuite, root: Node, port: int = 0) -> GameBootstrap:
+	var bootstrap := GameBootstrap.new()
+	bootstrap.use_launch_args(PackedStringArray(["--port=%d" % port]))
+	root.add_child(bootstrap)
+	assert_game_listening(suite, bootstrap, port)
+	return bootstrap
+
+
+## Runs exactly one assertion, on purpose: `assert_failure` decides a helper failed
+## by the last assertion it saw, because every passing gdUnit4 assertion emits
+## `gdunit_set_test_failed(false)` and so clears an earlier failure. A second
+## assertion here, before or after this one, would make the negative test in
+## `test_game_bootstrap_listen.gd` unable to catch this failure.
+##
+## Also fails when the game bound `DEFAULT_PORT`, whatever was asked for: that is
+## the port a running game server holds.
+static func assert_game_listening(
+	suite: GdUnitTestSuite, bootstrap: GameBootstrap, requested_port: int
+) -> void:
+	var listening := (
+		bootstrap.listen_port > 0 and bootstrap.listen_port != GameBootstrap.DEFAULT_PORT
+	)
+	(
+		suite
+		. assert_bool(listening)
+		. override_failure_message(
+			(
+				"game did not listen: requested port %d, got listen_port %d, listen_error %s"
+				% [requested_port, bootstrap.listen_port, error_string(bootstrap.listen_error)]
+			)
+		)
+		. is_true()
+	)
+
+
 static func make_movement_component() -> MovementComponent:
 	var component := MovementComponent.new()
 	component.movement_params = MovementParams.new()
@@ -490,6 +535,8 @@ class StubPeer:
 ## on disjoint roots of one SceneTree, so CI exercises the same replication path
 ## a second Godot instance would (D-AUTH). The port is whatever the OS hands
 ## back, never a literal, so a parallel run cannot collide with the game's 7777.
+## To boot the game itself under test, add it to `server_root` through
+## `TestSupport.boot_game`, which does the same for `GameBootstrap`'s own bind.
 class NetLoopback:
 	extends RefCounted
 

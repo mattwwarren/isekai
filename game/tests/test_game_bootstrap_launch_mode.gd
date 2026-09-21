@@ -16,6 +16,14 @@ func test_no_arguments_is_a_listen_server_with_a_local_client() -> void:
 	assert_bool(parsed["turn_based"]).is_true()
 
 
+## The assertions above compare the parsed port to `DEFAULT_PORT` itself, so they
+## would still pass if the constant moved. This pins the number a player's client
+## and `scripts/demo.sh` both expect, while tests stop taking it (#244).
+func test_the_default_port_is_still_7777() -> void:
+	assert_int(GameBootstrap.DEFAULT_PORT).is_equal(7777)
+	assert_int(int(ProjectSettings.get_setting("isekai/default_connect_port"))).is_equal(7777)
+
+
 func test_server_flag_is_a_headless_server() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--server"]))
 	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.HEADLESS_SERVER)

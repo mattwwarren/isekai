@@ -6,6 +6,10 @@ extends GdUnitTestSuite
 # parser. A real `NetLoopback` peer, not a bare `Arena`, because
 # `spawn_player()` routes through `MultiplayerSpawner.spawn()`, which needs an
 # actual multiplayer API bound to the tree (see `test_arena_spawn_order.gd`).
+#
+# The node is booted through `TestSupport.boot_game`, so its own `_ready()` binds an
+# OS-chosen port rather than `DEFAULT_PORT`'s 7777, which a running game server
+# holds (#244).
 
 var _net: TestSupport.NetLoopback
 
@@ -24,8 +28,7 @@ func after_test() -> void:
 func test_start_bot_spawns_a_dodge_bot_wired_from_parsed_arguments() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
-	var bootstrap: GameBootstrap = GameBootstrap.new()
-	_net.server_root.add_child(bootstrap)
+	var bootstrap := TestSupport.boot_game(self, _net.server_root)
 	bootstrap.arena = _net.server_arena
 	var parsed := GameBootstrap.parse_launch_mode(
 		PackedStringArray(["--bot=dodge", "--bot-frames=42", "--bot-seed=9"])
@@ -51,8 +54,7 @@ func test_start_bot_spawns_a_dodge_bot_wired_from_parsed_arguments() -> void:
 func test_start_bot_spawns_the_full_run_bot_with_its_floor_bound() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
-	var bootstrap: GameBootstrap = GameBootstrap.new()
-	_net.server_root.add_child(bootstrap)
+	var bootstrap := TestSupport.boot_game(self, _net.server_root)
 	bootstrap.arena = _net.server_arena
 	var parsed := GameBootstrap.parse_launch_mode(
 		PackedStringArray(["--bot=full-run", "--bot-frames=90", "--run-floors=4"])
@@ -82,8 +84,7 @@ func test_start_bot_spawns_the_full_run_bot_with_its_floor_bound() -> void:
 func test_start_bot_adds_nothing_for_a_bot_name_this_build_does_not_know() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
-	var bootstrap: GameBootstrap = GameBootstrap.new()
-	_net.server_root.add_child(bootstrap)
+	var bootstrap := TestSupport.boot_game(self, _net.server_root)
 	bootstrap.arena = _net.server_arena
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--bot=unknown"]))
 
