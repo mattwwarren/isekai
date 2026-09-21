@@ -58,6 +58,9 @@ var quit_on_finish := true
 ## to the stairs down and the run continues where it left off. -1 leaves the
 ## one-way descent policy alone, which is what every existing caller wants.
 var ascend_on_floor := -1
+## The last report `_finish()` built. The JSON line is `scripts/gameplay-test.sh`'s
+## seam; this is the one a suite inside the same process can read.
+var last_result: Dictionary = {}
 
 var _rng := RandomNumberGenerator.new()
 var _frame := 0
@@ -739,8 +742,12 @@ func _finish(success: bool, reason: String) -> void:
 		"level_ups": _level_ups,
 		"upgrades": _upgrades,
 		"path": _path,
+		"hp_max": actor.hp_max if actor != null else 0.0,
+		"will_max": actor.will_max if actor != null else 0.0,
+		"mana_max": actor.mana_component.mana_params.max_mana if actor != null else 0.0,
 		"frames": _frame,
 	}
+	last_result = result
 	print("FULL_RUN_RESULT %s" % JSON.stringify(result))
 	finished.emit(success, reason)
 	if quit_on_finish:

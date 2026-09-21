@@ -18,8 +18,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	OracleLink.shutdown()
-	OracleLink.peer_factory = OracleLink.default_peer_factory()
+	TestSupport.reset_oracle_link()
 	EventSink.clear()
 	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
@@ -352,6 +351,131 @@ func test_receive_frame_offer_with_an_unknown_id_is_dropped_and_logged() -> void
 	)
 
 
+func test_hello_carries_hosted_actors_once_registered() -> void:
+	OracleLink.add_hosted_actor("player:1")
+
+	_connect()
+
+	var hello: Dictionary = _first_of_type(_peer.sent, "hello")
+	(
+		assert_array(hello["payload"]["actors"])
+		. override_failure_message("the first hello must name the bodies this client already hosts")
+		. is_equal(["player:1"])
+	)
+
+
+func test_no_hosted_actors_omits_the_actors_key() -> void:
+	_connect()
+
+	var hello: Dictionary = _first_of_type(_peer.sent, "hello")
+	(
+		assert_bool(hello["payload"].has("actors"))
+		. override_failure_message("hosting nothing asks for no resend; the key stays absent")
+		. is_false()
+	)
+
+
+func test_adding_a_hosted_actor_after_greeting_sends_a_fresh_hello() -> void:
+	_connect()
+
+	OracleLink.add_hosted_actor("player:1")
+	OracleLink.poll(TICK)
+
+	var hellos := _all_of_type(_peer.sent, "hello")
+	(
+		assert_array(hellos)
+		. override_failure_message("a body joining after the greeting needs its own hello")
+		. has_size(2)
+	)
+	assert_array(hellos[1]["payload"]["actors"]).is_equal(["player:1"])
+
+
+func test_hosted_actors_are_capped_at_the_contract_maximum() -> void:
+	for index in ContractLinkChecks.MAX_HELLO_ACTORS + 1:
+		OracleLink.add_hosted_actor("player:%d" % index)
+
+	(
+		assert_int(OracleLink._hosted_actors.size())
+		. override_failure_message(
+			"a hello over the cap is rejected whole, so the list stops there"
+		)
+		. is_equal(ContractLinkChecks.MAX_HELLO_ACTORS)
+	)
+
+
+func test_a_refresh_carrying_vitals_emits_vitals_received() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.vitals_received.connect(
+		func(actor_id: String, vitals: Dictionary) -> void: seen.append([actor_id, vitals])
+	)
+
+	_peer.deliver(_vitals_refresh_frame(1, 0, "player:1", 12.5, 4.0, 0.0))
+	OracleLink.poll(TICK)
+
+	assert_array(seen).has_size(1)
+	assert_str(seen[0][0]).is_equal("player:1")
+	var vitals: Dictionary = seen[0][1]
+	assert_float(float(vitals["hp_max_bonus"])).is_equal_approx(12.5, 0.001)
+	assert_float(float(vitals["will_max_bonus"])).is_equal_approx(4.0, 0.001)
+	assert_float(float(vitals["mana_max_bonus"])).is_equal_approx(0.0, 0.001)
+
+
+func test_a_refresh_without_vitals_does_not_emit_vitals_received() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.vitals_received.connect(
+		func(_actor_id: String, _vitals: Dictionary) -> void: seen.append(true)
+	)
+
+	_peer.deliver({"type": "refresh", "seq": 1, "payload": {"floor": 3}})
+	OracleLink.poll(TICK)
+
+	(
+		assert_array(seen)
+		. override_failure_message("a floor-only refresh has grown nothing on any body")
+		. is_empty()
+	)
+
+
+func test_a_refresh_with_vitals_still_emits_refresh_requested_too() -> void:
+	_connect()
+	var floors: Array = []
+	var vitals_seen: Array = []
+	OracleLink.refresh_requested.connect(func(floor: int) -> void: floors.append(floor))
+	OracleLink.vitals_received.connect(
+		func(_actor_id: String, _vitals: Dictionary) -> void: vitals_seen.append(true)
+	)
+
+	_peer.deliver(_vitals_refresh_frame(1, 3, "player:1", 1.0, 2.0, 3.0))
+	OracleLink.poll(TICK)
+
+	(
+		assert_array(floors)
+		. override_failure_message("vitals ride along with the refresh; they do not replace it")
+		. is_equal([3])
+	)
+	assert_array(vitals_seen).has_size(1)
+
+
+func test_removing_a_hosted_actor_omits_it_from_the_next_hello() -> void:
+	OracleLink.add_hosted_actor("player:1")
+	_connect()
+	assert_array(_first_of_type(_peer.sent, "hello")["payload"]["actors"]).is_equal(["player:1"])
+
+	OracleLink.remove_hosted_actor("player:1")
+	OracleLink.add_hosted_actor("player:2")
+	OracleLink.poll(TICK)
+
+	var hellos := _all_of_type(_peer.sent, "hello")
+	var freshest: Dictionary = hellos[hellos.size() - 1]
+	(
+		assert_array(freshest["payload"]["actors"])
+		. override_failure_message("a body that left must not keep spending room under the cap")
+		. is_equal(["player:2"])
+	)
+
+
 func _connect() -> void:
 	OracleLink.configure(ORACLE_URL, WORLD, "")
 	OracleLink.poll(TICK)
@@ -383,3 +507,34 @@ func _first_of_type(envelopes: Array, type_name: String) -> Dictionary:
 		if envelope["type"] == type_name:
 			return envelope
 	return {}
+
+
+func _all_of_type(envelopes: Array, type_name: String) -> Array:
+	var matches: Array = []
+	for envelope in envelopes:
+		if envelope["type"] == type_name:
+			matches.append(envelope)
+	return matches
+
+
+## Field names verbatim from `contract/fixtures/link_message/valid/
+## 15_refresh_with_vitals_and_verbs.json`, which is what the schema validates
+## every inbound frame against on the way through `receive_frame`.
+func _vitals_refresh_frame(
+	seq: int, floor: int, actor_id: String, hp_bonus: float, will_bonus: float, mana_bonus: float
+) -> Dictionary:
+	return {
+		"type": "refresh",
+		"seq": seq,
+		"payload":
+		{
+			"floor": floor,
+			"actor": actor_id,
+			"vitals":
+			{
+				"hp_max_bonus": hp_bonus,
+				"will_max_bonus": will_bonus,
+				"mana_max_bonus": mana_bonus,
+			},
+		},
+	}

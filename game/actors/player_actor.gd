@@ -83,6 +83,9 @@ var _death_beat_holding := false
 var _death_spot := Vector2.ZERO
 var _game_over_seen := false
 var _run_state_requested := false
+## What the last vitals frame this body applied was worth. See `apply_vitals`.
+var _applied_vitals_hp_bonus := 0.0
+var _applied_vitals_will_bonus := 0.0
 
 @onready var screens: PlayerScreens = $PlayerScreens
 @onready var camera_rig: PlayerCameraRig = $PlayerCameraRig
@@ -273,6 +276,30 @@ func post_move_step() -> void:
 	camera_rig._update_camera_room_framing()
 	camera_rig._update_camera_lead()
 	camera_rig._keep_camera_body_visible()
+
+
+## Oracle-owned growth landing on this body's three maximums (D-VITALS, RFC 0004
+## B2). A vitals frame states an absolute bonus over whatever the oracle has
+## grown so far, but only the change since the last frame this body applied is
+## written — because `hp_max` and `will_max` have other independent writers
+## (`RunState`'s survival upgrades and its scars decay, `DebugLoadout`'s dev
+## flag), and a base-plus-bonus write would reset the field to vitals-only and
+## silently discard a spent upgrade point or a scar the run has already paid for.
+## Composing rather than overwriting also makes a repeated frame a no-op, and
+## makes a smaller frame (D-DEATH decay) move the field down by only the
+## difference. `ManaComponent.apply_max_mana_bonus` carries the same pattern for
+## the third maximum. Authority-only: `Arena._on_vitals_received` guards the call.
+func apply_vitals(vitals: Dictionary) -> void:
+	var hp_bonus := float(vitals["hp_max_bonus"])
+	var will_bonus := float(vitals["will_max_bonus"])
+	hp_max += hp_bonus - _applied_vitals_hp_bonus
+	will_max += will_bonus - _applied_vitals_will_bonus
+	_applied_vitals_hp_bonus = hp_bonus
+	_applied_vitals_will_bonus = will_bonus
+	mana_component.apply_max_mana_bonus(float(vitals["mana_max_bonus"]))
+	hp = minf(hp, hp_max)
+	will = minf(will, will_max)
+	mana_component.current = minf(mana_component.current, mana_component.mana_params.max_mana)
 
 
 ## Same reasoning as the camera above, for the same reason: a reveal that rode

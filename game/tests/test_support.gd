@@ -222,6 +222,11 @@ static func assert_color(
 ## path puts it back the way the engine would. Call this as the last line of
 ## every suite's `after_test()`.
 ##
+## Also carries the sibling invariant (#223): the `OracleLink` autoload must be
+## idle when a suite ends, checked by `assert_oracle_link_idle`. It rides this
+## seam for the same reason the flag does -- one edit reaches every suite, and a
+## future suite cannot forget it.
+##
 ## Takes the calling suite for the reason `assert_color` does: the assertion
 ## methods are instance methods on `GdUnitTestSuite`, which this class does not
 ## extend.
@@ -231,6 +236,38 @@ static func assert_input_flag_clear(suite: GdUnitTestSuite) -> void:
 		suite
 		. assert_bool(suite.get_viewport().is_input_handled())
 		. override_failure_message("left the viewport's input-handled flag set for the next suite")
+		. is_false()
+	)
+	assert_oracle_link_idle(suite)
+
+
+## Puts the `OracleLink` autoload back to its offline default -- no link, the real
+## socket factory -- and reports whether a link was live when it started. The
+## single home of this teardown idiom, so a suite that configures a stub link
+## tears it down here rather than with a hand-written copy.
+static func reset_oracle_link() -> bool:
+	var was_live: bool = OracleLink.is_active()
+	OracleLink.shutdown()
+	OracleLink.peer_factory = OracleLink.default_peer_factory()
+	return was_live
+
+
+## The suite-wide teardown invariant for the link (#223): an autoload outlives
+## every suite, so a suite that leaves it configured turns every later suite's
+## level-up menu into the 20s LISTENING wait (`RunLevelUp._offer_presentation`)
+## and parks the offline full-run bot behind it. Heals as it checks, on purpose:
+## only the suite that leaked fails, rather than the leak cascading into every
+## suite after it, and a silent heal would hide the leaker.
+static func assert_oracle_link_idle(suite: GdUnitTestSuite) -> void:
+	(
+		suite
+		. assert_bool(reset_oracle_link())
+		. override_failure_message(
+			(
+				"left OracleLink configured for the next suite "
+				+ "(a live link turns every level-up menu into the 20s LISTENING wait)"
+			)
+		)
 		. is_false()
 	)
 
