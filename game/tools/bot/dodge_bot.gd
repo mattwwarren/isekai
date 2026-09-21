@@ -19,7 +19,7 @@ extends Node
 ##
 ## The decision (`choose_action`) is kept apart from the `Input` presses that
 ## carry it out, the same split `EnemySquare.tick()` and
-## `PlayerActor.update_social_aim()` use, so a headless suite can drive the bot
+## `PlayerSocialAim.update_aim()` use, so a headless suite can drive the bot
 ## a frame at a time without a multiplayer peer or a real 900ms tell.
 
 ## Sixty seconds at the project's 60Hz tick. A square's cycle is about three

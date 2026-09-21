@@ -1,7 +1,7 @@
 class_name SocialVerbs
 
-## The four social wedge verb names, spelled exactly once. `PlayerActor.WEDGE_ANGLES`,
-## `PlayerActor.wedge_for_input()`, and `FeedbackParams.social_color()` all
+## The four social wedge verb names, spelled exactly once. `PlayerSocialAim.WEDGE_ANGLES`,
+## `PlayerSocialAim.wedge_for_input()`, and `FeedbackParams.social_color()` all
 ## key off these constants instead of re-spelling the strings — a typo or
 ## rename in any one of the three used to compile clean and drift silently out
 ## of step, since `social_color()`'s own default branch swallows an
