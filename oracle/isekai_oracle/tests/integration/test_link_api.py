@@ -555,7 +555,7 @@ class TestDownedFrames:
         assert closed["type"] == "websocket.close"
         assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
 
-    @pytest.mark.parametrize(("name", "event", "fields"), LOGGED_FRAMES, ids=lambda case: str(case))
+    @pytest.mark.parametrize(("name", "event", "fields"), LOGGED_FRAMES)
     async def test_a_reported_frame_logs_its_own_payload(
         self,
         open_link: Callable[..., LinkSocket],

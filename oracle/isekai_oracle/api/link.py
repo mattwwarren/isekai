@@ -8,9 +8,10 @@ use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
 passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
-Ten frame types and no more (``contract/schema/link_message.json``): ``hello``,
-``event``, ``ack``, ``grant``, ``death``, ``meditate``, ``refresh``,
-``offer_request``, ``offer`` and ``offer_choice``. A frame
+Twelve frame types and no more (``contract/schema/link_message.json``):
+``hello``, ``event``, ``ack``, ``grant``, ``death``, ``meditate``,
+``refresh``, ``offer_request``, ``offer``, ``offer_choice``, ``downed`` and
+``panel_resolved``. A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game
@@ -31,12 +32,14 @@ from isekai_oracle.contract.link_message import (
     LINK_MESSAGE_ADAPTER,
     AckMessage,
     DeathMessage,
+    DownedMessage,
     EventMessage,
     HelloMessage,
     LinkMessage,
     MeditateMessage,
     OfferChoiceMessage,
     OfferRequestMessage,
+    PanelResolvedMessage,
 )
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.auth import IsekaiTokenDep
@@ -246,22 +249,8 @@ async def _dispatch(
         await _dispatch_offer(connection, session, message)
         return
 
-    if isinstance(message, MeditateMessage):
-        # Baseline world event only (#143): the oracle is told a meditation happened
-        # so a future motif can watch for it, the same division death/backfill keeps
-        # between "the frame landed" and "what happens next". No side effect
-        # here -- healing-as-skill and any motif reaction are model territory,
-        # not this ticket's (#142 owns level-up healing separately).
-        LOGGER.info(
-            "link_meditate_reported",
-            extra={
-                **get_logging_context(),
-                "world": world,
-                "actor": message.payload.actor,
-                "floor": message.payload.floor,
-            },
-        )
-        await connection.send("ack", {"seq": connection.inbound_watermark})
+    if isinstance(message, MeditateMessage | DownedMessage | PanelResolvedMessage):
+        await _dispatch_report(connection, world, message)
         return
 
     # A grant, a refresh and an offer only ever flow oracle-to-game. A game that sends one
@@ -271,6 +260,51 @@ async def _dispatch(
         "link_unexpected_frame",
         extra={**get_logging_context(), "world": world, "frame_type": message.type},
     )
+
+
+async def _dispatch_report(
+    connection: _Connection, world: str, message: MeditateMessage | DownedMessage | PanelResolvedMessage
+) -> None:
+    """The three frames the oracle is merely told about: a meditation, a downing, a panel resolution.
+
+    Baseline world events only (#143, RFC 0006 S2). The oracle is told they
+    happened so a later ticket can read them -- the same division death and
+    backfill keep between "the frame landed" and "what happens next" -- and
+    acts on none of them here. Nothing is persisted and nothing is broadcast;
+    credit and persistence for the downed state belong to a later oracle
+    ticket, and healing-as-skill was never this route's business.
+
+    Split off ``_dispatch`` the way ``_dispatch_offer`` was, and for the same
+    reason: six branches there already sit at the return-count gate, so a
+    seventh would have to be paid for somewhere.
+    """
+    event_name: str
+    fields: dict[str, Any]
+    if isinstance(message, MeditateMessage):
+        event_name = "link_meditate_reported"
+        fields = {"actor": message.payload.actor, "floor": message.payload.floor}
+    elif isinstance(message, DownedMessage):
+        event_name = "link_downed_reported"
+        fields = {
+            "actor": message.payload.actor,
+            "floor": message.payload.floor,
+            "downed_by": message.payload.downed_by,
+            "hp_max": message.payload.hp_max,
+        }
+    else:
+        event_name = "link_panel_resolved_reported"
+        fields = {
+            "actor": message.payload.actor,
+            "floor": message.payload.floor,
+            # The plain string, not the StrEnum member: a log consumer reading
+            # `DownedOption.STRUGGLE` off this record would be reading Python.
+            "option": message.payload.option.value,
+            "outcome": message.payload.outcome.value,
+            "cost": message.payload.cost,
+            "hp_max": message.payload.hp_max,
+        }
+    LOGGER.info(event_name, extra={**get_logging_context(), "world": world, **fields})
+    await connection.send("ack", {"seq": connection.inbound_watermark})
 
 
 async def _dispatch_offer(

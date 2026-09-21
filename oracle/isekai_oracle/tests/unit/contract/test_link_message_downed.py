@@ -159,7 +159,7 @@ PINNED_INVALID: list[tuple[str, type[BaseModel], tuple[str, ...], str]] = [
 ]
 
 
-@pytest.mark.parametrize(("name", "model", "loc", "fragment"), PINNED_INVALID, ids=lambda case: str(case))
+@pytest.mark.parametrize(("name", "model", "loc", "fragment"), PINNED_INVALID)
 def test_a_pinned_invalid_fixture_is_refused_for_its_own_reason(
     name: str, model: type[BaseModel], loc: tuple[str, ...], fragment: str
 ) -> None:
@@ -209,7 +209,7 @@ IN_MEMORY_FIELDS: list[tuple[type[BaseModel], str, str, JsonValue, str]] = [
 ]
 
 
-@pytest.mark.parametrize(("model", "name", "field", "value", "fragment"), IN_MEMORY_FIELDS, ids=lambda case: str(case))
+@pytest.mark.parametrize(("model", "name", "field", "value", "fragment"), IN_MEMORY_FIELDS)
 def test_a_field_outside_its_grammar_is_refused_naming_that_field(
     model: type[BaseModel], name: str, field: str, value: JsonValue, fragment: str
 ) -> None:
