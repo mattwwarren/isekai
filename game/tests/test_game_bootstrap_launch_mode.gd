@@ -21,7 +21,10 @@ func test_no_arguments_is_a_listen_server_with_a_local_client() -> void:
 ## and `scripts/demo.sh` both expect, while tests stop taking it (#244).
 func test_the_default_port_is_still_7777() -> void:
 	assert_int(GameBootstrap.DEFAULT_PORT).is_equal(7777)
-	assert_int(int(ProjectSettings.get_setting("isekai/default_connect_port"))).is_equal(7777)
+	(
+		assert_int(int(ProjectSettings.get_setting(GameBootstrap.DEFAULT_CONNECT_PORT_SETTING)))
+		. is_equal(7777)
+	)
 
 
 func test_server_flag_is_a_headless_server() -> void:
