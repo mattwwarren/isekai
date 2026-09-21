@@ -63,3 +63,27 @@ func test_despawn_player_never_frees_an_enemy_at_the_same_peer_id() -> void:
 		. override_failure_message("despawn_player must not free an enemy that collides on peer id")
 		. is_true()
 	)
+
+
+## A hosted-actor list that only grows crosses `MAX_HELLO_ACTORS` on a long
+## server's connect/disconnect churn, and an over-cap hello is rejected whole —
+## so a stale entry costs every body still hosted, not just itself.
+func test_despawn_player_prunes_the_hosted_actor() -> void:
+	# A clean slate whatever order the suites ran in (`--reverse`): a list left
+	# at the cap by another suite would make the assertion below pass vacuously.
+	OracleLink.shutdown()
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var server_id := _net.server_api.get_unique_id()
+	var spawned := _net.server_arena.floor_spawner.spawn_player(server_id)
+	OracleLink.add_hosted_actor(spawned.actor_id)
+	assert_array(OracleLink._hosted_actors).contains([spawned.actor_id])
+
+	_net.server_arena.despawn_player(server_id)
+
+	(
+		assert_bool(OracleLink._hosted_actors.has(spawned.actor_id))
+		. override_failure_message("a disconnected body must not keep its room under the cap")
+		. is_false()
+	)
+	OracleLink.shutdown()

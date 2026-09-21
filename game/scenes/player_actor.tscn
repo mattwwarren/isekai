@@ -19,7 +19,10 @@ size = Vector2(24, 24)
 ; server; the server-owned half (hp, will, disposition, owner_peer_id,
 ; height_layer, ManaComponent:current and ExhaustionComponent:current —
 ; VerbController is the only thing that ever spends, refunds or credits them)
-; flows server -> client.
+; flows server -> client. The three maximums those currents are drawn against
+; (hp_max, will_max and ManaComponent:mana_params:max_mana) flow the same way:
+; the oracle's grown vitals land on the authority (D-VITALS), and every peer
+; draws a bar as a share of them.
 ; `floor_spawner.gd::_spawn_player_node` pins each one's authority to match.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_bgfcc"]
 properties/0/path = NodePath(".:position")
@@ -159,6 +162,15 @@ properties/40/replication_mode = 1
 properties/41/path = NodePath(".:active_backlash_until_ms")
 properties/41/spawn = true
 properties/41/replication_mode = 1
+properties/42/path = NodePath(".:hp_max")
+properties/42/spawn = true
+properties/42/replication_mode = 1
+properties/43/path = NodePath(".:will_max")
+properties/43/spawn = true
+properties/43/replication_mode = 1
+properties/44/path = NodePath("ManaComponent:mana_params:max_mana")
+properties/44/spawn = true
+properties/44/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

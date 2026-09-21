@@ -210,6 +210,34 @@ func _pin_success() -> void:
 	_player.mana_component.current = 5.0
 
 
+## A grown pool has to be priced as a grown pool everywhere the red reads it,
+## without `verb_controller.gd` changing at all: both the drain floor and the
+## deficit percentage already read `mana_params.max_mana` directly, so growing
+## that one field in place is what moves them together.
+func test_a_grown_pool_moves_the_drain_floor_and_lowers_the_deficit_pct() -> void:
+	var mana := _player.mana_component
+	mana.current = -mana.mana_params.max_mana
+	(
+		assert_bool(_player.verb_controller._at_drain_floor())
+		. override_failure_message("one full pool below zero is the floor before any growth")
+		. is_true()
+	)
+	var deficit_before := RedRoll.deficit_pct(mana.current, mana.mana_params.max_mana)
+
+	_player.apply_vitals({"hp_max_bonus": 0.0, "will_max_bonus": 0.0, "mana_max_bonus": 50.0})
+
+	(
+		assert_bool(_player.verb_controller._at_drain_floor())
+		. override_failure_message("a deeper floor means the same deficit no longer reaches it")
+		. is_false()
+	)
+	(
+		assert_float(RedRoll.deficit_pct(mana.current, mana.mana_params.max_mana))
+		. override_failure_message("the same deficit is a smaller share of a larger pool")
+		. is_less(deficit_before)
+	)
+
+
 ## A full pool of deficit drops the chance to its 0.2 floor; the seed is searched
 ## through the same generator the resolver will ask, so the draw is known rather
 ## than hoped for.

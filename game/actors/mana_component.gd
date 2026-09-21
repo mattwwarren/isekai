@@ -14,6 +14,14 @@ extends Node
 
 var current := 0.0
 
+## The vitals credit engine's own delta bookkeeping against `mana_params.max_mana`
+## (D-VITALS, RFC 0004 B2). Deliberately not a captured base: `RunState`'s
+## survival upgrade and `DebugLoadout`'s dev flag both write this same field on
+## their own, and a base-plus-bonus write would silently discard whichever of
+## them had already run. Applying only the change since the last vitals frame
+## composes with both by construction.
+var _applied_vitals_mana_bonus := 0.0
+
 
 func _ready() -> void:
 	mana_params = mana_params.duplicate(true)
@@ -22,6 +30,14 @@ func _ready() -> void:
 
 func reset() -> void:
 	current = mana_params.max_mana
+
+
+## A repeated frame carrying the same bonus is a no-op, and a smaller bonus
+## (D-DEATH decay) moves the pool down by exactly the difference — never
+## touching what another writer independently added.
+func apply_max_mana_bonus(bonus: float) -> void:
+	mana_params.max_mana += bonus - _applied_vitals_mana_bonus
+	_applied_vitals_mana_bonus = bonus
 
 
 func can_spend(amount: float) -> bool:

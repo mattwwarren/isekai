@@ -102,3 +102,44 @@ func test_same_seed_produces_the_same_room_routes() -> void:
 		assert_array(first_route).is_equal(second_route)
 	auto_free(first_built["root"])
 	auto_free(second_built["root"])
+
+
+## The end-of-run report is how a scripted descent says what the body it drove
+## actually grew into. Read off `last_result` rather than stdout: the JSON line
+## is `scripts/gameplay-test.sh`'s seam, not a suite's.
+func test_the_end_of_run_report_includes_the_final_maximums() -> void:
+	var bot: FullRunBot = auto_free(FullRunBot.new())
+	bot.quit_on_finish = false
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	bot.actor = player
+	add_child(bot)
+
+	bot._finish(true, "test")
+
+	assert_float(float(bot.last_result["hp_max"])).is_equal_approx(player.hp_max, 0.001)
+	assert_float(float(bot.last_result["will_max"])).is_equal_approx(player.will_max, 0.001)
+	(
+		assert_float(float(bot.last_result["mana_max"]))
+		. override_failure_message("the report reads the live pool, not a starting constant")
+		. is_equal_approx(player.mana_component.mana_params.max_mana, 0.001)
+	)
+
+
+func test_the_end_of_run_report_reflects_growth_the_run_earned() -> void:
+	var bot: FullRunBot = auto_free(FullRunBot.new())
+	bot.quit_on_finish = false
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	bot.actor = player
+	add_child(bot)
+	var hp_max_start := player.hp_max
+	player.apply_vitals({"hp_max_bonus": 30.0, "will_max_bonus": 0.0, "mana_max_bonus": 0.0})
+
+	bot._finish(true, "test")
+
+	(
+		assert_float(float(bot.last_result["hp_max"]))
+		. override_failure_message("a run that grew a body must report what it grew into")
+		. is_equal_approx(hp_max_start + 30.0, 0.001)
+	)
