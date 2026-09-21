@@ -294,9 +294,9 @@ func _clear_the_floor() -> void:
 	_arena.evaluate_floor_clear()
 
 
-## The same two fields `PlayerActor._attach_warp_menu` sets. Built here rather
-## than by attaching a real menu under the body, so the suite drives `select()`
-## without a local peer for `is_local_player()` to agree with.
+## The same two fields `PlayerLocalSurfaces._attach_warp_menu` sets. Built here
+## rather than by attaching a real menu under the body, so the suite drives
+## `select()` without a local peer for `is_local_player()` to agree with.
 func _menu_for(player: PlayerActor) -> WarpMenu:
 	var menu: WarpMenu = auto_free(WarpMenu.new())
 	add_child(menu)
