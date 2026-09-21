@@ -69,8 +69,12 @@ cd "${REPO_ROOT}"
 # window in this codebase is measured in real milliseconds, so a run that
 # simulates faster than the clock would compress an hour of play into a second
 # and refuse every verb it pressed.
+# `--port=0` asks the OS for a free port: no client ever connects to this server
+# (its bot is local and the oracle is reached over HTTP), and the default 7777
+# collides with a listen server already running on this machine (#244).
 isekai_run_foreground "${GODOT}" --headless --path game --max-fps 60 -- \
   --server \
+  --port=0 \
   --realtime \
   --bot=dodge \
   "--bot-frames=${BOT_FRAMES}" \

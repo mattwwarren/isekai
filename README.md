@@ -313,6 +313,9 @@ scripts/loop-test.sh
 This is what CI runs (`.github/workflows/ci.yml`, the `loop` job). No test in
 this repo ever reaches a live model.
 
+The loop's game server takes an OS-chosen port, so it can run beside a listen
+server on `7777`.
+
 It runs in a database of its own, `isekai_loop`, so a loop run and a demo
 session never share state. Both scripts take the Postgres they start as the
 one they connect to, and refuse to run against a database whose migration
