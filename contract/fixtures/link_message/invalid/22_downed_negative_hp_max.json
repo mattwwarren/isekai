@@ -1,0 +1,12 @@
+{
+  "_reason": "hp_max is a ceiling in HP points and never negative: 0 is the spent ceiling, and below that is not a figure",
+  "type": "downed",
+  "seq": 16,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "downed_by": "npc:persona:3:0",
+    "hp_max": -1.0,
+    "t_ms": 421300
+  }
+}

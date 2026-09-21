@@ -1,0 +1,14 @@
+{
+  "_reason": "Game to oracle: the call-out was half answered, a partial verdict on that one option and nothing more",
+  "type": "panel_resolved",
+  "seq": 21,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "call_out",
+    "outcome": "partial",
+    "cost": 6.0,
+    "hp_max": 60.0,
+    "t_ms": 426200
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "_reason": "A downed body has not been killed, so a downed frame carries no killer; the payload is closed and the near-miss key is refused rather than dropped",
+  "type": "downed",
+  "seq": 16,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "downed_by": "npc:persona:3:0",
+    "killer": "npc:persona:3:0",
+    "hp_max": 96.0,
+    "t_ms": 421300
+  }
+}

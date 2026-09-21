@@ -1,0 +1,14 @@
+{
+  "_reason": "Game to oracle: the downed body lashed out from the floor and the option succeeded, spending 12 off the ceiling",
+  "type": "panel_resolved",
+  "seq": 19,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "aggress",
+    "outcome": "success",
+    "cost": 12.0,
+    "hp_max": 76.0,
+    "t_ms": 423400
+  }
+}

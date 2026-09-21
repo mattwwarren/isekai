@@ -1,0 +1,12 @@
+{
+  "_reason": "Game to oracle: a player's HP reached zero and the body is downed rather than dead (D-DOWNED), with the hostile that emptied it named",
+  "type": "downed",
+  "seq": 16,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "downed_by": "npc:persona:3:0",
+    "hp_max": 96.0,
+    "t_ms": 421300
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "_reason": "Game to oracle: the downed body struggled and it worked; the option took 8 points off the hp_max ceiling, leaving 88",
+  "type": "panel_resolved",
+  "seq": 18,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "struggle",
+    "outcome": "success",
+    "cost": 8.0,
+    "hp_max": 88.0,
+    "t_ms": 422100
+  }
+}
