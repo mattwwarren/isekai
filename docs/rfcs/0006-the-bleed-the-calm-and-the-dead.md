@@ -3,8 +3,8 @@
 **Date:** 2026-09-20
 **Status:** accepted — 2026-09-21
 **Project:** isekai (異世界)
-**Milestone:** _(filled by `/sprint-buildout`)_
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** [v0.3.0 — The bleed, the calm, and the dead](https://github.com/mattwwarren/isekai/milestone/3)
+**Issues:** #247–#263
 
 ## Summary
 
@@ -351,4 +351,7 @@ reserve; or downed actions spend a different resource entirely.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: Epics #247 (I), #248 (II), #249 (III), #250 (IV). Tickets S1 #251, S2
+#252, A1 #253, A2 #254, A3 #255, A4 #256, B1 #257, B2 #258, B3 #259, B4 #260,
+B5 #261, B6 #262, C1 #263. Pulled in: #242, #211, #209. Milestone:
+https://github.com/mattwwarren/isekai/milestone/3
