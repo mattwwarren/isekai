@@ -100,6 +100,20 @@ func test_the_deficit_cap_holds_past_one_pool() -> void:
 	)
 
 
+## Mirrors `fight._pct_of_pool`/`_credit_damage_exhaustion`: gain scales linearly
+## with the percentage of `hp_max` a landed attack took, at the tuned rate.
+func test_damage_exhaustion_gain_scales_with_percentage_of_hp_max() -> void:
+	(
+		assert_float(RedRoll.damage_exhaustion_gain(50.0, 100.0, 0.2))
+		. override_failure_message("50 of 100 hp_max is 50%%, at 0.2 per point that is 10.0")
+		. is_equal_approx(10.0, 0.0001)
+	)
+
+
+func test_damage_exhaustion_gain_is_zero_without_a_pool() -> void:
+	assert_float(RedRoll.damage_exhaustion_gain(50.0, 0.0, 0.2)).is_equal_approx(0.0, 0.0001)
+
+
 func test_attempt_reports_the_raw_curve_when_no_chance_is_supplied() -> void:
 	var rolled := RedRoll.attempt(50.0, _rng(7))
 	assert_float(rolled["chance"]).is_equal_approx(0.6, 0.0001)
@@ -200,6 +214,7 @@ func test_the_shipped_defaults_match_the_oracle_simulator() -> void:
 	assert_float(params.steeper_odds_at).is_equal_approx(40.0, 0.0001)
 	assert_float(params.dark_energy_at).is_equal_approx(60.0, 0.0001)
 	assert_float(params.bodily_harm_at).is_equal_approx(80.0, 0.0001)
+	assert_float(params.gain_per_damage_pct).is_equal_approx(0.2, 0.0001)
 	assert_float(RedRoll.CHANCE_FLOOR).is_equal_approx(0.2, 0.0001)
 
 

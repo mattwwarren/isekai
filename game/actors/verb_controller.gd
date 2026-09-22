@@ -324,6 +324,8 @@ func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
 		if post[RedRoll.BODILY_HARM]:
 			# The *accumulated* deficit, read off the pool — not this verb's own
 			# cost, which was never spent. Self-inflicted, so the killer is self.
+			# Deliberately does not call `credit_damage` (RFC 0006 A2b) — this is
+			# self-harm, not a landed strike, mirroring `fight._resolve_red_failure`.
 			_actor.take_damage(maxf(0.0, -mana.current), _actor.actor_id)
 	ctx["red"] = record
 	return success
@@ -642,7 +644,9 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 	if target.is_blocking() and guard != null:
 		multiplier = guard.modified_spec("block").power
 	_stamp_attacker(target)
-	target.take_damage(attack.power * multiplier, _actor.actor_id)
+	var damage := attack.power * multiplier
+	target.take_damage(damage, _actor.actor_id)
+	target.exhaustion_component.credit_damage(damage, target.hp_max)
 	_stamp_strike(target, true)
 	return "success"
 

@@ -230,6 +230,56 @@ func test_a_failed_roll_never_surges() -> void:
 	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
+## RFC 0006 A2b: a landed strike credits the *victim's* exhaustion, mirroring
+## the oracle's `_credit_damage_exhaustion` (#254, `fight.py`).
+func test_a_landed_strike_raises_the_target_s_exhaustion() -> void:
+	_arm_success(0.0)
+	var power: float = _player.verb_controller.verb_params.strike.power
+	var hp_max: float = _enemy.hp_max
+	var event: Dictionary = _player.verb_controller.resolve("strike", {"target": _enemy})
+	assert_str(event["outcome"]).is_equal("success")
+	var expected: float = _params.gain_per_damage_pct * (power / hp_max * 100.0)
+	(
+		assert_float(_enemy.exhaustion_component.current)
+		. override_failure_message("a landed strike must credit the target, not the attacker")
+		. is_equal_approx(expected, 0.01)
+	)
+	assert_float(_player.exhaustion_component.current).is_equal_approx(0.0, 0.0001)
+	assert_array(ContractLoader.validate("event", event)).is_empty()
+
+
+## A dodged swing never reaches `take_damage` at all, so the damage-driven
+## exhaustion channel has nothing to credit.
+func test_a_dodged_strike_credits_no_exhaustion_from_damage() -> void:
+	_arm_success(0.0)
+	_enemy.open_iframes(2000)
+	var event: Dictionary = _player.verb_controller.resolve("strike", {"target": _enemy})
+	assert_str(event["outcome"]).is_equal("fail")
+	(
+		assert_float(_enemy.exhaustion_component.current)
+		. override_failure_message("an i-framed target took no damage, so it gains no exhaustion")
+		. is_equal_approx(0.0, 0.0001)
+	)
+
+
+## Bodily harm's self-inflicted HP loss (`_roll_the_red`'s failure branch) must
+## not also fire the new damage-driven channel — mirroring `fight._resolve_red_failure`,
+## which moves HP on bodily harm without ever calling `_credit_damage_exhaustion`.
+func test_bodily_harms_self_damage_does_not_also_credit_the_damage_channel() -> void:
+	_arm_failure(_params.bodily_harm_at + 1.0)
+	_player.mana_component.current = -20.0
+	var before := _params.bodily_harm_at + 1.0 + _params.gain_per_failure
+	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
+	assert_str(event["outcome"]).is_equal("fail")
+	(
+		assert_float(_player.exhaustion_component.current)
+		. override_failure_message(
+			"only the failed-red credit should land here, not a second damage-driven credit"
+		)
+		. is_equal_approx(before, 0.0001)
+	)
+
+
 ## An unaffordable verb at zero deficit: the pool cannot pay, and the curve makes
 ## the roll a certainty.
 func _arm_success(exhaustion: float) -> void:

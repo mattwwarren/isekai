@@ -82,6 +82,25 @@ func test_a_hostile_s_failed_roll_credits_its_own_exhaustion() -> void:
 	)
 
 
+## RFC 0006 A2b, symmetric-actor coverage: a hostile's landed strike credits its
+## target's exhaustion the same way a player's does.
+func test_a_hostile_s_landed_strike_credits_its_target_s_exhaustion_too() -> void:
+	_enemy.mana_component.current = 5.0
+	var power: float = _enemy.verb_controller.verb_params.strike.power
+	var hp_max: float = _player.hp_max
+	var params := _player.exhaustion_component.exhaustion_params
+	var event: Dictionary = _enemy.verb_controller.resolve_turn(
+		"strike", {"target": _player, "shape": "swing"}
+	)
+	assert_str(event["outcome"]).is_equal("success")
+	var expected: float = params.gain_per_damage_pct * (power / hp_max * 100.0)
+	(
+		assert_float(_player.exhaustion_component.current)
+		. override_failure_message("a hostile's landed strike must credit the target it hit")
+		. is_equal_approx(expected, 0.01)
+	)
+
+
 func test_a_hostile_s_event_reports_its_own_pools() -> void:
 	_enemy.mana_component.current = -50.0
 	_enemy.exhaustion_component.current = 30.0

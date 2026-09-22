@@ -8,11 +8,11 @@ extends Resource
 ##
 ## D-SPLIT: these values mirror `oracle/isekai_oracle/balance/fight.py`'s own
 ## constants exactly (`ONSET_RAMP`, `EXHAUSTION_GAIN_PER_RED_FAILURE`,
-## `WOOZY_COOLDOWN_MULTIPLIER`, `STEEPER_ODDS_PENALTY`, `PROBABILITY_FLOOR`,
-## `DARK_ENERGY_BACKFIRE_CHANCE`, `DARK_ENERGY_POWER_MULTIPLIER`). The two
-## runtimes are independent implementations of one set of rules, so retuning
-## either side means retuning both — a drifted curve here is a simulator that
-## no longer predicts the game.
+## `EXHAUSTION_GAIN_PER_DAMAGE_PCT`, `WOOZY_COOLDOWN_MULTIPLIER`,
+## `STEEPER_ODDS_PENALTY`, `PROBABILITY_FLOOR`, `DARK_ENERGY_BACKFIRE_CHANCE`,
+## `DARK_ENERGY_POWER_MULTIPLIER`). The two runtimes are independent
+## implementations of one set of rules, so retuning either side means retuning
+## both — a drifted curve here is a simulator that no longer predicts the game.
 
 ## The four checkpoints, as exhaustion values. Catastrophe rolls as bodily harm
 ## until its own ticket lands, so it is declared but not yet consulted
@@ -33,6 +33,13 @@ extends Resource
 ## the first pick of 20.0 produced an inescapable loss spiral in simulation.
 ## Tune at hardening.
 @export var gain_per_failure: float = 2.0
+
+## What a landed strike adds to its *victim's* exhaustion, per percentage point
+## of the victim's `hp_max` the strike took (RFC 0006 A2b, mirroring the
+## oracle's `_credit_damage_exhaustion`). Never applied to the bodily-harm
+## checkpoint's self-inflicted damage — that stays on the failed-red channel
+## alone. Tune at hardening.
+@export var gain_per_damage_pct: float = 0.2
 
 ## Woozy: the acting verb's own `cooldown_ms` is multiplied by this for the
 ## attempt woozy fires on, and — for `dodge` alone — that same attempt's
