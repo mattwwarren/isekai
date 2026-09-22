@@ -22,6 +22,10 @@ const _SLACK_MS := 50
 const _EARLY_SLACK_MS := 20
 const _LATE_SLACK_MS := 60
 const _STRIKE_SHAPE := "sweep"
+## Longer than a 130ms wait, so a clock that credits a stalled frame's time to
+## the wait finishes it on the next tick. Stands in for the slow frame a suite
+## switch or a first scene load costs, which is what the case below pins (#257).
+const _STALLED_FRAME_MS := 200
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -53,6 +57,25 @@ func test_a_dodge_press_spawns_three_afterimages() -> void:
 	(
 		assert_int(_telegraph().active_afterimage_count())
 		. override_failure_message("a dodge draws the whole trail, not just its first frame")
+		. is_equal(params.dodge_afterimage_count)
+	)
+
+
+## The trail spaces itself on `Time.get_ticks_msec()`, so the wait must too. A
+## `SceneTreeTimer` counts process delta instead, and the frame after a stall
+## hands the whole stall to it: a 130ms timer then fires with no wall time
+## passed, before the second afterimage is due. That stall is what the suite
+## before this one leaves behind in a full run (#257), so it is staged here.
+func test_a_dodge_after_a_stalled_frame_still_draws_the_whole_trail() -> void:
+	var params := _player.feedback_params
+	OS.delay_msec(_STALLED_FRAME_MS)
+	_player.verb_controller.resolve("dodge", {})
+
+	await _wait_ms(2 * params.dodge_afterimage_interval_ms + _SLACK_MS)
+
+	(
+		assert_int(_telegraph().active_afterimage_count())
+		. override_failure_message("the wait finished on engine time, before the trail was due")
 		. is_equal(params.dodge_afterimage_count)
 	)
 
