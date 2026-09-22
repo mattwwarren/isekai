@@ -37,18 +37,26 @@ const GOLDEN_BODILY_HARM := false
 # chance) makes that flip externally observable.
 #
 # Godot's RandomNumberGenerator output for a given seed cannot be hand-derived, and this
-# scenario additionally needs a specific relational property: the draw the woozy check
+# scenario needs two relational properties, not just "any values": the draw the woozy check
 # consumes and the draw the steeper-odds check consumes must fall on opposite sides of
-# steeper-odds' onset chance (0.5), not just "any value". SWAP_GUARD_SEED was found by
-# probing candidate seeds from 20260922 upward for the first whose first two raw randf()
-# draws straddle 0.5 (first >= 0.5, second < 0.5) -- 20260922 itself did not satisfy this;
-# 20260923 is the first that does.
-const SWAP_GUARD_SEED := 20260923
+# steeper-odds' onset chance (0.5), and the success/failure draw must fall strictly between
+# the steepened and raw chance -- otherwise both orders resolve the same way and the test
+# proves nothing. The golden test below re-derives all three draws against a probe RNG seeded
+# identically and asserts both properties directly, rather than trusting this comment. Found
+# by probing candidate seeds from 20260922 upward for the first satisfying both; the first
+# nine candidates (20260922-20260973) fail one property or the other -- 20260974 is the first
+# that satisfies both.
+const SWAP_GUARD_SEED := 20260974
 const SWAP_GUARD_EXHAUSTION := 50.0
 const SWAP_GUARD_DEFICIT := 40.0
 const SWAP_GUARD_STEEPENED_CHANCE := 0.48
+const SWAP_GUARD_RAW_CHANCE := 0.68
 # Recorded once against SWAP_GUARD_SEED -- see the swap-guard test's own run-once note.
-const SWAP_GUARD_SUCCESS := true
+# false: the discriminating draw (~0.524) sits above the steepened chance (0.48), so the
+# unswapped order (steeper-odds fires, chance steepens) fails. A swap stops steeper-odds
+# firing, leaving the raw chance (0.68) -- which the same draw beats -- turning failure
+# into success.
+const SWAP_GUARD_SUCCESS := false
 
 
 func after_test() -> void:
@@ -247,7 +255,7 @@ func test_a_golden_fixed_seed_pins_the_reds_full_roll_order() -> void:
 	(
 		assert_bool(rolled["success"])
 		. override_failure_message("stage 3 (success/failure roll) must pin GOLDEN_SUCCESS")
-		. is_true()
+		. is_equal(GOLDEN_SUCCESS)
 	)
 	(
 		assert_int(rng.state)
@@ -262,14 +270,14 @@ func test_a_golden_fixed_seed_pins_the_reds_full_roll_order() -> void:
 		. override_failure_message(
 			"stage 4 (dark energy, success branch) must pin GOLDEN_DARK_ENERGY"
 		)
-		. is_true()
+		. is_equal(GOLDEN_DARK_ENERGY)
 	)
 	(
 		assert_bool(post[RedRoll.BODILY_HARM])
 		. override_failure_message(
 			"stage 4 (bodily harm, failure branch) must pin GOLDEN_BODILY_HARM"
 		)
-		. is_false()
+		. is_equal(GOLDEN_BODILY_HARM)
 	)
 	(
 		assert_int(rng.state)
@@ -280,10 +288,55 @@ func test_a_golden_fixed_seed_pins_the_reds_full_roll_order() -> void:
 
 ## A swap of the woozy and steeper-odds draws must flip whether steeper-odds fires and
 ## therefore this attempt's success/failure -- see the SWAP_GUARD_* constants above for the
-## full scenario derivation. Same run-once-and-pin pattern as GOLDEN_SEED, extended by the
-## straddle-property probe documented there.
+## full scenario derivation. Same run-once-and-pin pattern as GOLDEN_SEED, extended by two
+## checks this test proves against a probe RNG rather than trusting the derivation comment:
+## the straddle property (draws 1-2 sit on opposite sides of steeper-odds' 0.5 onset chance,
+## so a swap stops the wrong one from firing) and the discriminator property (the
+## success/failure draw sits strictly between the steepened and raw chance, so the two
+## orders' outcomes actually differ). Without both, a positional swap could leave the
+## outcome unchanged and this test would pass either way.
 func test_a_positional_swap_of_woozy_and_steeper_odds_flips_which_stage_fires() -> void:
 	var params := _params()
+
+	var probe := _rng(SWAP_GUARD_SEED)
+	var woozy_draw := probe.randf()
+	var steeper_odds_draw := probe.randf()
+	var discriminating_draw := probe.randf()
+	(
+		assert_float(woozy_draw)
+		. override_failure_message(
+			"draw 1 must sit at or past steeper-odds' 0.5 onset chance -- a swap must stop it firing"
+		)
+		. is_greater_equal(0.5)
+	)
+	(
+		assert_float(steeper_odds_draw)
+		. override_failure_message(
+			"draw 2 must sit below steeper-odds' 0.5 onset chance -- the unswapped order fires it"
+		)
+		. is_less(0.5)
+	)
+	(
+		assert_float(discriminating_draw)
+		. override_failure_message(
+			(
+				"the discriminating draw must sit strictly above the steepened chance -- else the"
+				+ " unswapped order also succeeds and the swap proves nothing"
+			)
+		)
+		. is_greater(SWAP_GUARD_STEEPENED_CHANCE)
+	)
+	(
+		assert_float(discriminating_draw)
+		. override_failure_message(
+			(
+				"the discriminating draw must sit strictly below the raw chance -- else the swapped"
+				+ " order also fails and the swap proves nothing"
+			)
+		)
+		. is_less(SWAP_GUARD_RAW_CHANCE)
+	)
+
 	var rng := _rng(SWAP_GUARD_SEED)
 
 	var pre := RedRoll.roll_checkpoints_pre(SWAP_GUARD_EXHAUSTION, params, rng)
@@ -299,6 +352,13 @@ func test_a_positional_swap_of_woozy_and_steeper_odds_flips_which_stage_fires() 
 	)
 
 	var odds := RedRoll.chance(SWAP_GUARD_DEFICIT)
+	(
+		assert_float(odds)
+		. override_failure_message(
+			"the raw (unsteepened) chance must be 0.68 ahead of the steeper-odds check"
+		)
+		. is_equal_approx(SWAP_GUARD_RAW_CHANCE, 0.0001)
+	)
 	if pre[RedRoll.STEEPER_ODDS]:
 		odds = RedRoll.steepened(odds, params)
 	(
@@ -311,7 +371,7 @@ func test_a_positional_swap_of_woozy_and_steeper_odds_flips_which_stage_fires() 
 	(
 		assert_bool(rolled["success"])
 		. override_failure_message("a woozy/steeper-odds swap must flip SWAP_GUARD_SUCCESS")
-		. is_true()
+		. is_equal(SWAP_GUARD_SUCCESS)
 	)
 
 	var state_before_post := rng.state
