@@ -148,6 +148,12 @@ func _print_progress() -> void:
 
 
 func _play_frame() -> void:
+	# A downed player has no panel yet (D-DOWNED); the bot's fresh press is the
+	# fallthrough request, the same one a real press sends.
+	if actor.is_downed:
+		_release_movement()
+		actor.request_downed_fallthrough()
+		return
 	if actor.is_dead:
 		_was_dead = true
 		_release_movement()

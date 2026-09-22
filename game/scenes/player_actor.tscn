@@ -180,6 +180,9 @@ properties/44/replication_mode = 1
 properties/45/path = NodePath("VerbController:verb_modifiers")
 properties/45/spawn = true
 properties/45/replication_mode = 1
+properties/46/path = NodePath(".:is_downed")
+properties/46/spawn = true
+properties/46/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
