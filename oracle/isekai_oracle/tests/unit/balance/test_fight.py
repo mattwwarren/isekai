@@ -567,6 +567,17 @@ def test_golden_red_attempt_pins_the_roll_order_against_a_woozy_steeper_odds_swa
     start = state(mana=-40.0, exhaustion=50.0)
     cost = ARENA.stats["verb.observe.cost"]
 
+    # Proved here rather than only asserted in the comment above: a swap that left the
+    # outcome unchanged either way would make this test pass for the wrong reason.
+    assert steeper_odds_draw < 0.5 <= woozy_draw
+    raw_chance = fight.red_chance(
+        fight._deficit_pct(start.mana, ARENA.stats["resource.mana.max"]),
+        attribute=fight.governing_attribute_value(Verb.OBSERVE, ARENA.attributes),
+        luck=ARENA.attributes["lck"],
+    )
+    steepened_chance = max(fight.PROBABILITY_FLOOR, raw_chance - fight.STEEPER_ODDS_PENALTY)
+    assert steepened_chance < discriminating_draw < raw_chance
+
     after, woozy = fight._attempt_red(
         start,
         ARENA,
