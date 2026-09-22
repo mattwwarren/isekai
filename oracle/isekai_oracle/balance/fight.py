@@ -369,16 +369,16 @@ def _spend(state: RoundState, arena: stats.Arena, verb: Verb | None) -> RoundSta
     return replace(state, mana=state.mana - arena.stats.get(f"verb.{verb}.cost", 0.0))
 
 
+def _pct_of_pool(value: float, ceiling: float) -> float:
+    return value / ceiling * 100.0
+
+
 def _deficit_pct(mana: float, ceiling: float) -> float:
-    return max(0.0, -mana) / ceiling * 100.0
-
-
-def _damage_pct(damage: float, ceiling: float) -> float:
-    return damage / ceiling * 100.0
+    return _pct_of_pool(max(0.0, -mana), ceiling)
 
 
 def _credit_damage_exhaustion(state: RoundState, damage: float, hp_max: float) -> RoundState:
-    gain = EXHAUSTION_GAIN_PER_DAMAGE_PCT * _damage_pct(damage, hp_max)
+    gain = EXHAUSTION_GAIN_PER_DAMAGE_PCT * _pct_of_pool(damage, hp_max)
     return replace(state, exhaustion=min(EXHAUSTION_MAX, state.exhaustion + gain))
 
 
