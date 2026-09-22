@@ -56,13 +56,13 @@ var decay_skills: Array = []
 ## convention `Actor._track_hp_change` uses.
 var decay_seq := 0
 
-## Provisional, ahead of B4 (#260): the bonus over the base meditation depth
-## from the last vitals frame. 0.0 is the base depth, never zero depth.
-## Nothing reads it yet. Authority-only and deliberately not replicated —
-## `Arena._on_vitals_received` is the only writer's door. It sits among the
-## public fields rather than beside `_applied_vitals_*`, where it belongs by
-## subject, because gdlint's class-definitions-order puts every public field
-## ahead of the private ones.
+## The bonus over `Meditation.BASE_DEPTH` from the last vitals frame. 0.0 is
+## the base depth, never zero depth. `Meditation.try_meditate` reads it to
+## decide how deep a meditation clears (D-CALM, B4/#260). Authority-only and
+## deliberately not replicated — `Arena._on_vitals_received` is the only
+## writer's door. It sits among the public fields rather than beside
+## `_applied_vitals_*`, where it belongs by subject, because gdlint's
+## class-definitions-order puts every public field ahead of the private ones.
 var calm_bonus := 0.0
 
 var _predicted_position := Vector2.ZERO
