@@ -63,7 +63,9 @@ repo has no branch protection. Until #134 closes, the merge gate is a green
 `scripts/ci-local.sh` run from a worktree that already contains the merge
 with main, pasted as its summary line into the PR body. `scripts/ci-local.sh`
 requires `shellcheck` on PATH; provision it with `uv tool install
-shellcheck-py`.
+shellcheck-py`. The operator merges every PR in this repo; no agent runs
+`gh pr merge`, with or without `--auto` — see `.claude/commands/ship-it.md`
+Step 4.
 
 ## Toolchain
 
