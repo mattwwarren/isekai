@@ -94,8 +94,8 @@ EXHAUSTION_GAIN_PER_DAMAGE_PCT = 0.2
 Per percentage point of `resource.hp.max` a landed attack takes, on the same flat-gain
 shape as EXHAUSTION_GAIN_PER_RED_FAILURE rather than vitals.py's difficulty-weighted
 credit -- this is a per-round additive state update, not a proficiency curve. A
-tune-at-hardening placeholder like its siblings; oracle-only for now -- ExhaustionComponent
-has no damage input yet, so nothing on the game side mirrors this until that ticket lands.
+tune-at-hardening placeholder like its siblings; the game side now mirrors this via
+`ExhaustionComponent.credit_damage` (RFC 0006 A2b, #286).
 """
 
 ONSET_RAMP = 20.0
