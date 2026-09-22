@@ -36,6 +36,7 @@ func test_a_persona_backed_npc_reports_its_death() -> void:
 	var npc := _spawn_persona_npc("persona:2:0")
 
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
+	TestSupport.fall_through_downed(_arena)
 
 	assert_int(_deaths.size()).is_equal(1)
 	var payload: Dictionary = _deaths[0]
@@ -49,6 +50,7 @@ func test_the_reported_death_is_a_legal_link_payload() -> void:
 	var npc := _spawn_persona_npc("persona:2:0")
 
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
+	TestSupport.fall_through_downed(_arena)
 
 	assert_array(ContractLoader.validate("death", _deaths[0])).is_empty()
 	var frame := {"type": "death", "seq": 1, "payload": _deaths[0]}
@@ -72,6 +74,9 @@ func test_a_body_hit_again_after_it_fell_reports_one_death() -> void:
 
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
+	TestSupport.fall_through_downed(_arena)
+	npc.take_damage(npc.hp_max * 2.0, "player:1")
+	TestSupport.fall_through_downed(_arena)
 
 	assert_int(_deaths.size()).is_equal(1)
 
@@ -85,6 +90,7 @@ func test_a_strike_carries_its_own_actor_id_as_the_killer() -> void:
 	npc.hp = 1.0
 
 	player.verb_controller.resolve("strike", {"target": npc})
+	TestSupport.resolve_turn_consuming_decisions(_arena, npc, 1)
 
 	assert_int(_deaths.size()).is_equal(1)
 	assert_str(str(_deaths[0]["killer"])).is_equal("player:9")

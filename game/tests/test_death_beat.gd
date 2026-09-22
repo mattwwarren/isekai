@@ -122,21 +122,39 @@ func test_a_dead_player_is_not_an_observer_of_a_nearby_event() -> void:
 	)
 
 
-## The bar has to read the death for the whole delay, which means the killing
-## blow itself -- not the respawn -- is what empties it. Driven through the real
+## The bar has to read empty from the emptying blow on, which means that blow
+## itself -- not the respawn -- is what empties it. Driven through the real
 ## damage chain rather than `handle_death()` directly, because that chain is
-## what a player actually dies to.
+## what a player actually falls to. D-DOWNED: the blow downs the body; it does
+## not kill it.
 func test_hp_bar_reads_empty_immediately_after_the_killing_blow() -> void:
 	_player.hp = 5.0
 
-	_player.take_damage(999.0)
+	_player.take_damage(999.0, "enemy:test")
 
 	(
 		assert_float(_player.hp_percent())
-		. override_failure_message("the HP bar still had fill left on a dead player")
+		. override_failure_message("the HP bar still had fill left on a downed player")
 		. is_equal_approx(0.0, 0.001)
 	)
+	assert_bool(_player.is_downed).is_true()
+	(
+		assert_bool(_player.is_dead)
+		. override_failure_message("the emptying blow killed the player instead of downing them")
+		. is_false()
+	)
+
+
+## B1 offers a downed body no options, so its next decision is D-DOWNED's
+## default: the ordinary death, down the same path a death always took.
+func test_a_downed_players_fallthrough_is_the_ordinary_death() -> void:
+	_player.take_damage(999.0, "enemy:test")
+
+	_arena.turn_controller.request_downed_fallthrough(_player.actor_id)
+
+	assert_bool(_player.is_downed).is_false()
 	assert_bool(_player.is_dead).is_true()
+	assert_bool(_player.is_targetable()).is_false()
 
 
 ## `PlayerActor._watch_death_beat()` is the client-side half of the same beat:

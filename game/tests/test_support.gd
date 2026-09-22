@@ -68,6 +68,30 @@ static func run_one_attack_cycle(enemy: EnemySquare, player: PlayerActor, tier: 
 	return shape
 
 
+## `n` turn-consuming decisions, each one the arena's player resolving `observe`
+## against `actor` — a `TURN_ACTIONS` verb, so it advances `Arena.turn_index`
+## through the same `VerbController._resolve()` hook a real press does. The
+## observe does not have to land: a downed `actor` refuses it, and the decision
+## still spends the turn.
+static func resolve_turn_consuming_decisions(arena: Arena, actor: Actor, n: int) -> void:
+	var player: PlayerActor = null
+	for child in arena.actors.get_children():
+		if child is PlayerActor:
+			player = child as PlayerActor
+			break
+	assert(player != null, "resolve_turn_consuming_decisions needs a player in the arena")
+	for _decision: int in n:
+		player.verb_controller.resolve("observe", {"target": actor})
+
+
+## A body downed by a bare `take_damage` — outside any decision — is stamped for
+## the decision it would have landed in (D-DOWNED), so falling it through takes
+## two advances: that one, then the next. For suites with no player to decide.
+static func fall_through_downed(arena: Arena) -> void:
+	arena.on_turn_consumed()
+	arena.on_turn_consumed()
+
+
 static func make_npc(actor_id: String = "npc:test") -> NPCSquare:
 	var npc: NPCSquare = load(NPC_SCENE).instantiate()
 	npc.actor_id = actor_id
