@@ -42,6 +42,15 @@ static func deficit_pct(current: float, mana_max: float) -> float:
 	return clampf(maxf(0.0, -current) / mana_max * PCT_MAX, 0.0, PCT_MAX)
 
 
+## The exhaustion a landed strike credits to the body it hit, as a percentage of
+## that body's `hp_max`. Mirrors `fight._pct_of_pool`/`_credit_damage_exhaustion`
+## (RFC 0006 A2b).
+static func damage_exhaustion_gain(damage: float, hp_max: float, gain_per_damage_pct: float) -> float:
+	if hp_max <= 0.0:
+		return 0.0
+	return gain_per_damage_pct * (damage / hp_max * PCT_MAX)
+
+
 ## Zero below `checkpoint`, ramping to a certainty `ramp` past it. Mirrors
 ## `fight.onset_chance`.
 static func onset_chance(exhaustion: float, checkpoint: float, ramp: float) -> float:
