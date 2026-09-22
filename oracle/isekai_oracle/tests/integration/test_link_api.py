@@ -174,31 +174,17 @@ def _social_frame(seq: int, actor: str, target: str, will_pct: float, t_ms: int)
     return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
 
 
-def _meditate_frame(
-    seq: int,
-    actor: str,
-    floor: int,
-    t_ms: int,
-    *,
-    exhaustion_cleared: float = 10.0,
-    exhaustion_residue: float = 0.0,
-) -> dict[str, Any]:
-    """``(actor, floor)`` required, so a test cannot reuse one frame's pair by accident.
+MEDITATE_EXHAUSTION = {"exhaustion_cleared": 10.0, "exhaustion_residue": 0.0}
 
-    The two exhaustion figures default: no test here reads them except the
-    logged-frame table, which is driven from the golden fixture instead.
+
+def _meditate_frame(seq: int, actor: str, floor: int, t_ms: int) -> dict[str, Any]:
+    """Every identifying field required, so a test cannot reuse one frame's ``(actor, floor)`` by accident.
+
+    The two exhaustion figures are fixed at a full clear: no test here reads
+    them except the logged-frame table, which is driven from the golden fixture.
     """
-    return {
-        "type": "meditate",
-        "seq": seq,
-        "payload": {
-            "actor": actor,
-            "floor": floor,
-            "t_ms": t_ms,
-            "exhaustion_cleared": exhaustion_cleared,
-            "exhaustion_residue": exhaustion_residue,
-        },
-    }
+    payload = {"actor": actor, "floor": floor, "t_ms": t_ms, **MEDITATE_EXHAUSTION}
+    return {"type": "meditate", "seq": seq, "payload": payload}
 
 
 def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
