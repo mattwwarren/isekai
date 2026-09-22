@@ -27,6 +27,11 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 ## B3 wires real floors; every B1 Event reports the ground floor.
 @export var floor_index := 0
 
+## Turn-consuming decisions resolved on this arena, ever (D-DOWNED). Never reset,
+## unlike `TurnBasedCombat.turn_index`, which counts one battle's turns: a body
+## downed as a battle ends must still find this clock moving afterwards.
+var turn_index := 0
+
 var _floor_cleared := false
 var _floor_loaded := false
 var _floor_error := ""
@@ -111,6 +116,24 @@ func _physics_process(_delta: float) -> void:
 	# for a client to discover the corpse; it must not wait for the authority's
 	# despawn packet or the fade would be a server-side timing accident.
 	game_over._sweep_finished_fades()
+
+
+## One turn-consuming decision has resolved: a `TurnBasedCombat.TURN_ACTIONS`
+## verb, a committed board step, or a `PlayerActor.TURN_MOVE_STEP_PX` walked out
+## of combat. Every non-player body downed before this decision falls through to
+## its death (D-DOWNED's default, with no panel yet). Players are never swept:
+## a downed player falls through on their own fresh press.
+func on_turn_consumed() -> void:
+	if not is_multiplayer_authority():
+		return
+	turn_index += 1
+	for child in actors.get_children():
+		if child is not Actor or child is PlayerActor:
+			continue
+		var actor := child as Actor
+		if actor.is_downed and actor.downed_at_turn < turn_index:
+			actor.is_downed = false
+			actor._on_death()
 
 
 ## "Every hostile dead or non-hostile" (D-SOCIAL) — which is what makes the

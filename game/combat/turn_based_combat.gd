@@ -121,7 +121,13 @@ func should_pause_enemy(enemy: EnemySquare) -> bool:
 
 
 func is_player_turn(player: PlayerActor) -> bool:
-	if player == null or player.is_dead or player.is_game_over or _level_up_paused():
+	if (
+		player == null
+		or player.is_dead
+		or player.is_downed
+		or player.is_game_over
+		or _level_up_paused()
+	):
 		return false
 	if not enabled or not is_combat_for(player):
 		return true
@@ -139,7 +145,13 @@ func is_player_turn(player: PlayerActor) -> bool:
 ## A non-authority copy cannot know the server's exact phase, so it may submit a
 ## request; the server accepts it only while this player's turn is open.
 func can_player_act(player: PlayerActor) -> bool:
-	if player == null or player.is_dead or player.is_game_over or _level_up_paused():
+	if (
+		player == null
+		or player.is_dead
+		or player.is_downed
+		or player.is_game_over
+		or _level_up_paused()
+	):
 		return false
 	if not enabled or not is_combat_for(player):
 		return true
@@ -262,9 +274,27 @@ func _finish_player_move(player: PlayerActor) -> void:
 		_end_battle()
 		return
 	turn_index += 1
+	_arena.on_turn_consumed()
 	_prepare_attacks(player)
 	phase = Phase.PLAYER
 	phase_changed.emit(phase, turn_index)
+
+
+## A downed player's first fresh press (D-DOWNED): B1 offers no panel, so the
+## press takes the default, the ordinary death. Honoured for the caller's own
+## body only, and only while it is downed, so a repeat is a no-op without a latch.
+@rpc("any_peer", "call_local", "reliable")
+func request_downed_fallthrough(actor_id: String) -> void:
+	if not is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id == 0:
+		sender_id = multiplayer.get_unique_id()
+	var player := _arena.actor_for_peer(sender_id) as PlayerActor
+	if player == null or player.actor_id != actor_id or not player.is_downed:
+		return
+	player.is_downed = false
+	player._on_death()
 
 
 func _prepare_attacks(player: PlayerActor) -> void:

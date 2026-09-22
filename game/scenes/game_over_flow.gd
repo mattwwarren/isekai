@@ -45,7 +45,10 @@ func handle_downed(actor: Actor, killer_id: String) -> void:
 	var arena := _arena()
 	if not arena.is_multiplayer_authority() or actor == null or actor.is_downed:
 		return
-	if actor is PlayerActor and ((actor as PlayerActor).is_dead or (actor as PlayerActor).is_game_over):
+	if (
+		actor is PlayerActor
+		and ((actor as PlayerActor).is_dead or (actor as PlayerActor).is_game_over)
+	):
 		return
 	actor.is_downed = true
 	actor.downed_by = killer_id
