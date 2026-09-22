@@ -49,6 +49,22 @@ func test_reset_clears_it_wholesale() -> void:
 	assert_float(component.current).is_equal_approx(0.0, 0.001)
 
 
+## RFC 0006 A2b: a landed strike credits the victim's exhaustion at the same
+## flat-per-percentage-of-hp_max rate as the oracle's `_credit_damage_exhaustion`.
+func test_damage_credits_exhaustion_by_the_tuned_percentage() -> void:
+	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
+	assert_float(component.exhaustion_params.gain_per_damage_pct).is_equal_approx(0.2, 0.0001)
+	component.credit_damage(50.0, 100.0)
+	assert_float(component.current).is_equal_approx(10.0, 0.0001)
+
+
+func test_damage_driven_exhaustion_clamps_at_the_ceiling() -> void:
+	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
+	for _hit in 20:
+		component.credit_damage(500.0, 100.0)
+	assert_float(component.current).is_equal_approx(100.0, 0.0001)
+
+
 ## The onset curve, per checkpoint, against its literal formula rather than
 ## against "rises with distance" — D-SPLIT parity with the oracle's
 ## `onset_chance`, which is an independent implementation of the same three
