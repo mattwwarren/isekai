@@ -41,5 +41,14 @@ func credit_failure(amount: float) -> void:
 	current = clampf(current + amount, 0.0, MAX_EXHAUSTION)
 
 
+## RFC 0006 A2b: a landed strike credits its *victim's* exhaustion, at the same
+## flat-per-percentage-of-`hp_max` rate as the oracle's `_credit_damage_exhaustion`.
+## Never called for bodily harm's self-inflicted damage — that stays on
+## `credit_failure` alone.
+func credit_damage(amount: float, hp_max: float) -> void:
+	var gain := RedRoll.damage_exhaustion_gain(amount, hp_max, exhaustion_params.gain_per_damage_pct)
+	current = clampf(current + gain, 0.0, MAX_EXHAUSTION)
+
+
 func percent() -> float:
 	return current
