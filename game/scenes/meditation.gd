@@ -2,7 +2,8 @@ class_name Meditation
 extends Node
 
 ## The only refill in the game (D-MEDITATE): on neutral ground, out of combat,
-## a player's hp and mana come back and the red's residue is wiped.
+## a player's hp and mana come back and the red's residue clears to whatever
+## depth calm allows.
 ##
 ## It replaces #143's checkpoint rest, and the difference that matters is what
 ## it no longer does. A rest paid for its refill by rebuilding the floor's
@@ -14,6 +15,14 @@ extends Node
 ## A plain child of `arena.tscn` reached as `arena.meditation`, the same shape
 ## `GameOverFlow` and `FloorState` use. `Checkpoint.touch` decides *where* —
 ## its own room is the only trigger — and this decides *whether* and *what*.
+
+## The exhaustion a meditation clears with no calm bonus (D-CALM). The oracle's
+## `calm_bonus` is additive over this and its cap is sized so a fully-grown
+## body always reaches a full clear regardless of what this base is — see
+## `CALM_BONUS_CAP` in `oracle/isekai_oracle/domain/vitals.py`. This constant
+## is the game's own half of that split and has no oracle twin. Tune at
+## hardening.
+const BASE_DEPTH := 40.0
 
 
 func _arena() -> Arena:
@@ -43,10 +52,13 @@ func try_meditate(player: PlayerActor) -> bool:
 	player.hp = player.hp_max
 	player.mana_component.reset()
 	# The second of D-EXHAUST's two clears; `GameOverFlow._respawn_player_after_death`
-	# is the first. A body that meditated and stood up still carrying the spiral
-	# would be walking back in already losing.
+	# is the first, and stays a full `reset()` — a dead body carries nothing
+	# forward. A meditating body is different: it is still descending, so what
+	# clears is bounded by how deep it has learned to meditate (D-CALM), and
+	# what does not clear is residue carried to the next floor on purpose
+	# (D-MEDITATE).
 	var exhaustion_before := player.exhaustion_component.percent()
-	player.exhaustion_component.reset()
+	player.exhaustion_component.clear_to_depth(BASE_DEPTH + player.calm_bonus)
 	var exhaustion_after := player.exhaustion_component.percent()
 	player.last_rest_at_ms = Time.get_ticks_msec()
 	(

@@ -49,6 +49,29 @@ func test_reset_clears_it_wholesale() -> void:
 	assert_float(component.current).is_equal_approx(0.0, 0.001)
 
 
+## D-CALM/D-MEDITATE's shallower clear: meditation.gd reads this instead of
+## `reset()` so what does not clear survives as residue.
+func test_clear_to_depth_reduces_current_by_the_depth_amount() -> void:
+	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
+	component.credit_failure(40.0)
+	component.clear_to_depth(15.0)
+	assert_float(component.current).is_equal_approx(25.0, 0.001)
+
+
+func test_clear_to_depth_floors_at_zero_when_depth_exceeds_current() -> void:
+	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
+	component.credit_failure(10.0)
+	component.clear_to_depth(50.0)
+	assert_float(component.current).is_equal_approx(0.0, 0.001)
+
+
+func test_clear_to_depth_of_the_ceiling_reproduces_a_full_clear() -> void:
+	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
+	component.credit_failure(100.0)
+	component.clear_to_depth(100.0)
+	assert_float(component.current).is_equal_approx(0.0, 0.001)
+
+
 ## The onset curve, per checkpoint, against its literal formula rather than
 ## against "rises with distance" — D-SPLIT parity with the oracle's
 ## `onset_chance`, which is an independent implementation of the same three
