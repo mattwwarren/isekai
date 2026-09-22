@@ -170,6 +170,7 @@ func test_meditation_does_not_stand_the_floors_roster_back_up() -> void:
 	var hostile := _arena.actor_for_id(HOSTILE_ID)
 	assert_object(hostile).is_not_null()
 	hostile.take_damage(hostile.hp_max * 2.0, "player:meditating")
+	TestSupport.fall_through_downed(_arena)
 	assert_bool(_arena.floor_state.is_spawn_dead(_arena.floor_index, HOSTILE_ID)).is_true()
 
 	assert_bool(_arena.meditation.try_meditate(_player)).is_true()

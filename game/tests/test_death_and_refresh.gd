@@ -36,6 +36,7 @@ func test_a_persona_backed_npc_reports_its_death() -> void:
 	var npc := _spawn_persona_npc("persona:2:0")
 
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
+	TestSupport.fall_through_downed(_arena)
 
 	assert_int(_deaths.size()).is_equal(1)
 	var payload: Dictionary = _deaths[0]
@@ -49,6 +50,7 @@ func test_the_reported_death_is_a_legal_link_payload() -> void:
 	var npc := _spawn_persona_npc("persona:2:0")
 
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
+	TestSupport.fall_through_downed(_arena)
 
 	assert_array(ContractLoader.validate("death", _deaths[0])).is_empty()
 	var frame := {"type": "death", "seq": 1, "payload": _deaths[0]}
@@ -72,6 +74,9 @@ func test_a_body_hit_again_after_it_fell_reports_one_death() -> void:
 
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
+	TestSupport.fall_through_downed(_arena)
+	npc.take_damage(npc.hp_max * 2.0, "player:1")
+	TestSupport.fall_through_downed(_arena)
 
 	assert_int(_deaths.size()).is_equal(1)
 
@@ -85,6 +90,7 @@ func test_a_strike_carries_its_own_actor_id_as_the_killer() -> void:
 	npc.hp = 1.0
 
 	player.verb_controller.resolve("strike", {"target": npc})
+	TestSupport.resolve_turn_consuming_decisions(_arena, npc, 1)
 
 	assert_int(_deaths.size()).is_equal(1)
 	assert_str(str(_deaths[0]["killer"])).is_equal("player:9")
@@ -153,6 +159,7 @@ func test_apply_refresh_does_not_stand_a_dead_persona_back_up() -> void:
 	var npc := _npc_named("npc:persona:0:0")
 	assert_object(npc).is_not_null()
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
+	TestSupport.fall_through_downed(_arena)
 	_arena.actors.remove_child(npc)
 	# Freed outright rather than queued: a `queue_free` is still pending when the
 	# suite's orphan check runs, so the detached body and its children would all
@@ -237,6 +244,7 @@ func _hp_after_a_credited_kill(fraction: float, doc: Dictionary = {}) -> float:
 	_arena.actors.add_child(enemy, true)
 
 	enemy.take_damage(enemy.hp_max * 2.0, player.actor_id)
+	TestSupport.fall_through_downed(_arena)
 	await get_tree().process_frame
 
 	return player.hp

@@ -35,6 +35,27 @@ func _arena() -> Arena:
 	return get_parent() as Arena
 
 
+## Emptied HP downs a body rather than killing it (D-DOWNED). Stamped for the
+## turn after the one it fell in: the downing lands inside a decision, before that
+## decision advances `Arena.turn_index`, so the body falls through only once the
+## *next* decision has resolved. B1 offers no panel, so falling through is the
+## default death with `downed_by` as its killer — `Arena.on_turn_consumed` for a
+## non-player body, the player's own fresh press for a player.
+func handle_downed(actor: Actor, killer_id: String) -> void:
+	var arena := _arena()
+	if not arena.is_multiplayer_authority() or actor == null or actor.is_downed:
+		return
+	if (
+		actor is PlayerActor
+		and ((actor as PlayerActor).is_dead or (actor as PlayerActor).is_game_over)
+	):
+		return
+	actor.is_downed = true
+	actor.downed_by = killer_id
+	actor.downed_at_turn = arena.turn_index + 1
+	_report_persona_downed(actor)
+
+
 ## Death, from the killing blow to the body left behind (D-DEATH). Called by
 ## `Actor._on_death` for every body that falls, player or not: what a death means
 ## is the arena's, and the two meanings are different enough to branch here
@@ -205,7 +226,7 @@ func _sweep_finished_fades() -> void:
 		if child is not Actor or child is PlayerActor:
 			continue
 		var actor := child as Actor
-		if actor.hp <= 0.0 and not _dying_non_players.has(actor):
+		if actor.hp <= 0.0 and not actor.is_downed and not _dying_non_players.has(actor):
 			_dying_non_players.append(actor)
 	var waiting: Array[Actor] = []
 	for held: Variant in _dying_non_players:
@@ -236,6 +257,25 @@ func _report_persona_death(actor: Actor) -> void:
 				"actor": actor.actor_id,
 				"floor": _arena().floor_index,
 				"killer": actor.last_killer_id,
+				"t_ms": Time.get_ticks_msec(),
+			}
+		)
+	)
+
+
+## The same bodies, the same gate and the same floor as `_report_persona_death`:
+## a downing is reported exactly where the death that may follow it would be.
+func _report_persona_downed(actor: Actor) -> void:
+	if actor.persona_id.is_empty():
+		return
+	(
+		EventSink
+		. submit_downed(
+			{
+				"actor": actor.actor_id,
+				"floor": _arena().floor_index,
+				"downed_by": actor.downed_by,
+				"hp_max": actor.hp_max,
 				"t_ms": Time.get_ticks_msec(),
 			}
 		)

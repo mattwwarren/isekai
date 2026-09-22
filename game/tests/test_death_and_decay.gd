@@ -318,6 +318,7 @@ func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void
 		return
 	var victim_id := victim.actor_id
 	victim.take_damage(victim.hp_max * 2.0)
+	TestSupport.fall_through_downed(_arena)
 
 	_arena.game_over.handle_death(_player)
 	await _finish_death()

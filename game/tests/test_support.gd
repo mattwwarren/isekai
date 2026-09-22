@@ -21,6 +21,16 @@ const ENEMY_START_OFFSET := Vector2(256.0, 0.0)
 ## redefined it identically, so a mint-side format change is one constant to
 ## fix rather than three fixtures to notice have gone stale.
 const ROOM_ONE_HOSTILE_ID := "enemy:room:1:0:0"
+## `settle_engine_clock`'s bar: a frame whose delta is within this of its wall
+## length is in step. A steady headless frame drifts by ~1.4ms under the
+## engine's own jitter smoothing, so the bar sits just above that.
+const CLOCK_SETTLE_TOLERANCE_MS := 2.0
+## Consecutive in-step frames before the clock counts as settled: one can be a
+## bank paid down to nearly nothing, two in a row is the steady state.
+const CLOCK_SETTLE_FRAMES_IN_STEP := 2
+## A banked stall is paid out within two or three frames; sixty is most of a
+## second of headless frames, far past any bank seen under the full suite.
+const CLOCK_SETTLE_MAX_FRAMES := 60
 
 
 static func make_player(actor_id: String = "player:test") -> PlayerActor:
@@ -66,6 +76,30 @@ static func run_one_attack_cycle(enemy: EnemySquare, player: PlayerActor, tier: 
 	enemy.tick(enemy.telegraph_params.ms_for_tier(tier) / 1000.0)
 	enemy.tick(1.0 / 60.0)
 	return shape
+
+
+## `n` turn-consuming decisions, each one the arena's player resolving `observe`
+## against `actor` — a `TURN_ACTIONS` verb, so it advances `Arena.turn_index`
+## through the same `VerbController._resolve()` hook a real press does. The
+## observe does not have to land: a downed `actor` refuses it, and the decision
+## still spends the turn.
+static func resolve_turn_consuming_decisions(arena: Arena, actor: Actor, n: int) -> void:
+	var player: PlayerActor = null
+	for child in arena.actors.get_children():
+		if child is PlayerActor:
+			player = child as PlayerActor
+			break
+	assert(player != null, "resolve_turn_consuming_decisions needs a player in the arena")
+	for _decision: int in n:
+		player.verb_controller.resolve("observe", {"target": actor})
+
+
+## A body downed by a bare `take_damage` — outside any decision — is stamped for
+## the decision it would have landed in (D-DOWNED), so falling it through takes
+## two advances: that one, then the next. For suites with no player to decide.
+static func fall_through_downed(arena: Arena) -> void:
+	arena.on_turn_consumed()
+	arena.on_turn_consumed()
 
 
 static func make_npc(actor_id: String = "npc:test") -> NPCSquare:
@@ -239,6 +273,33 @@ static func assert_input_flag_clear(suite: GdUnitTestSuite) -> void:
 		. is_false()
 	)
 	assert_oracle_link_idle(suite)
+
+
+## Awaits process frames until engine delta is tracking the wall clock again,
+## for a suite whose subject mixes the two: an afterimage spaced on
+## `Time.get_ticks_msec()` but faded by a `Tween`, a wait on a `SceneTreeTimer`.
+##
+## The engine does not always hand a long frame its whole length as delta. After
+## a run of steady frames it clamps that frame's step and banks the rest, then
+## pays the bank out on the next frame or two, so one ~12ms frame can report ~95ms
+## of delta. gdUnit4 runs every test that never awaits inside a single frame, so a
+## suite that ends in a run of those, plus the switch to the next suite, is
+## exactly such a frame, and the bank is paid out inside the next suite's first
+## test (#257). Nothing in the game's state carries between the two; the engine's
+## clock does. Bounded, so a host that never settles fails the suite's own
+## assertions rather than hanging it.
+static func settle_engine_clock(suite: Node) -> void:
+	var in_step := 0
+	var last_us := Time.get_ticks_usec()
+	for _frame: int in CLOCK_SETTLE_MAX_FRAMES:
+		await suite.get_tree().process_frame
+		var now_us := Time.get_ticks_usec()
+		var wall_ms := (now_us - last_us) / 1000.0
+		last_us = now_us
+		var delta_ms := suite.get_process_delta_time() * 1000.0
+		in_step = in_step + 1 if absf(delta_ms - wall_ms) <= CLOCK_SETTLE_TOLERANCE_MS else 0
+		if in_step >= CLOCK_SETTLE_FRAMES_IN_STEP:
+			return
 
 
 ## Puts the `OracleLink` autoload back to its offline default -- no link, the real

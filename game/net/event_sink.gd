@@ -13,6 +13,10 @@ signal event_submitted(event: Dictionary)
 ## fact the oracle acts on once, not a window anything replays.
 signal death_submitted(payload: Dictionary)
 
+## Fires once per accepted downing (D-DOWNED). Kept out of the ring for the same
+## reason a death is.
+signal downed_submitted(payload: Dictionary)
+
 ## Fires once per accepted meditation (#143). Not kept in the ring either: it is a
 ## single fact about the world, not a verb the motif window replays.
 signal meditate_submitted(payload: Dictionary)
@@ -45,6 +49,18 @@ func submit_death(payload: Dictionary) -> bool:
 		return false
 	print("death: %s killed by %s" % [payload["actor"], payload["killer"]])
 	death_submitted.emit(payload)
+	return true
+
+
+## A body that emptied its HP and went down rather than dying (D-DOWNED), on its
+## way up the link. Validated here for the same reason a death is.
+func submit_downed(payload: Dictionary) -> bool:
+	var errors: Array = ContractLoader.validate("downed", payload)
+	if not errors.is_empty():
+		push_error("downed: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
+		return false
+	print("downed: %s downed by %s" % [payload["actor"], payload["downed_by"]])
+	downed_submitted.emit(payload)
 	return true
 
 

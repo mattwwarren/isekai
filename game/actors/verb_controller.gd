@@ -210,6 +210,10 @@ func resolve_turn(verb: String, aim: Dictionary) -> Dictionary:
 
 
 func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionary:
+	# Read before `_apply()`: a decision is judged by the state it was taken in,
+	# so the blow that downs the last opponent in reach still spends the turn.
+	var arena := Arena.containing(_actor)
+	var was_in_combat := arena != null and arena.turn_controller.is_combat_for(_actor)
 	var spec := verb_params.get_spec(verb)
 	if spec == null:
 		push_error("verb: %s is outside the fixed thirteen" % verb)
@@ -250,9 +254,13 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
 	EventSink.submit(event)
 	_record(verb)
-	var arena := Arena.containing(_actor)
 	if _actor is PlayerActor and arena != null:
 		arena.turn_controller.player_action_resolved(_actor as PlayerActor, verb)
+		if (
+			TurnBasedCombat.TURN_ACTIONS.has(verb)
+			and (was_in_combat or not arena.turn_controller.enabled)
+		):
+			arena.on_turn_consumed()
 	return event
 
 

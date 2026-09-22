@@ -22,6 +22,10 @@ const _SLACK_MS := 50
 const _EARLY_SLACK_MS := 20
 const _LATE_SLACK_MS := 60
 const _STRIKE_SHAPE := "sweep"
+## Longer than both the 130ms wait and the 200ms fade, so a clock that credits a
+## stalled frame's time as delta both finishes the wait and fades the first image
+## on the next tick. Stands in for the slow frame a suite switch costs (#257).
+const _STALLED_FRAME_MS := 200
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -37,6 +41,7 @@ func before_test() -> void:
 	add_child(_enemy)
 	_enemy.set_physics_process(false)
 	_enemy.global_position = _player.global_position + Vector2(40.0, 0.0)
+	await _settle_clock()
 
 
 func after_test() -> void:
@@ -53,6 +58,27 @@ func test_a_dodge_press_spawns_three_afterimages() -> void:
 	(
 		assert_int(_telegraph().active_afterimage_count())
 		. override_failure_message("a dodge draws the whole trail, not just its first frame")
+		. is_equal(params.dodge_afterimage_count)
+	)
+
+
+## The trail spaces itself on `Time.get_ticks_msec()` but fades each image on a
+## `Tween`, and this suite waits on a `SceneTreeTimer`: two engine-delta clocks
+## against one wall clock. The frame after a stall can report the whole stall as
+## delta, which fades the first image and finishes the wait with no wall time
+## passed. In a full run that stall is the one the previous suite leaves behind
+## (#257); here it is staged, and `before_test` settles the same way.
+func test_a_dodge_after_a_stalled_frame_still_draws_the_whole_trail() -> void:
+	var params := _player.feedback_params
+	OS.delay_msec(_STALLED_FRAME_MS)
+	await _settle_clock()
+	_player.verb_controller.resolve("dodge", {})
+
+	await _wait_ms(2 * params.dodge_afterimage_interval_ms + _SLACK_MS)
+
+	(
+		assert_int(_telegraph().active_afterimage_count())
+		. override_failure_message("the wait finished on engine time, before the trail was due")
 		. is_equal(params.dodge_afterimage_count)
 	)
 
@@ -128,6 +154,12 @@ func test_a_dodge_does_not_spawn_a_strike_arc() -> void:
 
 func _telegraph() -> VerbTelegraphComponent:
 	return _player.verb_telegraph_component
+
+
+## Every case starts from a clock that is in step, whatever the suite before
+## this one left banked. See `TestSupport.settle_engine_clock`.
+func _settle_clock() -> void:
+	await TestSupport.settle_engine_clock(self)
 
 
 func _wait_ms(milliseconds: int) -> void:

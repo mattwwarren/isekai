@@ -86,6 +86,12 @@ var last_parry_at_ms := 0
 ## Who landed the killing blow, stamped by `take_damage` for the arena to report
 ## up the link. Meaningful only once this body is down.
 var last_killer_id := ""
+## D-DOWNED: emptied HP downs a body rather than killing it. Only `is_downed`
+## replicates; who downed it and the `Arena.turn_index` it falls through after
+## are the authority's, like `last_killer_id` above.
+var is_downed := false
+var downed_by := ""
+var downed_at_turn := -1
 ## Replicated edge that tells every peer when a persona's death line should be
 ## shown. Anonymous bodies leave it at zero and never display a line.
 var death_words_stamp_at_ms := 0
@@ -237,7 +243,8 @@ func death_fade_ms() -> float:
 
 func _advance_death_fade(delta: float) -> void:
 	var span := death_fade_ms()
-	if hp > 0.0 or span <= 0.0:
+	# A downed body has emptied its HP without dying; it fades once it falls through.
+	if hp > 0.0 or is_downed or span <= 0.0:
 		death_fade_elapsed_ms = 0.0
 		modulate.a = 1.0
 		return
@@ -412,18 +419,23 @@ func take_damage(amount: float, killer_id: String = "") -> void:
 	hp = maxf(0.0, hp - amount)
 	if was_alive and hp <= 0.0:
 		last_killer_id = killer_id
-		_on_death()
+		_on_downed(killer_id)
 
 
 ## The one edge, not the state: a body already at zero being hit again is not a
-## second death, which is why this reads `was_alive` above rather than `hp <= 0`
-## alone.
-##
+## second downing, which is why `take_damage` reads `was_alive` rather than
+## `hp <= 0` alone. The death itself comes later, out of the downed state
+## (D-DEATH), through `_on_death` below.
+func _on_downed(killer_id: String) -> void:
+	var arena := Arena.containing(self)
+	if arena != null:
+		arena.game_over.handle_downed(self, killer_id)
+
+
 ## Routed to the arena rather than left as a no-op extension point, because both
 ## halves of what a death means are the arena's: a player's death opens the
 ## D-DEATH flow, and anything else's has to be remembered so it does not stand
-## back up when the floor is rebuilt. A body outside any arena — every bare unit
-## fixture — simply dies.
+## back up when the floor is rebuilt.
 func _on_death() -> void:
 	var arena := Arena.containing(self)
 	if arena != null:

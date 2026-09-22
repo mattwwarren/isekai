@@ -135,6 +135,9 @@ properties/36/replication_mode = 1
 properties/37/path = NodePath(".:active_backlash_until_ms")
 properties/37/spawn = true
 properties/37/replication_mode = 1
+properties/38/path = NodePath(".:is_downed")
+properties/38/spawn = true
+properties/38/replication_mode = 1
 
 [node name="NPCSquare" type="CharacterBody2D" unique_id=465637882]
 script = ExtResource("1_npc01")

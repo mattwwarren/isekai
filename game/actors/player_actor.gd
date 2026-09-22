@@ -21,6 +21,24 @@ const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
 ## that is not there yet. Two pixels clears the physics solver's own noise floor
 ## without waiting long enough to read as a late cut.
 const RESPAWN_CUT_EPSILON_PX := 2.0
+## Every InputMap action whose fresh press falls a downed player through
+## (D-DOWNED) — the whole action surface, since any of them is a decision.
+const DOWNED_FALLTHROUGH_ACTIONS: Array[String] = [
+	"move_up",
+	"move_down",
+	"move_left",
+	"move_right",
+	"sprint",
+	"jump",
+	"dodge",
+	"crouch",
+	"sneak",
+	"social_menu",
+	"talk",
+	"observe",
+	"strike",
+	"block",
+]
 
 ## A1's wisdom attribute, and the player's only defence against a social verb —
 ## a flat (1 - WIS/divisor) reduction on incoming will damage. A placeholder
@@ -78,6 +96,10 @@ var _run_state_requested := false
 ## What the last vitals frame this body applied was worth. See `apply_vitals`.
 var _applied_vitals_hp_bonus := 0.0
 var _applied_vitals_will_bonus := 0.0
+## Out-of-combat distance toward the next `TURN_MOVE_STEP_PX` turn (D-DOWNED),
+## accumulated on the authority from where the last step ended.
+var _turn_distance_px := 0.0
+var _turn_distance_from := Vector2.ZERO
 
 @onready var screens: PlayerScreens = $PlayerScreens
 @onready var camera_rig: PlayerCameraRig = $PlayerCameraRig
@@ -126,9 +148,11 @@ func _physics_process(_delta: float) -> void:
 	# too: the body standing still is what makes either read as a pause rather
 	# than an overlay. `_death_beat_holding` outlives `is_dead` by the frames a
 	# cross-floor respawn spends loading, which is exactly the window where a
-	# still-frozen screen must not accept a movement key.
+	# still-frozen screen must not accept a movement key. A downed body is held
+	# the same way, except that its first fresh press is its answer (D-DOWNED).
 	if (
-		is_game_over
+		is_downed
+		or is_game_over
 		or is_dead
 		or _death_beat_holding
 		or screens.is_decay_screen_open()
@@ -141,6 +165,8 @@ func _physics_process(_delta: float) -> void:
 	):
 		movement_component.input_direction = Vector2.ZERO
 		movement_component.hard_stop()
+		if is_downed and _fresh_press():
+			request_downed_fallthrough()
 		# A listen server creates the player before FloorLoader finishes. The
 		# placeholder is drawn ground only, with no collision bodies underneath it,
 		# so accepting input in this window sends the body into the void. Keep the
@@ -214,7 +240,7 @@ func body_color() -> Color:
 ## and a frozen body inside an aggro radius would otherwise be hit by an enemy
 ## it is not allowed to answer.
 func is_targetable() -> bool:
-	return not is_dead and not is_game_over and not _run_not_begun()
+	return not is_dead and not is_downed and not is_game_over and not _run_not_begun()
 
 
 func _run_not_begun() -> bool:
@@ -239,11 +265,55 @@ func death_fade_ms() -> float:
 ## usually an NPC with no camera at all. One delegating hop keeps that guard
 ## honest.
 func post_move_step() -> void:
+	if is_multiplayer_authority():
+		_count_turn_distance()
 	if not is_local_player():
 		return
 	camera_rig._update_camera_room_framing()
 	camera_rig._update_camera_lead()
 	camera_rig._keep_camera_body_visible()
+
+
+## Out of combat, each `TURN_MOVE_STEP_PX` walked is one turn-consuming decision
+## (D-DOWNED). In combat the board step is already its own decision, so the
+## distance is dropped rather than counted twice. A single jump longer than a
+## board step is a warp (respawn, floor change), not a walk.
+func _count_turn_distance() -> void:
+	var arena := Arena.containing(self)
+	if arena == null:
+		return
+	var from := _turn_distance_from
+	_turn_distance_from = global_position
+	if arena.turn_controller.is_combat_for(self):
+		_turn_distance_px = 0.0
+		return
+	var step := global_position.distance_to(from)
+	if step > TURN_MOVE_STEP_PX:
+		return
+	_turn_distance_px += step
+	while _turn_distance_px >= TURN_MOVE_STEP_PX - 0.001:
+		_turn_distance_px = maxf(0.0, _turn_distance_px - TURN_MOVE_STEP_PX)
+		arena.on_turn_consumed()
+
+
+## Any just-pressed edge across the action surface. A touch button presses the
+## same InputMap actions outside a fight, which is where a downed body always is.
+func _fresh_press() -> bool:
+	for action: String in DOWNED_FALLTHROUGH_ACTIONS:
+		if Input.is_action_just_pressed(action):
+			return true
+	return false
+
+
+## The downed body's one answer while B1 offers no panel: take the default.
+func request_downed_fallthrough() -> void:
+	var arena := Arena.containing(self)
+	if arena == null or not is_downed:
+		return
+	if _has_active_multiplayer_peer():
+		arena.turn_controller.request_downed_fallthrough.rpc_id(1, actor_id)
+	else:
+		arena.turn_controller.request_downed_fallthrough(actor_id)
 
 
 ## Oracle-owned growth landing on this body's three maximums (D-VITALS, RFC 0004
@@ -492,7 +562,12 @@ func _poll_turn_move() -> bool:
 
 func request_battle_action(verb: String, target: Actor = null) -> void:
 	var arena := Arena.containing(self)
-	if is_dead or is_game_over or (arena != null and arena.run_state.pending_level_ups > 0):
+	if (
+		is_dead
+		or is_downed
+		or is_game_over
+		or (arena != null and arena.run_state.pending_level_ups > 0)
+	):
 		return
 	if not VerbController.TARGETED_VERBS.has(verb):
 		if verb not in ["dodge", "block", "jump"]:
@@ -614,6 +689,7 @@ func can_open_conversation() -> bool:
 	return (
 		arena != null
 		and not is_dead
+		and not is_downed
 		and not is_game_over
 		and not arena.turn_controller.is_combat_for(self)
 	)
