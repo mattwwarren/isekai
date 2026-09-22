@@ -30,10 +30,6 @@ const MAX_OFFER_CANDIDATES := 3
 ## A listen server's practical body count. Each named actor costs the oracle
 ## about 3 queries on hello, so this keeps the worst case around 24.
 const MAX_HELLO_ACTORS := 8
-## The meditate frame's exhaustion figures are percents, capped where
-## `ContractLoader.PCT_MAX` caps an event's `ctx.exhaustion`. Restated rather
-## than reached for, because this class takes no loader state.
-const PCT_MAX := 100.0
 
 
 static func _validate_link_message(
@@ -123,8 +119,8 @@ static func _validate_link_meditate(payload: Variant, where: String, errors: Arr
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
-	ContractChecks.number(payload, "exhaustion_cleared", 0.0, PCT_MAX, where, errors)
-	ContractChecks.number(payload, "exhaustion_residue", 0.0, PCT_MAX, where, errors)
+	ContractChecks.number(payload, "exhaustion_cleared", 0.0, ContractLoader.PCT_MAX, where, errors)
+	ContractChecks.number(payload, "exhaustion_residue", 0.0, ContractLoader.PCT_MAX, where, errors)
 
 
 ## A body's HP reached zero and it is downed rather than dead (D-DOWNED,
