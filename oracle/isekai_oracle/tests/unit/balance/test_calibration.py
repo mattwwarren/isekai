@@ -16,10 +16,11 @@ SEED = 20260906
 TRIALS = 1000
 TOLERANCE = 0.03
 
-EXPECTED_WIN_RATES = (0.402, 0.211, 0.082, 0.040)
-"""Re-measured for D-MANA/D-RED/D-EXHAUST (#183): mana no longer regenerates, and
-dodge_strike spends past empty without restraint, so it now pays the red/exhaustion
-cost this policy was never written to manage. Measured the same way as before --
+EXPECTED_WIN_RATES = (0.263, 0.151, 0.06, 0.023)
+"""Re-measured for D-EXHAUST/RFC 0006 A2 (#254): damage taken now also credits
+exhaustion, and dodge_strike takes damage regularly on its imperfect dodges, so it
+now climbs the exhaustion checkpoints faster than before and pays their onset
+effects more often. Measured the same way as before --
 ``fight.simulate(None, "dodge_strike", tier=<0..3>, seed=20260906, n=1000)`` -- against
 the finished implementation."""
 
