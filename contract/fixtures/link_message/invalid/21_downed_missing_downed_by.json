@@ -1,0 +1,11 @@
+{
+  "_reason": "downed_by is required: a downed frame that names nobody leaves the death that follows with no killer to carry",
+  "type": "downed",
+  "seq": 16,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "hp_max": 96.0,
+    "t_ms": 421300
+  }
+}

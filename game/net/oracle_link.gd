@@ -283,6 +283,10 @@ func receive_frame(frame: Variant) -> void:
 			push_error("link: the oracle does not send deaths")
 		"meditate":
 			push_error("link: the oracle does not send meditations")
+		"downed":
+			push_error("link: the oracle does not send downed frames")
+		"panel_resolved":
+			push_error("link: the oracle does not send panel resolutions")
 		"refresh":
 			refresh_requested.emit(int(payload["floor"]))
 			# `actor` is guaranteed alongside `vitals` and `verbs` alike by the

@@ -1,0 +1,11 @@
+{
+  "_reason": "Game to oracle: a bleed downed the body and then ended it, so the death frame's killer is its own id, matching the downed frame's downed_by",
+  "type": "death",
+  "seq": 24,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 439500
+  }
+}

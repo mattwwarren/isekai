@@ -108,6 +108,19 @@ class SocialBreakState(enum.StrEnum):
     FOLLOW = "follow"
 
 
+class DownedOption(enum.StrEnum):
+    """The four things a downed body may do (D-DOWNED).
+
+    A closed set: each option spends from ``hp_max``, and the fallthrough when
+    none of them is payable is death (D-DEATH) rather than a fifth member.
+    """
+
+    STRUGGLE = "struggle"
+    AGGRESS = "aggress"
+    ESCAPE = "escape"
+    CALL_OUT = "call_out"
+
+
 class RumorAbout(enum.StrEnum):
     FLOOR = "floor"
     PERSONA = "persona"

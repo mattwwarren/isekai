@@ -1,0 +1,14 @@
+{
+  "_reason": "Game to oracle: the escape failed and still cost the ceiling 10 points -- the contract ties cost to no particular outcome",
+  "type": "panel_resolved",
+  "seq": 20,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "escape",
+    "outcome": "fail",
+    "cost": 10.0,
+    "hp_max": 66.0,
+    "t_ms": 424900
+  }
+}

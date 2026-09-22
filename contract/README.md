@@ -5,13 +5,22 @@ LinkMessage — the one source of truth both `oracle/` and `game/` validate
 against.
 
 `link_message.json` is the C1 WebSocket envelope (RFC 0001 D-LINK): `{type,
-seq, payload}`, where `type` is one of `hello`, `event`, `ack`, `grant` and the
-payload shape follows from it. `seq` is monotonic from 1 within its own
-direction and never restarts on reconnect, so an `ack`'s own `seq` names its
-position in the acknowledging direction while `payload.seq` is the cumulative
-watermark it grants over the opposite one. A `grant` payload wraps `{actor,
-skill}` rather than being a bare Skill document, because a Skill carries no
-actor of its own.
+seq, payload}`, where `type` is one of `hello`, `event`, `ack`, `grant`,
+`death`, `meditate`, `refresh`, `offer_request`, `offer`, `offer_choice`,
+`downed` and `panel_resolved`, and the payload shape follows from it. `seq` is
+monotonic from 1 within its own direction and never restarts on reconnect, so
+an `ack`'s own `seq` names its position in the acknowledging direction while
+`payload.seq` is the cumulative watermark it grants over the opposite one. A
+`grant` payload wraps `{actor, skill}` rather than being a bare Skill document,
+because a Skill carries no actor of its own.
+
+`downed` and `panel_resolved` travel game-to-oracle only: `downed` records a
+body entering the downed state (D-DOWNED, RFC 0006) and names who emptied its
+HP, and `panel_resolved` records one panel option it took, the resolver's
+verdict on that option, and its `cost` off the `hp_max` ceiling. A death that
+ends the downed state is the ordinary `death` frame, unchanged in shape, whose
+`killer` is that `downed` frame's `downed_by`; the contract cannot check that
+across frames.
 
 Clamp ranges (per-target `mul`/`add` bounds on verb, resource, attribute, and
 compositional effect parameters) are enforced by the oracle's

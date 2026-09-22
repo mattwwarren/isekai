@@ -1,0 +1,14 @@
+{
+  "_reason": "outcome reuses the success, fail and partial vocabulary; died is not one of them, and the panel makes no claim about death",
+  "type": "panel_resolved",
+  "seq": 18,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "struggle",
+    "outcome": "died",
+    "cost": 8.0,
+    "hp_max": 88.0,
+    "t_ms": 422100
+  }
+}

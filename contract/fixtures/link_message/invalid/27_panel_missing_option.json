@@ -1,0 +1,13 @@
+{
+  "_reason": "option is required: a panel resolution that does not say which option was taken records nothing the oracle could read",
+  "type": "panel_resolved",
+  "seq": 18,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "outcome": "success",
+    "cost": 8.0,
+    "hp_max": 88.0,
+    "t_ms": 422100
+  }
+}

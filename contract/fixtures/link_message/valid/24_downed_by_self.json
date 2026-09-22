@@ -1,0 +1,12 @@
+{
+  "_reason": "Game to oracle: a bodily-harm bleed emptied the body's own HP, so downed_by is its own id (D-BLEED's killer recorded as self)",
+  "type": "downed",
+  "seq": 17,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "downed_by": "player:1",
+    "hp_max": 72.0,
+    "t_ms": 433100
+  }
+}
