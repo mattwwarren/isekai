@@ -5,6 +5,8 @@
   "payload": {
     "actor": "player:1",
     "floor": 3,
-    "t_ms": 412600
+    "t_ms": 412600,
+    "exhaustion_cleared": 42.0,
+    "exhaustion_residue": 0.0
   }
 }

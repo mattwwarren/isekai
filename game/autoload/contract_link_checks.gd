@@ -109,13 +109,18 @@ static func _validate_link_death(payload: Variant, where: String, errors: Array)
 ## A player meditated at a checkpoint (#143, D-MEDITATE). Registered as a public doc type too,
 ## for the same reason `death` is: `EventSink.submit_meditate` validates on the way
 ## in rather than finding out when the socket closes. Narrower than a death —
-## nothing is attributed, so there is no `killer` to carry.
+## nothing is attributed, so there is no `killer` to carry. The two exhaustion
+## figures say how much the meditation cleared and what remained (RFC 0006 A3),
+## on the same 0..100 scale as an event's `ctx.exhaustion`.
 static func _validate_link_meditate(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["actor", "floor", "t_ms"], [], where, errors):
+	var required := ["actor", "floor", "t_ms", "exhaustion_cleared", "exhaustion_residue"]
+	if not ContractChecks.shape(payload, required, [], where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
+	ContractChecks.number(payload, "exhaustion_cleared", 0.0, ContractLoader.PCT_MAX, where, errors)
+	ContractChecks.number(payload, "exhaustion_residue", 0.0, ContractLoader.PCT_MAX, where, errors)
 
 
 ## A body's HP reached zero and it is downed rather than dead (D-DOWNED,

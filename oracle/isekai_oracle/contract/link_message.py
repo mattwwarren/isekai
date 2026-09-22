@@ -30,7 +30,7 @@ from typing import Annotated, Literal
 from pydantic import Field, TypeAdapter, field_validator, model_validator
 
 from isekai_oracle.contract.backlash import Backlash
-from isekai_oracle.contract.common import ContractModel, DownedOption, NonEmptyStr, Outcome, Verb
+from isekai_oracle.contract.common import ContractModel, DownedOption, NonEmptyStr, Outcome, Percent, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.skill import Skill
 
@@ -89,6 +89,10 @@ class DeathPayload(ContractModel):
 class MeditatePayload(ContractModel):
     """A player meditated at a checkpoint they had already recorded (#143, D-MEDITATE).
 
+    Their exhaustion is cleared to a depth: ``exhaustion_cleared`` reports how
+    much, ``exhaustion_residue`` what remained -- today that depth is always a
+    full clear, but this shape does not assume so.
+
     Narrower than a death on purpose: nothing is attributed, so there is no
     counterpart to ``killer``. Reported so the oracle can credit calm from it
     (D-CALM); it feeds no motif.
@@ -97,6 +101,8 @@ class MeditatePayload(ContractModel):
     actor: NonEmptyStr
     floor: Annotated[int, Field(ge=0)]
     t_ms: Annotated[int, Field(ge=0)]
+    exhaustion_cleared: Percent
+    exhaustion_residue: Percent
 
 
 class DownedPayload(ContractModel):

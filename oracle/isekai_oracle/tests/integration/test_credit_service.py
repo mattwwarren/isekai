@@ -1230,8 +1230,16 @@ class TestIngestVitalMetrics:
         assert _vital_counter_value(VitalKind.VITALITY) == pytest.approx(before + 1)
 
 
-def _meditation(actor: str, floor: int, t_ms: int = 0) -> MeditatePayload:
-    return MeditatePayload(actor=actor, floor=floor, t_ms=t_ms)
+def _meditation(
+    actor: str, floor: int, t_ms: int = 0, *, exhaustion_cleared: float = 10.0, exhaustion_residue: float = 0.0
+) -> MeditatePayload:
+    return MeditatePayload(
+        actor=actor,
+        floor=floor,
+        t_ms=t_ms,
+        exhaustion_cleared=exhaustion_cleared,
+        exhaustion_residue=exhaustion_residue,
+    )
 
 
 class TestCreditMeditation:

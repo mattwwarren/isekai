@@ -45,7 +45,9 @@ func try_meditate(player: PlayerActor) -> bool:
 	# The second of D-EXHAUST's two clears; `GameOverFlow._respawn_player_after_death`
 	# is the first. A body that meditated and stood up still carrying the spiral
 	# would be walking back in already losing.
+	var exhaustion_before := player.exhaustion_component.percent()
 	player.exhaustion_component.reset()
+	var exhaustion_after := player.exhaustion_component.percent()
 	player.last_rest_at_ms = Time.get_ticks_msec()
 	(
 		EventSink
@@ -54,6 +56,10 @@ func try_meditate(player: PlayerActor) -> bool:
 				"actor": player.actor_id,
 				"floor": arena.floor_index,
 				"t_ms": Time.get_ticks_msec(),
+				# Read around the clear rather than assumed from it, so the
+				# frame stays true whatever depth the clear goes to (RFC 0006 A3).
+				"exhaustion_cleared": exhaustion_before - exhaustion_after,
+				"exhaustion_residue": exhaustion_after,
 			}
 		)
 	)

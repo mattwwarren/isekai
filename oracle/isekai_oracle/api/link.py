@@ -383,6 +383,8 @@ async def _dispatch_meditate(
             "world": world,
             "actor": payload.actor,
             "floor": payload.floor,
+            "exhaustion_cleared": payload.exhaustion_cleared,
+            "exhaustion_residue": payload.exhaustion_residue,
             "credited": first,
         },
     )

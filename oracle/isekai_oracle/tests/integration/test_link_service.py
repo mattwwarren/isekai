@@ -496,7 +496,10 @@ class TestMeditationSessionHygiene:
     async def test_crediting_a_meditation_leaves_no_open_transaction(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        await credit_service.credit_meditation(session, MeditatePayload(actor=actor_factory(), floor=1, t_ms=0))
+        await credit_service.credit_meditation(
+            session,
+            MeditatePayload(actor=actor_factory(), floor=1, t_ms=0, exhaustion_cleared=10.0, exhaustion_residue=0.0),
+        )
 
         assert _in_transaction(session) is False
 
