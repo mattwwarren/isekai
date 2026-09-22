@@ -88,6 +88,16 @@ EXHAUSTION_MAX = 100.0
 EXHAUSTION_GAIN_PER_RED_FAILURE = 2.0
 """Gradual by design (D-EXHAUST: "continuous... no clean steps") -- 50 failures to fully exhaust."""
 
+EXHAUSTION_GAIN_PER_DAMAGE_PCT = 0.2
+"""Damage taken raises exhaustion alongside a failed red (D-EXHAUST, RFC 0006 A2).
+
+Per percentage point of `resource.hp.max` a landed attack takes, on the same flat-gain
+shape as EXHAUSTION_GAIN_PER_RED_FAILURE rather than vitals.py's difficulty-weighted
+credit -- this is a per-round additive state update, not a proficiency curve. A
+tune-at-hardening placeholder like its siblings; oracle-only for now -- ExhaustionComponent
+has no damage input yet, so nothing on the game side mirrors this until that ticket lands.
+"""
+
 ONSET_RAMP = 20.0
 """How far past a checkpoint exhaustion has to climb before that onset is a certainty."""
 
@@ -359,8 +369,17 @@ def _spend(state: RoundState, arena: stats.Arena, verb: Verb | None) -> RoundSta
     return replace(state, mana=state.mana - arena.stats.get(f"verb.{verb}.cost", 0.0))
 
 
+def _pct_of_pool(value: float, ceiling: float) -> float:
+    return value / ceiling * 100.0
+
+
 def _deficit_pct(mana: float, ceiling: float) -> float:
-    return max(0.0, -mana) / ceiling * 100.0
+    return _pct_of_pool(max(0.0, -mana), ceiling)
+
+
+def _credit_damage_exhaustion(state: RoundState, damage: float, hp_max: float) -> RoundState:
+    gain = EXHAUSTION_GAIN_PER_DAMAGE_PCT * _pct_of_pool(damage, hp_max)
+    return replace(state, exhaustion=min(EXHAUSTION_MAX, state.exhaustion + gain))
 
 
 def _woozy_arena(arena: stats.Arena) -> stats.Arena:
@@ -480,7 +499,8 @@ def _apply_attack(
         return state
     if verb is Verb.DODGE and roll() < dodge_avoid_chance(arena.stats["verb.dodge.window_ms"], arena.telegraph_ms):
         return state
-    return replace(state, player_hp=state.player_hp - arena.enemy_power)
+    damaged = replace(state, player_hp=state.player_hp - arena.enemy_power)
+    return _credit_damage_exhaustion(damaged, arena.enemy_power, arena.stats["resource.hp.max"])
 
 
 def _outcome(state: RoundState) -> FightOutcome | None:

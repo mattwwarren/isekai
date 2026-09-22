@@ -122,6 +122,10 @@ def test_a_wait_round_still_takes_the_incoming_attack() -> None:
     after = fight.resolve_round(start, ARENA, always(0.0), verb=None, telegraphed=True)
 
     assert after.player_hp == pytest.approx(start.player_hp - ARENA.enemy_power)
+    assert after.exhaustion == pytest.approx(
+        start.exhaustion
+        + fight.EXHAUSTION_GAIN_PER_DAMAGE_PCT * (ARENA.enemy_power / ARENA.stats["resource.hp.max"] * 100.0)
+    )
 
 
 def test_a_landed_strike_spends_mana_and_takes_enemy_hp() -> None:
@@ -147,6 +151,7 @@ def test_a_successful_dodge_avoids_the_incoming_attack() -> None:
     after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.DODGE, telegraphed=True)
 
     assert after.player_hp == start.player_hp
+    assert after.exhaustion == start.exhaustion
 
 
 def test_a_failed_dodge_still_takes_the_hit() -> None:
@@ -155,6 +160,10 @@ def test_a_failed_dodge_still_takes_the_hit() -> None:
     after = fight.resolve_round(start, ARENA, always(0.999), verb=Verb.DODGE, telegraphed=True)
 
     assert after.player_hp == pytest.approx(start.player_hp - ARENA.enemy_power)
+    assert after.exhaustion == pytest.approx(
+        start.exhaustion
+        + fight.EXHAUSTION_GAIN_PER_DAMAGE_PCT * (ARENA.enemy_power / ARENA.stats["resource.hp.max"] * 100.0)
+    )
 
 
 def test_observe_latches_the_observed_flag() -> None:
@@ -468,6 +477,10 @@ def test_a_backlash_costs_the_policys_next_turns() -> None:
     assert after.mana == start.mana
     assert after.enemy_hp == start.enemy_hp
     assert after.player_hp == pytest.approx(start.player_hp - ARENA.enemy_power)
+    assert after.exhaustion == pytest.approx(
+        start.exhaustion
+        + fight.EXHAUSTION_GAIN_PER_DAMAGE_PCT * (ARENA.enemy_power / ARENA.stats["resource.hp.max"] * 100.0)
+    )
 
 
 def test_bodily_harm_deals_the_deficit_to_hp_on_a_red_failure() -> None:
@@ -502,6 +515,51 @@ def test_the_next_red_failure_past_bodily_harms_checkpoint_does_draw_it() -> Non
 
     assert after.mana == start.mana
     assert after.player_hp == pytest.approx(start.player_hp - 50.0)
+
+
+def test_bodily_harms_self_damage_does_not_also_credit_exhaustion() -> None:
+    # Same scenario as test_bodily_harm_deals_the_deficit_to_hp_on_a_red_failure: bodily harm's
+    # self-inflicted HP loss runs through _resolve_red_failure, never through _apply_attack, so it
+    # must not also feed the new damage-exhaustion channel -- only the flat red-failure credit.
+    start = state(mana=-50.0, exhaustion=85.0)
+
+    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.5, 0.0), verb=Verb.OBSERVE, telegraphed=False)
+
+    assert after.mana == start.mana
+    assert after.player_hp == pytest.approx(start.player_hp - 50.0)
+    assert after.exhaustion == pytest.approx(start.exhaustion + fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
+
+
+# -- D-EXHAUST: damage taken raises exhaustion (RFC 0006 A2) ---------------
+
+
+def test_a_landed_enemy_attack_raises_exhaustion() -> None:
+    start = state()
+
+    after = fight.resolve_round(start, ARENA, always(0.0), verb=None, telegraphed=True)
+
+    assert after.exhaustion == pytest.approx(
+        fight.EXHAUSTION_GAIN_PER_DAMAGE_PCT * (ARENA.enemy_power / ARENA.stats["resource.hp.max"] * 100.0)
+    )
+
+
+def test_exhaustion_from_damage_never_exceeds_the_maximum() -> None:
+    start = state(exhaustion=fight.EXHAUSTION_MAX - 1.0)
+
+    after = fight.resolve_round(start, ARENA, always(0.0), verb=None, telegraphed=True)
+
+    assert after.exhaustion == pytest.approx(fight.EXHAUSTION_MAX)
+
+
+def test_fifty_red_failures_alone_reach_the_ceiling_exactly_as_before() -> None:
+    # The oracle-side twin of the game's test_fifty_failures_reach_the_ceiling_exactly (D-SPLIT):
+    # a run of red failures alone, with no telegraphed attack ever landing, must still reproduce
+    # today's exhaustion curve exactly -- the new damage channel must not leak into this path.
+    current = state()
+    for _ in range(50):
+        current = fight._resolve_red_failure(current, always(0.999))
+
+    assert current.exhaustion == pytest.approx(fight.EXHAUSTION_MAX)
 
 
 # -- Golden roll-order pin (D-RED, D-EXHAUST, D-SPLIT) --------------------
