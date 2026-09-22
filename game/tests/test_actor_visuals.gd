@@ -114,7 +114,9 @@ func test_exhaustion_tell_never_masks_the_hit_flash() -> void:
 
 	var flash := enemy.hit_feedback_component.body_flash_color()
 	(
-		assert_bool(enemy.exhaustion_tell_color(enemy.body_color()).is_equal_approx(flash))
+		assert_bool(
+			enemy.exhaustion_component.tell_color(enemy.body_color()).is_equal_approx(flash)
+		)
 		. override_failure_message("a tell that already matched the flash would make this vacuous")
 		. is_false()
 	)

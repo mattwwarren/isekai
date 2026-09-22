@@ -483,9 +483,13 @@ func nearest_peer_in_range(reach: float, exclude: Callable = Callable()) -> Acto
 
 
 ## Alpha survives the height dimming — a crouched square is darker, not fading
-## out.
+## out. The exhaustion tell (RFC 0006 B5) tints on top of `body_color()` rather
+## than inside it — the player's override is an identity that ignores
+## disposition but must still show exhaustion — and before the dimming, so a
+## crouched exhausted square reads as both. Its tremor adds onto the height
+## offset the same way.
 func _update_body_visual() -> void:
-	var tint := body_color()
+	var tint := exhaustion_component.tell_color(body_color())
 	var fill := HeightLayer.fill_multiplier(height_layer)
 	_body.color = Color(tint.r * fill, tint.g * fill, tint.b * fill, tint.a)
 	# Applied after the height dimming rather than through it: the flash is an
@@ -495,7 +499,11 @@ func _update_body_visual() -> void:
 	# returns an identity colour that ignores everything else about the body.
 	if hit_feedback_component.is_body_flashing():
 		_body.color = hit_feedback_component.body_flash_color()
-	_body.position = _body_rest_position + Vector2(0.0, HeightLayer.offset(height_layer))
+	_body.position = (
+		_body_rest_position
+		+ Vector2(0.0, HeightLayer.offset(height_layer))
+		+ exhaustion_component.tremor_offset(Time.get_ticks_msec())
+	)
 	# Independent of the colour and position writes above, so the order among the
 	# three does not matter. Scaled about `Body.pivot_offset`, which both scenes
 	# set to the rect's own centre — without that the body would grow toward its

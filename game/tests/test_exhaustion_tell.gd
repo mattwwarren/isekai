@@ -29,13 +29,13 @@ func test_no_tell_below_woozy_checkpoint() -> void:
 		actor.exhaustion_component.current = exhaustion
 		TestSupport.assert_color(
 			self,
-			actor.exhaustion_tell_color(base),
+			actor.exhaustion_component.tell_color(base),
 			base,
 			"no tint below the woozy checkpoint (exhaustion %s)" % exhaustion
 		)
 		for t_ms: int in [0, 17, 30, 250, 9999]:
 			(
-				assert_vector(actor.exhaustion_tremor_offset(t_ms))
+				assert_vector(actor.exhaustion_component.tremor_offset(t_ms))
 				. override_failure_message("no tremor below the woozy checkpoint")
 				. is_equal(Vector2.ZERO)
 			)
@@ -48,25 +48,22 @@ func test_tell_blends_toward_woozy_tint_partway_to_the_next_checkpoint() -> void
 	var base := actor.body_color()
 	TestSupport.assert_color(
 		self,
-		actor.exhaustion_tell_color(base),
-		base.lerp(actor.exhaustion_tell_params.woozy_tint, 0.5),
+		actor.exhaustion_component.tell_color(base),
+		base.lerp(actor.exhaustion_component.tell_params.woozy_tint, 0.5),
 		"halfway to steeper odds is half the woozy tint"
 	)
 
 
 func test_tell_reaches_full_stage_tint_at_each_checkpoint_boundary() -> void:
 	var actor := _enemy_in_tree()
-	var tell := actor.exhaustion_tell_params
+	var tell := actor.exhaustion_component.tell_params
 	var base := actor.body_color()
 	var saturated_through := {
 		40.0: base.lerp(tell.woozy_tint, 1.0),
 		60.0: base.lerp(tell.woozy_tint, 1.0).lerp(tell.steeper_odds_tint, 1.0),
 		80.0:
-		(
-			base
-			. lerp(tell.woozy_tint, 1.0)
-			. lerp(tell.steeper_odds_tint, 1.0)
-			. lerp(tell.dark_energy_tint, 1.0)
+		base.lerp(tell.woozy_tint, 1.0).lerp(tell.steeper_odds_tint, 1.0).lerp(
+			tell.dark_energy_tint, 1.0
 		),
 		100.0:
 		(
@@ -81,7 +78,7 @@ func test_tell_reaches_full_stage_tint_at_each_checkpoint_boundary() -> void:
 		actor.exhaustion_component.current = exhaustion
 		TestSupport.assert_color(
 			self,
-			actor.exhaustion_tell_color(base),
+			actor.exhaustion_component.tell_color(base),
 			saturated_through[exhaustion],
 			"every stage below %s is fully saturated" % exhaustion
 		)
@@ -91,10 +88,10 @@ func test_tell_reaches_full_stage_tint_at_each_checkpoint_boundary() -> void:
 ## and the tell must follow it down with no latch of its own.
 func test_tell_reverts_as_exhaustion_falls() -> void:
 	var actor := _enemy_in_tree()
-	var tell := actor.exhaustion_tell_params
+	var tell := actor.exhaustion_component.tell_params
 	var base := actor.body_color()
 	actor.exhaustion_component.current = 90.0
-	var deep := actor.exhaustion_tell_color(base)
+	var deep := actor.exhaustion_component.tell_color(base)
 
 	actor.exhaustion_component.clear_to_depth(50.0)
 
@@ -103,7 +100,7 @@ func test_tell_reverts_as_exhaustion_falls() -> void:
 		. override_failure_message("this case needs the clear to land at 40")
 		. is_equal_approx(40.0, 0.001)
 	)
-	var cleared := actor.exhaustion_tell_color(base)
+	var cleared := actor.exhaustion_component.tell_color(base)
 	TestSupport.assert_color(
 		self, cleared, base.lerp(tell.woozy_tint, 1.0), "the tell follows exhaustion back down"
 	)
@@ -116,13 +113,13 @@ func test_tell_reverts_as_exhaustion_falls() -> void:
 
 func test_tremor_grows_with_severity_and_is_bounded() -> void:
 	var actor := _enemy_in_tree()
-	var tell := actor.exhaustion_tell_params
+	var tell := actor.exhaustion_component.tell_params
 	# A quarter period is the sinusoid's peak, so magnitude there is the envelope.
 	var peak_ms := int(tell.tremor_period_ms / 4.0)
 	var last := 0.0
 	for exhaustion: float in [30.0, 50.0, 70.0, 90.0, 100.0]:
 		actor.exhaustion_component.current = exhaustion
-		var magnitude := actor.exhaustion_tremor_offset(peak_ms).length()
+		var magnitude := actor.exhaustion_component.tremor_offset(peak_ms).length()
 		(
 			assert_float(magnitude)
 			. override_failure_message("tremor has to grow with exhaustion (at %s)" % exhaustion)
@@ -131,7 +128,7 @@ func test_tremor_grows_with_severity_and_is_bounded() -> void:
 		last = magnitude
 		for t_ms in range(0, int(tell.tremor_period_ms) * 2, 7):
 			(
-				assert_float(actor.exhaustion_tremor_offset(t_ms).length())
+				assert_float(actor.exhaustion_component.tremor_offset(t_ms).length())
 				. override_failure_message("tremor must never exceed tremor_max_px")
 				. is_less_equal(tell.tremor_max_px + 0.0001)
 			)
@@ -148,7 +145,7 @@ func test_process_applies_exhaustion_tell_and_hit_flash_still_wins() -> void:
 	actor.exhaustion_component.current = 90.0
 
 	await get_tree().process_frame
-	var tell_color := actor.exhaustion_tell_color(actor.body_color())
+	var tell_color := actor.exhaustion_component.tell_color(actor.body_color())
 	TestSupport.assert_color(
 		self, body.color, tell_color, "_process never applied the exhaustion tell to Body"
 	)
@@ -187,7 +184,7 @@ func test_player_identity_color_still_carries_the_exhaustion_tell() -> void:
 
 	(
 		assert_bool(
-			player.exhaustion_tell_color(PlayerActor.COLOR_PLAYER).is_equal_approx(
+			player.exhaustion_component.tell_color(PlayerActor.COLOR_PLAYER).is_equal_approx(
 				PlayerActor.COLOR_PLAYER
 			)
 		)
@@ -203,7 +200,7 @@ func test_player_identity_color_still_carries_the_exhaustion_tell() -> void:
 	TestSupport.assert_color(
 		self,
 		body.color,
-		player.exhaustion_tell_color(PlayerActor.COLOR_PLAYER),
+		player.exhaustion_component.tell_color(PlayerActor.COLOR_PLAYER),
 		"the player's drawn body is its identity with the tell over it"
 	)
 
@@ -223,7 +220,7 @@ func test_tell_reads_only_the_replicated_exhaustion_field() -> void:
 
 	var base := Actor.COLOR_NEUTRAL
 	var params := fresh.exhaustion_component.exhaustion_params
-	var tell := fresh.exhaustion_tell_params
+	var tell := fresh.exhaustion_component.tell_params
 	var expected := base
 	var stages := [
 		[params.woozy_at, tell.woozy_tint],
@@ -236,17 +233,19 @@ func test_tell_reads_only_the_replicated_exhaustion_field() -> void:
 		expected = expected.lerp(stage[1], weight)
 
 	TestSupport.assert_color(
-		self, fresh.exhaustion_tell_color(base), expected, "the tell is the checkpoint curve"
+		self,
+		fresh.exhaustion_component.tell_color(base),
+		expected,
+		"the tell is the checkpoint curve"
 	)
 	TestSupport.assert_color(
 		self,
-		battered.exhaustion_tell_color(base),
-		fresh.exhaustion_tell_color(base),
+		battered.exhaustion_component.tell_color(base),
+		fresh.exhaustion_component.tell_color(base),
 		"nothing but `current` may move the tell"
 	)
-	(
-		assert_vector(battered.exhaustion_tremor_offset(40))
-		. is_equal_approx(fresh.exhaustion_tremor_offset(40), Vector2.ONE * _TOLERANCE)
+	assert_vector(battered.exhaustion_component.tremor_offset(40)).is_equal_approx(
+		fresh.exhaustion_component.tremor_offset(40), Vector2.ONE * _TOLERANCE
 	)
 
 
