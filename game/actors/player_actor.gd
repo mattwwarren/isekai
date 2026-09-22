@@ -530,13 +530,12 @@ func _update_body_visual() -> void:
 	# Half the body's own size, so the tick sits on the edge it points at even
 	# if the body's dimensions ever change — no separate constant to drift.
 	var facing_tick_radius_px := _body.size.x * 0.5
-	_facing_tick.position = _body_rest_position_center() + facing_direction * facing_tick_radius_px
-
-
-## `_body_rest_position` is the ColorRect's top-left corner; the tick orbits
-## the body's middle.
-func _body_rest_position_center() -> Vector2:
-	return _body_rest_position + _body.size * 0.5
+	# `_body.position` is the drawn body's own top-left, already composed by
+	# `super()` with the height offset and the exhaustion tremor (RFC 0006 B5) —
+	# reading it here instead of the body's rest position is what keeps the tick
+	# orbiting the body it actually draws rather than a stiller ghost of it.
+	var body_center := _body.position + _body.size * 0.5
+	_facing_tick.position = body_center + facing_direction * facing_tick_radius_px
 
 
 func _movement_input() -> Vector2:
