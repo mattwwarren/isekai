@@ -18,12 +18,15 @@ from isekai_oracle.domain.credit import (
     proficiency_from_use_count,
 )
 from isekai_oracle.domain.vitals import (
+    CALM_BONUS_CAP,
+    CALM_CREDIT_PER_MEDITATION,
     HP_MAX_BONUS_CAP,
     LUCK_CREDIT_PER_SURVIVED_ROLL,
     MANA_MAX_BONUS_CAP,
     VITAL_POOL_COEF,
     VITALS_DECAY_RATE,
     WILL_MAX_BONUS_CAP,
+    calm_bonus,
     con_from_vitality,
     full_attribute_profile,
     hp_max_bonus,
@@ -114,21 +117,50 @@ class TestBonusCurves:
         assert hp_max_bonus(0.0) == 0.0
         assert will_max_bonus(0.0) == 0.0
         assert mana_max_bonus(0.0) == 0.0
+        assert calm_bonus(0.0) == 0.0
 
     def test_every_bonus_reaches_its_cap_at_full_proficiency(self) -> None:
         assert hp_max_bonus(100.0) == pytest.approx(HP_MAX_BONUS_CAP)
         assert will_max_bonus(100.0) == pytest.approx(WILL_MAX_BONUS_CAP)
         assert mana_max_bonus(100.0) == pytest.approx(MANA_MAX_BONUS_CAP)
+        assert calm_bonus(100.0) == pytest.approx(CALM_BONUS_CAP)
 
     def test_it_is_linear_between_the_ends(self) -> None:
         assert hp_max_bonus(50.0) == pytest.approx(HP_MAX_BONUS_CAP / 2)
+        assert calm_bonus(50.0) == pytest.approx(CALM_BONUS_CAP / 2)
 
     def test_a_proficiency_past_the_end_of_the_scale_is_clamped(self) -> None:
         assert hp_max_bonus(140.0) == pytest.approx(HP_MAX_BONUS_CAP)
+        assert calm_bonus(140.0) == pytest.approx(CALM_BONUS_CAP)
 
     def test_a_negative_proficiency_cannot_push_a_bonus_below_zero(self) -> None:
         """The contract's ``vitals`` object is ``minimum: 0``; a clamp here is what keeps it true."""
         assert will_max_bonus(-10.0) == 0.0
+        assert calm_bonus(-10.0) == 0.0
+
+
+class TestCalmCurve:
+    """What calm adds beyond the shared bonus curve: its own x-axis (D-CALM, RFC 0006 A1).
+
+    Only what ``TestBonusCurves`` does not already cover. Calm's credit is flat
+    per credited meditation, so the interesting property is that the count of
+    meditated floors is what moves it.
+    """
+
+    def test_more_credited_meditations_mean_more_calm(self) -> None:
+        """D-CALM: a body meditates deeper only by having meditated before."""
+        proficiencies = [proficiency_from_use_count(n * CALM_CREDIT_PER_MEDITATION) for n in range(1, 6)]
+        bonuses = [calm_bonus(proficiency) for proficiency in proficiencies]
+
+        assert proficiencies == sorted(proficiencies)
+        assert len(set(proficiencies)) == len(proficiencies)
+        assert bonuses == sorted(bonuses)
+        assert len(set(bonuses)) == len(bonuses)
+
+    def test_both_calm_constants_are_positive(self) -> None:
+        """A zero credit would make meditation free of consequence; a zero cap would make it pointless."""
+        assert CALM_CREDIT_PER_MEDITATION > 0.0
+        assert CALM_BONUS_CAP > 0.0
 
 
 class TestVitalsDecayAmount:

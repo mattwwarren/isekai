@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 import pytest
@@ -34,6 +35,7 @@ from isekai_oracle.domain.skill_progress import (
     skill_proficiency_from_use_count,
     use_count_from_proficiency,
 )
+from isekai_oracle.domain.vitals import vitals_decay_amount
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
@@ -724,9 +726,15 @@ async def _vital(session: AsyncSession, actor: str, kind: VitalKind) -> VitalCre
     return row
 
 
-async def _seed_vitals(session: AsyncSession, actor: str, proficiency: float) -> None:
-    """Both kinds at one proficiency, so a per-kind drop is readable as a per-kind drop."""
-    for kind in VitalKind:
+async def _seed_vitals(
+    session: AsyncSession, actor: str, proficiency: float, kinds: Iterable[VitalKind] = tuple(VitalKind)
+) -> None:
+    """Every kind in ``kinds`` at one proficiency, so a per-kind drop is readable as a per-kind drop.
+
+    Defaults to all of them, which is what a test asserting the decay reaches
+    the whole body wants; a caller naming one kind is isolating that kind.
+    """
+    for kind in kinds:
         session.add(
             VitalCredit(
                 actor=actor,
@@ -816,6 +824,26 @@ class TestDecayReachesVitals:
         )
 
         for kind in VitalKind:
+            assert await _vital(session, actor, kind) is None
+
+    @pytest.mark.asyncio
+    async def test_a_calm_only_body_pays_half_the_debt_in_calm(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """AC2 through the real D-DEATH path: calm decays like any other vital and mints no sibling."""
+        actor = "player:vital-calm-only"
+        skill = await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
+        await _seed_vitals(session, actor, proficiency=40.0, kinds=(VitalKind.CALM,))
+        debt = await skill_service.record_death(session, actor, floor=0)
+
+        await skill_service.apply_decay(
+            session, DecayDistribution(actor=actor, distribution={skill.id: debt.pending_decay})
+        )
+
+        calm = await _vital(session, actor, VitalKind.CALM)
+        assert calm is not None
+        assert calm.proficiency == pytest.approx(40.0 - vitals_decay_amount(debt.pending_decay))
+        for kind in (VitalKind.VITALITY, VitalKind.RESOLVE, VitalKind.LUCK):
             assert await _vital(session, actor, kind) is None
 
     @pytest.mark.asyncio
