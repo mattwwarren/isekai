@@ -124,14 +124,16 @@
       "additionalProperties": false
     },
     "meditate": {
-      "description": "A player meditated at a checkpoint on neutral ground (D-MEDITATE): their hp and mana are restored and their exhaustion is cleared. Narrower than `death` on purpose -- nothing is attributed, so there is no counterpart to `killer`. Reported so the oracle can credit calm from it (D-CALM); it feeds no motif.",
+      "description": "A player meditated at a checkpoint on neutral ground (D-MEDITATE): their hp and mana are restored and their exhaustion is cleared to a depth (`exhaustion_cleared` reports how much, `exhaustion_residue` what remained) -- today that depth is always a full clear, but this shape does not assume so. Narrower than `death` on purpose -- nothing is attributed, so there is no counterpart to `killer`. Reported so the oracle can credit calm from it (D-CALM); it feeds no motif.",
       "type": "object",
       "properties": {
         "actor": { "type": "string", "minLength": 1 },
         "floor": { "type": "integer", "minimum": 0 },
-        "t_ms": { "type": "integer", "minimum": 0 }
+        "t_ms": { "type": "integer", "minimum": 0 },
+        "exhaustion_cleared": { "type": "number", "minimum": 0, "maximum": 100 },
+        "exhaustion_residue": { "type": "number", "minimum": 0, "maximum": 100 }
       },
-      "required": ["actor", "floor", "t_ms"],
+      "required": ["actor", "floor", "t_ms", "exhaustion_cleared", "exhaustion_residue"],
       "additionalProperties": false
     },
     "vitals": {

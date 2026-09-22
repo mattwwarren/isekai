@@ -1,0 +1,12 @@
+{
+  "_reason": "Game to oracle: a meditation that cleared only part of the player's exhaustion; the game clears in full today, but the shape already carries a residue (RFC 0006 A3)",
+  "type": "meditate",
+  "seq": 16,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "t_ms": 418200,
+    "exhaustion_cleared": 60.0,
+    "exhaustion_residue": 15.0
+  }
+}

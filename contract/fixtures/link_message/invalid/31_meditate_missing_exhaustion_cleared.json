@@ -1,0 +1,11 @@
+{
+  "_reason": "`exhaustion_cleared` is required: a meditate that does not say how much exhaustion it cleared cannot be told apart from one that cleared nothing",
+  "type": "meditate",
+  "seq": 15,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "t_ms": 412600,
+    "exhaustion_residue": 0.0
+  }
+}
