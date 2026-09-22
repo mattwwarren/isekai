@@ -46,7 +46,9 @@ func credit_failure(amount: float) -> void:
 ## Never called for bodily harm's self-inflicted damage — that stays on
 ## `credit_failure` alone.
 func credit_damage(amount: float, hp_max: float) -> void:
-	var gain := RedRoll.damage_exhaustion_gain(amount, hp_max, exhaustion_params.gain_per_damage_pct)
+	var gain := RedRoll.damage_exhaustion_gain(
+		amount, hp_max, exhaustion_params.gain_per_damage_pct
+	)
 	current = clampf(current + gain, 0.0, MAX_EXHAUSTION)
 
 
