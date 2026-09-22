@@ -521,9 +521,7 @@ def test_golden_red_attempt_pins_the_roll_order_on_failure() -> None:
     start = state(mana=-40.0, exhaustion=90.0)
     cost = ARENA.stats["verb.observe.cost"]
 
-    after, woozy = fight._attempt_red(
-        start, ARENA, sequence(0.05, 0.05, 0.55, 0.05), verb=Verb.OBSERVE, cost=cost
-    )
+    after, woozy = fight._attempt_red(start, ARENA, sequence(0.05, 0.05, 0.55, 0.05), verb=Verb.OBSERVE, cost=cost)
 
     assert woozy is True
     assert after.mana == start.mana
