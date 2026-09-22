@@ -123,9 +123,40 @@ func test_a_checkpoint_touch_that_cannot_meditate_does_not_heal() -> void:
 
 ## D-EXHAUST names two things that clear the red's residue: death, and this.
 ## `GameOverFlow._respawn_player_after_death` has always done the other half.
+## `HURT_EXHAUSTION` (35.0) sits below `Meditation.BASE_DEPTH` (40.0) with the
+## player's default `calm_bonus` of 0.0, so this exercises a full clear —
+## the partial-clear and maximum-calm cases live in the tests below.
 func test_meditation_clears_exhaustion() -> void:
 	_hurt(_player)
 	assert_float(_player.exhaustion_component.current).is_equal(HURT_EXHAUSTION)
+
+	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
+
+	assert_float(_player.exhaustion_component.current).is_equal(0.0)
+
+
+## Acceptance #1: at the base depth (no calm bonus), exhaustion above the depth
+## leaves residue rather than clearing fully.
+func test_meditation_at_base_depth_leaves_residue_when_exhaustion_exceeds_it() -> void:
+	var exhaustion_before := Meditation.BASE_DEPTH + 30.0
+	_player.exhaustion_component.current = exhaustion_before
+
+	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
+
+	assert_float(_player.exhaustion_component.current).is_equal(30.0)
+	assert_float(_player.hp).is_equal(_player.hp_max)
+	assert_float(_player.mana_component.current).is_equal(
+		_player.mana_component.mana_params.max_mana
+	)
+
+
+## Acceptance #2: reproducing today's behaviour at the top of the calm curve.
+## `CALM_BONUS_CAP` (100.0) is cited from `oracle/isekai_oracle/domain/vitals.py`,
+## sized so a fully-grown body's base depth plus bonus always reaches a full
+## clear regardless of what the game's own base depth is.
+func test_meditation_at_maximum_calm_clears_fully() -> void:
+	_player.calm_bonus = 100.0
+	_player.exhaustion_component.current = 100.0
 
 	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
 
@@ -148,6 +179,40 @@ func test_meditation_does_not_stand_the_floors_roster_back_up() -> void:
 		. override_failure_message("a meditation cleared the floor's dead-spawn record")
 		. is_true()
 	)
+
+
+## Acceptance #3, first half: residue is carried on the body, not reset by a
+## floor rebuild. `_build` only replaces the floor root (`Arena.build_floor` /
+## `_retire_current_floor` never touch the player node), so a rebuild is the
+## right probe for "does something un-owned by meditation clear this".
+func test_residue_survives_a_floor_transition() -> void:
+	var exhaustion_before := Meditation.BASE_DEPTH + 30.0
+	_player.exhaustion_component.current = exhaustion_before
+	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
+	var residue_after_meditation := _player.exhaustion_component.current
+
+	_build(1)
+
+	assert_float(_player.exhaustion_component.current).is_equal(residue_after_meditation)
+
+
+## Acceptance #3, second half: a later meditation on the next floor reports the
+## carried-over residue as its starting point, not a reset baseline.
+func test_a_later_meditation_after_a_floor_transition_reports_the_carried_residue() -> void:
+	var exhaustion_before := Meditation.BASE_DEPTH + 30.0
+	_player.exhaustion_component.current = exhaustion_before
+	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
+	var residue_after_first_meditation := _player.exhaustion_component.current
+
+	_build(1)
+	_clear_the_floor()
+	_meditations.clear()
+
+	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
+
+	var payload: Dictionary = _meditations[0]
+	assert_float(float(payload["exhaustion_cleared"])).is_equal(residue_after_first_meditation)
+	assert_float(float(payload["exhaustion_residue"])).is_equal(0.0)
 
 
 ## Will is the social pool and a meditation is not a conversation. Healing it
@@ -195,8 +260,9 @@ func test_meditating_emits_a_meditate_link_payload() -> void:
 
 
 ## RFC 0006 A3: the frame says how much exhaustion the meditation cleared and
-## how much remained, so a later reader can tell a full clear from a partial one.
-## Today every meditation is a full clear, so nothing remains.
+## how much remained, so a later reader can tell a full clear from a partial
+## one. `HURT_EXHAUSTION` is below `Meditation.BASE_DEPTH`, so this is the
+## full-clear case; the case with residue is below.
 func test_meditating_reports_how_much_exhaustion_was_cleared_and_what_remained() -> void:
 	_hurt(_player)
 
@@ -205,6 +271,17 @@ func test_meditating_reports_how_much_exhaustion_was_cleared_and_what_remained()
 	var payload: Dictionary = _meditations[0]
 	assert_float(float(payload["exhaustion_cleared"])).is_equal(HURT_EXHAUSTION)
 	assert_float(float(payload["exhaustion_residue"])).is_equal(0.0)
+
+
+func test_meditating_reports_the_cleared_and_residual_split_when_exhaustion_exceeds_depth() -> void:
+	var exhaustion_before := Meditation.BASE_DEPTH + 30.0
+	_player.exhaustion_component.current = exhaustion_before
+
+	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
+
+	var payload: Dictionary = _meditations[0]
+	assert_float(float(payload["exhaustion_cleared"])).is_equal(Meditation.BASE_DEPTH)
+	assert_float(float(payload["exhaustion_residue"])).is_equal(30.0)
 
 
 func test_a_meditate_frame_missing_its_actor_is_refused() -> void:

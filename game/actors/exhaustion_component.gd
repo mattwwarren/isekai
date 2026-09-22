@@ -32,6 +32,15 @@ func reset() -> void:
 	current = 0.0
 
 
+## Clears exhaustion by `depth` points, leaving whatever remains as residue
+## (D-CALM, D-MEDITATE). Floored at zero rather than allowed negative: a
+## depth deeper than the body's current exhaustion is a full clear, not a
+## debt carried the other way. Unlike `reset()`, which death still uses for
+## its own full clear, this is the shallower half of D-EXHAUST's two clears.
+func clear_to_depth(depth: float) -> void:
+	current = clampf(current - depth, 0.0, MAX_EXHAUSTION)
+
+
 ## Called with `ExhaustionParams.gain_per_failure` and nothing else — the
 ## amount is a tunable, so a bare literal at a call site would be a second copy
 ## of it. Clamped at the ceiling rather than left to overflow: exhaustion is a
