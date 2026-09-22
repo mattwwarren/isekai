@@ -90,7 +90,9 @@ func test_a_hostile_downed_at_decision_n_falls_through_after_n_plus_one() -> voi
 	assert_bool(enemy.is_downed).is_false()
 	(
 		assert_bool(_is_dying(enemy))
-		. override_failure_message("the decision after the downing did not fall the hostile through")
+		. override_failure_message(
+			"the decision after the downing did not fall the hostile through"
+		)
 		. is_true()
 	)
 
@@ -220,13 +222,20 @@ func test_a_board_step_downing_and_a_verb_downing_behave_identically() -> void:
 	_down_during(
 		by_step,
 		func() -> void:
-			assert_bool(_arena.turn_controller.request_player_move_step(_player, Vector2.UP)).is_true()
+			(
+				assert_bool(_arena.turn_controller.request_player_move_step(_player, Vector2.UP))
+				. is_true()
+			)
+	)
+	(
+		assert_bool(by_step.is_downed and not _is_dying(by_step))
+		. override_failure_message("the step-downed hostile fell on its own decision")
+		. is_true()
 	)
 	_down_during(
 		by_verb, func() -> void: _player.verb_controller.resolve("observe", {"target": keeper})
 	)
 
-	assert_bool(by_step.is_downed).is_true()
 	assert_bool(by_verb.is_downed).is_true()
 	assert_int(by_step.downed_at_turn).is_equal(by_verb.downed_at_turn - 1)
 	(

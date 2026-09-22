@@ -159,6 +159,7 @@ func test_apply_refresh_does_not_stand_a_dead_persona_back_up() -> void:
 	var npc := _npc_named("npc:persona:0:0")
 	assert_object(npc).is_not_null()
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
+	TestSupport.fall_through_downed(_arena)
 	_arena.actors.remove_child(npc)
 	# Freed outright rather than queued: a `queue_free` is still pending when the
 	# suite's orphan check runs, so the detached body and its children would all
@@ -243,6 +244,7 @@ func _hp_after_a_credited_kill(fraction: float, doc: Dictionary = {}) -> float:
 	_arena.actors.add_child(enemy, true)
 
 	enemy.take_damage(enemy.hp_max * 2.0, player.actor_id)
+	TestSupport.fall_through_downed(_arena)
 	await get_tree().process_frame
 
 	return player.hp
