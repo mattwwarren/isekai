@@ -32,10 +32,13 @@ from isekai_oracle.contract.common import ATTRIBUTES, Verb
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
+from isekai_oracle.domain.credit import proficiency_from_use_count
+from isekai_oracle.domain.vitals import CALM_CREDIT_PER_MEDITATION, calm_bonus
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
+from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import backfill_service, credit_service, link_service, offer_service, stream_service
@@ -169,6 +172,16 @@ def _social_frame(seq: int, actor: str, target: str, will_pct: float, t_ms: int)
         ctx=make_ctx(target_will_pct=will_pct, floor=VITALS_FLOOR),
     )
     return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
+
+
+def _meditate_frame(seq: int, actor: str, floor: int, t_ms: int) -> dict[str, Any]:
+    """Every field required, so a test cannot reuse one frame's ``(actor, floor)`` by accident."""
+    return {"type": "meditate", "seq": seq, "payload": {"actor": actor, "floor": floor, "t_ms": t_ms}}
+
+
+def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every refresh payload in a batch of received frames, in the order they arrived."""
+    return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
 
 
 class TestHandshake:
@@ -435,20 +448,172 @@ class TestDeathFrame:
         assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
 
 
-class TestMeditateFrame:
-    """#143: the game reports a meditation at a checkpoint, and the oracle acks it and nothing more."""
+FIRST_MEDITATION_CALM = calm_bonus(proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION))
 
-    async def test_a_meditate_frame_is_acked(self, open_link: Callable[..., LinkSocket]) -> None:
+
+async def _calm_proficiency(session: AsyncSession, actor: str) -> float | None:
+    result = await session.execute(
+        select(VitalCredit).where(col(VitalCredit.actor) == actor, col(VitalCredit.kind) == VitalKind.CALM)
+    )
+    row: VitalCredit | None = result.scalar_one_or_none()
+    return None if row is None else row.proficiency
+
+
+class TestMeditateFrame:
+    """RFC 0006 A1: a meditation credits calm, and the calm-driven refresh rides the same reply.
+
+    A credited meditation replies ``ack`` then ``refresh``; one the per-socket
+    bound stops replies ``ack`` alone. The bound is at most one credit per
+    ``(actor, floor)`` per socket, and a socket is what a run boundary opens.
+    """
+
+    async def test_a_first_meditation_is_acked_and_answered_with_its_calm(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(
-                {"type": "meditate", "seq": 1, "payload": {"actor": "player:1", "floor": 2, "t_ms": 9000}}
-            )
+            await socket.send(_meditate_frame(1, actor, floor=3, t_ms=9000))
+            frames = [await socket.receive_json(), await socket.receive_json()]
 
-            reply = await socket.receive_json()
+        assert frames[0]["type"] == "ack"
+        assert frames[0]["payload"]["seq"] == 1
+        refreshes = _refreshes(frames)
+        assert len(refreshes) == 1
+        assert refreshes[0]["actor"] == actor
+        assert refreshes[0]["floor"] == 3
+        assert set(refreshes[0]["vitals"]) == TestVitalsDelivery.VITALS_KEYS | {"calm_bonus"}
+        assert refreshes[0]["vitals"]["hp_max_bonus"] == 0.0
+        assert refreshes[0]["vitals"]["will_max_bonus"] == 0.0
+        assert refreshes[0]["vitals"]["mana_max_bonus"] == 0.0
+        assert refreshes[0]["vitals"]["calm_bonus"] == pytest.approx(FIRST_MEDITATION_CALM)
+        assert "attributes" not in refreshes[0]
+        assert "verbs" not in refreshes[0]
 
-        assert reply["type"] == "ack"
-        assert reply["payload"]["seq"] == 1
+    async def test_meditating_on_more_floors_raises_the_calm_each_frame_reports(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        """AC1 over the wire: distinct floors each credit, so calm climbs across a descent."""
+        frames: list[dict[str, Any]] = []
+        async with open_link() as socket:
+            assert await socket.accepted()
+            for floor in (1, 2, 3):
+                await socket.send(_meditate_frame(floor, actor, floor=floor, t_ms=floor * 1000))
+                assert (await socket.receive_json())["type"] == "ack"
+                frames.append(await socket.receive_json())
+
+        refreshes = _refreshes(frames)
+        assert [payload["floor"] for payload in refreshes] == [1, 2, 3]
+        bonuses = [payload["vitals"]["calm_bonus"] for payload in refreshes]
+        assert bonuses == sorted(bonuses)
+        assert len(set(bonuses)) == len(bonuses)
+
+    @pytest.mark.parametrize("repeat_t_ms", [9000, 12000], ids=["same_t_ms", "new_t_ms"])
+    async def test_a_repeat_on_one_floor_is_acked_and_credits_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str, repeat_t_ms: int
+    ) -> None:
+        """The bound keys on ``(actor, floor)`` alone, so the clock cannot buy a second credit."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_meditate_frame(1, actor, floor=1, t_ms=9000))
+            assert (await socket.receive_json())["type"] == "ack"
+            assert (await socket.receive_json())["type"] == "refresh"
+            await socket.send(_meditate_frame(2, actor, floor=1, t_ms=repeat_t_ms))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_hello_frame(3))
+            after = await socket.receive_json()
+
+        assert after["type"] == "hello"
+        assert await _calm_proficiency(session, actor) == pytest.approx(
+            proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION)
+        )
+
+    async def test_a_new_floor_still_credits_after_a_repeat_was_stopped(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_meditate_frame(1, actor, floor=1, t_ms=1000))
+            assert (await socket.receive_json())["type"] == "ack"
+            first = await socket.receive_json()
+            await socket.send(_meditate_frame(2, actor, floor=1, t_ms=2000))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_meditate_frame(3, actor, floor=2, t_ms=3000))
+            assert (await socket.receive_json())["type"] == "ack"
+            second = await socket.receive_json()
+
+        assert second["type"] == "refresh"
+        assert second["payload"]["floor"] == 2
+        assert second["payload"]["vitals"]["calm_bonus"] > first["payload"]["vitals"]["calm_bonus"]
+
+    async def test_a_body_with_recorded_depth_is_told_the_floor_it_meditated_on(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        """Since D-ASCENT gave floors stairs up, deepest-ever is no longer where the player stands."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
+            assert (await socket.receive_json())["type"] == "ack"
+            earned = await socket.receive_json()
+            await socket.send(_meditate_frame(3, actor, floor=1, t_ms=2000))
+            assert (await socket.receive_json())["type"] == "ack"
+            meditated = await socket.receive_json()
+
+        assert earned["payload"]["floor"] == VITALS_FLOOR
+        assert meditated["payload"]["floor"] == 1
+        for key in TestVitalsDelivery.VITALS_KEYS:
+            assert meditated["payload"]["vitals"][key] == pytest.approx(earned["payload"]["vitals"][key])
+        assert meditated["payload"]["vitals"]["hp_max_bonus"] > 0.0
+        assert "calm_bonus" in meditated["payload"]["vitals"]
+
+    @pytest.mark.parametrize("second_t_ms", [1000, 2000], ids=["replay", "fresh"])
+    async def test_a_new_socket_is_a_new_run_and_credits_the_same_floor_again(
+        self, open_link: Callable[..., LinkSocket], actor: str, second_t_ms: int
+    ) -> None:
+        """The bound lives on the socket, and every run boundary opens a new one.
+
+        The oracle cannot tell a replayed frame from a fresh meditation, so both
+        cost the same one extra credit per ``(actor, floor)`` per reconnect.
+        """
+        async with open_link() as first_socket:
+            assert await first_socket.accepted()
+            await first_socket.send(_meditate_frame(1, actor, floor=1, t_ms=1000))
+            assert (await first_socket.receive_json())["type"] == "ack"
+            first = await first_socket.receive_json()
+
+        async with open_link() as second_socket:
+            assert await second_socket.accepted()
+            await second_socket.send(_meditate_frame(1, actor, floor=1, t_ms=second_t_ms))
+            assert (await second_socket.receive_json())["type"] == "ack"
+            second = await second_socket.receive_json()
+
+        assert second["type"] == "refresh"
+        assert second["payload"]["vitals"]["calm_bonus"] > first["payload"]["vitals"]["calm_bonus"]
+
+    async def test_a_hello_on_a_new_socket_resends_the_persisted_calm(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        """The figure is durable: a dropped socket loses the bound, never the growth.
+
+        The floor this frame names is ``last_seen_floor``, which a meditation
+        deliberately never advances, so it is not asserted here.
+        """
+        async with open_link() as first_socket:
+            assert await first_socket.accepted()
+            await first_socket.send(_meditate_frame(1, actor, floor=1, t_ms=1000))
+            assert (await first_socket.receive_json())["type"] == "ack"
+            assert (await first_socket.receive_json())["type"] == "refresh"
+
+        async with open_link() as second_socket:
+            assert await second_socket.accepted()
+            await second_socket.send(_hello_frame(1, actors=[actor]))
+            frames = [await second_socket.receive_json(), await second_socket.receive_json()]
+
+        assert frames[0]["type"] == "hello"
+        refreshes = _refreshes(frames)
+        assert [payload["actor"] for payload in refreshes] == [actor]
+        assert refreshes[0]["vitals"]["calm_bonus"] == pytest.approx(FIRST_MEDITATION_CALM)
 
     async def test_a_meditate_frame_missing_its_actor_closes_the_socket(
         self, open_link: Callable[..., LinkSocket]
@@ -880,10 +1045,6 @@ class TestVitalsDelivery:
 
     VITALS_KEYS: ClassVar[set[str]] = {"hp_max_bonus", "will_max_bonus", "mana_max_bonus"}
 
-    @staticmethod
-    def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
-
     async def test_growth_rides_the_next_refresh_frame_and_names_its_actor(
         self, open_link: Callable[..., LinkSocket], actor: str
     ) -> None:
@@ -894,7 +1055,7 @@ class TestVitalsDelivery:
             await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
-        refreshes = self._refreshes(frames)
+        refreshes = _refreshes(frames)
         assert len(refreshes) == 1
         assert refreshes[0]["actor"] == actor
         assert refreshes[0]["floor"] == VITALS_FLOOR
@@ -926,7 +1087,7 @@ class TestVitalsDelivery:
             await socket.send(_social_frame(2, speaker, listener, will_pct=30.0, t_ms=1000))
             frames = [await socket.receive_json() for _ in range(3)]
 
-        refreshes = self._refreshes(frames)
+        refreshes = _refreshes(frames)
         assert sorted(payload["actor"] for payload in refreshes) == [speaker, listener]
         for payload in refreshes:
             assert payload["vitals"]["will_max_bonus"] > 0.0
@@ -945,7 +1106,7 @@ class TestVitalsDelivery:
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         assert frames[0]["type"] == "hello"
-        assert [payload["actor"] for payload in self._refreshes(frames)] == [actor]
+        assert [payload["actor"] for payload in _refreshes(frames)] == [actor]
 
     async def test_growth_also_rides_an_offer_reply(
         self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
@@ -975,7 +1136,7 @@ class TestVitalsDelivery:
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         assert frames[0]["type"] == "ack"
-        assert [payload["actor"] for payload in self._refreshes(frames)] == [actor]
+        assert [payload["actor"] for payload in _refreshes(frames)] == [actor]
 
 
 class TestAttributeDelivery:
@@ -983,12 +1144,8 @@ class TestAttributeDelivery:
 
     Covered at the wire like its two siblings rather than at ``get_attributes``,
     because the thing worth pinning is the payload key and the three-way gate in
-    ``_send_actor_growth`` -- neither of which a service-level test can see.
+    ``send_actor_growth`` -- neither of which a service-level test can see.
     """
-
-    @staticmethod
-    def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
 
     async def test_a_credited_body_carries_all_six_attributes(
         self, open_link: Callable[..., LinkSocket], actor: str
@@ -1001,7 +1158,7 @@ class TestAttributeDelivery:
             await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
-        refreshes = self._refreshes(frames)
+        refreshes = _refreshes(frames)
         assert len(refreshes) == 1
         assert tuple(refreshes[0]["attributes"]) == ATTRIBUTES
         assert all(isinstance(value, float) for value in refreshes[0]["attributes"].values())
@@ -1031,7 +1188,7 @@ class TestAttributeDelivery:
             await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
-        refreshes = self._refreshes(frames)
+        refreshes = _refreshes(frames)
         assert len(refreshes) == 1
         assert "attributes" not in refreshes[0]
         assert refreshes[0]["vitals"]["hp_max_bonus"] > 0.0
@@ -1054,10 +1211,6 @@ class TestVitalsHelloResend:
     """Durable delivery: a reconnect reconstructs growth from Postgres, scoped to ``hello.actors``."""
 
     @staticmethod
-    def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
-
-    @staticmethod
     async def _credit_and_forget(socket: LinkSocket, actor: str) -> None:
         """Earn vitality, then drop the in-memory due-set the way a restart would."""
         await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ms=0))
@@ -1077,7 +1230,7 @@ class TestVitalsHelloResend:
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         assert frames[0]["type"] == "hello"
-        refreshes = self._refreshes(frames)
+        refreshes = _refreshes(frames)
         assert [payload["actor"] for payload in refreshes] == [actor]
         assert refreshes[0]["floor"] == VITALS_FLOOR
         assert refreshes[0]["vitals"]["hp_max_bonus"] > 0.0
@@ -1115,10 +1268,6 @@ class TestVitalsHelloResend:
 class TestVerbModifierDelivery:
     """Per-verb modifiers reaching the body whose proficiency grew (#188, D-VERBMOD)."""
 
-    @staticmethod
-    def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
-
     async def test_dodge_use_rides_the_next_vitals_triggered_refresh(
         self, open_link: Callable[..., LinkSocket], actor: str
     ) -> None:
@@ -1129,7 +1278,7 @@ class TestVerbModifierDelivery:
             await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ms=1000))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
-        refreshes = self._refreshes(frames)
+        refreshes = _refreshes(frames)
         assert len(refreshes) == 1
         assert refreshes[0]["actor"] == actor
         assert "dodge" in refreshes[0]["verbs"]
@@ -1158,7 +1307,7 @@ class TestVerbModifierDelivery:
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         assert frames[0]["type"] == "hello"
-        refreshes = self._refreshes(frames)
+        refreshes = _refreshes(frames)
         assert len(refreshes) == 1
         assert "verbs" in refreshes[0]
         assert "vitals" not in refreshes[0]

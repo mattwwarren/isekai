@@ -22,6 +22,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import ATTRIBUTES, EffectOp, Outcome, Verb
 from isekai_oracle.contract.event import RedRoll
+from isekai_oracle.contract.link_message import MeditatePayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
 from isekai_oracle.domain.credit import (
@@ -34,11 +35,14 @@ from isekai_oracle.domain.credit import (
     verb_modifier_delta,
 )
 from isekai_oracle.domain.vitals import (
+    CALM_CREDIT_PER_MEDITATION,
     LUCK_CREDIT_PER_SURVIVED_ROLL,
+    calm_bonus,
     con_from_vitality,
     hp_max_bonus,
     mana_max_bonus,
     vital_credit_delta,
+    vitals_decay_amount,
 )
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.service import on_floor_entered
@@ -61,6 +65,10 @@ PROFICIENCY_STATEMENT_MARKER = "verb_proficiency"
 # hold the code to: drop the lock and the gate would stop firing, turning a
 # lost update into a hang instead of a wrong total.
 PROFICIENCY_SELECT_MARKER = "SELECT verb_proficiency"
+# The vital_credit half of the same pair, for the meditation credit path. The
+# select is the lock; the insert is the claim that settles the first-write race.
+VITAL_SELECT_MARKER = "SELECT vital_credit"
+VITAL_INSERT_MARKER = "INSERT INTO vital_credit"
 
 BATCH_ACTORS = 8
 BATCH_VERBS = (Verb.DODGE, Verb.STRIKE, Verb.PARRY, Verb.OBSERVE, Verb.SNEAK)
@@ -1222,6 +1230,224 @@ class TestIngestVitalMetrics:
         assert _vital_counter_value(VitalKind.VITALITY) == pytest.approx(before + 1)
 
 
+def _meditation(actor: str, floor: int, t_ms: int = 0) -> MeditatePayload:
+    return MeditatePayload(actor=actor, floor=floor, t_ms=t_ms)
+
+
+class TestCreditMeditation:
+    """RFC 0006 A1: a meditation credits calm, and nothing else on the body moves.
+
+    Deliberately holds no idempotency case. ``credit_meditation`` is not
+    idempotent by design -- the once-per-``(actor, floor)`` bound belongs to the
+    link's per-socket connection state -- and a test here asserting otherwise
+    would read as if this service owned a guarantee it does not.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_first_meditation_creates_the_calm_row(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+
+        delta = await credit_service.credit_meditation(session, _meditation(actor, floor=1))
+
+        assert delta.actor == actor
+        assert delta.kind is VitalKind.CALM
+        assert delta.credit == pytest.approx(CALM_CREDIT_PER_MEDITATION)
+        row = await _vital_row(session, actor, VitalKind.CALM)
+        assert row is not None
+        assert row.use_count == pytest.approx(CALM_CREDIT_PER_MEDITATION)
+        assert row.proficiency == pytest.approx(proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION))
+        vitals = await credit_service.get_vitals(session, actor)
+        assert vitals is not None
+        assert vitals.calm_bonus == pytest.approx(calm_bonus(proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION)))
+
+    @pytest.mark.asyncio
+    async def test_meditating_on_more_floors_means_more_calm(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """AC1: a body that has meditated repeatedly holds a higher calm, read across floors."""
+        shallow, deep = actor_factory(), actor_factory()
+
+        await credit_service.credit_meditation(session, _meditation(shallow, floor=1))
+        for floor in range(1, 6):
+            await credit_service.credit_meditation(session, _meditation(deep, floor=floor))
+
+        shallow_row = await _vital_row(session, shallow, VitalKind.CALM)
+        deep_row = await _vital_row(session, deep, VitalKind.CALM)
+        assert shallow_row is not None
+        assert deep_row is not None
+        assert deep_row.proficiency > shallow_row.proficiency
+        shallow_vitals = await credit_service.get_vitals(session, shallow)
+        deep_vitals = await credit_service.get_vitals(session, deep)
+        assert shallow_vitals is not None
+        assert deep_vitals is not None
+        assert shallow_vitals.calm_bonus is not None
+        assert deep_vitals.calm_bonus is not None
+        assert deep_vitals.calm_bonus > shallow_vitals.calm_bonus
+
+    @pytest.mark.asyncio
+    async def test_neither_the_floor_nor_the_clock_changes_what_one_meditation_is_worth(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """D-CALM: no duration, no channel, no timer -- a body meditates deeper, never longer."""
+        early, late = actor_factory(), actor_factory()
+
+        await credit_service.credit_meditation(session, _meditation(early, floor=0, t_ms=0))
+        await credit_service.credit_meditation(session, _meditation(late, floor=7, t_ms=999999999))
+
+        early_row = await _vital_row(session, early, VitalKind.CALM)
+        late_row = await _vital_row(session, late, VitalKind.CALM)
+        assert early_row is not None
+        assert late_row is not None
+        assert early_row.use_count == pytest.approx(late_row.use_count)
+
+    @pytest.mark.asyncio
+    async def test_it_touches_no_other_kind_and_no_other_body(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor, bystander = actor_factory(), actor_factory()
+
+        await credit_service.credit_meditation(session, _meditation(actor, floor=2))
+
+        for kind in (VitalKind.VITALITY, VitalKind.RESOLVE, VitalKind.LUCK):
+            assert await _vital_row(session, actor, kind) is None
+        assert await _vital_row(session, bystander, VitalKind.CALM) is None
+
+    @pytest.mark.asyncio
+    async def test_it_records_no_depth(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        """Advancing ``actor_progress`` would trigger generation of the floor below."""
+        actor = actor_factory()
+
+        await credit_service.credit_meditation(session, _meditation(actor, floor=3))
+
+        assert await _progress(session, actor) is None
+        assert await credit_service.get_last_seen_floor(session, actor) == 0
+
+    @pytest.mark.asyncio
+    async def test_it_claims_nothing_in_the_ledger(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """The per-socket bound is the sole idempotency, so no durable claim is written."""
+        actor = actor_factory()
+
+        await credit_service.credit_meditation(session, _meditation(actor, floor=1))
+
+        claimed = await session.execute(
+            select(func.count()).select_from(IngestedEvent).where(col(IngestedEvent.event_id).like("meditate|%"))
+        )
+        assert claimed.scalar_one() == 0
+
+    @pytest.mark.asyncio
+    async def test_the_counter_increments_once_per_credited_meditation(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        before = _vital_counter_value(VitalKind.CALM)
+
+        await credit_service.credit_meditation(session, _meditation(actor, floor=1))
+
+        assert _vital_counter_value(VitalKind.CALM) == pytest.approx(before + 1)
+
+
+class TestCreditMeditationConcurrency:
+    """The ``vital_credit`` row lock, not luck, serializes two meditations on one body.
+
+    Both cases use two distinct floors for one actor: without a ledger claim
+    there is nothing to make two identical frames collide, so the contention
+    under test is the row lock alone.
+    """
+
+    @pytest.mark.asyncio
+    async def test_two_meditations_on_a_warm_row_lose_no_update(
+        self,
+        engine: AsyncEngine,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+        actor_factory: Callable[[], str],
+    ) -> None:
+        """A committed warm-up creates the row, so the only contention left is the lock.
+
+        Drop ``with_for_update`` from ``_claim_and_lock_rows`` and this reports
+        two credits' total instead of three.
+        """
+        actor = actor_factory()
+        async with session_maker() as warmup_session:
+            await credit_service.credit_meditation(warmup_session, _meditation(actor, floor=0))
+
+        gate = StatementGate(engine)
+        async with session_maker() as session_1, session_maker() as session_2:
+            fired = gate.event_for(await session_2.connection(), statement_contains=VITAL_SELECT_MARKER)
+            lock_vital_rows = credit_service._lock_vital_rows
+            monkeypatch.setattr(
+                credit_service,
+                "_lock_vital_rows",
+                gate.wrap(lock_vital_rows, pause_session=session_1, until=fired),
+            )
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(
+                        credit_service.credit_meditation(session_1, _meditation(actor, floor=1)),
+                        credit_service.credit_meditation(session_2, _meditation(actor, floor=2)),
+                    ),
+                    timeout=GATE_TIMEOUT_SECONDS,
+                )
+            finally:
+                gate.remove_all()
+
+        async with session_maker() as verify_session:
+            row = await _vital_row(verify_session, actor, VitalKind.CALM)
+
+        assert row is not None
+        expected = 3 * CALM_CREDIT_PER_MEDITATION
+        assert row.use_count == pytest.approx(expected)
+        assert row.proficiency == pytest.approx(proficiency_from_use_count(expected))
+
+    @pytest.mark.asyncio
+    async def test_two_first_meditations_race_to_create_the_row(
+        self,
+        engine: AsyncEngine,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+        actor_factory: Callable[[], str],
+    ) -> None:
+        """No warm-up: the first-write race the ledger claim used to run in front of.
+
+        Session 2 provably waits on session 1's uncommitted row, so the two
+        claims settle into one row rather than one losing the other's credit.
+        """
+        actor = actor_factory()
+
+        gate = StatementGate(engine)
+        async with session_maker() as session_1, session_maker() as session_2:
+            fired = gate.event_for(await session_2.connection(), statement_contains=VITAL_INSERT_MARKER)
+            lock_vital_rows = credit_service._lock_vital_rows
+            monkeypatch.setattr(
+                credit_service,
+                "_lock_vital_rows",
+                gate.wrap(lock_vital_rows, pause_session=session_1, until=fired),
+            )
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(
+                        credit_service.credit_meditation(session_1, _meditation(actor, floor=1)),
+                        credit_service.credit_meditation(session_2, _meditation(actor, floor=2)),
+                    ),
+                    timeout=GATE_TIMEOUT_SECONDS,
+                )
+            finally:
+                gate.remove_all()
+
+        async with session_maker() as verify_session:
+            rows = await verify_session.execute(
+                select(VitalCredit).where(col(VitalCredit.actor) == actor, col(VitalCredit.kind) == VitalKind.CALM)
+            )
+            calm_rows = list(rows.scalars().all())
+
+        assert len(calm_rows) == 1
+        assert calm_rows[0].use_count == pytest.approx(2 * CALM_CREDIT_PER_MEDITATION)
+
+
 class TestGetVitals:
     """Adopted Assumption 4: ``vitals`` rides a frame iff the actor has any vital credit."""
 
@@ -1253,6 +1479,104 @@ class TestGetVitals:
         assert vitals.will_max_bonus == 0.0
         dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
         assert vitals.mana_max_bonus == pytest.approx(mana_max_bonus(dex))
+
+    @pytest.mark.asyncio
+    async def test_an_actor_without_calm_emits_no_calm_key_at_all(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """S1: absent means the base depth, so a body with no meditation history sends nothing."""
+        actor = actor_factory()
+        await ingest(
+            session,
+            [
+                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+            ],
+        )
+
+        vitals = await credit_service.get_vitals(session, actor)
+
+        assert vitals is not None
+        assert vitals.calm_bonus is None
+        assert set(vitals.model_dump(mode="json")) == {"hp_max_bonus", "will_max_bonus", "mana_max_bonus"}
+
+    @pytest.mark.asyncio
+    async def test_a_calm_only_actor_carries_zero_pool_figures_and_its_calm(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Calm feeds no pool, so it opens the object without opening the three pool figures."""
+        actor = actor_factory()
+        await credit_service.credit_meditation(session, _meditation(actor, floor=1))
+
+        vitals = await credit_service.get_vitals(session, actor)
+
+        assert vitals is not None
+        assert vitals.hp_max_bonus == 0.0
+        assert vitals.will_max_bonus == 0.0
+        assert vitals.mana_max_bonus == 0.0
+        row = await _vital_row(session, actor, VitalKind.CALM)
+        assert row is not None
+        assert vitals.calm_bonus == pytest.approx(calm_bonus(row.proficiency))
+        assert vitals.calm_bonus is not None
+        assert vitals.calm_bonus > 0.0
+
+    @pytest.mark.asyncio
+    async def test_calm_does_not_open_the_pool_gate_for_an_actor_with_verbs(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """A dodge credits a verb but no vital row, so its dex bonus still waits on a real pool."""
+        actor = actor_factory()
+        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ms=1000, ctx=make_ctx(floor=0))])
+        await credit_service.credit_meditation(session, _meditation(actor, floor=1))
+
+        vitals = await credit_service.get_vitals(session, actor)
+
+        dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
+        assert mana_max_bonus(dex) > 0.0
+        assert vitals is not None
+        assert vitals.mana_max_bonus == 0.0
+
+    @pytest.mark.asyncio
+    async def test_a_real_vital_row_reports_exactly_what_it_did_before_plus_calm(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await ingest(
+            session,
+            [
+                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+            ],
+        )
+        await credit_service.credit_meditation(session, _meditation(actor, floor=1))
+
+        vitals = await credit_service.get_vitals(session, actor)
+
+        assert vitals is not None
+        vitality = await _vital_row(session, actor, VitalKind.VITALITY)
+        assert vitality is not None
+        assert vitals.hp_max_bonus == pytest.approx(hp_max_bonus(vitality.proficiency))
+        dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
+        assert vitals.mana_max_bonus == pytest.approx(mana_max_bonus(dex))
+        assert vitals.calm_bonus is not None
+
+    @pytest.mark.asyncio
+    async def test_a_fully_decayed_calm_row_reports_an_explicit_zero(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """S1 reads 0.0 and absent alike as the base depth; the row is what decides which is sent."""
+        actor = actor_factory()
+        await credit_service.credit_meditation(session, _meditation(actor, floor=1))
+        await credit_service.decay_vitals_by(session, actor, 500.0)
+        await session.commit()
+
+        vitals = await credit_service.get_vitals(session, actor)
+
+        assert vitals is not None
+        assert vitals.calm_bonus == 0.0
+        assert vitals.hp_max_bonus == 0.0
+        assert vitals.will_max_bonus == 0.0
+        assert vitals.mana_max_bonus == 0.0
 
 
 class TestGetVerbModifiers:
@@ -1411,6 +1735,25 @@ class TestDecayVitalsBy:
 
         assert await _vital_row(session, actor, VitalKind.VITALITY) is None
         assert await credit_service.get_vitals(session, actor) is None
+
+    @pytest.mark.asyncio
+    async def test_calm_pays_the_same_half_share_of_a_death_as_the_other_vitals(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """D-VITALS: calm decays at the same half rate, which it gets for free from the loop over kinds."""
+        actor = actor_factory()
+        session.add(VitalCredit(actor=actor, kind=VitalKind.CALM, use_count=0.0, proficiency=40.0))
+        await session.commit()
+        amount = vitals_decay_amount(20.0)
+
+        decayed = await credit_service.decay_vitals_by(session, actor, amount)
+        await session.commit()
+
+        assert decayed[VitalKind.CALM] == pytest.approx(amount)
+        row = await _vital_row(session, actor, VitalKind.CALM)
+        assert row is not None
+        assert row.proficiency == pytest.approx(40.0 - amount)
+        assert row.use_count == pytest.approx(use_count_from_proficiency(40.0 - amount))
 
 
 def _survived_red(*, success: bool) -> RedRoll:
@@ -1586,3 +1929,26 @@ class TestGetAttributes:
 
         assert attributes is not None
         assert attributes.model_dump() == pytest.approx(profile)
+
+    @pytest.mark.asyncio
+    async def test_a_calm_only_actor_still_has_nothing_to_say(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Calm feeds no attribute, so a meditation alone must not open this gate."""
+        actor = actor_factory()
+        await credit_service.credit_meditation(session, _meditation(actor, floor=1))
+
+        assert await credit_service.get_attributes(session, actor) is None
+
+    @pytest.mark.asyncio
+    async def test_calm_moves_no_attribute_in_the_always_full_profile(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await credit_service.credit_meditation(session, _meditation(actor, floor=1))
+
+        profile = await credit_service.get_attribute_profile(session, actor)
+
+        baseline = proficiency_from_use_count(0.0)
+        assert sorted(profile) == sorted(ATTRIBUTES)
+        assert all(value == pytest.approx(baseline) for value in profile.values())

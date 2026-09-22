@@ -31,7 +31,7 @@ from sqlmodel import SQLModel, col
 
 from isekai_oracle.contract.common import EffectOp, Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.link_message import Attributes, VerbModifier, Vitals
+from isekai_oracle.contract.link_message import Attributes, MeditatePayload, VerbModifier, Vitals
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
@@ -45,6 +45,8 @@ from isekai_oracle.domain.credit import (
     verb_modifier_delta,
 )
 from isekai_oracle.domain.vitals import (
+    CALM_CREDIT_PER_MEDITATION,
+    calm_bonus,
     full_attribute_profile,
     hp_max_bonus,
     luck_credit_delta,
@@ -463,6 +465,53 @@ async def _write_vital_credit(
     return deltas
 
 
+async def credit_meditation(session: AsyncSession, payload: MeditatePayload) -> VitalCreditDelta:
+    """Credit one meditation to the actor's calm (D-CALM, RFC 0006 A1).
+
+    **Not idempotent, by design.** A meditation carries no event id and claims
+    nothing in ``ingested_event``, so calling this twice credits twice. The
+    once-per-``(actor, floor)`` bound belongs to the link, which holds it per
+    socket on ``api/link.py``'s ``_Connection``; any other caller -- a backfill,
+    a bot harness -- has to bound itself the same way.
+
+    A single-table transaction: only ``vital_credit`` (rank 2 in
+    ``db/LOCK_ORDER.md``) is touched, so it cannot be half of a cycle against
+    the decay path or against ``ingest``. Deliberately no ``actor_progress``
+    write either -- advancing recorded depth is what triggers generation of the
+    floor below, and a body sitting still on neutral ground has reached nothing
+    new. Only the actor the frame names is credited.
+
+    Commits, for the reason ``link_service``'s grant path commits: the link
+    session is connection-lived, so leaving this write in an open transaction
+    would hold one idle for as long as the player stayed connected.
+    """
+    locked = await _lock_vital_rows(session, [(payload.actor, VitalKind.CALM)])
+    deltas = await _write_vital_credit(
+        session,
+        locked,
+        [
+            _VitalCreditEntry(
+                payload.actor,
+                VitalKind.CALM,
+                CALM_CREDIT_PER_MEDITATION,
+                # A descriptive label, not a claim: nothing writes it to the
+                # ledger and nothing reads it back.
+                f"meditate|{payload.actor}|{payload.floor}",
+            )
+        ],
+    )
+    await session.commit()
+
+    # After the commit, per core/metrics.py: a counter incremented for a write
+    # that then rolls back is a lie.
+    vital_credit_updates_total.labels(kind=VitalKind.CALM.value).inc()
+    LOGGER.info(
+        "meditation_credited",
+        extra={**get_logging_context(), "actor": payload.actor, "floor": payload.floor},
+    )
+    return deltas[0]
+
+
 async def ingest(session: AsyncSession, events: list[Event]) -> tuple[list[ProficiencyDelta], set[str]]:
     """Credit a batch of events to per-actor, per-verb proficiency.
 
@@ -575,8 +624,19 @@ async def get_verb_proficiencies(session: AsyncSession, actor: str) -> dict[Verb
     return {row.verb: row.proficiency for row in result.scalars().all()}
 
 
+def _pool_feeding(vitals: dict[VitalKind, float]) -> dict[VitalKind, float]:
+    """The vital rows that feed a pool or an attribute -- everything except calm.
+
+    Calm is credited by a meditation rather than by a pool movement and sets
+    only how deep the next one reaches (D-CALM), so a body whose sole credit is
+    calm has grown no pool and earned no attribute. Stated once here because
+    both read-back gates need the same exclusion.
+    """
+    return {kind: proficiency for kind, proficiency in vitals.items() if kind is not VitalKind.CALM}
+
+
 async def get_vitals(session: AsyncSession, actor: str) -> Vitals | None:
-    """The three grown pools for one actor, or ``None`` when there is no growth to report.
+    """The grown pools and the meditation depth for one actor, or ``None`` with no growth at all.
 
     ``None`` means the actor holds no ``vital_credit`` row at all, which is the
     one gate deciding whether a refresh frame carries ``vitals``. A zero bonus
@@ -585,19 +645,31 @@ async def get_vitals(session: AsyncSession, actor: str) -> Vitals | None:
     the reconnect resend, so the two cannot disagree about what "has growth"
     means.
 
-    ``mana_max_bonus`` is read off the derived ``dex`` attribute rather than a
-    stored pool, so it rides along with whatever the other two report rather
-    than justifying a row of its own.
+    The three pool figures open on a narrower gate than the object does: a body
+    whose only credit is calm reports 0.0 for all three, which is what it was
+    being sent before its first meditation (namely nothing) rather than a bonus
+    it has not earned. ``mana_max_bonus`` is read off the derived ``dex``
+    attribute rather than a stored pool, so it rides that same gate rather than
+    justifying a row of its own, and the verb read behind it is skipped
+    entirely for a calm-only body.
+
+    ``calm_bonus`` is present exactly when a CALM row exists. Absent is what S1
+    defines as the base depth, so a body with no meditation history is sent no
+    key at all -- never an explicit null, which ``Vitals`` refuses outright.
     """
     rows = await get_vital_proficiencies(session, actor)
     if not rows:
         return None
-    dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
-    return Vitals(
-        hp_max_bonus=hp_max_bonus(rows.get(VitalKind.VITALITY, 0.0)),
-        will_max_bonus=will_max_bonus(rows.get(VitalKind.RESOLVE, 0.0)),
-        mana_max_bonus=mana_max_bonus(dex),
-    )
+    figures: dict[str, float] = {"hp_max_bonus": 0.0, "will_max_bonus": 0.0, "mana_max_bonus": 0.0}
+    if _pool_feeding(rows):
+        dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
+        figures["hp_max_bonus"] = hp_max_bonus(rows.get(VitalKind.VITALITY, 0.0))
+        figures["will_max_bonus"] = will_max_bonus(rows.get(VitalKind.RESOLVE, 0.0))
+        figures["mana_max_bonus"] = mana_max_bonus(dex)
+    calm = rows.get(VitalKind.CALM)
+    if calm is not None:
+        figures["calm_bonus"] = calm_bonus(calm)
+    return Vitals(**figures)
 
 
 async def get_vital_proficiencies(session: AsyncSession, actor: str) -> dict[VitalKind, float]:
@@ -632,11 +704,13 @@ async def get_attributes(session: AsyncSession, actor: str) -> Attributes | None
     apply, but over the union of both their sources: an attribute is the mean
     of governing verbs *or* a read off a vital row, so credit of either kind is
     enough to have something to say. Sending six baselines to a body that has
-    never acted would be the game applying a figure it could have assumed.
+    never acted would be the game applying a figure it could have assumed --
+    which is why calm is excluded from the gate: it feeds no attribute, so a
+    body that has only meditated still has nothing to say here.
     """
     proficiencies = await get_verb_proficiencies(session, actor)
     vitals = await get_vital_proficiencies(session, actor)
-    if not proficiencies and not vitals:
+    if not proficiencies and not _pool_feeding(vitals):
         return None
     return Attributes(**full_attribute_profile(proficiencies, *_con_and_luck(vitals)))
 

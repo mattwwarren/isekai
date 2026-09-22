@@ -68,12 +68,47 @@ class _Connection:
     The watermark advances on every accepted frame rather than only on events:
     it names how far the oracle has read this direction's stream, which is what
     lets the game prune a control frame it would otherwise buffer forever.
+
+    It also holds the ``(actor, floor)`` pairs this socket has already spent a
+    meditation on -- see :meth:`claim_meditation`.
     """
 
     def __init__(self, websocket: WebSocket, world: str) -> None:
         self._websocket = websocket
         self._world = world
         self.inbound_watermark = 0
+        self._meditated: set[tuple[str, int]] = set()
+
+    def claim_meditation(self, actor: str, floor: int) -> bool:
+        """Whether this is the first meditation for ``(actor, floor)`` on this socket.
+
+        The whole of RFC 0006 A1's throttle, and the only idempotency a
+        ``meditate`` frame has: the frame carries no event id, and nothing is
+        claimed in the ledger. It bounds calm credit to once per body per floor
+        the way ``RunState.record_defeat`` bounds defeat XP -- per run, resetting
+        when a run does.
+
+        Per *socket* rather than per run because the oracle has no run identity:
+        neither the frame nor ``hello`` carries one, and putting one on the wire
+        is a contract change this ticket does not make. A socket is the closest
+        safe stand-in, because every run boundary the game has opens one -- a
+        process launch, and the in-process restart that reloads the scene and
+        reconfigures the link, whose ``shutdown()`` closes the old peer first.
+
+        A mid-run reconnect also resets it, which can let one already-credited
+        pair be credited once more. That is bounded at one extra credit per pair
+        per drop, costs the same whether the frame is a replay or a fresh
+        meditation, and fails open: it can never refuse a first credit.
+
+        The pair is claimed before any database work is attempted. An exception
+        out of the credit that follows ends the connection, and this set goes
+        with it.
+        """
+        pair = (actor, floor)
+        if pair in self._meditated:
+            return False
+        self._meditated.add(pair)
+        return True
 
     async def send(self, message_type: str, payload: dict[str, Any]) -> int:
         seq = link_service.next_seq()
@@ -121,7 +156,7 @@ class _Connection:
         for floor in link_service.take_refreshes():
             await self.send("refresh", {"floor": floor})
         for actor in link_service.take_actor_growth():
-            await self._send_actor_growth(session, actor)
+            await self.send_actor_growth(session, actor, None)
 
     async def send_hello_vitals(self, session: AsyncSession, actors: list[str]) -> None:
         """Resend persisted growth for exactly the bodies this client says it hosts.
@@ -139,16 +174,26 @@ class _Connection:
         teaches the game to populate it.
         """
         for actor in actors:
-            await self._send_actor_growth(session, actor)
+            await self.send_actor_growth(session, actor, None)
 
-    async def _send_actor_growth(self, session: AsyncSession, actor: str) -> None:
-        """One body's grown pools, verb modifiers and attributes, or nothing if it has grown none."""
+    async def send_actor_growth(self, session: AsyncSession, actor: str, floor: int | None) -> None:
+        """One body's grown pools, verb modifiers and attributes, or nothing if it has grown none.
+
+        ``floor`` is what the frame names, for a caller that already knows which
+        floor the growth happened on -- a meditation names its own, because the
+        game acts on a refresh only when its floor is the one being played and
+        D-ASCENT means deepest-ever is no longer that floor. ``None`` looks up
+        the deepest-ever floor instead, which is what every event-driven and
+        hello-driven frame wants. The lookup stays behind the early return, so a
+        body with nothing to send still costs no extra query.
+        """
         vitals = await credit_service.get_vitals(session, actor)
         verbs = await credit_service.get_verb_modifiers(session, actor)
         attributes = await credit_service.get_attributes(session, actor)
         if vitals is None and verbs is None and attributes is None:
             return
-        floor = await credit_service.get_last_seen_floor(session, actor)
+        if floor is None:
+            floor = await credit_service.get_last_seen_floor(session, actor)
         payload: dict[str, Any] = {"floor": floor, "actor": actor}
         if vitals is not None:
             payload["vitals"] = vitals.model_dump(mode="json")
@@ -250,7 +295,7 @@ async def _dispatch(
         return
 
     if isinstance(message, MeditateMessage | DownedMessage | PanelResolvedMessage):
-        await _dispatch_report(connection, world, message)
+        await _dispatch_report(connection, session, world, message)
         return
 
     # A grant, a refresh and an offer only ever flow oracle-to-game. A game that sends one
@@ -263,27 +308,34 @@ async def _dispatch(
 
 
 async def _dispatch_report(
-    connection: _Connection, world: str, message: MeditateMessage | DownedMessage | PanelResolvedMessage
+    connection: _Connection,
+    session: SessionDep,
+    world: str,
+    message: MeditateMessage | DownedMessage | PanelResolvedMessage,
 ) -> None:
-    """The three frames the oracle is merely told about: a meditation, a downing, a panel resolution.
+    """The frames the game reports rather than asks about: a meditation, a downing, a panel resolution.
 
-    Baseline world events only (#143, RFC 0006 S2). The oracle is told they
-    happened so a later ticket can read them -- the same division death and
-    backfill keep between "the frame landed" and "what happens next" -- and
-    acts on none of them here. Nothing is persisted and nothing is broadcast;
-    credit and persistence for the downed state belong to a later oracle
-    ticket, and healing-as-skill was never this route's business.
+    A downing and a panel resolution are still baseline world events (RFC 0006
+    S2): the oracle is told they happened so a later ticket can read them -- the
+    same division death and backfill keep between "the frame landed" and "what
+    happens next" -- and acts on neither here. Nothing is persisted and nothing
+    is broadcast; credit and persistence for the downed state belong to a later
+    oracle ticket.
 
-    Split off ``_dispatch`` the way ``_dispatch_offer`` was, and for the same
-    reason: six branches there already sit at the return-count gate, so a
-    seventh would have to be paid for somewhere.
+    A meditation is no longer one of them (RFC 0006 A1) and is handed straight
+    on to :func:`_dispatch_meditate`. It is routed from here rather than from
+    ``_dispatch`` because that function already sits at the return-count gate.
+
+    Split off ``_dispatch`` the way ``_dispatch_offer`` was, for that same
+    reason.
     """
+    if isinstance(message, MeditateMessage):
+        await _dispatch_meditate(connection, session, world, message)
+        return
+
     event_name: str
     fields: dict[str, Any]
-    if isinstance(message, MeditateMessage):
-        event_name = "link_meditate_reported"
-        fields = {"actor": message.payload.actor, "floor": message.payload.floor}
-    elif isinstance(message, DownedMessage):
+    if isinstance(message, DownedMessage):
         event_name = "link_downed_reported"
         fields = {
             "actor": message.payload.actor,
@@ -305,6 +357,41 @@ async def _dispatch_report(
         }
     LOGGER.info(event_name, extra={**get_logging_context(), "world": world, **fields})
     await connection.send("ack", {"seq": connection.inbound_watermark})
+
+
+async def _dispatch_meditate(
+    connection: _Connection, session: SessionDep, world: str, message: MeditateMessage
+) -> None:
+    """Credit the meditation's calm and answer with the depth it bought (D-CALM, RFC 0006 A1).
+
+    The bound is consulted before any database work, so a frame it stops costs
+    one log line and an ack. The ack goes out either way and ahead of any
+    refresh, the shape the event branch already uses.
+
+    The growth frame is sent from here rather than through
+    ``link_service.mark_actor_growth_due``: a meditation's reply is immediate
+    and knows its own floor, while the owed-actor set carries no floor and would
+    have to grow one. It names the floor the player is standing on, which is the
+    only floor the game acts on a refresh for.
+    """
+    payload = message.payload
+    first = connection.claim_meditation(payload.actor, payload.floor)
+    LOGGER.info(
+        "link_meditate_reported",
+        extra={
+            **get_logging_context(),
+            "world": world,
+            "actor": payload.actor,
+            "floor": payload.floor,
+            "credited": first,
+        },
+    )
+    if first:
+        await credit_service.credit_meditation(session, payload)
+    await connection.send("ack", {"seq": connection.inbound_watermark})
+    if first:
+        await connection.send_actor_growth(session, payload.actor, payload.floor)
+    await connection.send_refreshes(session)
 
 
 async def _dispatch_offer(

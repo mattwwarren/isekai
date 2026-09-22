@@ -90,8 +90,8 @@ class MeditatePayload(ContractModel):
     """A player meditated at a checkpoint they had already recorded (#143, D-MEDITATE).
 
     Narrower than a death on purpose: nothing is attributed, so there is no
-    counterpart to ``killer``. The frame exists so a motif can one day watch for
-    a run that leans on meditation; the oracle acts on none of it today.
+    counterpart to ``killer``. Reported so the oracle can credit calm from it
+    (D-CALM); it feeds no motif.
     """
 
     actor: NonEmptyStr

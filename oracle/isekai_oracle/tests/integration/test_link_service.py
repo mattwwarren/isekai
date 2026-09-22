@@ -23,6 +23,7 @@ from sqlmodel import col
 from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.link_message import MeditatePayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import service as floor_service
@@ -481,6 +482,23 @@ def _in_transaction(session: AsyncSession) -> bool:
     (``stubs/sqlalchemy/ext/asyncio/__init__.pyi``), never declared this method.
     """
     return bool(cast(Any, session).in_transaction())
+
+
+class TestMeditationSessionHygiene:
+    """A meditation commits and leaves nothing idle in a transaction (RFC 0006 A1).
+
+    The link session is connection-lived, so a path that wrote without
+    committing would hold a Postgres transaction open for as long as the player
+    stayed connected.
+    """
+
+    @pytest.mark.asyncio
+    async def test_crediting_a_meditation_leaves_no_open_transaction(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        await credit_service.credit_meditation(session, MeditatePayload(actor=actor_factory(), floor=1, t_ms=0))
+
+        assert _in_transaction(session) is False
 
 
 async def _no_enqueue(_session: AsyncSession, _crossing: MotifCrossing) -> UUID:

@@ -1,4 +1,4 @@
-"""Per-actor vitality and resolve: the persisted side of RFC 0004 A2 (#185).
+"""Per-actor vital credit: the persisted side of RFC 0004 A2 (#185), widened since.
 
 One row per ``(actor, kind)``, the direct structural sibling of
 ``verb_proficiency``. A separate table rather than two more members on
@@ -32,11 +32,18 @@ class VitalKind(enum.StrEnum):
     It lives here rather than in a table of its own because it is credited on
     the same events, decayed by the same death (D-DEATH), and read back by the
     same gate -- three behaviours it would otherwise have to restate.
+
+    ``CALM`` is here for LUCK's reason and grows on nothing else's trigger: it
+    is credited by a ``meditate`` frame rather than by a pool movement, and it
+    feeds no pool and no attribute -- it sets how deep a meditation reaches
+    (D-CALM) and nothing more. What it does share is the decay and the read-back
+    gate, which is what earns it a row in this table.
     """
 
     VITALITY = "vitality"
     RESOLVE = "resolve"
     LUCK = "luck"
+    CALM = "calm"
 
 
 class VitalCreditBase(SQLModel):
@@ -51,7 +58,10 @@ class VitalCreditBase(SQLModel):
             # SQLAlchemy 1.4, so no CHECK pins the value set and a revision
             # widening it would have nothing to run. Switching to a native
             # enum, or turning create_constraint back on, is what would make
-            # the next member a schema change.
+            # the next member a schema change. The rendered VARCHAR is sized by
+            # the longest value the type was created with ("vitality", 8), so a
+            # member longer than that is the other thing that would need one --
+            # "luck" and "calm" both fit.
             #
             # values_callable, for the reason VerbProficiency.verb uses it: a
             # row read raw out of Postgres should speak the contract's own
