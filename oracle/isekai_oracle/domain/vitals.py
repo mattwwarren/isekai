@@ -33,10 +33,14 @@ Constants
 ``VITALS_DECAY_RATE``
     What share of a death's skill debt the body also pays (D-DEATH). Half: a
     death costs the tree more than it costs the flesh.
-``LUCK_CREDIT_PER_SURVIVED_ROLL``
-    Carries its own docstring below rather than an entry here, unlike its four
-    siblings: it is one of the five figures B6 (#192) mirrors, and that list is
-    only useful if each of the five is readable where it is defined.
+``CALM_BONUS_CAP``
+    How deep a fully-grown body meditates, over the base depth the game owns
+    (D-CALM). In points of exhaustion on D-EXHAUST's 0..100 scale.
+``LUCK_CREDIT_PER_SURVIVED_ROLL`` / ``CALM_CREDIT_PER_MEDITATION``
+    Carry their own docstrings below rather than entries here, unlike their
+    siblings: the first is one of the five figures B6 (#192) mirrors, and that
+    list is only useful if each of the five is readable where it is defined;
+    the second is the same kind of flat credit and is read the same way.
 
 The last two functions are where D-ATTR's ``con`` and ``lck`` are read.
 Deliberately here rather than in ``credit.attribute_means``: those four
@@ -65,6 +69,17 @@ HP_MAX_BONUS_CAP: float = 50.0
 WILL_MAX_BONUS_CAP: float = 50.0
 MANA_MAX_BONUS_CAP: float = 50.0
 
+CALM_BONUS_CAP: float = 100.0
+"""How much exhaustion a maximally calm body clears beyond the base depth (D-CALM).
+
+Unlike its three siblings the unit is not a pool ceiling but points of
+exhaustion on D-EXHAUST's 0..100 scale, the same scale the game's
+``ExhaustionComponent`` is built on. The base depth stays the game's to pick,
+so this is additive over it and never a total; 100 is chosen so that whatever
+base the game settles on, a fully-grown body's base plus bonus cannot fall
+short of a full clear. The game clamps.
+"""
+
 VITALS_DECAY_RATE: float = 0.5
 
 LUCK_CREDIT_PER_SURVIVED_ROLL: float = 1.0
@@ -74,6 +89,20 @@ Flat rather than deficit-weighted: the other two credit models price *how hard*
 the thing was, but a red roll already priced itself -- a deeper deficit bought
 worse odds, so surviving it is rarer rather than worth more. Mirrored by the
 game (#192) and tuned at hardening -- a D-SPLIT parity requirement.
+"""
+
+CALM_CREDIT_PER_MEDITATION: float = 5.0
+"""Weighted credit one credited meditation is worth (D-CALM).
+
+Flat for a stricter reason than luck's: a meditation has no difficulty band, no
+outcome and no duration to price, because D-CALM fixes that a body meditates
+deeper and never longer. So the x-axis here is a plain count of credited
+meditations, and the curve does the rest.
+
+Sized against ``credit.LOGISTIC_M``: at 1.0 a body would need about ninety
+credited meditations to reach the curve's midpoint, which no run reaches; at
+5.0 it needs about eighteen. A documented placeholder tuned at hardening, the
+same status ``LUCK_CREDIT_PER_SURVIVED_ROLL`` has.
 """
 
 
@@ -138,6 +167,17 @@ def mana_max_bonus(dex: float) -> float:
     ``credit.attribute_means``'s figure and asks nothing new of the ingest path.
     """
     return _bonus(dex, MANA_MAX_BONUS_CAP)
+
+
+def calm_bonus(calm_proficiency: float) -> float:
+    """Extra exhaustion a meditation clears, earned by having meditated before (D-CALM).
+
+    The same curve shape as the three pool bonuses, over a different base: the
+    game owns how deep an untrained body meditates, and this is what growth adds
+    to it. Zero at zero proficiency, so a body with no meditation history is
+    told nothing it could not have assumed.
+    """
+    return _bonus(calm_proficiency, CALM_BONUS_CAP)
 
 
 def vitals_decay_amount(skill_decay_amount: float) -> float:

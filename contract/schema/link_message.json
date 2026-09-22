@@ -124,7 +124,7 @@
       "additionalProperties": false
     },
     "meditate": {
-      "description": "A player meditated at a checkpoint on neutral ground (D-MEDITATE): their hp and mana are restored and their exhaustion is cleared. Narrower than `death` on purpose -- nothing is attributed, so there is no counterpart to `killer`. Reported so the oracle can watch for the shape of a run that leans on meditation; it acts on nothing here.",
+      "description": "A player meditated at a checkpoint on neutral ground (D-MEDITATE): their hp and mana are restored and their exhaustion is cleared. Narrower than `death` on purpose -- nothing is attributed, so there is no counterpart to `killer`. Reported so the oracle can credit calm from it (D-CALM); it feeds no motif.",
       "type": "object",
       "properties": {
         "actor": { "type": "string", "minLength": 1 },
