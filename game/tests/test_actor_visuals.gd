@@ -97,6 +97,41 @@ func test_enemy_squash_and_height_scale_compose() -> void:
 	)
 
 
+## The exhaustion tell is a reading of state and the hit flash is an overlay
+## saying "this landed" — the flash has to win outright, not blend with the
+## tint underneath it, or a heavily exhausted body would swallow its own hits.
+func test_exhaustion_tell_never_masks_the_hit_flash() -> void:
+	HitStop.reset()
+	var enemy := auto_free(TestSupport.make_enemy()) as EnemySquare
+	add_child(enemy)
+	enemy.set_physics_process(false)
+	enemy.exhaustion_component.current = 100.0
+	var body: ColorRect = enemy.get_node("VisualOffset/Body")
+
+	enemy.take_damage(10.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var flash := enemy.hit_feedback_component.body_flash_color()
+	(
+		assert_bool(enemy.exhaustion_tell_color(enemy.body_color()).is_equal_approx(flash))
+		. override_failure_message("a tell that already matched the flash would make this vacuous")
+		. is_false()
+	)
+	(
+		assert_bool(enemy.hit_feedback_component.is_body_flashing())
+		. override_failure_message("this case needs a flash that is actually open")
+		. is_true()
+	)
+	(
+		assert_that(body.color)
+		. override_failure_message("the exhaustion tell bled into the hit flash")
+		. is_equal(flash)
+	)
+	HitStop.reset()
+	DamageNumbers.clear()
+
+
 ## Every other test in this suite calls body_color()/_update_bars() directly, so
 ## none of them would catch a broken or unwired `_process()` itself — the exact
 ## failure mode (visuals silently not applied) that shipped past a green suite
