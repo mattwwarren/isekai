@@ -68,7 +68,10 @@ gh pr create --base main --head "$BRANCH" --title "<title>" --body "<body>"
 Use `--draft` if requested. `Closes #N` only when the PR genuinely completes
 the ticket; a partial step gets `Refs #N` so the issue survives the merge.
 
-## Step 4: Local-CI-gated merge (temporary — remove when #134 closes)
+## Step 4: Local-CI-gated hand-off (temporary — remove when #134 closes)
+
+The operator merges every PR in this repo; no agent runs `gh pr merge`, with
+or without `--auto`.
 
 This repository is private on a free plan, so GitHub rulesets and required
 status checks are unavailable. `gh pr merge --auto` would therefore merge the
@@ -107,23 +110,25 @@ git worktree remove ../ship-it-merge-check
 ```
 
 A failure in any of the four jobs (`oracle`, `viewer`, `scripts`, `game`)
-blocks the merge exactly the way a failing Actions check used to: stop and
-report the failing job by name; do not merge and do not retry the merge.
+blocks the hand-off exactly the way a failing Actions check used to: stop and
+report the failing job by name; do not paste a summary and do not retry past
+the failure.
 
 Once `ci-local.sh` is green on the merged tree, paste its summary line into
-the PR body (`gh pr edit --body`) before merging — the pasted line is the
-evidence a reviewer or a later worker has that the gate ran and held. Then:
-
-```bash
-gh pr merge --squash --delete-branch
-```
+the PR body (`gh pr edit --body`) — the pasted line is the evidence a
+reviewer or the operator has that the gate ran and held. That paste is
+ship-it's done state for this step: the PR stays open, ready for the
+operator's merge. Report back with the PR number, the gate summary line, and
+the exact command for the operator to run: `gh pr merge <n> --squash
+--delete-branch`.
 
 Headless callers (`--headless`) run this step exactly the same way. There is
-no `--no-wait` variant. A sentinel of `shipped` from this repo means the PR is
-merged, not merely opened.
+no `--no-wait` variant. A sentinel of `shipped` from this repo means the gate
+is green and the summary is posted, not that the PR is merged — merging is
+the operator's action, always reported as the next step, never taken here.
 
 **Revert marker (#134):** when #134 closes, restore
 `timeout 1800 gh pr checks --watch --fail-fast --interval 30` ahead of
-`gh pr merge --squash --delete-branch`, and drop the local merge-worktree
-procedure above. This whole step is scaffolding around the billing gate, not
-the intended long-term merge policy.
+the gate-summary paste, and drop the local merge-worktree procedure above. The
+operator-merge hand-off does not change: this step still stops at a green
+gate and a posted summary, never at `gh pr merge`.

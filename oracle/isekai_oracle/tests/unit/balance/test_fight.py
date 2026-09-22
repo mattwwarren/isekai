@@ -502,3 +502,96 @@ def test_the_next_red_failure_past_bodily_harms_checkpoint_does_draw_it() -> Non
 
     assert after.mana == start.mana
     assert after.player_hp == pytest.approx(start.player_hp - 50.0)
+
+
+# -- Golden roll-order pin (D-RED, D-EXHAUST, D-SPLIT) --------------------
+#
+# Unlike the tests above, which each pin one property of _attempt_red in isolation through
+# resolve_round, these three drive _attempt_red directly and pin the whole documented roll
+# order end to end: woozy onset, steeper-odds onset, the success/failure roll, then whichever
+# of dark energy (success branch) or bodily harm (failure branch) the outcome calls for. Twin
+# tests live in game/tests/test_red_roll.gd under the same header.
+
+
+def test_golden_red_attempt_pins_the_roll_order_on_failure() -> None:
+    # Draws: 0.05 woozy (fires) -> 0.05 steeper-odds (fires, chance 0.68 -> 0.48) -> 0.55
+    # success/failure roll (>= steepened 0.48 but < raw 0.68 -- fails only if steeper-odds'
+    # adjustment applied before this comparison; a reorder would flip this to a success) ->
+    # 0.05 bodily harm (fires, onset 0.5 at exhaustion 90 against its checkpoint 80).
+    start = state(mana=-40.0, exhaustion=90.0)
+    cost = ARENA.stats["verb.observe.cost"]
+
+    after, woozy = fight._attempt_red(start, ARENA, sequence(0.05, 0.05, 0.55, 0.05), verb=Verb.OBSERVE, cost=cost)
+
+    assert woozy is True
+    assert after.mana == start.mana
+    assert after.exhaustion == pytest.approx(90.0 + fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
+    assert after.player_hp == pytest.approx(start.player_hp - 40.0)
+    assert after.observed is False
+
+
+def test_golden_red_attempt_pins_the_roll_order_on_success() -> None:
+    # Draws: 0.05 woozy (fires) -> 0.05 steeper-odds (fires, chance 0.68 -> 0.48) -> 0.05
+    # success/failure roll (< 0.48, succeeds) -> 0.05 dark energy onset (fires, certain at
+    # exhaustion 90 past its checkpoint 60) -> 0.99 backfire sub-roll (>= 0.25, bonus branch,
+    # not backfire) -> 0.0 strike-hit roll (hits). Verb.STRIKE so the power bonus is
+    # observable via enemy_hp.
+    start = state(mana=-40.0, exhaustion=90.0)
+    cost = ARENA.stats["verb.strike.cost"]
+
+    after, woozy = fight._attempt_red(
+        start, ARENA, sequence(0.05, 0.05, 0.05, 0.05, 0.99, 0.0), verb=Verb.STRIKE, cost=cost
+    )
+
+    assert woozy is True
+    assert after.mana == pytest.approx(start.mana - cost)
+    assert after.enemy_hp == pytest.approx(
+        start.enemy_hp - ARENA.stats["verb.strike.power"] * fight.DARK_ENERGY_POWER_MULTIPLIER
+    )
+    assert after.backlash_rounds == 0
+
+
+def test_golden_red_attempt_pins_the_roll_order_against_a_woozy_steeper_odds_swap() -> None:
+    # Distinct from the exhaustion=90.0 scenarios above: there, woozy and steeper-odds are both
+    # already certain, so a positional swap between their draws produces no observable difference.
+    # Here exhaustion sits half way up steeper-odds' own ramp (checkpoint 40.0, certainty at 60.0)
+    # while woozy (checkpoint 20.0, certainty at 40.0) is already certain -- WOOZY_DRAW=0.9 and
+    # STEEPER_ODDS_DRAW=0.05 are chosen so that swapping which draw feeds which check flips
+    # steeper-odds from firing to not firing, which the discriminating success/failure roll
+    # (0.55, strictly between the steepened 0.48 and raw 0.68 chance) turns into an observable
+    # success/failure flip.
+    woozy_draw = 0.9
+    steeper_odds_draw = 0.05
+    discriminating_draw = 0.55
+
+    start = state(mana=-40.0, exhaustion=50.0)
+    cost = ARENA.stats["verb.observe.cost"]
+
+    # Proved here rather than only asserted in the comment above: a swap that left the
+    # outcome unchanged either way would make this test pass for the wrong reason.
+    assert steeper_odds_draw < 0.5 <= woozy_draw
+    raw_chance = fight.red_chance(
+        fight._deficit_pct(start.mana, ARENA.stats["resource.mana.max"]),
+        attribute=fight.governing_attribute_value(Verb.OBSERVE, ARENA.attributes),
+        luck=ARENA.attributes["lck"],
+    )
+    steepened_chance = max(fight.PROBABILITY_FLOOR, raw_chance - fight.STEEPER_ODDS_PENALTY)
+    assert steepened_chance < discriminating_draw < raw_chance
+
+    after, woozy = fight._attempt_red(
+        start,
+        ARENA,
+        sequence(woozy_draw, steeper_odds_draw, discriminating_draw),
+        verb=Verb.OBSERVE,
+        cost=cost,
+    )
+
+    assert woozy is True
+    # Steeper-odds' effect on chance must apply before the success roll: if the woozy/steeper-odds
+    # draws were swapped, 0.55 would beat the raw 0.68 chance and this attempt would succeed instead.
+    assert after.mana == start.mana
+    assert after.exhaustion == pytest.approx(50.0 + fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
+    assert after.observed is False
+    # Bodily harm's checkpoint (80.0) is unreached at exhaustion 50.0, so no 4th draw is consumed
+    # and no HP moves regardless of outcome.
+    assert after.player_hp == start.player_hp
