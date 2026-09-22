@@ -194,6 +194,19 @@ func test_meditating_emits_a_meditate_link_payload() -> void:
 	assert_array(ContractLoader.validate("link_message", frame)).is_empty()
 
 
+## RFC 0006 A3: the frame says how much exhaustion the meditation cleared and
+## how much remained, so a later reader can tell a full clear from a partial one.
+## Today every meditation is a full clear, so nothing remains.
+func test_meditating_reports_how_much_exhaustion_was_cleared_and_what_remained() -> void:
+	_hurt(_player)
+
+	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
+
+	var payload: Dictionary = _meditations[0]
+	assert_float(float(payload["exhaustion_cleared"])).is_equal(HURT_EXHAUSTION)
+	assert_float(float(payload["exhaustion_residue"])).is_equal(0.0)
+
+
 func test_a_meditate_frame_missing_its_actor_is_refused() -> void:
 	var frame := {"type": "meditate", "seq": 4, "payload": {"floor": 0, "t_ms": 10}}
 

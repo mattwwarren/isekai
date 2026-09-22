@@ -123,7 +123,17 @@ func test_a_submitted_meditation_reaches_the_link_buffer() -> void:
 	_connect()
 
 	(
-		assert_bool(EventSink.submit_meditate({"actor": "player:1", "floor": 2, "t_ms": 9000}))
+		assert_bool(
+			EventSink.submit_meditate(
+				{
+					"actor": "player:1",
+					"floor": 2,
+					"t_ms": 9000,
+					"exhaustion_cleared": 42.0,
+					"exhaustion_residue": 0.0,
+				}
+			)
+		)
 		. is_true()
 	)
 

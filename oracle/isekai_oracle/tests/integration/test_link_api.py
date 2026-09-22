@@ -174,9 +174,31 @@ def _social_frame(seq: int, actor: str, target: str, will_pct: float, t_ms: int)
     return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
 
 
-def _meditate_frame(seq: int, actor: str, floor: int, t_ms: int) -> dict[str, Any]:
-    """Every field required, so a test cannot reuse one frame's ``(actor, floor)`` by accident."""
-    return {"type": "meditate", "seq": seq, "payload": {"actor": actor, "floor": floor, "t_ms": t_ms}}
+def _meditate_frame(
+    seq: int,
+    actor: str,
+    floor: int,
+    t_ms: int,
+    *,
+    exhaustion_cleared: float = 10.0,
+    exhaustion_residue: float = 0.0,
+) -> dict[str, Any]:
+    """``(actor, floor)`` required, so a test cannot reuse one frame's pair by accident.
+
+    The two exhaustion figures default: no test here reads them except the
+    logged-frame table, which is driven from the golden fixture instead.
+    """
+    return {
+        "type": "meditate",
+        "seq": seq,
+        "payload": {
+            "actor": actor,
+            "floor": floor,
+            "t_ms": t_ms,
+            "exhaustion_cleared": exhaustion_cleared,
+            "exhaustion_residue": exhaustion_residue,
+        },
+    }
 
 
 def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -638,10 +660,14 @@ class TestDownedFrames:
     the log line is asserted field by field rather than by substring.
     """
 
-    NUMERIC_FIELDS: ClassVar[set[str]] = {"floor", "hp_max", "cost"}
+    NUMERIC_FIELDS: ClassVar[set[str]] = {"floor", "hp_max", "cost", "exhaustion_cleared", "exhaustion_residue"}
     PLAIN_STRING_FIELDS: ClassVar[set[str]] = {"option", "outcome"}
     LOGGED_FRAMES: ClassVar[list[tuple[str, str, tuple[str, ...]]]] = [
-        ("14_meditate.json", "link_meditate_reported", ("actor", "floor")),
+        (
+            "14_meditate.json",
+            "link_meditate_reported",
+            ("actor", "floor", "exhaustion_cleared", "exhaustion_residue"),
+        ),
         ("23_downed.json", "link_downed_reported", ("actor", "floor", "downed_by", "hp_max")),
         (
             "25_panel_struggle.json",
