@@ -1,0 +1,539 @@
+extends GdUnitTestSuite
+
+# D-ORDER as B6 builds it (#262): the authority keeps one turn queue for every
+# player in a fight, by the same rule that governs one. A second player is
+# another body with decisions, not a second clock, so entering a fight waits its
+# turn rather than taking it, and the order rotates round-robin. On their own
+# turn a living player may spend it standing up a downed ally whose call-out
+# went unanswered (D-DOWNED, D-EMBER).
+
+## Far past any fixture's `hp_max`, so a down lands in one blow with room left
+## on the ceiling for the panel's spends.
+const _ROOMY_CEILING := 1000.0
+## Inside strike reach of a player standing at its fight's origin.
+const _ENEMY_OFFSET := Vector2(40.0, 0.0)
+## Well past observe's reach, so each player's hostile is its own fight and
+## each tell is scoped to one body.
+const _FIGHT_SPACING := Vector2(2000.0, 0.0)
+## Where the loopback's remote body stands, one fight's width from the host.
+const _REMOTE_AT := Vector2(2000.0, 0.0)
+const _POSITION_EPSILON := 1.0
+
+var _arena: Arena
+var _panel_frames: Array = []
+var _enemies: Dictionary = {}
+
+
+func before_test() -> void:
+	EventSink.clear()
+	DamageNumbers.clear()
+	_panel_frames = []
+	_enemies = {}
+	EventSink.panel_resolved_submitted.connect(_record_panel)
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	_arena.turn_controller.enabled = true
+
+
+func after_test() -> void:
+	EventSink.panel_resolved_submitted.disconnect(_record_panel)
+	EventSink.clear()
+	DamageNumbers.clear()
+	TestSupport.assert_input_flag_clear(self)
+
+
+## The regression itself: before B6, whichever player polled `is_player_turn`
+## last restarted the battle around itself, so a second player's own poll
+## stole the turn and wiped the first player's prepared tell.
+func test_a_second_player_entering_combat_waits_its_turn_instead_of_stealing_it() -> void:
+	var a := _player_in_own_fight("player:a", 0)
+	var b := _player_in_own_fight("player:b", 1)
+	var turns := _arena.turn_controller
+
+	assert_bool(turns.is_player_turn(a)).is_true()
+	assert_int(turns.turn_index).is_equal(1)
+	assert_int(turns.pending_attack_count(a)).is_equal(1)
+
+	(
+		assert_bool(turns.is_player_turn(b))
+		. override_failure_message("a second player's poll took the turn from the first")
+		. is_false()
+	)
+	assert_int(turns.turn_index).is_equal(1)
+	assert_int(turns.pending_attack_count(a)).is_equal(1)
+	assert_bool(turns.is_player_turn(a)).is_true()
+	assert_bool(turns.can_player_act(b)).is_false()
+	assert_dict(b.verb_controller.resolve("observe", {"target": _enemies[b]})).is_empty()
+
+
+## Round-robin, not a one-shot swap: three full rounds, each decision handing
+## the turn to the other player and advancing the one shared clock.
+func test_two_players_in_one_fight_alternate_turns_in_a_stable_order() -> void:
+	var a := _player_in_own_fight("player:a", 0)
+	var b := _player_in_own_fight("player:b", 1)
+	var turns := _arena.turn_controller
+	assert_bool(turns.is_player_turn(a)).is_true()
+	assert_bool(turns.is_player_turn(b)).is_false()
+
+	for round_number: int in 3:
+		a.verb_controller.resolve("observe", {"target": _enemies[a]})
+		assert_int(turns.turn_index).is_equal(2 + round_number * 2)
+		(
+			assert_bool(turns.is_player_turn(b))
+			. override_failure_message(
+				"round %d: A's decision did not hand B the turn" % round_number
+			)
+			. is_true()
+		)
+		assert_bool(turns.is_player_turn(a)).is_false()
+
+		b.verb_controller.resolve("observe", {"target": _enemies[b]})
+		assert_int(turns.turn_index).is_equal(3 + round_number * 2)
+		(
+			assert_bool(turns.is_player_turn(a))
+			. override_failure_message(
+				"round %d: B's decision did not hand A the turn" % round_number
+			)
+			. is_true()
+		)
+		assert_bool(turns.is_player_turn(b)).is_false()
+
+
+## One player's fight ending is not everyone's: the leaver drops out of the
+## queue, the next player's turn opens where the clock stood, and the fight
+## goes on counting rather than restarting at turn one.
+func test_a_player_leaving_combat_mid_queue_does_not_end_the_other_players_battle() -> void:
+	var a := _player_in_own_fight("player:a", 0)
+	var b := _player_in_own_fight("player:b", 1)
+	var turns := _arena.turn_controller
+	assert_bool(turns.is_player_turn(a)).is_true()
+	assert_bool(turns.is_player_turn(b)).is_false()
+	a.verb_controller.resolve("observe", {"target": _enemies[a]})
+	b.verb_controller.resolve("observe", {"target": _enemies[b]})
+	assert_int(turns.turn_index).is_equal(3)
+	assert_bool(turns.is_player_turn(a)).is_true()
+
+	# A's only opponent falls while A holds the turn: A is no longer in a fight.
+	var gone: EnemySquare = _enemies[a]
+	gone.hp = 0.0
+	turns._physics_process(0.0)
+
+	(
+		assert_bool(turns._battle_started)
+		. override_failure_message("A leaving ended B's battle too")
+		. is_true()
+	)
+	assert_int(turns.turn_index).is_equal(3)
+	assert_bool(turns.is_player_turn(b)).is_true()
+	assert_int(turns.pending_attack_count(b)).is_equal(1)
+	assert_bool(gone.has_pending_turn_attack()).is_false()
+
+	b.verb_controller.resolve("observe", {"target": _enemies[b]})
+
+	assert_bool(turns._battle_started).is_true()
+	assert_int(turns.turn_index).is_equal(4)
+	assert_bool(turns.is_player_turn(b)).is_true()
+
+
+## Acceptance criterion 3: one player is a queue of one, and a fight of one reads
+## exactly as it did before the queue — the same tell on entry, the same
+## answer-then-response on a decision.
+func test_a_single_player_fight_is_unchanged() -> void:
+	var solo := _player_in_own_fight("player:solo", 0)
+	var enemy: EnemySquare = _enemies[solo]
+	var turns := _arena.turn_controller
+
+	assert_bool(turns.is_player_turn(solo)).is_true()
+	assert_int(turns.turn_index).is_equal(1)
+	assert_int(turns.pending_attack_count(solo)).is_equal(1)
+	assert_bool(enemy.has_pending_turn_attack()).is_true()
+	assert_int(enemy.state).is_equal(EnemySquare.State.TELEGRAPH)
+	assert_float(enemy.telegraph_progress()).is_equal_approx(0.0, 0.001)
+
+	var before_hp := solo.hp
+	solo.verb_controller.resolve("dodge", {})
+
+	(
+		assert_float(solo.hp)
+		. override_failure_message("a turn dodge should answer the already-visible strike")
+		. is_equal_approx(before_hp, 0.001)
+	)
+	assert_int(turns.turn_index).is_equal(2)
+	assert_int(turns.pending_attack_count(solo)).is_equal(1)
+	assert_array(EventSink.events()).has_size(2)
+	assert_str(EventSink.events()[0]["verb"]).is_equal("dodge")
+	assert_str(EventSink.events()[1]["verb"]).is_equal("strike")
+
+
+## The living answer: a downed ally's call-out that no ember paid for stays
+## open, and a living player standing it up spends their own turn on it. The
+## frame is the same `panel_resolved` shape B2 reports, as a success costing
+## nothing — the downed body already paid when it called.
+func test_a_living_player_can_spend_a_turn_answering_a_downed_allys_call_out() -> void:
+	var a := _called_out_ally()
+	var b: PlayerActor = _arena.actor_for_id("player:b")
+	var c: PlayerActor = _arena.actor_for_id("player:c")
+	var turns := _arena.turn_controller
+	var turn := turns.turn_index
+	var frames_before := _panel_frames.size()
+
+	_ask_as(b)
+	turns.request_answer_call_out(b.actor_id, a.actor_id)
+
+	assert_bool(a.is_downed).is_false()
+	assert_bool(a.awaiting_call_out).is_false()
+	assert_str(a.downed_by).is_empty()
+	assert_int(a.downed_at_turn).is_equal(-1)
+	assert_float(a.hp).is_equal_approx(
+		minf(a.downed_panel_params.call_out_stand_hp, a.hp_max), 0.001
+	)
+	assert_int(_arena.run_state.embers).is_equal(0)
+	assert_int(_panel_frames.size()).is_equal(frames_before + 1)
+	var frame: Dictionary = _panel_frames[-1]
+	assert_str(str(frame["actor"])).is_equal(a.actor_id)
+	assert_str(str(frame["option"])).is_equal(DownedResolver.CALL_OUT)
+	assert_str(str(frame["outcome"])).is_equal(DownedResolver.SUCCESS)
+	assert_float(float(frame["cost"])).is_equal_approx(0.0, 0.001)
+	assert_float(float(frame["hp_max"])).is_equal_approx(a.hp_max, 0.001)
+	assert_array(ContractLoader.validate("panel_resolved", frame)).is_empty()
+
+	(
+		assert_int(turns.turn_index)
+		. override_failure_message("answering a call-out did not spend the responder's turn")
+		. is_equal(turn + 1)
+	)
+	assert_bool(turns.is_player_turn(c)).is_true()
+	assert_bool(turns.is_player_turn(b)).is_false()
+
+
+## Only on the responder's own turn, and only for the responder's own body —
+## the same no-op-without-a-latch shape `request_downed_action` has.
+func test_answering_a_call_out_is_a_no_op_off_the_responders_own_turn() -> void:
+	var a := _called_out_ally()
+	var b: PlayerActor = _arena.actor_for_id("player:b")
+	var c: PlayerActor = _arena.actor_for_id("player:c")
+	var turns := _arena.turn_controller
+	var turn := turns.turn_index
+	var frames_before := _panel_frames.size()
+
+	# C is in the fight and queued, but it is B's turn.
+	_ask_as(c)
+	turns.request_answer_call_out(c.actor_id, a.actor_id)
+	# B's peer naming C's body is not C asking.
+	_ask_as(b)
+	turns.request_answer_call_out(c.actor_id, a.actor_id)
+
+	assert_bool(a.is_downed).is_true()
+	assert_bool(a.awaiting_call_out).is_true()
+	assert_int(_panel_frames.size()).is_equal(frames_before)
+	assert_int(turns.turn_index).is_equal(turn)
+	assert_bool(turns.is_player_turn(b)).is_true()
+
+
+## A living player cannot stand up any downed body for free — only one that
+## asked, and whose ask is still open.
+func test_answering_with_no_open_call_out_is_a_no_op() -> void:
+	var b := _player_in_own_fight("player:b", 1)
+	var c := _player_in_own_fight("player:c", 2)
+	var a := _lone_player("player:a", -_FIGHT_SPACING)
+	var turns := _arena.turn_controller
+	assert_bool(turns.is_player_turn(b)).is_true()
+	assert_bool(turns.is_player_turn(c)).is_false()
+	TestSupport.down_player(self, a, _ROOMY_CEILING)
+	assert_bool(a.awaiting_call_out).is_false()
+	var turn := turns.turn_index
+
+	_ask_as(b)
+	turns.request_answer_call_out(b.actor_id, a.actor_id)
+	turns.request_answer_call_out(b.actor_id, c.actor_id)
+
+	assert_bool(a.is_downed).is_true()
+	assert_bool(c.is_downed).is_false()
+	assert_array(_panel_frames).is_empty()
+	assert_int(turns.turn_index).is_equal(turn)
+	assert_bool(turns.is_player_turn(b)).is_true()
+
+
+## D-INPUT: the number key, the action panel's button, and the touch button ask
+## the same resolver with no rule of their own, and each is offered only while a
+## call-out is open.
+func test_keyboard_panel_and_touch_answer_through_the_same_request() -> void:
+	var a := _called_out_ally()
+	var b: PlayerActor = _arena.actor_for_id("player:b")
+	var c: PlayerActor = _arena.actor_for_id("player:c")
+	var turns := _arena.turn_controller
+	var menu: BattleActionMenu = auto_free(BattleActionMenu.new())
+	menu.arena = _arena
+	menu.player = b
+	add_child(menu)
+	var controls: TouchControls = auto_free(TouchControls.new())
+	add_child(controls)
+	controls.size = Vector2(1152.0, 648.0)
+	controls.player = b
+
+	for surface: String in ["the number key", "the panel button", "the touch button"]:
+		if not a.is_downed:
+			TestSupport.down_player(self, a, _ROOMY_CEILING)
+			_ask_as(a)
+			turns.request_downed_action(a.actor_id, DownedResolver.CALL_OUT)
+		_ask_as(b)
+		assert_bool(turns.is_player_turn(b)).is_true()
+		menu._process(0.0)
+		assert_bool(menu._buttons[BattleActionMenu.ANSWER_ACTION].visible).is_true()
+		assert_array(controls.visible_button_actions()).contains([TouchControls.ANSWER_ACTION])
+		var before := _panel_frames.size()
+
+		match surface:
+			"the number key":
+				var key := InputEventKey.new()
+				key.pressed = true
+				key.physical_keycode = KEY_6
+				menu._unhandled_input(key)
+			"the panel button":
+				menu._buttons[BattleActionMenu.ANSWER_ACTION].pressed.emit()
+			"the touch button":
+				var touch := InputEventScreenTouch.new()
+				touch.index = 0
+				touch.position = controls.button_center(TouchControls.ANSWER_ACTION)
+				touch.pressed = true
+				get_viewport().push_input(touch)
+				touch.pressed = false
+				get_viewport().push_input(touch)
+
+		(
+			assert_bool(
+				(
+					_panel_frames.size() == before + 1
+					and str(_panel_frames[-1]["option"]) == DownedResolver.CALL_OUT
+					and not a.is_downed
+				)
+			)
+			. override_failure_message("%s did not answer the call-out exactly once" % surface)
+			. is_true()
+		)
+		menu.refresh()
+		assert_bool(menu._buttons[BattleActionMenu.ANSWER_ACTION].visible).is_false()
+		assert_array(controls.visible_button_actions()).not_contains([TouchControls.ANSWER_ACTION])
+		# C's decision hands the turn back to B for the next surface.
+		c.verb_controller.resolve("observe", {"target": _enemies[c]})
+
+
+## An ask belongs to the downing it was made in: a body that called out, stood
+## back up on its own, and went down again has asked nobody this time.
+func test_a_call_out_left_open_does_not_carry_into_the_next_downing() -> void:
+	var a := _called_out_ally()
+	var b: PlayerActor = _arena.actor_for_id("player:b")
+	var turns := _arena.turn_controller
+	a.downed_panel_params.struggle_chance = 1.0
+	turns.request_downed_action(a.actor_id, DownedResolver.STRUGGLE)
+	assert_bool(a.is_downed).is_false()
+	TestSupport.down_player(self, a, _ROOMY_CEILING)
+	var turn := turns.turn_index
+	var frames_before := _panel_frames.size()
+
+	assert_bool(a.awaiting_call_out).is_false()
+	_ask_as(b)
+	turns.request_answer_call_out(b.actor_id, a.actor_id)
+
+	assert_bool(a.is_downed).is_true()
+	assert_int(_panel_frames.size()).is_equal(frames_before)
+	assert_int(turns.turn_index).is_equal(turn)
+
+
+## "Every peer agrees" as D-AUTH makes it true: the authority alone owns the
+## order, and what each decision did to each body replicates to every peer.
+## The host decides locally; the remote body's decisions and its answer to the
+## host's call-out come in as genuine RPCs, so the server resolves each sender
+## from the network rather than from a locally-assumed peer id.
+func test_two_players_across_a_real_loopback_agree_on_the_order_and_its_effects() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var spawned := await net.spawn_client_owned_player()
+	var client_remote := spawned as PlayerActor
+	assert_object(client_remote).is_not_null()
+	if client_remote == null:
+		net.teardown()
+		return
+	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
+	var server_host := net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
+	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(1) != null)
+	var client_host := net.client_arena.actor_for_peer(1)
+	assert_object(server_remote).is_not_null()
+	assert_object(client_host).is_not_null()
+	if server_remote == null or client_host == null:
+		net.teardown()
+		return
+
+	var turns := net.server_arena.turn_controller
+	turns.enabled = true
+	net.server_arena.run_state.embers = 0
+	server_host.global_position = Vector2.ZERO
+	# The remote body's position is its own client's to predict (D-AUTH).
+	client_remote.position = _REMOTE_AT
+	await net.pump_until(
+		func() -> bool:
+			return server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
+	)
+	for at: Vector2 in [Vector2.ZERO, _REMOTE_AT]:
+		var enemy := TestSupport.add_enemy_to_arena(
+			net.server_arena, "enemy:at-%d" % int(at.x), at + _ENEMY_OFFSET
+		)
+		enemy.set_physics_process(false)
+
+	assert_bool(turns.is_player_turn(server_host)).is_true()
+	assert_bool(turns.is_player_turn(server_remote)).is_false()
+	assert_int(turns.turn_index).is_equal(1)
+
+	turns.request_player_move(server_host.actor_id)
+	assert_int(turns.turn_index).is_equal(2)
+	assert_bool(turns.is_player_turn(server_remote)).is_true()
+	assert_bool(turns.is_player_turn(server_host)).is_false()
+
+	net.client_arena.turn_controller.request_player_move.rpc_id(1, server_remote.actor_id)
+	await net.pump_until(func() -> bool: return turns.turn_index == 3)
+	assert_int(turns.turn_index).is_equal(3)
+	assert_bool(turns.is_player_turn(server_host)).is_true()
+	assert_bool(turns.is_player_turn(server_remote)).is_false()
+	(
+		assert_bool(server_host.hp < server_host.hp_max and server_remote.hp < server_remote.hp_max)
+		. override_failure_message("each fight's tell should have landed after its own decision")
+		. is_true()
+	)
+
+	# The host goes down and calls out with no ember to pay; the open call-out
+	# reaches the remote peer, and the host drops out of the order.
+	TestSupport.down_player(self, server_host, _ROOMY_CEILING)
+	turns.request_downed_action(server_host.actor_id, DownedResolver.CALL_OUT)
+	assert_bool(server_host.awaiting_call_out).is_true()
+	await net.pump_until(
+		func() -> bool: return client_host.is_downed and client_host.awaiting_call_out
+	)
+	assert_bool(client_host.awaiting_call_out).is_true()
+	await net.pump_until(func() -> bool: return turns._turn_player == server_remote)
+	assert_bool(turns.is_player_turn(server_remote)).is_true()
+
+	net.client_arena.turn_controller.request_answer_call_out.rpc_id(
+		1, server_remote.actor_id, server_host.actor_id
+	)
+	await net.pump_until(func() -> bool: return not client_host.is_downed)
+	assert_bool(server_host.is_downed).is_false()
+	assert_bool(server_host.awaiting_call_out).is_false()
+	assert_int(turns.turn_index).is_equal(4)
+
+	await net.pump_until(
+		func() -> bool:
+			return (
+				_bodies_agree(server_host, client_host)
+				and _bodies_agree(server_remote, client_remote)
+			)
+	)
+	for pair: Array in [[server_host, client_host], [server_remote, client_remote]]:
+		var server_body: PlayerActor = pair[0]
+		var client_body: PlayerActor = pair[1]
+		assert_float(client_body.hp).is_equal_approx(server_body.hp, 0.001)
+		assert_bool(client_body.is_downed).is_equal(server_body.is_downed)
+		assert_bool(client_body.awaiting_call_out).is_equal(server_body.awaiting_call_out)
+		assert_vector(client_body.global_position).is_equal_approx(
+			server_body.global_position, Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
+		)
+
+	net.teardown()
+
+
+## Escape disengages only the escaping body: the fight the others are still in
+## goes on, and the next queued player's turn opens without the clock restarting.
+func test_escaping_while_downed_removes_only_that_player_from_the_queue() -> void:
+	var a := _player_in_own_fight("player:a", 0)
+	var b := _player_in_own_fight("player:b", 1)
+	var turns := _arena.turn_controller
+	turns.begin_battle(a)
+	assert_bool(turns.is_player_turn(b)).is_false()
+	var turn := turns.turn_index
+	a.downed_panel_params.escape_chance = 1.0
+	TestSupport.down_player(self, a, _ROOMY_CEILING)
+
+	_ask_as(a)
+	turns.request_downed_action(a.actor_id, DownedResolver.ESCAPE)
+
+	var frame: Dictionary = _panel_frames[-1]
+	assert_str(str(frame["actor"])).is_equal(a.actor_id)
+	assert_str(str(frame["option"])).is_equal(DownedResolver.ESCAPE)
+	assert_str(str(frame["outcome"])).is_equal(DownedResolver.SUCCESS)
+	assert_bool(a.is_downed).is_true()
+	(
+		assert_bool(turns._battle_started)
+		. override_failure_message("one player's escape ended the fight B is still in")
+		. is_true()
+	)
+	assert_bool(turns._turn_queue.has(a)).is_false()
+	assert_bool(turns.is_player_turn(b)).is_true()
+	assert_int(turns.turn_index).is_equal(turn)
+	assert_int(turns.pending_attack_count(b)).is_equal(1)
+
+
+## A player standing at fight `slot`, with its own hostile inside strike reach.
+func _player_in_own_fight(actor_id: String, slot: int) -> PlayerActor:
+	var at := _FIGHT_SPACING * float(slot)
+	var player := _lone_player(actor_id, at)
+	var enemy: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:%s" % actor_id, at + _ENEMY_OFFSET)
+	)
+	_enemies[player] = enemy
+	return player
+
+
+func _lone_player(actor_id: String, at: Vector2) -> PlayerActor:
+	var player: PlayerActor = auto_free(TestSupport.make_player(actor_id))
+	_arena.actors.add_child(player, true)
+	player.global_position = at
+	return player
+
+
+## B and C queued in that order, B's turn open, and A — out of any fight — downed
+## with a call-out no ember could pay for, so it stays open for a living answer.
+func _called_out_ally() -> PlayerActor:
+	var b := _player_in_own_fight("player:b", 1)
+	var c := _player_in_own_fight("player:c", 2)
+	var a := _lone_player("player:a", -_FIGHT_SPACING)
+	var turns := _arena.turn_controller
+	assert_bool(turns.is_player_turn(b)).is_true()
+	assert_bool(turns.is_player_turn(c)).is_false()
+	_arena.run_state.embers = 0
+	TestSupport.down_player(self, a, _ROOMY_CEILING)
+	_ask_as(a)
+	turns.request_downed_action(a.actor_id, DownedResolver.CALL_OUT)
+	assert_str(str(_panel_frames[-1]["outcome"])).is_equal(DownedResolver.FAIL)
+	assert_bool(a.is_downed).is_true()
+	assert_bool(a.awaiting_call_out).is_true()
+	return a
+
+
+## A local-only arena has one peer, so every request arrives from peer 1 and the
+## authority resolves the asker as `actor_for_peer(1)`. This hands peer 1 to the
+## asking body and a distinct peer to every other, the way a real session's
+## sender id would name exactly one of them.
+func _ask_as(body: PlayerActor) -> void:
+	var next_peer := 2
+	for child in _arena.actors.get_children():
+		if not child is PlayerActor:
+			continue
+		var player := child as PlayerActor
+		if player == body:
+			player.owner_peer_id = 1
+		else:
+			player.owner_peer_id = next_peer
+			next_peer += 1
+
+
+func _bodies_agree(server_body: PlayerActor, client_body: PlayerActor) -> bool:
+	return (
+		is_equal_approx(server_body.hp, client_body.hp)
+		and server_body.is_downed == client_body.is_downed
+		and server_body.awaiting_call_out == client_body.awaiting_call_out
+		and (
+			server_body.global_position.distance_to(client_body.global_position) < _POSITION_EPSILON
+		)
+	)
+
+
+func _record_panel(payload: Dictionary) -> void:
+	_panel_frames.append(payload)

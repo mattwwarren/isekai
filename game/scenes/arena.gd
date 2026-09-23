@@ -875,6 +875,8 @@ func despawn_player(peer_id: int) -> void:
 		# Clear the turn controller before queue_free invalidates its typed active
 		# player reference. This is especially important when a disconnect lands
 		# during the server's enemy-response phase.
+		# Full-reset-on-disconnect is deliberate scope for this ticket (#262); only
+		# dropping the disconnecting player's queue slot is deferred to #305.
 		turn_controller._end_battle()
 		run_state._forget_origin_for(player)
 		game_over._dying_players.erase(player)

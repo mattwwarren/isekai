@@ -102,6 +102,26 @@ static func fall_through_downed(arena: Arena) -> void:
 	arena.on_turn_consumed()
 
 
+## Stands `player` up clean at `ceiling` and downs it with one blow from
+## `killer_id`, so a case starts from the same entry into the downed panel
+## (D-DOWNED) whichever suite it lives in. The default blow is far past any
+## fixture's ceiling, so a single call is always the emptying one. Takes the
+## calling suite for the reason `assert_color` does: the assertion methods are
+## instance methods on `GdUnitTestSuite`, which this class does not extend.
+static func down_player(
+	suite: GdUnitTestSuite,
+	player: PlayerActor,
+	ceiling: float,
+	killer_id: String = "enemy:downer",
+	killing_blow: float = 1.0e6,
+) -> void:
+	player.is_downed = false
+	player.hp_max = ceiling
+	player.hp = ceiling
+	player.take_damage(killing_blow, killer_id)
+	suite.assert_bool(player.is_downed).is_true()
+
+
 static func make_npc(actor_id: String = "npc:test") -> NPCSquare:
 	var npc: NPCSquare = load(NPC_SCENE).instantiate()
 	npc.actor_id = actor_id

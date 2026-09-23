@@ -56,7 +56,7 @@ func test_a_players_every_option_spends_and_emits_a_contract_valid_frame() -> vo
 	assert_str(_player.persona_id).is_empty()
 	var params := _player.downed_panel_params
 	for option: String in DownedResolver.OPTIONS:
-		_fresh_down(_ROOMY_CEILING)
+		TestSupport.down_player(self, _player, _ROOMY_CEILING)
 		var cost := DownedResolver.cost_for(option, params)
 		var before := _panel_frames.size()
 
@@ -83,12 +83,12 @@ func test_a_players_every_option_spends_and_emits_a_contract_valid_frame() -> vo
 		assert_array(ContractLoader.validate("link_message", wrapped)).is_empty()
 
 
-## B2 has no answerer for a call-out: nobody living takes a turn for it until
-## D-ORDER lands. With no ember in the run either (D-EMBER), it still spends
-## without landing.
+## A body alone has no living answerer for a call-out (a living ally answers on
+## their own turn under D-ORDER; `test_turn_order_multiplayer.gd` pins that).
+## With no ember in the run either (D-EMBER), it still spends without landing.
 func test_call_out_always_fails_and_still_spends() -> void:
 	assert_int(_arena.run_state.embers).is_equal(0)
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 	var cost := DownedResolver.cost_for("call_out", _player.downed_panel_params)
 
 	for _attempt: int in 5:
@@ -126,7 +126,7 @@ func test_the_resolver_call_out_lands_only_when_an_ember_pays_and_draws_no_rando
 ## from `embers`.
 func test_call_out_with_no_ember_resolves_as_a_refusal_not_a_hang() -> void:
 	_arena.run_state.embers = 0
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
 
@@ -139,7 +139,7 @@ func test_call_out_with_no_ember_resolves_as_a_refusal_not_a_hang() -> void:
 ## spent from the run's shared ledger.
 func test_call_out_with_an_ember_available_restores_the_body_and_spends_the_ember() -> void:
 	_arena.run_state.embers = 1
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
 
@@ -158,7 +158,7 @@ func test_call_out_ember_spend_reports_which_figure_paid() -> void:
 		payers.append({"actor_id": actor_id, "floor": floor, "payer": payer})
 	_arena.run_state.ember_spent.connect(reported)
 	_arena.run_state.embers = 1
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
 
@@ -179,7 +179,7 @@ func test_call_out_ember_spent_at_zero_ceiling_still_spends_but_cannot_stand_the
 	var params := _player.downed_panel_params
 	params.call_out_cost = _ROOMY_CEILING
 	_arena.run_state.embers = 1
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
 
@@ -193,7 +193,7 @@ func test_call_out_ember_spent_at_zero_ceiling_still_spends_but_cannot_stand_the
 ## nothing and reports nothing, and the body is still offered what it can pay.
 func test_an_option_costing_more_than_the_ceiling_is_a_no_op() -> void:
 	_player.downed_panel_params.aggress_cost = 50.0
-	_fresh_down(40.0)
+	TestSupport.down_player(self, _player, 40.0)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "aggress")
 
@@ -206,7 +206,7 @@ func test_an_option_costing_more_than_the_ceiling_is_a_no_op() -> void:
 ## The closed set, as the contract's own refusal fixtures state it: a misspelling
 ## and a verb name are not options, and neither is a made-up fifth one.
 func test_a_name_outside_the_closed_set_is_a_no_op() -> void:
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 
 	for option: String in ["strike", "Struggle", "call out", "surrender", ""]:
 		_arena.turn_controller.request_downed_action(_player.actor_id, option)
@@ -220,7 +220,7 @@ func test_a_name_outside_the_closed_set_is_a_no_op() -> void:
 ## repeat after the body stood back up is a no-op without a latch.
 func test_a_request_for_another_body_or_a_standing_one_is_a_no_op() -> void:
 	_player.downed_panel_params.struggle_chance = 1.0
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action("player:someone-else", "struggle")
 	assert_array(_panel_frames).is_empty()
@@ -265,7 +265,7 @@ func test_spending_down_to_nothing_affordable_dies_right_after_that_spend() -> v
 	params.aggress_cost = 30.0
 	params.escape_cost = 30.0
 	params.call_out_cost = 30.0
-	_fresh_down(70.0)
+	TestSupport.down_player(self, _player, 70.0)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
 	assert_bool(_player.is_downed).is_true()
@@ -283,7 +283,7 @@ func test_spending_down_to_nothing_affordable_dies_right_after_that_spend() -> v
 func test_struggle_success_stands_the_body_and_failure_leaves_it_down() -> void:
 	var params := _player.downed_panel_params
 	params.struggle_chance = 0.0
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "struggle")
 
@@ -331,7 +331,7 @@ func test_aggress_success_hits_the_body_that_downed_it() -> void:
 	)
 	var params := _player.downed_panel_params
 	params.aggress_chance = 0.0
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 	var enemy_hp := enemy.hp
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "aggress")
@@ -351,7 +351,7 @@ func test_escape_success_ends_the_battle_and_leaves_the_body_down() -> void:
 	_arena.turn_controller.begin_battle(_player)
 	assert_bool(_arena.turn_controller._battle_started).is_true()
 	_player.downed_panel_params.escape_chance = 1.0
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "escape")
 
@@ -369,7 +369,7 @@ func test_the_panel_opens_only_while_downed_and_greys_what_it_cannot_pay() -> vo
 	assert_bool(panel.is_open()).is_false()
 
 	_player.downed_panel_params.aggress_cost = 50.0
-	_fresh_down(40.0)
+	TestSupport.down_player(self, _player, 40.0)
 	panel._process(0.0)
 
 	assert_bool(panel.is_open()).is_true()
@@ -389,7 +389,7 @@ func test_keyboard_panel_and_touch_reach_the_same_resolver_with_the_same_option(
 	params.struggle_chance = 0.0
 	params.aggress_chance = 0.0
 	params.escape_chance = 0.0
-	_fresh_down(_ROOMY_CEILING)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	var controls: TouchControls = auto_free(TouchControls.new())
@@ -461,16 +461,6 @@ func test_call_out_ember_decrement_replicates_to_every_peer() -> void:
 	assert_int(net.client_arena.run_state.embers).is_equal(1)
 
 	net.teardown()
-
-
-## Stands the player up clean at `ceiling` and downs it with one blow from
-## `_KILLER_ID`, so every case starts from the same entry into the panel.
-func _fresh_down(ceiling: float) -> void:
-	_player.is_downed = false
-	_player.hp_max = ceiling
-	_player.hp = ceiling
-	_player.take_damage(_KILLING_BLOW, _KILLER_ID)
-	assert_bool(_player.is_downed).is_true()
 
 
 ## Exactly one new frame since `before`, naming `option` — a surface that asked
