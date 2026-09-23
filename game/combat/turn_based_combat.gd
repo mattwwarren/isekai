@@ -464,14 +464,26 @@ func _finish_player_move(player: PlayerActor) -> void:
 ## One downed panel option (D-DOWNED): the single resolver the keyboard, the
 ## downed panel, the touch buttons and the bot all ask (D-INPUT). Honoured for
 ## the caller's own body only, only while it is downed, and only for an option in
-## the contract's closed set that the ceiling can still cover — so a repeat after
-## the body stood up or died, or an unpayable ask, is a no-op without a latch.
+## the contract's closed set that the payer it names can cover (D-SACRIFICE) — so
+## a repeat after the body stood up or died, or an unpayable ask, is a no-op
+## without a latch. A skill pays only when the request names one the body holds
+## with proficiency left: the authority never picks a skill for the body.
 ##
 ## The spend lands first, then what the option did, then the frame reporting it,
 ## then the affordability check that may fall the body through: a spend that
 ## leaves nothing payable is followed by the death, never by a fifth option.
+##
+## Only a ceiling payment is recorded for meditation to restore (D-DOWNED); a
+## scar and a skill's proficiency are not given back. A skill payment is applied
+## to the local ledger only offline: connected, the oracle owns proficiency and
+## applies the sacrifice from the `panel_resolved` frame itself (RFC 0007 A1).
 @rpc("any_peer", "call_local", "reliable")
-func request_downed_action(actor_id: String, option: String) -> void:
+func request_downed_action(
+	actor_id: String,
+	option: String,
+	paid_with := ContractLinkChecks.PAID_WITH_DEFAULT,
+	skill_id := "",
+) -> void:
 	if not is_multiplayer_authority():
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
@@ -481,15 +493,35 @@ func request_downed_action(actor_id: String, option: String) -> void:
 	if player == null or player.actor_id != actor_id or not player.is_downed:
 		return
 	var params := player.downed_panel_params
-	if not DownedResolver.can_afford(option, player.hp_max, params):
+	if not (
+		DownedResolver
+		. can_afford_source(
+			option,
+			paid_with,
+			player.hp_max,
+			params,
+			(
+				paid_with == ContractLinkChecks.PAID_WITH_SKILL
+				and player.can_sacrifice_skill(skill_id)
+			),
+			paid_with == ContractLinkChecks.PAID_WITH_SCAR and player.can_sacrifice_scar(),
+		)
+	):
 		return
+	if paid_with == ContractLinkChecks.PAID_WITH_SCAR:
+		_arena.run_state.scars += 1
+		_arena.run_state.apply_to_player(player)
+		_arena._sync_run_state_to_all_players()
 	var ember_paid := option == DownedResolver.CALL_OUT and _arena.run_state.embers > 0
 	var result := DownedResolver.resolve(
-		option, player.hp_max, params, _downed_rng(player), ember_paid
+		option, player.hp_max, params, _downed_rng(player), ember_paid, paid_with
 	)
 	player._downed_panel_attempts += 1
 	player.hp_max = float(result["hp_max"])
-	player._downed_ceiling_spent += float(result["cost"])
+	if paid_with == ContractLinkChecks.PAID_WITH_DEFAULT:
+		player._downed_ceiling_spent += float(result["cost"])
+	elif paid_with == ContractLinkChecks.PAID_WITH_SKILL and not OracleLink.is_active():
+		SkillLedger.sacrifice_skill(player.actor_id, skill_id, float(result["cost"]))
 	_apply_downed_outcome(player, option, result)
 	# D-ORDER: a call-out no ember paid for stays open for a living ally to
 	# answer on their turn; one that landed closes it. Here rather than in
@@ -497,7 +529,7 @@ func request_downed_action(actor_id: String, option: String) -> void:
 	if option == DownedResolver.CALL_OUT:
 		player.awaiting_call_out = str(result["outcome"]) == DownedResolver.FAIL
 	_arena.game_over._report_persona_panel_resolved(
-		player, option, str(result["outcome"]), float(result["cost"])
+		player, option, str(result["outcome"]), float(result["cost"]), paid_with, skill_id
 	)
 	_arena.game_over._check_downed_afford_or_die(player)
 

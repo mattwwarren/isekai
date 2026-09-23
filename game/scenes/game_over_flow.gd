@@ -61,7 +61,8 @@ func handle_downed(actor: Actor, killer_id: String) -> void:
 	_check_downed_afford_or_die(actor)
 
 
-## D-DOWNED's stated default: a downed player whose ceiling covers no panel
+## D-DOWNED's stated default: a downed player that nothing it could give up —
+## ceiling, a skill's proficiency or a scar (D-SACRIFICE) — pays for any panel
 ## option is never shown a panel with no available answer (D-DEATH) — it dies,
 ## down the ordinary path, with no `panel_resolved` frame before the death.
 ## Checked at the downing and again after every spend. True if it fell through.
@@ -71,7 +72,16 @@ func handle_downed(actor: Actor, killer_id: String) -> void:
 func _check_downed_afford_or_die(actor: Actor) -> bool:
 	if not actor is PlayerActor or not actor.is_downed:
 		return false
-	if DownedResolver.can_afford_any(actor.hp_max, actor.downed_panel_params):
+	var player := actor as PlayerActor
+	if (
+		DownedResolver
+		. can_afford_any(
+			player.hp_max,
+			player.downed_panel_params,
+			not player.sacrificeable_skill_ids().is_empty(),
+			player.can_sacrifice_scar(),
+		)
+	):
 		return false
 	actor.is_downed = false
 	actor._on_death()
@@ -324,20 +334,28 @@ func _report_persona_downed(actor: Actor) -> void:
 ## the floor a replacement, an anonymous one is deliberately silent — while every
 ## body that resolves a panel option is a player, and a player never carries a
 ## persona. Gating here would drop every frame this reporter exists to send.
+##
+## Names its payer on every frame (D-SACRIFICE), and the paying skill exactly
+## when a skill paid, the pairing the contract requires. `cost` is in that
+## payer's own units.
 func _report_persona_panel_resolved(
-	actor: Actor, option: String, outcome: String, cost: float
+	actor: Actor,
+	option: String,
+	outcome: String,
+	cost: float,
+	paid_with := ContractLinkChecks.PAID_WITH_DEFAULT,
+	skill_id := "",
 ) -> void:
-	(
-		EventSink
-		. submit_panel_resolved(
-			{
-				"actor": actor.actor_id,
-				"floor": _arena().floor_index,
-				"option": option,
-				"outcome": outcome,
-				"cost": cost,
-				"hp_max": actor.hp_max,
-				"t_ms": Time.get_ticks_msec(),
-			}
-		)
-	)
+	var payload := {
+		"actor": actor.actor_id,
+		"floor": _arena().floor_index,
+		"option": option,
+		"outcome": outcome,
+		"cost": cost,
+		"hp_max": actor.hp_max,
+		"t_ms": Time.get_ticks_msec(),
+		"paid_with": paid_with,
+	}
+	if paid_with == ContractLinkChecks.PAID_WITH_SKILL:
+		payload["skill_id"] = skill_id
+	EventSink.submit_panel_resolved(payload)

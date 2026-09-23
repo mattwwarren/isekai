@@ -292,15 +292,38 @@ func _count_turn_distance() -> void:
 
 ## The one way a downed body answers (D-DOWNED): every surface — the panel's
 ## number keys and buttons, the touch buttons, the bot — asks with the option's
-## contract name and nothing else, and the authority decides (D-INPUT, D-AUTH).
-func request_downed_action(option: String) -> void:
+## contract name, the payer the body chose (D-SACRIFICE) and, for a skill, which
+## one, and the authority decides (D-INPUT, D-AUTH).
+func request_downed_action(
+	option: String, paid_with := ContractLinkChecks.PAID_WITH_DEFAULT, skill_id := ""
+) -> void:
 	var arena := Arena.containing(self)
 	if arena == null or not is_downed:
 		return
 	if _has_active_multiplayer_peer():
-		arena.turn_controller.request_downed_action.rpc_id(1, actor_id, option)
+		arena.turn_controller.request_downed_action.rpc_id(1, actor_id, option, paid_with, skill_id)
 	else:
-		arena.turn_controller.request_downed_action(actor_id, option)
+		arena.turn_controller.request_downed_action(actor_id, option, paid_with, skill_id)
+
+
+## Every skill this body could give up proficiency from on the downed panel
+## (D-SACRIFICE): each one in the ledger with proficiency left, in the ledger's
+## own order. A list for the body to choose from, never a pick.
+func sacrificeable_skill_ids() -> Array[String]:
+	var ids: Array[String] = []
+	for skill: Dictionary in SkillLedger.skills_for(actor_id):
+		if float(skill.get("proficiency", 0.0)) > 0.0:
+			ids.append(String(skill.get("id", "")))
+	return ids
+
+
+func can_sacrifice_skill(skill_id: String) -> bool:
+	return not skill_id.is_empty() and sacrificeable_skill_ids().has(skill_id)
+
+
+## A scar can pay while the ceiling is still above the floor no scar cuts below.
+func can_sacrifice_scar() -> bool:
+	return hp_max > RunState.SCAR_FLOOR_HP
 
 
 ## Spends this body's turn answering `target`'s open call-out (D-ORDER). The
