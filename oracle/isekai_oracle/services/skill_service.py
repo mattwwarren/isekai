@@ -288,12 +288,19 @@ async def _enqueue_evolutions(candidates: dict[str, SkillFire]) -> None:
 async def apply_player_death(session: AsyncSession, death: DeathPayload, *, replay_key: str) -> None:
     """Drop every skill a dying player held except the one it chose to keep (D-DEATH, RFC 0007 A2).
 
-    Mirrors ``backfill_service.schedule_backfill``'s own gate, inverted: a
-    persona-backed actor's death is the NPC path backfill already owns, so
-    this does nothing for one. There is no decay debt to record and nothing
-    to distribute -- everything beyond ``kept_skill`` is simply gone, which a
-    delete is: not a zero-and-mark-dormant reset, because a dropped skill does
-    not exist for this actor any more, dormant or otherwise.
+    Any NPC's death -- persona-backed or anonymous -- is the path
+    ``backfill_service.schedule_backfill`` already owns (persona-backed) or
+    owes nothing to (anonymous: no persona to replace), so this does nothing
+    for either. ``social.persona_id_from_actor`` alone is not that test: it
+    answers "is this actor persona-backed", and an anonymous NPC is neither
+    persona-backed nor a player, so its ``None`` result cannot stand in for
+    "is a player" (codex review #319 round 2). This checks the actor's id
+    space instead -- ``NPC_ACTOR_PREFIX`` covers both NPC shapes -- and treats
+    everything outside it as a player. There is no decay debt to record and
+    nothing to distribute for a real player death -- everything beyond
+    ``kept_skill`` is simply gone, which a delete is: not a
+    zero-and-mark-dormant reset, because a dropped skill does not exist for
+    this actor any more, dormant or otherwise.
 
     ``kept_skill`` naming a skill the actor does not hold is a claim the
     oracle cannot honour -- the same disagreement ``apply_panel_sacrifice``
@@ -326,9 +333,11 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     ``DeathMessage`` branch has the exact shape) rather than accepted bare,
     the same division ``apply_panel_sacrifice`` draws with its own caller.
     """
-    # Checked before the claim: an NPC death mutates nothing this function
-    # owns, so it needs no ledger row of its own.
-    if social.persona_id_from_actor(death.actor) is not None:
+    # Checked before the claim: an NPC death (persona-backed or anonymous)
+    # mutates nothing this function owns, so it needs no ledger row of its
+    # own. NPC_ACTOR_PREFIX, not persona_id_from_actor -- an anonymous NPC
+    # has no persona either, and "no persona" is not "player".
+    if death.actor.startswith(social.NPC_ACTOR_PREFIX):
         return
 
     claimed = await credit_service._claim_events(session, {replay_key})
@@ -348,12 +357,12 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     if death.kept_skill is not None:
         kept_row = next((row for row in rows if row.id == death.kept_skill), None)
 
-    dropped = 0
+    dropped_rows: list[dict[str, str | float]] = []
     for row in rows:
         if kept_row is not None and row.id == kept_row.id:
             continue
+        dropped_rows.append({"skill_id": row.id, "proficiency": row.proficiency})
         await session.delete(row)
-        dropped += 1
     await session.commit()
 
     # After the commit, so nothing is drawn that a rollback could still take
@@ -374,7 +383,12 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
             **get_logging_context(),
             "actor": death.actor,
             "kept_skill": kept_row.id if kept_row is not None else None,
-            "dropped": dropped,
+            "dropped": len(dropped_rows),
+            # No audit table for this delete -- none of the sibling proficiency
+            # mutations has one (same ruling as #318) -- so this line is the
+            # only recoverable record of what a permanent delete took
+            # (codex review #319 round 2).
+            "dropped_skills": dropped_rows,
             "vitality_decay_amount": vitals_taken[VitalKind.VITALITY],
             "resolve_decay_amount": vitals_taken[VitalKind.RESOLVE],
         },

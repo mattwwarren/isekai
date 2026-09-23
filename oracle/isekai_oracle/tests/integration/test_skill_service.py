@@ -41,7 +41,7 @@ from isekai_oracle.services import skill_service, stream_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire, _job_count, _seed_vitals, _vital
 
 GRANTABLE_MOTIF = "dodge_then_strike"
@@ -425,6 +425,32 @@ class TestApplyPlayerDeath:
 
         remaining = await skill_service.skills_for(session, actor)
         assert sorted(skill.id for skill in remaining) == ["skill:npc-also-held", "skill:npc-held"]
+
+    @pytest.mark.asyncio
+    async def test_an_anonymous_npc_actor_is_also_untouched(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """An anonymous body has no persona either, so `social.persona_id_from_actor`
+        answers `None` for it exactly as it would for a real player --
+        `None` is "not persona-backed", not "is a player" (codex review #319
+        round 2). The `NPC_ACTOR_PREFIX` check this guards against regressing
+        to catches an anonymous NPC (`npc:anonymous`,
+        `floors/floor_spawner.gd`'s own default) the same as a persona-backed
+        one, and drops nothing it doesn't own."""
+        actor = "npc:anonymous"
+        held = await grant_skill(actor, id="skill:anon-npc-held", proficiency=40.0)
+        await _seed_vitals(session, actor, proficiency=40.0)
+
+        await skill_service.apply_player_death(
+            session, death(actor, kept_skill=held.id), replay_key="replay:death-anon-npc:1"
+        )
+
+        remaining = await skill_service.skills_for(session, actor)
+        assert [skill.id for skill in remaining] == ["skill:anon-npc-held"]
+        for kind in VitalKind:
+            row = await _vital(session, actor, kind)
+            assert row is not None
+            assert row.proficiency == pytest.approx(40.0)
 
     @pytest.mark.asyncio
     async def test_an_actor_with_no_skills_is_a_no_op(self, session: AsyncSession) -> None:
@@ -820,6 +846,12 @@ class TestObservability:
         assert logged_text(dropped, "actor") == actor
         assert logged_text(dropped, "kept_skill") == "skill:death-log-kept"
         assert logged_number(dropped, "dropped") == 2
+        # No audit table backs a permanent delete, so this list is the only
+        # recoverable record of which rows and proficiencies it took.
+        assert sorted(logged_list(dropped, "dropped_skills"), key=lambda row: row["skill_id"]) == [
+            {"skill_id": "skill:death-log-a", "proficiency": pytest.approx(20.0)},
+            {"skill_id": "skill:death-log-b", "proficiency": pytest.approx(20.0)},
+        ]
         expected = vitals_decay_amount(decay_debt(FLOOR))
         assert logged_number(dropped, "vitality_decay_amount") == pytest.approx(expected)
         assert logged_number(dropped, "resolve_decay_amount") == pytest.approx(expected)
