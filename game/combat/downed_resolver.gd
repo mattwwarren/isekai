@@ -1,15 +1,17 @@
 class_name DownedResolver
 extends RefCounted
 
-## What one downed panel option costs and whether it lands (D-DOWNED).
+## What one downed panel option costs and whether it lands (D-DOWNED), and what
+## each payer the body can choose charges for it (D-SACRIFICE, RFC 0007 B2).
 ##
 ## Stateless and built per resolution, like `RedRoll` — every entry point is
 ## static and takes the `RandomNumberGenerator` it draws from, so
 ## `TurnBasedCombat` owns the seeding and what each outcome does to the world,
 ## and this owns only the price and the roll.
 ##
-## Kept apart from `RedRoll` on purpose: D-RED spends mana and D-DOWNED spends the
-## `hp_max` ceiling, two independently tuned systems over different resources.
+## Kept apart from `RedRoll` on purpose: D-RED spends mana and D-DOWNED spends
+## what the body gives up — the `hp_max` ceiling, a skill's proficiency or a
+## scar — two independently tuned systems over different resources.
 
 const STRUGGLE := "struggle"
 const AGGRESS := "aggress"
@@ -21,6 +23,16 @@ const CALL_OUT := "call_out"
 ## surface (D-INPUT).
 const OPTIONS: Array[String] = [STRUGGLE, AGGRESS, ESCAPE, CALL_OUT]
 
+## The payers a body chooses between (`common.json#/$defs/paid_with`), the
+## ceiling first because it is the default.
+const SOURCES: Array[String] = [
+	ContractLinkChecks.PAID_WITH_DEFAULT,
+	ContractLinkChecks.PAID_WITH_SKILL,
+	ContractLinkChecks.PAID_WITH_SCAR,
+]
+## A scar is counted, not measured: every option it pays costs one.
+const SCAR_COST := 1.0
+
 const SUCCESS := "success"
 const FAIL := "fail"
 
@@ -29,21 +41,102 @@ static func is_option(option: String) -> bool:
 	return OPTIONS.has(option)
 
 
+static func is_source(source: String) -> bool:
+	return SOURCES.has(source)
+
+
+## The source picker's one flat list (D-SACRIFICE): the ceiling, a scar, then
+## each skill id that can still pay, in the order given. An entry that is not one
+## of the first two names a skill.
+static func source_entries(skill_ids: Array[String]) -> Array[String]:
+	var entries: Array[String] = [
+		ContractLinkChecks.PAID_WITH_DEFAULT, ContractLinkChecks.PAID_WITH_SCAR
+	]
+	entries.append_array(skill_ids)
+	return entries
+
+
+## Which payer a `source_entries` entry is.
+static func source_of_entry(entry: String) -> String:
+	if entry == ContractLinkChecks.PAID_WITH_DEFAULT or entry == ContractLinkChecks.PAID_WITH_SCAR:
+		return entry
+	return ContractLinkChecks.PAID_WITH_SKILL
+
+
 ## What `option` takes off the ceiling. Callers check `is_option` first; an
 ## unknown name has no price.
 static func cost_for(option: String, params: DownedPanelParams) -> float:
 	return float(params.get("%s_cost" % option))
 
 
+## What `option` takes off the paying skill's proficiency.
+static func skill_cost_for(option: String, params: DownedPanelParams) -> float:
+	return float(params.get("%s_skill_cost" % option))
+
+
+## What `option` costs `source`, in that payer's own units: ceiling HP,
+## proficiency points, or a count of scars — the units `panel_resolved.cost`
+## reports in.
+static func cost_for_source(option: String, source: String, params: DownedPanelParams) -> float:
+	match source:
+		ContractLinkChecks.PAID_WITH_SKILL:
+			return skill_cost_for(option, params)
+		ContractLinkChecks.PAID_WITH_SCAR:
+			return SCAR_COST
+	return cost_for(option, params)
+
+
 static func can_afford(option: String, hp_max: float, params: DownedPanelParams) -> bool:
 	return is_option(option) and cost_for(option, params) <= hp_max
 
 
-## Whether any option is payable at `hp_max`. False is D-DEATH's trigger: the
+## Whether `source` can pay for `option`. The ceiling must cover the price; a
+## skill or a scar pays whenever the body still has one to give, which is the
+## caller's to say — any proficiency left pays, and the spend stops at zero.
+static func can_afford_source(
+	option: String,
+	source: String,
+	hp_max: float,
+	params: DownedPanelParams,
+	skill_available: bool = false,
+	scar_available: bool = false,
+) -> bool:
+	if not is_option(option):
+		return false
+	match source:
+		ContractLinkChecks.PAID_WITH_DEFAULT:
+			return can_afford(option, hp_max, params)
+		ContractLinkChecks.PAID_WITH_SKILL:
+			return skill_available
+		ContractLinkChecks.PAID_WITH_SCAR:
+			return scar_available
+	return false
+
+
+## Whether any payer can cover `option`.
+static func can_afford_any_source(
+	option: String,
+	hp_max: float,
+	params: DownedPanelParams,
+	skill_available: bool = false,
+	scar_available: bool = false,
+) -> bool:
+	for source: String in SOURCES:
+		if can_afford_source(option, source, hp_max, params, skill_available, scar_available):
+			return true
+	return false
+
+
+## Whether any option is payable by any payer. False is D-DEATH's trigger: the
 ## authority never opens a panel with no available answer.
-static func can_afford_any(hp_max: float, params: DownedPanelParams) -> bool:
+static func can_afford_any(
+	hp_max: float,
+	params: DownedPanelParams,
+	skill_available: bool = false,
+	scar_available: bool = false,
+) -> bool:
 	for option: String in OPTIONS:
-		if can_afford(option, hp_max, params):
+		if can_afford_any_source(option, hp_max, params, skill_available, scar_available):
 			return true
 	return false
 
@@ -57,8 +150,13 @@ static func chance_for(option: String, params: DownedPanelParams) -> float:
 
 
 ## `{"outcome": String, "cost": float, "hp_max": float, "ends_downed": bool}`,
-## where `hp_max` is the ceiling after the spend. A stable seam: later tickets
-## (turn order answering a call-out) build on this shape.
+## where `cost` is in `source`'s own units and `hp_max` is the ceiling after the
+## spend. A stable seam: later tickets (turn order answering a call-out) build on
+## this shape.
+##
+## Only a ceiling payment is taken off `hp_max` here. A skill payment leaves the
+## ceiling alone, and a scar's cut is the caller's to apply through `RunState`
+## before this call, so `hp_max` already carries it.
 ##
 ## Call out consumes no draw whether or not an ember pays it, the same "no draw
 ## for a roll that cannot land" rule `RedRoll.rolls_onset` keeps, so a replay's
@@ -71,10 +169,13 @@ static func resolve(
 	hp_max: float,
 	params: DownedPanelParams,
 	rng: RandomNumberGenerator,
-	ember_paid: bool = false
+	ember_paid: bool = false,
+	source: String = ContractLinkChecks.PAID_WITH_DEFAULT,
 ) -> Dictionary:
-	var cost := cost_for(option, params)
-	var after := maxf(0.0, hp_max - cost)
+	var cost := cost_for_source(option, source, params)
+	var after := hp_max
+	if source == ContractLinkChecks.PAID_WITH_DEFAULT:
+		after = maxf(0.0, hp_max - cost)
 	var landed := ember_paid if option == CALL_OUT else rng.randf() < chance_for(option, params)
 	return {
 		"outcome": SUCCESS if landed else FAIL,
