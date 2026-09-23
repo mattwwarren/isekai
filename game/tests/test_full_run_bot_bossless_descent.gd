@@ -178,6 +178,65 @@ func test_the_bot_waits_out_the_grace_window_before_declaring_a_floor_not_clear(
 	)
 
 
+## Pins the #307 budget mechanism cheaply, without a full simulated run: a
+## `physics_frame`+`process_frame` await pair (the loop's own idiom, see class
+## doc) must advance `Engine.get_physics_frames()` by at least one tick per
+## pass. `>=` rather than `==` on purpose — verified empirically false under
+## contention, where a single `physics_frame` await in one pass can observe a
+## catch-up burst of up to `max_physics_steps_per_frame` (8) physics steps
+## landing in that one pass, which would fail an exact-equality assertion for
+## a reason that has nothing to do with the mechanism being pinned here.
+func test_the_physics_frame_and_process_frame_pair_advances_the_physics_tick_counter() -> void:
+	const _TICKS_TO_AWAIT := 8
+	var start_tick := Engine.get_physics_frames()
+
+	for _tick in _TICKS_TO_AWAIT:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+
+	var advanced := Engine.get_physics_frames() - start_tick
+	(
+		assert_int(advanced)
+		. override_failure_message(
+			(
+				"expected at least %d physics ticks across %d await pairs, got %d"
+				% [_TICKS_TO_AWAIT, _TICKS_TO_AWAIT, advanced]
+			)
+		)
+		. is_greater_equal(_TICKS_TO_AWAIT)
+	)
+
+
+## Coverage for the early-exit path the main descent test's loop takes when
+## `_bot._finished` flips true before the floor advances (#307): the failure
+## message must name the bot's own reason rather than just restating the tick
+## budget, so a real bot-internal failure (which this forces with "no-player")
+## reads as a bot failure and not as budget exhaustion. Distinct from
+## `test_the_bot_waits_out_the_grace_window_before_declaring_a_floor_not_clear`
+## above, which pins the grace window itself and never drives this test file's
+## outer loop or its failure-message text at all.
+func test_the_descent_assertion_names_the_bots_reason_when_it_finishes_early() -> void:
+	_bot.actor = null
+	_bot._process(0.0)
+	(
+		assert_bool(_bot._finished)
+		. override_failure_message("expected setting actor to null to finish the bot early")
+		. is_true()
+	)
+	var reason := String(_bot.last_result.get("reason", ""))
+	(
+		assert_str(reason)
+		. override_failure_message("expected the no-player early-exit reason")
+		. is_equal("no-player")
+	)
+
+	(
+		assert_failure(func() -> void: _assert_descended(false, _arena.floor_index))
+		. is_failed()
+		. contains_message(reason)
+	)
+
+
 func _assert_descended(descended: bool, start_floor: int) -> void:
 	(
 		assert_bool(descended)
