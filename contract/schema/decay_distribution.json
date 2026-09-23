@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/decay_distribution.json",
   "title": "DecayDistribution",
-  "description": "The player's answer to a DecayDebt: where the debt lands, or a request to reset every skill instead. `distribution` must sum to the matching debt's `pending_decay`, which only the service can check. Not used by the kept-skill death path RFC 0007 S2 adds to the player death event; a player death still produces a DecayDebt and still consumes this document today, and removal is tracked separately (A2 #319).",
+  "description": "The player's answer to a DecayDebt, before RFC 0007 A2 retired that HTTP flow: where the debt landed, or a request to reset every skill instead. `distribution` had to sum to the matching debt's `pending_decay`, which only the service could check. A player death no longer produces a DecayDebt or accepts this document as an answer -- RFC 0007 A2 (#319) retired the `POST .../decay` route and the player-death half of skill_service that consumed it. The shape survives only as the stream broadcast apply_panel_sacrifice and apply_player_death both still emit under the `decay` event name (a per-skill `distribution` for a sacrifice, a `reset: true` empty `distribution` for a death) -- never again as anything the game POSTs back. The schema, its fixtures and the game's validator remain in place until RFC 0007 B3 retires the game's own decay screen and offline rebirth fork that still reference them.",
   "type": "object",
   "properties": {
     "actor": { "type": "string", "minLength": 1 },

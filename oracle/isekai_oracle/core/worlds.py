@@ -2,7 +2,7 @@
 
 v0.1.0 runs exactly one world per oracle instance (``settings.world_id``), so
 any other ``world`` path segment names a world this instance has never heard
-of. ``api/floors.py`` and ``api/decay.py`` both sit in front of the Godot
+of. ``api/floors.py`` and ``api/conversation.py`` both sit in front of the Godot
 client, which carries no tenant identity (see ``core/auth.py``), and both
 need this same 404 before anything world-scoped runs.
 """

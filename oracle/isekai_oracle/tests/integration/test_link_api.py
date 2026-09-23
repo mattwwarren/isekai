@@ -33,7 +33,8 @@ from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
 from isekai_oracle.domain.credit import proficiency_from_use_count
-from isekai_oracle.domain.vitals import CALM_CREDIT_PER_MEDITATION, calm_bonus
+from isekai_oracle.domain.skill_progress import decay_debt
+from isekai_oracle.domain.vitals import CALM_CREDIT_PER_MEDITATION, calm_bonus, vitals_decay_amount
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.main import app
@@ -49,7 +50,7 @@ from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import StubClient, verdict
 from isekai_oracle.tests.helpers.logs import logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire
+from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire, _seed_vitals, _vital
 
 
 class LinkSocket(AsgiConnection):
@@ -406,12 +407,116 @@ class TestDeathFrame:
     """R3: the game reports a death; the oracle schedules the replacement and acks."""
 
     @staticmethod
-    def _death_frame(seq: int, actor: str, floor: int = 2, t_ms: int = 9000) -> dict[str, Any]:
-        return {
-            "type": "death",
-            "seq": seq,
-            "payload": {"actor": actor, "floor": floor, "killer": "player:1", "t_ms": t_ms},
-        }
+    def _death_frame(
+        seq: int, actor: str, floor: int = 2, t_ms: int = 9000, kept_skill: str | None = None
+    ) -> dict[str, Any]:
+        # kept_skill is omitted rather than null when absent: DeathPayload
+        # refuses an explicit null, since absence is what "kept nothing" means.
+        payload: dict[str, Any] = {"actor": actor, "floor": floor, "killer": "player:1", "t_ms": t_ms}
+        if kept_skill is not None:
+            payload["kept_skill"] = kept_skill
+        return {"type": "death", "seq": seq, "payload": payload}
+
+    @staticmethod
+    async def _skill_ids(session: AsyncSession, actor: str) -> list[str]:
+        session.expire_all()
+        result = await session.execute(
+            select(col(GrantedSkill.id)).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
+        )
+        return list(result.scalars().all())
+
+    async def test_a_death_with_a_kept_skill_leaves_only_that_skill_at_its_prior_proficiency(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:1", id="skill:answering-step", proficiency=37.5)
+        await grant_skill("player:1", id="skill:let-go", proficiency=12.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(link_message_fixture("valid", "37_death_keeps_a_skill.json"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert await self._skill_ids(session, "player:1") == ["skill:answering-step"]
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:answering-step"))
+        assert result.scalar_one().proficiency == pytest.approx(37.5)
+
+    async def test_a_death_with_no_kept_skill_leaves_no_skills(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:1", id="skill:answering-step", proficiency=37.5)
+        await grant_skill("player:1", id="skill:let-go", proficiency=12.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(link_message_fixture("valid", "38_death_keeps_nothing.json"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert await self._skill_ids(session, "player:1") == []
+
+    async def test_an_npc_deaths_skills_are_untouched(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        floor = await generate_floor(session, settings.world_id, 2, seed_for_world(settings.world_id))
+        actor = f"npc:{floor.personas[0].id}"
+        await grant_skill(actor, id="skill:npc-held", proficiency=40.0)
+        await grant_skill(actor, id="skill:npc-also-held", proficiency=10.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor, kept_skill="skill:npc-held"))
+            assert (await socket.receive_json())["type"] == "ack"
+        await backfill_service.drain_jobs()
+
+        assert await self._skill_ids(session, actor) == ["skill:npc-also-held", "skill:npc-held"]
+
+    async def test_a_replayed_death_frame_decays_vitals_once_even_across_a_reconnect(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        actor = "player:death-vitals-replay"
+        await _seed_vitals(session, actor, proficiency=40.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor, floor=3, t_ms=9000))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        # A reconnect: a fresh socket, but the game resends the same seq it
+        # never saw acked from its own side of the drop.
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor, floor=3, t_ms=9000))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        session.expire_all()
+        expected = vitals_decay_amount(decay_debt(3))
+        for kind in VitalKind:
+            row = await _vital(session, actor, kind)
+            assert row is not None
+            assert row.proficiency == pytest.approx(40.0 - expected)
+
+    async def test_two_distinct_deaths_for_the_same_actor_both_decay_vitals(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        """Two real deaths, each its own frame with its own `seq` and `t_ms`, are
+        two replay keys and so two drains -- the same guarantee
+        `test_two_distinct_panel_resolved_payments_for_the_same_skill_both_drain`
+        gives a panel payment."""
+        actor = "player:death-vitals-twice"
+        await _seed_vitals(session, actor, proficiency=40.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor, floor=3, t_ms=9000))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(self._death_frame(2, actor, floor=3, t_ms=10000))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        session.expire_all()
+        per_death = vitals_decay_amount(decay_debt(3))
+        for kind in VitalKind:
+            row = await _vital(session, actor, kind)
+            assert row is not None
+            assert row.proficiency == pytest.approx(40.0 - 2 * per_death)
 
     async def test_a_death_frame_is_acked(self, open_link: Callable[..., LinkSocket]) -> None:
         async with open_link() as socket:

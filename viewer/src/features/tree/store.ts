@@ -119,7 +119,7 @@ function applyDecay(state: TreeState, distribution: DecayDistribution): TreeStat
   for (const [id, skill] of Object.entries(state.skills)) {
     // A reset zeroes everything the actor holds; the oracle sends no
     // per-skill amounts for that branch because there is nothing to
-    // distribute (skill_service.reset_decay).
+    // distribute (skill_service.apply_player_death).
     const spent = distribution.reset ? skill.proficiency : (distribution.distribution[id] ?? 0)
     const proficiency = Math.max(skill.proficiency - spent, 0)
     skills[id] = { ...skill, proficiency }

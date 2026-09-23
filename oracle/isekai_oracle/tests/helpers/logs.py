@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
 
 class _Recorder(logging.Handler):
@@ -57,3 +58,16 @@ def logged_number(record: logging.LogRecord, field: str) -> float:
     value = record.__dict__[field]
     assert isinstance(value, int | float), f"log field {field!r} is {type(value).__name__}, not a number"
     return float(value)
+
+
+def logged_list(record: logging.LogRecord, field: str) -> list[Any]:
+    """One list-valued ``extra`` field off a record.
+
+    Unlike ``logged_text``/``logged_number``, the element type is the caller's
+    to know -- a dropped-skills row and a grant list carry different shapes --
+    so this stops at "it's a list" and leaves indexing untyped, the same
+    dynamism the module docstring already admits for ``extra``.
+    """
+    value = record.__dict__[field]
+    assert isinstance(value, list), f"log field {field!r} is {type(value).__name__}, not a list"
+    return value

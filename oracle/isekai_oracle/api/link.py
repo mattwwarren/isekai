@@ -20,6 +20,7 @@ already treats a lost socket as the ordinary case and reconnects with backoff.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any
@@ -258,6 +259,17 @@ async def link(websocket: WebSocket, world: str, session: SessionDep, _token: Is
         LOGGER.info("link_disconnected", extra={**get_logging_context(), "world": world})
 
 
+def _replay_key(kind: str, world: str, *parts: object) -> str:
+    """Build a replay key that can't alias across fields.
+
+    A colon-joined key is ambiguous: actor ids themselves carry colons
+    (``player:...``, ``persona:...``), so two different frames can join into
+    the same string. ``json.dumps`` of the field list has no such collision --
+    each field stays a distinct array element (codex review #319 round 2).
+    """
+    return json.dumps([kind, world, *parts])
+
+
 async def _dispatch(
     connection: _Connection, session: SessionDep, world: str, message: LinkMessage, received_at: float
 ) -> None:
@@ -277,6 +289,24 @@ async def _dispatch(
         # this schedules is `backfill_service`'s own accounting, the same
         # division `invention/service.py` keeps between `enqueue` and `_work`.
         await backfill_service.schedule_backfill(session, world, message.payload)
+        await skill_service.apply_player_death(
+            session,
+            message.payload,
+            # Content-based, not seq-alone: seq is monotonic only within its own
+            # stream (contract/link_message.py's own guarantee), but
+            # game/net/link_buffer.gd keeps it in memory only, so it restarts at
+            # 1 with the game process (#335) -- the same reasoning
+            # panel_resolved's own replay_key comment gives.
+            replay_key=_replay_key(
+                "death",
+                world,
+                message.payload.actor,
+                message.payload.floor,
+                message.payload.killer,
+                message.payload.t_ms,
+                message.seq,
+            ),
+        )
         await connection.send("ack", {"seq": connection.inbound_watermark})
         return
 
@@ -385,9 +415,14 @@ async def _dispatch_report(
                 # option to be mistaken for a replay (RFC 0007 review #4). The
                 # principled fix -- a per-process link epoch in hello -- is a
                 # contract change, filed as #335.
-                replay_key=(
-                    f"panel_resolved:{world}:{message.payload.actor}:{message.payload.floor}:"
-                    f"{message.payload.option.value}:{message.payload.t_ms}:{message.seq}"
+                replay_key=_replay_key(
+                    "panel_resolved",
+                    world,
+                    message.payload.actor,
+                    message.payload.floor,
+                    message.payload.option.value,
+                    message.payload.t_ms,
+                    message.seq,
                 ),
             )
     LOGGER.info(event_name, extra={**get_logging_context(), "world": world, **fields})
