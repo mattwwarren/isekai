@@ -169,6 +169,17 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 		return
 	var arena := _arena()
 	player.is_dead = false
+	# Comment 4's settled answer (option (b); RFC 0007 Settle-on-review #1,
+	# D-DEATH): nothing but the kept skill survives a death, so a spent-ceiling
+	# reduction (D-DOWNED, RFC 0007 B1) must not outlive one either.
+	# `Meditation.try_meditate` restores the same tracked spend the same way
+	# (drain, then zero); `complete_rebirth` (below) does the same for the
+	# active-run path. Introducing `_downed_ceiling_spent` in B1 means this
+	# lifecycle is owned wherever a death can end it. The scar's own permanent
+	# cut (`RunState.apply_to_player`) is a different, untouched writer; what
+	# death does to scars is B3 #322's job.
+	player.hp_max += player._downed_ceiling_spent
+	player._downed_ceiling_spent = 0.0
 	player.hp = player.hp_max
 	player.will = player.will_max
 	player.mana_component.reset()
