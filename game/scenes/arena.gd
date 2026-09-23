@@ -121,8 +121,9 @@ func _physics_process(_delta: float) -> void:
 ## One turn-consuming decision has resolved: a `TurnBasedCombat.TURN_ACTIONS`
 ## verb, a committed board step, or a `PlayerActor.TURN_MOVE_STEP_PX` walked out
 ## of combat. Every non-player body downed before this decision falls through to
-## its death (D-DOWNED's default, with no panel yet). Players are never swept:
-## a downed player falls through on their own fresh press.
+## its death (D-DOWNED's default; only a player is offered the panel). Players
+## are never swept: a downed player answers from the downed panel, and falls
+## through only when its ceiling can no longer cover any option.
 func on_turn_consumed() -> void:
 	if not is_multiplayer_authority():
 		return
