@@ -37,14 +37,7 @@ func before_test() -> void:
 	_arena._floor_loaded = true
 	_player = auto_free(TestSupport.make_player())
 	_arena.actors.add_child(_player, true)
-	_enemy = auto_free(TestSupport.make_enemy())
-	_arena.actors.add_child(_enemy, true)
-	# Driven only by the direct calls a case makes: its own tick would spend its
-	# first-aggro intimidate on the player the moment a frame runs.
-	_enemy.set_physics_process(false)
-	_player.global_position = Vector2.ZERO
-	_enemy.global_position = _ENEMY_OFFSET
-	await _settle_physics()
+	_enemy = _add_enemy("enemy:test", _ENEMY_OFFSET)
 
 
 func after_test() -> void:
@@ -63,7 +56,7 @@ func test_player_broken_by_intimidate_flees_the_breaker() -> void:
 
 	# Held straight at the breaker: the break, not the key, decides where it goes.
 	Input.action_press("move_right")
-	_tick(_player, 20)
+	await _run_physics_frames(20)
 
 	(
 		assert_float(_player.global_position.x)
@@ -89,21 +82,21 @@ func test_player_broken_by_intimidate_ignores_verb_input() -> void:
 
 
 func test_player_broken_into_follow_walks_with_the_breaker() -> void:
-	_enemy.global_position = Vector2(300.0, 0.0)
-	await _settle_physics()
-	_seed_break(_player, SocialParams.FOLLOW_STATE, _enemy)
+	var leader := _add_enemy("enemy:leader", Vector2(0.0, 300.0))
+	_seed_break(_player, SocialParams.FOLLOW_STATE, leader)
 	var follow := _player.verb_controller.social_params.follow_distance_px
 	# One frame of full walking: the step that crosses the line lands before the
 	# next tick sees it and stops the body.
 	var slack := _player.movement_component.max_speed() * _DT
 	var closest := INF
 
-	for _frame: int in 240:
-		_tick(_player, 1)
-		closest = minf(closest, _player.edge_distance_to(_enemy))
+	for _frame: int in 120:
+		await get_tree().physics_frame
+		closest = minf(closest, _player.edge_distance_to(leader))
+	await get_tree().process_frame
 
 	(
-		assert_float(_player.edge_distance_to(_enemy))
+		assert_float(_player.edge_distance_to(leader))
 		. override_failure_message("a following player did not close to its follow distance")
 		. is_less_equal(follow)
 	)
@@ -116,7 +109,6 @@ func test_player_broken_into_follow_walks_with_the_breaker() -> void:
 
 func test_player_broken_into_betray_attacks_the_nearest_ally() -> void:
 	var ally := _add_player("player:b", Vector2(-200.0, 0.0))
-	await _settle_physics()
 	_prime_break(_player, 0.0)
 
 	_enemy.verb_controller.resolve("deceive", {"target": _player})
@@ -129,7 +121,7 @@ func test_player_broken_into_betray_attacks_the_nearest_ally() -> void:
 	)
 	EventSink.clear()
 	for _frame: int in 300:
-		_tick(_player, 1)
+		await get_tree().physics_frame
 		if not _events_by(_player.actor_id, "strike", ally.actor_id).is_empty():
 			break
 	(
@@ -153,7 +145,7 @@ func test_a_players_break_ends_and_input_is_honoured_again() -> void:
 	)
 	var start := _player.global_position
 	Input.action_press("move_down")
-	_tick(_player, 10)
+	await _run_physics_frames(10)
 	(
 		assert_float(_player.global_position.y)
 		. override_failure_message("a player whose break ended still ignored its movement key")
@@ -188,24 +180,35 @@ func test_remote_client_sees_the_same_broken_player_movement() -> void:
 	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
 	net.server_arena._floor_loaded = true
 	net.client_arena._floor_loaded = true
+	# The remote body's position is its own client's to predict (D-AUTH); both
+	# copies agree on it before the break, or the first replicated position would
+	# read as the break's own movement.
+	client_remote.position = _REMOTE_AT
+	await net.pump_until(
+		func() -> bool:
+			return server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
+	)
 	var enemy := net.server_arena.floor_spawner.spawn_enemy(
-		server_remote.global_position + _ENEMY_OFFSET, 0, "enemy:breaker"
+		_REMOTE_AT + _ENEMY_OFFSET, 0, "enemy:breaker"
 	)
 	enemy.set_physics_process(false)
 	await net.pump_until(
 		func() -> bool: return net.client_arena.actor_for_id("enemy:breaker") != null
 	)
-	var start := server_remote.global_position
+	var start_gap := server_remote.global_position.distance_to(enemy.global_position)
 
 	_seed_break(server_remote, SocialParams.FLEE_STATE, enemy)
 	await net.pump_until(
-		func() -> bool: return server_remote.global_position.distance_to(start) > 24.0
+		func() -> bool:
+			return (
+				server_remote.global_position.distance_to(enemy.global_position) > start_gap + 24.0
+			)
 	)
 
 	(
 		assert_float(server_remote.global_position.distance_to(enemy.global_position))
 		. override_failure_message("the authority never saw the broken body flee")
-		. is_greater(start.distance_to(enemy.global_position) + 24.0 - _POSITION_EPSILON)
+		. is_greater(start_gap + 24.0)
 	)
 	server_remote.will_break_until_ms = Time.get_ticks_msec() - 1
 	await net.pump_until(
@@ -267,9 +270,8 @@ func test_player_broken_into_yield_ignores_held_movement_input() -> void:
 ## and nobody else's, and that step spends the turn.
 func test_player_break_movement_advances_only_on_its_own_turn() -> void:
 	var turns := _arena.turn_controller
-	var other := _add_player("player:b", _SECOND_PLAYER_AT)
-	await _settle_physics()
 	turns.enabled = true
+	var other := _add_player("player:b", _SECOND_PLAYER_AT)
 	turns._begin_or_join_battle(_player)
 	turns._begin_or_join_battle(other)
 	assert_bool(turns.is_player_turn(_player)).is_true()
@@ -445,15 +447,11 @@ func test_a_players_break_flees_with_no_pursuer_holds_still() -> void:
 ## broken body's turn has no direction, and it still has to pass.
 func test_a_fled_players_turn_passes_when_its_flee_target_dies_mid_break() -> void:
 	var turns := _arena.turn_controller
+	turns.enabled = true
 	var other := _add_player("player:b", _SECOND_PLAYER_AT)
 	# Keeps both players in the fight once `_enemy` is gone, outside strike reach
 	# of either so it never draws a tell of its own.
-	var keeper: EnemySquare = auto_free(
-		TestSupport.add_enemy_to_arena(_arena, "enemy:keeper", Vector2(0.0, -100.0))
-	)
-	keeper.set_physics_process(false)
-	await _settle_physics()
-	turns.enabled = true
+	var keeper := _add_enemy("enemy:keeper", Vector2(0.0, -100.0))
 	turns._begin_or_join_battle(_player)
 	turns._begin_or_join_battle(other)
 	_player.verb_controller.resolve("observe", {"target": _enemy})
@@ -481,28 +479,44 @@ func test_a_fled_players_turn_passes_when_its_flee_target_dies_mid_break() -> vo
 	assert_bool(turns.is_player_turn(other)).is_true()
 
 
-## Both halves of one physics frame for `body`, in the order the engine runs them:
-## the actor's own tick decides the input, then its movement child applies it.
+## Real physics frames, for a case where a body has to actually walk:
+## `move_and_slide` called outside one steps by the *process* delta, which a
+## headless run keeps nowhere near the physics tick's fixed 1/60s.
+func _run_physics_frames(frames: int) -> void:
+	for _frame: int in frames:
+		await get_tree().physics_frame
+	await get_tree().process_frame
+
+
+## Both halves of one physics frame for `body`, called directly, in the order the
+## engine runs them: the actor's own tick decides the input, then its movement
+## child applies it. Only for a case whose outcome does not depend on the frame's
+## delta — a body held still, or a turn-based board step of a fixed length.
 func _tick(body: PlayerActor, frames: int) -> void:
 	for _frame: int in frames:
 		body._physics_process(_DT)
 		body.movement_component._physics_process(_DT)
 
 
-## A body placed outside a physics step is still where it entered the tree as far
-## as the space's broadphase knows, so a move tested straight after would collide
-## with the ghost of its neighbour. `physics_frame` fires just *before* the step;
-## the process frame after it carries the step itself.
-func _settle_physics() -> void:
-	await get_tree().physics_frame
-	await get_tree().process_frame
-
-
+## Every body is placed *before* it enters the tree. A kinematic body's first
+## transform lands in the physics space at once, but a later move waits for the
+## next physics step — so a body moved after `add_child` would leave a ghost of
+## itself where it entered, for the direct `_tick` calls here to collide with.
 func _add_player(actor_id: String, at: Vector2) -> PlayerActor:
 	var body: PlayerActor = auto_free(TestSupport.make_player(actor_id))
 	body.owner_peer_id = 2
+	body.position = at
 	_arena.actors.add_child(body, true)
-	body.global_position = at
+	return body
+
+
+## Driven only by the direct calls a case makes: its own tick would spend its
+## first-aggro intimidate on a player the moment a frame runs.
+func _add_enemy(actor_id: String, at: Vector2) -> EnemySquare:
+	var body: EnemySquare = auto_free(TestSupport.make_enemy(actor_id))
+	body.position = at
+	_arena.actors.add_child(body, true)
+	body.set_physics_process(false)
 	return body
 
 
