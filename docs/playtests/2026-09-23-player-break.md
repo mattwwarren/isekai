@@ -53,7 +53,7 @@ opponent is inside intimidate's own range (`_has_intimidated` latches on any
 landed `success`/`partial`, never resets). Nothing in non-test code ever has
 an NPC or hostile cast `persuade`, `deceive` or `soothe`. Since `intimidate`
 always resolves through `VerbController._break_will`'s `"intimidate"` branch
-(`verb_controller.gd:781`, `_break_into_flight`), the **only** break state
+(`verb_controller.gd:799-800`, into `_break_into_flight` at `:809`), the **only** break state
 reachable on a player through any existing, unmodified scripted-play surface
 is `FLEE` (or `EXTRACT`, intimidate's other branch, gated on the target
 already being hurt and holding a rumor — a fresh player holds no rumor, so
@@ -75,7 +75,7 @@ so `enemy:<room-id> intimidate success` lines are directly greppable, giving
 a free, code-verifiable tally.
 
 The will math is exact and reproducible from the source:
-`_social_will_damage` (`verb_controller.gd:754-770`) with `intimidate.power =
+`_social_will_damage` (`verb_controller.gd:762-776`) with `intimidate.power =
 20.0` (`verb_params.gd:20`), the player's default `disposition = 0.0`
 (factor `1.0`) and `wis = 50.0` against `wis_divisor = 200.0`
 (`defence = 1.0 - 50/200 = 0.75`) gives **15.0 will damage per landed
@@ -255,8 +255,8 @@ deterministically, twice, with no `--fixed-fps` involved.
   needed to discover.
 - The now-familiar `contract: isekai/contract_root is unset` push_warning on
   every launch; pre-existing, unrelated, falls back correctly.
-- `_break_will`'s `"intimidate"` branch (`verb_controller.gd:781`,
-  `_break_into_flight`) is reachable by any body against any other body
+- `_break_will`'s `"intimidate"` branch (`verb_controller.gd:799-800`,
+  into `_break_into_flight` at `:809`) is reachable by any body against any other body
   through `resolve()` — the unit suite calls it directly on an `EnemySquare`
   against a `PlayerActor` with no special-casing needed. The *only* thing
   standing between today's build and, say, `YIELD` landing on a player via
