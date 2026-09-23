@@ -2,8 +2,8 @@ class_name Meditation
 extends Node
 
 ## The only refill in the game (D-MEDITATE): on neutral ground, out of combat,
-## a player's hp and mana come back and the red's residue clears to whatever
-## depth calm allows.
+## a player's hp, mana, and ceiling spent on the downed panel come back, and
+## the red's residue clears to whatever depth calm allows.
 ##
 ## It replaces #143's checkpoint rest, and the difference that matters is what
 ## it no longer does. A rest paid for its refill by rebuilding the floor's
@@ -49,6 +49,9 @@ func try_meditate(player: PlayerActor) -> bool:
 	# the curve exists to apply.
 	if player.verb_controller.is_in_combat():
 		return false
+	# D-DOWNED's temporary ceiling reduction is what this restores (D-MEDITATE,
+	# RFC 0007 B1), ahead of the refill so hp fills to the restored ceiling.
+	player._restore_downed_ceiling()
 	player.hp = player.hp_max
 	player.mana_component.reset()
 	# The second of D-EXHAUST's two clears; `GameOverFlow._respawn_player_after_death`

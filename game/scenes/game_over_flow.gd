@@ -169,6 +169,12 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 		return
 	var arena := _arena()
 	player.is_dead = false
+	# Nothing but the kept skill survives a death (D-DEATH; RFC 0007
+	# Settle-on-review #1), so a spent-ceiling reduction (D-DOWNED, RFC 0007 B1)
+	# must not outlive one either. On the rebirth path `complete_rebirth` has
+	# already restored it, and this call is a no-op. What death does to scars is
+	# B3 #322's job.
+	player._restore_downed_ceiling()
 	player.hp = player.hp_max
 	player.will = player.will_max
 	player.mana_component.reset()
@@ -226,6 +232,10 @@ func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
 		return false
 	if not _dying_players.has(player):
 		return false
+	# Restore before `rebirth()`: the scar clamp in `RunState.apply_to_player`
+	# reads `player.hp_max` and floors it, so a still-spent ceiling would let the
+	# floor absorb part of a spend it never should have seen.
+	player._restore_downed_ceiling()
 	if not arena.run_rebirth.rebirth(player, option_id):
 		return false
 	_dying_players.erase(player)

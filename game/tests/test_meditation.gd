@@ -3,9 +3,10 @@ extends GdUnitTestSuite
 # Meditation (D-MEDITATE), which replaces #143's checkpoint rest. Every touch on
 # a checkpoint attempts one, including the first; what decides whether it lands
 # is neutral ground (the hub, or a floor whose clear flag is set) and being out
-# of combat. What it gives back is hp, mana and exhaustion -- and, unlike the
-# rest it replaces, nothing at all to the floor's roster. Standing that back up
-# is the leave-timer's job now (D-ASCENT, `test_floor_respawn.gd`).
+# of combat. What it gives back is hp, mana, exhaustion and the ceiling the
+# downed panel spent (RFC 0007 B1) -- and, unlike the rest it replaces, nothing
+# at all to the floor's roster. Standing that back up is the leave-timer's job
+# now (D-ASCENT, `test_floor_respawn.gd`).
 #
 # Driven through `Checkpoint.touch()` rather than real physics frames, the same
 # split `test_descent_and_warp.gd` uses.
@@ -313,6 +314,99 @@ func test_meditating_stamps_a_meditated_beat_and_plays_no_menu() -> void:
 	)
 
 
+## RFC 0007 B1, AC1: the downed panel spends off `hp_max` (D-DOWNED), and a
+## meditation is what gives that spend back (D-MEDITATE).
+func test_meditation_restores_ceiling_spent_on_the_downed_panel() -> void:
+	var ceiling := 100.0
+	var struggle_cost := _player.downed_panel_params.struggle_cost
+	_spend_a_struggle(ceiling)
+	assert_float(_player.hp_max).is_equal(ceiling - struggle_cost)
+
+	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
+
+	assert_float(_player.hp_max).is_equal(ceiling)
+	assert_float(_player.hp).is_equal(_player.hp_max)
+
+
+## RFC 0007 B1, AC2: the scar's cut is `hp_max`'s other writer and is
+## permanent for the run, so a meditation restores the panel's spend and only
+## that.
+func test_meditation_does_not_restore_a_scars_cut_to_the_ceiling() -> void:
+	var ceiling := 100.0
+	var struggle_cost := _player.downed_panel_params.struggle_cost
+	_spend_a_struggle(ceiling)
+	_arena.run_state.scars = 1
+	_arena.run_state.apply_to_player(_player)
+	assert_float(_player.hp_max).is_equal(ceiling - struggle_cost - 8.0)
+
+	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
+
+	(
+		assert_float(_player.hp_max)
+		. override_failure_message("meditation refunded a scar's cut to the ceiling")
+		. is_equal(ceiling - 8.0)
+	)
+
+
+## RFC 0007 B1, AC3: the spend is carried on the body, so a floor rebuild does
+## not quietly hand it back; only the next meditation does.
+func test_ceiling_spent_on_the_panel_survives_a_floor_transition_until_meditation() -> void:
+	var ceiling := 100.0
+	_spend_a_struggle(ceiling)
+	var ceiling_after_spend := _player.hp_max
+
+	_build(1)
+
+	assert_float(_player.hp_max).is_equal(ceiling_after_spend)
+	_clear_the_floor()
+	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
+	assert_float(_player.hp_max).is_equal(ceiling)
+
+
+## D-DEATH: nothing but the kept skill survives a death, so a ceiling the panel
+## spent does not outlive one either. No active run, so the death takes the
+## plain respawn path.
+func test_death_and_respawn_restores_ceiling_spent_on_the_downed_panel() -> void:
+	var ceiling := 100.0
+	var struggle_cost := _player.downed_panel_params.struggle_cost
+	_spend_a_struggle(ceiling)
+	assert_float(_player.hp_max).is_equal(ceiling - struggle_cost)
+
+	_arena.game_over.handle_death(_player)
+	await TestSupport.finish_death(self, _arena)
+
+	assert_bool(_player.is_dead).is_false()
+	assert_float(_player.hp_max).is_equal(ceiling)
+	assert_float(_player.hp).is_equal(_player.hp_max)
+
+
+## The active-run half: rebirth's scar clamp (`RunState.apply_to_player`) floors
+## `hp_max` at 20, so it has to see the restored ceiling rather than the spent
+## one. A spend of 90 off 100 leaves 10, which the clamp would floor to 20 and
+## the restore would then lift to 110; restored first, the scar lands on 100.
+func test_death_and_rebirth_with_a_scar_restores_ceiling_before_the_scar_clamp_runs() -> void:
+	_arena.run_state.active = true
+	_player.downed_panel_params.struggle_cost = 90.0
+	var ceiling := 100.0
+	var struggle_cost := _player.downed_panel_params.struggle_cost
+	_spend_a_struggle(ceiling)
+	assert_float(_player.hp_max).is_equal(ceiling - struggle_cost)
+
+	_arena.game_over.handle_death(_player)
+	await TestSupport.finish_death(self, _arena)
+	assert_bool(_arena.game_over.complete_rebirth(_player, "scar")).is_true()
+
+	assert_int(_arena.run_state.scars).is_equal(1)
+	var expected_hp_max := maxf(20.0, ceiling - 8.0 * float(_arena.run_state.scars))
+	(
+		assert_float(_player.hp_max)
+		. override_failure_message(
+			"rebirth's scar clamp ran on a still-spent ceiling instead of the restored one"
+		)
+		. is_equal(expected_hp_max)
+	)
+
+
 func _record_meditate(payload: Dictionary) -> void:
 	_meditations.append(payload)
 
@@ -325,6 +419,16 @@ func _build(floor: int) -> void:
 	_arena.build_floor(_floor_doc(floor))
 	_checkpoint = TestSupport.find_checkpoint(_arena)
 	assert_object(_checkpoint).is_not_null()
+
+
+## Downs the player at `ceiling` and resolves one struggle that is sure to land,
+## so the panel spends `struggle_cost` off `hp_max` and the body stands back up
+## (D-DOWNED) — the same entry `test_downed_panel.gd` drives.
+func _spend_a_struggle(ceiling: float) -> void:
+	_player.downed_panel_params.struggle_chance = 1.0
+	TestSupport.down_player(self, _player, ceiling)
+	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.STRUGGLE)
+	assert_bool(_player.is_downed).is_false()
 
 
 func _clear_the_floor() -> void:

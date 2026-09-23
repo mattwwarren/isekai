@@ -10,10 +10,10 @@ extends GdUnitTestSuite
 ## Godot's Area2D overlap detection (and the `body_entered`/`body_exited`
 ## signals it drives) lags a real position change by a few physics ticks under
 ## the headless runner, not one -- a single `physics_frame`/`process_frame`
-## pair is what `_finish_death()` needs for its own deadline-driven respawn,
-## but a test that teleports a player onto or off a trigger's tile and then
-## waits on the resulting signal needs several ticks of room for the broadphase
-## to catch up (#96).
+## pair is what `TestSupport.finish_death()` needs for its own deadline-driven
+## respawn, but a test that teleports a player onto or off a trigger's tile and
+## then waits on the resulting signal needs several ticks of room for the
+## broadphase to catch up (#96).
 const _SETTLE_PHYSICS_TICKS := 5
 
 var _arena: Arena
@@ -101,7 +101,7 @@ func test_a_dropped_body_draws_a_flattened_rect_with_the_currency_above_it() -> 
 func test_a_second_death_replaces_the_first_body() -> void:
 	_player.carried_currency = 10
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	_player.carried_currency = 25
 	_player.global_position = Vector2(80.0, 0.0)
@@ -132,7 +132,7 @@ func test_two_players_deaths_do_not_free_each_others_bodies() -> void:
 
 	_player.carried_currency = 12
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	other.carried_currency = 33
 	_arena.game_over.handle_death(other)
@@ -208,7 +208,7 @@ func test_the_warp_home_waits_out_the_death_delay() -> void:
 
 	# Back-dating the deadline beats waiting out a real 1.5s, the same idiom the
 	# hit-stop suite uses: what is under test is "now >= deadline", not 1500ms.
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	assert_bool(_player.is_dead).is_false()
 	assert_vector(_player.global_position).is_equal_approx(checkpoint.global_position, Vector2.ONE)
@@ -225,7 +225,7 @@ func test_death_clears_exhaustion_beside_mana() -> void:
 	_player.hp = 0.0
 
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	(
 		assert_float(_player.exhaustion_component.current)
@@ -238,7 +238,7 @@ func test_a_death_before_any_checkpoint_sends_the_player_to_the_entry_room() -> 
 	_player.global_position = Vector2(300.0, 200.0)
 
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	assert_vector(_player.global_position).is_equal_approx(
 		_arena.floor_state.entry_room_center(), Vector2.ONE
@@ -254,7 +254,7 @@ func test_dying_on_a_deeper_floor_warps_back_to_the_last_checkpoint() -> void:
 	_player.global_position = Vector2(200.0, 60.0)
 
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	assert_int(_arena.floor_index).is_equal(0)
 	assert_vector(_player.global_position).is_equal_approx(
@@ -321,7 +321,7 @@ func test_a_hollow_killed_before_a_death_stays_dead_across_the_rebuild() -> void
 	TestSupport.fall_through_downed(_arena)
 
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 	_arena.floor_loader.load_floor(1)
 
 	var ids := _hollow_ids()
@@ -364,7 +364,7 @@ func test_a_dead_owner_cannot_recover_its_own_body_during_the_death_delay() -> v
 func test_respawning_onto_your_own_corpse_does_not_recover_it() -> void:
 	_player.carried_currency = 15
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
@@ -390,7 +390,7 @@ func test_respawning_onto_your_own_corpse_does_not_recover_it() -> void:
 func test_leaving_and_returning_to_your_own_corpse_recovers_it() -> void:
 	_player.carried_currency = 15
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
@@ -423,7 +423,7 @@ func test_recovering_your_own_corpse_from_a_distant_respawn_needs_no_leave_and_r
 	_player.global_position = Vector2(200.0, 60.0)
 
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
@@ -455,11 +455,12 @@ func test_touching_the_body_returns_the_currency_it_holds() -> void:
 	_player.carried_currency = 17
 	_player.global_position = Vector2(200.0, 60.0)
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
-	# `_finish_death()`'s own comment: `physics_frame` fires *before* the step, so
-	# a lone await resumes ahead of `Arena._physics_process` -- pairing it with
-	# `process_frame` is what actually carries one further completed physics step
-	# past the respawn tick `_finish_death()` already landed.
+	await TestSupport.finish_death(self, _arena)
+	# `TestSupport.finish_death()`'s own comment: `physics_frame` fires *before*
+	# the step, so a lone await resumes ahead of `Arena._physics_process` --
+	# pairing it with `process_frame` is what actually carries one further
+	# completed physics step past the respawn tick `TestSupport.finish_death()`
+	# already landed.
 	await get_tree().physics_frame
 	await get_tree().process_frame
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
@@ -489,7 +490,7 @@ func test_a_death_a_distribution_and_a_corpse_recovery_chain_together() -> void:
 	_player.global_position = Vector2(150.0, -20.0)
 
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).override_failure_message("no body was dropped").is_true()
@@ -784,7 +785,7 @@ func test_a_death_with_no_oracle_still_sends_the_player_home() -> void:
 	_player.global_position = Vector2(250.0, 0.0)
 
 	_arena.game_over.handle_death(_player)
-	await _finish_death()
+	await TestSupport.finish_death(self, _arena)
 
 	assert_int(_arena.decay_client.unconfigured_skips).is_equal(1)
 	assert_vector(_player.global_position).is_equal_approx(
@@ -830,15 +831,6 @@ func test_the_decay_urls_escape_the_actor_id() -> void:
 ## subtree survives the suite as orphans. The same trailing await
 ## `test_descent_and_warp.gd` makes after a descent.
 func _retire_floors() -> void:
-	await get_tree().process_frame
-
-
-## `SceneTree.physics_frame` fires immediately *before* the step, so awaiting it
-## once resumes ahead of `Arena._physics_process`. The second await carries the
-## whole frame, deferred frees included.
-func _finish_death() -> void:
-	_arena.game_over.death_deadline_ms = Time.get_ticks_msec() - 1
-	await get_tree().physics_frame
 	await get_tree().process_frame
 
 
