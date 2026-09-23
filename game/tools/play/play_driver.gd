@@ -183,8 +183,11 @@ func _battle_action_menu() -> BattleActionMenu:
 
 
 func _downed_panel() -> DownedPanel:
-	var panels := get_tree().root.find_children("*", "DownedPanel", true, false)
-	return null if panels.is_empty() else panels[0] as DownedPanel
+	var found := get_tree().root.find_children("*", "PlayerActor", true, false)
+	if found.is_empty():
+		return null
+	var player: PlayerActor = found[0]
+	return player.screens.downed_panel()
 
 
 static func menu_key_for(action: String, social_open := false) -> int:
