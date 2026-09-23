@@ -689,6 +689,34 @@ class TestApplyPanelSacrifice:
         assert payload == {"actor": "player:sacrifice-broadcast", "distribution": {skill.id: 5.0}, "reset": False}
 
     @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_below_the_floor_broadcasts_the_actual_loss_not_the_requested_cost(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """A skill pays what it has left, not what was asked (RFC 0007 review #3):
+        draining a 3.0-proficiency skill for a cost of 10.0 only ever takes 3.0."""
+        skill = await grant_skill("player:sacrifice-drained", proficiency=3.0)
+        queue = stream_service.subscribe("player:sacrifice-drained")
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.apply_panel_sacrifice(
+                session,
+                actor="player:sacrifice-drained",
+                skill_id=skill.id,
+                amount=10.0,
+                replay_key="replay:drained:1",
+            )
+
+        assert (await _reload(session, skill)).proficiency == pytest.approx(0.0)
+
+        event, payload = queue.get_nowait()
+        assert event == "decay"
+        assert payload == {"actor": "player:sacrifice-drained", "distribution": {skill.id: 3.0}, "reset": False}
+
+        applied = next(record for record in records if record.getMessage() == SACRIFICE_LOG)
+        assert logged_number(applied, "amount") == pytest.approx(3.0)
+        assert logged_number(applied, "proficiency") == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
     async def test_apply_panel_sacrifice_logs_what_it_took(
         self, session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:

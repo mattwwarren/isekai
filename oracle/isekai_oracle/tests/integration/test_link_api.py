@@ -648,8 +648,10 @@ class TestDownedFrames:
     log line is asserted field by field rather than by substring for -- the
     other payers still change nothing. The at-least-once link can redeliver the
     same frame (a resend after a reconnect); the sacrifice is keyed on the
-    frame's own ``seq`` so a redelivery drains the skill once, not once per
-    delivery.
+    frame's own content -- world, actor, floor, option, ``t_ms`` and ``seq`` --
+    so a redelivery drains the skill once, not once per delivery, and a
+    ``seq`` that collides with an earlier payment after a game process restart
+    is not mistaken for that earlier payment (RFC 0007 review #4).
     """
 
     NUMERIC_FIELDS: ClassVar[set[str]] = {"floor", "hp_max", "cost", "exhaustion_cleared", "exhaustion_residue"}
@@ -792,6 +794,31 @@ class TestDownedFrames:
             await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
             assert (await socket.receive_json())["type"] == "ack"
             await socket.send(self._frame("34_panel_paid_with_skill.json", 2))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        session.expire_all()
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:answering-step"))
+        assert result.scalar_one().proficiency == pytest.approx(40.0)
+
+    async def test_two_panel_resolved_frames_sharing_a_seq_after_a_game_restart_both_drain(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """A game process restart resets its in-memory `seq` counter to 1
+        (game/net/link_buffer.gd), so a second frame that happens to share a
+        `seq` with an earlier payment is a distinct real payment, not a
+        replay, as long as its own content -- here `t_ms` -- differs."""
+        await grant_skill("player:1", id="skill:answering-step", proficiency=50.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        # A restart, not a reconnect: seq starts back at 1, but t_ms is a
+        # fresh process's own low tick count, not the prior process's.
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, t_ms=100))
             assert (await socket.receive_json())["type"] == "ack"
 
         session.expire_all()
