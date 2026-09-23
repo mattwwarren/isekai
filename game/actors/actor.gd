@@ -54,6 +54,13 @@ const DISPOSITION_FRIENDLY := "friendly"
 @export var persona_text := ""
 @export
 var feedback_params: FeedbackParams = preload("res://resources/defaults/feedback_params.tres")
+## What the downed panel's options cost and how often they land (D-DOWNED). Kept
+## on `Actor`, where the downed state itself lives; only a player is offered the
+## panel today, so only a `PlayerActor` reads it — every other downed body is
+## still swept to its death by `Arena.on_turn_consumed`.
+@export var downed_panel_params: DownedPanelParams = preload(
+	"res://resources/defaults/downed_panel_params.tres"
+)
 
 var actor_id := ""
 var height_layer := HeightLayer.GROUND
@@ -172,6 +179,10 @@ var last_skill_fired_id := ""
 var last_skill_mana_gate_fail_at_ms := 0
 var last_skill_mana_gate_fail_id := ""
 
+## How many panel options this body has resolved, ever: the key of the next one's
+## seeded roll (`"<actor>|downed|<n>"`), so a replay draws the same outcomes in the
+## same order. Authority-only, like `downed_by`.
+var _downed_panel_attempts := 0
 var _will_bar_fill: StyleBoxFlat = null
 var _mana_bar_fill: StyleBoxFlat = null
 ## The theme's own mana fill, captured once so the flash has something to
@@ -211,6 +222,7 @@ func _ready() -> void:
 		actor_id = "actor:%d" % get_instance_id()
 	feedback_params = feedback_params.duplicate(true)
 	feedback_params.ensure_profiles()
+	downed_panel_params = downed_panel_params.duplicate()
 	# Actors get their own collision bit so a dodge can drop body-to-body
 	# collision without also dropping collision with the room walls.
 	collision_layer = PhysicsLayers.ACTOR

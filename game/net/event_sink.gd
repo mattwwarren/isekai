@@ -17,6 +17,10 @@ signal death_submitted(payload: Dictionary)
 ## reason a death is.
 signal downed_submitted(payload: Dictionary)
 
+## Fires once per accepted downed panel resolution (D-DOWNED). Kept out of the
+## ring for the same reason a downing is.
+signal panel_resolved_submitted(payload: Dictionary)
+
 ## Fires once per accepted meditation (#143). Not kept in the ring either: it is a
 ## single fact about the world, not a verb the motif window replays.
 signal meditate_submitted(payload: Dictionary)
@@ -61,6 +65,20 @@ func submit_downed(payload: Dictionary) -> bool:
 		return false
 	print("downed: %s downed by %s" % [payload["actor"], payload["downed_by"]])
 	downed_submitted.emit(payload)
+	return true
+
+
+## One panel option a downed body took, on its way up the link (D-DOWNED).
+## Validated here for the same reason a downing is.
+func submit_panel_resolved(payload: Dictionary) -> bool:
+	var errors: Array = ContractLoader.validate("panel_resolved", payload)
+	if not errors.is_empty():
+		push_error(
+			"panel_resolved: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)]
+		)
+		return false
+	print("panel_resolved: %s %s %s" % [payload["actor"], payload["option"], payload["outcome"]])
+	panel_resolved_submitted.emit(payload)
 	return true
 
 
