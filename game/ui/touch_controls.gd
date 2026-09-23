@@ -88,6 +88,13 @@ const BUTTON_LABELS := {
 	ANSWER_ACTION: "answer",
 }
 const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
+## The downed payer row's fixed labels; a skill entry is labelled by its name,
+## cut to fit a button.
+const DOWNED_SOURCE_LABELS := {
+	ContractLinkChecks.PAID_WITH_DEFAULT: "ceiling",
+	ContractLinkChecks.PAID_WITH_SCAR: "scar",
+}
+const DOWNED_SOURCE_LABEL_CHARS := 10
 const STICK_ACTIONS := ["move_up", "move_down", "move_left", "move_right", "sprint"]
 const TOGGLE_ACTIONS := ["crouch", "sneak"]
 const LOCAL_MENU_ACTIONS := ["build_menu", "warp_menu"]
@@ -111,6 +118,10 @@ var _turn_move_touches: Dictionary = {}
 var _social_touches: Dictionary = {}
 var _toggle_states := {"crouch": false, "sneak": false}
 var _social_menu_open := false
+## The payer a downed option is asked with (D-SACRIFICE): the ceiling until a
+## tap on the payer row picks a scar or a named skill.
+var _downed_source := ContractLinkChecks.PAID_WITH_DEFAULT
+var _downed_skill_id := ""
 var _turn_feedback := ""
 var _turn_feedback_until_ms := 0
 var _aim_pointers: Dictionary = {}
@@ -147,6 +158,10 @@ func _process(_delta: float) -> void:
 	_combat_controls_active = combat_controls_active
 	if _social_menu_open and not _can_choose_turn_action():
 		_social_menu_open = false
+	# A skill sacrificed to zero leaves the row, and standing up empties it; either
+	# way the choice falls back to the ceiling rather than naming a stale payer.
+	if not _downed_source_actions().has(_downed_source_entry()):
+		_select_downed_source(ContractLinkChecks.PAID_WITH_DEFAULT)
 	var modal := _modal_surface()
 	if modal != null and not _modal_was_active:
 		reset_inputs()
@@ -307,6 +322,42 @@ func social_button_center(action: String) -> Vector2:
 	)
 
 
+## A downed body's payer row (D-SACRIFICE): one flat list, recomputed from the
+## ledger each time it is asked, the same way `visible_button_actions` is. Empty
+## unless the body is downed.
+func _downed_source_actions() -> Array[String]:
+	if not _is_downed():
+		return []
+	return DownedResolver.source_entries(player.sacrificeable_skill_ids())
+
+
+## Laid out above the four downed options, row after row, with the same
+## arithmetic `social_button_center` uses for its sub-menu.
+func downed_source_button_center(entry: String) -> Vector2:
+	var index := _downed_source_actions().find(entry)
+	if index < 0:
+		return Vector2(-INF, -INF)
+	var column := index % BUTTON_COLUMNS
+	var step := BUTTON_RADIUS_PX * 2.0 + BUTTON_GAP_PX
+	var button_rows := ceili(float(visible_button_actions().size()) / float(BUTTON_COLUMNS))
+	return Vector2(
+		(
+			size.x
+			- _safe_insets.z
+			- BUTTON_EDGE_MARGIN_PX
+			- BUTTON_RADIUS_PX
+			- float(BUTTON_COLUMNS - 1 - column) * step
+		),
+		(
+			size.y
+			- _bottom_safe_margin()
+			- BUTTON_BOTTOM_MARGIN_PX
+			- BUTTON_RADIUS_PX
+			- float(button_rows + index / BUTTON_COLUMNS) * step
+		)
+	)
+
+
 ## The last meaningful thumb direction survives lifting the stick, which lets a
 ## later strike keep the direction a player was already facing.
 func last_stick_direction() -> Vector2:
@@ -428,6 +479,12 @@ func _begin_touch(index: int, at: Vector2) -> void:
 	var social_action := _social_button_at(at)
 	if not social_action.is_empty():
 		_press_social_button(index, social_action)
+		return
+	var source_entry := _downed_source_button_at(at)
+	if not source_entry.is_empty():
+		_select_downed_source(source_entry)
+		_set_turn_feedback("PAY WITH " + _downed_source_label(source_entry).to_upper())
+		queue_redraw()
 		return
 	var button := _button_at(at)
 	if not button.is_empty():
@@ -553,6 +610,36 @@ func _social_button_at(at: Vector2) -> String:
 	return ""
 
 
+func _downed_source_button_at(at: Vector2) -> String:
+	for entry: String in _downed_source_actions():
+		if (
+			at.distance_to(downed_source_button_center(entry))
+			<= BUTTON_RADIUS_PX + BUTTON_HIT_MARGIN_PX
+		):
+			return entry
+	return ""
+
+
+func _select_downed_source(entry: String) -> void:
+	_downed_source = DownedResolver.source_of_entry(entry)
+	_downed_skill_id = entry if _downed_source == ContractLinkChecks.PAID_WITH_SKILL else ""
+
+
+func _downed_source_entry() -> String:
+	if _downed_source == ContractLinkChecks.PAID_WITH_SKILL:
+		return _downed_skill_id
+	return _downed_source
+
+
+func _downed_source_label(entry: String) -> String:
+	if DOWNED_SOURCE_LABELS.has(entry):
+		return String(DOWNED_SOURCE_LABELS[entry])
+	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
+		if String(skill.get("id", "")) == entry:
+			return String(skill.get("name", entry)).left(DOWNED_SOURCE_LABEL_CHARS)
+	return entry.left(DOWNED_SOURCE_LABEL_CHARS)
+
+
 func _press_button(index: int, action: String) -> void:
 	if DOWNED_BUTTON_ACTIONS.has(action):
 		_submit_downed_action(action)
@@ -614,12 +701,13 @@ func _submit_turn_action(action: String) -> void:
 
 
 ## A downed option is a direct request for the same edge-loss reason as
-## `_submit_turn_action`, to the same method the downed panel calls.
+## `_submit_turn_action`, to the same method the downed panel calls, with the
+## payer picked on the payer row.
 func _submit_downed_action(action: String) -> void:
 	if player == null:
 		return
 	_set_turn_feedback(String(BUTTON_LABELS.get(action, action)).to_upper())
-	player.request_downed_action(action)
+	player.request_downed_action(action, _downed_source, _downed_skill_id)
 	queue_redraw()
 
 
@@ -676,9 +764,16 @@ func _is_downed() -> bool:
 
 
 ## Display only, like the battle panel's disabled buttons: the authority is what
-## refuses an unpayable option.
+## refuses an unpayable option. Asked of the payer picked on the payer row.
 func _downed_option_payable(action: String) -> bool:
-	return DownedResolver.can_afford(action, player.hp_max, player.downed_panel_params)
+	return DownedResolver.can_afford_source(
+		action,
+		_downed_source,
+		player.hp_max,
+		player.downed_panel_params,
+		player.can_sacrifice_skill(_downed_skill_id),
+		player.can_sacrifice_scar()
+	)
 
 
 func _can_choose_turn_action() -> bool:
@@ -725,6 +820,7 @@ func reset_inputs() -> void:
 	_turn_move_touches.clear()
 	_social_touches.clear()
 	_social_menu_open = false
+	_select_downed_source(ContractLinkChecks.PAID_WITH_DEFAULT)
 	_turn_feedback = ""
 	_turn_feedback_until_ms = 0
 	_aim_pointers.clear()
@@ -766,6 +862,14 @@ func _draw() -> void:
 			draw_circle(button, BUTTON_RADIUS_PX, color)
 			draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 			_draw_label(font, button, action)
+	var chosen := _downed_source_entry()
+	for entry: String in _downed_source_actions():
+		var button := downed_source_button_center(entry)
+		draw_circle(
+			button, BUTTON_RADIUS_PX, BUTTON_ACTIVE_COLOR if entry == chosen else BUTTON_COLOR
+		)
+		draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
+		_draw_label(font, button, _downed_source_label(entry))
 
 
 func _draw_turn_move_pad(font: Font) -> void:
