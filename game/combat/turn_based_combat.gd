@@ -462,6 +462,7 @@ func request_downed_action(actor_id: String, option: String) -> void:
 	)
 	player._downed_panel_attempts += 1
 	player.hp_max = float(result["hp_max"])
+	player._downed_ceiling_spent += float(result["cost"])
 	_apply_downed_outcome(player, option, result)
 	# D-ORDER: a call-out no ember paid for stays open for a living ally to
 	# answer on their turn; one that landed closes it. Here rather than in
