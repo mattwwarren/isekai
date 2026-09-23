@@ -186,6 +186,21 @@ async def _lock_actor_progress(session: AsyncSession, actor: str) -> ActorProgre
     return row
 
 
+def _apply_proficiency_loss(row: GrantedSkill, amount: float) -> None:
+    """Lower ``row``'s proficiency by ``amount``, clamped at zero, keeping ``use_count`` on the same curve point.
+
+    The one per-skill update both ``apply_decay``'s loop and ``apply_panel_sacrifice``
+    apply: the inverse curve, never a matching subtraction from ``use_count`` -- the
+    two fields are one point, and only this keeps them one point (this module's own
+    invariant, see the module docstring) -- and a drop into dormancy below
+    ``DORMANCY_FLOOR``.
+    """
+    row.proficiency = max(row.proficiency - amount, 0.0)
+    row.use_count = use_count_from_proficiency(row.proficiency)
+    if row.proficiency < DORMANCY_FLOOR:
+        row.dormant = True
+
+
 async def credit_fires(session: AsyncSession, fires: Sequence[SkillFire]) -> list[SkillProficiencyDelta]:
     """Credit a batch of motif fires to the granted skills those motifs trigger.
 
@@ -368,13 +383,7 @@ async def apply_decay(session: AsyncSession, distribution: DecayDistribution) ->
             raise ValueError(msg)
 
     for skill_id, amount in distribution.distribution.items():
-        row = by_id[skill_id]
-        row.proficiency = max(row.proficiency - amount, 0.0)
-        # The inverse curve, not a matching subtraction from use_count: the two
-        # fields are one point, and only this keeps them one point.
-        row.use_count = use_count_from_proficiency(row.proficiency)
-        if row.proficiency < DORMANCY_FLOOR:
-            row.dormant = True
+        _apply_proficiency_loss(by_id[skill_id], amount)
 
     progress.pending_decay = 0.0
     await session.commit()
@@ -394,6 +403,86 @@ async def apply_decay(session: AsyncSession, distribution: DecayDistribution) ->
             "skills_affected": len(distribution.distribution),
             "vitality_decay_amount": vitals_taken[VitalKind.VITALITY],
             "resolve_decay_amount": vitals_taken[VitalKind.RESOLVE],
+        },
+    )
+
+
+async def apply_panel_sacrifice(
+    session: AsyncSession, *, actor: str, skill_id: str, amount: float, replay_key: str
+) -> None:
+    """Apply one downed panel option's skill sacrifice (D-SACRIFICE, RFC 0007 A1).
+
+    Mirrors ``apply_decay``'s per-skill update via ``_apply_proficiency_loss``:
+    proficiency drops by ``amount``, clamped at zero, and ``use_count`` is
+    recomputed from the inverse curve so the pair stays one point on the curve.
+    Single-table (``skills`` only), the same exemption from ``db/LOCK_ORDER.md``
+    ``credit_fires`` already takes.
+
+    The link is at-least-once (``game/net/oracle_link.gd``'s reconnect resend),
+    so the same ``panel_resolved`` frame can reach the oracle twice for one real
+    payment. ``replay_key`` -- built by the caller from the frame's own content
+    (world, actor, floor, option, ``t_ms`` and ``seq``; ``link.py`` has the
+    exact shape) rather than ``seq`` alone, because a game process restart
+    resets its in-memory ``seq`` counter to 1 (``game/net/link_buffer.gd``), so
+    ``seq`` by itself can collide with an earlier, unrelated payment -- is
+    claimed via ``credit_service._claim_events``, the same
+    ``INSERT ... ON CONFLICT DO NOTHING RETURNING`` ledger claim
+    ``credit_fires``'s own ingest path uses, before any row is touched; a
+    second claim of the same key is dropped as a replay rather than applied
+    twice. A body paying for the same option more than once in one downing
+    still drains every time, because each real payment carries its own
+    ``t_ms``/``seq`` pair and so its own key.
+
+    A ``skill_id`` the actor does not hold is a claim the oracle cannot honour
+    -- logged and dropped rather than raised, the same way
+    ``offer_service.resolve_offer_choice`` drops an unknown offer ``skill_id``:
+    the frame already passed contract validation, so this is a disagreement
+    about world state, not a malformed frame, and ``link.py``'s own rule is
+    that dropping a frame costs the connection nothing while closing it would.
+
+    A skill pays what it has left, not what was asked (RFC 0007 review #3): the
+    broadcast and log both report the proficiency actually removed after
+    ``_apply_proficiency_loss``'s clamp, which is only less than ``amount``
+    when the skill did not have enough left to pay the full cost.
+    """
+    claimed = await credit_service._claim_events(session, {replay_key})
+    if not claimed[replay_key]:
+        await session.rollback()
+        LOGGER.info(
+            "panel_sacrifice_replayed",
+            extra={**get_logging_context(), "actor": actor, "skill_id": skill_id, "replay_key": replay_key},
+        )
+        return
+
+    rows = await _lock_skills(session, {actor})
+    row = next((candidate for candidate in rows if candidate.id == skill_id), None)
+    if row is None:
+        await session.rollback()
+        LOGGER.info(
+            "panel_sacrifice_unknown_skill",
+            extra={**get_logging_context(), "actor": actor, "skill_id": skill_id},
+        )
+        return
+
+    proficiency_before = row.proficiency
+    _apply_proficiency_loss(row, amount)
+    actual_loss = proficiency_before - row.proficiency
+    await session.commit()
+
+    stream_service.broadcast(
+        actor,
+        "decay",
+        DecayDistribution(actor=actor, distribution={skill_id: actual_loss}).model_dump(mode="json"),
+    )
+
+    LOGGER.info(
+        "skill_sacrifice_applied",
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "skill_id": skill_id,
+            "amount": actual_loss,
+            "proficiency": row.proficiency,
         },
     )
 
