@@ -47,7 +47,14 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_event_roundtrip_ms, link_events_total
 from isekai_oracle.db.session import SessionDep
-from isekai_oracle.services import backfill_service, credit_service, link_service, offer_service, stream_service
+from isekai_oracle.services import (
+    backfill_service,
+    credit_service,
+    link_service,
+    offer_service,
+    skill_service,
+    stream_service,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -318,9 +325,10 @@ async def _dispatch_report(
     A downing and a panel resolution are still baseline world events (RFC 0006
     S2): the oracle is told they happened so a later ticket can read them -- the
     same division death and backfill keep between "the frame landed" and "what
-    happens next" -- and acts on neither here. Nothing is persisted and nothing
-    is broadcast; credit and persistence for the downed state belong to a later
-    oracle ticket.
+    happens next". A downing alone is still log-only. A panel resolution paid
+    for with a skill is not (RFC 0007 A1, D-SACRIFICE): it is applied through
+    ``skill_service.apply_panel_sacrifice`` before the ack. Every other payer
+    (the ceiling, a scar, letting go) still persists and broadcasts nothing.
 
     A meditation is no longer one of them (RFC 0006 A1) and is handed straight
     on to :func:`_dispatch_meditate`. It is routed from here rather than from
@@ -355,6 +363,10 @@ async def _dispatch_report(
             "cost": message.payload.cost,
             "hp_max": message.payload.hp_max,
         }
+        if message.payload.skill_id is not None:
+            await skill_service.apply_panel_sacrifice(
+                session, actor=message.payload.actor, skill_id=message.payload.skill_id, amount=message.payload.cost
+            )
     LOGGER.info(event_name, extra={**get_logging_context(), "world": world, **fields})
     await connection.send("ack", {"seq": connection.inbound_watermark})
 
