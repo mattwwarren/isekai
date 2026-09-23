@@ -4,9 +4,11 @@
 which of the run's downings this is (D-RATCHET); ``panel_resolved`` says which
 of the five options it then took, how that option resolved, what paid for it
 (D-SACRIFICE, RFC 0007 S1), and what it cost in the payer's own units. The death
-that ends a downed state is the ordinary ``death`` frame, unchanged, so the only
-thing tying the two together on the wire is stream order plus ``actor`` -- and
-a contract cannot cross-validate two frames, which is exactly why the fixtures
+that ends a downed state is the ordinary ``death`` frame. It now carries RFC 0007
+S2's optional ``kept_skill``, but that growth is unrelated to the pairing these
+tests cover, so the only thing tying the two together on the wire is stream
+order plus ``actor`` -- and a contract cannot cross-validate two frames, which
+is exactly why the fixtures
 come in matched pairs and the linkage is asserted here rather than in a schema.
 
 These tests sit beside ``test_fixtures.py``'s generic sweep for
@@ -41,7 +43,8 @@ from isekai_oracle.tests.helpers.contract_fixtures import (
 
 DOWNED_OPTIONS = {"struggle", "aggress", "escape", "call_out", "let_go"}
 PAID_WITH = {"hp_max", "skill", "scar"}
-DEATH_FIELDS = {"actor", "floor", "killer", "t_ms"}
+DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
+OPTIONAL_DEATH_FIELDS = {"kept_skill"}
 OPTIONAL_DOWNED_FIELDS = {"downing_ordinal"}
 OPTIONAL_PANEL_FIELDS = {"paid_with", "skill_id"}
 BELOW_MINIMUM = "is less than the minimum of 0"
@@ -335,14 +338,19 @@ def test_a_downed_frame_without_an_ordinal_still_validates_and_goes_out_without_
     assert validate.round_trip("link_message", document) == document
 
 
-def test_the_death_frame_did_not_grow_a_field() -> None:
-    """A death from downed is the ordinary death frame; its shape is frozen and this is the pin."""
+def test_the_death_frame_is_frozen_except_for_kept_skill() -> None:
+    """A death from downed is the ordinary death frame; its shape is frozen and this is the pin.
+
+    RFC 0007 S2's optional ``kept_skill`` is the one field it has grown, and it
+    grew for the kept-skill death path, not for this pairing: nothing the
+    downed state reports rides the death frame.
+    """
     death_schema = validate.load_schema("link_message")["$defs"]["death"]
 
-    assert set(death_schema["properties"]) == DEATH_FIELDS
-    assert set(death_schema["required"]) == DEATH_FIELDS
+    assert set(death_schema["properties"]) == DEATH_REQUIRED_FIELDS | OPTIONAL_DEATH_FIELDS
+    assert set(death_schema["required"]) == DEATH_REQUIRED_FIELDS
     assert death_schema["additionalProperties"] is False
-    assert set(DeathPayload.model_fields) == DEATH_FIELDS
+    assert set(DeathPayload.model_fields) == DEATH_REQUIRED_FIELDS | OPTIONAL_DEATH_FIELDS
 
 
 def test_the_existing_death_fixture_still_passes() -> None:
