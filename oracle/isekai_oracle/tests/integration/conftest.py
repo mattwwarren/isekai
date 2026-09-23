@@ -1,6 +1,6 @@
 """Shared fixtures for integration tests."""
 
-from collections.abc import Awaitable, Callable, Generator, Sequence
+from collections.abc import Awaitable, Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 from uuid import uuid4
@@ -11,6 +11,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlmodel import col
 
+from isekai_oracle.domain.credit import use_count_from_proficiency
 from isekai_oracle.invention.service import crossing_to_json
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import InventionJob
@@ -18,6 +19,7 @@ from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.user import User
+from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_event
@@ -184,6 +186,36 @@ def _fire(actor: str, motif_id: str = DODGE_THEN_STRIKE, **event_overrides: obje
     """Build a ``SkillFire`` for ``actor``, with the triggering event's field pinned by override."""
     ev = make_event(actor=actor, **event_overrides)
     return SkillFire(actor=actor, motif_id=motif_id, event_ids=(ev.id,), t_ms=ev.t_ms, event=ev)
+
+
+async def _vital(session: AsyncSession, actor: str, kind: VitalKind) -> VitalCredit | None:
+    result = await session.execute(
+        select(VitalCredit).where(col(VitalCredit.actor) == actor, col(VitalCredit.kind) == kind)
+    )
+    row: VitalCredit | None = result.scalar_one_or_none()
+    if row is not None:
+        await session.refresh(row)
+    return row
+
+
+async def _seed_vitals(
+    session: AsyncSession, actor: str, proficiency: float, kinds: Iterable[VitalKind] = tuple(VitalKind)
+) -> None:
+    """Every kind in ``kinds`` at one proficiency, so a per-kind drop is readable as a per-kind drop.
+
+    Defaults to all of them, which is what a test asserting the decay reaches
+    the whole body wants; a caller naming one kind is isolating that kind.
+    """
+    for kind in kinds:
+        session.add(
+            VitalCredit(
+                actor=actor,
+                kind=kind,
+                use_count=use_count_from_proficiency(proficiency),
+                proficiency=proficiency,
+            )
+        )
+    await session.commit()
 
 
 @dataclass(slots=True)
