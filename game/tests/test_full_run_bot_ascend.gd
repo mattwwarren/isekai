@@ -17,8 +17,13 @@ extends GdUnitTestSuite
 ## false, which would otherwise kill this whole suite's process rather than only
 ## this test; `floors_to_clear` is set well above what this run reaches as a
 ## second, independent guard.
+##
+## The outer budget is denominated in physics ticks (the `physics_frame`+
+## `process_frame` await pair), not `process_frame` alone (#307) — see
+## `test_full_run_bot_bossless_descent.gd`'s class doc for why a `process_frame`
+## budget alone false-fails under CPU contention.
 
-const _MAX_FRAMES := 6000
+const _MAX_PHYSICS_TICKS := 6000
 const _START_FLOOR := 1
 const _LOCAL_FLOOR_PATH := "res://floors/local/floor_%d.json"
 
@@ -71,10 +76,13 @@ func test_the_full_run_bot_ascends_once_and_descends_again() -> void:
 		. is_not_null()
 	)
 
-	for _frame in _MAX_FRAMES:
+	for _tick in _MAX_PHYSICS_TICKS:
+		await get_tree().physics_frame
 		await get_tree().process_frame
 		_observe_floor()
 		if _floors_seen.size() >= 3:
+			break
+		if _bot._finished:
 			break
 
 	(

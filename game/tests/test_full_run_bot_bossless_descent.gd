@@ -9,12 +9,23 @@ extends GdUnitTestSuite
 ## `FullRunBot._finish()` calls `get_tree().quit()` (full_run_bot.gd:663) unless
 ## `quit_on_finish` is false, which would otherwise kill this whole suite's
 ## process, not just this test. `before_test()` sets `quit_on_finish = false`
-## as the primary guard; the loop below stops awaiting frames the instant the
-## floor advances, and `floors_to_clear` is set above 1 as a second,
-## independent guard, so `_finish()` is never expected to fire at all in the
-## descent test below.
+## as the primary guard; the loop below stops awaiting physics ticks the
+## instant the floor advances, and `floors_to_clear` is set above 1 as a
+## second, independent guard, so `_finish()` is never expected to fire at all
+## in the descent test below.
+##
+## The outer budget is denominated in physics ticks (`Engine.get_physics_frames`
+## via the `physics_frame`+`process_frame` await pair), not `process_frame`
+## alone (#307). `process_frame` is a variable-rate idle signal that keeps
+## iterating under CPU contention even while the fixed-step physics tick —
+## the only thing that actually advances `Arena.evaluate_floor_clear()`
+## (arena.gd:103-105) — falls behind, which spent the whole budget on iteration
+## count with no proportional simulated progress and produced a false failure
+## under load. The pair is the same idiom `test_death_and_decay.gd`'s
+## `_settle_physics()` and `test_level_up_offers.gd`'s
+## `_advance_one_physics_frame()` already use.
 
-const _MAX_FRAMES := 6000
+const _MAX_PHYSICS_TICKS := 6000
 
 var _fixture_path := "%s/fixtures/floor/valid/04_no_boss.json" % ContractLoader.contract_dir()
 
@@ -81,7 +92,8 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 	var boss_spawned := false
 	var descended := false
 
-	for _frame in _MAX_FRAMES:
+	for _tick in _MAX_PHYSICS_TICKS:
+		await get_tree().physics_frame
 		await get_tree().process_frame
 		if not boss_spawned:
 			for child in _arena.actors.get_children():
@@ -97,6 +109,8 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 		if _arena.floor_index != start_floor:
 			descended = true
 			break
+		if _bot._finished:
+			break
 
 	(
 		assert_bool(boss_spawned)
@@ -110,13 +124,7 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 		)
 		. is_true()
 	)
-	(
-		assert_bool(descended)
-		. override_failure_message(
-			"the bot never descended past floor %d in %d frames" % [start_floor, _MAX_FRAMES]
-		)
-		. is_true()
-	)
+	_assert_descended(descended, start_floor)
 	(
 		assert_int(_floor_clears)
 		. override_failure_message(
@@ -167,4 +175,83 @@ func test_the_bot_waits_out_the_grace_window_before_declaring_a_floor_not_clear(
 			"the bot never declared floor-not-clear once the grace window elapsed"
 		)
 		. is_true()
+	)
+
+
+## Pins the #307 budget mechanism cheaply, without a full simulated run: a
+## `physics_frame`+`process_frame` await pair (the loop's own idiom, see class
+## doc) must advance `Engine.get_physics_frames()` by at least one tick per
+## pass. `>=` rather than `==` on purpose — verified empirically false under
+## contention, where a single `physics_frame` await in one pass can observe a
+## catch-up burst of up to `max_physics_steps_per_frame` (8) physics steps
+## landing in that one pass, which would fail an exact-equality assertion for
+## a reason that has nothing to do with the mechanism being pinned here.
+func test_the_physics_frame_and_process_frame_pair_advances_the_physics_tick_counter() -> void:
+	const _TICKS_TO_AWAIT := 8
+	var start_tick := Engine.get_physics_frames()
+
+	for _tick in _TICKS_TO_AWAIT:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+
+	var advanced := Engine.get_physics_frames() - start_tick
+	(
+		assert_int(advanced)
+		. override_failure_message(
+			(
+				"expected at least %d physics ticks across %d await pairs, got %d"
+				% [_TICKS_TO_AWAIT, _TICKS_TO_AWAIT, advanced]
+			)
+		)
+		. is_greater_equal(_TICKS_TO_AWAIT)
+	)
+
+
+## Coverage for the early-exit path the main descent test's loop takes when
+## `_bot._finished` flips true before the floor advances (#307): the failure
+## message must name the bot's own reason rather than just restating the tick
+## budget, so a real bot-internal failure (which this forces with "no-player")
+## reads as a bot failure and not as budget exhaustion. Distinct from
+## `test_the_bot_waits_out_the_grace_window_before_declaring_a_floor_not_clear`
+## above, which pins the grace window itself and never drives this test file's
+## outer loop or its failure-message text at all.
+func test_the_descent_assertion_names_the_bots_reason_when_it_finishes_early() -> void:
+	_bot.actor = null
+	_bot._process(0.0)
+	(
+		assert_bool(_bot._finished)
+		. override_failure_message("expected setting actor to null to finish the bot early")
+		. is_true()
+	)
+	var reason := String(_bot.last_result.get("reason", ""))
+	(
+		assert_str(reason)
+		. override_failure_message("expected the no-player early-exit reason")
+		. is_equal("no-player")
+	)
+
+	(
+		assert_failure(func() -> void: _assert_descended(false, _arena.floor_index))
+		. is_failed()
+		. contains_message(reason)
+	)
+
+
+func _assert_descended(descended: bool, start_floor: int) -> void:
+	(
+		assert_bool(descended)
+		. override_failure_message(_descended_failure_message(start_floor))
+		. is_true()
+	)
+
+
+func _descended_failure_message(start_floor: int) -> String:
+	if _bot._finished:
+		return (
+			"the bot finished early (%s) instead of descending past floor %d"
+			% [String(_bot.last_result.get("reason", "unknown")), start_floor]
+		)
+	return (
+		"the bot never descended past floor %d in %d physics ticks"
+		% [start_floor, _MAX_PHYSICS_TICKS]
 	)
