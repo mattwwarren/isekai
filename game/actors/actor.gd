@@ -432,6 +432,7 @@ func _flee_from(pursuer: Actor) -> void:
 		return
 	var away := global_position - pursuer.global_position
 	if away.is_zero_approx():
+		_stop_moving()
 		return
 	movement_component.input_direction = away.normalized()
 	movement_component.speed_scale = 1.0
@@ -443,6 +444,7 @@ func _flee_from(pursuer: Actor) -> void:
 func _approach(target: Actor, speed_scale: float = 1.0) -> void:
 	var toward := target.global_position - global_position
 	if toward.is_zero_approx():
+		_stop_moving()
 		return
 	movement_component.input_direction = toward.normalized()
 	movement_component.speed_scale = speed_scale

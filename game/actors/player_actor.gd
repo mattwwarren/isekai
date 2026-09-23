@@ -559,6 +559,19 @@ func _poll_turn_move() -> bool:
 	return true
 
 
+## A stale `true` from before this break started would eat the break's first
+## turn-based step (see `_break_step_toward_or_away`'s own latch note).
+func _on_break_entered() -> void:
+	_turn_move_held = false
+
+
+## The base clear already dropped `attention_id`; a stale `true` left over from
+## an out-of-combat break would otherwise eat the first post-break key press.
+func _leave_break_state() -> void:
+	super()
+	_turn_move_held = false
+
+
 ## What a broken player's body does with the break, dispatched the way
 ## `EnemySquare._tick_break_state` dispatches a square's. Every state with
 ## nowhere to go holds still and gives its turn up.
@@ -571,19 +584,31 @@ func _tick_break_state() -> void:
 		SocialParams.BETRAY_STATE:
 			_tick_betrayal()
 		_:
-			movement_component.input_direction = Vector2.ZERO
-			movement_component.hard_stop()
-			_pass_broken_turn()
+			_hold_still_and_pass_broken_turn()
+
+
+## The four break branches with nowhere to go all give up the same way — held
+## still, turn passed rather than left open (D-ORDER).
+func _hold_still_and_pass_broken_turn() -> void:
+	movement_component.input_direction = Vector2.ZERO
+	movement_component.hard_stop()
+	_pass_broken_turn()
 
 
 ## One move toward (or, fleeing, away from) `target`. Real time walks the way a
 ## square does; turn-based play takes one board step through the same request a
 ## movement key makes (D-INPUT), and only on this body's own turn (D-TURN).
+##
+## Turn-based play shares `_turn_move_held` with `_poll_turn_move`'s own edge
+## latch: a step fires once, then holds until it stops being this player's
+## turn. Out of combat `is_player_turn` never goes false on its own, so a break
+## there takes exactly one step and holds for the rest of the break — the
+## latch only clears again at `_on_break_entered`/`_leave_break_state`. In an
+## active fight the phase change after a real step clears it before the
+## player's next turn, so the chase continues turn over turn.
 func _break_step_toward_or_away(target: Actor, flee: bool) -> void:
 	if target == null:
-		movement_component.input_direction = Vector2.ZERO
-		movement_component.hard_stop()
-		_pass_broken_turn()
+		_hold_still_and_pass_broken_turn()
 		return
 	var arena := Arena.containing(self)
 	var turn_based_mode := arena != null and arena.turn_controller.enabled
@@ -596,8 +621,15 @@ func _break_step_toward_or_away(target: Actor, flee: bool) -> void:
 	movement_component.input_direction = Vector2.ZERO
 	movement_component.hard_stop()
 	if not arena.turn_controller.is_player_turn(self):
+		_turn_move_held = false
+		return
+	if _turn_move_held:
 		return
 	var toward := (target.global_position - global_position).normalized()
+	if toward.is_zero_approx():
+		_hold_still_and_pass_broken_turn()
+		return
+	_turn_move_held = true
 	arena.turn_controller.request_player_move_step(self, -toward if flee else toward)
 
 
@@ -607,9 +639,7 @@ func _tick_following() -> void:
 		target == null
 		or edge_distance_to(target) <= verb_controller.social_params.follow_distance_px
 	):
-		movement_component.input_direction = Vector2.ZERO
-		movement_component.hard_stop()
-		_pass_broken_turn()
+		_hold_still_and_pass_broken_turn()
 		return
 	_break_step_toward_or_away(target, false)
 
@@ -620,12 +650,14 @@ func _tick_following() -> void:
 func _tick_betrayal() -> void:
 	var target := _attention_target()
 	if target == null:
-		movement_component.input_direction = Vector2.ZERO
-		movement_component.hard_stop()
-		_pass_broken_turn()
+		_hold_still_and_pass_broken_turn()
 		return
 	if edge_distance_to(target) <= verb_controller.modified_spec("strike").range:
-		request_battle_action("strike", target)
+		# Edge-triggered on the replicated cooldown, read locally, so a refused
+		# swing does not also spend a reliable RPC every physics frame it stays
+		# in reach on cooldown.
+		if verb_controller.cooldown_remaining_ms("strike") <= 0:
+			request_battle_action("strike", target)
 		return
 	_break_step_toward_or_away(target, false)
 
