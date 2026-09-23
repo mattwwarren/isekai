@@ -872,12 +872,12 @@ func despawn_player(peer_id: int) -> void:
 	conversation_flow._cancel_conversations_for_peer(peer_id)
 	_cancel_run_event_for_peer(peer_id)
 	if player != null:
-		# Clear the turn controller before queue_free invalidates its typed active
-		# player reference. This is especially important when a disconnect lands
-		# during the server's enemy-response phase.
-		# Full-reset-on-disconnect is deliberate scope for this ticket (#262); only
-		# dropping the disconnecting player's queue slot is deferred to #305.
-		turn_controller._end_battle()
+		# Drop only this player's queue slot (D-ORDER) before queue_free
+		# invalidates its typed active player reference -- especially important
+		# when a disconnect lands during the server's enemy-response phase. A
+		# fight still holding other connected players continues for them; an
+		# emptied queue ends its own battle, same as any other queue exit (#305).
+		turn_controller._remove_from_queue(player)
 		run_state._forget_origin_for(player)
 		game_over._dying_players.erase(player)
 		OracleLink.remove_hosted_actor(player.actor_id)

@@ -470,6 +470,115 @@ func test_escaping_while_downed_removes_only_that_player_from_the_queue() -> voi
 	assert_int(turns.pending_attack_count(b)).is_equal(1)
 
 
+## A disconnect is not a decision either: the leaving peer drops out of the
+## queue exactly the way an escape does, and the fight the other peer is still
+## in keeps its clock rather than restarting (#305).
+func test_a_disconnecting_player_is_removed_from_the_queue_and_the_battle_continues() -> void:
+	var a := _player_in_own_fight("player:a", 0)
+	var b := _player_in_own_fight("player:b", 1)
+	var turns := _arena.turn_controller
+	a.owner_peer_id = 2
+	b.owner_peer_id = 3
+	turns.begin_battle(a)
+	assert_bool(turns.is_player_turn(a)).is_true()
+	assert_bool(turns.is_player_turn(b)).is_false()
+	var turn := turns.turn_index
+
+	_arena.despawn_player(a.owner_peer_id)
+
+	assert_bool(turns._turn_queue.has(a)).is_false()
+	# `despawn_player` only calls `queue_free()`, which Godot defers to the end
+	# of the frame -- `is_queued_for_deletion()` is the synchronous, same-frame
+	# read of that outcome. (`is_instance_valid(a)` would still read true here,
+	# and awaiting a frame to make it read false is exactly the same-call-stack
+	# trap `actor_for_peer` has: see `test_despawn_player_never_frees_an_enemy_
+	# at_the_same_peer_id` in test_arena_spawn_order.gd.)
+	(
+		assert_bool(a.is_queued_for_deletion())
+		. override_failure_message(
+			"despawn_player did not queue the disconnecting player for deletion"
+		)
+		. is_true()
+	)
+	(
+		assert_bool(turns._battle_started)
+		. override_failure_message("one player's disconnect ended the fight B is still in")
+		. is_true()
+	)
+	assert_int(turns.turn_index).is_equal(turn)
+	assert_bool(turns.is_player_turn(b)).is_true()
+	assert_int(turns.pending_attack_count(b)).is_equal(1)
+
+
+## The required real-loopback case: the authority alone runs `despawn_player`
+## (`GameBootstrap._on_peer_disconnected` calls it directly, with no request
+## from the leaving peer), and only the leaving peer's slot drops out of the
+## queue the host is still in.
+func test_two_players_disconnect_across_a_real_loopback_removes_only_the_leaving_player() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var spawned := await net.spawn_client_owned_player()
+	var client_remote := spawned as PlayerActor
+	assert_object(client_remote).is_not_null()
+	if client_remote == null:
+		net.teardown()
+		return
+	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
+	var server_host := net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
+	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(1) != null)
+	var client_host := net.client_arena.actor_for_peer(1)
+	assert_object(server_remote).is_not_null()
+	assert_object(client_host).is_not_null()
+	if server_remote == null or client_host == null:
+		net.teardown()
+		return
+
+	var turns := net.server_arena.turn_controller
+	turns.enabled = true
+	net.server_arena.run_state.embers = 0
+	server_host.global_position = Vector2.ZERO
+	# The remote body's position is its own client's to predict (D-AUTH).
+	client_remote.position = _REMOTE_AT
+	await net.pump_until(
+		func() -> bool:
+			return server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
+	)
+	for at: Vector2 in [Vector2.ZERO, _REMOTE_AT]:
+		var enemy := TestSupport.add_enemy_to_arena(
+			net.server_arena, "enemy:at-%d" % int(at.x), at + _ENEMY_OFFSET
+		)
+		enemy.set_physics_process(false)
+
+	assert_bool(turns.is_player_turn(server_host)).is_true()
+	assert_bool(turns.is_player_turn(server_remote)).is_false()
+	assert_int(turns.turn_index).is_equal(1)
+	var turn := turns.turn_index
+
+	net.server_arena.despawn_player(client_remote.owner_peer_id)
+
+	assert_bool(turns._turn_queue.has(server_remote)).is_false()
+	# `despawn_player` only calls `queue_free()`, which Godot defers to the end
+	# of the frame -- `is_queued_for_deletion()` is the synchronous, same-frame
+	# read of that outcome, so this needs no awaited frame at all (a polled
+	# `is_instance_valid` predicate on an already-freed capture is also its own
+	# footgun: it re-evaluates a stale lambda capture every polled frame).
+	(
+		assert_bool(server_remote.is_queued_for_deletion())
+		. override_failure_message(
+			"despawn_player did not queue the disconnecting remote player for deletion"
+		)
+		. is_true()
+	)
+	(
+		assert_bool(turns._battle_started)
+		. override_failure_message("the remote peer's disconnect ended the host's own battle")
+		. is_true()
+	)
+	assert_int(turns.turn_index).is_equal(turn)
+	assert_bool(turns.is_player_turn(server_host)).is_true()
+
+	net.teardown()
+
+
 ## A player standing at fight `slot`, with its own hostile inside strike reach.
 func _player_in_own_fight(actor_id: String, slot: int) -> PlayerActor:
 	var at := _FIGHT_SPACING * float(slot)
