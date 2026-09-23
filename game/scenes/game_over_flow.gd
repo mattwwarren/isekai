@@ -73,15 +73,11 @@ func _check_downed_afford_or_die(actor: Actor) -> bool:
 	if not actor is PlayerActor or not actor.is_downed:
 		return false
 	var player := actor as PlayerActor
-	if (
-		DownedResolver
-		. can_afford_any(
-			player.hp_max,
-			player.downed_panel_params,
-			not player.sacrificeable_skill_ids().is_empty(),
-			player.can_sacrifice_scar(),
-		)
-	):
+	var skill_available := not player.sacrificeable_skill_ids().is_empty()
+	var payable := DownedResolver.can_afford_any(
+		player.hp_max, player.downed_panel_params, skill_available, player.can_sacrifice_scar()
+	)
+	if payable:
 		return false
 	actor.is_downed = false
 	actor._on_death()

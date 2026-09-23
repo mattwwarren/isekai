@@ -493,20 +493,12 @@ func request_downed_action(
 	if player == null or player.actor_id != actor_id or not player.is_downed:
 		return
 	var params := player.downed_panel_params
-	if not (
-		DownedResolver
-		. can_afford_source(
-			option,
-			paid_with,
-			player.hp_max,
-			params,
-			(
-				paid_with == ContractLinkChecks.PAID_WITH_SKILL
-				and player.can_sacrifice_skill(skill_id)
-			),
-			paid_with == ContractLinkChecks.PAID_WITH_SCAR and player.can_sacrifice_scar(),
-		)
-	):
+	var skill_available := player.can_sacrifice_skill(skill_id)
+	var scar_available := player.can_sacrifice_scar()
+	var payable := DownedResolver.can_afford_source(
+		option, paid_with, player.hp_max, params, skill_available, scar_available
+	)
+	if not payable:
 		return
 	if paid_with == ContractLinkChecks.PAID_WITH_SCAR:
 		_arena.run_state.scars += 1
