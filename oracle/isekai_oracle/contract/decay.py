@@ -5,6 +5,12 @@ what the actor has; the player decides where it lands. Splitting that into two
 documents rather than one round-trip mutation is what makes the choice
 inspectable -- a ``DecayDebt`` can be shown, saved, and answered later.
 
+Not used by the kept-skill death path RFC 0007 S2 adds to the player death
+event (``DeathPayload.kept_skill``, ``link_message.py``): a player death still
+produces a ``DecayDebt`` and still consumes a ``DecayDistribution`` today, and
+retiring the player half of this flow is tracked separately (A2 #319). An NPC
+death, which persona backfill (C4) reads, is unaffected either way.
+
 ``DECAY_DEBT_CAP`` restates ``domain.skill_progress.DECAY_CAP`` by value rather
 than importing it, following ``contract/skill.py``'s precedent: a contract
 document is a wire shape, and a wire shape that imports domain tunables makes

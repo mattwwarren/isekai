@@ -18,9 +18,10 @@ because a Skill carries no actor of its own.
 body entering the downed state (D-DOWNED, RFC 0006) and names who emptied its
 HP, and `panel_resolved` records one panel option it took, the resolver's
 verdict on that option, and its `cost` off the `hp_max` ceiling. A death that
-ends the downed state is the ordinary `death` frame, unchanged in shape, whose
-`killer` is that `downed` frame's `downed_by`; the contract cannot check that
-across frames.
+ends the downed state is the ordinary `death` frame — carrying RFC 0007 S2's
+optional `kept_skill`, the one skill the body keeps into its next run, but
+otherwise the same shape — whose `killer` is that `downed` frame's `downed_by`;
+the contract cannot check that across frames.
 
 Clamp ranges (per-target `mul`/`add` bounds on verb, resource, attribute, and
 compositional effect parameters) are enforced by the oracle's
