@@ -47,7 +47,7 @@ func submit(event: Dictionary) -> bool:
 ## an event is: drift between the two sides has to be loud at the moment it
 ## happens rather than at the CI matrix diff.
 func submit_death(payload: Dictionary) -> bool:
-	var errors: Array = ContractLoader.validate("death", payload)
+	var errors: Array = ContractLoader.validate(ContractLinkChecks.TYPE_DEATH, payload)
 	if not errors.is_empty():
 		push_error("death: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
 		return false
@@ -59,7 +59,7 @@ func submit_death(payload: Dictionary) -> bool:
 ## A body that emptied its HP and went down rather than dying (D-DOWNED), on its
 ## way up the link. Validated here for the same reason a death is.
 func submit_downed(payload: Dictionary) -> bool:
-	var errors: Array = ContractLoader.validate("downed", payload)
+	var errors: Array = ContractLoader.validate(ContractLinkChecks.TYPE_DOWNED, payload)
 	if not errors.is_empty():
 		push_error("downed: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
 		return false
@@ -71,7 +71,7 @@ func submit_downed(payload: Dictionary) -> bool:
 ## One panel option a downed body took, on its way up the link (D-DOWNED).
 ## Validated here for the same reason a downing is.
 func submit_panel_resolved(payload: Dictionary) -> bool:
-	var errors: Array = ContractLoader.validate("panel_resolved", payload)
+	var errors: Array = ContractLoader.validate(ContractLinkChecks.TYPE_PANEL_RESOLVED, payload)
 	if not errors.is_empty():
 		push_error(
 			"panel_resolved: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)]
@@ -86,7 +86,7 @@ func submit_panel_resolved(payload: Dictionary) -> bool:
 ## here for the same reason a death is: drift between the two sides has to be
 ## loud at the moment it happens rather than at the CI matrix diff.
 func submit_meditate(payload: Dictionary) -> bool:
-	var errors: Array = ContractLoader.validate("meditate", payload)
+	var errors: Array = ContractLoader.validate(ContractLinkChecks.TYPE_MEDITATE, payload)
 	if not errors.is_empty():
 		push_error("meditate: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
 		return false

@@ -275,6 +275,35 @@ func test_red_deficit_pct_above_max_is_rejected() -> void:
 	)
 
 
+## The consolidated definition (#278) must still produce the same 12 values in
+## the same order — a pin against a future typo in a TYPE_* constant, or a
+## future reviewer re-introducing a raw literal at a dispatch site.
+func test_link_message_types_are_defined_once() -> void:
+	(
+		assert_array(ContractLinkChecks.LINK_MESSAGE_TYPES)
+		. is_equal(
+			[
+				ContractLinkChecks.TYPE_HELLO,
+				ContractLinkChecks.TYPE_EVENT,
+				ContractLinkChecks.TYPE_ACK,
+				ContractLinkChecks.TYPE_GRANT,
+				ContractLinkChecks.TYPE_DEATH,
+				ContractLinkChecks.TYPE_MEDITATE,
+				ContractLinkChecks.TYPE_REFRESH,
+				ContractLinkChecks.TYPE_OFFER_REQUEST,
+				ContractLinkChecks.TYPE_OFFER,
+				ContractLinkChecks.TYPE_OFFER_CHOICE,
+				ContractLinkChecks.TYPE_DOWNED,
+				ContractLinkChecks.TYPE_PANEL_RESOLVED,
+			]
+		)
+	)
+	assert_str(ContractLinkChecks.TYPE_DEATH).is_equal("death")
+	assert_str(ContractLinkChecks.TYPE_DOWNED).is_equal("downed")
+	assert_str(ContractLinkChecks.TYPE_PANEL_RESOLVED).is_equal("panel_resolved")
+	assert_str(ContractLinkChecks.TYPE_MEDITATE).is_equal("meditate")
+
+
 func test_verb_enum_loaded_from_schema() -> void:
 	assert_array(ContractLoader.verbs()).has_size(13)
 
