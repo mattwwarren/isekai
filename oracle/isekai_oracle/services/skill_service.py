@@ -398,6 +398,53 @@ async def apply_decay(session: AsyncSession, distribution: DecayDistribution) ->
     )
 
 
+async def apply_panel_sacrifice(session: AsyncSession, *, actor: str, skill_id: str, amount: float) -> None:
+    """Apply one downed panel option's skill sacrifice (D-SACRIFICE, RFC 0007 A1).
+
+    Mirrors ``apply_decay``'s per-skill update: proficiency drops by ``amount``,
+    clamped at zero, and ``use_count`` is recomputed from the inverse curve so
+    the pair stays one point on the curve. Single-table (``skills`` only), the
+    same exemption from ``db/LOCK_ORDER.md`` ``credit_fires`` already takes.
+
+    A ``skill_id`` the actor does not hold is a claim the oracle cannot honour
+    -- logged and dropped rather than raised, the same way
+    ``offer_service.resolve_offer_choice`` drops an unknown offer ``skill_id``:
+    the frame already passed contract validation, so this is a disagreement
+    about world state, not a malformed frame, and ``link.py``'s own rule is
+    that dropping a frame costs the connection nothing while closing it would.
+    """
+    rows = await _lock_skills(session, {actor})
+    row = next((candidate for candidate in rows if candidate.id == skill_id), None)
+    if row is None:
+        await session.rollback()
+        LOGGER.info(
+            "panel_sacrifice_unknown_skill",
+            extra={**get_logging_context(), "actor": actor, "skill_id": skill_id},
+        )
+        return
+
+    row.proficiency = max(row.proficiency - amount, 0.0)
+    row.use_count = use_count_from_proficiency(row.proficiency)
+    if row.proficiency < DORMANCY_FLOOR:
+        row.dormant = True
+    await session.commit()
+
+    stream_service.broadcast(
+        actor, "decay", DecayDistribution(actor=actor, distribution={skill_id: amount}).model_dump(mode="json")
+    )
+
+    LOGGER.info(
+        "skill_sacrifice_applied",
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "skill_id": skill_id,
+            "amount": amount,
+            "proficiency": row.proficiency,
+        },
+    )
+
+
 async def reset_decay(session: AsyncSession, actor: str) -> None:
     """Zero every skill the actor holds, clearing the debt outright.
 
