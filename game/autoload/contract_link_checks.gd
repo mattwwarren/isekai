@@ -123,13 +123,19 @@ static func _validate_link_hello(payload: Variant, where: String, errors: Array)
 ## A body on the floor fell (C4). Registered as a public doc type too, so
 ## `EventSink.submit_death` validates the payload on the way in rather than
 ## discovering it is off-contract when the socket closes.
+## `kept_skill` names the one skill the dying body keeps into its next run, at
+## the proficiency it held (D-DEATH, RFC 0007 S2) — optional, and absent means
+## the body kept nothing; an explicit null is refused as a non-string.
 static func _validate_link_death(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["actor", "floor", "killer", "t_ms"], [], where, errors):
+	if not ContractChecks.shape(
+		payload, ["actor", "floor", "killer", "t_ms"], ["kept_skill"], where, errors
+	):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	ContractChecks.non_empty_string(payload, "killer", where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
+	ContractChecks.non_empty_string(payload, "kept_skill", where, errors)
 
 
 ## A player meditated at a checkpoint (#143, D-MEDITATE). Registered as a public doc type too,
