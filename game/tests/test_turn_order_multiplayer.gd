@@ -640,6 +640,12 @@ func test_asking_about_a_player_has_no_side_effects() -> void:
 ## the host can act on the panel and the touch surface the very tick it enters
 ## combat range, not a tick late.
 func test_a_host_entering_combat_range_can_act_on_the_ui_the_same_physics_tick_it_joins() -> void:
+	# player_actor.gd's _physics_process holds movement/combat input until the
+	# floor has loaded (the placeholder-floor guard); a bare test arena never
+	# runs FloorLoader, so this is the same direct-field convention
+	# test_game_over.gd:25 already uses to let a driven _physics_process reach
+	# the combat gate below it.
+	_arena._floor_loaded = true
 	var player := _lone_player("player:lone", Vector2.ZERO)
 	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:lone", _ENEMY_OFFSET))
 	var turns := _arena.turn_controller
