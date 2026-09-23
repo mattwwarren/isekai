@@ -21,24 +21,6 @@ const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
 ## that is not there yet. Two pixels clears the physics solver's own noise floor
 ## without waiting long enough to read as a late cut.
 const RESPAWN_CUT_EPSILON_PX := 2.0
-## Every InputMap action whose fresh press falls a downed player through
-## (D-DOWNED) — the whole action surface, since any of them is a decision.
-const DOWNED_FALLTHROUGH_ACTIONS: Array[String] = [
-	"move_up",
-	"move_down",
-	"move_left",
-	"move_right",
-	"sprint",
-	"jump",
-	"dodge",
-	"crouch",
-	"sneak",
-	"social_menu",
-	"talk",
-	"observe",
-	"strike",
-	"block",
-]
 
 ## A1's wisdom attribute, and the player's only defence against a social verb —
 ## a flat (1 - WIS/divisor) reduction on incoming will damage. A placeholder
@@ -149,7 +131,8 @@ func _physics_process(_delta: float) -> void:
 	# than an overlay. `_death_beat_holding` outlives `is_dead` by the frames a
 	# cross-floor respawn spends loading, which is exactly the window where a
 	# still-frozen screen must not accept a movement key. A downed body is held
-	# the same way, except that its first fresh press is its answer (D-DOWNED).
+	# the same way; its answer is a downed panel option, asked through
+	# `request_downed_action` by the panel or the touch buttons (D-DOWNED).
 	if (
 		is_downed
 		or is_game_over
@@ -165,8 +148,6 @@ func _physics_process(_delta: float) -> void:
 	):
 		movement_component.input_direction = Vector2.ZERO
 		movement_component.hard_stop()
-		if is_downed and _fresh_press():
-			request_downed_fallthrough()
 		# A listen server creates the player before FloorLoader finishes. The
 		# placeholder is drawn ground only, with no collision bodies underneath it,
 		# so accepting input in this window sends the body into the void. Keep the
@@ -296,24 +277,17 @@ func _count_turn_distance() -> void:
 		arena.on_turn_consumed()
 
 
-## Any just-pressed edge across the action surface. A touch button presses the
-## same InputMap actions outside a fight, which is where a downed body always is.
-func _fresh_press() -> bool:
-	for action: String in DOWNED_FALLTHROUGH_ACTIONS:
-		if Input.is_action_just_pressed(action):
-			return true
-	return false
-
-
-## The downed body's one answer while B1 offers no panel: take the default.
-func request_downed_fallthrough() -> void:
+## The one way a downed body answers (D-DOWNED): every surface — the panel's
+## number keys and buttons, the touch buttons, the bot — asks with the option's
+## contract name and nothing else, and the authority decides (D-INPUT, D-AUTH).
+func request_downed_action(option: String) -> void:
 	var arena := Arena.containing(self)
 	if arena == null or not is_downed:
 		return
 	if _has_active_multiplayer_peer():
-		arena.turn_controller.request_downed_fallthrough.rpc_id(1, actor_id)
+		arena.turn_controller.request_downed_action.rpc_id(1, actor_id, option)
 	else:
-		arena.turn_controller.request_downed_fallthrough(actor_id)
+		arena.turn_controller.request_downed_action(actor_id, option)
 
 
 ## Oracle-owned growth landing on this body's three maximums (D-VITALS, RFC 0004
