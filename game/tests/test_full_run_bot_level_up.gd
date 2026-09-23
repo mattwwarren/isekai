@@ -90,6 +90,7 @@ func test_handle_level_up_accepts_the_oracles_offered_candidate() -> void:
 	_deliver_offer({"offer_id": offer_id, "candidates": [candidate]})
 
 	var handled := bot._handle_level_up()
+	OracleLink.poll(TICK)
 
 	assert_bool(handled).is_true()
 	var choices := _sent_of_type("offer_choice")
