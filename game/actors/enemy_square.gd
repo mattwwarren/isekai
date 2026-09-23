@@ -450,6 +450,13 @@ func body_color() -> Color:
 	return super()
 
 
+## The windup flash is the same kind of momentary alarm the player's identity
+## colour is — a base reading, not something to tint on top of — so exhaustion
+## must not blend into it.
+func _tell_overridden_by_body_color() -> bool:
+	return is_in_attack_flash()
+
+
 ## The squash is on the drawn body alone. `half_extent()` reads the collision
 ## shape, so no range gate and no hitbox moves with the pose — the tell is
 ## bigger to look at, not to be hit by (D-AUTH).

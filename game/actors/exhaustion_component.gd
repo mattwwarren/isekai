@@ -19,12 +19,16 @@ const MAX_EXHAUSTION := 100.0
 
 @export
 var exhaustion_params: ExhaustionParams = preload("res://resources/defaults/exhaustion_params.tres")
+@export var tell_params: ExhaustionTellParams = preload(
+	"res://resources/defaults/exhaustion_tell_params.tres"
+)
 
 var current := 0.0
 
 
 func _ready() -> void:
 	exhaustion_params = exhaustion_params.duplicate(true)
+	tell_params = tell_params.duplicate(true)
 	reset()
 
 
@@ -63,3 +67,55 @@ func credit_damage(amount: float, hp_max: float) -> void:
 
 func percent() -> float:
 	return current
+
+
+## How this body's exhaustion reads before a checkpoint fires on it (RFC 0006
+## B5): `base` pulled toward each checkpoint's tint by that checkpoint's own
+## onset chance, in checkpoint order, so a later stage lands on top of the
+## earlier ones. A pure reading of the replicated `current` with no latch, so
+## meditation's clear walks it back down with nothing else to wire. Lives here
+## rather than on `Actor` because it reads nothing but this component's state.
+func tell_color(base: Color) -> Color:
+	var tints := [
+		tell_params.woozy_tint,
+		tell_params.steeper_odds_tint,
+		tell_params.dark_energy_tint,
+		tell_params.bodily_harm_tint,
+	]
+	var checkpoints := _tell_checkpoints()
+	var tint := base
+	for i in checkpoints.size():
+		tint = tint.lerp(tints[i], _onset(checkpoints[i]))
+	tint.a = base.a
+	return tint
+
+
+## How far into the four checkpoints this body is, 0..1 — each checkpoint's
+## onset chance weighted equally. Drives the tremor's amplitude only.
+func tell_severity() -> float:
+	var checkpoints := _tell_checkpoints()
+	var total := 0.0
+	for checkpoint in checkpoints:
+		total += _onset(checkpoint)
+	return total / checkpoints.size()
+
+
+## A side-to-side sinusoid at `t_ms`, scaled by severity: still below woozy,
+## never past `tremor_max_px`. Takes the clock as an argument so a test can
+## sample the envelope without waiting on one.
+func tremor_offset(t_ms: int) -> Vector2:
+	if tell_params.tremor_period_ms <= 0.0:
+		return Vector2.ZERO
+	var phase := float(t_ms) / tell_params.tremor_period_ms * TAU
+	return Vector2(sin(phase), 0.0) * tell_params.tremor_max_px * tell_severity()
+
+
+## Catastrophe is left out on purpose: it still rolls as bodily harm
+## (D-EXHAUST), so it gets no stage of its own.
+func _tell_checkpoints() -> Array[float]:
+	var params := exhaustion_params
+	return [params.woozy_at, params.steeper_odds_at, params.dark_energy_at, params.bodily_harm_at]
+
+
+func _onset(checkpoint: float) -> float:
+	return RedRoll.onset_chance(current, checkpoint, exhaustion_params.onset_ramp)

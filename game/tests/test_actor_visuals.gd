@@ -97,6 +97,114 @@ func test_enemy_squash_and_height_scale_compose() -> void:
 	)
 
 
+## The exhaustion tell is a reading of state and the hit flash is an overlay
+## saying "this landed" — the flash has to win outright, not blend with the
+## tint underneath it, or a heavily exhausted body would swallow its own hits.
+func test_exhaustion_tell_never_masks_the_hit_flash() -> void:
+	HitStop.reset()
+	var enemy := auto_free(TestSupport.make_enemy()) as EnemySquare
+	add_child(enemy)
+	enemy.set_physics_process(false)
+	enemy.exhaustion_component.current = 100.0
+	var body: ColorRect = enemy.get_node("VisualOffset/Body")
+
+	enemy.take_damage(10.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var flash := enemy.hit_feedback_component.body_flash_color()
+	(
+		assert_bool(
+			enemy.exhaustion_component.tell_color(enemy.body_color()).is_equal_approx(flash)
+		)
+		. override_failure_message("a tell that already matched the flash would make this vacuous")
+		. is_false()
+	)
+	(
+		assert_bool(enemy.hit_feedback_component.is_body_flashing())
+		. override_failure_message("this case needs a flash that is actually open")
+		. is_true()
+	)
+	(
+		assert_that(body.color)
+		. override_failure_message("the exhaustion tell bled into the hit flash")
+		. is_equal(flash)
+	)
+	HitStop.reset()
+	DamageNumbers.clear()
+
+
+## Same precedence as the hit flash above, but for the enemy windup flash: it
+## is a momentary alarm reading, not a standing one, so exhaustion must not
+## dilute it either — a tired hostile's swing must not read as a softer
+## warning than a fresh one's.
+func test_exhaustion_tell_never_dilutes_the_windup_flash() -> void:
+	var enemy := auto_free(TestSupport.make_enemy()) as EnemySquare
+	add_child(enemy)
+	enemy.set_physics_process(false)
+	enemy.disposition = -1.0
+	enemy.exhaustion_component.current = enemy.exhaustion_component.exhaustion_params.bodily_harm_at
+	var body: ColorRect = enemy.get_node("VisualOffset/Body")
+	var span_ms := float(enemy.telegraph_params.ms_for_tier(0))
+	var window_ms := float(enemy.feedback_params.windup_flash_window_ms)
+	enemy.begin_telegraph(0, null)
+	enemy.tick((span_ms - window_ms * 0.5) / 1000.0)
+
+	await get_tree().process_frame
+
+	(
+		assert_bool(enemy.is_in_attack_flash())
+		. override_failure_message("this case needs a square actually mid-flash")
+		. is_true()
+	)
+	var flash := enemy.feedback_params.windup_flash_color
+	(
+		assert_bool(enemy.exhaustion_component.tell_color(flash).is_equal_approx(flash))
+		. override_failure_message("a tell that already matched the flash would make this vacuous")
+		. is_false()
+	)
+	(
+		assert_that(body.color)
+		. override_failure_message("the exhaustion tell diluted the windup flash")
+		. is_equal(flash)
+	)
+
+
+## `_facing_tick` used to orbit the body's *rest* position, so it stood still
+## while `Body` itself moved off it — from a height offset or from the
+## exhaustion tremor (RFC 0006 B5) — leaving a shaking body pointing at a
+## direction marker that did not shake with it. Airborne's offset is fixed and
+## non-zero, which turns "does the tick track the body it actually draws" into
+## a deterministic check rather than one that has to catch the tremor mid-swing.
+func test_facing_tick_tracks_the_bodys_drawn_position_not_its_rest_position() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	player.facing_direction = Vector2.RIGHT
+	player.height_layer = HeightLayer.AIRBORNE
+	var body: ColorRect = player.get_node("VisualOffset/Body")
+	var facing_tick: ColorRect = player.get_node("VisualOffset/FacingTick")
+
+	await get_tree().process_frame
+
+	var radius_px := body.size.x * 0.5
+	var expected := body.position + body.size * 0.5 + player.facing_direction * radius_px
+	(
+		assert_vector(facing_tick.position)
+		. override_failure_message("the facing tick has to orbit the body's drawn position")
+		. is_equal_approx(expected, Vector2.ONE * 0.01)
+	)
+	var rest_based := (
+		player._body_rest_position + body.size * 0.5 + player.facing_direction * radius_px
+	)
+	(
+		assert_bool(facing_tick.position.is_equal_approx(rest_based))
+		. override_failure_message(
+			"this case needs the tick actually displaced off the rest position"
+		)
+		. is_false()
+	)
+
+
 ## Every other test in this suite calls body_color()/_update_bars() directly, so
 ## none of them would catch a broken or unwired `_process()` itself — the exact
 ## failure mode (visuals silently not applied) that shipped past a green suite

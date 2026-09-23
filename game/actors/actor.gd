@@ -264,6 +264,15 @@ func body_color() -> Color:
 			return COLOR_NEUTRAL
 
 
+## False for every body but the enemy square mid windup-flash. `body_color()`
+## there returns a momentary alarm colour, not a standing reading, so it must
+## win outright over the exhaustion tell the same way the player's identity
+## override wins over disposition — blending would read as a diluted warning
+## instead of an urgent one.
+func _tell_overridden_by_body_color() -> bool:
+	return false
+
+
 func hp_percent() -> float:
 	if hp_max <= 0.0:
 		return 0.0
@@ -483,9 +492,21 @@ func nearest_peer_in_range(reach: float, exclude: Callable = Callable()) -> Acto
 
 
 ## Alpha survives the height dimming — a crouched square is darker, not fading
-## out.
+## out. The exhaustion tell (RFC 0006 B5) tints on top of `body_color()` rather
+## than inside it — the player's override is an identity that ignores
+## disposition but must still show exhaustion — and before the dimming, so a
+## crouched exhausted square reads as both. Its tremor adds onto the height
+## offset the same way. `_tell_overridden_by_body_color()` gives a momentary
+## base colour (the enemy windup flash) the same "reading, not a blend" outcome
+## the hit-flash override below already has, or a woozy hostile's own alarm
+## colour would read as diluted instead of urgent.
 func _update_body_visual() -> void:
-	var tint := body_color()
+	var base_color := body_color()
+	var tint := (
+		base_color
+		if _tell_overridden_by_body_color()
+		else exhaustion_component.tell_color(base_color)
+	)
 	var fill := HeightLayer.fill_multiplier(height_layer)
 	_body.color = Color(tint.r * fill, tint.g * fill, tint.b * fill, tint.a)
 	# Applied after the height dimming rather than through it: the flash is an
@@ -495,7 +516,11 @@ func _update_body_visual() -> void:
 	# returns an identity colour that ignores everything else about the body.
 	if hit_feedback_component.is_body_flashing():
 		_body.color = hit_feedback_component.body_flash_color()
-	_body.position = _body_rest_position + Vector2(0.0, HeightLayer.offset(height_layer))
+	_body.position = (
+		_body_rest_position
+		+ Vector2(0.0, HeightLayer.offset(height_layer))
+		+ exhaustion_component.tremor_offset(Time.get_ticks_msec())
+	)
 	# Independent of the colour and position writes above, so the order among the
 	# three does not matter. Scaled about `Body.pivot_offset`, which both scenes
 	# set to the rect's own centre — without that the body would grow toward its
