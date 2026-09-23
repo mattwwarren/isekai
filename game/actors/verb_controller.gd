@@ -151,6 +151,7 @@ func request_verb(verb: String, aim: Dictionary) -> void:
 		return
 	var arena := Arena.containing(_actor)
 	if _actor is PlayerActor and arena != null:
+		arena.turn_controller._begin_or_join_battle(_actor as PlayerActor)
 		if not arena.turn_controller.can_player_act(_actor as PlayerActor):
 			return
 	resolve(verb, aim)
@@ -194,8 +195,10 @@ func release_stance(verb: String) -> void:
 func resolve(verb: String, aim: Dictionary) -> Dictionary:
 	if _actor is PlayerActor:
 		var arena := Arena.containing(_actor)
-		if arena != null and not arena.turn_controller.can_player_act(_actor as PlayerActor):
-			return {}
+		if arena != null:
+			arena.turn_controller._begin_or_join_battle(_actor as PlayerActor)
+			if not arena.turn_controller.can_player_act(_actor as PlayerActor):
+				return {}
 	var through := _through_backlash(verb, aim)
 	return _resolve(through[0], through[1], false)
 
