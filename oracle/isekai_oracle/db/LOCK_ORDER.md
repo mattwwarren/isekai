@@ -45,12 +45,13 @@ actor, narrower than `verb_proficiency` and wider than `actor_progress`, so
 the widest table's locks are still held for the shortest interval. Its rank
 is live rather than future-proofing from the day it was written — A2's
 `credit_service.ingest` holds `actor_progress` (1), `vital_credit` (2) and
-`verb_proficiency` (3) under one commit, and `skill_service`'s `apply_decay`
-and `reset_decay` hold `actor_progress` (1), `vital_credit` (2) and `skills`
-(6) under another. That second transaction is why the vitals subtraction runs
-where it does: it settles the body's half of a death's debt before the skills
-are locked, because taking rank 2 after rank 6 is exactly the disagreement
-this page exists to rule out.
+`verb_proficiency` (3) under one commit, and `skill_service`'s
+`apply_player_death` (RFC 0007 A2, #319) holds `vital_credit` (2) and `skills`
+(6) under another — no `actor_progress` in that one, since a player death no
+longer records or reads a pending debt row. That second transaction is why the
+vitals subtraction runs where it does: it settles the body's half of a death's
+cost before the skills are locked, because taking rank 2 after rank 6 is
+exactly the disagreement this page exists to rule out.
 
 `motif_tracker_state` before `actor_event_window` is the same reasoning turned
 the other way up: the tracker holds up to one row per `(actor, motif_id)` while
@@ -65,14 +66,19 @@ single shared commit is what makes them concurrent, and concurrent locks
 without a fixed order are the circular wait.
 
 `skills` was future-proofing when A5 wrote it down: the grant was its only
-writer and that transaction held no other table's locks. A6 is the first
-caller that actually holds it alongside another table — `skill_service`'s
-`record_death`, `apply_decay` and `reset_decay` each take `actor_progress`
-(rank 1) and then `skills` (rank 6) under one commit — so the rank is now a
-live guarantee rather than a note for whoever came next.
+writer and that transaction held no other table's locks. A6 was the first
+caller to hold it alongside another table — `skill_service`'s `record_death`,
+`apply_decay` and `reset_decay` each took `actor_progress` (rank 1) and then
+`skills` (rank 6) under one commit. RFC 0007 A2 (#319) retired all three: a
+player death no longer records or spends a pending debt, so nothing in
+`skill_service.py` locks `actor_progress` any more. The rank stays a live
+guarantee rather than reverting to future-proofing, because A2's own
+`apply_player_death` still holds `skills` (6) alongside `vital_credit` (2) in
+one commit — see the `vital_credit` paragraph above.
 
-`skill_service.credit_fires` touches `skills` alone and takes the same
-single-table exemption everything else on this page does.
+`skill_service.credit_fires` and `skill_service.apply_panel_sacrifice` touch
+`skills` alone and take the same single-table exemption everything else on
+this page does.
 
 `invention_job` is deliberately absent from the list. Every touch of it is a
 single `SELECT ... FOR UPDATE` by primary key, never a sorted multi-key batch,

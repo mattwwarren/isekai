@@ -5,11 +5,17 @@ what the actor has; the player decides where it lands. Splitting that into two
 documents rather than one round-trip mutation is what makes the choice
 inspectable -- a ``DecayDebt`` can be shown, saved, and answered later.
 
-Not used by the kept-skill death path RFC 0007 S2 adds to the player death
-event (``DeathPayload.kept_skill``, ``link_message.py``): a player death still
-produces a ``DecayDebt`` and still consumes a ``DecayDistribution`` today, and
-retiring the player half of this flow is tracked separately (A2 #319). An NPC
-death, which persona backfill (C4) reads, is unaffected either way.
+RFC 0007 A2 (#319) retired the player half of this flow: a player death now
+goes through ``skill_service.apply_player_death``, which drops every skill but
+``DeathPayload.kept_skill`` and neither states a debt nor accepts a
+distribution. ``DecayDebt`` has no caller left in the app; it stays only so
+``validate.py``'s fixture-drift test still has a model to check
+``contract/schema/decay_debt.json`` against, pending that schema's removal in a
+later, game-inclusive ticket (RFC 0007 B3). ``DecayDistribution`` keeps two
+live callers, both stream broadcasts under the ``decay`` event name:
+``apply_panel_sacrifice``'s per-skill distribution and ``apply_player_death``'s
+``reset=True``. An NPC death, which persona backfill (C4) reads, is unaffected
+either way.
 
 ``DECAY_DEBT_CAP`` restates ``domain.skill_progress.DECAY_CAP`` by value rather
 than importing it, following ``contract/skill.py``'s precedent: a contract
