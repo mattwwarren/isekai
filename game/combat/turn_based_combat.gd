@@ -302,7 +302,10 @@ func request_downed_action(actor_id: String, option: String) -> void:
 	var params := player.downed_panel_params
 	if not DownedResolver.can_afford(option, player.hp_max, params):
 		return
-	var result := DownedResolver.resolve(option, player.hp_max, params, _downed_rng(player))
+	var ember_paid := option == DownedResolver.CALL_OUT and _arena.run_state.embers > 0
+	var result := DownedResolver.resolve(
+		option, player.hp_max, params, _downed_rng(player), ember_paid
+	)
 	player._downed_panel_attempts += 1
 	player.hp_max = float(result["hp_max"])
 	_apply_downed_outcome(player, option, result)
@@ -313,7 +316,8 @@ func request_downed_action(actor_id: String, option: String) -> void:
 
 
 ## What a landed option does to the world. A failure spends and does nothing
-## else; call out never lands in B2 (no answerer until D-ORDER or D-EMBER).
+## else; a landed call out stands the body up the same way struggle does,
+## paid for by an ember (D-EMBER) rather than a roll.
 func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictionary) -> void:
 	if str(result["outcome"]) != DownedResolver.SUCCESS:
 		return
@@ -332,6 +336,17 @@ func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictiona
 		DownedResolver.ESCAPE:
 			if _battle_started and _turn_player == player:
 				_end_battle()
+		DownedResolver.CALL_OUT:
+			_arena.run_state.embers -= 1
+			_arena.run_state.ember_spent.emit(
+				player.actor_id, _arena.floor_index, RunState.EMBER_PAYER
+			)
+			_arena._sync_run_state_to_all_players()
+			if bool(result["ends_downed"]):
+				player.is_downed = false
+				player.downed_by = ""
+				player.downed_at_turn = -1
+				player.hp = minf(params.call_out_stand_hp, player.hp_max)
 
 
 ## Seeded from the run seed and this body's attempt count, the same shape
