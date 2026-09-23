@@ -412,6 +412,7 @@ func request_player_move(actor_id: String) -> void:
 	var player := _arena.actor_for_peer(sender_id) as PlayerActor
 	if player == null or player.actor_id != actor_id:
 		return
+	_begin_or_join_battle(player)
 	_finish_player_move(player)
 
 
@@ -439,6 +440,7 @@ func request_pass_player_turn(actor_id: String) -> void:
 	var player := _arena.actor_for_peer(sender_id) as PlayerActor
 	if player == null or player.actor_id != actor_id:
 		return
+	_begin_or_join_battle(player)
 	_finish_player_move(player)
 
 

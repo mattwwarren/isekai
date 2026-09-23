@@ -635,12 +635,18 @@ func test_a_remote_players_first_combat_action_being_a_move_joins_the_turn_queue
 	(
 		assert_bool(turns._turn_queue.has(server_remote))
 		. override_failure_message(
-			"a remote player's first combat action being a move should join it"
-			+ " to the turn queue (#328)"
+			(
+				"a remote player's first combat action being a move should join it"
+				+ " to the turn queue (#328)"
+			)
 		)
 		. is_true()
 	)
-	assert_int(turns.turn_index).is_equal(1)
+	# Joining an empty queue opens turn 1 and immediately spends it as the
+	# move itself (`_begin_or_join_battle` then `_finish_player_move` in the
+	# same handler call), the same as the local `request_player_move_step` ->
+	# `player_move_resolved` path already does, so the clock is on turn 2.
+	assert_int(turns.turn_index).is_equal(2)
 
 	net.teardown()
 
@@ -686,12 +692,16 @@ func test_a_remote_players_first_combat_action_being_a_pass_joins_the_turn_queue
 	(
 		assert_bool(turns._turn_queue.has(server_remote))
 		. override_failure_message(
-			"a remote player's first combat action being a pass should join it"
-			+ " to the turn queue (#328)"
+			(
+				"a remote player's first combat action being a pass should join it"
+				+ " to the turn queue (#328)"
+			)
 		)
 		. is_true()
 	)
-	assert_int(turns.turn_index).is_equal(1)
+	# Same as the move case above: joining an empty queue opens turn 1 and
+	# the pass immediately spends it in the same handler call, landing on 2.
+	assert_int(turns.turn_index).is_equal(2)
 
 	net.teardown()
 
