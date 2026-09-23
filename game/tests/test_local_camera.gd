@@ -43,17 +43,14 @@ func test_camera_is_a_child_of_the_locally_controlled_player_only() -> void:
 	)
 
 
-func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
+func test_camera_follows_without_smoothing_and_zoom_fills_the_room() -> void:
 	var client_actor := await _net.spawn_client_owned_player()
 	_assert_spawned(client_actor)
 	var camera: Camera2D = client_actor.get_node("Camera2D")
 	(
 		assert_bool(camera.position_smoothing_enabled)
-		. override_failure_message("an unsmoothed camera snaps on every frame of input")
-		. is_true()
-	)
-	assert_float(camera.position_smoothing_speed).is_equal_approx(
-		PlayerCameraRig.CAMERA_SMOOTHING_SPEED, 0.001
+		. override_failure_message("the turn-based camera must not ease between board steps")
+		. is_false()
 	)
 	assert_bool(camera.limit_smoothed).is_false()
 	# Read off the live viewport rather than the project's 1152x648 default, so
@@ -61,7 +58,7 @@ func test_camera_smoothing_matches_spec_and_zoom_fills_the_room() -> void:
 	var viewport_width := camera.get_viewport().get_visible_rect().size.x
 	var arena := Arena.containing(client_actor)
 	var room_width := arena.current_room_half_extents_px().x * 2.0
-	var expected := PlayerCameraRig.bounded_zoom_for_room_width(room_width, viewport_width)
+	var expected := PlayerCameraRig.camera_zoom_for_room_width(room_width, viewport_width)
 	(
 		assert_vector(camera.zoom)
 		. override_failure_message("the camera should use the bounded live room framing rule")
@@ -106,10 +103,10 @@ func test_camera_zoom_changes_when_descent_enters_a_wider_room() -> void:
 	var wide_zoom := camera.zoom.x
 
 	assert_float(entry_zoom).is_equal_approx(
-		PlayerCameraRig.bounded_zoom_for_room_width(1.0 * Arena.TILE_PX, viewport_width), 0.001
+		PlayerCameraRig.camera_zoom_for_room_width(1.0 * Arena.TILE_PX, viewport_width), 0.001
 	)
 	assert_float(wide_zoom).is_equal_approx(
-		PlayerCameraRig.bounded_zoom_for_room_width(40.0 * Arena.TILE_PX, viewport_width), 0.001
+		PlayerCameraRig.camera_zoom_for_room_width(40.0 * Arena.TILE_PX, viewport_width), 0.001
 	)
 	assert_float(wide_zoom).is_less(entry_zoom)
 
@@ -163,31 +160,20 @@ func test_camera_releases_limits_and_keeps_zoom_in_a_corridor() -> void:
 	assert_vector(camera.zoom).is_equal_approx(room_zoom, Vector2.ONE * 0.001)
 
 
-func test_camera_starts_at_its_first_lead_target() -> void:
+func test_camera_starts_centered_on_the_local_player() -> void:
 	var client_actor := await _net.spawn_client_owned_player()
 	_assert_spawned(client_actor)
 	var client_player: PlayerActor = client_actor as PlayerActor
 	var camera: Camera2D = client_player.get_node("Camera2D")
-	var expected := PlayerCameraRig.camera_lead_offset(
-		PlayerCameraRig.camera_lead_direction_for_velocity(client_player.velocity),
-		camera.get_viewport().get_visible_rect().size,
-		camera.zoom
-	)
-	var expected_center := client_player.global_position + expected
-
-	# The regression appeared when the first physics tick moved the target from
-	# the body's centre to the lead while smoothing was still catching up. Sample
-	# the rendered camera after that tick so this checks the visible startup, not
-	# only the target property initialized by _attach_local_camera().
 	await get_tree().physics_frame
 	await get_tree().process_frame
 
 	(
 		assert_vector(camera.get_screen_center_position())
 		. override_failure_message(
-			"the first visible frame should already use the camera lead, not animate into it"
+			"the first visible frame should be centred on the player"
 		)
-		. is_equal_approx(expected_center, Vector2.ONE * 0.001)
+		. is_equal_approx(client_player.global_position, Vector2.ONE * 0.001)
 	)
 
 
@@ -207,23 +193,12 @@ func test_camera_resets_when_the_first_floor_replaces_the_placeholder() -> void:
 	await get_tree().physics_frame
 	await get_tree().process_frame
 
-	var expected := (
-		client_player.global_position
-		+ (
-			PlayerCameraRig
-			. camera_lead_offset(
-				PlayerCameraRig.camera_lead_direction_for_velocity(client_player.velocity),
-				camera.get_viewport().get_visible_rect().size,
-				camera.zoom,
-			)
-		)
-	)
 	(
 		assert_vector(camera.get_screen_center_position())
 		. override_failure_message(
-			"the first live floor frame should not ease from placeholder framing"
+			"the first live floor frame should centre on the player"
 		)
-		. is_equal_approx(expected, Vector2.ONE * 0.001)
+		. is_equal_approx(client_player.global_position, Vector2.ONE * 0.001)
 	)
 
 
@@ -417,85 +392,13 @@ func test_small_room_limits_expand_to_fit_a_large_viewport() -> void:
 	)
 
 
-## A share of the *viewport*, which is a screen measurement — so the world-space
-## offset it becomes has to divide by the zoom, or the lead would read as a
-## different fraction of the screen on every floor size.
-func test_camera_lead_offsets_toward_facing_direction() -> void:
-	var viewport := Vector2(1152.0, 648.0)
-	var lead := PlayerCameraRig.CAMERA_LEAD_FACTOR
-	var east := PlayerCameraRig.camera_lead_offset(Vector2.RIGHT, viewport, Vector2.ONE)
-	(
-		assert_vector(east)
-		. override_failure_message("facing east should lead east by a share of the viewport width")
-		. is_equal_approx(Vector2(viewport.x * lead, 0.0), Vector2.ONE * 0.001)
-	)
-	var south := PlayerCameraRig.camera_lead_offset(Vector2.DOWN, viewport, Vector2.ONE)
-	(
-		assert_vector(south)
-		. override_failure_message("the lead is per-axis, so facing south reads off the height")
-		. is_equal_approx(Vector2(0.0, viewport.y * lead), Vector2.ONE * 0.001)
-	)
-	var zoomed := PlayerCameraRig.camera_lead_offset(Vector2.RIGHT, viewport, Vector2.ONE * 2.0)
-	(
-		assert_vector(zoomed)
-		. override_failure_message(
-			"at twice the magnification the same screen share is half the world"
-		)
-		. is_equal_approx(east * 0.5, Vector2.ONE * 0.001)
-	)
+func test_camera_zoom_multiplier_is_two_for_the_playtest() -> void:
+	assert_float(PlayerCameraRig.CAMERA_ZOOM_MULTIPLIER).is_equal_approx(2.0, 0.001)
 
 
-func test_camera_lead_direction_is_zero_for_a_stationary_player() -> void:
-	(
-		assert_vector(PlayerCameraRig.camera_lead_direction_for_velocity(Vector2.ZERO))
-		. override_failure_message("a stationary player must not lead the camera anywhere")
-		. is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
-	)
-
-
-func test_camera_lead_direction_matches_velocitys_heading() -> void:
-	(
-		assert_vector(PlayerCameraRig.camera_lead_direction_for_velocity(Vector2(100.0, 0.0)))
-		. override_failure_message("lead direction should follow straight-line velocity")
-		. is_equal_approx(Vector2.RIGHT, Vector2.ONE * 0.001)
-	)
-	(
-		assert_vector(PlayerCameraRig.camera_lead_direction_for_velocity(Vector2(3.0, 4.0)))
-		. override_failure_message("lead direction should normalize a diagonal velocity")
-		. is_equal_approx(Vector2(0.6, 0.8), Vector2.ONE * 0.001)
-	)
-
-
-func test_a_local_players_camera_leads_toward_velocity_direction_on_a_real_frame() -> void:
-	var client_actor := await _net.spawn_client_owned_player()
-	_assert_spawned(client_actor)
-	var client_player: PlayerActor = client_actor as PlayerActor
-	var camera: Camera2D = client_player.get_node("Camera2D")
-	await _give_client_player_gate_bypassed_velocity(client_player)
-
-	# Lead now converges asymptotically (exponential ease, tau = 0.25s) instead
-	# of snapping in one tick. 60 physics frames at 60Hz is ~1s ≈ 4 tau ≈ 98%
-	# converged (1 - exp(-4) ≈ 0.9817), so the tolerance below is sized to the
-	# ~2% of CAMERA_LEAD_FACTOR's viewport-width share still left outstanding.
-	for _step in 60:
-		await get_tree().physics_frame
-
-	var expected := PlayerCameraRig.camera_lead_offset(
-		Vector2.RIGHT, camera.get_viewport().get_visible_rect().size, camera.zoom
-	)
-	var viewport_width := camera.get_viewport().get_visible_rect().size.x
-	var residual_tolerance := viewport_width * PlayerCameraRig.CAMERA_LEAD_FACTOR * 0.03
-	(
-		assert_vector(camera.position)
-		. override_failure_message("an inert camera sits on the body instead of leading it")
-		. is_equal_approx(expected, Vector2.ONE * residual_tolerance)
-	)
-
-
-## A strike aim flips `facing_direction` instantly; the camera lead must not
-## react to that flip while the player is not actually moving, or aiming a
-## strike would jolt the view.
-func test_a_facing_flip_with_zero_velocity_leaves_the_camera_lead_unchanged() -> void:
+## A strike aim flips `facing_direction` instantly; that must never move a
+## camera which is centred on the turn-based player's body.
+func test_facing_flip_does_not_move_the_camera() -> void:
 	var client_actor := await _net.spawn_client_owned_player()
 	_assert_spawned(client_actor)
 	var client_player: PlayerActor = client_actor as PlayerActor
@@ -510,52 +413,23 @@ func test_a_facing_flip_with_zero_velocity_leaves_the_camera_lead_unchanged() ->
 
 	(
 		assert_vector(camera.position)
-		. override_failure_message("a facing flip with zero velocity must not move the camera lead")
+		. override_failure_message("a facing flip must not move the centred camera")
 		. is_equal_approx(before, Vector2.ONE * 0.001)
 	)
 
 
-## The lead is written straight into `Camera2D.position` on the strength of
-## `position_smoothing_enabled` easing it. If smoothing ever stopped applying to
-## `position`, the lead would snap the whole way on the first frame and the
-## camera would read as a jump cut rather than a drift.
-func test_the_camera_lead_is_eased_rather_than_snapped() -> void:
+func test_velocity_does_not_add_a_camera_offset() -> void:
 	var client_actor := await _net.spawn_client_owned_player()
 	_assert_spawned(client_actor)
 	var client_player: PlayerActor = client_actor as PlayerActor
 	var camera: Camera2D = client_player.get_node("Camera2D")
-	await _give_client_player_gate_bypassed_velocity(client_player)
-
-	# One process_frame per physics_frame: `position` is written every physics
-	# tick, but `position_smoothing` only advances the rendered
-	# `get_screen_center_position()` toward it on the idle/process side, so a
-	# sample needs both legs to see the ease actually progress.
-	var distances_to_target: Array[float] = []
-	# Two samples are enough to distinguish easing from a snap or a stall. A
-	# longer network-backed sample can include a replicated position correction,
-	# which changes the target independently of camera smoothing.
-	for _step in 2:
+	client_player.velocity = Vector2.RIGHT * 240.0
+	for _step in 3:
 		await get_tree().physics_frame
-		await get_tree().process_frame
-		var target := client_player.global_position + camera.position
-		var distance := camera.get_screen_center_position().distance_to(target)
-		distances_to_target.append(distance)
-
 	(
-		assert_float(distances_to_target[0])
-		. override_failure_message("the camera never started moving toward the lead at all")
-		. is_greater(0.0)
-	)
-	for i in range(1, distances_to_target.size()):
-		var message := (
-			(
-				"frame %d should ease closer to the lead than frame %d did — a snap would "
-				+ "clear the whole distance on one frame, a stall would repeat it"
-			)
-			% [i, i - 1]
-		)
-		assert_float(distances_to_target[i]).override_failure_message(message).is_less(
-			distances_to_target[i - 1]
+		assert_vector(camera.position)
+		. override_failure_message("velocity must not create a camera look-ahead offset")
+		. is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
 		)
 
 

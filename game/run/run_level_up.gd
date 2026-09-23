@@ -25,11 +25,14 @@ const XP_LEVEL_STEP := 50
 ## ahead of time, so a slow answer costs the player nothing.
 const PREFETCH_PERCENT := 75.0
 ## How long an open menu shows the listening panel before giving up on this
-## level-up and showing the canned upgrades instead.
-const LISTENING_DEADLINE_MS := 20_000
-## How long an unanswered request holds an actor's one offer slot. Past this the
-## answer is assumed lost, not late.
-const OFFER_TTL_MS := 120_000
+## level-up and showing the canned upgrades instead. Live model calls currently
+## average about 19 seconds, so 20 seconds made a healthy Oracle look like the
+## offline fallback. Prefetching still hides this wait in most level-ups.
+const LISTENING_DEADLINE_MS := 60_000
+## How long an unanswered request holds an actor's one offer slot. This must
+## outlive the Oracle's five-minute default model timeout so a slow valid answer
+## can still be cached for the actor's next level-up.
+const OFFER_TTL_MS := 360_000
 ## How long a sent `offer_choice` waits for its grant before the menu falls back
 ## to canned. Without it a dropped socket or a skill that fails validation would
 ## leave the only path to levelling up disabled forever.

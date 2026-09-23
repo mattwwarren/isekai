@@ -219,7 +219,7 @@ func _explanation_text() -> String:
 			return "The oracle watched how you fought. Take one of the things it named."
 		Mode.LISTENING:
 			return "The oracle is naming what you have been doing…"
-	return "Your play has changed you. Choose one upgrade to carry into the next fight."
+	return "Fallback upgrade — the oracle offer was unavailable. Choose one for now."
 
 
 ## A canned upgrade states the level it is going to; an oracle candidate has no

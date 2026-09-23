@@ -269,6 +269,20 @@ scripts/demo.sh http://<lm-studio-host>:1234/v1
 The base URL is required and has no default: that host is on DHCP and moves, so
 a hardcoded address would be a wrong answer that looks like a working one.
 
+Live model completions are allowed up to five minutes per attempt by default,
+which gives a local model time to generate a full skill. Override that server
+setting when needed, for example:
+
+```
+ORACLE_MODEL_TIMEOUT_S=600 scripts/demo.sh http://<lm-studio-host>:1234/v1
+```
+
+The level-up panel still falls back to its recorded choices after 60 seconds so
+the game remains playable; a valid slow model offer is retained for the next
+level-up for up to six minutes. Prefetching normally starts the request before
+the level-up screen opens, so the generated offer appears without a visible
+wait when the model is healthy.
+
 It starts Postgres, the oracle in live mode against your model, and the tree
 viewer at `http://localhost:5174/worlds/world-1/actors/player:1`. It leaves
 Godot to a separate terminal so the service stack does not claim the game port
@@ -300,6 +314,11 @@ A friend on your network joins the same run with:
 ```
 godot --path game -- --connect=<your machine's address>
 ```
+
+For the current playtest camera, `game/actors/player_camera_rig.gd` exposes a
+single `CAMERA_ZOOM_MULTIPLIER` constant (currently `2.0`). Movement follows
+the player immediately, with no velocity lead or smoothing; the multiplier
+changes the world view while HUD and touch controls remain screen-sized.
 
 ## Run the loop test
 
