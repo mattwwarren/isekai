@@ -100,6 +100,24 @@ func test_the_vitals_fixtures_breaking_the_calm_grammar_are_rejected() -> void:
 	)
 
 
+## `kept_skill` is the one skill a dying body keeps into its next run (D-DEATH,
+## RFC 0007 S2). Named beside the sweep for the calm fixtures' reason: a death
+## naming a kept skill and a death keeping nothing are both the ordinary death
+## frame, and only a named test says the absent key is a legal answer.
+func test_the_death_fixtures_carrying_kept_skill_are_accepted() -> void:
+	_assert_named_fixtures(
+		"valid", ["37_death_keeps_a_skill.json", "38_death_keeps_nothing.json"], true
+	)
+
+
+## The other side of the same field: an empty skill id, and an explicit null —
+## omission is the only way to name nothing kept.
+func test_the_death_fixtures_breaking_the_kept_skill_grammar_are_rejected() -> void:
+	_assert_named_fixtures(
+		"invalid", ["37_death_kept_skill_empty_string.json", "38_death_kept_skill_null.json"], false
+	)
+
+
 ## A body whose HP reached zero is downed, not dead (D-DOWNED, RFC 0006 S2).
 ## Named beside the sweep for the calm fixtures' reason: the sweep counts files,
 ## and what matters here is that the downed frame and the death that may follow
