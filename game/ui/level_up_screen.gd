@@ -75,6 +75,19 @@ func choices() -> Array:
 	return arena.run_level_up.level_up_choices()
 
 
+## The subset of choices() this menu can actually accept right now: empty
+## while LISTENING has no buttons up yet, the real candidate or canned set
+## once _rebuild() has drawn them. choose() gates on exactly this set
+## (_buttons), so a driver that means to click has to pick from here, not
+## from a store of ids the menu is not currently showing.
+func selectable_choices() -> Array:
+	var result: Array = []
+	for choice: Dictionary in choices():
+		if _buttons.has(String(choice.get("id", ""))):
+			result.append(choice)
+	return result
+
+
 func choose(choice_id: String) -> bool:
 	if not visible or arena == null or player == null or _awaiting_result:
 		return false
