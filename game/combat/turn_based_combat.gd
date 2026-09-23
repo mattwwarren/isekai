@@ -130,6 +130,9 @@ func should_pause_enemy(enemy: EnemySquare) -> bool:
 	return true
 
 
+## A pure read with no side effects: it never starts a fight or joins the turn
+## queue. `_begin_or_join_battle` is the one explicit place a fight begins or a
+## player joins one already in progress.
 func is_player_turn(player: PlayerActor) -> bool:
 	if (
 		player == null
@@ -146,10 +149,6 @@ func is_player_turn(player: PlayerActor) -> bool:
 	# inventing a second turn clock in its replicated copy.
 	if not is_multiplayer_authority():
 		return true
-	# D-ORDER: a player entering a fight joins the queue and waits; only the
-	# first one in starts the clock. Polling never takes the turn from whoever
-	# holds it.
-	_ensure_enqueued(player)
 	if _turn_player != player:
 		return false
 	return phase == Phase.PLAYER
@@ -157,7 +156,8 @@ func is_player_turn(player: PlayerActor) -> bool:
 
 ## The authoritative request path uses the same phase read as the local panel.
 ## A non-authority copy cannot know the server's exact phase, so it may submit a
-## request; the server accepts it only while this player's turn is open.
+## request; the server accepts it only while this player's turn is open. Like
+## `is_player_turn`, this is a pure read with no side effects.
 func can_player_act(player: PlayerActor) -> bool:
 	if (
 		player == null
@@ -188,6 +188,26 @@ func pending_attack_count(player: PlayerActor) -> int:
 ## unless it already holds the turn.
 func begin_battle(player: PlayerActor) -> void:
 	_begin_battle(player)
+
+
+## The one explicit place a fight begins or a player joins one already in
+## progress (D-TURN, D-ORDER). Called only where a player's own body is
+## actually attempting a turn-spending decision while within combat range —
+## a verb request, a movement step, or the per-frame combat gate for the
+## local player's own body. `is_player_turn` and `can_player_act` are pure
+## reads and never call this themselves.
+func _begin_or_join_battle(player: PlayerActor) -> void:
+	if (
+		player == null
+		or player.is_dead
+		or player.is_downed
+		or player.is_game_over
+		or _level_up_paused()
+	):
+		return
+	if not is_multiplayer_authority() or not enabled or not is_combat_for(player):
+		return
+	_ensure_enqueued(player)
 
 
 func _begin_battle(player: PlayerActor) -> void:
@@ -337,6 +357,7 @@ func player_move_resolved(player: PlayerActor) -> void:
 ## ticks. The body move remains predicted for remote players just like the old
 ## keyboard path.
 func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
+	_begin_or_join_battle(player)
 	if (
 		player == null
 		or direction.is_zero_approx()
