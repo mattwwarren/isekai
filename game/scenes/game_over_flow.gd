@@ -226,6 +226,16 @@ func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
 		return false
 	if not _dying_players.has(player):
 		return false
+	# Operator-directed fix, RFC 0007 B1 (comment id=IC_kwDOUO2kuc8AAAABWYSevA,
+	# 2026-09-23): a still-spent ceiling must be restored before `rebirth()`
+	# runs, not after. `RunState.apply_to_player`'s scar clamp
+	# (`run_state.gd:631`) reads `player.hp_max` directly and floors it, so an
+	# un-restored ceiling here would let the floor silently absorb part of a
+	# spend it never should have seen. Draining is idempotent — it zeroes the
+	# tracker — so `_respawn_player_after_death`'s own restore a few lines
+	# below is a harmless no-op on this path; this one always runs first here.
+	player.hp_max += player._downed_ceiling_spent
+	player._downed_ceiling_spent = 0.0
 	if not arena.run_rebirth.rebirth(player, option_id):
 		return false
 	_dying_players.erase(player)
