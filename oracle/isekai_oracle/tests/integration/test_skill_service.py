@@ -389,7 +389,9 @@ class TestApplyPlayerDeath:
         assert remaining[0].proficiency == pytest.approx(42.0)
 
     @pytest.mark.asyncio
-    async def test_no_kept_skill_drops_every_skill(self, session: AsyncSession, grant_skill: GrantSkillFactory) -> None:
+    async def test_no_kept_skill_drops_every_skill(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
         actor = "player:death-none"
         await grant_skill(actor, proficiency=40.0)
         await grant_skill(actor, proficiency=10.0)
@@ -426,9 +428,7 @@ class TestApplyPlayerDeath:
 
     @pytest.mark.asyncio
     async def test_an_actor_with_no_skills_is_a_no_op(self, session: AsyncSession) -> None:
-        await skill_service.apply_player_death(
-            session, death("player:death-empty"), replay_key="replay:death-empty:1"
-        )
+        await skill_service.apply_player_death(session, death("player:death-empty"), replay_key="replay:death-empty:1")
 
         assert await skill_service.skills_for(session, "player:death-empty") == []
 
