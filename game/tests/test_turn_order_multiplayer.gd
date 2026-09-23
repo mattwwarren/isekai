@@ -486,12 +486,20 @@ func test_a_disconnecting_player_is_removed_from_the_queue_and_the_battle_contin
 
 	_arena.despawn_player(a.owner_peer_id)
 
-	(
-		assert_bool(is_instance_valid(a))
-		. override_failure_message("despawn_player did not free the disconnecting player")
-		. is_false()
-	)
 	assert_bool(turns._turn_queue.has(a)).is_false()
+	# `despawn_player` only calls `queue_free()`, which Godot defers to the end
+	# of the frame -- `is_queued_for_deletion()` is the synchronous, same-frame
+	# read of that outcome. (`is_instance_valid(a)` would still read true here,
+	# and awaiting a frame to make it read false is exactly the same-call-stack
+	# trap `actor_for_peer` has: see `test_despawn_player_never_frees_an_enemy_
+	# at_the_same_peer_id` in test_arena_spawn_order.gd.)
+	(
+		assert_bool(a.is_queued_for_deletion())
+		. override_failure_message(
+			"despawn_player did not queue the disconnecting player for deletion"
+		)
+		. is_true()
+	)
 	(
 		assert_bool(turns._battle_started)
 		. override_failure_message("one player's disconnect ended the fight B is still in")
@@ -547,12 +555,19 @@ func test_two_players_disconnect_across_a_real_loopback_removes_only_the_leaving
 
 	net.server_arena.despawn_player(client_remote.owner_peer_id)
 
-	(
-		assert_bool(is_instance_valid(server_remote))
-		. override_failure_message("despawn_player did not free the disconnecting remote player")
-		. is_false()
-	)
 	assert_bool(turns._turn_queue.has(server_remote)).is_false()
+	# `despawn_player` only calls `queue_free()`, which Godot defers to the end
+	# of the frame -- `is_queued_for_deletion()` is the synchronous, same-frame
+	# read of that outcome, so this needs no awaited frame at all (a polled
+	# `is_instance_valid` predicate on an already-freed capture is also its own
+	# footgun: it re-evaluates a stale lambda capture every polled frame).
+	(
+		assert_bool(server_remote.is_queued_for_deletion())
+		. override_failure_message(
+			"despawn_player did not queue the disconnecting remote player for deletion"
+		)
+		. is_true()
+	)
 	(
 		assert_bool(turns._battle_started)
 		. override_failure_message("the remote peer's disconnect ended the host's own battle")
