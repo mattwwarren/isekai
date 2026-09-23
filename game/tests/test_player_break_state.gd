@@ -428,12 +428,120 @@ func test_a_remote_players_zero_direction_break_reaches_the_server_via_rpc() -> 
 	net.teardown()
 
 
+## Out of combat `is_player_turn` is a constant `true` (there is no phase to
+## cycle it), so the break step's own edge latch is the only thing standing
+## between a broken player and a step every physics frame instead of one.
+func test_a_players_turn_based_break_out_of_combat_moves_at_most_one_step() -> void:
+	_arena.turn_controller.enabled = true
+	_enemy.global_position = _OUT_OF_REACH
+	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
+	_seed_break(_player, SocialParams.FLEE_STATE, _enemy)
+	var start := _player.global_position
+	var away := (start - _enemy.global_position).normalized()
+
+	_tick(_player, 5)
+
+	(
+		assert_vector(_player.global_position)
+		. override_failure_message("an out-of-combat break took more than one turn-based step")
+		. is_equal_approx(
+			start + away * PlayerActor.TURN_MOVE_STEP_PX,
+			Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
+		)
+	)
+
+
+## A flee target sitting exactly where the player stands normalizes to a zero
+## direction. `request_player_move_step` quietly refuses a zero direction and
+## nothing else notices, so without an explicit check the queue never advances.
+func test_a_players_break_step_with_zero_direction_passes_instead_of_stalling() -> void:
+	var turns := _arena.turn_controller
+	turns.enabled = true
+	var other := _add_player("player:b", _SECOND_PLAYER_AT)
+	turns._begin_or_join_battle(_player)
+	turns._begin_or_join_battle(other)
+	_player.verb_controller.resolve("observe", {"target": _enemy})
+	assert_bool(turns.is_player_turn(other)).is_true()
+	_seed_break(_player, SocialParams.FLEE_STATE, _enemy)
+	_enemy.global_position = _player.global_position
+	other.verb_controller.resolve("observe", {"target": _enemy})
+	assert_bool(turns.is_player_turn(_player)).is_true()
+	var turn := turns.turn_index
+	var start := _player.global_position
+
+	_tick(_player, 1)
+
+	assert_vector(_player.global_position).is_equal_approx(
+		start, Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
+	)
+	(
+		assert_int(turns.turn_index)
+		. override_failure_message("a zero-direction break step stalled the queue")
+		. is_equal(turn + 1)
+	)
+	assert_bool(turns.is_player_turn(other)).is_true()
+
+
+## The cooldown already stops a second hit from landing; without an edge check
+## on it, a betraying player still spends a fresh strike request every physics
+## frame it stays in reach, which off a real connection is a reliable RPC flood.
+func test_a_betraying_players_strike_is_edge_triggered_on_cooldown() -> void:
+	_enemy.global_position = _player.global_position + _ENEMY_OFFSET
+	_seed_break(_player, SocialParams.BETRAY_STATE, _enemy)
+
+	_tick(_player, 5)
+
+	(
+		assert_int(_events_by(_player.actor_id, "strike", _enemy.actor_id).size())
+		. override_failure_message(
+			"a betraying player's strike fired more than once while on cooldown"
+		)
+		. is_equal(1)
+	)
+
+
 func test_a_players_break_flees_with_no_pursuer_holds_still() -> void:
 	_player.movement_component.input_direction = Vector2.RIGHT
 	_player.movement_component.speed_scale = 0.5
 	var start := _player.global_position
 
 	_player._flee_from(null)
+	_player.movement_component._physics_process(_DT)
+
+	assert_vector(_player.movement_component.input_direction).is_equal(Vector2.ZERO)
+	assert_float(_player.movement_component.speed_scale).is_equal_approx(1.0, 0.001)
+	assert_vector(_player.global_position).is_equal_approx(
+		start, Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
+	)
+
+
+## A pursuer standing exactly where the player stands normalizes to a zero
+## `away` vector — the early return has to stop the movement itself too, or
+## whatever direction was already in flight keeps carrying the body.
+func test_a_players_break_flee_at_zero_separation_stops_stale_movement() -> void:
+	_player.movement_component.input_direction = Vector2.RIGHT
+	_player.movement_component.speed_scale = 0.5
+	var start := _player.global_position
+	_enemy.global_position = start
+
+	_player._flee_from(_enemy)
+	_player.movement_component._physics_process(_DT)
+
+	assert_vector(_player.movement_component.input_direction).is_equal(Vector2.ZERO)
+	assert_float(_player.movement_component.speed_scale).is_equal_approx(1.0, 0.001)
+	assert_vector(_player.global_position).is_equal_approx(
+		start, Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
+	)
+
+
+## Same stale-movement gap, `_approach`'s own side of the shared hoist.
+func test_a_players_break_approach_at_zero_separation_stops_stale_movement() -> void:
+	_player.movement_component.input_direction = Vector2.LEFT
+	_player.movement_component.speed_scale = 0.5
+	var start := _player.global_position
+	_enemy.global_position = start
+
+	_player._approach(_enemy)
 	_player.movement_component._physics_process(_DT)
 
 	assert_vector(_player.movement_component.input_direction).is_equal(Vector2.ZERO)
