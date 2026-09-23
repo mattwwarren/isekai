@@ -17,6 +17,18 @@ from isekai_oracle.core.config import ConfigurationError, Settings
 from isekai_oracle.core.storage import StorageProvider
 
 
+class TestModelConfiguration:
+    """Tests for live model request settings."""
+
+    def test_live_model_timeout_defaults_to_five_minutes(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        settings = test_settings_factory()
+
+        assert settings.oracle_model_timeout_s == 300.0
+
+
 class TestJwtAlgorithmValidator:
     """Tests for JWT algorithm validation."""
 

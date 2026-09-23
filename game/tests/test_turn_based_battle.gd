@@ -194,6 +194,63 @@ func test_a_touch_dpad_tap_submits_one_discrete_move_without_an_input_edge() -> 
 	assert_bool(Input.is_action_pressed("move_right")).is_false()
 
 
+func test_a_turn_mode_touch_dpad_is_discrete_outside_combat_too() -> void:
+	var controls := auto_free(TouchControls.new()) as TouchControls
+	add_child(controls)
+	controls.player = _player
+	controls.size = Vector2(1152.0, 648.0)
+	_player.global_position = Vector2.ZERO
+	_enemy.global_position = Vector2(5000.0, 0.0)
+	# This case exercises the turn-mode input seam, not collision geometry. The
+	# suite keeps prior fixtures alive until teardown, so isolate these bodies
+	# from any stale actor shapes before checking the exact board distance.
+	_player.collision_layer = 0
+	_player.collision_mask = 0
+	_enemy.collision_layer = 0
+	_enemy.collision_mask = 0
+	# Teleports update the scene tree immediately but the physics server observes
+	# them on its next tick. Let it catch up before exercising collision-aware
+	# movement, otherwise the fixture can still contain the enemy's old position.
+	await get_tree().physics_frame
+	var before := _player.global_position
+	assert_bool(controls._is_turn_based_mode()).is_true()
+	assert_bool(_arena.is_multiplayer_authority()).is_true()
+	assert_bool(_player.is_multiplayer_authority()).is_true()
+	assert_bool(_player.is_local_player()).is_true()
+	assert_bool(Input.is_action_pressed("move_left")).is_false()
+	assert_bool(Input.is_action_pressed("move_right")).is_false()
+	assert_vector(_player.movement_component.input_direction).is_equal(Vector2.ZERO)
+	assert_str(controls._turn_move_at(controls.turn_move_button_center("move_right"))).is_equal(
+		"move_right"
+	)
+	var direct_before := _player.global_position
+	assert_bool(_arena.turn_controller.request_player_move_step(_player, Vector2.RIGHT)).is_true()
+	assert_float(_player.global_position.x).is_equal_approx(
+		direct_before.x + PlayerActor.TURN_MOVE_STEP_PX, 0.001
+	)
+	_player.global_position = before
+
+	controls._begin_touch(1004, controls.turn_move_button_center("move_right"))
+	assert_float(_player.global_position.x).is_equal_approx(
+		before.x + PlayerActor.TURN_MOVE_STEP_PX, 0.001
+	)
+	controls._end_touch(1004)
+
+	(
+		assert_float(_player.global_position.x)
+		. override_failure_message(
+			(
+				"a turn-mode exploration tap should move one board step: before=%s after=%s"
+				% [before, _player.global_position]
+			)
+		)
+		. is_equal_approx(before.x + PlayerActor.TURN_MOVE_STEP_PX, 0.001)
+	)
+	assert_vector(_player.velocity).is_equal(Vector2.ZERO)
+	assert_bool(controls._turn_move_touches.is_empty()).is_true()
+	assert_bool(Input.is_action_pressed("move_right")).is_false()
+
+
 func test_a_combat_touch_at_the_old_stick_center_does_not_start_analog_movement() -> void:
 	var controls := auto_free(TouchControls.new()) as TouchControls
 	add_child(controls)

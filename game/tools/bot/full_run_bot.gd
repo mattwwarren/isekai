@@ -448,20 +448,34 @@ func _fight(enemy: EnemySquare) -> void:
 func _handle_level_up() -> bool:
 	if _arena.run_state.pending_level_ups <= 0:
 		return false
+	var screen := actor._level_up_screen()
+	if screen != null and screen.is_open():
+		var choices := screen.selectable_choices()
+		if choices.is_empty():
+			# LISTENING has nothing to click yet; RunLevelUp's own deadlines
+			# (LISTENING_DEADLINE_MS, GRANT_TIMEOUT_MS) own re-rendering this
+			# screen (D-AUTH bounded waits) -- the bot just waits its turn.
+			return true
+		var choice_id := preferred_choice(
+			choices, _arena.run_state.upgrade_points, _arena.run_state.embers
+		)
+		if choice_id.is_empty():
+			return true
+		var accepted := screen.choose(choice_id)
+		if accepted:
+			_level_ups += 1
+			if choice_id != "rest":
+				_upgrades.append(choice_id)
+		return true
+	# The fallback keeps the headless server usable if a custom player scene
+	# omits the visual layer; the ordinary scene always exercises the screen.
 	var choices := _arena.run_level_up.level_up_choices()
 	var choice_id := preferred_choice(
 		choices, _arena.run_state.upgrade_points, _arena.run_state.embers
 	)
 	if choice_id.is_empty():
 		return true
-	var screen := actor._level_up_screen()
-	var accepted := false
-	if screen != null and screen.is_open():
-		accepted = screen.choose(choice_id)
-	else:
-		# The fallback keeps the headless server usable if a custom player scene
-		# omits the visual layer; the ordinary scene always exercises the screen.
-		accepted = _arena.run_level_up.choose_level_up(choice_id, actor)
+	var accepted := _arena.run_level_up.choose_level_up(choice_id, actor)
 	if accepted:
 		_level_ups += 1
 		if choice_id != "rest":
