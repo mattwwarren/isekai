@@ -215,6 +215,8 @@ func test_answering_a_call_out_is_a_no_op_off_the_responders_own_turn() -> void:
 	var turns := _arena.turn_controller
 	var turn := turns.turn_index
 	var frames_before := _panel_frames.size()
+	var turn_player_before := turns._turn_player
+	var phase_before := turns.phase
 
 	# C is in the fight and queued, but it is B's turn.
 	_ask_as(c)
@@ -228,6 +230,16 @@ func test_answering_a_call_out_is_a_no_op_off_the_responders_own_turn() -> void:
 	assert_int(_panel_frames.size()).is_equal(frames_before)
 	assert_int(turns.turn_index).is_equal(turn)
 	assert_bool(turns.is_player_turn(b)).is_true()
+	(
+		assert_object(turns._turn_player)
+		. override_failure_message("a non-turn player's gated RPC changed whose turn it is")
+		. is_same(turn_player_before)
+	)
+	(
+		assert_int(turns.phase)
+		. override_failure_message("a non-turn player's gated RPC changed the phase")
+		. is_equal(phase_before)
+	)
 
 
 ## A living player cannot stand up any downed body for free — only one that
@@ -379,6 +391,8 @@ func test_two_players_across_a_real_loopback_agree_on_the_order_and_its_effects(
 		)
 		enemy.set_physics_process(false)
 
+	turns._begin_or_join_battle(server_host)
+	turns._begin_or_join_battle(server_remote)
 	assert_bool(turns.is_player_turn(server_host)).is_true()
 	assert_bool(turns.is_player_turn(server_remote)).is_false()
 	assert_int(turns.turn_index).is_equal(1)
@@ -548,6 +562,8 @@ func test_two_players_disconnect_across_a_real_loopback_removes_only_the_leaving
 		)
 		enemy.set_physics_process(false)
 
+	turns._begin_or_join_battle(server_host)
+	turns._begin_or_join_battle(server_remote)
 	assert_bool(turns.is_player_turn(server_host)).is_true()
 	assert_bool(turns.is_player_turn(server_remote)).is_false()
 	assert_int(turns.turn_index).is_equal(1)
@@ -579,7 +595,95 @@ func test_two_players_disconnect_across_a_real_loopback_removes_only_the_leaving
 	net.teardown()
 
 
-## A player standing at fight `slot`, with its own hostile inside strike reach.
+## Acceptance criterion 1: asking whether a player can act is a pure read. It
+## must not itself start a fight or join the turn queue as a side effect —
+## that is `_begin_or_join_battle`'s job, called explicitly at the few places a
+## player's own body actually attempts to spend a turn.
+func test_asking_about_a_player_has_no_side_effects() -> void:
+	var a := _lone_player("player:a", Vector2.ZERO)
+	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:a", _ENEMY_OFFSET))
+	var b := _lone_player("player:b", _FIGHT_SPACING)
+	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:b", _FIGHT_SPACING + _ENEMY_OFFSET))
+	var turns := _arena.turn_controller
+
+	assert_bool(turns._battle_started).is_false()
+	assert_bool(turns._turn_queue.is_empty()).is_true()
+
+	turns.is_player_turn(a)
+	turns.can_player_act(b)
+	turns.is_player_turn(b)
+	turns.can_player_act(a)
+	turns.is_player_turn(a)
+	turns.is_player_turn(b)
+
+	(
+		assert_bool(turns._battle_started)
+		. override_failure_message("asking whether a player can act started a battle")
+		. is_false()
+	)
+	(
+		assert_bool(turns._turn_queue.is_empty())
+		. override_failure_message("asking whether a player can act joined the turn queue")
+		. is_true()
+	)
+	assert_object(turns._turn_player).is_null()
+	assert_int(turns.phase).is_equal(TurnBasedCombat.Phase.PLAYER)
+	assert_int(turns.turn_index).is_equal(0)
+
+
+## The Touch-point Contract's CONFIRMED verdict on `battle_action_menu.gd` and
+## `touch_controls.gd` rests on Godot's per-frame ordering: every node's
+## `_physics_process` for a frame completes before that frame's single
+## `_process` runs, with no `process_priority` override anywhere in this
+## codebase. This pins that the per-frame join `player_actor.gd`'s combat gate
+## now performs always lands before the same-frame UI reads that depend on it —
+## the host can act on the panel and the touch surface the very tick it enters
+## combat range, not a tick late.
+func test_a_host_entering_combat_range_can_act_on_the_ui_the_same_physics_tick_it_joins() -> void:
+	# player_actor.gd's _physics_process holds movement/combat input until the
+	# floor has loaded (the placeholder-floor guard); a bare test arena never
+	# runs FloorLoader, so this is the same direct-field convention
+	# test_game_over.gd:25 already uses to let a driven _physics_process reach
+	# the combat gate below it.
+	_arena._floor_loaded = true
+	var player := _lone_player("player:lone", Vector2.ZERO)
+	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:lone", _ENEMY_OFFSET))
+	var turns := _arena.turn_controller
+	var menu: BattleActionMenu = auto_free(BattleActionMenu.new())
+	menu.arena = _arena
+	menu.player = player
+	add_child(menu)
+	var controls: TouchControls = auto_free(TouchControls.new())
+	add_child(controls)
+	controls.size = Vector2(1152.0, 648.0)
+	controls.player = player
+
+	assert_bool(turns._battle_started).is_false()
+
+	player._physics_process(1.0 / 60.0)
+	menu._process(0.0)
+	controls._process(0.0)
+
+	assert_bool(turns.is_player_turn(player)).is_true()
+	(
+		assert_bool((menu._buttons["strike"] as Button).disabled)
+		. override_failure_message(
+			"the panel's strike button should already be enabled the same tick combat starts"
+		)
+		. is_false()
+	)
+	(
+		assert_bool(controls._can_choose_turn_action())
+		. override_failure_message(
+			"touch controls should already allow a turn action the same tick combat starts"
+		)
+		. is_true()
+	)
+
+
+## A player standing at fight `slot`, with its own hostile inside strike reach,
+## explicitly joined into the turn queue the way a production caller would —
+## `is_player_turn`/`can_player_act` no longer do this as a read side effect.
 func _player_in_own_fight(actor_id: String, slot: int) -> PlayerActor:
 	var at := _FIGHT_SPACING * float(slot)
 	var player := _lone_player(actor_id, at)
@@ -587,6 +691,7 @@ func _player_in_own_fight(actor_id: String, slot: int) -> PlayerActor:
 		TestSupport.add_enemy_to_arena(_arena, "enemy:%s" % actor_id, at + _ENEMY_OFFSET)
 	)
 	_enemies[player] = enemy
+	_arena.turn_controller._begin_or_join_battle(player)
 	return player
 
 

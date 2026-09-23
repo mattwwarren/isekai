@@ -157,6 +157,8 @@ func _physics_process(_delta: float) -> void:
 	var turn_based_combat := turn_based_mode and arena.turn_controller.is_combat_for(self)
 	var touch_controls := _touch_controls()
 	var touch_enabled := touch_controls != null
+	if turn_based_combat:
+		arena.turn_controller._begin_or_join_battle(self)
 	if turn_based_mode:
 		if not arena.turn_controller.is_player_turn(self):
 			movement_component.input_direction = Vector2.ZERO
