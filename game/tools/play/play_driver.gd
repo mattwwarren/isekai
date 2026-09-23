@@ -94,14 +94,14 @@ const _KILL_TAIL_FRAMES := (
 ## state (`downed_resolver.gd:83`), which would close the panel and skip
 ## every later scheduled press ~35% of the time.
 const _DOWNED_OPTION_SCHEDULE := {
-	10: ["aggress", true],
-	12: ["aggress", false],
-	30: ["escape", true],
-	32: ["escape", false],
-	50: ["call_out", true],
-	52: ["call_out", false],
-	70: ["struggle", true],
-	72: ["struggle", false],
+	10: [DownedResolver.AGGRESS, true],
+	12: [DownedResolver.AGGRESS, false],
+	30: [DownedResolver.ESCAPE, true],
+	32: [DownedResolver.ESCAPE, false],
+	50: [DownedResolver.CALL_OUT, true],
+	52: [DownedResolver.CALL_OUT, false],
+	70: [DownedResolver.STRUGGLE, true],
+	72: [DownedResolver.STRUGGLE, false],
 }
 ## The schedule's own last offset above, kept as its own constant so
 ## `_report_frame()` can add it without a non-constant dict-max expression.
