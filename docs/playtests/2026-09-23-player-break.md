@@ -22,7 +22,7 @@ contract.
 
 ## Setup
 
-Branch `playtest/b5-player-break`, created from `origin/main` at
+Branch `playtest-b5-player-break`, created from `origin/main` at
 `8f760c5d53f14eb84881087c70a56ec96365381c` ("fix(#324): RFC 0007 B5 — a
 broken player body acts out its break (#344)") — main's tip at task start,
 already after B5 merged. No later commit landed on `origin/main` during this
