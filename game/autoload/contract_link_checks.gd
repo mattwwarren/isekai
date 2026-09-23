@@ -11,20 +11,35 @@ extends RefCounted
 ## being reached back for.
 
 ## The link envelope's twelve types live in link_message.json, not in the shared
-## vocabulary, because nothing but the link speaks them.
+## vocabulary, because nothing but the link speaks them. Each spelling is
+## defined exactly once here (#278) and every dispatch site elsewhere in the
+## game references the constant identifier, the way `backlash_remap.gd`'s
+## `OP_*` consts do for the backlash-op vocabulary.
+const TYPE_HELLO := "hello"
+const TYPE_EVENT := "event"
+const TYPE_ACK := "ack"
+const TYPE_GRANT := "grant"
+const TYPE_DEATH := "death"
+const TYPE_MEDITATE := "meditate"
+const TYPE_REFRESH := "refresh"
+const TYPE_OFFER_REQUEST := "offer_request"
+const TYPE_OFFER := "offer"
+const TYPE_OFFER_CHOICE := "offer_choice"
+const TYPE_DOWNED := "downed"
+const TYPE_PANEL_RESOLVED := "panel_resolved"
 const LINK_MESSAGE_TYPES := [
-	"hello",
-	"event",
-	"ack",
-	"grant",
-	"death",
-	"meditate",
-	"refresh",
-	"offer_request",
-	"offer",
-	"offer_choice",
-	"downed",
-	"panel_resolved",
+	TYPE_HELLO,
+	TYPE_EVENT,
+	TYPE_ACK,
+	TYPE_GRANT,
+	TYPE_DEATH,
+	TYPE_MEDITATE,
+	TYPE_REFRESH,
+	TYPE_OFFER_REQUEST,
+	TYPE_OFFER,
+	TYPE_OFFER_CHOICE,
+	TYPE_DOWNED,
+	TYPE_PANEL_RESOLVED,
 ]
 const MAX_OFFER_CANDIDATES := 3
 ## A listen server's practical body count. Each named actor costs the oracle
@@ -52,29 +67,29 @@ static func _validate_link_message(
 	var payload: Variant = doc["payload"]
 	var payload_where := "%s.payload" % where
 	match doc["type"]:
-		"hello":
+		TYPE_HELLO:
 			_validate_link_hello(payload, payload_where, errors)
-		"event":
+		TYPE_EVENT:
 			validate_event.call(payload, payload_where, errors)
-		"ack":
+		TYPE_ACK:
 			_validate_link_ack(payload, payload_where, errors)
-		"grant":
+		TYPE_GRANT:
 			_validate_link_grant(payload, payload_where, errors, validate_skill)
-		"death":
+		TYPE_DEATH:
 			_validate_link_death(payload, payload_where, errors)
-		"meditate":
+		TYPE_MEDITATE:
 			_validate_link_meditate(payload, payload_where, errors)
-		"refresh":
+		TYPE_REFRESH:
 			_validate_link_refresh(payload, payload_where, errors, known_verbs, known_backlash_ops)
-		"offer_request":
+		TYPE_OFFER_REQUEST:
 			_validate_link_offer_request(payload, payload_where, errors)
-		"offer":
+		TYPE_OFFER:
 			_validate_link_offer(payload, payload_where, errors, validate_skill)
-		"offer_choice":
+		TYPE_OFFER_CHOICE:
 			_validate_link_offer_choice(payload, payload_where, errors)
-		"downed":
+		TYPE_DOWNED:
 			_validate_link_downed(payload, payload_where, errors)
-		"panel_resolved":
+		TYPE_PANEL_RESOLVED:
 			_validate_link_panel_resolved(
 				payload, payload_where, errors, known_downed_options, known_outcomes
 			)
