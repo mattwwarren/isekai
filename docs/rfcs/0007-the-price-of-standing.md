@@ -3,8 +3,8 @@
 **Date:** 2026-09-23
 **Status:** draft
 **Project:** isekai (異世界)
-**Milestone:** _(filled by `/sprint-buildout`)_
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** [v0.4.0 — The price of standing](https://github.com/mattwwarren/isekai/milestone/4)
+**Issues:** #312–#325
 
 ## Summary
 
@@ -337,4 +337,7 @@ is caught here rather than in a ticket:
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: Epics #312 (I), #313 (II), #314 (III), #315 (IV). Tickets S1 #316, S2
+#317, A1 #318, A2 #319, B1 #320, B2 #321, B3 #322, B4 #323, B5 #324, C1 #325.
+Pulled in: #285, #278; attached to close on A2: #277. Milestone:
+https://github.com/mattwwarren/isekai/milestone/4
