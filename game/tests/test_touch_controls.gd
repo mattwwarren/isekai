@@ -40,7 +40,42 @@ func after_test() -> void:
 		"block",
 	]:
 		Input.action_release(action)
+	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
+
+
+## D-SACRIFICE on the touch surface: a downed body gets one flat row of payers —
+## the ceiling, a scar, then each proficient skill — above its four options,
+## with the ceiling selected until a tap picks another, and back to the ceiling
+## on a reset. A body that is not downed has no payer row at all.
+func test_a_downed_body_gets_a_flat_payer_row_above_its_options() -> void:
+	SkillLedger.clear()
+	var skill := TestSupport.make_skill({"id": "skill:tide", "proficiency": 20})
+	assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()
+	assert_array(_controls._downed_source_actions()).is_empty()
+	_player.is_downed = true
+
+	var entries: Array[String] = _controls._downed_source_actions()
+	assert_array(entries).is_equal(["hp_max", "scar", "skill:tide"])
+	var option_row_y := _controls.button_center("struggle").y
+	var seen: Array[Vector2] = []
+	for entry: String in entries:
+		var center: Vector2 = _controls.downed_source_button_center(entry)
+		assert_float(center.x).is_greater(_controls.size.x * 0.5)
+		assert_float(center.y).is_less(option_row_y)
+		assert_bool(seen.has(center)).is_false()
+		seen.append(center)
+	assert_str(_controls._downed_source).is_equal(ContractLinkChecks.PAID_WITH_DEFAULT)
+
+	_controls._begin_touch(0, _controls.downed_source_button_center("skill:tide"))
+	_controls._end_touch(0)
+	assert_str(_controls._downed_source).is_equal(ContractLinkChecks.PAID_WITH_SKILL)
+	assert_str(_controls._downed_skill_id).is_equal("skill:tide")
+
+	_controls.reset_inputs()
+	assert_str(_controls._downed_source).is_equal(ContractLinkChecks.PAID_WITH_DEFAULT)
+	assert_str(_controls._downed_skill_id).is_empty()
+	_player.is_downed = false
 
 
 func test_touch_controls_are_opt_in_on_desktop_or_available_on_touchscreen() -> void:

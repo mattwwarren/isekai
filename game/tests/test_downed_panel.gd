@@ -24,6 +24,7 @@ var _panel_frames: Array = []
 
 func before_test() -> void:
 	EventSink.clear()
+	SkillLedger.clear()
 	_panel_frames = []
 	EventSink.panel_resolved_submitted.connect(_record_panel)
 	_arena = auto_free(TestSupport.make_arena())
@@ -38,6 +39,7 @@ func after_test() -> void:
 		Input.action_release(action)
 	EventSink.panel_resolved_submitted.disconnect(_record_panel)
 	EventSink.clear()
+	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
 
 
@@ -386,6 +388,20 @@ func test_the_panel_opens_only_while_downed_and_greys_what_it_cannot_pay() -> vo
 	assert_bool(panel.button_for("aggress").disabled).is_true()
 	assert_bool(panel.button_for("struggle").disabled).is_false()
 
+	# D-SACRIFICE: what the ceiling cannot cover, a scar or a skill still can, so
+	# the option greys out only for the source that cannot pay it.
+	panel.source_button_for(ContractLinkChecks.PAID_WITH_SCAR).pressed.emit()
+	panel._process(0.0)
+	assert_bool(panel.button_for("aggress").disabled).is_false()
+	_grant("skill:tide", 30.0)
+	panel._process(0.0)
+	panel.source_button_for("skill:tide").pressed.emit()
+	panel._process(0.0)
+	assert_bool(panel.button_for("aggress").disabled).is_false()
+	panel.source_button_for(ContractLinkChecks.PAID_WITH_DEFAULT).pressed.emit()
+	panel._process(0.0)
+	assert_bool(panel.button_for("aggress").disabled).is_true()
+
 	panel.touch_controls_active = true
 	panel._process(0.0)
 	assert_bool(panel.is_open()).is_false()
@@ -471,6 +487,296 @@ func test_call_out_ember_decrement_replicates_to_every_peer() -> void:
 	assert_int(net.client_arena.run_state.embers).is_equal(1)
 
 	net.teardown()
+
+
+## D-SACRIFICE (RFC 0007 B2), acceptance 1: a body whose ceiling cannot cover an
+## option can still take it by giving up a skill's proficiency. The ceiling is
+## untouched and the frame names the skill that paid and what it paid.
+func test_a_skill_pays_for_an_option_the_ceiling_cannot_cover() -> void:
+	var params := _player.downed_panel_params
+	params.aggress_cost = 50.0
+	_grant("skill:tide", 30.0)
+	TestSupport.down_player(self, _player, 40.0)
+
+	_arena.turn_controller.request_downed_action(
+		_player.actor_id, "aggress", ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
+	)
+
+	assert_float(_player.hp_max).is_equal_approx(40.0, 0.001)
+	assert_float(_proficiency("skill:tide")).is_equal_approx(
+		30.0 - params.aggress_skill_cost, 0.001
+	)
+	assert_int(_panel_frames.size()).is_equal(1)
+	var frame: Dictionary = _panel_frames[-1]
+	assert_str(str(frame["paid_with"])).is_equal(ContractLinkChecks.PAID_WITH_SKILL)
+	assert_str(str(frame["skill_id"])).is_equal("skill:tide")
+	assert_float(float(frame["cost"])).is_equal_approx(params.aggress_skill_cost, 0.001)
+	assert_float(float(frame["hp_max"])).is_equal_approx(40.0, 0.001)
+	assert_array(ContractLoader.validate("panel_resolved", frame)).is_empty()
+	var wrapped := {"type": "panel_resolved", "seq": 1, "payload": frame}
+	assert_array(ContractLoader.validate("link_message", wrapped)).is_empty()
+
+
+## Operator decision 1: which skill pays is the body's choice. Naming the less
+## proficient of two qualifying skills drains that one — never the richer one an
+## auto-pick would reach for — and never below zero.
+func test_the_named_skill_pays_not_the_most_proficient_one() -> void:
+	var params := _player.downed_panel_params
+	params.struggle_chance = 0.0
+	_grant("skill:low", 4.0)
+	_grant("skill:high", 80.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+
+	_arena.turn_controller.request_downed_action(
+		_player.actor_id, "struggle", ContractLinkChecks.PAID_WITH_SKILL, "skill:low"
+	)
+
+	assert_float(_proficiency("skill:low")).is_equal_approx(0.0, 0.001)
+	assert_float(_proficiency("skill:high")).is_equal_approx(80.0, 0.001)
+	assert_str(str(_panel_frames[-1]["skill_id"])).is_equal("skill:low")
+	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
+
+
+## Acceptance 2: a scar taken on the panel is the run's scar — the counter goes
+## up by one and the ceiling takes the existing per-scar cut, floor and all.
+func test_a_scar_pays_for_an_option_and_cuts_the_ceiling_by_the_scar_amount() -> void:
+	_player.downed_panel_params.aggress_cost = 50.0
+	TestSupport.down_player(self, _player, 40.0)
+	var scars_before := _arena.run_state.scars
+
+	_arena.turn_controller.request_downed_action(
+		_player.actor_id, "aggress", ContractLinkChecks.PAID_WITH_SCAR
+	)
+
+	var expected := maxf(RunState.SCAR_FLOOR_HP, 40.0 - RunState.SCAR_HP_CUT)
+	assert_int(_arena.run_state.scars).is_equal(scars_before + 1)
+	assert_float(_player.hp_max).is_equal_approx(expected, 0.001)
+	assert_int(_panel_frames.size()).is_equal(1)
+	var frame: Dictionary = _panel_frames[-1]
+	assert_str(str(frame["paid_with"])).is_equal(ContractLinkChecks.PAID_WITH_SCAR)
+	assert_bool(frame.has("skill_id")).is_false()
+	assert_float(float(frame["cost"])).is_equal_approx(1.0, 0.001)
+	assert_float(float(frame["hp_max"])).is_equal_approx(expected, 0.001)
+	assert_array(ContractLoader.validate("panel_resolved", frame)).is_empty()
+
+
+## Acceptance 4, authority half: an option no source can pay — the ceiling too
+## low, no proficient skill, the ceiling already at the scar floor — is refused
+## whichever source the request names, with no spend and no frame.
+func test_an_option_no_source_can_pay_is_refused_on_the_authority() -> void:
+	_player.downed_panel_params.aggress_cost = 50.0
+	_grant("skill:spent", 0.0)
+	TestSupport.down_player(self, _player, RunState.SCAR_FLOOR_HP)
+
+	for paid: Array in [
+		[ContractLinkChecks.PAID_WITH_DEFAULT, ""],
+		[ContractLinkChecks.PAID_WITH_SCAR, ""],
+		[ContractLinkChecks.PAID_WITH_SKILL, "skill:spent"],
+		[ContractLinkChecks.PAID_WITH_SKILL, ""],
+	]:
+		_arena.turn_controller.request_downed_action(
+			_player.actor_id, "aggress", str(paid[0]), str(paid[1])
+		)
+
+	assert_float(_player.hp_max).is_equal_approx(RunState.SCAR_FLOOR_HP, 0.001)
+	assert_int(_arena.run_state.scars).is_equal(0)
+	assert_array(_panel_frames).is_empty()
+	assert_bool(_player.is_downed).is_true()
+
+
+## The authority never picks a skill for the body: a skill payment naming one it
+## does not hold, naming none, or naming one with nothing left to give is refused,
+## as is a payer outside the contract's closed set — the game-side twin of the
+## oracle's own unknown-skill guard.
+func test_a_skill_payment_the_body_cannot_make_is_refused() -> void:
+	_grant("skill:tide", 30.0)
+	_grant("skill:spent", 0.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+
+	for paid: Array in [
+		[ContractLinkChecks.PAID_WITH_SKILL, "skill:other"],
+		[ContractLinkChecks.PAID_WITH_SKILL, ""],
+		[ContractLinkChecks.PAID_WITH_SKILL, "skill:spent"],
+		["ember", ""],
+	]:
+		_arena.turn_controller.request_downed_action(
+			_player.actor_id, "struggle", str(paid[0]), str(paid[1])
+		)
+
+	assert_array(_panel_frames).is_empty()
+	assert_float(_proficiency("skill:tide")).is_equal_approx(30.0, 0.001)
+	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
+
+	SkillLedger.clear()
+	_arena.turn_controller.request_downed_action(
+		_player.actor_id, "struggle", ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
+	)
+	assert_array(_panel_frames).is_empty()
+
+
+## Operator decision 2, connected: the oracle owns proficiency (A1's
+## `apply_panel_sacrifice`), so the game sends the frame naming the skill and
+## leaves its own ledger for the oracle's refresh to move.
+func test_connected_a_skill_payment_sends_the_frame_and_leaves_the_ledger_alone() -> void:
+	var peer := TestSupport.StubPeer.new()
+	OracleLink.peer_factory = func() -> Variant: return peer
+	OracleLink.configure("http://oracle.invalid:8000", "world-1", "")
+	assert_bool(OracleLink.is_active()).is_true()
+	_player.downed_panel_params.struggle_chance = 0.0
+	_grant("skill:tide", 30.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+
+	_arena.turn_controller.request_downed_action(
+		_player.actor_id, "struggle", ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
+	)
+
+	TestSupport.reset_oracle_link()
+	assert_int(_panel_frames.size()).is_equal(1)
+	assert_str(str(_panel_frames[-1]["paid_with"])).is_equal(ContractLinkChecks.PAID_WITH_SKILL)
+	assert_str(str(_panel_frames[-1]["skill_id"])).is_equal("skill:tide")
+	assert_float(_proficiency("skill:tide")).is_equal_approx(30.0, 0.001)
+
+
+## Operator decision 2, offline: with no oracle to own the sacrifice, the game's
+## own ledger applies it, the same fork `RunRebirth` takes for its skill option.
+func test_offline_a_skill_payment_is_applied_to_the_local_ledger() -> void:
+	assert_bool(OracleLink.is_active()).is_false()
+	var params := _player.downed_panel_params
+	params.struggle_chance = 0.0
+	_grant("skill:tide", 30.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+
+	_arena.turn_controller.request_downed_action(
+		_player.actor_id, "struggle", ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
+	)
+
+	assert_int(_panel_frames.size()).is_equal(1)
+	assert_float(_proficiency("skill:tide")).is_equal_approx(
+		30.0 - params.struggle_skill_cost, 0.001
+	)
+
+
+## Operator decision 3: meditation (B1) restores only ceiling the panel spent, so
+## only a ceiling payment is recorded as owed back. A skill or a scar payment
+## leaves the record where it was.
+func test_only_a_ceiling_payment_is_recorded_for_meditation_to_restore() -> void:
+	var params := _player.downed_panel_params
+	_grant("skill:tide", 30.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	assert_float(_player._downed_ceiling_spent).is_equal_approx(0.0, 0.001)
+
+	_arena.turn_controller.request_downed_action(
+		_player.actor_id, "call_out", ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
+	)
+	assert_float(_player._downed_ceiling_spent).is_equal_approx(0.0, 0.001)
+
+	_arena.turn_controller.request_downed_action(
+		_player.actor_id, "call_out", ContractLinkChecks.PAID_WITH_SCAR
+	)
+	assert_float(_player._downed_ceiling_spent).is_equal_approx(0.0, 0.001)
+
+	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
+	assert_float(_player._downed_ceiling_spent).is_equal_approx(params.call_out_cost, 0.001)
+	assert_int(_panel_frames.size()).is_equal(3)
+
+
+## D-DEATH's fallthrough asks every source, not the ceiling alone: a body whose
+## ceiling covers nothing but that still holds a proficient skill is left downed
+## with its panel open.
+func test_a_body_a_skill_can_still_pay_for_is_not_fallen_through() -> void:
+	_grant("skill:tide", 30.0)
+	assert_bool(DownedResolver.can_afford_any(1.0, _player.downed_panel_params)).is_false()
+	assert_bool(DownedResolver.can_afford_any(1.0, _player.downed_panel_params, true)).is_true()
+
+	TestSupport.down_player(self, _player, 1.0)
+
+	assert_bool(_player.is_dead).is_false()
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+	assert_bool(panel.is_open()).is_true()
+
+
+## Operator decision 1: the source picker is one flat list — the ceiling, a scar,
+## then each skill with proficiency to give, in the ledger's order — on the panel
+## and the touch surface alike. A new proficient skill adds one entry at the end;
+## a spent one is never offered.
+func test_the_source_picker_is_one_flat_list_on_every_surface() -> void:
+	_grant("skill:tide", 30.0)
+	_grant("skill:spent", 0.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+	var controls: TouchControls = auto_free(TouchControls.new())
+	add_child(controls)
+	controls.size = Vector2(1152.0, 648.0)
+	controls.player = _player
+
+	var expected: Array[String] = ["hp_max", "scar", "skill:tide"]
+	assert_array(panel.source_entries()).is_equal(expected)
+	assert_array(controls._downed_source_actions()).is_equal(expected)
+
+	_grant("skill:ember", 5.0)
+	panel._process(0.0)
+	expected.append("skill:ember")
+	assert_array(panel.source_entries()).is_equal(expected)
+	assert_array(controls._downed_source_actions()).is_equal(expected)
+	for entry: String in expected:
+		assert_object(panel.source_button_for(entry)).is_not_null()
+
+
+## D-INPUT for the source: a skill chosen on the panel's source row, then an
+## option by button or number key, and a skill tapped on the touch source row,
+## then an option tapped, each forward that exact skill to the one resolver.
+func test_a_chosen_skill_is_forwarded_exactly_by_every_surface() -> void:
+	var params := _player.downed_panel_params
+	params.struggle_chance = 0.0
+	_grant("skill:low", 40.0)
+	_grant("skill:high", 90.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+	var controls: TouchControls = auto_free(TouchControls.new())
+	add_child(controls)
+	controls.size = Vector2(1152.0, 648.0)
+	controls.player = _player
+
+	panel.source_button_for("skill:low").pressed.emit()
+	panel.button_for("struggle").pressed.emit()
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.physical_keycode = KEY_1
+	panel._unhandled_input(key)
+	_tap(controls.downed_source_button_center("skill:low"))
+	_tap(controls.button_center("struggle"))
+
+	assert_int(_panel_frames.size()).is_equal(3)
+	for frame: Dictionary in _panel_frames:
+		assert_str(str(frame["paid_with"])).is_equal(ContractLinkChecks.PAID_WITH_SKILL)
+		assert_str(str(frame["skill_id"])).is_equal("skill:low")
+	assert_float(_proficiency("skill:high")).is_equal_approx(90.0, 0.001)
+	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
+
+
+func _grant(skill_id: String, proficiency: float) -> void:
+	var skill := TestSupport.make_skill({"id": skill_id, "proficiency": proficiency})
+	assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()
+
+
+func _proficiency(skill_id: String) -> float:
+	for skill: Dictionary in SkillLedger.skills_for(_player.actor_id):
+		if str(skill["id"]) == skill_id:
+			return float(skill["proficiency"])
+	return -1.0
+
+
+func _tap(at: Vector2) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.index = 0
+	touch.position = at
+	touch.pressed = true
+	get_viewport().push_input(touch)
+	touch.pressed = false
+	get_viewport().push_input(touch)
 
 
 ## Exactly one new frame since `before`, naming `option` — a surface that asked
