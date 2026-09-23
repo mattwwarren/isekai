@@ -3,7 +3,7 @@
 Two routes, one shape between them: the skills route hands over the whole tree
 at once so the viewer never has to walk it a node at a time, and the provenance
 route answers the one question a node's panel asks. Both stand behind
-``X-Isekai-Token`` for the same reason ``api/decay.py`` does -- the viewer holds
+``X-Isekai-Token`` for the same reason ``api/floors.py`` does -- the viewer holds
 no user or tenant identity either.
 """
 

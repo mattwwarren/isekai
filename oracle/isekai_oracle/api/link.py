@@ -277,6 +277,19 @@ async def _dispatch(
         # this schedules is `backfill_service`'s own accounting, the same
         # division `invention/service.py` keeps between `enqueue` and `_work`.
         await backfill_service.schedule_backfill(session, world, message.payload)
+        await skill_service.apply_player_death(
+            session,
+            message.payload,
+            # Content-based, not seq-alone: seq is monotonic only within its own
+            # stream (contract/link_message.py's own guarantee), but
+            # game/net/link_buffer.gd keeps it in memory only, so it restarts at
+            # 1 with the game process (#335) -- the same reasoning
+            # panel_resolved's own replay_key comment gives.
+            replay_key=(
+                f"death:{world}:{message.payload.actor}:{message.payload.floor}:"
+                f"{message.payload.killer}:{message.payload.t_ms}:{message.seq}"
+            ),
+        )
         await connection.send("ack", {"seq": connection.inbound_watermark})
         return
 

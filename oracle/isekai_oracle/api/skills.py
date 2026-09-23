@@ -1,7 +1,7 @@
 """What the tree viewer reads: a whole tree, and one node's provenance (RFC 0001 C5).
 
 World-scoped and tenant-exempt for the same reason ``api/floors.py`` and
-``api/decay.py`` are -- the viewer presents no user or tenant identity, so the
+``api/link.py`` are -- the viewer presents no user or tenant identity, so the
 shared ``X-Isekai-Token`` secret stands in front of these instead.
 
 The skills route hands over every skill and the lineage adjacency in one

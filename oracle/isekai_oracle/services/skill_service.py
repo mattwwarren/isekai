@@ -12,14 +12,16 @@ without the inverse would leave a stale ``use_count`` behind, and the next
 credited fire would snap the proficiency straight back -- a whole floor's decay
 debt undone by one motif match.
 
-The second is that a decay transaction touches three tables, so it takes them
-in ``db/LOCK_ORDER.md``'s order: ``actor_progress`` (rank 1), then
-``vital_credit`` (rank 2), then ``skills`` (rank 6). This is the first caller
-to hold ``skills`` alongside another table, which is what turns that rank from
-documentation into a live guarantee. ``vital_credit`` is spent where it is for
-the same reason and not because the body matters before the tree: a death costs
-both, half as much to the flesh (D-DEATH), and they settle in one commit.
-``credit_fires`` touches ``skills`` alone and is exempt, the way any
+The second is that a player death touches two tables, so it takes them in
+``db/LOCK_ORDER.md``'s order: ``vital_credit`` (rank 2), then ``skills``
+(rank 6). ``apply_player_death`` (RFC 0007 A2) is what holds them together now
+that ``record_death``, ``apply_decay`` and ``reset_decay`` are retired -- none
+of the three locks ``actor_progress`` any more, because a player death no
+longer records or spends a pending debt row. ``vital_credit`` is spent first
+for the same reason it always was, not because the body matters before the
+tree: a death costs both, half as much to the flesh (D-DEATH, unchanged by this
+ticket), and they settle in one commit. ``credit_fires`` and
+``apply_panel_sacrifice`` touch ``skills`` alone and are exempt, the way any
 single-table transaction is.
 
 Evolution is enqueued *after* the commit, in a session of its own, mirroring
@@ -35,17 +37,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.decay import DecayDebt, DecayDistribution, SkillProficiencySnapshot
+from isekai_oracle.contract.decay import DecayDistribution
+from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
 from isekai_oracle.db import session as db_session
+from isekai_oracle.domain import social
 from isekai_oracle.domain.skill_progress import (
-    DECAY_CAP,
     DORMANCY_FLOOR,
     EVOLUTION_THRESHOLD,
     decay_debt,
@@ -55,18 +57,12 @@ from isekai_oracle.domain.skill_progress import (
 )
 from isekai_oracle.domain.vitals import vitals_decay_amount
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.services import credit_service, stream_service
 
 LOGGER = logging.getLogger(__name__)
-
-DISTRIBUTION_TOLERANCE = 1e-6
-"""How far a distribution may miss the debt. Floats, not slack: the two sides
-compute the same sum from the same numbers, so anything wider would be a real
-disagreement waved through."""
 
 
 @dataclass(frozen=True)
@@ -93,10 +89,9 @@ async def skills_for(session: AsyncSession, actor: str) -> list[Skill]:
 
     ``skill_json`` is the document the model produced and is never rewritten --
     its ``proficiency`` is the value the skill was granted at, frozen there. The
-    live number is the column, which is what crediting and decay actually move
-    (``record_death`` reads it directly for the same reason). Overlaying it here
-    rather than at each caller is what stops a reader picking up a proficiency
-    that stopped being true on the skill's first fire.
+    live number is the column, which is what crediting and decay actually move.
+    Overlaying it here rather than at each caller is what stops a reader picking
+    up a proficiency that stopped being true on the skill's first fire.
     """
     result = await session.execute(
         select(GrantedSkill).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
@@ -171,29 +166,13 @@ async def _lock_skills(session: AsyncSession, actors: set[str]) -> list[GrantedS
     return list(result.scalars().all())
 
 
-async def _lock_actor_progress(session: AsyncSession, actor: str) -> ActorProgress:
-    """Lock one actor's progress row, creating it first if a death beat any ingest to it."""
-    await session.execute(
-        pg_insert(ActorProgress).values([{"actor": actor}]).on_conflict_do_nothing(index_elements=["actor"])
-    )
-    result = await session.execute(
-        select(ActorProgress)
-        .where(col(ActorProgress.actor) == actor)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    row: ActorProgress = result.scalar_one()
-    return row
-
-
 def _apply_proficiency_loss(row: GrantedSkill, amount: float) -> None:
     """Lower ``row``'s proficiency by ``amount``, clamped at zero, keeping ``use_count`` on the same curve point.
 
-    The one per-skill update both ``apply_decay``'s loop and ``apply_panel_sacrifice``
-    apply: the inverse curve, never a matching subtraction from ``use_count`` -- the
-    two fields are one point, and only this keeps them one point (this module's own
-    invariant, see the module docstring) -- and a drop into dormancy below
-    ``DORMANCY_FLOOR``.
+    The per-skill update ``apply_panel_sacrifice`` applies: the inverse curve,
+    never a matching subtraction from ``use_count`` -- the two fields are one
+    point, and only this keeps them one point (this module's own invariant, see
+    the module docstring) -- and a drop into dormancy below ``DORMANCY_FLOOR``.
     """
     row.proficiency = max(row.proficiency - amount, 0.0)
     row.use_count = use_count_from_proficiency(row.proficiency)
@@ -306,101 +285,96 @@ async def _enqueue_evolutions(candidates: dict[str, SkillFire]) -> None:
             )
 
 
-async def record_death(session: AsyncSession, actor: str, floor: int) -> DecayDebt:
-    """Record what a death on ``floor`` costs, and report what it may be taken from.
+async def apply_player_death(session: AsyncSession, death: DeathPayload, *, replay_key: str) -> None:
+    """Drop every skill a dying player held except the one it chose to keep (D-DEATH, RFC 0007 A2).
 
-    Stores the debt rather than applying it: which skills fade is the player's
-    call (D-DEATH), and until they answer, the debt sits on ``actor_progress``
-    where a reconnect can find it.
+    Mirrors ``backfill_service.schedule_backfill``'s own gate, inverted: a
+    persona-backed actor's death is the NPC path backfill already owns, so
+    this does nothing for one. There is no decay debt to record and nothing
+    to distribute -- everything beyond ``kept_skill`` is simply gone, which a
+    delete is: not a zero-and-mark-dormant reset, because a dropped skill does
+    not exist for this actor any more, dormant or otherwise.
+
+    ``kept_skill`` naming a skill the actor does not hold is a claim the
+    oracle cannot honour -- the same disagreement ``apply_panel_sacrifice``
+    drops rather than raises, because the frame already passed contract
+    validation. Everything is dropped in that case too.
+
+    D-VITALS is unchanged by this ticket: a death still costs each vital pool
+    half what it costs the skill tree (``vitals_decay_amount``), computed
+    straight off the floor (``decay_debt(death.floor)``) rather than off the
+    ``pending_decay`` row A2 retires. Locked before ``skills`` because
+    ``vital_credit`` is rank 2 and ``skills`` is rank 6 in
+    ``db/LOCK_ORDER.md``, and taking them the other way round is the
+    disagreement a deadlock needs.
+
+    A death frame is buffered and resent exactly like an event on reconnect
+    (``game/net/oracle_link.gd``'s ``_on_death_submitted``, through the same
+    ``LinkBuffer`` an unacked event uses), so this whole function is guarded
+    by ``replay_key`` the way ``apply_panel_sacrifice`` guards
+    ``panel_resolved``: claimed via ``credit_service._claim_events`` before
+    any mutation, including the vitals decay. Not because the skill-dropping
+    half needs it on its own -- dropping an already-dropped row, or
+    re-selecting the same kept row, changes nothing on a second pass -- but
+    because ``credit_service.decay_vitals_by`` is a drain, not an idempotent
+    delete, and a resent frame must not take a second bite of
+    ``vital_credit``. A second delivery of the same key applies nothing at
+    all: no second vitals decay, no second skill-drop pass, no second
+    broadcast -- logged as ``player_death_replayed``, the way a replayed
+    sacrifice logs ``panel_sacrifice_replayed``. ``replay_key`` is built by
+    the caller from the frame's own content (``api/link.py``'s
+    ``DeathMessage`` branch has the exact shape) rather than accepted bare,
+    the same division ``apply_panel_sacrifice`` draws with its own caller.
     """
-    progress = await _lock_actor_progress(session, actor)
-    rows = await _lock_skills(session, {actor})
-
-    owed = decay_debt(floor)
-    prior_pending = progress.pending_decay
-    progress.pending_decay = min(DECAY_CAP, prior_pending + owed)
-    snapshots = [
-        SkillProficiencySnapshot(
-            skill_id=row.id,
-            name=Skill.model_validate(row.skill_json).name,
-            proficiency=row.proficiency,
-        )
-        for row in rows
-    ]
-    await session.commit()
-
-    LOGGER.info(
-        "skill_decay_recorded",
-        extra={
-            **get_logging_context(),
-            "actor": actor,
-            "floor": floor,
-            "pending_decay": progress.pending_decay,
-            **({"prior_pending_decay": prior_pending} if prior_pending else {}),
-        },
-    )
-    return DecayDebt(actor=actor, floor=floor, pending_decay=progress.pending_decay, skills=snapshots)
-
-
-async def apply_decay(session: AsyncSession, distribution: DecayDistribution) -> None:
-    """Spend the actor's pending debt exactly as ``distribution`` says.
-
-    A distribution that does not sum to the debt is refused rather than scaled
-    to fit: a mismatch means the two sides disagree about what was owed, and
-    silently normalising it would settle a debt neither side agreed to.
-    ``reset=True`` routes to :func:`reset_decay`, which is the document's other
-    branch and not a distribution at all.
-    """
-    if distribution.reset:
-        await reset_decay(session, distribution.actor)
+    # Checked before the claim: an NPC death mutates nothing this function
+    # owns, so it needs no ledger row of its own.
+    if social.persona_id_from_actor(death.actor) is not None:
         return
 
-    progress = await _lock_actor_progress(session, distribution.actor)
-    owed = progress.pending_decay
-    # Before the skills lock, not after settling them: vital_credit is rank 2
-    # and skills rank 6 in db/LOCK_ORDER.md, and a transaction that took them
-    # the other way round would be the disagreement a deadlock needs. A
-    # validation failure below still rolls this back with everything else.
-    vitals_taken = await credit_service.decay_vitals_by(session, distribution.actor, vitals_decay_amount(owed))
-    rows = await _lock_skills(session, {distribution.actor})
-
-    offered = sum(distribution.distribution.values())
-    if abs(offered - owed) > DISTRIBUTION_TOLERANCE:
+    claimed = await credit_service._claim_events(session, {replay_key})
+    if not claimed[replay_key]:
         await session.rollback()
-        msg = f"distribution sums to {offered}, but pending_decay is {owed}"
-        raise ValueError(msg)
+        LOGGER.info(
+            "player_death_replayed",
+            extra={**get_logging_context(), "actor": death.actor, "replay_key": replay_key},
+        )
+        return
 
-    by_id = {row.id: row for row in rows}
-    for skill_id, amount in distribution.distribution.items():
-        row = by_id.get(skill_id)
-        if row is None:
-            await session.rollback()
-            msg = f"{skill_id!r} is not a skill granted to {distribution.actor!r}"
-            raise ValueError(msg)
-        if amount > row.proficiency + DISTRIBUTION_TOLERANCE:
-            msg = f"{skill_id!r} cannot absorb {amount}, only {row.proficiency} proficiency remains"
-            await session.rollback()
-            raise ValueError(msg)
+    vitals_taken = await credit_service.decay_vitals_by(
+        session, death.actor, vitals_decay_amount(decay_debt(death.floor))
+    )
+    rows = await _lock_skills(session, {death.actor})
+    kept_row = None
+    if death.kept_skill is not None:
+        kept_row = next((row for row in rows if row.id == death.kept_skill), None)
 
-    for skill_id, amount in distribution.distribution.items():
-        _apply_proficiency_loss(by_id[skill_id], amount)
-
-    progress.pending_decay = 0.0
+    dropped = 0
+    for row in rows:
+        if kept_row is not None and row.id == kept_row.id:
+            continue
+        await session.delete(row)
+        dropped += 1
     await session.commit()
 
-    # The distribution itself, not a redraw signal: it names every skill that
-    # moved and by how much, which is all a viewer needs to patch its own nodes
-    # without refetching the tree. After the commit, so nothing is drawn that
-    # a rollback could still have taken back.
-    stream_service.broadcast(distribution.actor, "decay", distribution.model_dump(mode="json"))
+    # After the commit, so nothing is drawn that a rollback could still take
+    # back. The reset zeroes every node a viewer holds, the kept one included;
+    # the grant that follows is what restores it, so the order is load-bearing.
+    stream_service.broadcast(
+        death.actor, "decay", DecayDistribution(actor=death.actor, reset=True).model_dump(mode="json")
+    )
+    if kept_row is not None:
+        kept_document = Skill.model_validate({**kept_row.skill_json, "proficiency": kept_row.proficiency}).model_dump(
+            mode="json", by_alias=True
+        )
+        stream_service.broadcast(death.actor, "grant", {"actor": death.actor, "skill": kept_document})
 
     LOGGER.info(
-        "skill_decay_applied",
+        "player_death_skills_dropped",
         extra={
             **get_logging_context(),
-            "actor": distribution.actor,
-            "pending_decay": owed,
-            "skills_affected": len(distribution.distribution),
+            "actor": death.actor,
+            "kept_skill": kept_row.id if kept_row is not None else None,
+            "dropped": dropped,
             "vitality_decay_amount": vitals_taken[VitalKind.VITALITY],
             "resolve_decay_amount": vitals_taken[VitalKind.RESOLVE],
         },
@@ -412,7 +386,7 @@ async def apply_panel_sacrifice(
 ) -> None:
     """Apply one downed panel option's skill sacrifice (D-SACRIFICE, RFC 0007 A1).
 
-    Mirrors ``apply_decay``'s per-skill update via ``_apply_proficiency_loss``:
+    The same per-skill update ``_apply_proficiency_loss`` performs elsewhere:
     proficiency drops by ``amount``, clamped at zero, and ``use_count`` is
     recomputed from the inverse curve so the pair stays one point on the curve.
     Single-table (``skills`` only), the same exemption from ``db/LOCK_ORDER.md``
@@ -483,47 +457,5 @@ async def apply_panel_sacrifice(
             "skill_id": skill_id,
             "amount": actual_loss,
             "proficiency": row.proficiency,
-        },
-    )
-
-
-async def reset_decay(session: AsyncSession, actor: str) -> None:
-    """Zero every skill the actor holds, clearing the debt outright.
-
-    The other branch of a death: a player who would rather begin the tree again
-    than choose what to lose. Both fields go to zero together -- ``use_count``
-    directly rather than through the inverse curve, because zero fires is the
-    honest x-axis for a skill being started over, and the curve's own value at
-    zero is what a fresh grant already reads.
-    """
-    progress = await _lock_actor_progress(session, actor)
-    # Read before the debt is zeroed, and spent before the skills lock for the
-    # reason apply_decay spends it there. A reset zeroes the tree, not the body:
-    # the pools still owe only their half of the same debt.
-    vitals_taken = await credit_service.decay_vitals_by(session, actor, vitals_decay_amount(progress.pending_decay))
-    rows = await _lock_skills(session, {actor})
-
-    for row in rows:
-        row.proficiency = 0.0
-        row.use_count = 0.0
-        row.dormant = True
-    progress.pending_decay = 0.0
-    await session.commit()
-
-    # The reset flag rather than an enumerated distribution: this branch zeroes
-    # whatever the actor holds, which the viewer already knows, and listing it
-    # back would be a second source of truth for the same set.
-    stream_service.broadcast(
-        actor, "decay", DecayDistribution(actor=actor, distribution={}, reset=True).model_dump(mode="json")
-    )
-
-    LOGGER.info(
-        "skill_decay_reset",
-        extra={
-            **get_logging_context(),
-            "actor": actor,
-            "skills_reset": len(rows),
-            "vitality_decay_amount": vitals_taken[VitalKind.VITALITY],
-            "resolve_decay_amount": vitals_taken[VitalKind.RESOLVE],
         },
     )
