@@ -165,7 +165,7 @@ func request_offer(actor_id: String, level: int, prefetch: bool) -> String:
 	(
 		_buffer
 		. enqueue(
-			"offer_request",
+			ContractLinkChecks.TYPE_OFFER_REQUEST,
 			{"actor": actor_id, "level": level, "offer_id": offer_id, "prefetch": prefetch},
 		)
 	)
@@ -177,7 +177,10 @@ func request_offer(actor_id: String, level: int, prefetch: bool) -> String:
 func send_offer_choice(offer_id: String, skill_id: String) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue("offer_choice", {"offer_id": offer_id, "skill_id": skill_id, "declined": false})
+	_buffer.enqueue(
+		ContractLinkChecks.TYPE_OFFER_CHOICE,
+		{"offer_id": offer_id, "skill_id": skill_id, "declined": false}
+	)
 	_offer_actors.erase(offer_id)
 
 
@@ -207,7 +210,7 @@ func add_hosted_actor(actor_id: String) -> void:
 		return
 	_hosted_actors.append(actor_id)
 	if _greeted and _buffer != null:
-		_buffer.enqueue("hello", _hello_payload())
+		_buffer.enqueue(ContractLinkChecks.TYPE_HELLO, _hello_payload())
 
 
 ## The inverse, called from `Arena.despawn_player` once a player has left. A list
@@ -269,27 +272,27 @@ func receive_frame(frame: Variant) -> void:
 	_buffer.note_inbound(int(frame["seq"]))
 	var payload: Dictionary = frame["payload"]
 	match frame["type"]:
-		"ack":
+		ContractLinkChecks.TYPE_ACK:
 			var watermark := int(payload["seq"])
 			_buffer.ack(watermark)
 			_settle_round_trips(watermark)
-		"hello":
+		ContractLinkChecks.TYPE_HELLO:
 			var watermark := int(payload["last_ack"])
 			_buffer.ack(watermark)
 			_settle_round_trips(watermark)
-		"grant":
+		ContractLinkChecks.TYPE_GRANT:
 			SkillLedger.apply_grant(str(payload["actor"]), payload["skill"])
-		"event":
+		ContractLinkChecks.TYPE_EVENT:
 			push_error("link: the oracle does not send events")
-		"death":
+		ContractLinkChecks.TYPE_DEATH:
 			push_error("link: the oracle does not send deaths")
-		"meditate":
+		ContractLinkChecks.TYPE_MEDITATE:
 			push_error("link: the oracle does not send meditations")
-		"downed":
+		ContractLinkChecks.TYPE_DOWNED:
 			push_error("link: the oracle does not send downed frames")
-		"panel_resolved":
+		ContractLinkChecks.TYPE_PANEL_RESOLVED:
 			push_error("link: the oracle does not send panel resolutions")
-		"refresh":
+		ContractLinkChecks.TYPE_REFRESH:
 			refresh_requested.emit(int(payload["floor"]))
 			# `actor` is guaranteed alongside `vitals` and `verbs` alike by the
 			# schema's own dependentRequired, already enforced by the validate()
@@ -298,12 +301,12 @@ func receive_frame(frame: Variant) -> void:
 				vitals_received.emit(str(payload["actor"]), payload["vitals"])
 			if payload.has("verbs"):
 				verbs_received.emit(str(payload["actor"]), payload["verbs"])
-		"offer":
+		ContractLinkChecks.TYPE_OFFER:
 			_emit_offer(payload)
 	# Never ack an ack: the oracle's own dispatch never replies to one either
 	# (api/link.py), and doing so here would ack-of-ack every accepted frame.
-	if frame["type"] != "ack":
-		_buffer.enqueue("ack", {"seq": _buffer.last_ack()})
+	if frame["type"] != ContractLinkChecks.TYPE_ACK:
+		_buffer.enqueue(ContractLinkChecks.TYPE_ACK, {"seq": _buffer.last_ack()})
 
 
 ## An offer for an id nothing here asked for names no actor, so there is nobody
@@ -344,7 +347,7 @@ func _greet_once() -> void:
 		return
 	_greeted = true
 	_backoff = BACKOFF_START_S
-	_buffer.enqueue("hello", _hello_payload())
+	_buffer.enqueue(ContractLinkChecks.TYPE_HELLO, _hello_payload())
 
 
 ## `actors` only when there is one: absent or empty asks for no resend, and the
@@ -362,7 +365,7 @@ func _flush() -> void:
 		if _peer.send_text(JSON.stringify(envelope)) != OK:
 			push_error("link: send failed at seq %d" % envelope["seq"])
 			return
-		if envelope["type"] == "event":
+		if envelope["type"] == ContractLinkChecks.TYPE_EVENT:
 			_event_sent_at_ms[int(envelope["seq"])] = Time.get_ticks_msec()
 		highest = envelope["seq"]
 	if highest > 0:
@@ -409,7 +412,7 @@ func _parse_packet(packet: PackedByteArray) -> Variant:
 func _on_event_submitted(event: Dictionary) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue("event", event)
+	_buffer.enqueue(ContractLinkChecks.TYPE_EVENT, event)
 
 
 ## Buffered exactly like an event, so a death reported while the socket is down
@@ -418,7 +421,7 @@ func _on_event_submitted(event: Dictionary) -> void:
 func _on_death_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue("death", payload)
+	_buffer.enqueue(ContractLinkChecks.TYPE_DEATH, payload)
 
 
 ## Buffered like the death it may precede, so the pair keeps its stream order
@@ -426,7 +429,7 @@ func _on_death_submitted(payload: Dictionary) -> void:
 func _on_downed_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue("downed", payload)
+	_buffer.enqueue(ContractLinkChecks.TYPE_DOWNED, payload)
 
 
 ## Buffered like the downing it follows, so a downed body's frames keep their
@@ -434,7 +437,7 @@ func _on_downed_submitted(payload: Dictionary) -> void:
 func _on_panel_resolved_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue("panel_resolved", payload)
+	_buffer.enqueue(ContractLinkChecks.TYPE_PANEL_RESOLVED, payload)
 
 
 ## Buffered like a death, and for the weaker version of the same reason: nothing
@@ -443,4 +446,4 @@ func _on_panel_resolved_submitted(payload: Dictionary) -> void:
 func _on_meditate_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue("meditate", payload)
+	_buffer.enqueue(ContractLinkChecks.TYPE_MEDITATE, payload)
