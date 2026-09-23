@@ -21,7 +21,7 @@ contract.
 ## Setup
 
 Built from `origin/main` at `02a49b5` ("feat(#318): apply skill sacrifice on
-panel_resolved (#336)"), on branch `playtest/b1-ceiling-recovery`. This is
+panel_resolved (#336)"), on branch `playtest-b1-ceiling-recovery`. This is
 main after B1 #320 (PR #334) landed, immediately before B2 #321 (which lets a
 panel spend pull from a skill or a scar instead of only the ceiling) — so
 every option on the panel in this build still spends `hp_max` alone, exactly
