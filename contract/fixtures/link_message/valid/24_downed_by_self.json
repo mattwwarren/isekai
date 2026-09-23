@@ -1,5 +1,5 @@
 {
-  "_reason": "Game to oracle: a bodily-harm bleed emptied the body's own HP, so downed_by is its own id (D-BLEED's killer recorded as self)",
+  "_reason": "Game to oracle: a bodily-harm bleed emptied the body's own HP, so downed_by is its own id (D-BLEED's killer recorded as self); it is the body's fourth downing this run, and the ordinal is the run's count rather than this frame's seq or position (D-RATCHET)",
   "type": "downed",
   "seq": 17,
   "payload": {
@@ -7,6 +7,7 @@
     "floor": 3,
     "downed_by": "player:1",
     "hp_max": 72.0,
-    "t_ms": 433100
+    "t_ms": 433100,
+    "downing_ordinal": 4
   }
 }

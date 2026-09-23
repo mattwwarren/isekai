@@ -1,9 +1,10 @@
 """The downed state's two frames and the death that ends it (D-DOWNED, D-DEATH, RFC 0006 S2).
 
-``downed`` says a body's HP reached zero and it is downed rather than dead;
-``panel_resolved`` says which of the four options it then took, how that option
-resolved, and what the option cost off the ``hp_max`` ceiling. The death that
-ends a downed state is the ordinary ``death`` frame, unchanged, so the only
+``downed`` says a body's HP reached zero and it is downed rather than dead, and
+which of the run's downings this is (D-RATCHET); ``panel_resolved`` says which
+of the five options it then took, how that option resolved, what paid for it
+(D-SACRIFICE, RFC 0007 S1), and what it cost in the payer's own units. The death
+that ends a downed state is the ordinary ``death`` frame, unchanged, so the only
 thing tying the two together on the wire is stream order plus ``actor`` -- and
 a contract cannot cross-validate two frames, which is exactly why the fixtures
 come in matched pairs and the linkage is asserted here rather than in a schema.
@@ -38,10 +39,15 @@ from isekai_oracle.tests.helpers.contract_fixtures import (
     link_message_fixture,
 )
 
-DOWNED_OPTIONS = {"struggle", "aggress", "escape", "call_out"}
+DOWNED_OPTIONS = {"struggle", "aggress", "escape", "call_out", "let_go"}
+PAID_WITH = {"hp_max", "skill", "scar"}
 DEATH_FIELDS = {"actor", "floor", "killer", "t_ms"}
+OPTIONAL_DOWNED_FIELDS = {"downing_ordinal"}
+OPTIONAL_PANEL_FIELDS = {"paid_with", "skill_id"}
 BELOW_MINIMUM = "is less than the minimum of 0"
 NOT_IN_THE_SET = "is not one of"
+SKILL_ID_REQUIRED = "'skill_id' is a required property"
+SKILL_ID_FORBIDDEN = "should not be valid under"
 
 
 def _payload_of(document: dict[str, JsonValue]) -> dict[str, JsonValue]:
@@ -76,7 +82,9 @@ def test_the_schema_and_the_model_name_the_same_downed_fields() -> None:
     downed_schema = validate.load_schema("link_message")["$defs"]["downed"]
 
     assert set(downed_schema["properties"]) == set(DownedPayload.model_fields)
-    assert set(downed_schema["required"]) == set(DownedPayload.model_fields), "every downed field is required"
+    assert set(downed_schema["required"]) == set(DownedPayload.model_fields) - OPTIONAL_DOWNED_FIELDS, (
+        "every downed field but the downing ordinal is required"
+    )
     assert downed_schema["additionalProperties"] is False
 
 
@@ -84,15 +92,24 @@ def test_the_schema_and_the_model_name_the_same_panel_resolved_fields() -> None:
     panel_schema = validate.load_schema("link_message")["$defs"]["panel_resolved"]
 
     assert set(panel_schema["properties"]) == set(PanelResolvedPayload.model_fields)
-    assert set(panel_schema["required"]) == set(PanelResolvedPayload.model_fields), "every panel field is required"
+    assert set(panel_schema["required"]) == set(PanelResolvedPayload.model_fields) - OPTIONAL_PANEL_FIELDS, (
+        "every panel field but the payer and its skill is required"
+    )
     assert panel_schema["additionalProperties"] is False
 
 
-def test_the_downed_panel_is_a_closed_set_of_four() -> None:
-    """The fallthrough when none of the four is payable is death (D-DEATH), never a fifth member."""
+def test_the_downed_panel_is_a_closed_set_of_five() -> None:
+    """let_go is the fifth answer (RFC 0007); the fallthrough when none is payable is still death (D-DEATH)."""
     schema_enum = set(validate.load_schema("common")["$defs"]["downed_option"]["enum"])
 
     assert schema_enum == DOWNED_OPTIONS
+
+
+def test_what_pays_for_an_option_is_a_closed_set_of_three() -> None:
+    """The ceiling, a skill's proficiency, or a scar (D-SACRIFICE); embers are not a general sacrifice."""
+    schema_enum = set(validate.load_schema("common")["$defs"]["paid_with"]["enum"])
+
+    assert schema_enum == PAID_WITH
 
 
 def test_the_type_enum_names_exactly_the_union_members() -> None:
@@ -104,7 +121,7 @@ def test_the_type_enum_names_exactly_the_union_members() -> None:
 
 @pytest.mark.parametrize("option", list(DownedOption), ids=lambda option: str(option.value))
 def test_a_downed_sequence_validates_on_both_validators(option: DownedOption) -> None:
-    """downed, then the panel resolution, then the death -- for each of the four options."""
+    """downed, then the panel resolution, then the death -- for each of the five options."""
     for frame in downed_sequence(option.value):
         check = validate.check_document("link_message", frame)
 
@@ -156,6 +173,10 @@ PINNED_INVALID: list[tuple[str, type[BaseModel], tuple[str, ...], str]] = [
     ("26_panel_option_is_a_verb.json", PanelResolvedPayload, ("option",), NOT_IN_THE_SET),
     ("28_panel_outcome_outside_the_set.json", PanelResolvedPayload, ("outcome",), NOT_IN_THE_SET),
     ("30_death_with_panel_option.json", DeathPayload, ("panel_option",), "Additional properties are not allowed"),
+    ("33_panel_skill_missing_skill_id.json", PanelResolvedPayload, (), SKILL_ID_REQUIRED),
+    ("34_panel_skill_id_without_skill_paid_with.json", PanelResolvedPayload, (), SKILL_ID_FORBIDDEN),
+    ("35_panel_paid_with_outside_the_set.json", PanelResolvedPayload, ("paid_with",), NOT_IN_THE_SET),
+    ("36_downed_downing_ordinal_zero.json", DownedPayload, ("downing_ordinal",), "is less than the minimum of 1"),
 ]
 
 
@@ -206,6 +227,13 @@ IN_MEMORY_FIELDS: list[tuple[type[BaseModel], str, str, JsonValue, str]] = [
     (PanelResolvedPayload, PANEL_FIXTURE, "cost", -1, BELOW_MINIMUM),
     (PanelResolvedPayload, PANEL_FIXTURE, "hp_max", -1, BELOW_MINIMUM),
     (DownedPayload, DOWNED_FIXTURE, "hp_max", -1, BELOW_MINIMUM),
+    (DownedPayload, DOWNED_FIXTURE, "downing_ordinal", -1, "is less than the minimum of 1"),
+    (DownedPayload, DOWNED_FIXTURE, "downing_ordinal", 1.5, "is not of type 'integer'"),
+    (DownedPayload, DOWNED_FIXTURE, "downing_ordinal", None, "is not of type 'integer'"),
+    (PanelResolvedPayload, PANEL_FIXTURE, "paid_with", None, "is not of type 'string'"),
+    (PanelResolvedPayload, PANEL_FIXTURE, "paid_with", "Skill", NOT_IN_THE_SET),
+    (PanelResolvedPayload, "34_panel_paid_with_skill.json", "skill_id", "", "should be non-empty"),
+    (PanelResolvedPayload, "34_panel_paid_with_skill.json", "skill_id", None, "is not of type 'string'"),
 ]
 
 
@@ -223,6 +251,88 @@ def test_a_field_outside_its_grammar_is_refused_naming_that_field(
 
     assert check.schema_valid is False
     assert fragment in (check.detail or ""), f"{field}={value!r}: refused for the wrong reason ({check.detail})"
+
+
+PAID_WITH_FIXTURES = [
+    ("33_panel_paid_with_hp_max.json", "hp_max"),
+    ("34_panel_paid_with_skill.json", "skill"),
+    ("35_panel_paid_with_scar.json", "scar"),
+]
+
+
+@pytest.mark.parametrize(("name", "payer"), PAID_WITH_FIXTURES)
+def test_a_panel_paid_with_each_source_validates_and_round_trips(name: str, payer: str) -> None:
+    """RFC 0007 S1: each payer validates on both sides and survives the oracle's own serializer unchanged."""
+    document = link_message_fixture("valid", name)
+    assert _payload_of(document)["paid_with"] == payer
+
+    check = validate.check_document("link_message", document)
+    assert check.schema_valid, check.detail
+    assert check.pydantic_valid, check.detail
+
+    dumped = validate.round_trip("link_message", document)
+    assert dumped == document, "the payer and its skill must come back exactly as they went out"
+
+
+def test_a_skill_payment_names_the_skill_that_paid() -> None:
+    payload = PanelResolvedPayload.model_validate(
+        _payload_of(link_message_fixture("valid", "34_panel_paid_with_skill.json"))
+    )
+
+    assert payload.skill_id == "skill:answering-step"
+
+
+def test_a_let_go_validates_and_round_trips() -> None:
+    """RFC 0007 S1: let_go is the fifth option, pays nothing, and is not coupled to any payer."""
+    document = link_message_fixture("valid", "36_panel_let_go.json")
+
+    check = validate.check_document("link_message", document)
+    assert check.schema_valid, check.detail
+    assert check.pydantic_valid, check.detail
+    assert validate.round_trip("link_message", document) == document
+
+
+def test_a_panel_with_no_payer_named_is_paid_from_the_ceiling() -> None:
+    """Absent means hp_max, so a pre-RFC-0007 frame keeps validating and goes back out without the key."""
+    document = link_message_fixture("valid", PANEL_FIXTURE)
+    assert "paid_with" not in _payload_of(document)
+
+    payload = PanelResolvedPayload.model_validate(_payload_of(document))
+    assert payload.paid_with is None
+    assert validate.round_trip("link_message", document) == document
+
+
+def test_a_skill_id_on_a_panel_that_names_no_payer_is_refused() -> None:
+    """The symmetric half of the pairing, for the implicit ceiling: no payer named means no skill paid."""
+    document = link_message_fixture("valid", PANEL_FIXTURE)
+    _payload_of(document)["skill_id"] = "skill:answering-step"
+
+    check = validate.check_document("link_message", document)
+
+    assert check.schema_valid is False
+    assert check.pydantic_valid is False
+    assert SKILL_ID_FORBIDDEN in (check.detail or ""), check.detail
+
+
+@pytest.mark.parametrize(("name", "ordinal"), [(DOWNED_FIXTURE, 1), ("24_downed_by_self.json", 4)])
+def test_a_downed_frame_carries_its_downing_ordinal_through_the_round_trip(name: str, ordinal: int) -> None:
+    """RFC 0007 S1: the run's downing count rides the downed frame and comes back unchanged."""
+    document = link_message_fixture("valid", name)
+
+    payload = DownedPayload.model_validate(_payload_of(document))
+    assert payload.downing_ordinal == ordinal
+    assert validate.round_trip("link_message", document) == document
+
+
+def test_a_downed_frame_without_an_ordinal_still_validates_and_goes_out_without_one() -> None:
+    """Absent means not yet counted: live traffic from a game without the ratchet keeps validating."""
+    document = link_message_fixture("valid", DOWNED_FIXTURE)
+    del _payload_of(document)["downing_ordinal"]
+
+    check = validate.check_document("link_message", document)
+    assert check.schema_valid, check.detail
+    assert check.pydantic_valid, check.detail
+    assert validate.round_trip("link_message", document) == document
 
 
 def test_the_death_frame_did_not_grow_a_field() -> None:

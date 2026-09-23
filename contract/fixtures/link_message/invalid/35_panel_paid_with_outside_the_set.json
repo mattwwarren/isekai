@@ -1,0 +1,15 @@
+{
+  "_reason": "paid_with is a closed set of hp_max, skill and scar (D-SACRIFICE); embers are not a general sacrifice (D-EMBER), so ember is not a legal payer",
+  "type": "panel_resolved",
+  "seq": 24,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "struggle",
+    "outcome": "success",
+    "cost": 1.0,
+    "hp_max": 88.0,
+    "t_ms": 422100,
+    "paid_with": "ember"
+  }
+}

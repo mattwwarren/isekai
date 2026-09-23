@@ -1,0 +1,16 @@
+{
+  "_reason": "skill_id names a skill but the ceiling paid: a skill_id rides only a skill payment, or the oracle could not tell whether that skill gave up proficiency",
+  "type": "panel_resolved",
+  "seq": 24,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "struggle",
+    "outcome": "success",
+    "cost": 8.0,
+    "hp_max": 88.0,
+    "t_ms": 422100,
+    "paid_with": "hp_max",
+    "skill_id": "skill:answering-step"
+  }
+}

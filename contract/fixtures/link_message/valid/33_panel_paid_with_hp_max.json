@@ -1,0 +1,15 @@
+{
+  "_reason": "Game to oracle: the struggle was paid for with the ceiling, named explicitly (D-SACRIFICE); cost is in HP points off hp_max, the same frame an older game sends with paid_with left out",
+  "type": "panel_resolved",
+  "seq": 24,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "struggle",
+    "outcome": "success",
+    "cost": 8.0,
+    "hp_max": 88.0,
+    "t_ms": 422100,
+    "paid_with": "hp_max"
+  }
+}

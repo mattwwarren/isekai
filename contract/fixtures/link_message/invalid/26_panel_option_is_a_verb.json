@@ -1,5 +1,5 @@
 {
-  "_reason": "Verbs are not panel options: the thirteen verbs (D-VERBS) and the four downed options are separate closed sets, and strike belongs to the other one",
+  "_reason": "Verbs are not panel options: the thirteen verbs (D-VERBS) and the five downed options are separate closed sets, and strike belongs to the other one",
   "type": "panel_resolved",
   "seq": 18,
   "payload": {
