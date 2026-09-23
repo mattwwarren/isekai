@@ -80,7 +80,9 @@ func test_two_players_in_one_fight_alternate_turns_in_a_stable_order() -> void:
 		assert_int(turns.turn_index).is_equal(2 + round_number * 2)
 		(
 			assert_bool(turns.is_player_turn(b))
-			. override_failure_message("round %d: A's decision did not hand B the turn" % round_number)
+			. override_failure_message(
+				"round %d: A's decision did not hand B the turn" % round_number
+			)
 			. is_true()
 		)
 		assert_bool(turns.is_player_turn(a)).is_false()
@@ -89,7 +91,9 @@ func test_two_players_in_one_fight_alternate_turns_in_a_stable_order() -> void:
 		assert_int(turns.turn_index).is_equal(3 + round_number * 2)
 		(
 			assert_bool(turns.is_player_turn(a))
-			. override_failure_message("round %d: B's decision did not hand A the turn" % round_number)
+			. override_failure_message(
+				"round %d: B's decision did not hand A the turn" % round_number
+			)
 			. is_true()
 		)
 		assert_bool(turns.is_player_turn(b)).is_false()
@@ -248,6 +252,28 @@ func test_answering_with_no_open_call_out_is_a_no_op() -> void:
 	assert_array(_panel_frames).is_empty()
 	assert_int(turns.turn_index).is_equal(turn)
 	assert_bool(turns.is_player_turn(b)).is_true()
+
+
+## An ask belongs to the downing it was made in: a body that called out, stood
+## back up on its own, and went down again has asked nobody this time.
+func test_a_call_out_left_open_does_not_carry_into_the_next_downing() -> void:
+	var a := _called_out_ally()
+	var b: PlayerActor = _arena.actor_for_id("player:b")
+	var turns := _arena.turn_controller
+	a.downed_panel_params.struggle_chance = 1.0
+	turns.request_downed_action(a.actor_id, DownedResolver.STRUGGLE)
+	assert_bool(a.is_downed).is_false()
+	TestSupport.down_player(self, a, _ROOMY_CEILING)
+	var turn := turns.turn_index
+	var frames_before := _panel_frames.size()
+
+	assert_bool(a.awaiting_call_out).is_false()
+	_ask_as(b)
+	turns.request_answer_call_out(b.actor_id, a.actor_id)
+
+	assert_bool(a.is_downed).is_true()
+	assert_int(_panel_frames.size()).is_equal(frames_before)
+	assert_int(turns.turn_index).is_equal(turn)
 
 
 ## "Every peer agrees" as D-AUTH makes it true: the authority alone owns the
@@ -440,8 +466,7 @@ func _bodies_agree(server_body: PlayerActor, client_body: PlayerActor) -> bool:
 		and server_body.is_downed == client_body.is_downed
 		and server_body.awaiting_call_out == client_body.awaiting_call_out
 		and (
-			server_body.global_position.distance_to(client_body.global_position)
-			< _POSITION_EPSILON
+			server_body.global_position.distance_to(client_body.global_position) < _POSITION_EPSILON
 		)
 	)
 

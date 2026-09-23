@@ -37,6 +37,12 @@ var phase := Phase.PLAYER
 var turn_index := 0
 
 var _arena: Arena = null
+## D-ORDER: every player in the fight, in turn order; the front is whose turn it
+## is. One player is a queue of one that rotates back to itself every turn.
+var _turn_queue: Array[PlayerActor] = []
+## Always `_turn_queue`'s front, or null — kept in step at every queue mutation
+## (`_sync_turn_player`) so the reads that only ask "whose turn is it" stay one
+## field wide.
 var _turn_player: PlayerActor = null
 var _battle_started := false
 var _pending_attacks: Array[EnemySquare] = []
@@ -51,15 +57,19 @@ func _physics_process(_delta: float) -> void:
 		return
 	if not _battle_started:
 		return
-	# A peer disconnect can queue_free the active body before this node gets its
-	# next physics tick. Check validity before passing the typed reference into
-	# is_combat_for(); otherwise GDScript rejects the already-freed object at the
-	# call boundary, before is_combat_for() can perform its own guard.
-	if not is_instance_valid(_turn_player):
-		_end_battle()
-		return
-	if not is_combat_for(_turn_player):
-		_end_battle()
+	# Any queued player who is gone or out of a fight drops out alone; the fight
+	# ends only when nobody is left in it. A peer disconnect can queue_free a
+	# queued body before this node gets its next physics tick, so validity is
+	# checked on the untyped entry before it reaches is_combat_for()'s typed
+	# parameter, which GDScript would reject an already-freed object at. Back to
+	# front, so every later entry is settled before the front is, and a promoted
+	# front is never a freed one.
+	for index: int in range(_turn_queue.size() - 1, -1, -1):
+		if index >= _turn_queue.size():
+			continue
+		var entry: Variant = _turn_queue[index]
+		if not is_instance_valid(entry) or not is_combat_for(entry as PlayerActor):
+			_remove_queue_slot(index)
 
 
 ## An actor's readable battle radius is the widest targeted verb available to
@@ -136,8 +146,12 @@ func is_player_turn(player: PlayerActor) -> bool:
 	# inventing a second turn clock in its replicated copy.
 	if not is_multiplayer_authority():
 		return true
-	if not _battle_started or _turn_player != player:
-		_begin_battle(player)
+	# D-ORDER: a player entering a fight joins the queue and waits; only the
+	# first one in starts the clock. Polling never takes the turn from whoever
+	# holds it.
+	_ensure_enqueued(player)
+	if _turn_player != player:
+		return false
 	return phase == Phase.PLAYER
 
 
@@ -170,6 +184,8 @@ func pending_attack_count(player: PlayerActor) -> int:
 	return _pending_attacks.size()
 
 
+## Forces a fresh battle with exactly this player at the front of a queue of one,
+## unless it already holds the turn.
 func begin_battle(player: PlayerActor) -> void:
 	_begin_battle(player)
 
@@ -180,12 +196,106 @@ func _begin_battle(player: PlayerActor) -> void:
 	if _battle_started and _turn_player == player:
 		return
 	_end_battle()
-	_turn_player = player
+	_start_queue_with(player)
+
+
+## The clock's bootstrap, shared by `begin_battle` and the first player to join
+## an empty queue: turn one, that player's tells prepared.
+func _start_queue_with(player: PlayerActor) -> void:
+	_turn_queue.clear()
+	_turn_queue.append(player)
+	_sync_turn_player()
 	_battle_started = true
 	phase = Phase.PLAYER
 	turn_index = 1
 	_prepare_attacks(player)
 	phase_changed.emit(phase, turn_index)
+
+
+## Joins `player` to the back of the queue if it is not already in it. Only a
+## player joining an empty queue starts the clock; anyone else waits their turn.
+func _ensure_enqueued(player: PlayerActor) -> void:
+	if _turn_queue.has(player):
+		return
+	if _turn_queue.is_empty():
+		_begin_battle(player)
+		return
+	_turn_queue.append(player)
+
+
+## Drops `player` from wherever it stands in the queue (D-ORDER). See
+## `_remove_queue_slot` for what happens to the fight.
+func _remove_from_queue(player: PlayerActor) -> void:
+	var index := _turn_queue.find(player)
+	if index >= 0:
+		_remove_queue_slot(index)
+
+
+## The one place a queued player leaves mid-fight without spending a turn. An
+## empty queue ends the battle; otherwise, if the leaver held the turn, the next
+## player's turn opens at once on the same `turn_index` — leaving is not a
+## decision, so nobody's clock advances for it. Takes an index rather than the
+## body so `_physics_process` can drop an entry that has already been freed.
+func _remove_queue_slot(index: int) -> void:
+	var was_front := index == 0
+	_turn_queue.remove_at(index)
+	_sync_turn_player()
+	if _turn_queue.is_empty():
+		_end_battle()
+		return
+	if not was_front:
+		return
+	# The leaver's tells were aimed at a body that is no longer taking a turn.
+	_cancel_pending_attacks()
+	_prepare_attacks(_turn_player)
+	phase = Phase.PLAYER
+	phase_changed.emit(phase, turn_index)
+
+
+func _sync_turn_player() -> void:
+	if _turn_queue.is_empty() or not is_instance_valid(_turn_queue[0]):
+		_turn_player = null
+	else:
+		_turn_player = _turn_queue[0]
+
+
+## The steps every turn-spending decision shares once it has resolved: the
+## waiting tells land, the queue rotates, and the clock advances. Returns the
+## player whose turn opens next, or null when nobody is left in the fight and
+## the battle has ended. Stops short of preparing that player's tells so
+## `_finish_player_move` can run `Arena.on_turn_consumed` at its existing point
+## in the sequence; each caller finishes with the same three-line tail.
+func _consume_turn(player: PlayerActor) -> PlayerActor:
+	phase = Phase.ENEMY
+	phase_changed.emit(phase, turn_index)
+	_resolve_pending_attacks(player)
+	_rotate_queue_after_turn(player)
+	if _turn_queue.is_empty():
+		_end_battle()
+		return null
+	turn_index += 1
+	return _turn_queue[0]
+
+
+## Pops the player who just decided off the front and re-appends it at the back
+## if it is still in the fight, sweeping any other queued player who has left it
+## in the same pass — the same eligibility `_physics_process` applies.
+func _rotate_queue_after_turn(player: PlayerActor) -> void:
+	var kept: Array[PlayerActor] = []
+	for entry: Variant in _turn_queue:
+		if _stays_queued(entry) and entry != player:
+			kept.append(entry as PlayerActor)
+	if _stays_queued(player):
+		kept.append(player)
+	_turn_queue = kept
+	_sync_turn_player()
+
+
+func _stays_queued(entry: Variant) -> bool:
+	if not is_instance_valid(entry):
+		return false
+	var player := entry as PlayerActor
+	return not player.is_dead and not player.is_game_over and is_combat_for(player)
 
 
 ## Called by `VerbController` after a player action has been recorded. The
@@ -202,14 +312,10 @@ func player_action_resolved(player: PlayerActor, verb: String) -> void:
 		or not TURN_ACTIONS.has(verb)
 	):
 		return
-	phase = Phase.ENEMY
-	phase_changed.emit(phase, turn_index)
-	_resolve_pending_attacks(player)
-	if player.is_dead or player.is_game_over or not is_combat_for(player):
-		_end_battle()
+	var next_player := _consume_turn(player)
+	if next_player == null:
 		return
-	turn_index += 1
-	_prepare_attacks(player)
+	_prepare_attacks(next_player)
 	phase = Phase.PLAYER
 	phase_changed.emit(phase, turn_index)
 
@@ -298,15 +404,11 @@ func _finish_player_move(player: PlayerActor) -> void:
 		or phase != Phase.PLAYER
 	):
 		return
-	phase = Phase.ENEMY
-	phase_changed.emit(phase, turn_index)
-	_resolve_pending_attacks(player)
-	if player.is_dead or player.is_game_over or not is_combat_for(player):
-		_end_battle()
+	var next_player := _consume_turn(player)
+	if next_player == null:
 		return
-	turn_index += 1
 	_arena.on_turn_consumed()
-	_prepare_attacks(player)
+	_prepare_attacks(next_player)
 	phase = Phase.PLAYER
 	phase_changed.emit(phase, turn_index)
 
@@ -340,10 +442,78 @@ func request_downed_action(actor_id: String, option: String) -> void:
 	player._downed_panel_attempts += 1
 	player.hp_max = float(result["hp_max"])
 	_apply_downed_outcome(player, option, result)
+	# D-ORDER: a call-out no ember paid for stays open for a living ally to
+	# answer on their turn; one that landed closes it. Here rather than in
+	# `_apply_downed_outcome`, which returns before its CALL_OUT branch on a fail.
+	if option == DownedResolver.CALL_OUT:
+		player.awaiting_call_out = str(result["outcome"]) == DownedResolver.FAIL
 	_arena.game_over._report_persona_panel_resolved(
 		player, option, str(result["outcome"]), float(result["cost"])
 	)
 	_arena.game_over._check_downed_afford_or_die(player)
+
+
+## A living player spends their own turn standing up a downed ally whose
+## call-out went unpaid (D-ORDER, D-EMBER): the answer the dead give for an
+## ember, given by the living for a turn instead. Honoured for the caller's own
+## body only, only on its own open turn, and only for a downed player whose
+## call-out is still open — anything else is a no-op without a latch, the same
+## shape as `request_downed_action`. The body already paid when it called, so the
+## `panel_resolved` frame reports a success that cost nothing, and no ember is
+## spent.
+@rpc("any_peer", "call_local", "reliable")
+func request_answer_call_out(responder_id: String, target_id: String) -> void:
+	if not is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id == 0:
+		sender_id = multiplayer.get_unique_id()
+	var responder := _arena.actor_for_peer(sender_id) as PlayerActor
+	if responder == null or responder.actor_id != responder_id:
+		return
+	if (
+		not _battle_started
+		or phase != Phase.PLAYER
+		or not can_player_act(responder)
+		or responder != _turn_player
+	):
+		return
+	var target := _arena.actor_for_id(target_id) as PlayerActor
+	if (
+		target == null
+		or target == responder
+		or not target.is_downed
+		or not target.awaiting_call_out
+	):
+		return
+	target.is_downed = false
+	target.downed_by = ""
+	target.downed_at_turn = -1
+	target.hp = minf(target.downed_panel_params.call_out_stand_hp, target.hp_max)
+	target.awaiting_call_out = false
+	_arena.game_over._report_persona_panel_resolved(
+		target, DownedResolver.CALL_OUT, DownedResolver.SUCCESS, 0.0
+	)
+	var next_player := _consume_turn(responder)
+	if next_player == null:
+		return
+	_prepare_attacks(next_player)
+	phase = Phase.PLAYER
+	phase_changed.emit(phase, turn_index)
+
+
+## The first other player, in tree order, whose call-out is still open — what
+## the action panel and the touch surface offer to answer (D-INPUT). Display
+## only: `request_answer_call_out` re-checks everything on the authority.
+func call_out_awaiting_answer(responder: PlayerActor) -> PlayerActor:
+	if _arena == null or responder == null:
+		return null
+	for child in _arena.actors.get_children():
+		if child is PlayerActor and child != responder:
+			var body := child as PlayerActor
+			if body.is_downed and body.awaiting_call_out:
+				return body
+	return null
 
 
 ## What a landed option does to the world. A failure spends and does nothing
@@ -365,8 +535,10 @@ func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictiona
 			if downer != null and downer != player and downer.is_targetable():
 				downer.take_damage(params.aggress_damage, player.actor_id)
 		DownedResolver.ESCAPE:
-			if _battle_started and _turn_player == player:
-				_end_battle()
+			# Disengages only this body (D-ORDER): the fight ends only if nobody
+			# else is still queued in it, and escaping spends nobody else's turn.
+			if _turn_queue.has(player):
+				_remove_from_queue(player)
 		DownedResolver.CALL_OUT:
 			_arena.run_state.embers -= 1
 			_arena.run_state.ember_spent.emit(
@@ -416,14 +588,19 @@ func _resolve_pending_attacks(player: PlayerActor) -> void:
 
 
 func _end_battle() -> void:
-	for enemy: EnemySquare in _pending_attacks:
-		if is_instance_valid(enemy):
-			enemy.cancel_turn_attack()
-	_pending_attacks.clear()
+	_cancel_pending_attacks()
+	_turn_queue.clear()
 	_turn_player = null
 	_battle_started = false
 	turn_index = 0
 	phase = Phase.PLAYER
+
+
+func _cancel_pending_attacks() -> void:
+	for enemy: EnemySquare in _pending_attacks:
+		if is_instance_valid(enemy):
+			enemy.cancel_turn_attack()
+	_pending_attacks.clear()
 
 
 func _is_standing_hostile(actor: Actor) -> bool:

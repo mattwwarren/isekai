@@ -99,6 +99,12 @@ var last_killer_id := ""
 var is_downed := false
 var downed_by := ""
 var downed_at_turn := -1
+## D-ORDER (#262): set when this body's own call-out found no ember to pay for
+## it, and cleared when a living ally answers it on their turn or the body's own
+## later call-out lands. Unlike `downed_by`/`downed_at_turn` this one replicates,
+## beside `is_downed`: a living ally's client needs to see the open ask to offer
+## the answer.
+var awaiting_call_out := false
 ## Replicated edge that tells every peer when a persona's death line should be
 ## shown. Anonymous bodies leave it at zero and never display a line.
 var death_words_stamp_at_ms := 0

@@ -54,6 +54,9 @@ func handle_downed(actor: Actor, killer_id: String) -> void:
 	actor.is_downed = true
 	actor.downed_by = killer_id
 	actor.downed_at_turn = arena.turn_index + 1
+	# Every downing starts with no open call-out (D-ORDER): an ask left open by
+	# an earlier downing that ended some other way is not this one's.
+	actor.awaiting_call_out = false
 	_report_persona_downed(actor)
 	_check_downed_afford_or_die(actor)
 
