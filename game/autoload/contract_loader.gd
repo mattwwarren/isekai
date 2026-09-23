@@ -237,20 +237,12 @@ func validate(doc_type: String, doc: Variant) -> Array:
 				clean, "backlash", errors, _backlash_ops, _verbs
 			)
 		ContractLinkChecks.TYPE_DEATH:
-			ContractLinkChecks._validate_link_death(
-				clean, ContractLinkChecks.TYPE_DEATH, errors
-			)
+			ContractLinkChecks._validate_link_death(clean, ContractLinkChecks.TYPE_DEATH, errors)
 		ContractLinkChecks.TYPE_DOWNED:
-			ContractLinkChecks._validate_link_downed(
-				clean, ContractLinkChecks.TYPE_DOWNED, errors
-			)
+			ContractLinkChecks._validate_link_downed(clean, ContractLinkChecks.TYPE_DOWNED, errors)
 		ContractLinkChecks.TYPE_PANEL_RESOLVED:
 			ContractLinkChecks._validate_link_panel_resolved(
-				clean,
-				ContractLinkChecks.TYPE_PANEL_RESOLVED,
-				errors,
-				_downed_options,
-				_outcomes
+				clean, ContractLinkChecks.TYPE_PANEL_RESOLVED, errors, _downed_options, _outcomes
 			)
 		ContractLinkChecks.TYPE_MEDITATE:
 			ContractLinkChecks._validate_link_meditate(
