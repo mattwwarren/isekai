@@ -84,8 +84,10 @@ func test_a_players_every_option_spends_and_emits_a_contract_valid_frame() -> vo
 
 
 ## B2 has no answerer for a call-out: nobody living takes a turn for it until
-## D-ORDER lands, and no ember pays for it until D-EMBER does. It still spends.
+## D-ORDER lands. With no ember in the run either (D-EMBER), it still spends
+## without landing.
 func test_call_out_always_fails_and_still_spends() -> void:
+	assert_int(_arena.run_state.embers).is_equal(0)
 	_fresh_down(_ROOMY_CEILING)
 	var cost := DownedResolver.cost_for("call_out", _player.downed_panel_params)
 
@@ -97,6 +99,94 @@ func test_call_out_always_fails_and_still_spends() -> void:
 		assert_str(str(frame["outcome"])).is_equal("fail")
 	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING - cost * 5.0, 0.001)
 	assert_bool(_player.is_downed).is_true()
+
+
+## The resolver alone: call out lands only when the caller says an ember paid,
+## and never draws from the RNG either way (D-EMBER extends the existing
+## no-draw rule for a call-out that cannot land).
+func test_the_resolver_call_out_lands_only_when_an_ember_pays_and_draws_no_random() -> void:
+	var params := DownedPanelParams.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var state_before := rng.state
+
+	var unpaid := DownedResolver.resolve("call_out", 50.0, params, rng, false)
+	assert_str(str(unpaid["outcome"])).is_equal("fail")
+	assert_bool(bool(unpaid["ends_downed"])).is_false()
+	assert_int(rng.state).is_equal(state_before)
+
+	var paid := DownedResolver.resolve("call_out", 50.0, params, rng, true)
+	assert_str(str(paid["outcome"])).is_equal("success")
+	assert_bool(bool(paid["ends_downed"])).is_true()
+	assert_int(rng.state).is_equal(state_before)
+
+
+## Acceptance criterion 2: a call-out with no ember in the run resolves as an
+## ordinary refusal, not a hang — the panel stays open and nothing is spent
+## from `embers`.
+func test_call_out_with_no_ember_resolves_as_a_refusal_not_a_hang() -> void:
+	_arena.run_state.embers = 0
+	_fresh_down(_ROOMY_CEILING)
+
+	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
+
+	assert_str(str(_panel_frames[-1]["outcome"])).is_equal("fail")
+	assert_bool(_player.is_downed).is_true()
+	assert_int(_arena.run_state.embers).is_equal(0)
+
+
+## D-EMBER: an ember available when the call-out lands restores the body and is
+## spent from the run's shared ledger.
+func test_call_out_with_an_ember_available_restores_the_body_and_spends_the_ember() -> void:
+	_arena.run_state.embers = 1
+	_fresh_down(_ROOMY_CEILING)
+
+	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
+
+	assert_str(str(_panel_frames[-1]["outcome"])).is_equal("success")
+	assert_bool(_player.is_downed).is_false()
+	assert_float(_player.hp).is_greater(0.0)
+	assert_float(_player.hp).is_less_equal(_player.hp_max)
+	assert_int(_arena.run_state.embers).is_equal(0)
+
+
+## Acceptance criterion 3: the spend reports which figure paid, as provenance
+## on a `RunState` signal (D-CHORUS) rather than a wire-contract frame.
+func test_call_out_ember_spend_reports_which_figure_paid() -> void:
+	var payers: Array = []
+	var reported := func(actor_id: String, floor: int, payer: String) -> void:
+		payers.append({"actor_id": actor_id, "floor": floor, "payer": payer})
+	_arena.run_state.ember_spent.connect(reported)
+	_arena.run_state.embers = 1
+	_fresh_down(_ROOMY_CEILING)
+
+	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
+
+	_arena.run_state.ember_spent.disconnect(reported)
+	assert_int(payers.size()).is_equal(1)
+	assert_str(str(payers[0]["actor_id"])).is_equal(_player.actor_id)
+	assert_int(int(payers[0]["floor"])).is_equal(_arena.floor_index)
+	assert_str(str(payers[0]["payer"])).is_equal(RunState.EMBER_PAYER)
+
+
+## The spend lands first, same as every other option: an ember-paid call-out
+## that drains the ceiling to exactly zero still spends the ember and still
+## lands (`outcome == "success"`), but there is no HP left to stand the body
+## up with, so `ends_downed` is false — and D-DEATH's fallthrough
+## (`_check_downed_afford_or_die`) then falls the body through to death on
+## this same request, since nothing else is payable at a zero ceiling either.
+func test_call_out_ember_spent_at_zero_ceiling_still_spends_but_cannot_stand_the_body() -> void:
+	var params := _player.downed_panel_params
+	params.call_out_cost = _ROOMY_CEILING
+	_arena.run_state.embers = 1
+	_fresh_down(_ROOMY_CEILING)
+
+	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
+
+	assert_str(str(_panel_frames[-1]["outcome"])).is_equal("success")
+	assert_int(_arena.run_state.embers).is_equal(0)
+	assert_bool(_player.is_downed).is_false()
+	assert_bool(_player.is_dead).is_true()
 
 
 ## Same shape as a downed body's refused battle action: the request changes
@@ -333,6 +423,44 @@ func test_keyboard_panel_and_touch_reach_the_same_resolver_with_the_same_option(
 
 	assert_int(_panel_frames.size()).is_equal(DownedResolver.OPTIONS.size() * 3)
 	assert_bool(_player.is_downed).is_true()
+
+
+## D-AUTH: an ember spent on the authority to answer a call-out replicates to
+## every peer, the same one-call sync path (`Arena._sync_run_state_to_all_players`)
+## every other `RunState` counter uses. The request itself comes in as a genuine
+## remote RPC from the client, the same as the codebase's other authority-only
+## request tests, so the server resolves the sender from the network, not from
+## a locally-assumed peer id.
+func test_call_out_ember_decrement_replicates_to_every_peer() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var client_body := await net.spawn_client_owned_player()
+	assert_bool(client_body != null).is_true()
+	if client_body == null:
+		net.teardown()
+		return
+	var client_peer_id := net.client_api.get_unique_id()
+	var server_body := net.server_arena.actor_for_peer(client_peer_id) as PlayerActor
+	assert_bool(server_body != null).is_true()
+	if server_body == null:
+		net.teardown()
+		return
+
+	net.server_arena.run_state.start_run(4242)
+	net.server_arena.run_state.embers = 2
+	server_body.hp_max = _ROOMY_CEILING
+	server_body.hp = _ROOMY_CEILING
+	server_body.take_damage(_KILLING_BLOW, _KILLER_ID)
+	assert_bool(server_body.is_downed).is_true()
+
+	net.client_arena.turn_controller.request_downed_action.rpc_id(
+		1, server_body.actor_id, "call_out"
+	)
+
+	await net.pump_until(func() -> bool: return net.client_arena.run_state.embers == 1)
+	assert_int(net.server_arena.run_state.embers).is_equal(1)
+	assert_int(net.client_arena.run_state.embers).is_equal(1)
+
+	net.teardown()
 
 
 ## Stands the player up clean at `ceiling` and downs it with one blow from
