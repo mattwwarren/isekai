@@ -415,6 +415,33 @@ func request_player_move(actor_id: String) -> void:
 	_finish_player_move(player)
 
 
+## A broken player's turn with nowhere for the break to take it (D-SOCIAL): the
+## authority passes it rather than holding it open, since a held turn would stall
+## the one shared queue for every other player in the fight (D-ORDER). The tail is
+## `_finish_player_move`'s, which never touches the body. Same authority split as
+## `player_move_resolved`: the break is driven on the owning peer, which for a
+## remote player is not the server.
+func pass_player_turn(player: PlayerActor) -> void:
+	if not is_multiplayer_authority():
+		if player != null and player._has_active_multiplayer_peer():
+			request_pass_player_turn.rpc_id(1, player.actor_id)
+		return
+	_finish_player_move(player)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_pass_player_turn(actor_id: String) -> void:
+	if not is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id == 0:
+		sender_id = multiplayer.get_unique_id()
+	var player := _arena.actor_for_peer(sender_id) as PlayerActor
+	if player == null or player.actor_id != actor_id:
+		return
+	_finish_player_move(player)
+
+
 func _finish_player_move(player: PlayerActor) -> void:
 	if (
 		_level_up_paused()

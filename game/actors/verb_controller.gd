@@ -114,8 +114,14 @@ func modified_spec(verb: String) -> VerbSpec:
 ## when it was requested. What it does have is a floor: one full pool in the red
 ## force-releases the stance, which is the only thing stopping a held block from
 ## running the actor arbitrarily deep.
+##
+## Break expiry runs ahead of that gate: a body that broke and fled out of range
+## is out of combat by construction, and its break still has to end.
 func _physics_process(delta: float) -> void:
-	if not is_multiplayer_authority() or not _in_combat():
+	if not is_multiplayer_authority():
+		return
+	_tick_break_expiry()
+	if not _in_combat():
 		return
 	if _actor.blocking:
 		_actor.mana_component.spend(modified_spec("block").cost * delta)
@@ -134,6 +140,16 @@ func _physics_process(delta: float) -> void:
 		# emptied under it. Same reversion `release_stance("sprint")` performs.
 		if _at_drain_floor():
 			_actor.movement_component.mode = MovementComponent.Mode.WALK
+
+
+## The one place every body's break ends on the authority, whatever kind of body
+## it is and whether or not it is still in a fight. Here because this node's
+## authority is the server's for every body, and `is_will_broken()` is only
+## correct on the process that wrote the deadline; the cleared state then
+## replicates to whichever peer is driving the body.
+func _tick_break_expiry() -> void:
+	if not _actor.will_break_state.is_empty() and not _actor.is_will_broken():
+		_actor._leave_break_state()
 
 
 ## One full pool below zero — the same cap D-RED prices a deficit against, so a
@@ -783,7 +799,7 @@ func _break_will(verb: String, target: Actor) -> void:
 		"intimidate":
 			_break_into_flight(target)
 		"deceive":
-			_focus(target, _nearest_other_hostile(target))
+			_focus(target, _nearest_ally_of(target))
 			target.enter_break_state(SocialParams.BETRAY_STATE, social_params.betray_duration_ms)
 
 
@@ -818,15 +834,17 @@ func _focus(target: Actor, on: Actor) -> void:
 	target.set_attention(on)
 
 
-## Who a betrayed square turns on: the nearest hostile that is not the square
-## itself, measured from the square rather than from the deceiver — it is the
-## one that has to walk there. Same search `Actor.nearest_peer_in_range`
-## already generalizes for the player's aim and the enemy's own target search.
-func _nearest_other_hostile(exclude: Actor) -> Actor:
-	return exclude.nearest_peer_in_range(
-		INF,
-		func(other: Actor) -> bool:
-			return other == _actor or other.disposition_kind() != Actor.DISPOSITION_HOSTILE
+## Who a betrayed body turns on: the nearest body on its own side — its own
+## disposition band — other than the deceiver, measured from the betrayed body
+## rather than from the deceiver, since it is the one that has to walk there. A
+## deceived square turns on another hostile; a deceived player turns on another
+## neutral body, never a monster (D-SOCIAL: a player's will breaks exactly as
+## any body's does). Same search `Actor.nearest_peer_in_range` already
+## generalizes for the player's aim and the enemy's own target search.
+func _nearest_ally_of(target: Actor) -> Actor:
+	var side := target.disposition_kind()
+	return target.nearest_peer_in_range(
+		INF, func(other: Actor) -> bool: return other == _actor or other.disposition_kind() != side
 	)
 
 

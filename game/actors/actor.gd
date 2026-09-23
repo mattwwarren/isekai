@@ -395,6 +395,61 @@ func _on_break_entered() -> void:
 	pass
 
 
+## Back to a plain body with nothing carried over: the affordance belongs to the
+## yield, and every break state's target was the break's rather than the body's
+## own. The authority calls it once the deadline passes
+## (`VerbController._tick_break_expiry`); a subtype with its own state machine to
+## reset extends it.
+func _leave_break_state() -> void:
+	will_break_state = ""
+	will_break_until_ms = 0
+	dialogue_affordance_open = false
+	attention_id = ""
+
+
+## The peer this body is attending to, or null. `attention_id` is what
+## replicates; this is where the string turns back into a body — for an
+## observer's attention line, and for a broken body walking toward or away from
+## whatever its break pointed it at.
+func _attention_target() -> Actor:
+	if attention_id.is_empty():
+		return null
+	for peer in peers():
+		var candidate: Actor = peer
+		if candidate.actor_id == attention_id:
+			return candidate
+	return null
+
+
+func _stop_moving() -> void:
+	movement_component.input_direction = Vector2.ZERO
+	movement_component.speed_scale = 1.0
+
+
+func _flee_from(pursuer: Actor) -> void:
+	if pursuer == null:
+		_stop_moving()
+		return
+	var away := global_position - pursuer.global_position
+	if away.is_zero_approx():
+		_stop_moving()
+		return
+	movement_component.input_direction = away.normalized()
+	movement_component.speed_scale = 1.0
+
+
+## Closing the gap on `target`. `speed_scale` is the caller's: a hostile closes
+## at a fraction of a walk so the approach itself is readable, and a broken
+## player walks at its own pace.
+func _approach(target: Actor, speed_scale: float = 1.0) -> void:
+	var toward := target.global_position - global_position
+	if toward.is_zero_approx():
+		_stop_moving()
+		return
+	movement_component.input_direction = toward.normalized()
+	movement_component.speed_scale = speed_scale
+
+
 ## Whether a verb may reach this body at all. Plain `true` here — an ordinary
 ## body is always a legal target — and overridden by `PlayerActor`, whose corpse
 ## has to leave the target set for the length of the death delay (#83). Read by

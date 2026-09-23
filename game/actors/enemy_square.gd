@@ -201,26 +201,12 @@ func _on_break_entered() -> void:
 	_telegraph_filled = false
 
 
-## Back to a plain hostile square with nothing carried over: the affordance
-## belongs to the yield, and every break state's target was the break's rather
-## than the square's own.
+## The base clear already dropped `attention_id`; what is left is the half only
+## a square has — the swing target that mirrors it, and the combat FSM.
 func _leave_break_state() -> void:
-	will_break_state = ""
-	will_break_until_ms = 0
-	dialogue_affordance_open = false
-	aim_at(null)
+	super()
+	attack_target = null
 	_enter(State.IDLE)
-
-
-func _flee_from(pursuer: Actor) -> void:
-	if pursuer == null:
-		_stop_moving()
-		return
-	var away := global_position - pursuer.global_position
-	if away.is_zero_approx():
-		return
-	movement_component.input_direction = away.normalized()
-	movement_component.speed_scale = 1.0
 
 
 func _tick_following() -> void:
@@ -228,7 +214,7 @@ func _tick_following() -> void:
 	if attack_target == null or edge_distance_to(attack_target) <= follow_distance:
 		_stop_moving()
 		return
-	_approach(attack_target)
+	_approach(attack_target, enemy_params.approach_speed_factor)
 
 
 ## Betrayal runs the ordinary approach/telegraph/cooldown cycle against a target
@@ -247,7 +233,7 @@ func _tick_betrayal() -> void:
 			if _in_strike_range(attack_target):
 				begin_telegraph(tier, attack_target)
 			else:
-				_approach(attack_target)
+				_approach(attack_target, enemy_params.approach_speed_factor)
 
 
 ## Filled bar, 0 to 1. The bar is the whole point: an attack you cannot read is
@@ -368,18 +354,7 @@ func _tick_approach() -> void:
 		_enter(State.IDLE)
 		return
 	aim_at(opponent)
-	_approach(opponent)
-
-
-## Closing the gap, at a fraction of a walk so the approach itself is readable.
-## Shared with the betrayal cycle, which needs the same movement against a
-## target it was handed rather than one it searched for.
-func _approach(target: Actor) -> void:
-	var toward := target.global_position - global_position
-	if toward.is_zero_approx():
-		return
-	movement_component.input_direction = toward.normalized()
-	movement_component.speed_scale = enemy_params.approach_speed_factor
+	_approach(opponent, enemy_params.approach_speed_factor)
 
 
 ## Shared by `_consider_attacking()` and `_tick_approach()` — both need to
@@ -484,8 +459,3 @@ func _enter(next_state: State) -> void:
 	_telegraph_filled = false
 	if next_state != State.APPROACH:
 		_stop_moving()
-
-
-func _stop_moving() -> void:
-	movement_component.input_direction = Vector2.ZERO
-	movement_component.speed_scale = 1.0
