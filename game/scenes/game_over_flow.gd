@@ -169,17 +169,12 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 		return
 	var arena := _arena()
 	player.is_dead = false
-	# Comment 4's settled answer (option (b); RFC 0007 Settle-on-review #1,
-	# D-DEATH): nothing but the kept skill survives a death, so a spent-ceiling
-	# reduction (D-DOWNED, RFC 0007 B1) must not outlive one either.
-	# `Meditation.try_meditate` restores the same tracked spend the same way
-	# (drain, then zero); `complete_rebirth` (below) does the same for the
-	# active-run path. Introducing `_downed_ceiling_spent` in B1 means this
-	# lifecycle is owned wherever a death can end it. The scar's own permanent
-	# cut (`RunState.apply_to_player`) is a different, untouched writer; what
-	# death does to scars is B3 #322's job.
-	player.hp_max += player._downed_ceiling_spent
-	player._downed_ceiling_spent = 0.0
+	# Nothing but the kept skill survives a death (D-DEATH; RFC 0007
+	# Settle-on-review #1), so a spent-ceiling reduction (D-DOWNED, RFC 0007 B1)
+	# must not outlive one either. On the rebirth path `complete_rebirth` has
+	# already restored it, and this call is a no-op. What death does to scars is
+	# B3 #322's job.
+	player._restore_downed_ceiling()
 	player.hp = player.hp_max
 	player.will = player.will_max
 	player.mana_component.reset()
@@ -237,16 +232,10 @@ func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
 		return false
 	if not _dying_players.has(player):
 		return false
-	# Operator-directed fix, RFC 0007 B1 (comment id=IC_kwDOUO2kuc8AAAABWYSevA,
-	# 2026-09-23): a still-spent ceiling must be restored before `rebirth()`
-	# runs, not after. `RunState.apply_to_player`'s scar clamp
-	# (`run_state.gd:631`) reads `player.hp_max` directly and floors it, so an
-	# un-restored ceiling here would let the floor silently absorb part of a
-	# spend it never should have seen. Draining is idempotent — it zeroes the
-	# tracker — so `_respawn_player_after_death`'s own restore a few lines
-	# below is a harmless no-op on this path; this one always runs first here.
-	player.hp_max += player._downed_ceiling_spent
-	player._downed_ceiling_spent = 0.0
+	# Restore before `rebirth()`: the scar clamp in `RunState.apply_to_player`
+	# reads `player.hp_max` and floors it, so a still-spent ceiling would let the
+	# floor absorb part of a spend it never should have seen.
+	player._restore_downed_ceiling()
 	if not arena.run_rebirth.rebirth(player, option_id):
 		return false
 	_dying_players.erase(player)

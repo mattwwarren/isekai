@@ -50,11 +50,8 @@ func try_meditate(player: PlayerActor) -> bool:
 	if player.verb_controller.is_in_combat():
 		return false
 	# D-DOWNED's temporary ceiling reduction is what this restores (D-MEDITATE,
-	# RFC 0007 B1). The scar's cut (`RunState.apply_to_player`) and the vitals
-	# bonus (`PlayerActor.apply_vitals`) are `hp_max`'s other independent
-	# writers and are never touched here.
-	player.hp_max += player._downed_ceiling_spent
-	player._downed_ceiling_spent = 0.0
+	# RFC 0007 B1), ahead of the refill so hp fills to the restored ceiling.
+	player._restore_downed_ceiling()
 	player.hp = player.hp_max
 	player.mana_component.reset()
 	# The second of D-EXHAUST's two clears; `GameOverFlow._respawn_player_after_death`
