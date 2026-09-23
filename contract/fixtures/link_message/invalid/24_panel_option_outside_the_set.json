@@ -1,5 +1,5 @@
 {
-  "_reason": "The downed panel is a closed set of four (D-DOWNED); flee is a social break state, not a panel option",
+  "_reason": "The downed panel is a closed set of five (D-DOWNED); flee is a social break state, not a panel option",
   "type": "panel_resolved",
   "seq": 18,
   "payload": {

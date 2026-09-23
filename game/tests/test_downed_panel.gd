@@ -41,11 +41,21 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-## The panel's four names are the contract's closed set, in the contract's order —
-## the order the number keys and the touch buttons are laid out in.
-func test_the_panel_offers_exactly_the_contracts_four_options() -> void:
-	assert_array(DownedResolver.OPTIONS).is_equal(ContractLoader.downed_options())
+## The panel's four names are drawn from the contract's closed set, in the
+## contract's order — the order the number keys and the touch buttons are laid
+## out in. The contract names a fifth, `let_go` (RFC 0007 S1), before the panel
+## offers it: making it playable is B3's, so until then the panel's options are
+## a prefix of the contract's rather than all of them.
+func test_the_panel_offers_the_contracts_options_in_its_order() -> void:
+	var contract_options := ContractLoader.downed_options()
 	assert_array(DownedResolver.OPTIONS).is_equal(["struggle", "aggress", "escape", "call_out"])
+	(
+		assert_array(contract_options.slice(0, DownedResolver.OPTIONS.size()))
+		. override_failure_message(
+			"the panel's options must lead the contract's, in order: %s" % str(contract_options)
+		)
+		. is_equal(DownedResolver.OPTIONS)
+	)
 
 
 ## The acceptance criterion itself, and the operator's pin on it: a *player's*

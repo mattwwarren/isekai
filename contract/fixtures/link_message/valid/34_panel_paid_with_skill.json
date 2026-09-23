@@ -1,0 +1,16 @@
+{
+  "_reason": "Game to oracle: the escape was paid for with proficiency from one skill (D-SACRIFICE), so skill_id names which; cost is in that skill's proficiency points and the ceiling is untouched",
+  "type": "panel_resolved",
+  "seq": 25,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "escape",
+    "outcome": "fail",
+    "cost": 5.0,
+    "hp_max": 88.0,
+    "t_ms": 424900,
+    "paid_with": "skill",
+    "skill_id": "skill:answering-step"
+  }
+}

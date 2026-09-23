@@ -1,0 +1,14 @@
+{
+  "_reason": "Game to oracle: the downed body let go, the panel's fifth answer (D-DOWNED); letting go pays nothing, so cost is 0 and the ceiling is unchanged, and the death it chooses rides the ordinary death frame",
+  "type": "panel_resolved",
+  "seq": 27,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "let_go",
+    "outcome": "success",
+    "cost": 0.0,
+    "hp_max": 88.0,
+    "t_ms": 427700
+  }
+}

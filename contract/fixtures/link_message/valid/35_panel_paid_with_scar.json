@@ -1,0 +1,15 @@
+{
+  "_reason": "Game to oracle: the aggress was paid for with a scar (D-SACRIFICE); one scar pays for one option, so cost is 1 scar, not the HP the scar cuts off the ceiling, and hp_max is the ceiling after that cut",
+  "type": "panel_resolved",
+  "seq": 26,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "option": "aggress",
+    "outcome": "partial",
+    "cost": 1.0,
+    "hp_max": 80.0,
+    "t_ms": 426200,
+    "paid_with": "scar"
+  }
+}
