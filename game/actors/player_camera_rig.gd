@@ -222,7 +222,10 @@ static func bounded_zoom_for_room_width(
 static func camera_zoom_for_room_width(
 	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
 ) -> float:
-	return bounded_zoom_for_room_width(room_width_px, viewport_width_px, fill_fraction) * CAMERA_ZOOM_MULTIPLIER
+	return (
+		bounded_zoom_for_room_width(room_width_px, viewport_width_px, fill_fraction)
+		* CAMERA_ZOOM_MULTIPLIER
+	)
 
 
 ## Camera2D behaves undefinedly when a room's limits are smaller than the
