@@ -38,6 +38,7 @@ from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
+from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
@@ -641,9 +642,11 @@ class TestDownedFrames:
     """RFC 0006 S2: the game reports a body downed and each panel option it takes; the oracle acks and logs.
 
     The meditate precedent, widened: the oracle is told a world fact so a later
-    ticket can read it, and acts on none of it here. Nothing is persisted, so
-    the only observable behaviour is the ack and the log line -- which is why
-    the log line is asserted field by field rather than by substring.
+    ticket can read it. A downing alone is still log-only. A panel resolution
+    paid for with a skill is not (RFC 0007 A1, D-SACRIFICE): it is applied via
+    ``skill_service.apply_panel_sacrifice`` before the ack, which is what the
+    log line is asserted field by field rather than by substring for -- the
+    other payers still change nothing.
     """
 
     NUMERIC_FIELDS: ClassVar[set[str]] = {"floor", "hp_max", "cost", "exhaustion_cleared", "exhaustion_residue"}
@@ -695,6 +698,76 @@ class TestDownedFrames:
 
         assert reply["type"] == "ack"
         assert reply["payload"]["seq"] == 1
+
+    async def test_a_panel_resolved_paid_with_a_skill_lowers_that_skills_proficiency(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:1", id="skill:answering-step", proficiency=50.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        session.expire_all()
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:answering-step"))
+        assert result.scalar_one().proficiency == pytest.approx(45.0)
+
+    async def test_a_panel_resolved_paid_with_hp_max_changes_no_proficiency(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:1", id="skill:untouched-by-hp-max", proficiency=50.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("33_panel_paid_with_hp_max.json", 1))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        session.expire_all()
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:untouched-by-hp-max"))
+        assert result.scalar_one().proficiency == pytest.approx(50.0)
+
+    async def test_a_panel_resolved_paid_with_a_scar_changes_no_proficiency(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:1", id="skill:untouched-by-scar", proficiency=50.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("35_panel_paid_with_scar.json", 1))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        session.expire_all()
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:untouched-by-scar"))
+        assert result.scalar_one().proficiency == pytest.approx(50.0)
+
+    async def test_a_panel_resolved_with_no_paid_with_changes_no_proficiency(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """An absent `paid_with` means the ceiling paid (RFC 0007 S1), the same as an explicit `hp_max`."""
+        await grant_skill("player:1", id="skill:untouched-by-struggle", proficiency=50.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("25_panel_struggle.json", 1))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        session.expire_all()
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:untouched-by-struggle"))
+        assert result.scalar_one().proficiency == pytest.approx(50.0)
+
+    async def test_a_panel_resolved_naming_a_skill_the_actor_does_not_hold_is_acked_and_changes_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+        session.expire_all()
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:answering-step"))
+        assert result.scalar_one_or_none() is None
 
     async def test_neither_frame_schedules_a_backfill(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession

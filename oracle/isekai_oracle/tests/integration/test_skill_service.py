@@ -39,7 +39,7 @@ from isekai_oracle.domain.vitals import vitals_decay_amount
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
-from isekai_oracle.services import skill_service
+from isekai_oracle.services import skill_service, stream_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient
@@ -53,6 +53,8 @@ CREDIT_LOG = "skill_proficiency_credited"
 DEATH_LOG = "skill_decay_recorded"
 DECAY_LOG = "skill_decay_applied"
 RESET_LOG = "skill_decay_reset"
+SACRIFICE_LOG = "skill_sacrifice_applied"
+SACRIFICE_UNKNOWN_LOG = "panel_sacrifice_unknown_skill"
 EVOLVE_LOG = "skill_evolution_enqueued"
 
 
@@ -579,6 +581,111 @@ class TestApplyDecay:
 
         assert (await _reload(session, low)).proficiency == pytest.approx(5.0)
         assert (await _reload(session, high)).proficiency == pytest.approx(50.0)
+
+
+class TestApplyPanelSacrifice:
+    """RFC 0007 A1: a `panel_resolved` option paid for with a skill lowers that skill's proficiency."""
+
+    @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_lowers_proficiency_by_the_amount_paid(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:sacrifice-lowers", proficiency=50.0)
+
+        await skill_service.apply_panel_sacrifice(session, actor="player:sacrifice-lowers", skill_id=skill.id, amount=5.0)
+
+        assert (await _reload(session, skill)).proficiency == pytest.approx(45.0)
+
+    @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_never_goes_below_zero(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:sacrifice-floor", proficiency=3.0)
+
+        await skill_service.apply_panel_sacrifice(session, actor="player:sacrifice-floor", skill_id=skill.id, amount=10.0)
+
+        assert (await _reload(session, skill)).proficiency == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_reconciles_use_count_via_the_inverse_curve(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """The bug this guards is `apply_decay`'s own: leaving `use_count` at its
+        pre-sacrifice value would let the next credited fire snap proficiency
+        straight back, undoing the sacrifice the player already paid."""
+        skill = await grant_skill(
+            "player:sacrifice-pair", proficiency=60.0, use_count=use_count_from_proficiency(60.0)
+        )
+
+        await skill_service.apply_panel_sacrifice(session, actor="player:sacrifice-pair", skill_id=skill.id, amount=10.0)
+
+        sacrificed = await _reload(session, skill)
+        assert sacrificed.use_count == pytest.approx(use_count_from_proficiency(sacrificed.proficiency))
+        assert sacrificed.proficiency == pytest.approx(50.0)
+
+    @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_sets_dormant_below_the_floor(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill(
+            "player:sacrifice-sleeps", proficiency=20.0, use_count=use_count_from_proficiency(20.0)
+        )
+
+        await skill_service.apply_panel_sacrifice(session, actor="player:sacrifice-sleeps", skill_id=skill.id, amount=10.0)
+
+        sacrificed = await _reload(session, skill)
+        assert sacrificed.proficiency < DORMANCY_FLOOR
+        assert sacrificed.dormant is True
+
+    @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_on_an_unknown_skill_changes_nothing(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        theirs = await grant_skill("player:sacrifice-owner", id="skill:theirs", proficiency=50.0)
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.apply_panel_sacrifice(
+                session, actor="player:sacrifice-stranger", skill_id="skill:does-not-exist", amount=5.0
+            )
+
+        assert (await _reload(session, theirs)).proficiency == pytest.approx(50.0)
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:does-not-exist"))
+        assert result.scalar_one_or_none() is None
+        unknown = next(record for record in records if record.getMessage() == SACRIFICE_UNKNOWN_LOG)
+        assert logged_text(unknown, "actor") == "player:sacrifice-stranger"
+        assert logged_text(unknown, "skill_id") == "skill:does-not-exist"
+
+    @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_broadcasts_a_decay_event(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:sacrifice-broadcast", proficiency=50.0)
+        queue = stream_service.subscribe("player:sacrifice-broadcast")
+
+        await skill_service.apply_panel_sacrifice(
+            session, actor="player:sacrifice-broadcast", skill_id=skill.id, amount=5.0
+        )
+
+        event, payload = queue.get_nowait()
+        assert event == "decay"
+        assert payload == {"actor": "player:sacrifice-broadcast", "distribution": {skill.id: 5.0}, "reset": False}
+
+    @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_logs_what_it_took(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:sacrifice-log", proficiency=50.0)
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.apply_panel_sacrifice(
+                session, actor="player:sacrifice-log", skill_id=skill.id, amount=5.0
+            )
+
+        applied = next(record for record in records if record.getMessage() == SACRIFICE_LOG)
+        assert logged_text(applied, "actor") == "player:sacrifice-log"
+        assert logged_text(applied, "skill_id") == skill.id
+        assert logged_number(applied, "amount") == pytest.approx(5.0)
+        assert logged_number(applied, "proficiency") == pytest.approx(45.0)
 
 
 class TestResetDecay:
