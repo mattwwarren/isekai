@@ -239,9 +239,40 @@ func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
 	):
 		return false
 	player.facing_direction = direction.normalized()
-	player.movement_component.turn_step(direction, PlayerActor.TURN_MOVE_STEP_PX)
-	player_move_resolved(player)
-	return true
+	var moved := player.movement_component.turn_step(direction, PlayerActor.TURN_MOVE_STEP_PX)
+	# A combat move is a decision even when a wall rejects the step. Outside
+	# combat, MovementComponent.post_move_step owns the normal turn-distance
+	# accounting and a blocked step costs nothing.
+	if is_combat_for(player):
+		player_move_resolved(player)
+	elif moved and not is_multiplayer_authority() and player._has_active_multiplayer_peer():
+		# The player body is client-owned, so its position is already predicted
+		# locally and replicated through PredictedStateSynchronizer. The shared
+		# arena clock is server-owned; notify it separately without moving the
+		# body a second time on the server.
+		notify_remote_move_step.rpc_id(1, player.actor_id)
+	return moved
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func notify_remote_move_step(actor_id: String) -> void:
+	if not is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id <= 0:
+		return
+	var player := _arena.actor_for_peer(sender_id) as PlayerActor
+	if (
+		player == null
+		or player.actor_id != actor_id
+		or player.is_dead
+		or player.is_downed
+		or player.is_game_over
+		or _level_up_paused()
+		or is_combat_for(player)
+	):
+		return
+	_arena.on_turn_consumed()
 
 
 @rpc("any_peer", "call_local", "reliable")

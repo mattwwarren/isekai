@@ -16,9 +16,8 @@ const STICK_DEAD_ZONE_PX := 18.0
 const STICK_SPRINT_THRESHOLD := 0.78
 const STICK_EDGE_MARGIN_PX := 56.0
 
-## The mobile movement surface is a D-pad in every mode. In combat a press is
-## one 32px turn step; during exploration the same press holds the existing
-## InputMap direction so realtime movement keeps its old simulation path.
+## The mobile movement surface is a D-pad in every mode. Turn-based presses are
+## one 32px board step; realtime launches keep the existing analog stick path.
 const TURN_MOVE_BUTTON_RADIUS_PX := 54.0
 const TURN_MOVE_BUTTON_OFFSET_PX := 82.0
 
@@ -407,7 +406,7 @@ func _begin_touch(index: int, at: Vector2) -> void:
 	var combat := _is_turn_based_combat()
 	var turn_move := _turn_move_at(at)
 	if not turn_move.is_empty():
-		_press_move_button(index, turn_move, combat)
+		_press_move_button(index, turn_move)
 		return
 	if (
 		not combat
@@ -450,7 +449,7 @@ func _end_touch(index: int) -> void:
 	if _turn_move_touches.has(index):
 		var move_action: String = _turn_move_touches[index]
 		_turn_move_touches.erase(index)
-		if not _is_turn_based_combat() and not _turn_move_touches.values().has(move_action):
+		if not _is_turn_based_mode() and not _turn_move_touches.values().has(move_action):
 			Input.action_release(move_action)
 	_social_touches.erase(index)
 	if _aim_pointers.has(index):
@@ -523,13 +522,13 @@ func _turn_move_at(at: Vector2) -> String:
 	return ""
 
 
-func _press_move_button(index: int, action: String, combat: bool) -> void:
+func _press_move_button(index: int, action: String) -> void:
 	var already_held := _turn_move_touches.values().has(action)
 	_turn_move_touches[index] = action
 	var direction: Vector2 = TurnBasedCombat.TURN_MOVE_DIRECTIONS.get(action, Vector2.ZERO)
 	if not direction.is_zero_approx():
 		_last_stick_direction = direction
-	if combat:
+	if _is_turn_based_mode():
 		_press_turn_move(action)
 	elif not already_held:
 		Input.action_press(action)
@@ -649,10 +648,21 @@ func _downed_option_payable(action: String) -> bool:
 
 
 func _can_choose_turn_action() -> bool:
-	if not _is_turn_based_combat() or player == null:
+	if player == null:
 		return false
 	var arena := Arena.containing(player)
-	return arena != null and arena.turn_controller.is_player_turn(player)
+	return (
+		arena != null
+		and arena.turn_controller.enabled
+		and arena.turn_controller.is_player_turn(player)
+	)
+
+
+func _is_turn_based_mode() -> bool:
+	if player == null or not is_instance_valid(player):
+		return false
+	var arena := Arena.containing(player)
+	return arena != null and arena.turn_controller.enabled
 
 
 func _toggle_local_menu(action: String) -> void:

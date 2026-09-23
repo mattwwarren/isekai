@@ -256,8 +256,8 @@ func _play_shiver(profile: FeedbackParams.WillProfile) -> void:
 ## before it does, so at the moment this component was readied `PlayerActor`
 ## had not reached its own `_ready` yet and the camera did not exist.
 ##
-## Drives `offset` rather than `position`, which is where the camera lead lives —
-## the two readings of one frame never write the same property.
+## Drives `offset` rather than `position`, which is the camera's body-follow
+## transform — the two readings of one frame never write the same property.
 ##
 ## Waits the freeze out first, for the reason `_restart_tween` spells out below:
 ## `HitStop` holds the same hit by disabling viewport updates, and a shake played

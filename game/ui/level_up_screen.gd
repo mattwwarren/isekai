@@ -24,6 +24,8 @@ var _buttons: Dictionary = {}
 var _status_label: Label = null
 var _status_override := ""
 var _awaiting_result := false
+var _panel: ColorRect = null
+var _ui_scale := 1.0
 
 
 func _ready() -> void:
@@ -163,6 +165,10 @@ func _unhandled_input(input: InputEvent) -> void:
 func _fit_viewport() -> void:
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
+	_ui_scale = UIScale.factor_for_viewport(size)
+	if _panel != null:
+		_panel.position = UIScale.centered_panel_position(size, PANEL_SIZE, _ui_scale)
+		_panel.scale = Vector2.ONE * _ui_scale
 
 
 func _rebuild() -> void:
@@ -178,29 +184,30 @@ func _rebuild() -> void:
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
 
-	var panel := ColorRect.new()
-	panel.name = "Panel"
-	panel.color = PANEL_COLOR
-	panel.size = PANEL_SIZE
-	panel.position = (size - PANEL_SIZE) * 0.5
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(panel)
+	_panel = ColorRect.new()
+	_panel.name = "Panel"
+	_panel.color = PANEL_COLOR
+	_panel.size = PANEL_SIZE
+	_panel.position = UIScale.centered_panel_position(size, PANEL_SIZE, _ui_scale)
+	_panel.scale = Vector2.ONE * _ui_scale
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_panel)
 
 	var title := _label("Level up", 30)
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 42.0)
 	title.add_theme_color_override("font_color", ACCENT)
-	panel.add_child(title)
+	_panel.add_child(title)
 
 	var explanation := _label(_explanation_text(), 16)
 	explanation.position = Vector2(28.0, 62.0)
 	explanation.size = Vector2(PANEL_SIZE.x - 56.0, 28.0)
-	panel.add_child(explanation)
+	_panel.add_child(explanation)
 
 	_status_label = _label(_status_text(), 13)
 	_status_label.position = Vector2(28.0, 96.0)
 	_status_label.size = Vector2(PANEL_SIZE.x - 56.0, 24.0)
-	panel.add_child(_status_label)
+	_panel.add_child(_status_label)
 
 	# Nothing to click while the request is still out. The explanation above is
 	# the whole panel, and the hint below would be a lie.
@@ -213,17 +220,19 @@ func _rebuild() -> void:
 		var button := Button.new()
 		button.name = "Choice_%s" % id
 		button.text = _choice_text(choice, id)
+		button.clip_text = false
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.position = Vector2(28.0, y)
 		button.size = Vector2(PANEL_SIZE.x - 56.0, 44.0)
 		button.pressed.connect(choose.bind(id))
-		panel.add_child(button)
+		_panel.add_child(button)
 		_buttons[id] = button
 		y += 50.0
 
 	var hint := _label("Press 1–%d or click." % max(1, _buttons.size()), 13)
 	hint.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
 	hint.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
-	panel.add_child(hint)
+	_panel.add_child(hint)
 
 
 func _explanation_text() -> String:
@@ -232,7 +241,7 @@ func _explanation_text() -> String:
 			return "The oracle watched how you fought. Take one of the things it named."
 		Mode.LISTENING:
 			return "The oracle is naming what you have been doing…"
-	return "Your play has changed you. Choose one upgrade to carry into the next fight."
+	return "Fallback upgrade — the oracle offer was unavailable. Choose one for now."
 
 
 ## A canned upgrade states the level it is going to; an oracle candidate has no

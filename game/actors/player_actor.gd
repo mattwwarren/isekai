@@ -7,9 +7,8 @@ extends Actor
 ## synchronizer.
 
 const RECONCILE_EPSILON := 24.0
-## One board-sized step makes WASD a legible movement decision while a hostile
-## is engaged. Outside battle, the existing acceleration/friction movement stays
-## untouched.
+## One board-sized step makes movement a legible decision in the turn-based
+## playground. Realtime launches keep the existing acceleration/friction path.
 const TURN_MOVE_STEP_PX := 32.0
 ## Whose square this is has to be legible at a glance, so the player's fill is
 ## an identity rather than a disposition reading like every other body's.
@@ -152,21 +151,21 @@ func _physics_process(_delta: float) -> void:
 		# placeholder is drawn ground only, with no collision bodies underneath it,
 		# so accepting input in this window sends the body into the void. Keep the
 		# body and its predicted copy still until a real floor owns the position.
-		camera_rig._update_camera_lead()
 		_predicted_position = position
 		return
-	var turn_based_combat := arena != null and arena.turn_controller.is_combat_for(self)
+	var turn_based_mode := arena != null and arena.turn_controller.enabled
+	var turn_based_combat := turn_based_mode and arena.turn_controller.is_combat_for(self)
 	var touch_controls := _touch_controls()
 	var touch_enabled := touch_controls != null
-	if turn_based_combat:
+	if turn_based_mode:
 		if not arena.turn_controller.is_player_turn(self):
 			movement_component.input_direction = Vector2.ZERO
 			movement_component.hard_stop()
 			return
 		# The action panel is the readable turn-based control for keyboard/mouse.
 		# Touch supplies the same main actions plus a named social palette. The
-		# real-time radial is deliberately unavailable in this mode: every combat
-		# decision must be a discrete turn response while the system is settling.
+		# real-time radial is deliberately unavailable in this mode: every movement
+		# and combat decision must be discrete while the system is settling.
 		social_aim.menu_open = false
 		movement_component.input_direction = Vector2.ZERO
 		if not social_aim.menu_open and _poll_turn_move():
@@ -177,7 +176,12 @@ func _physics_process(_delta: float) -> void:
 		# polling while the panel is present prevents a left click on Strike from
 		# resolving once through the button and once through InputMap. Touch mode
 		# hides that panel and deliberately uses this same poll instead.
-		if not touch_enabled and battle_menu != null and battle_menu.is_open():
+		if (
+			turn_based_combat
+			and not touch_enabled
+			and battle_menu != null
+			and battle_menu.is_open()
+		):
 			_predicted_position = position
 			return
 		_update_touch_facing()
@@ -191,7 +195,6 @@ func _physics_process(_delta: float) -> void:
 	if not direction.is_zero_approx():
 		facing_direction = direction.normalized()
 	_update_touch_facing()
-	camera_rig._update_camera_lead()
 	_poll_verbs()
 	_predicted_position = position
 
@@ -251,7 +254,6 @@ func post_move_step() -> void:
 	if not is_local_player():
 		return
 	camera_rig._update_camera_room_framing()
-	camera_rig._update_camera_lead()
 	camera_rig._keep_camera_body_visible()
 
 

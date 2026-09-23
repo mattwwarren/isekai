@@ -2,8 +2,8 @@ class_name PlayerCameraRig
 extends Node
 
 ## Drives the local player's `Camera2D` — attaching it, framing it to the room,
-## leading it in the direction of travel, and cutting it back when a correction
-## would otherwise put the body off screen.
+## keeping it centred on the body, and cutting it back when a correction would
+## otherwise put the body off screen.
 ##
 ## The camera-math lives here too, beside its only consumer, as static functions
 ## and constants: it is pure, it is what `test_local_camera.gd` asserts against,
@@ -17,7 +17,6 @@ extends Node
 ## transform chain and stop following the body. `test_local_camera.gd` pins that
 ## placement directly by reading `client_actor.get_node("Camera2D")`.
 
-const CAMERA_SMOOTHING_SPEED := 60.0
 ## How much of the viewport's width the current room is framed to cover.
 const ROOM_FILL_FRACTION := 0.8
 ## A room-sized camera is useful once rooms become larger than the viewport, but
@@ -27,6 +26,10 @@ const ROOM_FILL_FRACTION := 0.8
 ## far out that a large room becomes unreadable.
 const CAMERA_MIN_ZOOM := 0.75
 const CAMERA_MAX_ZOOM := 1.0
+## Operator playtest scale. Set to 1.0 to return to the normal room framing.
+## This multiplies the bounded room-fit zoom, so every room is exactly twice as
+## large without changing the room geometry or its camera limits.
+const CAMERA_ZOOM_MULTIPLIER := 2.0
 ## Let the camera begin following a doorway before the body crosses the room's
 ## exact edge. The corridor is three tiles wide, so half its width gives the
 ## player room to step through without the room clamp pinning the view behind
@@ -36,28 +39,12 @@ const CAMERA_ROOM_LIMIT_MARGIN_PX := Arena.TILE_PX * 1.5
 ## few pixels of slack covers a physics/network correction between the physics
 ## and rendered frames without making ordinary movement look unsmoothed.
 const CAMERA_BODY_SCREEN_MARGIN_PX := 4.0
-## How far ahead of the body the view sits, as a share of the viewport — so what
-## the player is walking into is on screen before they reach it.
-const CAMERA_LEAD_FACTOR := 0.08
-## The lead vector's own ease, independent of `CAMERA_SMOOTHING_SPEED`'s outer
-## camera-position ease. A facing flip during a strike aim is instant, but the
-## lead it could otherwise put on screen is not — this is what keeps that flip
-## from reading as a jolt while the player is still moving.
-const CAMERA_LEAD_EASE_SECONDS := 0.25
-
 var _camera_room_rect := Rect2()
 ## Instance id of the floor whose camera framing has already been shown. The
 ## player is spawned before the first floor arrives, so the placeholder-to-live
-## handoff needs one explicit smoothing reset; the same applies when a descent
-## replaces the floor root with a new one.
+## handoff needs one explicit recenter; the same applies when a descent replaces
+## the floor root with a new one.
 var _camera_floor_root_id := 0
-## The lead actually written to `Camera2D.position`, eased toward
-## `camera_lead_direction_for_velocity`'s target rather than snapped to it.
-## Independent of `Camera2D.position_smoothing`, which eases the camera's screen
-## position toward this value in turn — two layers so a facing flip mid-lead
-## does not read as a snap even before smoothing gets to it.
-var _lead_vector := Vector2.ZERO
-
 @onready var _player := get_parent() as PlayerActor
 
 
@@ -67,23 +54,19 @@ var _lead_vector := Vector2.ZERO
 func _attach_local_camera() -> void:
 	var camera := Camera2D.new()
 	camera.name = "Camera2D"
-	camera.position_smoothing_enabled = true
-	camera.position_smoothing_speed = CAMERA_SMOOTHING_SPEED
+	# Movement is a discrete turn decision in the shipped playtest. Camera
+	# smoothing and velocity look-ahead add motion that the game state never had.
+	camera.position_smoothing_enabled = false
 	# Room limits may be released or widened by a doorway crossing in the same
-	# physics tick as movement. Smooth the follow target, but apply the limit
-	# change immediately so a stale room edge cannot strand the body off-screen.
+	# physics tick as movement. Apply the limit change immediately so a stale
+	# room edge cannot strand the body off-screen.
 	camera.limit_smoothed = false
 	_player.add_child(camera)
 	# Only ever after the camera is in the tree — a Camera2D cannot make itself
 	# current before it has a viewport to be current in.
 	camera.make_current()
 	_apply_camera_room_framing(camera)
-	# Seed the smoothed camera at its first target. Leaving this at the default
-	# zero makes the first physics tick animate from the player to the look-ahead
-	# position, which looks like the player launches toward a screen corner before
-	# any input has been received.
-	_update_camera_lead(true)
-	camera.reset_smoothing()
+	camera.position = Vector2.ZERO
 	_camera_floor_root_id = _current_floor_root_id()
 	_camera_room_rect = _room_rect_px()
 
@@ -106,11 +89,9 @@ func _update_camera_room_framing() -> void:
 		_camera_floor_root_id = floor_root_id
 	_camera_room_rect = room
 	if floor_handoff or room_transition:
-		# `_attach_local_camera()` seeded the placeholder target. Once the actual
-		# room changes zoom and limits — or a body crosses a room/corridor boundary
-		# — seed that new target too or smoothing makes the player appear to launch
-		# during the handoff.
-		_update_camera_lead(true)
+		# Room changes update zoom and limits immediately. Keep the camera centred
+		# on the body; a room handoff is not a movement animation.
+		camera.position = Vector2.ZERO
 		camera.reset_smoothing()
 
 
@@ -122,7 +103,7 @@ func _keep_camera_body_visible() -> void:
 	# while a Windows viewport is being recreated for a DPI/size change. In that
 	# state Godot renders from the default canvas origin, which is the apparent
 	# bottom-right spawn reported by playtesters. Reclaim it before evaluating
-	# the normal smoothing path.
+	# the normal follow path.
 	if not camera.is_current():
 		camera.make_current()
 		camera.align()
@@ -134,10 +115,10 @@ func _keep_camera_body_visible() -> void:
 	var margin := _player.half_extent() + CAMERA_BODY_SCREEN_MARGIN_PX
 	var safe_half_view := half_view - Vector2.ONE * margin
 	# A large movement step or a network correction can cross the safe edge in
-	# one physics tick. Cut only in that emergency; ordinary movement keeps the
-	# eased follow and the player never spends a rendered frame off-screen.
+	# one physics tick. Cut only in that emergency; ordinary movement follows
+	# the body immediately and the player never spends a rendered frame off-screen.
 	if absf(offset.x) > safe_half_view.x or absf(offset.y) > safe_half_view.y:
-		_update_camera_lead(true)
+		camera.position = Vector2.ZERO
 		camera.make_current()
 		camera.align()
 		camera.reset_smoothing()
@@ -145,8 +126,8 @@ func _keep_camera_body_visible() -> void:
 
 
 ## A containing live room owns both zoom and limits. The placeholder and the
-## corridor sentinel intentionally release limits, and the sentinel leaves
-## zoom untouched so a doorway transition does not cause a visible zoom snap.
+## corridor sentinel intentionally release limits; the sentinel keeps the last
+## live zoom so a doorway transition does not cause a visible zoom snap.
 func _apply_camera_room_framing(camera: Camera2D) -> void:
 	var room := _room_rect_px()
 	if room == Rect2():
@@ -156,7 +137,7 @@ func _apply_camera_room_framing(camera: Camera2D) -> void:
 	var viewport_size := _viewport_size(camera)
 	var viewport_width := viewport_size.x
 	if viewport_width > 0.0:
-		var zoom := bounded_zoom_for_room_width(room.size.x, viewport_width)
+		var zoom := camera_zoom_for_room_width(room.size.x, viewport_width)
 		camera.zoom = Vector2.ONE * zoom
 
 	var arena := Arena.containing(_player)
@@ -211,29 +192,6 @@ func _viewport_size(camera: Camera2D) -> Vector2:
 	return viewport.get_visible_rect().size if viewport != null else Vector2.ZERO
 
 
-## `_lead_vector` is its own eased state, layered underneath the camera's
-## `position_smoothing`: that smoothing eases the rendered screen position
-## toward whatever `camera.position` says, but without this inner ease the
-## *target* itself would still snap the instant `facing_direction` flips (a
-## strike aim) or velocity changes direction. `instant` is for the existing
-## hard-cut sites — floor/room handoff, the emergency recenter, and the initial
-## seed — which must land on the target in the same frame rather than ease
-## into it.
-func _update_camera_lead(instant := false) -> void:
-	var camera := _player.get_node_or_null("Camera2D") as Camera2D
-	if camera == null:
-		return
-	var target := camera_lead_offset(
-		camera_lead_direction_for_velocity(_player.velocity), _viewport_size(camera), camera.zoom
-	)
-	if instant:
-		_lead_vector = target
-	else:
-		var weight := 1.0 - exp(-get_physics_process_delta_time() / CAMERA_LEAD_EASE_SECONDS)
-		_lead_vector = _lead_vector.lerp(target, weight)
-	camera.position = _lead_vector
-
-
 ## The zoom that frames a room `room_width_px` across so it covers
 ## `fill_fraction` of the viewport's width. Godot 4's `Camera2D.zoom` magnifies —
 ## a world span of W draws W * zoom pixels wide — so a larger room resolves to a
@@ -258,28 +216,21 @@ static func bounded_zoom_for_room_width(
 	)
 
 
-## How far off centre the view sits, in world units. The lead is stated as a
-## share of the *viewport*, which is a screen measurement, so it divides by the
-## zoom on the way into world space — otherwise the same constant would read as a
-## different fraction of the screen on every floor size. Per-axis rather than one
-## scalar, so a body moving south leads by a share of the viewport's height.
-static func camera_lead_offset(
-	direction: Vector2, viewport_size: Vector2, zoom: Vector2, lead_factor := CAMERA_LEAD_FACTOR
-) -> Vector2:
-	return direction * viewport_size * lead_factor / zoom
-
-
-## The direction the camera should lead toward. Driven by movement rather than
-## `facing_direction`: facing flips instantly (a strike aim flips it), which
-## would jolt the camera on every aim if the lead followed it, while a
-## stationary player gets no lead at all.
-static func camera_lead_direction_for_velocity(velocity: Vector2) -> Vector2:
-	return Vector2.ZERO if velocity.is_zero_approx() else velocity.normalized()
+## The live zoom is the room-fit zoom multiplied by the operator playtest scale.
+## Keeping the room-fit bounds separate makes the multiplier one obvious switch
+## and leaves the underlying framing rule covered independently.
+static func camera_zoom_for_room_width(
+	room_width_px: float, viewport_width_px: float, fill_fraction := ROOM_FILL_FRACTION
+) -> float:
+	return (
+		bounded_zoom_for_room_width(room_width_px, viewport_width_px, fill_fraction)
+		* CAMERA_ZOOM_MULTIPLIER
+	)
 
 
 ## Camera2D behaves undefinedly when a room's limits are smaller than the
-## visible world. Small entry rooms still use the normal exploration zoom, so
-## give their limits a viewport-sized envelope on each side of the room. This
+## visible world. Small entry rooms still use the configured exploration zoom,
+## so give their limits a viewport-sized envelope on each side of the room. This
 ## keeps the room visible while still letting the camera follow a player to a
 ## wall; an envelope centred on the room would pin the camera there and make a
 ## corner walk look like the player left the floor.

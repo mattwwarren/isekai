@@ -187,13 +187,13 @@ model_calls_total = Counter(
     ["outcome"],
 )
 
-# Buckets run to a minute because ORACLE_MODEL_TIMEOUT_S defaults to 60: a
-# histogram whose last bucket sat below the timeout could not show the
-# difference between slow and given up on.
+# Buckets run to the live model timeout because a histogram whose last bucket
+# sat below the timeout could not show the difference between slow and given
+# up on.
 model_call_latency_seconds = Histogram(
     "model_call_latency_seconds",
     "Invention model call latency in seconds",
-    buckets=[0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0],
+    buckets=[0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0],
 )
 
 # No labels: this is a fault condition, not a business dimension, so nothing

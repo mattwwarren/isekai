@@ -69,7 +69,12 @@ class Settings(BaseSettings):
     # address is a wrong answer that looks like a working one.
     oracle_model_base_url: str | None = Field(default=None, alias="ORACLE_MODEL_BASE_URL")
     oracle_model_name: str = Field(default="qwen3.8-27b", alias="ORACLE_MODEL_NAME")
-    oracle_model_timeout_s: float = Field(default=60.0, gt=0, alias="ORACLE_MODEL_TIMEOUT_S")
+    oracle_model_timeout_s: float = Field(
+        default=300.0,
+        gt=0,
+        alias="ORACLE_MODEL_TIMEOUT_S",
+        description="Seconds each live model completion may run before retrying",
+    )
     oracle_model_temperature: float = Field(default=0.7, ge=0, alias="ORACLE_MODEL_TEMPERATURE")
     oracle_demo_mode: bool = Field(
         default=False,
