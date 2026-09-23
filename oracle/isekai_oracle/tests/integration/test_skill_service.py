@@ -13,6 +13,7 @@ inconsistent would let one fire silently undo a whole floor's decay debt.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Iterable
@@ -55,6 +56,7 @@ DECAY_LOG = "skill_decay_applied"
 RESET_LOG = "skill_decay_reset"
 SACRIFICE_LOG = "skill_sacrifice_applied"
 SACRIFICE_UNKNOWN_LOG = "panel_sacrifice_unknown_skill"
+SACRIFICE_REPLAYED_LOG = "panel_sacrifice_replayed"
 EVOLVE_LOG = "skill_evolution_enqueued"
 
 
@@ -593,7 +595,7 @@ class TestApplyPanelSacrifice:
         skill = await grant_skill("player:sacrifice-lowers", proficiency=50.0)
 
         await skill_service.apply_panel_sacrifice(
-            session, actor="player:sacrifice-lowers", skill_id=skill.id, amount=5.0
+            session, actor="player:sacrifice-lowers", skill_id=skill.id, amount=5.0, replay_key="replay:lowers:1"
         )
 
         assert (await _reload(session, skill)).proficiency == pytest.approx(45.0)
@@ -605,7 +607,7 @@ class TestApplyPanelSacrifice:
         skill = await grant_skill("player:sacrifice-floor", proficiency=3.0)
 
         await skill_service.apply_panel_sacrifice(
-            session, actor="player:sacrifice-floor", skill_id=skill.id, amount=10.0
+            session, actor="player:sacrifice-floor", skill_id=skill.id, amount=10.0, replay_key="replay:floor:1"
         )
 
         assert (await _reload(session, skill)).proficiency == pytest.approx(0.0)
@@ -622,7 +624,7 @@ class TestApplyPanelSacrifice:
         )
 
         await skill_service.apply_panel_sacrifice(
-            session, actor="player:sacrifice-pair", skill_id=skill.id, amount=10.0
+            session, actor="player:sacrifice-pair", skill_id=skill.id, amount=10.0, replay_key="replay:pair:1"
         )
 
         sacrificed = await _reload(session, skill)
@@ -638,7 +640,7 @@ class TestApplyPanelSacrifice:
         )
 
         await skill_service.apply_panel_sacrifice(
-            session, actor="player:sacrifice-sleeps", skill_id=skill.id, amount=10.0
+            session, actor="player:sacrifice-sleeps", skill_id=skill.id, amount=10.0, replay_key="replay:sleeps:1"
         )
 
         sacrificed = await _reload(session, skill)
@@ -653,7 +655,11 @@ class TestApplyPanelSacrifice:
 
         with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
             await skill_service.apply_panel_sacrifice(
-                session, actor="player:sacrifice-stranger", skill_id="skill:does-not-exist", amount=5.0
+                session,
+                actor="player:sacrifice-stranger",
+                skill_id="skill:does-not-exist",
+                amount=5.0,
+                replay_key="replay:stranger:1",
             )
 
         assert (await _reload(session, theirs)).proficiency == pytest.approx(50.0)
@@ -671,7 +677,11 @@ class TestApplyPanelSacrifice:
         queue = stream_service.subscribe("player:sacrifice-broadcast")
 
         await skill_service.apply_panel_sacrifice(
-            session, actor="player:sacrifice-broadcast", skill_id=skill.id, amount=5.0
+            session,
+            actor="player:sacrifice-broadcast",
+            skill_id=skill.id,
+            amount=5.0,
+            replay_key="replay:broadcast:1",
         )
 
         event, payload = queue.get_nowait()
@@ -686,7 +696,7 @@ class TestApplyPanelSacrifice:
 
         with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
             await skill_service.apply_panel_sacrifice(
-                session, actor="player:sacrifice-log", skill_id=skill.id, amount=5.0
+                session, actor="player:sacrifice-log", skill_id=skill.id, amount=5.0, replay_key="replay:log:1"
             )
 
         applied = next(record for record in records if record.getMessage() == SACRIFICE_LOG)
@@ -694,6 +704,69 @@ class TestApplyPanelSacrifice:
         assert logged_text(applied, "skill_id") == skill.id
         assert logged_number(applied, "amount") == pytest.approx(5.0)
         assert logged_number(applied, "proficiency") == pytest.approx(45.0)
+
+    @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_with_the_same_replay_key_twice_drains_once(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """The link is at-least-once: a redelivered frame (same seq, e.g. resent
+        after a reconnect) must not drain the skill a second time."""
+        skill = await grant_skill("player:sacrifice-replay", proficiency=50.0)
+
+        for _ in range(2):
+            await skill_service.apply_panel_sacrifice(
+                session,
+                actor="player:sacrifice-replay",
+                skill_id=skill.id,
+                amount=5.0,
+                replay_key="replay:same-key:1",
+            )
+
+        assert (await _reload(session, skill)).proficiency == pytest.approx(45.0)
+
+    @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_with_the_same_replay_key_twice_logs_the_replay_and_broadcasts_once(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        skill = await grant_skill("player:sacrifice-replay-log", proficiency=50.0)
+        skill_id = skill.id
+        queue = stream_service.subscribe("player:sacrifice-replay-log")
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            for _ in range(2):
+                await skill_service.apply_panel_sacrifice(
+                    session,
+                    actor="player:sacrifice-replay-log",
+                    skill_id=skill_id,
+                    amount=5.0,
+                    replay_key="replay:same-key:2",
+                )
+
+        replayed = next(record for record in records if record.getMessage() == SACRIFICE_REPLAYED_LOG)
+        assert logged_text(replayed, "actor") == "player:sacrifice-replay-log"
+        assert logged_text(replayed, "skill_id") == skill_id
+        assert logged_text(replayed, "replay_key") == "replay:same-key:2"
+
+        queue.get_nowait()
+        with pytest.raises(asyncio.QueueEmpty):
+            queue.get_nowait()
+
+    @pytest.mark.asyncio
+    async def test_apply_panel_sacrifice_with_different_replay_keys_drains_each_time(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """Two distinct real payments for the same option, in the same downing,
+        each carry their own `seq` and must both apply."""
+        skill = await grant_skill("player:sacrifice-distinct", proficiency=50.0)
+
+        await skill_service.apply_panel_sacrifice(
+            session, actor="player:sacrifice-distinct", skill_id=skill.id, amount=5.0, replay_key="replay:distinct:1"
+        )
+        await skill_service.apply_panel_sacrifice(
+            session, actor="player:sacrifice-distinct", skill_id=skill.id, amount=5.0, replay_key="replay:distinct:2"
+        )
+
+        assert (await _reload(session, skill)).proficiency == pytest.approx(40.0)
 
 
 class TestResetDecay:

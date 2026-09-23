@@ -646,7 +646,10 @@ class TestDownedFrames:
     paid for with a skill is not (RFC 0007 A1, D-SACRIFICE): it is applied via
     ``skill_service.apply_panel_sacrifice`` before the ack, which is what the
     log line is asserted field by field rather than by substring for -- the
-    other payers still change nothing.
+    other payers still change nothing. The at-least-once link can redeliver the
+    same frame (a resend after a reconnect); the sacrifice is keyed on the
+    frame's own ``seq`` so a redelivery drains the skill once, not once per
+    delivery.
     """
 
     NUMERIC_FIELDS: ClassVar[set[str]] = {"floor", "hp_max", "cost", "exhaustion_cleared", "exhaustion_residue"}
@@ -757,6 +760,43 @@ class TestDownedFrames:
             select(GrantedSkill).where(col(GrantedSkill.id) == "skill:untouched-by-struggle")
         )
         assert result.scalar_one().proficiency == pytest.approx(50.0)
+
+    async def test_a_replayed_panel_resolved_frame_drains_the_skill_once_even_across_a_reconnect(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:1", id="skill:answering-step", proficiency=50.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        # A reconnect: a fresh socket, but the game resends the same seq it
+        # never saw acked from its own side of the drop.
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        session.expire_all()
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:answering-step"))
+        assert result.scalar_one().proficiency == pytest.approx(45.0)
+
+    async def test_two_distinct_panel_resolved_payments_for_the_same_skill_both_drain(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:1", id="skill:answering-step", proficiency=50.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 2))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        session.expire_all()
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:answering-step"))
+        assert result.scalar_one().proficiency == pytest.approx(40.0)
 
     async def test_a_panel_resolved_naming_a_skill_the_actor_does_not_hold_is_acked_and_changes_nothing(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession
