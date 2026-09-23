@@ -56,7 +56,6 @@ from isekai_oracle.domain.skill_progress import (
 from isekai_oracle.domain.vitals import vitals_decay_amount
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.actor_progress import ActorProgress
-from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.motifs.engine import SkillFire
@@ -185,24 +184,6 @@ async def _lock_actor_progress(session: AsyncSession, actor: str) -> ActorProgre
     )
     row: ActorProgress = result.scalar_one()
     return row
-
-
-async def _claim_replay(session: AsyncSession, replay_key: str) -> bool:
-    """Claim ``replay_key`` in the shared ingest ledger, or report someone already has.
-
-    The same ``INSERT ... ON CONFLICT DO NOTHING RETURNING`` shape
-    ``credit_service._claim_events`` uses to claim an ``Event.id`` -- reused here
-    for a link frame's own ``seq``, the closest thing a report frame has to an id
-    of its own, under a ``"panel_resolved:"`` key prefix the caller supplies so
-    the two domains' keys cannot collide in the shared table.
-    """
-    result = await session.execute(
-        pg_insert(IngestedEvent)
-        .values(event_id=replay_key)
-        .on_conflict_do_nothing(index_elements=["event_id"])
-        .returning(col(IngestedEvent.event_id))
-    )
-    return result.scalar_one_or_none() is not None
 
 
 def _apply_proficiency_loss(row: GrantedSkill, amount: float) -> None:
@@ -439,14 +420,18 @@ async def apply_panel_sacrifice(
 
     The link is at-least-once (``game/net/oracle_link.gd``'s reconnect resend),
     so the same ``panel_resolved`` frame can reach the oracle twice for one real
-    payment. ``replay_key`` -- the frame's own ``seq``, scoped to its world by
-    the caller, per ``contract/link_message.py``'s guarantee that a ``seq``
-    never repeats or restarts within its stream, reconnect included -- is
-    claimed in the ingest ledger (``_claim_replay``) before any row is touched;
-    a second claim of the same key is dropped as a replay rather than applied
+    payment. ``replay_key`` -- built by the caller from the frame's own content
+    (world, actor, floor, option, ``t_ms`` and ``seq``; ``link.py`` has the
+    exact shape) rather than ``seq`` alone, because a game process restart
+    resets its in-memory ``seq`` counter to 1 (``game/net/link_buffer.gd``), so
+    ``seq`` by itself can collide with an earlier, unrelated payment -- is
+    claimed via ``credit_service._claim_events``, the same
+    ``INSERT ... ON CONFLICT DO NOTHING RETURNING`` ledger claim
+    ``credit_fires``'s own ingest path uses, before any row is touched; a
+    second claim of the same key is dropped as a replay rather than applied
     twice. A body paying for the same option more than once in one downing
-    still drains every time, because each real payment carries its own ``seq``
-    and so its own key.
+    still drains every time, because each real payment carries its own
+    ``t_ms``/``seq`` pair and so its own key.
 
     A ``skill_id`` the actor does not hold is a claim the oracle cannot honour
     -- logged and dropped rather than raised, the same way
@@ -454,8 +439,14 @@ async def apply_panel_sacrifice(
     the frame already passed contract validation, so this is a disagreement
     about world state, not a malformed frame, and ``link.py``'s own rule is
     that dropping a frame costs the connection nothing while closing it would.
+
+    A skill pays what it has left, not what was asked (RFC 0007 review #3): the
+    broadcast and log both report the proficiency actually removed after
+    ``_apply_proficiency_loss``'s clamp, which is only less than ``amount``
+    when the skill did not have enough left to pay the full cost.
     """
-    if not await _claim_replay(session, replay_key):
+    claimed = await credit_service._claim_events(session, {replay_key})
+    if not claimed[replay_key]:
         await session.rollback()
         LOGGER.info(
             "panel_sacrifice_replayed",
@@ -473,11 +464,15 @@ async def apply_panel_sacrifice(
         )
         return
 
+    proficiency_before = row.proficiency
     _apply_proficiency_loss(row, amount)
+    actual_loss = proficiency_before - row.proficiency
     await session.commit()
 
     stream_service.broadcast(
-        actor, "decay", DecayDistribution(actor=actor, distribution={skill_id: amount}).model_dump(mode="json")
+        actor,
+        "decay",
+        DecayDistribution(actor=actor, distribution={skill_id: actual_loss}).model_dump(mode="json"),
     )
 
     LOGGER.info(
@@ -486,7 +481,7 @@ async def apply_panel_sacrifice(
             **get_logging_context(),
             "actor": actor,
             "skill_id": skill_id,
-            "amount": amount,
+            "amount": actual_loss,
             "proficiency": row.proficiency,
         },
     )
