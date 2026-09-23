@@ -1,4 +1,4 @@
-"""Skill proficiency, dormancy, evolution and selective decay against real Postgres (A6).
+"""Skill proficiency, dormancy, evolution, sacrifice and death against real Postgres (A6, RFC 0007).
 
 The math lives in ``domain/skill_progress`` and is pinned by
 ``tests/unit/domain/test_skill_progress``; what is asserted here is everything

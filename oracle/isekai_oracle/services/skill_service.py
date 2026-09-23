@@ -1,4 +1,4 @@
-"""Granted-skill proficiency, dormancy, evolution and selective decay (RFC 0001 A6).
+"""Granted-skill proficiency, dormancy, evolution, sacrifice and death (RFC 0001 A6, RFC 0007).
 
 The math lives in :mod:`isekai_oracle.domain.skill_progress`; this module owns
 only the row locks, the ordering, the writes, and what happens after the commit.
