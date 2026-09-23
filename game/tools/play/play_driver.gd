@@ -84,6 +84,28 @@ const _DEATH_TAIL_FRAMES := (
 const _KILL_TAIL_FRAMES := (
 	GameOverFlow.NPC_DEATH_FADE_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
 )
+## Frame-offsets from `_death_frame`, once opted in: press then release each
+## downed-panel option so a scripted capture can drive aggress, escape and
+## call out the same way it already drives the battle panel -- no existing
+## scripted surface reaches them (`full_run_bot.gd`'s bot policy is
+## hard-coded to struggle alone; #300). STRUGGLE is scheduled LAST, not in
+## `DownedResolver.OPTIONS` contract order: `struggle_chance` defaults to
+## 0.35 (`downed_panel_params.gd:27`) and a landed STRUGGLE ends the downed
+## state (`downed_resolver.gd:83`), which would close the panel and skip
+## every later scheduled press ~35% of the time.
+const _DOWNED_OPTION_SCHEDULE := {
+	10: ["aggress", true],
+	12: ["aggress", false],
+	30: ["escape", true],
+	32: ["escape", false],
+	50: ["call_out", true],
+	52: ["call_out", false],
+	70: ["struggle", true],
+	72: ["struggle", false],
+}
+## The schedule's own last offset above, kept as its own constant so
+## `_report_frame()` can add it without a non-constant dict-max expression.
+const _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES := 72
 
 var _frame: int = 0
 ## Frame to kill the local player on, or -1. Opt-in through a user argument so
@@ -111,6 +133,13 @@ func _process(_delta: float) -> void:
 		dispatch_action(name, bool(action[1]))
 	if _frame == _death_frame:
 		_kill_player()
+	if _death_frame >= 0:
+		var since := _frame - _death_frame
+		if _DOWNED_OPTION_SCHEDULE.has(since):
+			var panel := _downed_panel()
+			if panel != null and panel.is_open():
+				var action: Array = _DOWNED_OPTION_SCHEDULE[since]
+				dispatch_action(action[0], bool(action[1]))
 	if _frame == _kill_enemy_frame:
 		_kill_enemy()
 	if _frame == _report_frame():
@@ -120,7 +149,10 @@ func _process(_delta: float) -> void:
 
 func _report_frame() -> int:
 	if _death_frame >= 0:
-		return _death_frame + _DEATH_TAIL_FRAMES
+		# The tail now starts after the scripted downed-option schedule
+		# finishes, not at the down itself -- otherwise a slower ceiling
+		# drain can be cut short mid-schedule (#300).
+		return _death_frame + _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES + _DEATH_TAIL_FRAMES
 	if _kill_enemy_frame >= 0:
 		return _kill_enemy_frame + _KILL_TAIL_FRAMES
 	return _REPORT_FRAME
@@ -130,6 +162,10 @@ func _report_frame() -> int:
 ## Real-time input remains an Input action; an open turn panel receives the
 ## physical key event that its `_unhandled_input` handler documents.
 func dispatch_action(action: String, pressed: bool) -> void:
+	var panel := _downed_panel()
+	if panel != null and panel.is_open() and DownedResolver.is_option(action):
+		Input.parse_input_event(downed_panel_event_for(action, pressed))
+		return
 	var menu := _battle_action_menu()
 	var key := menu_key_for(action, menu != null and menu.is_talk_open())
 	if menu != null and menu.is_open() and key != KEY_NONE:
@@ -146,6 +182,11 @@ func _battle_action_menu() -> BattleActionMenu:
 	return null if menus.is_empty() else menus[0] as BattleActionMenu
 
 
+func _downed_panel() -> DownedPanel:
+	var panels := get_tree().root.find_children("*", "DownedPanel", true, false)
+	return null if panels.is_empty() else panels[0] as DownedPanel
+
+
 static func menu_key_for(action: String, social_open := false) -> int:
 	if social_open:
 		return int(_SOCIAL_MENU_DIRECTION_KEYS.get(action, KEY_NONE))
@@ -154,6 +195,15 @@ static func menu_key_for(action: String, social_open := false) -> int:
 
 static func menu_event_for(action: String, pressed: bool, social_open := false) -> InputEventKey:
 	return _key_event(menu_key_for(action, social_open), pressed)
+
+
+static func downed_panel_key_for(option: String) -> int:
+	var index := DownedResolver.OPTIONS.find(option)
+	return KEY_NONE if index < 0 else KEY_1 + index
+
+
+static func downed_panel_event_for(option: String, pressed: bool) -> InputEventKey:
+	return _key_event(downed_panel_key_for(option), pressed)
 
 
 static func _key_event(key: int, pressed: bool) -> InputEventKey:
@@ -167,14 +217,19 @@ static func _key_event(key: int, pressed: bool) -> InputEventKey:
 
 ## Straight through `take_damage`, not `GameOverFlow.handle_death`, so the capture
 ## records the same chain a real killing blow takes -- the HP bar emptying
-## included.
+## included. Also credits `ExhaustionComponent` the same way a landed strike
+## does (`verb_controller.gd`'s `take_damage` / `credit_damage` pairing), so a
+## scripted `--death-frame=` capture now also shows the exhaustion tell (#300,
+## B5) instead of skipping it by calling `take_damage` alone.
 func _kill_player() -> void:
 	var found := get_tree().root.find_children("*", "PlayerActor", true, false)
 	if found.is_empty():
 		push_warning("play: no PlayerActor to kill at frame %d" % _frame)
 		return
 	var player: PlayerActor = found[0]
-	player.take_damage(player.hp_max * 2.0, "play:driver")
+	var amount := player.hp_max * 2.0
+	player.take_damage(amount, "play:driver")
+	player.exhaustion_component.credit_damage(amount, player.hp_max)
 
 
 ## The same real chain against the first hollow on the floor: HP feedback,

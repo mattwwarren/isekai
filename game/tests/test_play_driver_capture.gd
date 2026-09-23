@@ -52,7 +52,11 @@ func test_report_frame_covers_the_full_downed_option_schedule() -> void:
 	driver._death_frame = 5
 
 	assert_int(driver._report_frame()).is_equal(
-		5 + PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE_SPAN_FRAMES + PLAY_DRIVER_SCRIPT._DEATH_TAIL_FRAMES
+		(
+			5
+			+ PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE_SPAN_FRAMES
+			+ PLAY_DRIVER_SCRIPT._DEATH_TAIL_FRAMES
+		)
 	)
 
 
