@@ -154,41 +154,21 @@ func _physics_process(_delta: float) -> void:
 		_predicted_position = position
 		return
 	var turn_based_mode := arena != null and arena.turn_controller.enabled
+	# D-SOCIAL: for the break's duration the body is the break's, not the
+	# player's, so no key and no panel reaches it. Gated on the replicated state
+	# alone — the deadline is the authority's to judge (`is_will_broken`), and
+	# `VerbController._tick_break_expiry` clears this string when it passes.
+	if not will_break_state.is_empty():
+		_tick_break_state()
+		_predicted_position = position
+		return
 	var turn_based_combat := turn_based_mode and arena.turn_controller.is_combat_for(self)
 	var touch_controls := _touch_controls()
 	var touch_enabled := touch_controls != null
 	if turn_based_combat:
 		arena.turn_controller._begin_or_join_battle(self)
 	if turn_based_mode:
-		if not arena.turn_controller.is_player_turn(self):
-			movement_component.input_direction = Vector2.ZERO
-			movement_component.hard_stop()
-			return
-		# The action panel is the readable turn-based control for keyboard/mouse.
-		# Touch supplies the same main actions plus a named social palette. The
-		# real-time radial is deliberately unavailable in this mode: every movement
-		# and combat decision must be discrete while the system is settling.
-		social_aim.menu_open = false
-		movement_component.input_direction = Vector2.ZERO
-		if not social_aim.menu_open and _poll_turn_move():
-			_predicted_position = position
-			return
-		var battle_menu := screens.battle_action_menu()
-		# The visible buttons own their mouse/key actions. Skipping the low-level
-		# polling while the panel is present prevents a left click on Strike from
-		# resolving once through the button and once through InputMap. Touch mode
-		# hides that panel and deliberately uses this same poll instead.
-		if (
-			turn_based_combat
-			and not touch_enabled
-			and battle_menu != null
-			and battle_menu.is_open()
-		):
-			_predicted_position = position
-			return
-		_update_touch_facing()
-		_poll_verbs(true)
-		_predicted_position = position
+		_poll_turn_based(arena, turn_based_combat, touch_enabled)
 		return
 	_turn_move_held = false
 	social_aim.menu_open = social_aim.is_menu_held()
@@ -198,6 +178,35 @@ func _physics_process(_delta: float) -> void:
 		facing_direction = direction.normalized()
 	_update_touch_facing()
 	_poll_verbs()
+	_predicted_position = position
+
+
+## The owning peer's input while the turn clock is on: nothing off this body's
+## own turn, then one board step or one panel verb.
+func _poll_turn_based(arena: Arena, turn_based_combat: bool, touch_enabled: bool) -> void:
+	if not arena.turn_controller.is_player_turn(self):
+		movement_component.input_direction = Vector2.ZERO
+		movement_component.hard_stop()
+		return
+	# The action panel is the readable turn-based control for keyboard/mouse.
+	# Touch supplies the same main actions plus a named social palette. The
+	# real-time radial is deliberately unavailable in this mode: every movement
+	# and combat decision must be discrete while the system is settling.
+	social_aim.menu_open = false
+	movement_component.input_direction = Vector2.ZERO
+	if not social_aim.menu_open and _poll_turn_move():
+		_predicted_position = position
+		return
+	var battle_menu := screens.battle_action_menu()
+	# The visible buttons own their mouse/key actions. Skipping the low-level
+	# polling while the panel is present prevents a left click on Strike from
+	# resolving once through the button and once through InputMap. Touch mode
+	# hides that panel and deliberately uses this same poll instead.
+	if turn_based_combat and not touch_enabled and battle_menu != null and battle_menu.is_open():
+		_predicted_position = position
+		return
+	_update_touch_facing()
+	_poll_verbs(true)
 	_predicted_position = position
 
 
@@ -548,6 +557,90 @@ func _poll_turn_move() -> bool:
 	if arena != null:
 		arena.turn_controller.request_player_move_step(self, direction)
 	return true
+
+
+## What a broken player's body does with the break, dispatched the way
+## `EnemySquare._tick_break_state` dispatches a square's. Every state with
+## nowhere to go holds still and gives its turn up.
+func _tick_break_state() -> void:
+	match will_break_state:
+		SocialParams.FLEE_STATE, SocialParams.EXTRACT_STATE:
+			_break_step_toward_or_away(_attention_target(), true)
+		SocialParams.FOLLOW_STATE:
+			_tick_following()
+		SocialParams.BETRAY_STATE:
+			_tick_betrayal()
+		_:
+			movement_component.input_direction = Vector2.ZERO
+			movement_component.hard_stop()
+			_pass_broken_turn()
+
+
+## One move toward (or, fleeing, away from) `target`. Real time walks the way a
+## square does; turn-based play takes one board step through the same request a
+## movement key makes (D-INPUT), and only on this body's own turn (D-TURN).
+func _break_step_toward_or_away(target: Actor, flee: bool) -> void:
+	if target == null:
+		movement_component.input_direction = Vector2.ZERO
+		movement_component.hard_stop()
+		_pass_broken_turn()
+		return
+	var arena := Arena.containing(self)
+	var turn_based_mode := arena != null and arena.turn_controller.enabled
+	if not turn_based_mode:
+		if flee:
+			_flee_from(target)
+		else:
+			_approach(target)
+		return
+	movement_component.input_direction = Vector2.ZERO
+	movement_component.hard_stop()
+	if not arena.turn_controller.is_player_turn(self):
+		return
+	var toward := (target.global_position - global_position).normalized()
+	arena.turn_controller.request_player_move_step(self, -toward if flee else toward)
+
+
+func _tick_following() -> void:
+	var target := _attention_target()
+	if (
+		target == null
+		or edge_distance_to(target) <= verb_controller.social_params.follow_distance_px
+	):
+		movement_component.input_direction = Vector2.ZERO
+		movement_component.hard_stop()
+		_pass_broken_turn()
+		return
+	_break_step_toward_or_away(target, false)
+
+
+## Walks at the body it was turned on and swings once in reach, through the same
+## request a strike press makes — the authority still gates it (D-AUTH). A
+## landed or refused swing is the turn's decision, so it needs no pass.
+func _tick_betrayal() -> void:
+	var target := _attention_target()
+	if target == null:
+		movement_component.input_direction = Vector2.ZERO
+		movement_component.hard_stop()
+		_pass_broken_turn()
+		return
+	if edge_distance_to(target) <= verb_controller.modified_spec("strike").range:
+		request_battle_action("strike", target)
+		return
+	_break_step_toward_or_away(target, false)
+
+
+## A broken turn with nowhere to go is passed, not held open, or it would stall
+## the shared queue (D-ORDER). A no-op outside a turn-based fight.
+func _pass_broken_turn() -> void:
+	var arena := Arena.containing(self)
+	var turn_based_combat := (
+		arena != null
+		and arena.turn_controller.enabled
+		and arena.turn_controller.is_combat_for(self)
+	)
+	if turn_based_combat and arena.turn_controller.is_player_turn(self):
+		arena.turn_controller.pass_player_turn(self)
 
 
 func request_battle_action(verb: String, target: Actor = null) -> void:
