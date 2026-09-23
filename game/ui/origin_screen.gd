@@ -33,6 +33,7 @@ var _status_override := ""
 var _awaiting_result := false
 var _backdrop: ColorRect = null
 var _panel: ColorRect = null
+var _ui_scale := 1.0
 
 
 func _ready() -> void:
@@ -175,10 +176,12 @@ func _unhandled_input(input: InputEvent) -> void:
 func _fit_viewport() -> void:
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
+	_ui_scale = UIScale.factor_for_viewport(size)
 	if _backdrop != null:
 		_backdrop.size = size
 	if _panel != null:
-		_panel.position = (size - PANEL_SIZE) * 0.5
+		_panel.position = UIScale.centered_panel_position(size, PANEL_SIZE, _ui_scale)
+		_panel.scale = Vector2.ONE * _ui_scale
 
 
 func _rebuild() -> void:
@@ -199,7 +202,8 @@ func _rebuild() -> void:
 	panel.name = "Panel"
 	panel.color = PANEL_COLOR
 	panel.size = PANEL_SIZE
-	panel.position = (size - PANEL_SIZE) * 0.5
+	panel.position = UIScale.centered_panel_position(size, PANEL_SIZE, _ui_scale)
+	panel.scale = Vector2.ONE * _ui_scale
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(panel)
 	_panel = panel
@@ -226,7 +230,8 @@ func _rebuild() -> void:
 		var button := Button.new()
 		button.name = "Choice_%s" % id.replace(":", "_")
 		button.text = "%s  —  %s" % [choice.get("name", id), choice.get("flavor", "")]
-		button.clip_text = true
+		button.clip_text = false
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.position = Vector2(28.0, y)
 		button.size = Vector2(PANEL_SIZE.x - 56.0, ROW_HEIGHT)
 		button.pressed.connect(choose.bind(id))

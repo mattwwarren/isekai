@@ -318,7 +318,9 @@ godot --path game -- --connect=<your machine's address>
 For the current playtest camera, `game/actors/player_camera_rig.gd` exposes a
 single `CAMERA_ZOOM_MULTIPLIER` constant (currently `2.0`). Movement follows
 the player immediately, with no velocity lead or smoothing; the multiplier
-changes the world view while HUD and touch controls remain screen-sized.
+changes the world view while HUD and touch controls remain screen-sized. Fixed
+origin and level-up decision cards scale up to `2.0x` on wide phone viewports
+so their generated text remains readable.
 
 ## Run the loop test
 
