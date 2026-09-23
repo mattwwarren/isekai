@@ -292,6 +292,19 @@ func request_downed_action(option: String) -> void:
 		arena.turn_controller.request_downed_action(actor_id, option)
 
 
+## Spends this body's turn answering `target`'s open call-out (D-ORDER). The
+## action panel and the touch surface both ask here, and the authority decides
+## (D-INPUT, D-AUTH), the same split as `request_downed_action`.
+func request_answer_call_out(target: PlayerActor) -> void:
+	var arena := Arena.containing(self)
+	if arena == null or target == null:
+		return
+	if _has_active_multiplayer_peer():
+		arena.turn_controller.request_answer_call_out.rpc_id(1, actor_id, target.actor_id)
+	else:
+		arena.turn_controller.request_answer_call_out(actor_id, target.actor_id)
+
+
 ## Oracle-owned growth landing on this body's three maximums (D-VITALS, RFC 0004
 ## B2). A vitals frame states an absolute bonus over whatever the oracle has
 ## grown so far, but only the change since the last frame this body applied is

@@ -58,6 +58,10 @@ const COMBAT_BUTTON_ACTIONS := [
 ## A downed body's whole touch surface: the four panel options in the panel's own
 ## order, so button N and number key N are the same option (D-INPUT).
 const DOWNED_BUTTON_ACTIONS := DownedResolver.OPTIONS
+## The action panel's Answer button on the touch surface (D-INPUT): spends the
+## turn standing up a downed ally whose call-out is open (D-ORDER). Appended to
+## the combat buttons only while there is one to answer.
+const ANSWER_ACTION := BattleActionMenu.ANSWER_ACTION
 const TURN_MOVE_ACTIONS := ["move_up", "move_left", "move_right", "move_down"]
 const TURN_MOVE_LABELS := {
 	"move_up": "↑",
@@ -81,6 +85,7 @@ const BUTTON_LABELS := {
 	"aggress": "aggress",
 	"escape": "escape",
 	"call_out": "call out",
+	ANSWER_ACTION: "answer",
 }
 const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
 const STICK_ACTIONS := ["move_up", "move_down", "move_left", "move_right", "sprint"]
@@ -244,7 +249,11 @@ func visible_button_actions() -> Array[String]:
 	if _is_downed():
 		return DOWNED_BUTTON_ACTIONS.duplicate()
 	if _is_turn_based_combat():
-		return COMBAT_BUTTON_ACTIONS.duplicate()
+		var actions: Array[String] = []
+		actions.assign(COMBAT_BUTTON_ACTIONS)
+		if _answer_target() != null:
+			actions.append(ANSWER_ACTION)
+		return actions
 	return button_actions()
 
 
@@ -548,6 +557,9 @@ func _press_button(index: int, action: String) -> void:
 	if DOWNED_BUTTON_ACTIONS.has(action):
 		_submit_downed_action(action)
 		return
+	if action == ANSWER_ACTION:
+		_submit_answer_call_out()
+		return
 	if action == "social_menu" and _is_turn_based_combat():
 		_social_menu_open = not _social_menu_open
 		_set_turn_feedback("SOCIAL ACTIONS" if _social_menu_open else "")
@@ -609,6 +621,28 @@ func _submit_downed_action(action: String) -> void:
 	_set_turn_feedback(String(BUTTON_LABELS.get(action, action)).to_upper())
 	player.request_downed_action(action)
 	queue_redraw()
+
+
+## Answers the open call-out the action panel's Answer button would, through the
+## same `PlayerActor` request (D-INPUT), for the same edge-loss reason as
+## `_submit_turn_action`.
+func _submit_answer_call_out() -> void:
+	if not _can_choose_turn_action() or player == null:
+		return
+	var target := _answer_target()
+	if target == null:
+		return
+	_social_menu_open = false
+	_set_turn_feedback(String(BUTTON_LABELS[ANSWER_ACTION]).to_upper())
+	player.request_answer_call_out(target)
+	queue_redraw()
+
+
+func _answer_target() -> PlayerActor:
+	if player == null or not is_instance_valid(player):
+		return null
+	var arena := Arena.containing(player)
+	return null if arena == null else arena.turn_controller.call_out_awaiting_answer(player)
 
 
 func _press_turn_move(action: String) -> void:

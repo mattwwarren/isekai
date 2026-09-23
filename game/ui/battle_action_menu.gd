@@ -9,7 +9,8 @@ extends Control
 ## presents the current decision and forwards a click/key to that same path, so
 ## the menu cannot create a second authority for combat.
 
-const PANEL_SIZE := Vector2(760.0, 132.0)
+## Wide enough for the main row plus the Answer button when a call-out is open.
+const PANEL_SIZE := Vector2(880.0, 132.0)
 const PANEL_MARGIN_PX := 20.0
 const PANEL_COLOR := Color(0.06, 0.07, 0.1, 0.94)
 const STATUS_COLOR := Color(0.78, 0.82, 0.9, 1.0)
@@ -18,6 +19,10 @@ const BUTTON_HEIGHT_PX := 38.0
 
 const MAIN_ACTIONS := ["strike", "observe", "dodge", "block", "jump"]
 const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
+## Not a verb (D-VERBS): spending the turn standing up a downed ally whose
+## call-out is open (D-ORDER). Shown only while there is one to answer, on the
+## key after the main row's last.
+const ANSWER_ACTION := "answer_call_out"
 
 var arena: Arena = null
 var player: PlayerActor = null
@@ -95,7 +100,18 @@ func refresh() -> void:
 	)
 	for button: Button in _buttons.values():
 		button.disabled = not enabled
+	var answer := _buttons.get(ANSWER_ACTION) as Button
+	if answer != null:
+		answer.visible = answer_target() != null
 	_refresh_social_labels()
+
+
+## The downed ally the Answer button would stand up, or null when no call-out
+## is open. The authority re-checks it when asked.
+func answer_target() -> PlayerActor:
+	if arena == null or player == null:
+		return null
+	return arena.turn_controller.call_out_awaiting_answer(player)
 
 
 ## A strike's progress is legible off the HP bar it is emptying; a social verb's
@@ -137,6 +153,9 @@ func _unhandled_input(input: InputEvent) -> void:
 					handled = true
 				elif not _social_open and index < MAIN_ACTIONS.size():
 					_choose(MAIN_ACTIONS[index])
+					handled = true
+				elif not _social_open and index == MAIN_ACTIONS.size() and answer_target() != null:
+					_choose(ANSWER_ACTION)
 					handled = true
 	if handled:
 		get_viewport().set_input_as_handled()
@@ -181,6 +200,8 @@ func _build() -> void:
 	_add_button(_main_row, "Dodge [3]", "dodge")
 	_add_button(_main_row, "Block [4]", "block")
 	_add_button(_main_row, "Jump [5]", "jump")
+	var answer := _add_button(_main_row, "Answer [6]", ANSWER_ACTION)
+	answer.visible = false
 	var talk := _add_button(_main_row, "Talk [T]", "")
 	talk.pressed.connect(_toggle_social)
 
@@ -226,6 +247,11 @@ func _choose(verb: String) -> void:
 		return
 	_social_open = false
 	_social_row.visible = false
+	if verb == ANSWER_ACTION:
+		var target := answer_target()
+		if target != null:
+			player.request_answer_call_out(target)
+		return
 	player.request_battle_action(verb)
 
 

@@ -254,6 +254,70 @@ func test_answering_with_no_open_call_out_is_a_no_op() -> void:
 	assert_bool(turns.is_player_turn(b)).is_true()
 
 
+## D-INPUT: the number key, the action panel's button, and the touch button ask
+## the same resolver with no rule of their own, and each is offered only while a
+## call-out is open.
+func test_keyboard_panel_and_touch_answer_through_the_same_request() -> void:
+	var a := _called_out_ally()
+	var b: PlayerActor = _arena.actor_for_id("player:b")
+	var c: PlayerActor = _arena.actor_for_id("player:c")
+	var turns := _arena.turn_controller
+	var menu: BattleActionMenu = auto_free(BattleActionMenu.new())
+	menu.arena = _arena
+	menu.player = b
+	add_child(menu)
+	var controls: TouchControls = auto_free(TouchControls.new())
+	add_child(controls)
+	controls.size = Vector2(1152.0, 648.0)
+	controls.player = b
+
+	for surface: String in ["the number key", "the panel button", "the touch button"]:
+		if not a.is_downed:
+			TestSupport.down_player(self, a, _ROOMY_CEILING)
+			_ask_as(a)
+			turns.request_downed_action(a.actor_id, DownedResolver.CALL_OUT)
+		_ask_as(b)
+		assert_bool(turns.is_player_turn(b)).is_true()
+		menu._process(0.0)
+		assert_bool(menu._buttons[BattleActionMenu.ANSWER_ACTION].visible).is_true()
+		assert_array(controls.visible_button_actions()).contains([TouchControls.ANSWER_ACTION])
+		var before := _panel_frames.size()
+
+		match surface:
+			"the number key":
+				var key := InputEventKey.new()
+				key.pressed = true
+				key.physical_keycode = KEY_6
+				menu._unhandled_input(key)
+			"the panel button":
+				menu._buttons[BattleActionMenu.ANSWER_ACTION].pressed.emit()
+			"the touch button":
+				var touch := InputEventScreenTouch.new()
+				touch.index = 0
+				touch.position = controls.button_center(TouchControls.ANSWER_ACTION)
+				touch.pressed = true
+				get_viewport().push_input(touch)
+				touch.pressed = false
+				get_viewport().push_input(touch)
+
+		(
+			assert_bool(
+				(
+					_panel_frames.size() == before + 1
+					and str(_panel_frames[-1]["option"]) == DownedResolver.CALL_OUT
+					and not a.is_downed
+				)
+			)
+			. override_failure_message("%s did not answer the call-out exactly once" % surface)
+			. is_true()
+		)
+		menu.refresh()
+		assert_bool(menu._buttons[BattleActionMenu.ANSWER_ACTION].visible).is_false()
+		assert_array(controls.visible_button_actions()).not_contains([TouchControls.ANSWER_ACTION])
+		# C's decision hands the turn back to B for the next surface.
+		c.verb_controller.resolve("observe", {"target": _enemies[c]})
+
+
 ## An ask belongs to the downing it was made in: a body that called out, stood
 ## back up on its own, and went down again has asked nobody this time.
 func test_a_call_out_left_open_does_not_carry_into_the_next_downing() -> void:
