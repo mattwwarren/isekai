@@ -753,7 +753,9 @@ class TestDownedFrames:
             assert (await socket.receive_json())["type"] == "ack"
 
         session.expire_all()
-        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:untouched-by-struggle"))
+        result = await session.execute(
+            select(GrantedSkill).where(col(GrantedSkill.id) == "skill:untouched-by-struggle")
+        )
         assert result.scalar_one().proficiency == pytest.approx(50.0)
 
     async def test_a_panel_resolved_naming_a_skill_the_actor_does_not_hold_is_acked_and_changes_nothing(

@@ -592,7 +592,9 @@ class TestApplyPanelSacrifice:
     ) -> None:
         skill = await grant_skill("player:sacrifice-lowers", proficiency=50.0)
 
-        await skill_service.apply_panel_sacrifice(session, actor="player:sacrifice-lowers", skill_id=skill.id, amount=5.0)
+        await skill_service.apply_panel_sacrifice(
+            session, actor="player:sacrifice-lowers", skill_id=skill.id, amount=5.0
+        )
 
         assert (await _reload(session, skill)).proficiency == pytest.approx(45.0)
 
@@ -602,7 +604,9 @@ class TestApplyPanelSacrifice:
     ) -> None:
         skill = await grant_skill("player:sacrifice-floor", proficiency=3.0)
 
-        await skill_service.apply_panel_sacrifice(session, actor="player:sacrifice-floor", skill_id=skill.id, amount=10.0)
+        await skill_service.apply_panel_sacrifice(
+            session, actor="player:sacrifice-floor", skill_id=skill.id, amount=10.0
+        )
 
         assert (await _reload(session, skill)).proficiency == pytest.approx(0.0)
 
@@ -617,7 +621,9 @@ class TestApplyPanelSacrifice:
             "player:sacrifice-pair", proficiency=60.0, use_count=use_count_from_proficiency(60.0)
         )
 
-        await skill_service.apply_panel_sacrifice(session, actor="player:sacrifice-pair", skill_id=skill.id, amount=10.0)
+        await skill_service.apply_panel_sacrifice(
+            session, actor="player:sacrifice-pair", skill_id=skill.id, amount=10.0
+        )
 
         sacrificed = await _reload(session, skill)
         assert sacrificed.use_count == pytest.approx(use_count_from_proficiency(sacrificed.proficiency))
@@ -631,7 +637,9 @@ class TestApplyPanelSacrifice:
             "player:sacrifice-sleeps", proficiency=20.0, use_count=use_count_from_proficiency(20.0)
         )
 
-        await skill_service.apply_panel_sacrifice(session, actor="player:sacrifice-sleeps", skill_id=skill.id, amount=10.0)
+        await skill_service.apply_panel_sacrifice(
+            session, actor="player:sacrifice-sleeps", skill_id=skill.id, amount=10.0
+        )
 
         sacrificed = await _reload(session, skill)
         assert sacrificed.proficiency < DORMANCY_FLOOR
