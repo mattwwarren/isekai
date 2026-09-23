@@ -90,8 +90,9 @@ func test_social_range_starts_battle_before_melee_range() -> void:
 
 
 func test_beginning_battle_prepares_a_visible_enemy_tell() -> void:
-	assert_bool(_arena.turn_controller.is_player_turn(_player)).is_true()
+	_arena.turn_controller.begin_battle(_player)
 
+	assert_bool(_arena.turn_controller.is_player_turn(_player)).is_true()
 	assert_int(_arena.turn_controller.turn_index).is_equal(1)
 	assert_int(_arena.turn_controller.pending_attack_count(_player)).is_equal(1)
 	assert_bool(_enemy.has_pending_turn_attack()).is_true()
