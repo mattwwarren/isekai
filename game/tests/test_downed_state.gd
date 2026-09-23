@@ -437,6 +437,38 @@ func test_a_downed_bot_player_lands_no_action_and_struggles_on_its_next_tick() -
 	assert_float(_player.hp_max).is_equal_approx(ceiling - cost, 0.001)
 
 
+## #294: a player never carries a persona (`persona_id` stays empty), so the
+## downed frame gated on it never reached the oracle for a player at all —
+## the state RFC 0006 built the whole bleed around had no other path there.
+func test_a_player_downed_emits_a_downed_frame() -> void:
+	var other: PlayerActor = auto_free(TestSupport.make_player("player:b"))
+	other.owner_peer_id = 2
+	_arena.actors.add_child(other, true)
+	other.global_position = _IN_OBSERVE_REACH
+
+	other.take_damage(_KILLING_BLOW, "enemy:x")
+
+	assert_int(_downed.size()).is_equal(1)
+	var downed: Dictionary = _downed[0]
+	assert_str(str(downed["actor"])).is_equal(other.actor_id)
+	assert_str(str(downed["downed_by"])).is_equal("enemy:x")
+	assert_float(float(downed["hp_max"])).is_equal_approx(other.hp_max, 0.001)
+	assert_array(ContractLoader.validate("downed", downed)).is_empty()
+	var downed_frame := {"type": "downed", "seq": 1, "payload": downed}
+	assert_array(ContractLoader.validate("link_message", downed_frame)).is_empty()
+
+
+## The gate that admits a player must still exclude an anonymous hostile:
+## widening it to `not is PlayerActor` rather than dropping it outright keeps
+## C4's silence for a body with no persona to replace and no player to report.
+func test_an_anonymous_hostile_downed_emits_no_downed_frame() -> void:
+	var enemy := _add_enemy("enemy:anonymous", _IN_OBSERVE_REACH)
+
+	enemy.take_damage(_KILLING_BLOW, "player:test")
+
+	assert_array(_downed).is_empty()
+
+
 func _add_enemy(actor_id: String, at: Vector2) -> EnemySquare:
 	return auto_free(TestSupport.add_enemy_to_arena(_arena, actor_id, at))
 

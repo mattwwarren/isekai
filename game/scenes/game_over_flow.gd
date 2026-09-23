@@ -282,10 +282,14 @@ func _report_persona_death(actor: Actor) -> void:
 	)
 
 
-## The same bodies, the same gate and the same floor as `_report_persona_death`:
-## a downing is reported exactly where the death that may follow it would be.
+## The same bodies, the same gate and the same floor as `_report_persona_death`,
+## widened by one clause: a persona-backed body still owes the floor a
+## replacement (C4), an anonymous non-player body is still deliberately silent,
+## but a player's own downed frame has no other path to the oracle — the state
+## RFC 0006 built the whole bleed around — so a player is reported regardless
+## of `persona_id`, which is always empty on a player body.
 func _report_persona_downed(actor: Actor) -> void:
-	if actor.persona_id.is_empty():
+	if actor.persona_id.is_empty() and not actor is PlayerActor:
 		return
 	(
 		EventSink
