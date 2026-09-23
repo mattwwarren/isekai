@@ -76,9 +76,14 @@
       "enum": ["yield", "flee", "extract", "betray", "follow"]
     },
     "downed_option": {
-      "description": "The four things a downed body may do (D-DOWNED). Each spends from hp_max. A closed set: anything else is a validation failure, and the fallthrough when none is payable is death (D-DEATH), not a fifth option.",
+      "description": "The five things a downed body may do (D-DOWNED, RFC 0007). struggle, aggress, escape and call_out are each paid for with one sacrifice (D-SACRIFICE), named by `paid_with`; let_go is the body choosing to die while it still holds something, and pays nothing. A closed set: anything else is a validation failure, and the fallthrough when no option is payable is death (D-DEATH), not another option.",
       "type": "string",
-      "enum": ["struggle", "aggress", "escape", "call_out"]
+      "enum": ["struggle", "aggress", "escape", "call_out", "let_go"]
+    },
+    "paid_with": {
+      "description": "What paid for one downed panel option (D-SACRIFICE): the `hp_max` ceiling, proficiency from one skill, or one scar. Embers are not a general sacrifice (D-EMBER). A closed set. On `panel_resolved` it is optional, and absent means `hp_max`, the only payer a game from before RFC 0007 has.",
+      "type": "string",
+      "enum": ["hp_max", "skill", "scar"]
     },
     "rumor_about": {
       "description": "What a rumor is about. `player` is reserved for C4; A7 never mints one (D-SCOPE).",

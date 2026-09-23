@@ -11,7 +11,8 @@ game reports a body that fell, and the oracle answers -- once it has written the
 replacement -- by naming the floor whose document has moved.
 
 ``downed`` and ``panel_resolved`` are the downed state's pair (D-DOWNED): a body
-whose HP reached zero, and each panel option it then took. The death that ends
+whose HP reached zero, and each panel option it then took and what paid for it
+(D-SACRIFICE, RFC 0007 S1). The death that ends
 that state is the ordinary ``death`` frame -- D-DEATH moved its trigger, not its
 shape -- so the pair tells the oracle nothing ``death`` already told it, and
 carries no option of its own.
@@ -30,7 +31,15 @@ from typing import Annotated, Literal
 from pydantic import Field, TypeAdapter, field_validator, model_validator
 
 from isekai_oracle.contract.backlash import Backlash
-from isekai_oracle.contract.common import ContractModel, DownedOption, NonEmptyStr, Outcome, Percent, Verb
+from isekai_oracle.contract.common import (
+    ContractModel,
+    DownedOption,
+    NonEmptyStr,
+    Outcome,
+    PaidWith,
+    Percent,
+    Verb,
+)
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.skill import Skill
 
@@ -120,6 +129,11 @@ class DownedPayload(ContractModel):
     panel option has spent from it. Zero is legal: a body may enter downed with
     no ceiling left, and what is then payable belongs to the game's rules, not
     to this shape.
+
+    ``downing_ordinal`` is which of this body's downings in the current run this
+    one is, counting from 1 (D-RATCHET, RFC 0007 S1). It is optional: absent
+    means the game did not count, as one from before RFC 0007 does not, so its
+    frames keep validating.
     """
 
     actor: NonEmptyStr
@@ -127,25 +141,43 @@ class DownedPayload(ContractModel):
     downed_by: NonEmptyStr
     hp_max: Annotated[float, Field(ge=0)]
     t_ms: Annotated[int, Field(ge=0)]
+    downing_ordinal: Annotated[int, Field(ge=1)] | None = None
+
+    @field_validator("downing_ordinal", mode="before")
+    @classmethod
+    def _ordinal_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "downing_ordinal must be omitted, not null: absent means the game did not count"
+            raise ValueError(msg)
+        return value
 
 
 class PanelResolvedPayload(ContractModel):
-    """One panel option a downed body took, and what it cost (D-DOWNED, RFC 0006 S2).
+    """One panel option a downed body took, what paid for it, and what it cost (D-DOWNED, D-SACRIFICE).
 
     ``outcome`` is the resolver's verdict on that one option and nothing more:
     it makes no claim about whether the body stays downed or leaves downed, and
     it is neither a recovery signal nor a credit.
 
-    ``cost`` is the HP points the option took off the ``hp_max`` ceiling, never
-    off the current pool, which is already 0. It may be 0, and it is tied to no
-    particular ``outcome`` -- a failed option is paid for like any other.
+    ``paid_with`` names what paid (RFC 0007 S1): absent means the ceiling, the
+    only payer a game from before RFC 0007 has, so its frames keep validating.
+    ``skill_id`` names the skill that gave up proficiency, and is present
+    exactly when ``paid_with`` is ``skill`` -- the same "one implies the other"
+    shape ``OfferChoicePayload`` holds, refused either way round.
+
+    ``cost`` is the amount paid in the payer's own units: HP points off the
+    ``hp_max`` ceiling (never off the current pool, which is already 0),
+    proficiency points off the named skill, or a count of scars, one per
+    option. It may be 0 -- ``let_go`` pays nothing -- and it is tied to no
+    particular ``outcome``: a failed option is paid for like any other.
     ``hp_max`` is the ceiling *after* that spend, where ``DownedPayload``'s is
     the ceiling at entry. Neither the prices nor the ceiling at which nothing is
     payable is fixed here, and nothing can check that ``hp_max`` fell by
     ``cost`` from the frame before, because that is a claim about two frames.
 
     When no option is payable no panel opens and no frame of this kind is sent:
-    the next frame is a ``death`` (D-DEATH), not a fifth option.
+    the next frame is a ``death`` (D-DEATH), not another option.
     """
 
     actor: NonEmptyStr
@@ -155,6 +187,24 @@ class PanelResolvedPayload(ContractModel):
     cost: Annotated[float, Field(ge=0)]
     hp_max: Annotated[float, Field(ge=0)]
     t_ms: Annotated[int, Field(ge=0)]
+    paid_with: PaidWith | None = None
+    skill_id: NonEmptyStr | None = None
+
+    @field_validator("paid_with", "skill_id", mode="before")
+    @classmethod
+    def _payer_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "paid_with and skill_id must be omitted, not null: absent means the ceiling paid"
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def _skill_id_rides_a_skill_payment(self) -> PanelResolvedPayload:
+        if (self.paid_with is PaidWith.SKILL) != (self.skill_id is not None):
+            msg = "skill_id names the skill that paid, exactly when paid_with is skill"
+            raise ValueError(msg)
+        return self
 
 
 class Vitals(ContractModel):

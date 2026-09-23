@@ -45,6 +45,7 @@ var _actor_kinds: Array = []
 var _rumor_abouts: Array = []
 var _social_break_states: Array = []
 var _downed_options: Array = []
+var _paid_with: Array = []
 
 
 func _ready() -> void:
@@ -131,14 +132,14 @@ func rumor_abouts() -> Array:
 	return _rumor_abouts
 
 
-func social_break_states() -> Array:
-	_ensure_loaded()
-	return _social_break_states
-
-
 func downed_options() -> Array:
 	_ensure_loaded()
 	return _downed_options
+
+
+func paid_with_values() -> Array:
+	_ensure_loaded()
+	return _paid_with
 
 
 ## Lazy rather than _ready()-only: a `-s` headless script becomes the main loop
@@ -169,6 +170,7 @@ func _ensure_loaded() -> void:
 	_rumor_abouts = _schema_enum(schema, "rumor_about")
 	_social_break_states = _schema_enum(schema, "social_break_state")
 	_downed_options = _schema_enum(schema, "downed_option")
+	_paid_with = _schema_enum(schema, "paid_with")
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
 	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
 
@@ -227,6 +229,7 @@ func validate(doc_type: String, doc: Variant) -> Array:
 				_backlash_ops,
 				_downed_options,
 				_outcomes,
+				_paid_with,
 				Callable(self, "_validate_event"),
 				Callable(self, "_validate_skill")
 			)
@@ -242,7 +245,12 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			ContractLinkChecks._validate_link_downed(clean, ContractLinkChecks.TYPE_DOWNED, errors)
 		ContractLinkChecks.TYPE_PANEL_RESOLVED:
 			ContractLinkChecks._validate_link_panel_resolved(
-				clean, ContractLinkChecks.TYPE_PANEL_RESOLVED, errors, _downed_options, _outcomes
+				clean,
+				ContractLinkChecks.TYPE_PANEL_RESOLVED,
+				errors,
+				_downed_options,
+				_outcomes,
+				_paid_with
 			)
 		ContractLinkChecks.TYPE_MEDITATE:
 			ContractLinkChecks._validate_link_meditate(

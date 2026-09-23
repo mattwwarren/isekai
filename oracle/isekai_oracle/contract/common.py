@@ -109,16 +109,31 @@ class SocialBreakState(enum.StrEnum):
 
 
 class DownedOption(enum.StrEnum):
-    """The four things a downed body may do (D-DOWNED).
+    """The five things a downed body may do (D-DOWNED, RFC 0007).
 
-    A closed set: each option spends from ``hp_max``, and the fallthrough when
-    none of them is payable is death (D-DEATH) rather than a fifth member.
+    A closed set. The first four are each paid for with one sacrifice
+    (D-SACRIFICE, named by ``PaidWith``); ``LET_GO`` is the body choosing to die
+    while it still holds something, and pays nothing. The fallthrough when no
+    option is payable is death (D-DEATH) rather than another member.
     """
 
     STRUGGLE = "struggle"
     AGGRESS = "aggress"
     ESCAPE = "escape"
     CALL_OUT = "call_out"
+    LET_GO = "let_go"
+
+
+class PaidWith(enum.StrEnum):
+    """What paid for one downed panel option (D-SACRIFICE).
+
+    The ceiling, proficiency from one skill, or one scar. Embers are not a
+    general sacrifice (D-EMBER), so they are not a member.
+    """
+
+    HP_MAX = "hp_max"
+    SKILL = "skill"
+    SCAR = "scar"
 
 
 class RumorAbout(enum.StrEnum):

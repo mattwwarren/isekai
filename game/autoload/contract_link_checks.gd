@@ -42,6 +42,11 @@ const LINK_MESSAGE_TYPES := [
 	TYPE_PANEL_RESOLVED,
 ]
 const MAX_OFFER_CANDIDATES := 3
+## The payer an absent `paid_with` means on `panel_resolved` (RFC 0007 S1): the
+## ceiling, the only payer a game from before RFC 0007 has.
+const PAID_WITH_DEFAULT := "hp_max"
+## The one payer that names what paid for it: `skill_id` rides exactly this one.
+const PAID_WITH_SKILL := "skill"
 ## A listen server's practical body count. Each named actor costs the oracle
 ## about 3 queries on hello, so this keeps the worst case around 24.
 const MAX_HELLO_ACTORS := 8
@@ -55,6 +60,7 @@ static func _validate_link_message(
 	known_backlash_ops: Array,
 	known_downed_options: Array,
 	known_outcomes: Array,
+	known_paid_with: Array,
 	validate_event: Callable,
 	validate_skill: Callable
 ) -> void:
@@ -91,7 +97,12 @@ static func _validate_link_message(
 			_validate_link_downed(payload, payload_where, errors)
 		TYPE_PANEL_RESOLVED:
 			_validate_link_panel_resolved(
-				payload, payload_where, errors, known_downed_options, known_outcomes
+				payload,
+				payload_where,
+				errors,
+				known_downed_options,
+				known_outcomes,
+				known_paid_with
 			)
 
 
@@ -145,33 +156,40 @@ static func _validate_link_meditate(payload: Variant, where: String, errors: Arr
 ## frame, whose `killer` is this frame's `downed_by`. Nothing here can check
 ## that: a validator judges one frame, and the pairing is stream order.
 ## `hp_max` is the ceiling at entry, and 0 is a legal ceiling.
+## `downing_ordinal` is which of the body's downings this run this one is,
+## counting from 1 (D-RATCHET, RFC 0007 S1); absent means the game did not count.
 static func _validate_link_downed(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(
-		payload, ["actor", "floor", "downed_by", "hp_max", "t_ms"], [], where, errors
-	):
+	var required := ["actor", "floor", "downed_by", "hp_max", "t_ms"]
+	if not ContractChecks.shape(payload, required, ["downing_ordinal"], where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	ContractChecks.non_empty_string(payload, "downed_by", where, errors)
 	ContractChecks.number(payload, "hp_max", 0.0, INF, where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
+	ContractChecks.integer(payload, "downing_ordinal", 1.0, where, errors)
 
 
 ## One panel option a downed body took (D-DOWNED, RFC 0006 S2). `outcome` is the
 ## resolver's verdict on that one option and says nothing about whether the body
-## leaves the downed state. `cost` is what the option took off the `hp_max`
-## ceiling — never off the current pool, which is already 0 — and may be 0;
-## `hp_max` is the ceiling left after that spend. No price and no death
-## threshold is fixed here.
+## leaves the downed state. `paid_with` names what paid (D-SACRIFICE, RFC 0007
+## S1) and an absent one means the ceiling; `skill_id` names the skill that gave
+## up proficiency, present exactly when `paid_with` is skill — written out by
+## hand, as `_validate_link_offer_choice`'s pairing is. `cost` is the amount paid
+## in the payer's own units — HP points off the `hp_max` ceiling (never off the
+## current pool, which is already 0), proficiency points, or a count of scars —
+## and may be 0; `hp_max` is the ceiling left after that spend. No price and no
+## death threshold is fixed here.
 static func _validate_link_panel_resolved(
 	payload: Variant,
 	where: String,
 	errors: Array,
 	known_downed_options: Array,
-	known_outcomes: Array
+	known_outcomes: Array,
+	known_paid_with: Array
 ) -> void:
 	var required := ["actor", "floor", "option", "outcome", "cost", "hp_max", "t_ms"]
-	if not ContractChecks.shape(payload, required, [], where, errors):
+	if not ContractChecks.shape(payload, required, ["paid_with", "skill_id"], where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
@@ -180,6 +198,15 @@ static func _validate_link_panel_resolved(
 	ContractChecks.number(payload, "cost", 0.0, INF, where, errors)
 	ContractChecks.number(payload, "hp_max", 0.0, INF, where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
+	ContractChecks.enum_value(payload, "paid_with", known_paid_with, where, errors)
+	ContractChecks.non_empty_string(payload, "skill_id", where, errors)
+	var paid_with: Variant = payload.get("paid_with", PAID_WITH_DEFAULT)
+	if typeof(paid_with) != TYPE_STRING:
+		return
+	if payload.has("skill_id") != (paid_with == PAID_WITH_SKILL):
+		errors.append(
+			"%s: skill_id names the skill that paid, exactly when paid_with is skill" % where
+		)
 
 
 ## The named floor's document has moved; re-read it (C4). `vitals`, `verbs`,
