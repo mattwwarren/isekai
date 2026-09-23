@@ -15,6 +15,11 @@ signal level_up_ready(level: int)
 ## who is close enough to a level-up to prefetch an offer for is a subscriber's
 ## question (#142).
 signal experience_changed(level: int, percent: float)
+## Fired once per ember spent to answer a call-out (D-EMBER), after `embers`
+## has already been decremented. Carries which figure paid, as provenance:
+## this build tracks no roster of individually named dead, so `payer` is
+## always `EMBER_PAYER` until one exists.
+signal ember_spent(actor_id: String, floor: int, payer: String)
 
 const MAX_UPGRADE_LEVEL := 5
 const START_LEVEL := 1
@@ -26,6 +31,10 @@ const FLOOR_CLEAR_XP_BASE := 25
 ## pre-D-HEAL doc. A real floor carries the number, because how much a kill is
 ## worth is what the descent stops paying as it deepens.
 const KILL_HEAL_FRACTION := 1.0
+## The one figure `ember_spent` ever names (D-CHORUS is diegesis, not a ledger
+## of individuals). Revisit if a later ticket gives the dead distinguishable
+## identities.
+const EMBER_PAYER := "chorus"
 
 const UPGRADE_DEFS := [
 	{

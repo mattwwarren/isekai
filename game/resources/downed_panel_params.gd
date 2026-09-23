@@ -21,9 +21,9 @@ extends Resource
 @export var call_out_cost: float = 5.0
 
 ## The odds each rolled option lands, drawn on the authority from the run seed.
-## `call_out` has none: nobody can answer one until a living body can take a turn
-## for it (D-ORDER) or the dead can pay an ember for it (D-EMBER), so in B2 it
-## always resolves as a failure without consuming a draw. Tune at hardening.
+## `call_out` has none: it never rolls. It lands only when the dead pay an
+## ember for it (D-EMBER), and fails otherwise — no living answerer exists
+## until a later ticket lands D-ORDER. Tune at hardening.
 @export var struggle_chance: float = 0.35
 @export var aggress_chance: float = 0.5
 @export var escape_chance: float = 0.5
@@ -31,6 +31,11 @@ extends Resource
 ## What a landed struggle stands the body back up with, capped at the ceiling
 ## that is left. Tune at hardening.
 @export var struggle_stand_hp: float = 10.0
+
+## What a landed call out stands the body back up with, capped at the ceiling
+## that is left, when the dead answer for an ember (D-EMBER). Tune at
+## hardening.
+@export var call_out_stand_hp: float = 10.0
 
 ## What a landed aggress deals to the body that downed this one. Tune at
 ## hardening.
