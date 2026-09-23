@@ -11,9 +11,10 @@ will bar visibly drains, at exactly the rate the code predicts. Whether the
 threshold is actually crossed — the moment the body stops taking bot/keyboard
 input and starts moving on its own — could not be shown on video within this
 task's constraints, for a tooling reason documented below rather than
-papered over; it is instead confirmed by a deterministic headless log (two
-seeds, frame-bracketed) and by the 20-case unit suite RFC 0007 B5 shipped
-with.
+papered over. A headless log shows the threshold crossed on runs that reach
+it (two seeds, frame-bracketed), but that run isn't reliably reproducible
+(see below). The behaviour after the break is confirmed by the 20-case unit
+suite RFC 0007 B5 shipped with.
 
 Decisions this is evidence for: D-SOCIAL (the reword), D-DOWNED ("downed is
 its own state and not a D-SOCIAL break")
@@ -85,7 +86,17 @@ damage is cumulative across separate hostiles (nothing else restores it) —
 the *n*-th distinct successful intimidate against an undamaged player breaks
 the will on the 7th (`100 - 7*15 = -5`, clamped to 0).
 
-## Confirmed deterministic, headless (no `--fixed-fps`)
+## Observed headless (no `--fixed-fps`), not reliably reproducible
+
+Review rerun this exact command twice on the same seed and commit and got
+opposite outcomes: one matched the runs below (7 intimidates,
+`"reason":"floors-cleared"`); the other froze at `target=room:4
+waypoint=room:0` for about 2100 frames and timed out (`"reason":"timeout"`,
+5 intimidates, floor 1 never cleared). `FullRunBot` ticks on the variable
+`_process` tick, and its own comment near `FLOOR_CLEAR_GRACE_FRAMES` calls its
+frame margins "a margin rather than a guarantee" under load. So treat the
+runs below as observations of what happens when the run gets that far, not
+as a deterministic reproduction.
 
 ```
 godot --headless --path game res://tools/play/play_main.tscn \
@@ -155,7 +166,10 @@ video.** `_play_current_floor()`'s route-then-arrive logic
 (`game/tools/bot/full_run_bot.gd:300-335`) permanently stalls under
 `--fixed-fps` — reproduced at **both** `--fixed-fps 30` and `--fixed-fps 60`,
 headless, **two seeds**, no `--write-movie` needed to trigger it (so it is
-not a movie-writer artifact, it is `--fixed-fps` itself): the bot walks its
+not a movie-writer artifact). `--fixed-fps` triggers it every time, but review
+also saw the same freeze once in a plain `--realtime` run with no `--fixed-fps`.
+The likelier general cause is `FullRunBot`'s load-sensitive `_process`-tick
+arrival logic, which `--fixed-fps` makes certain: the bot walks its
 route, finds no hostile or event left in the target room, and — with
 `_at_room(target_room)` apparently never satisfied at the fixed tick rate's
 resting position — simply stops driving, forever. `f00000600.png` and
@@ -166,8 +180,8 @@ capture can travel far enough to reach the 6th and 7th intimidates (which
 land around frame 1680-1800 in the unconstrained headless log) because the
 bot stops moving around frame 360-370 every time `--fixed-fps` is present.
 This is a genuine, reproducible capture-tooling gap, not evidence that the
-break is unreachable — the headless log two sections up reaches it cleanly,
-deterministically, twice, with no `--fixed-fps` involved.
+break is unreachable. The headless log two sections up reaches it on runs
+that don't stall, with no `--fixed-fps` involved. Filed as #345.
 
 ## What is not shown, and why
 
