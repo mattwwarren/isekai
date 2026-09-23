@@ -280,11 +280,17 @@ func _finish_player_move(player: PlayerActor) -> void:
 	phase_changed.emit(phase, turn_index)
 
 
-## A downed player's first fresh press (D-DOWNED): B1 offers no panel, so the
-## press takes the default, the ordinary death. Honoured for the caller's own
-## body only, and only while it is downed, so a repeat is a no-op without a latch.
+## One downed panel option (D-DOWNED): the single resolver the keyboard, the
+## downed panel, the touch buttons and the bot all ask (D-INPUT). Honoured for
+## the caller's own body only, only while it is downed, and only for an option in
+## the contract's closed set that the ceiling can still cover — so a repeat after
+## the body stood up or died, or an unpayable ask, is a no-op without a latch.
+##
+## The spend lands first, then what the option did, then the frame reporting it,
+## then the affordability check that may fall the body through: a spend that
+## leaves nothing payable is followed by the death, never by a fifth option.
 @rpc("any_peer", "call_local", "reliable")
-func request_downed_fallthrough(actor_id: String) -> void:
+func request_downed_action(actor_id: String, option: String) -> void:
 	if not is_multiplayer_authority():
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
@@ -293,8 +299,47 @@ func request_downed_fallthrough(actor_id: String) -> void:
 	var player := _arena.actor_for_peer(sender_id) as PlayerActor
 	if player == null or player.actor_id != actor_id or not player.is_downed:
 		return
-	player.is_downed = false
-	player._on_death()
+	var params := player.downed_panel_params
+	if not DownedResolver.can_afford(option, player.hp_max, params):
+		return
+	var result := DownedResolver.resolve(option, player.hp_max, params, _downed_rng(player))
+	player._downed_panel_attempts += 1
+	player.hp_max = float(result["hp_max"])
+	_apply_downed_outcome(player, option, result)
+	_arena.game_over._report_persona_panel_resolved(
+		player, option, str(result["outcome"]), float(result["cost"])
+	)
+	_arena.game_over._check_downed_afford_or_die(player)
+
+
+## What a landed option does to the world. A failure spends and does nothing
+## else; call out never lands in B2 (no answerer until D-ORDER or D-EMBER).
+func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictionary) -> void:
+	if str(result["outcome"]) != DownedResolver.SUCCESS:
+		return
+	var params := player.downed_panel_params
+	match option:
+		DownedResolver.STRUGGLE:
+			if bool(result["ends_downed"]):
+				player.is_downed = false
+				player.downed_by = ""
+				player.downed_at_turn = -1
+				player.hp = minf(params.struggle_stand_hp, player.hp_max)
+		DownedResolver.AGGRESS:
+			var downer := _arena.actor_for_id(player.downed_by)
+			if downer != null and downer != player and downer.is_targetable():
+				downer.take_damage(params.aggress_damage, player.actor_id)
+		DownedResolver.ESCAPE:
+			if _battle_started and _turn_player == player:
+				_end_battle()
+
+
+## Seeded from the run seed and this body's attempt count, the same shape
+## `VerbController._red_rng` keys the red on, so a replay draws the same panel
+## outcomes in the same order.
+func _downed_rng(player: PlayerActor) -> RandomNumberGenerator:
+	var key := "%s|downed|%d" % [player.actor_id, player._downed_panel_attempts]
+	return _arena.run_state.rng_for(key)
 
 
 func _prepare_attacks(player: PlayerActor) -> void:

@@ -240,6 +240,10 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			ContractLinkChecks._validate_link_death(clean, "death", errors)
 		"downed":
 			ContractLinkChecks._validate_link_downed(clean, "downed", errors)
+		"panel_resolved":
+			ContractLinkChecks._validate_link_panel_resolved(
+				clean, "panel_resolved", errors, _downed_options, _outcomes
+			)
 		"meditate":
 			ContractLinkChecks._validate_link_meditate(clean, "meditate", errors)
 		"refresh":

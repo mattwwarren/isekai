@@ -56,6 +56,9 @@ const COMBAT_BUTTON_ACTIONS := [
 	"jump",
 	"social_menu",
 ]
+## A downed body's whole touch surface: the four panel options in the panel's own
+## order, so button N and number key N are the same option (D-INPUT).
+const DOWNED_BUTTON_ACTIONS := DownedResolver.OPTIONS
 const TURN_MOVE_ACTIONS := ["move_up", "move_left", "move_right", "move_down"]
 const TURN_MOVE_LABELS := {
 	"move_up": "↑",
@@ -75,6 +78,10 @@ const BUTTON_LABELS := {
 	"warp_menu": "warp",
 	"crouch": "crouch",
 	"sneak": "sneak",
+	"struggle": "struggle",
+	"aggress": "aggress",
+	"escape": "escape",
+	"call_out": "call out",
 }
 const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
 const STICK_ACTIONS := ["move_up", "move_down", "move_left", "move_right", "sprint"]
@@ -235,6 +242,8 @@ func button_actions() -> Array[String]:
 
 
 func visible_button_actions() -> Array[String]:
+	if _is_downed():
+		return DOWNED_BUTTON_ACTIONS.duplicate()
 	if _is_turn_based_combat():
 		return COMBAT_BUTTON_ACTIONS.duplicate()
 	return button_actions()
@@ -537,6 +546,9 @@ func _social_button_at(at: Vector2) -> String:
 
 
 func _press_button(index: int, action: String) -> void:
+	if DOWNED_BUTTON_ACTIONS.has(action):
+		_submit_downed_action(action)
+		return
 	if action == "social_menu" and _is_turn_based_combat():
 		_social_menu_open = not _social_menu_open
 		_set_turn_feedback("SOCIAL ACTIONS" if _social_menu_open else "")
@@ -590,6 +602,16 @@ func _submit_turn_action(action: String) -> void:
 	queue_redraw()
 
 
+## A downed option is a direct request for the same edge-loss reason as
+## `_submit_turn_action`, to the same method the downed panel calls.
+func _submit_downed_action(action: String) -> void:
+	if player == null:
+		return
+	_set_turn_feedback(String(BUTTON_LABELS.get(action, action)).to_upper())
+	player.request_downed_action(action)
+	queue_redraw()
+
+
 func _press_turn_move(action: String) -> void:
 	if not _can_choose_turn_action() or player == null:
 		return
@@ -614,6 +636,16 @@ func _is_turn_based_combat() -> bool:
 		return false
 	var arena := Arena.containing(player)
 	return arena != null and arena.turn_controller.is_combat_for(player)
+
+
+func _is_downed() -> bool:
+	return player != null and is_instance_valid(player) and player.is_downed
+
+
+## Display only, like the battle panel's disabled buttons: the authority is what
+## refuses an unpayable option.
+func _downed_option_payable(action: String) -> bool:
+	return DownedResolver.can_afford(action, player.hp_max, player.downed_panel_params)
 
 
 func _can_choose_turn_action() -> bool:
@@ -670,10 +702,11 @@ func _draw() -> void:
 		_draw_turn_status(font)
 
 	var buttons_enabled := not combat or _can_choose_turn_action()
+	var downed := _is_downed()
 	for action: String in visible_button_actions():
 		var button := button_center(action)
 		var color := BUTTON_ACTIVE_COLOR if _button_is_active(action) else BUTTON_COLOR
-		if not buttons_enabled:
+		if not buttons_enabled or (downed and not _downed_option_payable(action)):
 			color.a = 0.38
 		draw_circle(button, BUTTON_RADIUS_PX, color)
 		draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)

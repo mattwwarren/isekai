@@ -37,10 +37,11 @@ func _arena() -> Arena:
 
 ## Emptied HP downs a body rather than killing it (D-DOWNED). Stamped for the
 ## turn after the one it fell in: the downing lands inside a decision, before that
-## decision advances `Arena.turn_index`, so the body falls through only once the
-## *next* decision has resolved. B1 offers no panel, so falling through is the
-## default death with `downed_by` as its killer — `Arena.on_turn_consumed` for a
-## non-player body, the player's own fresh press for a player.
+## decision advances `Arena.turn_index`, so a non-player body falls through to the
+## default death, `downed_by` as its killer, only once the *next* decision has
+## resolved (`Arena.on_turn_consumed`). A player is offered the downed panel
+## instead — unless its ceiling already covers no option, in which case no panel
+## opens and the death comes at once.
 func handle_downed(actor: Actor, killer_id: String) -> void:
 	var arena := _arena()
 	if not arena.is_multiplayer_authority() or actor == null or actor.is_downed:
@@ -54,6 +55,24 @@ func handle_downed(actor: Actor, killer_id: String) -> void:
 	actor.downed_by = killer_id
 	actor.downed_at_turn = arena.turn_index + 1
 	_report_persona_downed(actor)
+	_check_downed_afford_or_die(actor)
+
+
+## D-DOWNED's stated default: a downed player whose ceiling covers no panel
+## option is never shown a panel with no available answer (D-DEATH) — it dies,
+## down the ordinary path, with no `panel_resolved` frame before the death.
+## Checked at the downing and again after every spend. True if it fell through.
+##
+## Players only: every other downed body is swept by `Arena.on_turn_consumed`
+## exactly as before, panel or no panel.
+func _check_downed_afford_or_die(actor: Actor) -> bool:
+	if not actor is PlayerActor or not actor.is_downed:
+		return false
+	if DownedResolver.can_afford_any(actor.hp_max, actor.downed_panel_params):
+		return false
+	actor.is_downed = false
+	actor._on_death()
+	return true
 
 
 ## Death, from the killing blow to the body left behind (D-DEATH). Called by
@@ -275,6 +294,31 @@ func _report_persona_downed(actor: Actor) -> void:
 				"actor": actor.actor_id,
 				"floor": _arena().floor_index,
 				"downed_by": actor.downed_by,
+				"hp_max": actor.hp_max,
+				"t_ms": Time.get_ticks_msec(),
+			}
+		)
+	)
+
+
+## One downed panel option, reported where the downing it follows would be.
+## Deliberately *not* gated on `persona_id` the way `_report_persona_downed` is:
+## that gate is C4's backfill bookkeeping — a persona-backed body that falls owes
+## the floor a replacement, an anonymous one is deliberately silent — while every
+## body that resolves a panel option is a player, and a player never carries a
+## persona. Gating here would drop every frame this reporter exists to send.
+func _report_persona_panel_resolved(
+	actor: Actor, option: String, outcome: String, cost: float
+) -> void:
+	(
+		EventSink
+		. submit_panel_resolved(
+			{
+				"actor": actor.actor_id,
+				"floor": _arena().floor_index,
+				"option": option,
+				"outcome": outcome,
+				"cost": cost,
 				"hp_max": actor.hp_max,
 				"t_ms": Time.get_ticks_msec(),
 			}

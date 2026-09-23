@@ -38,6 +38,7 @@ func attach_all() -> void:
 	_attach_build_screen()
 	_attach_level_up_screen()
 	_attach_battle_action_menu()
+	_attach_downed_panel()
 	_attach_conversation_screen()
 	_attach_teach_prompt()
 	_attach_touch_controls()
@@ -262,6 +263,19 @@ func _attach_battle_action_menu() -> void:
 	_player.add_child(layer)
 
 
+## Beside the battle panel and on its own CanvasLayer for the same reason: a
+## panel parented to the square would ride the camera. The two never show at
+## once — a downed body is never in combat, since it is not targetable.
+func _attach_downed_panel() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "DownedPanelLayer"
+	var panel := DownedPanel.new()
+	panel.name = "DownedPanel"
+	panel.player = _player
+	layer.add_child(panel)
+	_player.add_child(layer)
+
+
 func _attach_conversation_screen() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "ConversationLayer"
@@ -304,6 +318,9 @@ func _attach_touch_controls() -> void:
 	var battle_menu := _player.screens.battle_action_menu()
 	if battle_menu != null:
 		battle_menu.touch_controls_active = true
+	var downed_panel := _player.screens.downed_panel()
+	if downed_panel != null:
+		downed_panel.touch_controls_active = true
 	var teach_prompt := _player.screens.teach_prompt()
 	if teach_prompt != null:
 		teach_prompt.touch_controls_active = true

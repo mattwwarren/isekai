@@ -90,6 +90,7 @@ func _ready() -> void:
 	EventSink.event_submitted.connect(_on_event_submitted)
 	EventSink.death_submitted.connect(_on_death_submitted)
 	EventSink.downed_submitted.connect(_on_downed_submitted)
+	EventSink.panel_resolved_submitted.connect(_on_panel_resolved_submitted)
 	EventSink.meditate_submitted.connect(_on_meditate_submitted)
 
 
@@ -426,6 +427,14 @@ func _on_downed_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
 	_buffer.enqueue("downed", payload)
+
+
+## Buffered like the downing it follows, so a downed body's frames keep their
+## stream order — downed, each panel option, then any death — across a reconnect.
+func _on_panel_resolved_submitted(payload: Dictionary) -> void:
+	if _buffer == null:
+		return
+	_buffer.enqueue("panel_resolved", payload)
 
 
 ## Buffered like a death, and for the weaker version of the same reason: nothing
