@@ -79,6 +79,7 @@ def test_an_explicit_null_kept_skill_is_refused() -> None:
 
 
 def test_an_empty_kept_skill_is_refused() -> None:
+    """Refused for being empty, not for being an unknown key -- or the fixture proves nothing about the grammar."""
     check = validate.check_document(
         "link_message", link_message_fixture("invalid", "37_death_kept_skill_empty_string.json")
     )
@@ -86,7 +87,8 @@ def test_an_empty_kept_skill_is_refused() -> None:
     assert not check.schema_valid, "the schema accepted an empty kept_skill"
     assert not check.pydantic_valid, "the model accepted an empty kept_skill"
     assert check.detail is not None
-    assert "kept_skill" in check.detail or "should be non-empty" in check.detail or "too short" in check.detail
+    assert "should be non-empty" in check.detail
+    assert "at least 1 character" in check.detail
 
 
 def test_a_null_kept_skill_fixture_is_refused_on_both_sides() -> None:

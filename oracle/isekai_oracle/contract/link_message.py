@@ -14,8 +14,8 @@ replacement -- by naming the floor whose document has moved.
 whose HP reached zero, and each panel option it then took and what paid for it
 (D-SACRIFICE, RFC 0007 S1). The death that ends
 that state is the ordinary ``death`` frame -- D-DEATH moved its trigger, not its
-shape -- so the pair tells the oracle nothing ``death`` already told it, and
-carries no option of its own.
+shape, until RFC 0007 S2 gave it an optional ``kept_skill`` -- so the pair tells
+the oracle nothing ``death`` already told it, and carries no option of its own.
 
 ``offer_request``, ``offer`` and ``offer_choice`` are the level-up trio: the game
 asks, the oracle answers with what it invented, and the game names what the
@@ -87,12 +87,28 @@ class DeathPayload(ContractModel):
     reporting -- an anonymous body has no persona for the oracle to replace --
     but the filter lives in ``domain.social.persona_id_from_actor`` rather than
     here, because a wire shape has no business knowing how an id is built.
+
+    ``kept_skill`` names the one skill the dying body keeps into its next run,
+    at the proficiency it held (D-DEATH, RFC 0007 S2). It is optional: absent
+    means the body kept nothing -- it had nothing left to pay with -- and a
+    death from before RFC 0007 keeps validating. What the oracle then does
+    with the run is not this shape's business.
     """
 
     actor: NonEmptyStr
     floor: Annotated[int, Field(ge=0)]
     killer: NonEmptyStr
     t_ms: Annotated[int, Field(ge=0)]
+    kept_skill: NonEmptyStr | None = None
+
+    @field_validator("kept_skill", mode="before")
+    @classmethod
+    def _kept_skill_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "kept_skill must be omitted, not null: absent means the body kept nothing"
+            raise ValueError(msg)
+        return value
 
 
 class MeditatePayload(ContractModel):
@@ -120,8 +136,9 @@ class DownedPayload(ContractModel):
     ``downed_by`` is whoever emptied its HP, or the body's own id when the harm
     was its own -- a bodily-harm bleed, whose killer D-BLEED already records as
     self. There is no ``killer`` here, because a downed body has not been
-    killed; the death that may end this state is the ordinary ``DeathMessage``,
-    unchanged, and its ``killer`` is this frame's ``downed_by``. Nothing on the
+    killed; the death that may end this state is the ordinary ``DeathMessage``
+    (which may name a ``kept_skill``, RFC 0007 S2, but nothing about this
+    state), and its ``killer`` is this frame's ``downed_by``. Nothing on the
     wire enforces that pairing -- a contract judges one frame at a time -- so
     the linkage is stream order plus ``actor``, kept by the game.
 
