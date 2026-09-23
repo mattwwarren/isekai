@@ -9,12 +9,23 @@ extends GdUnitTestSuite
 ## `FullRunBot._finish()` calls `get_tree().quit()` (full_run_bot.gd:663) unless
 ## `quit_on_finish` is false, which would otherwise kill this whole suite's
 ## process, not just this test. `before_test()` sets `quit_on_finish = false`
-## as the primary guard; the loop below stops awaiting frames the instant the
-## floor advances, and `floors_to_clear` is set above 1 as a second,
-## independent guard, so `_finish()` is never expected to fire at all in the
-## descent test below.
+## as the primary guard; the loop below stops awaiting physics ticks the
+## instant the floor advances, and `floors_to_clear` is set above 1 as a
+## second, independent guard, so `_finish()` is never expected to fire at all
+## in the descent test below.
+##
+## The outer budget is denominated in physics ticks (`Engine.get_physics_frames`
+## via the `physics_frame`+`process_frame` await pair), not `process_frame`
+## alone (#307). `process_frame` is a variable-rate idle signal that keeps
+## iterating under CPU contention even while the fixed-step physics tick —
+## the only thing that actually advances `Arena.evaluate_floor_clear()`
+## (arena.gd:103-105) — falls behind, which spent the whole budget on iteration
+## count with no proportional simulated progress and produced a false failure
+## under load. The pair is the same idiom `test_death_and_decay.gd`'s
+## `_settle_physics()` and `test_level_up_offers.gd`'s
+## `_advance_one_physics_frame()` already use.
 
-const _MAX_FRAMES := 6000
+const _MAX_PHYSICS_TICKS := 6000
 
 var _fixture_path := "%s/fixtures/floor/valid/04_no_boss.json" % ContractLoader.contract_dir()
 
@@ -81,7 +92,8 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 	var boss_spawned := false
 	var descended := false
 
-	for _frame in _MAX_FRAMES:
+	for _tick in _MAX_PHYSICS_TICKS:
+		await get_tree().physics_frame
 		await get_tree().process_frame
 		if not boss_spawned:
 			for child in _arena.actors.get_children():
@@ -97,6 +109,8 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 		if _arena.floor_index != start_floor:
 			descended = true
 			break
+		if _bot._finished:
+			break
 
 	(
 		assert_bool(boss_spawned)
@@ -110,13 +124,7 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 		)
 		. is_true()
 	)
-	(
-		assert_bool(descended)
-		. override_failure_message(
-			"the bot never descended past floor %d in %d frames" % [start_floor, _MAX_FRAMES]
-		)
-		. is_true()
-	)
+	_assert_descended(descended, start_floor)
 	(
 		assert_int(_floor_clears)
 		. override_failure_message(
@@ -167,4 +175,24 @@ func test_the_bot_waits_out_the_grace_window_before_declaring_a_floor_not_clear(
 			"the bot never declared floor-not-clear once the grace window elapsed"
 		)
 		. is_true()
+	)
+
+
+func _assert_descended(descended: bool, start_floor: int) -> void:
+	(
+		assert_bool(descended)
+		. override_failure_message(_descended_failure_message(start_floor))
+		. is_true()
+	)
+
+
+func _descended_failure_message(start_floor: int) -> String:
+	if _bot._finished:
+		return (
+			"the bot finished early (%s) instead of descending past floor %d"
+			% [String(_bot.last_result.get("reason", "unknown")), start_floor]
+		)
+	return (
+		"the bot never descended past floor %d in %d physics ticks"
+		% [start_floor, _MAX_PHYSICS_TICKS]
 	)
