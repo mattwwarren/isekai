@@ -7,8 +7,9 @@ extends GdUnitTestSuite
 # ceiling covers no option, no panel opens and no frame is sent: the body falls
 # through to the ordinary death (D-DEATH), never to a fifth option.
 
-## Far past any fixture's `hp_max`, so a single call is always the emptying blow.
-const _KILLING_BLOW := 999.0
+## Far past any fixture's `hp_max`, `_ROOMY_CEILING` included, so a single call is
+## always the emptying blow.
+const _KILLING_BLOW := 1.0e6
 ## Inside strike reach of a player standing at the origin.
 const _IN_STRIKE_REACH := Vector2(30.0, 0.0)
 const _KILLER_ID := "enemy:downer"

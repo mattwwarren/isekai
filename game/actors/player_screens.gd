@@ -41,6 +41,10 @@ func battle_action_menu() -> BattleActionMenu:
 	return _player.get_node_or_null("BattleActionLayer/BattleActionMenu") as BattleActionMenu
 
 
+func downed_panel() -> DownedPanel:
+	return _player.get_node_or_null("DownedPanelLayer/DownedPanel") as DownedPanel
+
+
 func teach_prompt() -> TeachPrompt:
 	return _player.get_node_or_null("TeachPromptLayer/TeachPrompt") as TeachPrompt
 
