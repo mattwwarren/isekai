@@ -192,7 +192,9 @@ func test_remote_client_sees_the_same_broken_player_movement() -> void:
 		server_remote.global_position + _ENEMY_OFFSET, 0, "enemy:breaker"
 	)
 	enemy.set_physics_process(false)
-	await net.pump_until(func() -> bool: return net.client_arena.actor_for_id("enemy:breaker") != null)
+	await net.pump_until(
+		func() -> bool: return net.client_arena.actor_for_id("enemy:breaker") != null
+	)
 	var start := server_remote.global_position
 
 	_seed_break(server_remote, SocialParams.FLEE_STATE, enemy)
@@ -397,7 +399,8 @@ func test_a_remote_players_zero_direction_break_reaches_the_server_via_rpc() -> 
 		)
 		enemy.set_physics_process(false)
 	await net.pump_until(
-		func() -> bool: return net.client_arena.actor_for_id("enemy:at-%d" % int(_REMOTE_AT.x)) != null
+		func() -> bool:
+			return net.client_arena.actor_for_id("enemy:at-%d" % int(_REMOTE_AT.x)) != null
 	)
 	turns._begin_or_join_battle(server_host)
 	turns._begin_or_join_battle(server_remote)
