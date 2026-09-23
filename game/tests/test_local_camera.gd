@@ -170,9 +170,7 @@ func test_camera_starts_centered_on_the_local_player() -> void:
 
 	(
 		assert_vector(camera.get_screen_center_position())
-		. override_failure_message(
-			"the first visible frame should be centred on the player"
-		)
+		. override_failure_message("the first visible frame should be centred on the player")
 		. is_equal_approx(client_player.global_position, Vector2.ONE * 0.001)
 	)
 
@@ -195,9 +193,7 @@ func test_camera_resets_when_the_first_floor_replaces_the_placeholder() -> void:
 
 	(
 		assert_vector(camera.get_screen_center_position())
-		. override_failure_message(
-			"the first live floor frame should centre on the player"
-		)
+		. override_failure_message("the first live floor frame should centre on the player")
 		. is_equal_approx(client_player.global_position, Vector2.ONE * 0.001)
 	)
 
@@ -430,7 +426,7 @@ func test_velocity_does_not_add_a_camera_offset() -> void:
 		assert_vector(camera.position)
 		. override_failure_message("velocity must not create a camera look-ahead offset")
 		. is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
-		)
+	)
 
 
 ## facing_direction is only ever written on the owning peer's own copy, inside

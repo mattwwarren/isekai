@@ -176,7 +176,12 @@ func _physics_process(_delta: float) -> void:
 		# polling while the panel is present prevents a left click on Strike from
 		# resolving once through the button and once through InputMap. Touch mode
 		# hides that panel and deliberately uses this same poll instead.
-		if turn_based_combat and not touch_enabled and battle_menu != null and battle_menu.is_open():
+		if (
+			turn_based_combat
+			and not touch_enabled
+			and battle_menu != null
+			and battle_menu.is_open()
+		):
 			_predicted_position = position
 			return
 		_update_touch_facing()

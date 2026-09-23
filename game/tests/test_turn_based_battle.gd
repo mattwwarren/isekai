@@ -224,9 +224,7 @@ func test_a_turn_mode_touch_dpad_is_discrete_outside_combat_too() -> void:
 		"move_right"
 	)
 	var direct_before := _player.global_position
-	assert_bool(
-		_arena.turn_controller.request_player_move_step(_player, Vector2.RIGHT)
-	).is_true()
+	assert_bool(_arena.turn_controller.request_player_move_step(_player, Vector2.RIGHT)).is_true()
 	assert_float(_player.global_position.x).is_equal_approx(
 		direct_before.x + PlayerActor.TURN_MOVE_STEP_PX, 0.001
 	)
@@ -241,8 +239,10 @@ func test_a_turn_mode_touch_dpad_is_discrete_outside_combat_too() -> void:
 	(
 		assert_float(_player.global_position.x)
 		. override_failure_message(
-			"a turn-mode exploration tap should move one board step: before=%s after=%s"
-			% [before, _player.global_position]
+			(
+				"a turn-mode exploration tap should move one board step: before=%s after=%s"
+				% [before, _player.global_position]
+			)
 		)
 		. is_equal_approx(before.x + PlayerActor.TURN_MOVE_STEP_PX, 0.001)
 	)

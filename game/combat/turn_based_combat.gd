@@ -245,11 +245,7 @@ func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
 	# accounting and a blocked step costs nothing.
 	if is_combat_for(player):
 		player_move_resolved(player)
-	elif (
-		moved
-		and not is_multiplayer_authority()
-		and player._has_active_multiplayer_peer()
-	):
+	elif moved and not is_multiplayer_authority() and player._has_active_multiplayer_peer():
 		# The player body is client-owned, so its position is already predicted
 		# locally and replicated through PredictedStateSynchronizer. The shared
 		# arena clock is server-owned; notify it separately without moving the
