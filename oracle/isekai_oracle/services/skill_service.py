@@ -56,6 +56,7 @@ from isekai_oracle.domain.skill_progress import (
 from isekai_oracle.domain.vitals import vitals_decay_amount
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.actor_progress import ActorProgress
+from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.motifs.engine import SkillFire
@@ -184,6 +185,39 @@ async def _lock_actor_progress(session: AsyncSession, actor: str) -> ActorProgre
     )
     row: ActorProgress = result.scalar_one()
     return row
+
+
+async def _claim_replay(session: AsyncSession, replay_key: str) -> bool:
+    """Claim ``replay_key`` in the shared ingest ledger, or report someone already has.
+
+    The same ``INSERT ... ON CONFLICT DO NOTHING RETURNING`` shape
+    ``credit_service._claim_events`` uses to claim an ``Event.id`` -- reused here
+    for a link frame's own ``seq``, the closest thing a report frame has to an id
+    of its own, under a ``"panel_resolved:"`` key prefix the caller supplies so
+    the two domains' keys cannot collide in the shared table.
+    """
+    result = await session.execute(
+        pg_insert(IngestedEvent)
+        .values(event_id=replay_key)
+        .on_conflict_do_nothing(index_elements=["event_id"])
+        .returning(col(IngestedEvent.event_id))
+    )
+    return result.scalar_one_or_none() is not None
+
+
+def _apply_proficiency_loss(row: GrantedSkill, amount: float) -> None:
+    """Lower ``row``'s proficiency by ``amount``, clamped at zero, keeping ``use_count`` on the same curve point.
+
+    The one per-skill update both ``apply_decay``'s loop and ``apply_panel_sacrifice``
+    apply: the inverse curve, never a matching subtraction from ``use_count`` -- the
+    two fields are one point, and only this keeps them one point (this module's own
+    invariant, see the module docstring) -- and a drop into dormancy below
+    ``DORMANCY_FLOOR``.
+    """
+    row.proficiency = max(row.proficiency - amount, 0.0)
+    row.use_count = use_count_from_proficiency(row.proficiency)
+    if row.proficiency < DORMANCY_FLOOR:
+        row.dormant = True
 
 
 async def credit_fires(session: AsyncSession, fires: Sequence[SkillFire]) -> list[SkillProficiencyDelta]:
@@ -368,13 +402,7 @@ async def apply_decay(session: AsyncSession, distribution: DecayDistribution) ->
             raise ValueError(msg)
 
     for skill_id, amount in distribution.distribution.items():
-        row = by_id[skill_id]
-        row.proficiency = max(row.proficiency - amount, 0.0)
-        # The inverse curve, not a matching subtraction from use_count: the two
-        # fields are one point, and only this keeps them one point.
-        row.use_count = use_count_from_proficiency(row.proficiency)
-        if row.proficiency < DORMANCY_FLOOR:
-            row.dormant = True
+        _apply_proficiency_loss(by_id[skill_id], amount)
 
     progress.pending_decay = 0.0
     await session.commit()
@@ -398,13 +426,27 @@ async def apply_decay(session: AsyncSession, distribution: DecayDistribution) ->
     )
 
 
-async def apply_panel_sacrifice(session: AsyncSession, *, actor: str, skill_id: str, amount: float) -> None:
+async def apply_panel_sacrifice(
+    session: AsyncSession, *, actor: str, skill_id: str, amount: float, replay_key: str
+) -> None:
     """Apply one downed panel option's skill sacrifice (D-SACRIFICE, RFC 0007 A1).
 
-    Mirrors ``apply_decay``'s per-skill update: proficiency drops by ``amount``,
-    clamped at zero, and ``use_count`` is recomputed from the inverse curve so
-    the pair stays one point on the curve. Single-table (``skills`` only), the
-    same exemption from ``db/LOCK_ORDER.md`` ``credit_fires`` already takes.
+    Mirrors ``apply_decay``'s per-skill update via ``_apply_proficiency_loss``:
+    proficiency drops by ``amount``, clamped at zero, and ``use_count`` is
+    recomputed from the inverse curve so the pair stays one point on the curve.
+    Single-table (``skills`` only), the same exemption from ``db/LOCK_ORDER.md``
+    ``credit_fires`` already takes.
+
+    The link is at-least-once (``game/net/oracle_link.gd``'s reconnect resend),
+    so the same ``panel_resolved`` frame can reach the oracle twice for one real
+    payment. ``replay_key`` -- the frame's own ``seq``, scoped to its world by
+    the caller, per ``contract/link_message.py``'s guarantee that a ``seq``
+    never repeats or restarts within its stream, reconnect included -- is
+    claimed in the ingest ledger (``_claim_replay``) before any row is touched;
+    a second claim of the same key is dropped as a replay rather than applied
+    twice. A body paying for the same option more than once in one downing
+    still drains every time, because each real payment carries its own ``seq``
+    and so its own key.
 
     A ``skill_id`` the actor does not hold is a claim the oracle cannot honour
     -- logged and dropped rather than raised, the same way
@@ -413,6 +455,14 @@ async def apply_panel_sacrifice(session: AsyncSession, *, actor: str, skill_id: 
     about world state, not a malformed frame, and ``link.py``'s own rule is
     that dropping a frame costs the connection nothing while closing it would.
     """
+    if not await _claim_replay(session, replay_key):
+        await session.rollback()
+        LOGGER.info(
+            "panel_sacrifice_replayed",
+            extra={**get_logging_context(), "actor": actor, "skill_id": skill_id, "replay_key": replay_key},
+        )
+        return
+
     rows = await _lock_skills(session, {actor})
     row = next((candidate for candidate in rows if candidate.id == skill_id), None)
     if row is None:
@@ -423,10 +473,7 @@ async def apply_panel_sacrifice(session: AsyncSession, *, actor: str, skill_id: 
         )
         return
 
-    row.proficiency = max(row.proficiency - amount, 0.0)
-    row.use_count = use_count_from_proficiency(row.proficiency)
-    if row.proficiency < DORMANCY_FLOOR:
-        row.dormant = True
+    _apply_proficiency_loss(row, amount)
     await session.commit()
 
     stream_service.broadcast(

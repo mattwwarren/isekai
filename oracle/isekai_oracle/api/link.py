@@ -327,8 +327,10 @@ async def _dispatch_report(
     same division death and backfill keep between "the frame landed" and "what
     happens next". A downing alone is still log-only. A panel resolution paid
     for with a skill is not (RFC 0007 A1, D-SACRIFICE): it is applied through
-    ``skill_service.apply_panel_sacrifice`` before the ack. Every other payer
-    (the ceiling, a scar, letting go) still persists and broadcasts nothing.
+    ``skill_service.apply_panel_sacrifice`` before the ack, keyed on the frame's
+    own ``seq`` so a resend after a reconnect drains the skill once rather than
+    once per delivery. Every other payer (the ceiling, a scar, letting go)
+    still persists and broadcasts nothing.
 
     A meditation is no longer one of them (RFC 0006 A1) and is handed straight
     on to :func:`_dispatch_meditate`. It is routed from here rather than from
@@ -365,7 +367,13 @@ async def _dispatch_report(
         }
         if message.payload.skill_id is not None:
             await skill_service.apply_panel_sacrifice(
-                session, actor=message.payload.actor, skill_id=message.payload.skill_id, amount=message.payload.cost
+                session,
+                actor=message.payload.actor,
+                skill_id=message.payload.skill_id,
+                amount=message.payload.cost,
+                # world-scoped: seq is monotonic only within its own stream
+                # (contract/link_message.py's own guarantee), never globally.
+                replay_key=f"panel_resolved:{world}:{message.seq}",
             )
     LOGGER.info(event_name, extra={**get_logging_context(), "world": world, **fields})
     await connection.send("ack", {"seq": connection.inbound_watermark})
