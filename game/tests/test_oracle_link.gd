@@ -145,6 +145,34 @@ func test_a_submitted_meditation_reaches_the_link_buffer() -> void:
 	)
 
 
+func test_a_submitted_panel_resolution_reaches_the_link_buffer() -> void:
+	_connect()
+
+	var resolution := {
+		"actor": "player:1",
+		"floor": 2,
+		"option": "struggle",
+		"outcome": "fail",
+		"cost": 10.0,
+		"hp_max": 90.0,
+		"t_ms": 9000,
+	}
+
+	assert_bool(EventSink.submit_panel_resolved(resolution)).is_true()
+
+	var buffered: Array = []
+	for envelope in OracleLink.buffer().pending():
+		if envelope["type"] == "panel_resolved":
+			buffered.append(envelope["payload"]["option"])
+	(
+		assert_array(buffered)
+		. override_failure_message(
+			"EventSink.panel_resolved_submitted must feed the link's outbound queue"
+		)
+		. contains(["struggle"])
+	)
+
+
 func test_a_buffered_event_is_transmitted_once_per_connection() -> void:
 	_connect()
 	EventSink.submit(TestSupport.make_event({"id": "event-once"}))

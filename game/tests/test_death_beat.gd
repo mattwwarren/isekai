@@ -145,12 +145,13 @@ func test_hp_bar_reads_empty_immediately_after_the_killing_blow() -> void:
 	)
 
 
-## B1 offers a downed body no options, so its next decision is D-DOWNED's
+## A downed body whose ceiling covers no panel option takes D-DOWNED's stated
 ## default: the ordinary death, down the same path a death always took.
 func test_a_downed_players_fallthrough_is_the_ordinary_death() -> void:
-	_player.take_damage(999.0, "enemy:test")
+	_player.hp_max = 1.0
+	assert_bool(DownedResolver.can_afford_any(1.0, _player.downed_panel_params)).is_false()
 
-	_arena.turn_controller.request_downed_fallthrough(_player.actor_id)
+	_player.take_damage(999.0, "enemy:test")
 
 	assert_bool(_player.is_downed).is_false()
 	assert_bool(_player.is_dead).is_true()

@@ -6,7 +6,8 @@ extends GdUnitTestSuite
 # a verb in `TurnBasedCombat.TURN_ACTIONS`, a committed board step, or one
 # `PlayerActor.TURN_MOVE_STEP_PX` of out-of-combat walking advances it, and
 # every non-player body downed before the latest advance falls through. A
-# downed player falls through on their own first fresh press instead.
+# downed player is never swept: it answers from the downed panel (B2, #258),
+# which `test_downed_panel.gd` covers option by option.
 
 ## Far past any fixture's `hp_max`, so a single call is always the emptying blow.
 const _KILLING_BLOW := 999.0
@@ -25,14 +26,17 @@ var _arena: Arena
 var _player: PlayerActor
 var _downed: Array = []
 var _deaths: Array = []
+var _panel_frames: Array = []
 
 
 func before_test() -> void:
 	EventSink.clear()
 	_downed = []
 	_deaths = []
+	_panel_frames = []
 	EventSink.downed_submitted.connect(_record_downed)
 	EventSink.death_submitted.connect(_record_death)
+	EventSink.panel_resolved_submitted.connect(_record_panel)
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_player = auto_free(TestSupport.make_player())
@@ -45,6 +49,7 @@ func after_test() -> void:
 		Input.action_release(action)
 	EventSink.downed_submitted.disconnect(_record_downed)
 	EventSink.death_submitted.disconnect(_record_death)
+	EventSink.panel_resolved_submitted.disconnect(_record_panel)
 	EventSink.clear()
 	TestSupport.assert_input_flag_clear(self)
 
@@ -160,48 +165,65 @@ func test_player_a_never_falls_through_a_downed_player_b() -> void:
 	)
 
 
-func test_a_downed_players_fresh_press_falls_them_through_and_a_held_key_does_not() -> void:
+## B1's "any fresh press is the default death" is gone: a press that names no
+## option, held or fresh, is not an answer. Only a key the downed panel maps to
+## an option resolves that option, through the real input pipeline.
+func test_a_downed_players_unmapped_press_does_nothing_and_a_mapped_one_resolves() -> void:
 	Input.action_press("strike")
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 
 	_player.take_damage(_KILLING_BLOW, "enemy:x")
+	var ceiling := _player.hp_max
 	await get_tree().physics_frame
-	await get_tree().physics_frame
-
-	(
-		assert_bool(_player.is_downed)
-		. override_failure_message("a key held since before the downing fell the player through")
-		. is_true()
-	)
-	assert_bool(_player.is_dead).is_false()
-
 	Input.action_release("strike")
 	await get_tree().physics_frame
 	Input.action_press("observe")
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 
-	assert_bool(_player.is_downed).is_false()
+	assert_bool(_player.is_downed).is_true()
 	(
 		assert_bool(_player.is_dead)
-		. override_failure_message("a fresh press did not fall the downed player through")
-		. is_true()
+		. override_failure_message("a press that names no option fell the downed player through")
+		. is_false()
 	)
+	assert_float(_player.hp_max).is_equal_approx(ceiling, 0.001)
+	assert_array(_panel_frames).is_empty()
+
+	var call_out := InputEventKey.new()
+	call_out.pressed = true
+	call_out.physical_keycode = KEY_1 + DownedResolver.OPTIONS.find("call_out")
+	get_viewport().push_input(call_out)
+
+	(
+		assert_int(_panel_frames.size())
+		. override_failure_message("the panel's mapped key did not resolve its option")
+		. is_equal(1)
+	)
+	assert_str(str(_panel_frames[0]["option"])).is_equal("call_out")
+	var cost := DownedResolver.cost_for("call_out", _player.downed_panel_params)
+	assert_float(_player.hp_max).is_equal_approx(ceiling - cost, 0.001)
 
 
-## No latch: the second request finds a body that is no longer downed and does
-## nothing, and a request naming someone else's body is refused outright.
-func test_a_duplicate_fallthrough_request_is_a_no_op() -> void:
+## No latch: a request naming someone else's body is refused outright, and a
+## repeat after the spend that left nothing payable finds a body that is no
+## longer downed and does nothing — one death, one panel frame.
+func test_a_duplicate_downed_request_is_a_no_op() -> void:
+	var params := _player.downed_panel_params
+	for option: String in DownedResolver.OPTIONS:
+		params.set("%s_cost" % option, 10.0)
+	_player.hp_max = 15.0
 	_player.take_damage(_KILLING_BLOW, "enemy:x")
 
-	_arena.turn_controller.request_downed_fallthrough("player:someone-else")
+	_arena.turn_controller.request_downed_action("player:someone-else", "call_out")
 	assert_bool(_player.is_downed).is_true()
 
-	_arena.turn_controller.request_downed_fallthrough(_player.actor_id)
-	_arena.turn_controller.request_downed_fallthrough(_player.actor_id)
+	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
+	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
 
 	assert_bool(_player.is_dead).is_true()
+	assert_int(_panel_frames.size()).is_equal(1)
 	(
 		assert_int(_arena.game_over._dying_players.size())
 		. override_failure_message("a duplicate request opened a second death")
@@ -388,8 +410,9 @@ func test_a_downed_players_battle_action_is_a_no_op() -> void:
 	assert_array(EventSink.events()).is_empty()
 
 
-## The headless harness has no keyboard: its downed branch is the fresh press.
-func test_a_downed_bot_player_lands_no_action_and_falls_through_on_its_next_tick() -> void:
+## The headless harness has no keyboard: its downed branch asks the same resolver
+## a key does, for struggle, and lands no verb.
+func test_a_downed_bot_player_lands_no_action_and_struggles_on_its_next_tick() -> void:
 	var enemy := _add_enemy("enemy:bot-target", _IN_STRIKE_REACH)
 	var enemy_hp := enemy.hp
 	var bot: FullRunBot = auto_free(FullRunBot.new())
@@ -397,18 +420,21 @@ func test_a_downed_bot_player_lands_no_action_and_falls_through_on_its_next_tick
 	bot.actor = _player
 	bot._arena = _arena
 	_player.take_damage(_KILLING_BLOW, "enemy:x")
+	var ceiling := _player.hp_max
 	EventSink.clear()
 
 	bot._play_frame()
 
 	assert_float(enemy.hp).is_equal_approx(enemy_hp, 0.001)
 	assert_array(EventSink.events()).is_empty()
-	assert_bool(_player.is_downed).is_false()
 	(
-		assert_bool(_player.is_dead)
-		. override_failure_message("the bot never sent its downed player's fallthrough")
-		. is_true()
+		assert_int(_panel_frames.size())
+		. override_failure_message("the bot never answered its downed player's panel")
+		. is_equal(1)
 	)
+	assert_str(str(_panel_frames[0]["option"])).is_equal("struggle")
+	var cost := DownedResolver.cost_for("struggle", _player.downed_panel_params)
+	assert_float(_player.hp_max).is_equal_approx(ceiling - cost, 0.001)
 
 
 func _add_enemy(actor_id: String, at: Vector2) -> EnemySquare:
@@ -448,3 +474,7 @@ func _record_downed(payload: Dictionary) -> void:
 
 func _record_death(payload: Dictionary) -> void:
 	_deaths.append(payload)
+
+
+func _record_panel(payload: Dictionary) -> void:
+	_panel_frames.append(payload)
