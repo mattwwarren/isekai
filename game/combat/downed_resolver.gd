@@ -48,7 +48,8 @@ static func can_afford_any(hp_max: float, params: DownedPanelParams) -> bool:
 	return false
 
 
-## The odds `option` lands. Call out has no answerer yet, so it cannot land.
+## The odds `option` lands. Call out is never rolled — its landing is the
+## caller's own `ember_paid` decision, not a chance (D-EMBER).
 static func chance_for(option: String, params: DownedPanelParams) -> float:
 	if option == CALL_OUT:
 		return 0.0
@@ -57,21 +58,27 @@ static func chance_for(option: String, params: DownedPanelParams) -> float:
 
 ## `{"outcome": String, "cost": float, "hp_max": float, "ends_downed": bool}`,
 ## where `hp_max` is the ceiling after the spend. A stable seam: later tickets
-## (embers answering a call-out, turn order) build on this shape.
+## (turn order answering a call-out) build on this shape.
 ##
-## Call out consumes no draw, the same "no draw for a roll that cannot land" rule
-## `RedRoll.rolls_onset` keeps, so a replay's later draws do not shift when a call
-## out gains an answerer. A struggle that lands on a ceiling spent to zero cannot
-## stand the body up — there is no HP left to stand with.
+## Call out consumes no draw whether or not an ember pays it, the same "no draw
+## for a roll that cannot land" rule `RedRoll.rolls_onset` keeps, so a replay's
+## later draws do not shift with `ember_paid`. Its landing is the caller's own
+## decision (`ember_paid`, D-EMBER), never a roll. A struggle or call-out that
+## lands on a ceiling spent to zero cannot stand the body up — there is no HP
+## left to stand with.
 static func resolve(
-	option: String, hp_max: float, params: DownedPanelParams, rng: RandomNumberGenerator
+	option: String,
+	hp_max: float,
+	params: DownedPanelParams,
+	rng: RandomNumberGenerator,
+	ember_paid: bool = false
 ) -> Dictionary:
 	var cost := cost_for(option, params)
 	var after := maxf(0.0, hp_max - cost)
-	var landed := option != CALL_OUT and rng.randf() < chance_for(option, params)
+	var landed := ember_paid if option == CALL_OUT else rng.randf() < chance_for(option, params)
 	return {
 		"outcome": SUCCESS if landed else FAIL,
 		"cost": cost,
 		"hp_max": after,
-		"ends_downed": option == STRUGGLE and landed and after > 0.0,
+		"ends_downed": (option == STRUGGLE or option == CALL_OUT) and landed and after > 0.0,
 	}
