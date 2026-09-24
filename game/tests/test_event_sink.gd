@@ -65,3 +65,56 @@ func test_play_events_line_reports_the_total_and_verb_outcome_counts() -> void:
 	assert_str(EventSink.play_events_line()).is_equal(
 		'PLAY_EVENTS total=3 verbs={ "observe/success": 2, "dodge/success": 1 }'
 	)
+
+
+func test_panel_resolved_log_line_names_the_payer_and_cost() -> void:
+	var payload := {
+		"actor": "player:1",
+		"option": "struggle",
+		"outcome": "success",
+		"cost": 8.0,
+		"paid_with": "hp_max",
+	}
+	var line := EventSink.panel_resolved_log_line(payload)
+	assert_str(line).is_equal(
+		(
+			"panel_resolved: %s %s %s paid_with=%s cost=%s"
+			% [payload["actor"], payload["option"], payload["outcome"], payload["paid_with"], payload["cost"]]
+		)
+	)
+
+
+func test_panel_resolved_log_line_defaults_the_payer_when_paid_with_is_absent() -> void:
+	var payload := {
+		"actor": "player:1",
+		"option": "struggle",
+		"outcome": "success",
+		"cost": 8.0,
+	}
+	var line := EventSink.panel_resolved_log_line(payload)
+	assert_str(line).contains("paid_with=%s" % ContractLinkChecks.PAID_WITH_DEFAULT)
+
+
+func test_panel_resolved_log_line_names_the_skill_when_paid_with_a_skill() -> void:
+	var payload := {
+		"actor": "player:1",
+		"option": "struggle",
+		"outcome": "success",
+		"cost": 8.0,
+		"paid_with": "skill",
+		"skill_id": "skill:answering-step",
+	}
+	var line := EventSink.panel_resolved_log_line(payload)
+	assert_str(line).ends_with("skill_id=skill:answering-step")
+
+
+func test_panel_resolved_log_line_omits_skill_id_when_paid_with_a_scar() -> void:
+	var payload := {
+		"actor": "player:1",
+		"option": "aggress",
+		"outcome": "partial",
+		"cost": 1.0,
+		"paid_with": "scar",
+	}
+	var line := EventSink.panel_resolved_log_line(payload)
+	assert_str(line).not_contains("skill_id")
