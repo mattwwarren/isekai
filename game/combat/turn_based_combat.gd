@@ -507,8 +507,9 @@ func request_downed_action(
 		_arena.run_state.apply_to_player(player)
 		_arena._sync_run_state_to_all_players()
 	var ember_paid := option == DownedResolver.CALL_OUT and _arena.run_state.embers > 0
+	var downing_ordinal := _arena.run_state.downing_count(player.actor_id)
 	var result := DownedResolver.resolve(
-		option, player.hp_max, params, _downed_rng(player), ember_paid, paid_with
+		option, player.hp_max, params, _downed_rng(player), ember_paid, paid_with, downing_ordinal
 	)
 	player._downed_panel_attempts += 1
 	player.hp_max = float(result["hp_max"])
