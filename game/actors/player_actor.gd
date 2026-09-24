@@ -321,6 +321,13 @@ func can_sacrifice_skill(skill_id: String) -> bool:
 	return not skill_id.is_empty() and sacrificeable_skill_ids().has(skill_id)
 
 
+## Whether a let go may name `skill_id` as the one it keeps (D-DEATH): any skill
+## this body holds, whatever its proficiency — a skill worn to zero is still the
+## body's to keep, unlike one it could pay with.
+func can_keep_skill(skill_id: String) -> bool:
+	return not skill_id.is_empty() and SkillLedger.has_skill_for(actor_id, skill_id)
+
+
 ## A scar can pay while the ceiling is still above the floor no scar cuts below.
 func can_sacrifice_scar() -> bool:
 	return hp_max > RunState.SCAR_FLOOR_HP

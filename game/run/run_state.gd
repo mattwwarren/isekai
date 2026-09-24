@@ -105,7 +105,8 @@ var rewarded_floors: Dictionary = {}
 var defeated_actor_ids: Dictionary = {}
 ## How many times each actor_id has been downed this run (D-RATCHET, RFC 0007
 ## B4). Run-scoped, not floor-scoped like `defeated_actor_ids`: it survives
-## meditation and clears only on `start_run()`.
+## meditation and clears on `start_run()`, or for one body alone through
+## `clear_downing_count` when that body is reborn in place mid-run (RFC 0007 B3).
 var downing_counts: Dictionary = {}
 var active := false
 ## A run snapshot can outrun the MultiplayerSpawner's player packet by one
@@ -231,6 +232,12 @@ func record_downing(actor_id: String) -> int:
 	var ordinal := downing_count(actor_id) + 1
 	downing_counts[actor_id] = ordinal
 	return ordinal
+
+
+## A co-op rebirth starts the reborn body's count over while the party's run —
+## and everyone else's count — goes on (D-RATCHET, RFC 0007 B3).
+func clear_downing_count(actor_id: String) -> void:
+	downing_counts.erase(actor_id)
 
 
 ## A hostile's death or successful social neutralisation pays the same usage
@@ -382,6 +389,25 @@ func _arm_origin_for(player: PlayerActor) -> bool:
 	else:
 		if not origin_joiners_enabled:
 			return false
+	origin_pending_players[player.actor_id] = true
+	return true
+
+
+## A body that died keeping nothing is reborn from its origin (D-LOAN, RFC 0007
+## B3), so it is owed the First Loan again even though it — or the run — already
+## took one. Deliberately skips `_arm_origin_for`'s once-per-run gate, which is
+## the join-time rule; everything downstream (the screen, `choose_origin`, the
+## remote round trip) already keys off the per-body entry this sets.
+func arm_origin_for_rebirth(player: PlayerActor) -> bool:
+	var arena := _arena()
+	if (
+		arena == null
+		or not arena.is_multiplayer_authority()
+		or not active
+		or player == null
+		or not OriginCatalog.is_offerable()
+	):
+		return false
 	origin_pending_players[player.actor_id] = true
 	return true
 

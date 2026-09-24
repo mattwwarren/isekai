@@ -98,6 +98,22 @@ func sacrifice_skill(actor: String, skill_id: String, amount: float) -> bool:
 	return false
 
 
+## A death keeps one skill and loses the rest (D-DEATH, RFC 0007 B3): every entry
+## `actor` holds except `keep_skill_id` is dropped, the kept one at the
+## proficiency it had. An empty `keep_skill_id` keeps nothing. Other actors'
+## entries are untouched.
+func keep_only(actor: String, keep_skill_id: String) -> void:
+	var kept: Array = []
+	for entry: Dictionary in skills:
+		if String(entry.get("actor", "")) != actor or String(entry.get("id", "")) == keep_skill_id:
+			kept.append(entry)
+	if kept.size() == skills.size():
+		return
+	# Reassigned rather than filtered in place, for `apply_grant`'s reason: the
+	# synchronizer only notices a new value.
+	skills = kept
+
+
 func clear() -> void:
 	skills = []
 

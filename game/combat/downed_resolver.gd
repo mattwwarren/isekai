@@ -17,11 +17,15 @@ const STRUGGLE := "struggle"
 const AGGRESS := "aggress"
 const ESCAPE := "escape"
 const CALL_OUT := "call_out"
+## The fifth answer (D-DEATH, RFC 0007 B3): the body names one skill it keeps, or
+## none, and dies. It pays nothing, so no payer prices it and it never keeps a
+## panel open — `can_afford_source` is false for it by design.
+const LET_GO := "let_go"
 ## The contract's closed set, in the contract's order
 ## (`common.json#/$defs/downed_option`). The number keys and the touch buttons
 ## are laid out in this order, so key N is always the same option on every
 ## surface (D-INPUT).
-const OPTIONS: Array[String] = [STRUGGLE, AGGRESS, ESCAPE, CALL_OUT]
+const OPTIONS: Array[String] = [STRUGGLE, AGGRESS, ESCAPE, CALL_OUT, LET_GO]
 
 ## The payers a body chooses between (`common.json#/$defs/paid_with`), the
 ## ceiling first because it is the default.
@@ -64,13 +68,17 @@ static func source_of_entry(entry: String) -> String:
 
 
 ## What `option` takes off the ceiling. Callers check `is_option` first; an
-## unknown name has no price.
+## unknown name has no price. Let go is free, and has no params field to read.
 static func cost_for(option: String, params: DownedPanelParams) -> float:
+	if option == LET_GO:
+		return 0.0
 	return float(params.get("%s_cost" % option))
 
 
 ## What `option` takes off the paying skill's proficiency.
 static func skill_cost_for(option: String, params: DownedPanelParams) -> float:
+	if option == LET_GO:
+		return 0.0
 	return float(params.get("%s_skill_cost" % option))
 
 
@@ -93,6 +101,10 @@ static func can_afford(option: String, hp_max: float, params: DownedPanelParams)
 ## Whether `source` can pay for `option`. The ceiling must cover the price; a
 ## skill or a scar pays whenever the body still has one to give, which is the
 ## caller's to say — any proficiency left pays, and the spend stops at zero.
+##
+## Always false for let go: it is not paid for, so it can never be the answer
+## that keeps a panel open (D-DEATH) — `can_afford_any` asks only whether one of
+## the four paid options is still reachable.
 static func can_afford_source(
 	option: String,
 	source: String,
@@ -101,7 +113,7 @@ static func can_afford_source(
 	skill_available: bool = false,
 	scar_available: bool = false,
 ) -> bool:
-	if not is_option(option):
+	if not is_option(option) or option == LET_GO:
 		return false
 	match source:
 		ContractLinkChecks.PAID_WITH_DEFAULT:
