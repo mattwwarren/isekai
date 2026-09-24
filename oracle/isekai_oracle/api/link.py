@@ -400,6 +400,7 @@ async def _dispatch_report(
             "floor": message.payload.floor,
             "downed_by": message.payload.downed_by,
             "hp_max": message.payload.hp_max,
+            "downing_ordinal": message.payload.downing_ordinal,
         }
     else:
         event_name = "link_panel_resolved_reported"

@@ -63,7 +63,12 @@ func submit_downed(payload: Dictionary) -> bool:
 	if not errors.is_empty():
 		push_error("downed: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
 		return false
-	print("downed: %s downed by %s" % [payload["actor"], payload["downed_by"]])
+	print(
+		(
+			"downed: %s downed by %s (downing #%s)"
+			% [payload["actor"], payload["downed_by"], payload.get("downing_ordinal", "?")]
+		)
+	)
 	downed_submitted.emit(payload)
 	return true
 
