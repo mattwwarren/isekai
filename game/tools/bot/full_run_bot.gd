@@ -37,6 +37,20 @@ const DODGE_LEAD_MS := 180.0
 ## frame budget.
 const FLOOR_CLEAR_GRACE_FRAMES := 20
 
+## Sibling to FLOOR_CLEAR_GRACE_FRAMES, for a different failure shape (#370):
+## _walk_route()'s "arrived" check is a one-shot latch (full_run_bot.gd:414-416)
+## with no re-verification once cached, and _play_past_the_room_list()'s
+## hostile-relocation branch has the same shape (append and retarget, never
+## re-verify or bound). Combat between the last drive-to and the post-combat
+## check (an intermediate doorway blocker, or a stale movement key held from
+## _fight()) can leave the actor short of the target room center in either
+## place. Bounded so a genuine navigation dead end fails loud instead of
+## silently spending the test's full frame budget, shared by both call sites
+## via _advance_to_room_or_stall() below.
+const ROOM_ARRIVAL_STALL_FRAMES := 180
+const STUCK_NAVIGATING := "stuck-navigating"
+const STUCK_RELOCATING := "stuck-relocating"
+
 const MOVE_ACTIONS: Array[String] = [
 	"move_left",
 	"move_right",
@@ -86,6 +100,12 @@ var _event_choices: Array[String] = []
 var _was_dead := false
 var _finished := false
 var _floor_clear_grace := 0
+var _room_arrival_stall := 0
+## Which room the stall counter above is currently counting against. Reset
+## the counter whenever the target changes so a stall accrued waiting on one
+## room (in either call site) never silently counts toward a different
+## room's bound after a retarget (#370 shared-helper reset semantics).
+var _room_arrival_target := ""
 
 
 func _ready() -> void:
@@ -334,7 +354,10 @@ func _play_current_floor() -> void:
 			# real screen on the next physics pass.
 			_release_movement()
 		return
-	if _target_index < _target_rooms.size() and _at_room(target_room):
+	if (
+		_target_index < _target_rooms.size()
+		and _advance_to_room_or_stall(target_room, STUCK_NAVIGATING)
+	):
 		_record_room(target_room)
 		_target_index += 1
 		_route.clear()
@@ -351,7 +374,21 @@ func _play_past_the_room_list() -> void:
 			# A standing hostile the arena will never clear on its own: no grace.
 			_finish(false, "floor-not-clear")
 			return
-		_target_rooms.append(room_id)
+		if _target_index < _target_rooms.size() and String(_target_rooms[_target_index]) == room_id:
+			# Already retargeted this same room on a prior call -- re-verify
+			# arrival instead of re-appending and growing the target list
+			# forever (#370). This uses the pending target/index, not `_route`,
+			# because the append path clears the route.
+			_advance_to_room_or_stall(room_id, STUCK_RELOCATING)
+			return
+		if _target_index < _target_rooms.size():
+			# The nearest hostile moved to a different room: update the pending
+			# target in place instead of growing the room list on every call.
+			_target_rooms[_target_index] = room_id
+		else:
+			_target_rooms.append(room_id)
+		_room_arrival_target = room_id
+		_room_arrival_stall = 0
 		_route.clear()
 		_route_index = 0
 		return
@@ -426,6 +463,30 @@ func _walk_route() -> bool:
 	return _route_index >= _route.size()
 
 
+## Shared by _play_current_floor()'s room-advance branch and
+## _play_past_the_room_list()'s hostile-relocation branch (#370): both had a
+## one-shot check with no re-verification and no bound, so a body left short
+## of the target after combat spun in place for the rest of the run's frame
+## budget instead of re-driving or failing loud. Re-verifies distance to
+## target_room's center every call; while short, re-drives and counts a
+## bounded stall against that specific room; past the bound, finishes loud
+## with a diagnosable reason instead of the run silently exhausting its
+## budget. Returns true once _at_room(target_room) is satisfied.
+func _advance_to_room_or_stall(target_room: String, stall_reason: String) -> bool:
+	if _room_arrival_target != target_room:
+		_room_arrival_target = target_room
+		_room_arrival_stall = 0
+	if _at_room(target_room):
+		_room_arrival_stall = 0
+		return true
+	_room_arrival_stall += 1
+	if _room_arrival_stall > ROOM_ARRIVAL_STALL_FRAMES:
+		_finish(false, "%s:%s" % [stall_reason, target_room])
+		return false
+	_drive_to(_arena.floor_state.room_centers.get(target_room, Vector2.ZERO))
+	return false
+
+
 func _set_route_to(target_room: String) -> void:
 	var start_room := _bot_room_id
 	if start_room.is_empty():
@@ -439,10 +500,12 @@ func _set_route_to(target_room: String) -> void:
 func _fight(enemy: EnemySquare) -> void:
 	var incoming := _imminent_enemy()
 	if incoming != null:
+		_release_movement()
 		actor.request_battle_action("dodge")
 		return
 	var reach := actor.verb_controller.verb_params.strike.range
 	if actor.edge_distance_to(enemy) <= reach:
+		_release_movement()
 		actor.request_battle_action("strike", enemy)
 		return
 	_drive_to(enemy.global_position)
