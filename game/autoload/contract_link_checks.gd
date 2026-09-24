@@ -47,6 +47,8 @@ const MAX_OFFER_CANDIDATES := 3
 const PAID_WITH_DEFAULT := "hp_max"
 ## The one payer that names what paid for it: `skill_id` rides exactly this one.
 const PAID_WITH_SKILL := "skill"
+## A permanent-for-the-run cut to the ceiling, counted as one scar per option.
+const PAID_WITH_SCAR := "scar"
 ## A listen server's practical body count. Each named actor costs the oracle
 ## about 3 queries on hello, so this keeps the worst case around 24.
 const MAX_HELLO_ACTORS := 8

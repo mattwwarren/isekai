@@ -35,6 +35,10 @@ const KILL_HEAL_FRACTION := 1.0
 ## of individuals). Revisit if a later ticket gives the dead distinguishable
 ## identities.
 const EMBER_PAYER := "chorus"
+## What one scar cuts off `hp_max`, and the ceiling no scar cuts below. A body
+## already at the floor has nothing left a scar could take (D-SACRIFICE).
+const SCAR_HP_CUT := 8.0
+const SCAR_FLOOR_HP := 20.0
 
 const UPGRADE_DEFS := [
 	{
@@ -628,7 +632,7 @@ func apply_to_player(player: PlayerActor) -> void:
 			_apply_upgrade_delta(player, String(definition["category"]), level - old_level)
 	var old_scars := int(player.get_meta("run_scars", 0))
 	if scars != old_scars:
-		player.hp_max = maxf(20.0, player.hp_max - 8.0 * float(scars - old_scars))
+		player.hp_max = maxf(SCAR_FLOOR_HP, player.hp_max - SCAR_HP_CUT * float(scars - old_scars))
 		player.hp = minf(player.hp, player.hp_max)
 	player.set_meta("run_upgrade_levels", upgrade_levels.duplicate())
 	player.set_meta("run_scars", scars)

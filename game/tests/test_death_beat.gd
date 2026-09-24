@@ -158,6 +158,25 @@ func test_a_downed_players_fallthrough_is_the_ordinary_death() -> void:
 	assert_bool(_player.is_targetable()).is_false()
 
 
+## The fallthrough asks every payer D-SACRIFICE offers (RFC 0007 B2): a ceiling
+## too small for any option but still above the scar floor can pay with a scar,
+## so the body stays downed rather than taking the ordinary death.
+func test_a_downed_player_a_scar_can_still_pay_for_is_not_fallen_through() -> void:
+	var params := _player.downed_panel_params
+	params.struggle_cost = 50.0
+	params.aggress_cost = 50.0
+	params.escape_cost = 50.0
+	params.call_out_cost = 50.0
+	_player.hp_max = 40.0
+	assert_bool(DownedResolver.can_afford_any(40.0, params)).is_false()
+	assert_bool(_player.can_sacrifice_scar()).is_true()
+
+	_player.take_damage(999.0, "enemy:test")
+
+	assert_bool(_player.is_downed).is_true()
+	assert_bool(_player.is_dead).is_false()
+
+
 ## `PlayerActor._watch_death_beat()` is the client-side half of the same beat:
 ## the overlay opening, holding, and lifting on the local peer alone. Read
 ## through `screens.death_overlay()` rather than built by hand -- `_ready()` already

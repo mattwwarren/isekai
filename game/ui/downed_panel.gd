@@ -2,24 +2,32 @@ class_name DownedPanel
 extends Control
 
 ## The downed body's four answers, on screen (D-DOWNED): struggle, aggress,
-## escape and call out, each labelled with what it takes off the ceiling.
+## escape and call out, each labelled with what it costs the payer the body has
+## chosen — its ceiling, a skill's proficiency or a scar (D-SACRIFICE).
 ##
 ## Shaped like `BattleActionMenu` and for the same reason: the authority owns the
 ## decision and `PlayerActor.request_downed_action` owns the request, so this
 ## class only presents the choice and forwards a click or a number key to that
-## one path (D-INPUT). It carries no rule of its own — an option the ceiling
+## one path (D-INPUT). It carries no rule of its own — an option the chosen payer
 ## cannot cover is drawn disabled so the player can see why, but the authority is
 ## what refuses it.
+##
+## The payer is picked from one flat row above the options: the ceiling (the
+## default), a scar, then each skill with proficiency left, in the ledger's
+## order. Choosing a skill names that skill; nothing here picks one for the body.
 ##
 ## Gated on `is_downed`, not on combat: a body can be downed outside a fight, and
 ## a downed body is never "in combat" anyway, since it is not targetable.
 
-const PANEL_SIZE := Vector2(560.0, 104.0)
+const PANEL_SIZE := Vector2(560.0, 142.0)
 const PANEL_MARGIN_PX := 20.0
 const PANEL_COLOR := Color(0.1, 0.04, 0.05, 0.94)
 const STATUS_COLOR := Color(0.92, 0.72, 0.72, 1.0)
 const BUTTON_WIDTH_PX := 126.0
 const BUTTON_HEIGHT_PX := 38.0
+const SOURCE_BUTTON_WIDTH_PX := 96.0
+const SOURCE_BUTTON_HEIGHT_PX := 30.0
+const ROW_SEPARATION_PX := 8
 
 var player: PlayerActor = null
 ## Touch mode draws its own four downed buttons, so this panel must not also
@@ -29,6 +37,12 @@ var touch_controls_active := false
 var _status: Label = null
 var _panel: ColorRect = null
 var _buttons: Dictionary = {}
+var _source_row: HBoxContainer = null
+var _source_group := ButtonGroup.new()
+var _source_buttons: Dictionary = {}
+var _source_entries: Array[String] = []
+var _selected_source := ContractLinkChecks.PAID_WITH_DEFAULT
+var _selected_skill_id := ""
 
 
 func _ready() -> void:
@@ -50,6 +64,8 @@ func _process(_delta: float) -> void:
 		or player.is_game_over
 	):
 		visible = false
+		# Every downing starts on the ceiling, the default payer.
+		_select_entry(ContractLinkChecks.PAID_WITH_DEFAULT)
 		return
 	visible = true
 	refresh()
@@ -63,17 +79,41 @@ func button_for(option: String) -> Button:
 	return _buttons.get(option) as Button
 
 
+func source_button_for(entry: String) -> Button:
+	return _source_buttons.get(entry) as Button
+
+
+func source_entries() -> Array[String]:
+	return _source_entries.duplicate()
+
+
 func refresh() -> void:
 	if _status == null or player == null:
 		return
+	var entries := DownedResolver.source_entries(player.sacrificeable_skill_ids())
+	if entries != _source_entries:
+		_rebuild_sources(entries)
+	if not entries.has(_selected_entry()):
+		_select_entry(ContractLinkChecks.PAID_WITH_DEFAULT)
 	var params := player.downed_panel_params
-	_status.text = "DOWNED  •  ceiling %d  •  every answer spends it" % roundi(player.hp_max)
+	var skill_available := player.can_sacrifice_skill(_selected_skill_id)
+	var scar_available := player.can_sacrifice_scar()
+	_status.text = (
+		"DOWNED  •  ceiling %d  •  paying with %s"
+		% [roundi(player.hp_max), _entry_label(_selected_entry())]
+	)
 	for index: int in DownedResolver.OPTIONS.size():
 		var option: String = DownedResolver.OPTIONS[index]
 		var button := button_for(option)
-		var cost := DownedResolver.cost_for(option, params)
-		button.text = "%s [%d] −%d" % [_label_for(option), index + 1, roundi(cost)]
-		button.disabled = not DownedResolver.can_afford(option, player.hp_max, params)
+		var cost := DownedResolver.cost_for_source(option, _selected_source, params)
+		button.text = "%s [%d] %s" % [_label_for(option), index + 1, _price_label(cost)]
+		button.disabled = not DownedResolver.can_afford_source(
+			option, _selected_source, player.hp_max, params, skill_available, scar_available
+		)
+	for entry: String in _source_entries:
+		var source_button := source_button_for(entry)
+		source_button.text = _entry_label(entry)
+		source_button.set_pressed_no_signal(entry == _selected_entry())
 
 
 func _unhandled_input(input: InputEvent) -> void:
@@ -121,11 +161,18 @@ func _build() -> void:
 	_status.add_theme_color_override("font_color", STATUS_COLOR)
 	_panel.add_child(_status)
 
+	_source_row = HBoxContainer.new()
+	_source_row.name = "Sources"
+	_source_row.position = Vector2(18.0, 42.0)
+	_source_row.size = Vector2(PANEL_SIZE.x - 36.0, SOURCE_BUTTON_HEIGHT_PX)
+	_source_row.add_theme_constant_override("separation", ROW_SEPARATION_PX)
+	_panel.add_child(_source_row)
+
 	var row := HBoxContainer.new()
 	row.name = "Options"
-	row.position = Vector2(18.0, 46.0)
+	row.position = Vector2(18.0, 86.0)
 	row.size = Vector2(PANEL_SIZE.x - 36.0, BUTTON_HEIGHT_PX)
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", ROW_SEPARATION_PX)
 	_panel.add_child(row)
 	for option: String in DownedResolver.OPTIONS:
 		var button := Button.new()
@@ -137,10 +184,62 @@ func _build() -> void:
 		row.add_child(button)
 
 
+## Rebuilt only when the list's membership changes — a skill granted, or one
+## sacrificed to zero — so a click in flight is not lost to a per-frame rebuild.
+## Buttons narrow to keep a long skill list inside the panel.
+func _rebuild_sources(entries: Array[String]) -> void:
+	for child: Node in _source_row.get_children():
+		_source_row.remove_child(child)
+		child.queue_free()
+	_source_buttons.clear()
+	_source_entries = entries.duplicate()
+	var room := PANEL_SIZE.x - 36.0 - float(ROW_SEPARATION_PX * (entries.size() - 1))
+	var width := minf(SOURCE_BUTTON_WIDTH_PX, room / float(entries.size()))
+	for entry: String in entries:
+		var button := Button.new()
+		button.toggle_mode = true
+		button.button_group = _source_group
+		button.clip_text = true
+		button.custom_minimum_size = Vector2(width, SOURCE_BUTTON_HEIGHT_PX)
+		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		button.pressed.connect(_select_entry.bind(entry))
+		_source_buttons[entry] = button
+		_source_row.add_child(button)
+
+
+func _select_entry(entry: String) -> void:
+	_selected_source = DownedResolver.source_of_entry(entry)
+	_selected_skill_id = entry if _selected_source == ContractLinkChecks.PAID_WITH_SKILL else ""
+
+
+func _selected_entry() -> String:
+	if _selected_source == ContractLinkChecks.PAID_WITH_SKILL:
+		return _selected_skill_id
+	return _selected_source
+
+
 func _choose(option: String) -> void:
 	if player == null:
 		return
-	player.request_downed_action(option)
+	player.request_downed_action(option, _selected_source, _selected_skill_id)
+
+
+func _price_label(cost: float) -> String:
+	if _selected_source == ContractLinkChecks.PAID_WITH_SCAR:
+		return "scar"
+	return "−%d" % roundi(cost)
+
+
+func _entry_label(entry: String) -> String:
+	match entry:
+		ContractLinkChecks.PAID_WITH_DEFAULT:
+			return "Ceiling"
+		ContractLinkChecks.PAID_WITH_SCAR:
+			return "Scar"
+	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
+		if String(skill.get("id", "")) == entry:
+			return "%s %d" % [String(skill.get("name", entry)), roundi(float(skill["proficiency"]))]
+	return entry
 
 
 static func _label_for(option: String) -> String:
