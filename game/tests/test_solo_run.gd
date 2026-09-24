@@ -258,12 +258,13 @@ func test_a_solo_let_go_ends_the_run_and_keeps_only_the_named_skill() -> void:
 	assert_array(kept).has_size(1)
 	assert_str(String(kept[0]["id"])).is_equal("skill:kept")
 	assert_float(float(kept[0]["proficiency"])).is_equal_approx(42.0, 0.001)
+	var next: PlayerActor = TestSupport.relaunch_run(self, [player])[0]
 	(
-		assert_bool(GameBootstrap.suppress_intro)
-		. override_failure_message("the next run would offer the First Loan beside the kept skill")
-		. is_true()
+		assert_bool(Arena.containing(next).run_state._origin_pending_for(next))
+		. override_failure_message("the next run offers the First Loan beside the kept skill")
+		. is_false()
 	)
-	assert_bool(GameBootstrap.origin_armed({}, GameBootstrap.suppress_intro)).is_false()
+	assert_object(next.get_node_or_null("OriginLayer")).is_null()
 
 
 ## Solo, a body with nothing left dies without a panel and ends the run; the next
@@ -272,7 +273,6 @@ func test_a_solo_nothing_left_death_ends_the_run_and_rearms_the_origin() -> void
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:nothing-left"))
 	_arena.actors.add_child(player, true)
 	_grant(player, "skill:spent", 0.0)
-	GameBootstrap.suppress_intro = true
 	player.hp_max = 1.0
 
 	player.take_damage(1.0e6, "enemy:downer")
@@ -282,9 +282,9 @@ func test_a_solo_nothing_left_death_ends_the_run_and_rearms_the_origin() -> void
 	assert_bool(player.is_game_over).is_true()
 	assert_str(player.game_over_reason).is_equal(GameOverFlow.GAME_OVER_NO_SACRIFICE)
 	assert_array(SkillLedger.skills_for(player.actor_id)).is_empty()
-	assert_bool(GameBootstrap.suppress_intro).is_false()
-	var relaunch := {"mode": GameBootstrap.LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT}
-	assert_bool(GameBootstrap.origin_armed(relaunch, GameBootstrap.suppress_intro)).is_true()
+	var next: PlayerActor = TestSupport.relaunch_run(self, [player])[0]
+	assert_bool(Arena.containing(next).run_state._origin_pending_for(next)).is_true()
+	assert_object(next.get_node_or_null("OriginLayer")).is_not_null()
 
 
 func _grant(player: PlayerActor, skill_id: String, proficiency: float) -> void:

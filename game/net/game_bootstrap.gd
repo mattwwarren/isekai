@@ -45,10 +45,10 @@ const CLIENT_RECONNECT_MAX_DELAY_S := 8.0
 ## Set by a tool main before it hands control to `main.tscn` (see
 ## `tools/play/play_main.gd`). A static rather than an argument because the
 ## drivers cannot add to `OS.get_cmdline_user_args()`, and it has to survive the
-## `change_scene_to_file` that creates this node. `GameOverFlow` writes it on
-## every settled death for the same reason: a run that ends keeping a skill
-## restarts through a scene reload, and the next run starts from that skill
-## rather than from the First Loan (D-DEATH, D-LOAN).
+## `change_scene_to_file` that creates this node. It is a launch's switch, not a
+## death's: whether a body reborn into the next run is owed the First Loan is
+## decided per body from what it kept (`RunState._holds_a_skill`, D-BODY), never
+## by writing this for every body at once.
 static var suppress_intro := false
 
 var arena: Arena = null

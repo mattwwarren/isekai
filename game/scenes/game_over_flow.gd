@@ -189,19 +189,23 @@ func respawn_after_death() -> void:
 
 
 ## The mechanics every death shares, solo or co-op (D-DEATH, D-LOAN, D-RATCHET):
-## the body keeps only the skill it named, or nothing; nothing kept owes it its
-## origin again; and its downing count starts over. For the solo restart the
-## origin rides `GameBootstrap.suppress_intro` across the reload instead — the
-## per-body arm dies with the scene — so it is written on every death, and only
-## the last one before a reload is ever read.
+## the body keeps only the skill it named, or nothing; a body left holding
+## nothing is owed its origin again; and its downing count starts over.
+##
+## Whether the origin is owed is read off this body's own ledger, the rule
+## `RunState._holds_a_skill` states for every arm. Reborn in place, the body is
+## armed here. When the run ends instead, that arm dies with the reloaded scene,
+## and the ledger — an autoload — carries the same answer across the reload for
+## `RunState._arm_origin_for` to read when each body spawns into the next run
+## (D-BODY). Nothing run-wide is written, so one body's death never decides
+## another's offer.
 func _settle_one_death(player: PlayerActor) -> void:
 	if player == null or not is_instance_valid(player):
 		return
 	var arena := _arena()
 	var kept_id := player._pending_death_kept_skill_id
 	SkillLedger.keep_only(player.actor_id, kept_id)
-	GameBootstrap.suppress_intro = not kept_id.is_empty()
-	if kept_id.is_empty():
+	if not arena.run_state._holds_a_skill(player):
 		arena.run_state._arm_origin_for_rebirth(player)
 	arena.run_state.clear_downing_count(player.actor_id)
 	player._pending_death_kept_skill_id = ""

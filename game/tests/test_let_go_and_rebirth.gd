@@ -8,6 +8,9 @@ extends GdUnitTestSuite
 const _ROOMY_CEILING := 1000.0
 const _KILLER_ID := "enemy:downer"
 const _KILLING_BLOW := 1.0e6
+## A remote body's owner. Offline every request resolves to peer 1's body, so a
+## second body moved off it is the joiner and the first stays the host.
+const _JOINER_PEER := 2
 
 var _arena: Arena
 var _first: PlayerActor
@@ -109,7 +112,7 @@ func test_the_run_ends_once_when_the_last_two_bodies_die_in_one_beat() -> void:
 func test_the_run_ends_once_when_nothing_left_falls_before_the_let_go() -> void:
 	# Offline, every body answers to peer 1 and the request resolves the first one
 	# listed; moving that one off it lets the second body ask for itself.
-	_first.owner_peer_id = 2
+	_first.owner_peer_id = _JOINER_PEER
 	_first.hp_max = 1.0
 	_first.take_damage(_KILLING_BLOW, _KILLER_ID)
 	TestSupport.down_player(self, _second, _ROOMY_CEILING, _KILLER_ID)
@@ -121,6 +124,50 @@ func test_the_run_ends_once_when_nothing_left_falls_before_the_let_go() -> void:
 	for player: PlayerActor in [_first, _second]:
 		assert_bool(player.is_game_over).is_true()
 		assert_str(player.game_over_reason).is_equal(GameOverFlow.GAME_OVER_NO_SACRIFICE)
+
+
+## Two bodies fall in the one beat that ends the run — the host lets go keeping a
+## skill, then a joiner with nothing left — and the run restarts. What each is
+## offered next is decided per body from what it holds (D-BODY, D-LOAN): the host
+## starts from its kept skill and is not offered its origin, the joiner kept
+## nothing and is. Neither is decided by whichever death happened to settle last.
+func test_a_terminal_beat_offers_each_body_its_own_next_origin_kept_first() -> void:
+	_second.owner_peer_id = _JOINER_PEER
+	_grant(_first, "skill:kept", 30.0)
+	_grant(_first, "skill:lost", 20.0)
+	_grant(_second, "skill:spent", 0.0)
+	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+	_arena.turn_controller.request_downed_action(
+		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:kept"
+	)
+	_second.hp_max = 1.0
+	_second.take_damage(_KILLING_BLOW, _KILLER_ID)
+	assert_int(_arena.game_over._dying_players.size()).is_equal(2)
+
+	await TestSupport.finish_death(self, _arena)
+
+	assert_bool(_arena.run_state.is_active()).is_false()
+	_assert_each_next_run_offer(TestSupport.relaunch_run(self, [_first, _second]))
+
+
+## The same beat in the other order — the joiner with nothing left falls first,
+## the host lets go keeping a skill last — and the same per-body offers.
+func test_a_terminal_beat_offers_each_body_its_own_next_origin_kept_last() -> void:
+	_second.owner_peer_id = _JOINER_PEER
+	_grant(_first, "skill:kept", 30.0)
+	_grant(_second, "skill:spent", 0.0)
+	_second.hp_max = 1.0
+	_second.take_damage(_KILLING_BLOW, _KILLER_ID)
+	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+	_arena.turn_controller.request_downed_action(
+		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:kept"
+	)
+	assert_int(_arena.game_over._dying_players.size()).is_equal(2)
+
+	await TestSupport.finish_death(self, _arena)
+
+	assert_bool(_arena.run_state.is_active()).is_false()
+	_assert_each_next_run_offer(TestSupport.relaunch_run(self, [_first, _second]))
 
 
 ## One death while another body stands ends only that body's life: it is reborn
@@ -164,6 +211,31 @@ func test_a_co_op_nothing_left_rebirth_is_offered_the_origin() -> void:
 	assert_array(SkillLedger.skills_for(_first.actor_id)).is_empty()
 	assert_bool(_arena.run_state._origin_pending_for(_first)).is_true()
 	assert_bool(_arena.run_state._origin_pending_for(_second)).is_false()
+
+
+## `reborn` is `[host, joiner]` on the restarted run: the host kept `skill:kept`,
+## the joiner kept nothing.
+func _assert_each_next_run_offer(reborn: Array[PlayerActor]) -> void:
+	var host := reborn[0]
+	var joiner := reborn[1]
+	var next_run := Arena.containing(host).run_state
+	(
+		assert_bool(next_run._origin_pending_for(host))
+		. override_failure_message("the host kept a skill but is offered its origin on top of it")
+		. is_false()
+	)
+	assert_object(host.get_node_or_null("OriginLayer")).is_null()
+	# The run-wide readout the snapshot carries to every peer agrees.
+	assert_bool(next_run.origin_pending).is_false()
+	var held := SkillLedger.skills_for(host.actor_id)
+	assert_array(held).has_size(1)
+	assert_str(String(held[0]["id"])).is_equal("skill:kept")
+	(
+		assert_bool(next_run._origin_pending_for(joiner))
+		. override_failure_message("the joiner kept nothing but is not offered its origin")
+		. is_true()
+	)
+	assert_array(SkillLedger.skills_for(joiner.actor_id)).is_empty()
 
 
 func _grant(player: PlayerActor, skill_id: String, proficiency: float) -> void:

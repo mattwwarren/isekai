@@ -138,6 +138,34 @@ static func finish_death(suite: Node, arena: Arena) -> void:
 	await suite.get_tree().process_frame
 
 
+## The run a finished one restarts into, after `GameOverScreen.restart` reloads
+## the scene: a fresh arena whose `start_run` reads an ordinary listen-server
+## relaunch exactly as `GameBootstrap._ready` does, then each of `bodies` spawned
+## again under its old id and owner and armed the way `FloorSpawner.spawn_player`
+## arms a body. `SkillLedger` is an autoload, so what each body kept survives
+## this as it survives the real reload. Returns the new bodies in `bodies`' order;
+## `Arena.containing` reaches the new run from any of them.
+static func relaunch_run(
+	suite: GdUnitTestSuite, bodies: Array[PlayerActor], seed: int = 20260925
+) -> Array[PlayerActor]:
+	var arena: Arena = suite.auto_free(make_arena())
+	suite.add_child(arena)
+	var relaunch := {"mode": GameBootstrap.LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT}
+	arena.run_state.start_run(
+		seed,
+		GameBootstrap.origin_armed(relaunch, GameBootstrap.suppress_intro),
+		GameBootstrap.origin_joiners_armed(relaunch, GameBootstrap.suppress_intro)
+	)
+	var reborn: Array[PlayerActor] = []
+	for body: PlayerActor in bodies:
+		var next: PlayerActor = suite.auto_free(make_player(body.actor_id))
+		next.owner_peer_id = body.owner_peer_id
+		arena.actors.add_child(next, true)
+		arena.run_state._arm_origin_for(next)
+		reborn.append(next)
+	return reborn
+
+
 static func make_npc(actor_id: String = "npc:test") -> NPCSquare:
 	var npc: NPCSquare = load(NPC_SCENE).instantiate()
 	npc.actor_id = actor_id

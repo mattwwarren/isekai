@@ -383,7 +383,16 @@ func _arm_origin_for(player: PlayerActor) -> bool:
 	if _origin_pending_for(player):
 		return false
 	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
-	if player.owner_peer_id == local_peer_id:
+	var is_local := player.owner_peer_id == local_peer_id
+	if _holds_a_skill(player):
+		# The local body's loan is the run-wide readout: settle it to what this
+		# body is owed, so the snapshot sent after this spawn does not still
+		# promise a loan nobody will be asked for.
+		if is_local and origin_pending:
+			origin_pending = false
+			changed.emit()
+		return false
+	if is_local:
 		if not origin_pending:
 			return false
 	else:
@@ -412,13 +421,26 @@ func _arm_origin_for_rebirth(player: PlayerActor) -> bool:
 	return true
 
 
+## A body that already holds a skill is not owed the First Loan (D-LOAN,
+## D-BODY): a death that kept one is where that body's next life starts
+## (D-DEATH, RFC 0007 B3). Asked of each body's own ledger, which is an autoload
+## and so survives the scene reload a finished run restarts through — never of
+## one run-wide switch whichever death settled last would have written.
+func _holds_a_skill(player: PlayerActor) -> bool:
+	return not SkillLedger.skills_for(player.actor_id).is_empty()
+
+
+## The per-body entry, when the authority armed one, is the answer. The run-wide
+## `origin_pending` fallback speaks only for the local body, and only while it
+## holds nothing: the body is asked from its `_ready`, before `_arm_origin_for`
+## has settled that readout for it.
 func _origin_pending_for(player: PlayerActor) -> bool:
 	if player == null:
 		return false
 	if origin_pending_players.has(player.actor_id):
 		return bool(origin_pending_players[player.actor_id])
 	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
-	return origin_pending and player.owner_peer_id == local_peer_id
+	return origin_pending and player.owner_peer_id == local_peer_id and not _holds_a_skill(player)
 
 
 func _forget_origin_for(player: PlayerActor) -> void:
