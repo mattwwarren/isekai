@@ -77,7 +77,7 @@ func submit_panel_resolved(payload: Dictionary) -> bool:
 			"panel_resolved: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)]
 		)
 		return false
-	print("panel_resolved: %s %s %s" % [payload["actor"], payload["option"], payload["outcome"]])
+	print(panel_resolved_log_line(payload))
 	panel_resolved_submitted.emit(payload)
 	return true
 
@@ -93,6 +93,20 @@ func submit_meditate(payload: Dictionary) -> bool:
 	print("meditate: %s floor %s" % [payload["actor"], str(payload.get("floor", "?"))])
 	meditate_submitted.emit(payload)
 	return true
+
+
+## The print line `submit_panel_resolved` emits, factored out for the same
+## reason `play_events_line()` is (#278): a `print()` line's content is
+## otherwise not assertable by any stdout-capture facility in this repo.
+func panel_resolved_log_line(payload: Dictionary) -> String:
+	var paid_with: String = str(payload.get("paid_with", ContractLinkChecks.PAID_WITH_DEFAULT))
+	var line := (
+		"panel_resolved: %s %s %s paid_with=%s cost=%s"
+		% [payload["actor"], payload["option"], payload["outcome"], paid_with, payload["cost"]]
+	)
+	if payload.has("skill_id"):
+		line += " skill_id=%s" % payload["skill_id"]
+	return line
 
 
 func events() -> Array:
