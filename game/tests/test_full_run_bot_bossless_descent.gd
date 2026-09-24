@@ -300,10 +300,11 @@ func test_fight_releases_movement_input_before_requesting_a_battle_action() -> v
 		)
 
 
-## Pins #370's hostile-relocation fix: the first call appends a remaining
-## hostile's room, and the second call must re-verify arrival through the
-## shared helper rather than appending the same room again. The deduplication
-## uses the pending target/index because the append path clears `_route`.
+## Pins #370's hostile-relocation fix: a remaining hostile in a different room
+## replaces the existing pending target instead of growing the room list, and
+## the next call re-verifies arrival through the shared helper. The
+## deduplication uses the pending target/index because the replacement path
+## clears `_route`.
 func test_the_bot_re_drives_toward_a_remaining_hostiles_room_past_the_room_list() -> void:
 	for enemy in _arena.actors.get_children():
 		if enemy is EnemySquare:
@@ -311,18 +312,27 @@ func test_the_bot_re_drives_toward_a_remaining_hostiles_room_past_the_room_list(
 	_bot._arena = _arena
 	var room_center: Vector2 = _arena.floor_state.room_centers["room:3"]
 	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:relocation-test", room_center))
-	_bot._target_rooms = ["room:1"]
-	_bot._target_index = _bot._target_rooms.size()
+	_bot._target_rooms = ["room:1", "room:2"]
+	_bot._target_index = 1
+	_bot._route = ["room:2"]
+	_bot._route_index = 1
+	_bot._room_arrival_target = "room:2"
+	_bot._room_arrival_stall = 17
 	_player.global_position = room_center + Vector2(FullRunBot.ROOM_EPSILON_PX + 40.0, 0.0)
 
 	_bot._play_past_the_room_list()
 	(
 		assert_int(_bot._target_rooms.size())
 		. override_failure_message(
-			"the bot did not append the remaining hostile's room on the first relocation call"
+			"the bot grew the room list instead of replacing its pending target"
 		)
 		. is_equal(2)
 	)
+	assert_str(String(_bot._target_rooms[_bot._target_index])).is_equal("room:3")
+	assert_str(_bot._room_arrival_target).is_equal("room:3")
+	assert_int(_bot._room_arrival_stall).is_equal(0)
+	assert_int(_bot._route.size()).is_equal(0)
+	assert_int(_bot._route_index).is_equal(0)
 	_bot._play_past_the_room_list()
 	(
 		assert_int(_bot._target_rooms.size())

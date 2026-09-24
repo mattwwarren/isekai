@@ -381,9 +381,14 @@ func _play_past_the_room_list() -> void:
 			# because the append path clears the route.
 			_advance_to_room_or_stall(room_id, STUCK_RELOCATING)
 			return
+		if _target_index < _target_rooms.size():
+			# The nearest hostile moved to a different room: update the pending
+			# target in place instead of growing the room list on every call.
+			_target_rooms[_target_index] = room_id
+		else:
+			_target_rooms.append(room_id)
 		_room_arrival_target = room_id
 		_room_arrival_stall = 0
-		_target_rooms.append(room_id)
 		_route.clear()
 		_route_index = 0
 		return
