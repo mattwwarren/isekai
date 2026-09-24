@@ -459,6 +459,11 @@ func test_two_players_across_a_real_loopback_agree_on_the_order_and_its_effects(
 ## `is_downed` is, in the same authority-only write.
 func test_a_downed_players_downing_ordinal_replicates_to_every_peer() -> void:
 	var net := TestSupport.NetLoopback.new(get_tree())
+	var port := await net.connect_peers()
+	assert_int(port).is_greater(0)
+	if port <= 0:
+		net.teardown()
+		return
 	var server_host := net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
 	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(1) != null)
 	var client_host := net.client_arena.actor_for_peer(1)
