@@ -72,18 +72,20 @@ const _CAPTURE_FPS := 30
 ## Room either side of the delay itself for the dim to ramp in, the cut to
 ## land, and the dim to lift.
 const _DEATH_TAIL_MARGIN_FRAMES := 45
-## What a scripted death adds to `_REPORT_FRAME`: `GameOverFlow.DEATH_DELAY_MS`
-## converted to frames, plus the margin above. Derived rather than a bare
-## literal so a future tune of the delay carries this along with it instead of
-## quietly falling out of step (#83 round 3).
-const _DEATH_TAIL_FRAMES := (
-	GameOverFlow.DEATH_DELAY_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
-)
 ## The same tail for an enemy/NPC death fade, so a capture can show the body
 ## leaving rather than stopping at the killing frame.
 const _KILL_TAIL_FRAMES := (
 	GameOverFlow.NPC_DEATH_FADE_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
 )
+## The bounded fallback (D-AUTH) for a scripted death whose resolution is
+## never observed -- `_death_has_resolved()` stays false for the whole run, so
+## nothing ever latches `_death_resolved_at_frame`. 600 frames is 20s @ 30fps,
+## comfortably past both the 167-frame forced-quit cutoff the 2026-09-23
+## ceiling-recovery report recorded (#338) and the old ~90-frame fixed tail.
+## Only ever binds when resolution genuinely never becomes observable -- that
+## path also `push_warning`s, so a capture hitting it is never the silent
+## normal case.
+const _DEATH_RESOLUTION_MAX_WAIT_FRAMES := 600
 ## Frame-offsets from `_death_frame`, once opted in: press then release each
 ## downed-panel option so a scripted capture can drive aggress, escape and
 ## call out the same way it already drives the battle panel -- no existing
@@ -105,6 +107,11 @@ const _DOWNED_OPTION_SCHEDULE := {
 }
 ## The schedule's own last offset above, kept as its own constant so
 ## `_report_frame()` can add it without a non-constant dict-max expression.
+## Doubles (#338) as the shared poll-start gate `_process()` waits out before
+## it starts asking `_death_has_resolved()`, for both this driver's own
+## schedule and a bot that owns downed input instead: one shared gate is
+## simpler than two, and the cost when a bot owns input is only a few extra
+## idle recorded frames, never a correctness difference.
 const _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES := 72
 ## Frame-offsets from `_death_frame` at which the schedule selects a payer
 ## before the option scheduled at the next offset (RFC 0007 B2 follow-up,
@@ -126,6 +133,16 @@ var _death_frame: int = -1
 ## Frame to kill the nearest enemy on, or -1. Opt-in for capturing the room's
 ## non-player fade and persona last-words path.
 var _kill_enemy_frame: int = -1
+## The `--bot=` value, or empty for no bot (#338). Arbitrates who owns
+## scripted downed-panel input: `full_run_bot.gd` presses
+## `request_downed_action` on every frame a body it drives is downed,
+## regardless of what this driver schedules, so the two racing the same panel
+## was the source of the nondeterminism this ticket fixes (D-INPUT).
+var _bot_name: String = ""
+## The frame `_death_has_resolved()` first went true, or -1 while still
+## waiting. Latched rather than re-read every frame so `_report_frame()` can
+## answer from a stable value once observed.
+var _death_resolved_at_frame: int = -1
 
 
 func _ready() -> void:
@@ -134,6 +151,8 @@ func _ready() -> void:
 			_death_frame = argument.trim_prefix("--death-frame=").to_int()
 		elif argument.begins_with("--kill-enemy-frame="):
 			_kill_enemy_frame = argument.trim_prefix("--kill-enemy-frame=").to_int()
+		elif argument.begins_with("--bot="):
+			_bot_name = argument.trim_prefix("--bot=")
 
 
 func _process(_delta: float) -> void:
@@ -146,29 +165,73 @@ func _process(_delta: float) -> void:
 		_kill_player()
 	if _death_frame >= 0:
 		var since := _frame - _death_frame
-		if _DOWNED_SOURCE_SCHEDULE.has(since):
-			_select_downed_source(str(_DOWNED_SOURCE_SCHEDULE[since]))
-		if _DOWNED_OPTION_SCHEDULE.has(since):
-			var panel := _downed_panel()
-			if panel != null and panel.is_open():
-				var action: Array = _DOWNED_OPTION_SCHEDULE[since]
-				dispatch_action(action[0], bool(action[1]))
+		if not _downed_input_owned_by_bot():
+			if _DOWNED_SOURCE_SCHEDULE.has(since):
+				_select_downed_source(str(_DOWNED_SOURCE_SCHEDULE[since]))
+			if _DOWNED_OPTION_SCHEDULE.has(since):
+				var panel := _downed_panel()
+				if panel != null and panel.is_open():
+					var action: Array = _DOWNED_OPTION_SCHEDULE[since]
+					dispatch_action(action[0], bool(action[1]))
+		if since >= _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES and _death_resolved_at_frame < 0:
+			if _death_has_resolved():
+				_death_resolved_at_frame = _frame
 	if _frame == _kill_enemy_frame:
 		_kill_enemy()
 	if _frame == _report_frame():
+		if _death_frame >= 0 and _death_resolved_at_frame < 0:
+			push_warning(
+				(
+					"play: death at frame %d did not resolve within %d frames of its downed schedule ending"
+					% [_death_frame, _DEATH_RESOLUTION_MAX_WAIT_FRAMES]
+				)
+			)
 		_report()
 		get_tree().quit()
 
 
 func _report_frame() -> int:
 	if _death_frame >= 0:
-		# The tail now starts after the scripted downed-option schedule
-		# finishes, not at the down itself -- otherwise a slower ceiling
-		# drain can be cut short mid-schedule (#300).
-		return _death_frame + _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES + _DEATH_TAIL_FRAMES
+		# Once resolution is actually observed, follow it directly (#338):
+		# the tail is the same room-either-side margin the fixed formula used,
+		# just measured from the real resolution frame instead of a guess at
+		# where it would land. Otherwise fall back to the bounded max wait
+		# past the schedule's own span finishing, not the down itself --
+		# otherwise a slower ceiling drain can be cut short mid-schedule
+		# (#300).
+		if _death_resolved_at_frame >= 0:
+			return _death_resolved_at_frame + _DEATH_TAIL_MARGIN_FRAMES
+		return (
+			_death_frame + _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES + _DEATH_RESOLUTION_MAX_WAIT_FRAMES
+		)
 	if _kill_enemy_frame >= 0:
 		return _kill_enemy_frame + _KILL_TAIL_FRAMES
 	return _REPORT_FRAME
+
+
+## D-INPUT (#338): whether a bot already presses the downed panel for the body
+## this driver would otherwise also press it for. `full_run_bot.gd`'s policy
+## is unconditional -- it struggles every frame its body is downed, with no
+## knowledge of this driver's own schedule -- so the two must never both be
+## live, or the same panel is driven by two independent callers with no
+## arbitration between them (the nondeterminism #338 fixes). `dodge_bot.gd`
+## never touches downed input, so it is not included here.
+func _downed_input_owned_by_bot() -> bool:
+	return _bot_name == GameBootstrap.FULL_RUN_BOT or _bot_name == GameBootstrap.STRONGARM_BOT
+
+
+## Whether the scripted death this run is watching has reached one of its two
+## reachable terminal branches (RFC 0007 B3): the body stood back up (never
+## reaching game over), or the run itself reached its terminal game-over.
+## There is no separate rebirth screen to wait on -- both are readable
+## directly off `PlayerActor` state.
+func _death_has_resolved() -> bool:
+	var player := _driven_player()
+	if player == null:
+		return false
+	if player.is_game_over:
+		return true
+	return not player.is_downed and not player.is_dead
 
 
 ## Dispatches one scheduled edge through the same surface a player is using.
@@ -248,11 +311,21 @@ func _battle_action_menu() -> BattleActionMenu:
 
 
 func _downed_panel() -> DownedPanel:
+	var player := _driven_player()
+	if player == null:
+		return null
+	return player.screens.downed_panel()
+
+
+## The one `PlayerActor` a solo scripted capture drives, or null before one
+## exists. Factored out (#338) so `_downed_panel()`, `_kill_player()` and
+## `_death_has_resolved()` share one lookup instead of three copies of the
+## same tree walk.
+func _driven_player() -> PlayerActor:
 	var found := get_tree().root.find_children("*", "PlayerActor", true, false)
 	if found.is_empty():
 		return null
-	var player: PlayerActor = found[0]
-	return player.screens.downed_panel()
+	return found[0]
 
 
 static func menu_key_for(action: String, social_open := false) -> int:
@@ -290,11 +363,10 @@ static func _key_event(key: int, pressed: bool) -> InputEventKey:
 ## scripted `--death-frame=` capture now also shows the exhaustion tell (#300,
 ## B5) instead of skipping it by calling `take_damage` alone.
 func _kill_player() -> void:
-	var found := get_tree().root.find_children("*", "PlayerActor", true, false)
-	if found.is_empty():
+	var player := _driven_player()
+	if player == null:
 		push_warning("play: no PlayerActor to kill at frame %d" % _frame)
 		return
-	var player: PlayerActor = found[0]
 	var amount := player.hp_max * 2.0
 	player.take_damage(amount, "play:driver")
 	player.exhaustion_component.credit_damage(amount, player.hp_max)
