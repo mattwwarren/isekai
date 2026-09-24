@@ -636,6 +636,36 @@ class TestDeathFrame:
         assert closed["type"] == "websocket.close"
         assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
 
+    async def test_a_death_frame_with_a_kept_skill_logs_it(
+        self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
+                await socket.send(link_message_fixture("valid", "37_death_keeps_a_skill.json"))
+                assert (await socket.receive_json())["type"] == "ack"
+
+        records = [record for record in caplog.records if record.message == "link_death_reported"]
+        assert len(records) == 1
+        record = records[0]
+        assert logged_text(record, "actor") == "player:1"
+        assert logged_number(record, "floor") == 3
+        assert logged_text(record, "killer") == "npc:persona:3:0"
+        assert logged_text(record, "kept_skill") == "skill:answering-step"
+
+    async def test_a_death_frame_with_no_kept_skill_omits_it_from_the_log(
+        self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
+                await socket.send(link_message_fixture("valid", "38_death_keeps_nothing.json"))
+                assert (await socket.receive_json())["type"] == "ack"
+
+        records = [record for record in caplog.records if record.message == "link_death_reported"]
+        assert len(records) == 1
+        assert "kept_skill" not in records[0].__dict__
+
 
 FIRST_MEDITATION_CALM = calm_bonus(proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION))
 
