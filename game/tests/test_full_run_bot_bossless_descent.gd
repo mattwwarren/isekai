@@ -184,7 +184,8 @@ func test_the_bot_waits_out_the_grace_window_before_declaring_a_floor_not_clear(
 ## check, `full_run_bot.gd:414-416`). Forces that exact latched state directly
 ## (house precedent, same idiom as the grace-window test above) rather than
 ## relying on a real physics-driven walk, since no physics tick runs here.
-func test_the_bot_re_drives_toward_the_room_center_when_it_has_drifted_off_it_after_combat() -> void:
+func test_the_bot_re_drives_toward_the_room_center_when_it_has_drifted_off_it_after_combat(
+) -> void:
 	for enemy in _arena.actors.get_children():
 		if enemy is EnemySquare:
 			enemy.free()
@@ -237,7 +238,8 @@ func test_the_bot_re_drives_toward_the_room_center_when_it_has_drifted_off_it_af
 ## Pins #370's stall bound itself: pinning `room_centers` so the distance can
 ## never close proves the bounded failure fires within `ROOM_ARRIVAL_STALL_FRAMES`
 ## calls, not the outer 6000-physics-tick/100s run budget.
-func test_the_bot_declares_stuck_navigating_after_the_stall_bound_without_ever_reaching_the_room() -> void:
+func test_the_bot_declares_stuck_navigating_after_the_stall_bound_without_ever_reaching_the_room(
+) -> void:
 	for enemy in _arena.actors.get_children():
 		if enemy is EnemySquare:
 			enemy.free()
@@ -369,7 +371,7 @@ func test_the_bot_re_drives_toward_a_remaining_hostiles_room_past_the_room_list(
 ## The hostile-relocation sibling of the room-advance stall-bound test: pins
 ## `room_centers` so the distance can never close, proving the bounded failure
 ## fires within `ROOM_ARRIVAL_STALL_FRAMES` calls here too.
-func test_the_bot_declares_stuck_relocating_after_the_stall_bound_when_a_remaining_hostiles_room_is_unreachable() -> void:
+func test_the_bot_declares_stuck_relocating_when_a_room_is_unreachable() -> void:
 	for enemy in _arena.actors.get_children():
 		if enemy is EnemySquare:
 			enemy.free()
