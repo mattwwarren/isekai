@@ -53,8 +53,9 @@ The current reports apply this distinction:
   explains why that still does not prove usefulness or reachability.
 - [Bonsai 2 27B evaluation](2026-09-24-bonsai.md) probes each backend's
   reasoning switch and schema enforcement before trusting its captures, and
-  keeps NPC grounding failures separate from the 21/21 mechanical pass. It is
-  partial until the Qwen skill baseline runs.
+  keeps NPC grounding failures separate from the 21/21 mechanical pass. It
+  checks a pre-registered rule: Bonsai ties Qwen on quality and fails on
+  same-host latency.
 
 Future transcript reviews should use the same rubric before recommending a
 prompt, model, or gameplay change.

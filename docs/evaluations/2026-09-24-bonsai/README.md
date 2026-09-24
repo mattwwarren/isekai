@@ -1,6 +1,7 @@
 # Bonsai 2 27B on isekai's prompts — harness and runbook
 
-Status: **Bonsai and Gemma captured; the Qwen skill baseline is pending.**
+Status: **complete.** Bonsai fails the latency check (rule 5) and passes the
+other four.
 Results: [`../2026-09-24-bonsai.md`](../2026-09-24-bonsai.md).
 
 ## Why
