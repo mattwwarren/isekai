@@ -106,6 +106,17 @@ const _DOWNED_OPTION_SCHEDULE := {
 ## The schedule's own last offset above, kept as its own constant so
 ## `_report_frame()` can add it without a non-constant dict-max expression.
 const _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES := 72
+## Frame-offsets from `_death_frame` at which the schedule selects a payer
+## before the option scheduled at the next offset (RFC 0007 B2 follow-up,
+## #352): a scar is reachable for any body above the scar floor, so this
+## makes the schedule pay AGGRESS with a scar in an ordinary capture. A
+## skill target is supported by the same hook but not scheduled here by
+## default: a bare `--death-frame=` capture never holds one, so scheduling
+## it here would be a permanent no-op; the skill leg is exercised directly
+## by test_play_driver_capture.gd instead.
+const _DOWNED_SOURCE_SCHEDULE := {
+	9: ContractLinkChecks.PAID_WITH_SCAR,
+}
 
 var _frame: int = 0
 ## Frame to kill the local player on, or -1. Opt-in through a user argument so
@@ -135,6 +146,8 @@ func _process(_delta: float) -> void:
 		_kill_player()
 	if _death_frame >= 0:
 		var since := _frame - _death_frame
+		if _DOWNED_SOURCE_SCHEDULE.has(since):
+			_select_downed_source(str(_DOWNED_SOURCE_SCHEDULE[since]))
 		if _DOWNED_OPTION_SCHEDULE.has(since):
 			var panel := _downed_panel()
 			if panel != null and panel.is_open():
@@ -175,6 +188,59 @@ func dispatch_action(action: String, pressed: bool) -> void:
 		Input.action_press(action)
 	else:
 		Input.action_release(action)
+
+
+## The scripted-play hook (#352): advances the panel's payer row through the
+## same physical cycle key `_unhandled_input` documents, the same number of
+## steps a keyboard player would need, so a schedule can reach a scar or a
+## held skill before the option it names resolves.
+func _select_downed_source(target_kind: String) -> void:
+	var panel := _downed_panel()
+	if panel == null or not panel.is_open():
+		return
+	var entries := panel.source_entries()
+	var target_entry := _target_source_entry(entries, target_kind)
+	if target_entry.is_empty():
+		return
+	var current_entry := _current_source_entry(panel, entries)
+	var steps := (
+		(entries.find(target_entry) - entries.find(current_entry) + entries.size())
+		% entries.size()
+	)
+	for _i in steps:
+		Input.parse_input_event(_key_event(DownedPanel.CYCLE_SOURCE_KEY, true))
+		Input.parse_input_event(_key_event(DownedPanel.CYCLE_SOURCE_KEY, false))
+
+
+## Reads the panel's currently-selected entry back through its own public
+## toggle state, rather than a driver-owned index that would have to stay in
+## sync with the panel's own reset-on-hide behavior.
+static func _current_source_entry(panel: DownedPanel, entries: Array[String]) -> String:
+	for entry: String in entries:
+		var button := panel.source_button_for(entry)
+		if button != null and button.button_pressed:
+			return entry
+	return entries[0] if not entries.is_empty() else ""
+
+
+## Pure: which of `entries` answers `target_kind`, or an empty string if none
+## does. The ceiling is always reachable; a scar or a skill is reachable only
+## when the panel actually offers one.
+static func _target_source_entry(entries: Array[String], target_kind: String) -> String:
+	match target_kind:
+		ContractLinkChecks.PAID_WITH_DEFAULT:
+			return entries[0] if not entries.is_empty() else ""
+		ContractLinkChecks.PAID_WITH_SCAR:
+			for entry: String in entries:
+				if entry == ContractLinkChecks.PAID_WITH_SCAR:
+					return entry
+			return ""
+		ContractLinkChecks.PAID_WITH_SKILL:
+			for entry: String in entries:
+				if DownedResolver.source_of_entry(entry) == ContractLinkChecks.PAID_WITH_SKILL:
+					return entry
+			return ""
+	return ""
 
 
 func _battle_action_menu() -> BattleActionMenu:
