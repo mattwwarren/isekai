@@ -1,8 +1,7 @@
 # Bonsai 2 27B on isekai's prompts — harness and runbook
 
-Status: **prepared, not run.** This directory holds the harness and the case
-file. It has no captures yet. The results report goes next to it, named for the
-date of the run, and follows the [rubric](../README.md).
+Status: **Bonsai and Gemma captured; the Qwen skill baseline is pending.**
+Results: [`../2026-09-24-bonsai.md`](../2026-09-24-bonsai.md).
 
 ## Why
 

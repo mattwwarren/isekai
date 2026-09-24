@@ -130,19 +130,26 @@ def _schema_row(base_url: str, model: str, name: str, options: dict[str, Any]) -
     if "choices" not in body:
         return {**row, **body, "enforced": False}
     content = body["choices"][0]["message"].get("content") or ""
-    try:
-        jsonschema.Draft202012Validator(schema).validate(json.loads(content))
-        enforced = True
-    except (json.JSONDecodeError, jsonschema.ValidationError):
-        enforced = False
-    return {**row, "content": content, "finish_reason": body["choices"][0].get("finish_reason"), "enforced": enforced}
+    finish_reason = body["choices"][0].get("finish_reason")
+    enforced: bool | None
+    if finish_reason == "length":
+        # A grammar-constrained answer cut off mid-string is invalid JSON either way; it says nothing
+        # about enforcement (seen on LM Studio/Gemma: the only key it had opened was the allowed one).
+        enforced = None
+    else:
+        try:
+            jsonschema.Draft202012Validator(schema).validate(json.loads(content))
+            enforced = True
+        except (json.JSONDecodeError, jsonschema.ValidationError):
+            enforced = False
+    return {**row, "content": content, "finish_reason": finish_reason, "enforced": enforced}
 
 
-def _verdict(passing: list[str], enforced_all: bool) -> str:
+def _verdict(passing: list[str], enforced: list[bool | None]) -> str:
     if not passing:
         return "STOP: no request option turned reasoning off. Restart llama-server with --reasoning-budget 0."
-    if not enforced_all:
-        return "STOP: json_schema is not enforced. Skill results would measure the backend, not the model."
+    if False in enforced or True not in enforced:
+        return "STOP: json_schema enforcement not shown. Skill results would measure the backend, not the model."
     if passing[0] == "reasoning_effort_none":
         return "OK: production options already turn reasoning off; run evaluate.py without --options."
     # evaluate.py merges these over each case's production options.
@@ -162,7 +169,7 @@ def main() -> None:
     chosen = REASONING_VARIANTS[passing[0] if passing else "reasoning_effort_none"]
     schema = [_schema_row(base_url, model, name, chosen) for name in SCHEMA_PROBES]
     rows += reasoning + schema
-    enforced_all = all(row["enforced"] for row in schema)
+    enforced = [row["enforced"] for row in schema]
 
     recorded_at = datetime.now(UTC).isoformat()
     with out.open("w") as handle:
@@ -172,8 +179,8 @@ def main() -> None:
         print(json.dumps(row, ensure_ascii=False))
     print()
     print(f"reasoning-off variants that worked: {passing or 'NONE'}")
-    print(f"json_schema enforced on every probe: {enforced_all}")
-    print(_verdict(passing, enforced_all))
+    print(f"json_schema enforced per probe (None = truncated, inconclusive): {enforced}")
+    print(_verdict(passing, enforced))
 
 
 if __name__ == "__main__":

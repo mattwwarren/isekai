@@ -51,6 +51,10 @@ The current reports apply this distinction:
 - [skill schema evaluation](2026-09-19-skill-schema.md) records that 12/12
   skills passed schema/engine validation but only 7/12 passed balance, and
   explains why that still does not prove usefulness or reachability.
+- [Bonsai 2 27B evaluation](2026-09-24-bonsai.md) probes each backend's
+  reasoning switch and schema enforcement before trusting its captures, and
+  keeps NPC grounding failures separate from the 21/21 mechanical pass. It is
+  partial until the Qwen skill baseline runs.
 
 Future transcript reviews should use the same rubric before recommending a
 prompt, model, or gameplay change.
