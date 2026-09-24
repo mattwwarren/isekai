@@ -9,8 +9,10 @@ could not be reached on video — a tooling gap, documented below rather than
 worked around — and are instead evidenced at the unit level
 (`game/tests/test_downed_panel.gd`, 31/31 passing at this commit).
 
-Decisions this is evidence for: D-SACRIFICE, D-DOWNED
-([ARCHITECTURE.md](../../ARCHITECTURE.md)). This report is evidence, not the
+Decisions this is evidence for: D-DOWNED
+([ARCHITECTURE.md](../../ARCHITECTURE.md)), and D-SACRIFICE as RFC 0007 states
+it ([RFC 0007](../rfcs/0007-the-price-of-standing.md); not yet restated in
+ARCHITECTURE.md, which C1 #325 does). This report is evidence, not the
 contract.
 
 ## Setup
@@ -195,7 +197,7 @@ to confirm the specific behavior this report is about.
     `cost` and `hp_max`) — `paid_with` never appears in `fields` at all.
     `message.payload.skill_id` is read once, at line 401
     (`if message.payload.skill_id is not None:`), but only to drive
-    `skill_service.apply_panel_sacrifice` (lines 402-419); it is never added
+    `skill_service.apply_panel_sacrifice` (lines 402-427); it is never added
     to `fields` either. `LOGGER.info(event_name, ..., **fields)` at line 428
     logs exactly `fields`, so this line names neither payer nor skill for any
     `panel_resolved` frame, skill-paid or not. The payload carries both
