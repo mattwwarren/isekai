@@ -156,6 +156,10 @@ func _attach_origin_flow() -> void:
 		screen.open(_player)
 
 
+## Attaches the origin flow the first time a loan is owed, and reopens its screen
+## when one is owed again: a body reborn from its origin mid-run (D-LOAN, RFC
+## 0007 B3) already has the layer from its first loan. The reopen goes straight
+## to the question — the opening cards belong to the run's first moment only.
 func ensure_origin_flow() -> void:
 	var arena := Arena.containing(_player)
 	if (
@@ -163,10 +167,22 @@ func ensure_origin_flow() -> void:
 		or not _player.is_local_player()
 		or (not arena.is_multiplayer_authority() and not _has_remote_origin_transport())
 		or not arena.run_state._origin_pending_for(_player)
-		or _player.get_node_or_null("OriginLayer") != null
 	):
 		return
-	_attach_origin_flow()
+	if _player.get_node_or_null("OriginLayer") == null:
+		_attach_origin_flow()
+		return
+	var intro := _player._intro_sequence()
+	var screen := _player._origin_screen()
+	if (
+		screen == null
+		or screen.is_open()
+		or (intro != null and intro.is_playing())
+		or _player.is_dead
+		or _player.is_game_over
+	):
+		return
+	screen.open(_player)
 
 
 func _has_remote_origin_transport() -> bool:
