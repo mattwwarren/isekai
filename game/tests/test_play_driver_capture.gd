@@ -124,5 +124,13 @@ func test_the_default_source_schedule_targets_a_scar_before_aggress() -> void:
 	assert_str(str(PLAY_DRIVER_SCRIPT._DOWNED_SOURCE_SCHEDULE[9])).is_equal(
 		ContractLinkChecks.PAID_WITH_SCAR
 	)
-	var aggress_press_offset := 10
+	## Read the AGGRESS-press offset back from the production schedule rather
+	## than hand-copying it, so the two schedules can't silently drift apart.
+	var aggress_press_offset := -1
+	for offset: int in PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE.keys():
+		var entry: Array = PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE[offset]
+		if entry[0] == DownedResolver.AGGRESS and entry[1] == true:
+			aggress_press_offset = offset
+			break
+	assert_int(aggress_press_offset).is_greater_equal(0)
 	assert_int(9).is_less(aggress_press_offset)
