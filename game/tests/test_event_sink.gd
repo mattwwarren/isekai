@@ -79,7 +79,13 @@ func test_panel_resolved_log_line_names_the_payer_and_cost() -> void:
 	assert_str(line).is_equal(
 		(
 			"panel_resolved: %s %s %s paid_with=%s cost=%s"
-			% [payload["actor"], payload["option"], payload["outcome"], payload["paid_with"], payload["cost"]]
+			% [
+				payload["actor"],
+				payload["option"],
+				payload["outcome"],
+				payload["paid_with"],
+				payload["cost"]
+			]
 		)
 	)
 
