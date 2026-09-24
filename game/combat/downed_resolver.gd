@@ -50,8 +50,10 @@ static func is_source(source: String) -> bool:
 
 
 ## The source picker's one flat list (D-SACRIFICE): the ceiling, a scar, then
-## each skill id that can still pay, in the order given. An entry that is not one
-## of the first two names a skill.
+## each skill id given, in the order given — every skill the body holds, since
+## the same row names what a let go keeps. Whether a named skill can pay is
+## `can_afford_source`'s `skill_available`, not membership here. An entry that is
+## not one of the first two names a skill.
 static func source_entries(skill_ids: Array[String]) -> Array[String]:
 	var entries: Array[String] = [
 		ContractLinkChecks.PAID_WITH_DEFAULT, ContractLinkChecks.PAID_WITH_SCAR

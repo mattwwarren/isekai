@@ -326,11 +326,13 @@ func social_button_center(action: String) -> Vector2:
 
 ## A downed body's payer row (D-SACRIFICE): one flat list, recomputed from the
 ## ledger each time it is asked, the same way `visible_button_actions` is. Empty
-## unless the body is downed.
+## unless the body is downed. Every held skill is on it, a worn one included,
+## because let go may keep any of them (RFC 0007 B3); `_downed_option_payable`
+## is what keeps a worn one from reading as a payer.
 func _downed_source_actions() -> Array[String]:
 	if not _is_downed():
 		return []
-	return DownedResolver.source_entries(player.sacrificeable_skill_ids())
+	return DownedResolver.source_entries(player.keepable_skill_ids())
 
 
 ## Laid out above the five downed options, row after row, with the same

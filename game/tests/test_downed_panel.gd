@@ -6,7 +6,8 @@ extends GdUnitTestSuite
 # `panel_resolved` frame; the first four spend their cost off what the body
 # holds, and let go pays nothing and dies. When no source covers any of the
 # first four, no panel opens and no frame is sent: the body falls through to
-# the ordinary death with nothing kept (D-DEATH).
+# the ordinary death with nothing kept (D-DEATH). Let go's own cases live in
+# `test_downed_let_go.gd`.
 
 ## Far past any fixture's `hp_max`, `_ROOMY_CEILING` included, so a single call is
 ## always the emptying blow.
@@ -457,106 +458,6 @@ func test_keyboard_panel_and_touch_reach_the_same_resolver_with_the_same_option(
 	assert_bool(_player.is_downed).is_true()
 
 
-## Let go with a skill named (RFC 0007 B3): the row parked on a skill names the
-## one it keeps. It pays nothing, reports one `panel_resolved` frame shaped like
-## the captured fixture — no payer, no skill id — and the body dies with that
-## skill stamped as the one it keeps.
-func test_let_go_with_a_skill_named_reports_a_free_frame_and_dies_keeping_it() -> void:
-	_grant("skill:tide", 30.0)
-	_grant("skill:ember", 12.0)
-	TestSupport.down_player(self, _player, 88.0)
-	var panel := _player.screens.downed_panel()
-	panel._process(0.0)
-	assert_bool(panel.button_for(DownedResolver.LET_GO).disabled).is_false()
-
-	panel.source_button_for("skill:tide").pressed.emit()
-	panel.button_for(DownedResolver.LET_GO).pressed.emit()
-
-	assert_int(_panel_frames.size()).is_equal(1)
-	var frame: Dictionary = _panel_frames[-1]
-	assert_str(str(frame["option"])).is_equal("let_go")
-	assert_str(str(frame["outcome"])).is_equal("success")
-	assert_float(float(frame["cost"])).is_equal_approx(0.0, 0.001)
-	assert_float(float(frame["hp_max"])).is_equal_approx(88.0, 0.001)
-	(
-		assert_bool(frame.has("paid_with") or frame.has("skill_id"))
-		. override_failure_message("a let_go frame names a payer, but letting go pays nothing")
-		. is_false()
-	)
-	assert_array(ContractLoader.validate("panel_resolved", frame)).is_empty()
-	var wrapped := {"type": "panel_resolved", "seq": 1, "payload": frame}
-	assert_array(ContractLoader.validate("link_message", wrapped)).is_empty()
-	assert_bool(_player.is_downed).is_false()
-	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:tide")
-	assert_bool(_player._pending_death_was_let_go).is_true()
-
-
-## Let go with nothing named: the row parked on the ceiling (or a scar) names no
-## skill, which is as legal a let go as naming one — the body keeps nothing.
-func test_let_go_with_nothing_named_dies_keeping_nothing() -> void:
-	_grant("skill:tide", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
-	var panel := _player.screens.downed_panel()
-	panel._process(0.0)
-
-	var key := InputEventKey.new()
-	key.pressed = true
-	key.physical_keycode = KEY_1 + DownedResolver.OPTIONS.find(DownedResolver.LET_GO)
-	panel._unhandled_input(key)
-
-	assert_int(_panel_frames.size()).is_equal(1)
-	assert_str(str(_panel_frames[-1]["option"])).is_equal("let_go")
-	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_empty()
-	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
-
-
-## A skill named on let go must be one the body holds; any proficiency counts,
-## zero included, but a stranger's or an unknown name is refused like every
-## other invalid downed request — no frame, no death.
-func test_let_go_naming_a_skill_the_body_does_not_hold_is_a_no_op() -> void:
-	SkillLedger.apply_grant("player:other", TestSupport.make_skill({"id": "skill:theirs"}))
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
-
-	_arena.turn_controller.request_downed_action(
-		_player.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:theirs"
-	)
-
-	assert_array(_panel_frames).is_empty()
-	assert_bool(_player.is_downed).is_true()
-	assert_bool(_player.is_dead).is_false()
-
-	_grant("skill:worn", 0.0)
-	_arena.turn_controller.request_downed_action(
-		_player.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:worn"
-	)
-
-	assert_int(_panel_frames.size()).is_equal(1)
-	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:worn")
-
-
-## The touch surface offers let go as its fifth button and forwards the payer
-## row's skill as the one kept, through the same request the panel sends.
-func test_the_touch_let_go_button_forwards_the_skill_on_the_payer_row() -> void:
-	_grant("skill:tide", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
-	var controls: TouchControls = auto_free(TouchControls.new())
-	add_child(controls)
-	controls.size = Vector2(1152.0, 648.0)
-	controls.player = _player
-	assert_bool(controls.visible_button_actions().has(DownedResolver.LET_GO)).is_true()
-
-	_tap(controls.downed_source_button_center("skill:tide"))
-	_tap(controls.button_center(DownedResolver.LET_GO))
-
-	assert_int(_panel_frames.size()).is_equal(1)
-	assert_str(str(_panel_frames[-1]["option"])).is_equal("let_go")
-	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:tide")
-
-
 ## D-AUTH: an ember spent on the authority to answer a call-out replicates to
 ## every peer, the same one-call sync path (`Arena._sync_run_state_to_all_players`)
 ## every other `RunState` counter uses. The request itself comes in as a genuine
@@ -803,9 +704,10 @@ func test_a_body_a_skill_can_still_pay_for_is_not_fallen_through() -> void:
 
 
 ## RFC 0007 D-SACRIFICE: the source picker is one flat list — the ceiling, a scar,
-## then each skill with proficiency to give, in the ledger's order — on the panel
-## and the touch surface alike. A new proficient skill adds one entry at the end;
-## a spent one is never offered.
+## then each skill the body holds, in the ledger's order — on the panel and the
+## touch surface alike. A new skill adds one entry at the end. A spent one is
+## still offered, since let go may keep it (RFC 0007 B3), though it pays for
+## nothing (`test_an_option_no_source_can_pay_is_refused_on_the_authority`).
 func test_the_source_picker_is_one_flat_list_on_every_surface() -> void:
 	_grant("skill:tide", 30.0)
 	_grant("skill:spent", 0.0)
@@ -817,7 +719,7 @@ func test_the_source_picker_is_one_flat_list_on_every_surface() -> void:
 	controls.size = Vector2(1152.0, 648.0)
 	controls.player = _player
 
-	var expected: Array[String] = ["hp_max", "scar", "skill:tide"]
+	var expected: Array[String] = ["hp_max", "scar", "skill:tide", "skill:spent"]
 	assert_array(panel.source_entries()).is_equal(expected)
 	assert_array(controls._downed_source_actions()).is_equal(expected)
 

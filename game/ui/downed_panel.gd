@@ -14,10 +14,12 @@ extends Control
 ## what refuses it.
 ##
 ## The payer is picked from one flat row above the options: the ceiling (the
-## default), a scar, then each skill with proficiency left, in the ledger's
-## order. Choosing a skill names that skill; nothing here picks one for the body.
+## default), a scar, then each skill the body holds, in the ledger's order.
+## Choosing a skill names that skill; nothing here picks one for the body.
 ## For let go the same row names what is kept: a skill keeps that skill, and the
-## ceiling or a scar keeps nothing.
+## ceiling or a scar keeps nothing. A skill worn to zero is on the row because
+## it can still be kept; parked on it, the four paid options grey out, since it
+## pays for nothing.
 ##
 ## Gated on `is_downed`, not on combat: a body can be downed outside a fight, and
 ## a downed body is never "in combat" anyway, since it is not targetable.
@@ -102,7 +104,7 @@ func source_entries() -> Array[String]:
 func refresh() -> void:
 	if _status == null or player == null:
 		return
-	var entries := DownedResolver.source_entries(player.sacrificeable_skill_ids())
+	var entries := DownedResolver.source_entries(player.keepable_skill_ids())
 	if entries != _source_entries:
 		_rebuild_sources(entries)
 	if not entries.has(_selected_entry()):

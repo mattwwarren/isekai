@@ -306,11 +306,20 @@ func can_sacrifice_skill(skill_id: String) -> bool:
 	return not skill_id.is_empty() and sacrificeable_skill_ids().has(skill_id)
 
 
-## Whether a let go may name `skill_id` as the one it keeps (D-DEATH): any skill
-## this body holds, whatever its proficiency — a skill worn to zero is still the
-## body's to keep, unlike one it could pay with.
+## Every skill a let go may name as the one it keeps (D-DEATH, RFC 0007 B3): each
+## one in the ledger whatever its proficiency, in the ledger's own order. A skill
+## worn to zero is still the body's to keep, unlike one it could pay with, so
+## this is the list the downed payer row offers — naming one still makes it a
+## payer only if `can_sacrifice_skill` agrees.
+func keepable_skill_ids() -> Array[String]:
+	var ids: Array[String] = []
+	for skill: Dictionary in SkillLedger.skills_for(actor_id):
+		ids.append(String(skill.get("id", "")))
+	return ids
+
+
 func can_keep_skill(skill_id: String) -> bool:
-	return not skill_id.is_empty() and SkillLedger.has_skill_for(actor_id, skill_id)
+	return not skill_id.is_empty() and keepable_skill_ids().has(skill_id)
 
 
 ## A scar can pay while the ceiling is still above the floor no scar cuts below.
