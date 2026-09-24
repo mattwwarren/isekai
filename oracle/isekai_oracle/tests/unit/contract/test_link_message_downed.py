@@ -44,9 +44,9 @@ from isekai_oracle.tests.helpers.contract_fixtures import (
 DOWNED_OPTIONS = {"struggle", "aggress", "escape", "call_out", "let_go"}
 PAID_WITH = {"hp_max", "skill", "scar"}
 DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
-OPTIONAL_DEATH_FIELDS = {"kept_skill"}
+OPTIONAL_DEATH_FIELDS = {"kept_skill", "epoch"}
 OPTIONAL_DOWNED_FIELDS = {"downing_ordinal"}
-OPTIONAL_PANEL_FIELDS = {"paid_with", "skill_id"}
+OPTIONAL_PANEL_FIELDS = {"paid_with", "skill_id", "epoch"}
 BELOW_MINIMUM = "is less than the minimum of 0"
 NOT_IN_THE_SET = "is not one of"
 SKILL_ID_REQUIRED = "'skill_id' is a required property"
@@ -96,7 +96,7 @@ def test_the_schema_and_the_model_name_the_same_panel_resolved_fields() -> None:
 
     assert set(panel_schema["properties"]) == set(PanelResolvedPayload.model_fields)
     assert set(panel_schema["required"]) == set(PanelResolvedPayload.model_fields) - OPTIONAL_PANEL_FIELDS, (
-        "every panel field but the payer and its skill is required"
+        "every panel field but the payer, its skill and the game's epoch is required"
     )
     assert panel_schema["additionalProperties"] is False
 
@@ -338,12 +338,13 @@ def test_a_downed_frame_without_an_ordinal_still_validates_and_goes_out_without_
     assert validate.round_trip("link_message", document) == document
 
 
-def test_the_death_frame_is_frozen_except_for_kept_skill() -> None:
+def test_the_death_frame_is_frozen_except_for_kept_skill_and_epoch() -> None:
     """A death from downed is the ordinary death frame; its shape is frozen and this is the pin.
 
-    RFC 0007 S2's optional ``kept_skill`` is the one field it has grown, and it
-    grew for the kept-skill death path, not for this pairing: nothing the
-    downed state reports rides the death frame.
+    RFC 0007 S2's optional ``kept_skill`` and #335's optional ``epoch`` are the
+    two fields it has grown, and neither grew for this pairing -- one for the
+    kept-skill death path, one for replay dedup across a game restart: nothing
+    the downed state reports rides the death frame.
     """
     death_schema = validate.load_schema("link_message")["$defs"]["death"]
 
