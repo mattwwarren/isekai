@@ -231,7 +231,7 @@ func test_the_bot_re_drives_toward_the_room_center_when_it_has_drifted_off_it_af
 	(
 		assert_str(String(_bot.last_result.get("reason", "")))
 		. override_failure_message("expected the stuck-navigating reason naming room:1")
-		. is_equal("stuck-navigating:room:1")
+		. is_equal("%s:room:1" % FullRunBot.STUCK_NAVIGATING)
 	)
 
 
@@ -272,7 +272,7 @@ func test_the_bot_declares_stuck_navigating_after_the_stall_bound_without_ever_r
 	(
 		assert_str(String(_bot.last_result.get("reason", "")))
 		. override_failure_message("expected the stuck-navigating reason naming room:1")
-		. is_equal("stuck-navigating:room:1")
+		. is_equal("%s:room:1" % FullRunBot.STUCK_NAVIGATING)
 	)
 
 
@@ -300,11 +300,10 @@ func test_fight_releases_movement_input_before_requesting_a_battle_action() -> v
 		)
 
 
-## Pins #370's hostile-relocation fix: once a remaining hostile's room has
-## already been retargeted (`_target_rooms` ends in that room and `_route` is
-## non-empty), a second call must re-verify arrival through the shared helper
-## rather than appending the same room again — the old code appended
-## unconditionally on every call with no dedup and no bound.
+## Pins #370's hostile-relocation fix: the first call appends a remaining
+## hostile's room, and the second call must re-verify arrival through the
+## shared helper rather than appending the same room again. The deduplication
+## uses the pending target/index because the append path clears `_route`.
 func test_the_bot_re_drives_toward_a_remaining_hostiles_room_past_the_room_list() -> void:
 	for enemy in _arena.actors.get_children():
 		if enemy is EnemySquare:
@@ -312,19 +311,25 @@ func test_the_bot_re_drives_toward_a_remaining_hostiles_room_past_the_room_list(
 	_bot._arena = _arena
 	var room_center: Vector2 = _arena.floor_state.room_centers["room:3"]
 	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:relocation-test", room_center))
-	_bot._target_rooms = ["room:3"]
+	_bot._target_rooms = ["room:1"]
 	_bot._target_index = _bot._target_rooms.size()
-	_bot._route = ["room:3"]
-	_bot._route_index = 1
 	_player.global_position = room_center + Vector2(FullRunBot.ROOM_EPSILON_PX + 40.0, 0.0)
 
 	_bot._play_past_the_room_list()
 	(
 		assert_int(_bot._target_rooms.size())
 		. override_failure_message(
+			"the bot did not append the remaining hostile's room on the first relocation call"
+		)
+		. is_equal(2)
+	)
+	_bot._play_past_the_room_list()
+	(
+		assert_int(_bot._target_rooms.size())
+		. override_failure_message(
 			"the bot appended a duplicate target room instead of re-verifying the existing one"
 		)
-		. is_equal(1)
+		. is_equal(2)
 	)
 	var pressed_after_first_call := false
 	for action in FullRunBot.MOVE_ACTIONS:
@@ -343,7 +348,7 @@ func test_the_bot_re_drives_toward_a_remaining_hostiles_room_past_the_room_list(
 		(
 			assert_int(_bot._target_rooms.size())
 			. override_failure_message("target_rooms grew past one new entry for the same room")
-			. is_equal(1)
+			. is_equal(2)
 		)
 		(
 			assert_bool(_bot._finished)
@@ -364,7 +369,7 @@ func test_the_bot_re_drives_toward_a_remaining_hostiles_room_past_the_room_list(
 	(
 		assert_str(String(_bot.last_result.get("reason", "")))
 		. override_failure_message("expected the stuck-relocating reason naming room:3")
-		. is_equal("stuck-relocating:room:3")
+		. is_equal("%s:room:3" % FullRunBot.STUCK_RELOCATING)
 	)
 
 
@@ -378,10 +383,8 @@ func test_the_bot_declares_stuck_relocating_when_a_room_is_unreachable() -> void
 	_bot._arena = _arena
 	var room_center: Vector2 = _arena.floor_state.room_centers["room:3"]
 	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:relocation-stall-test", room_center))
-	_bot._target_rooms = ["room:3"]
-	_bot._target_index = _bot._target_rooms.size()
-	_bot._route = ["room:3"]
-	_bot._route_index = 1
+	_bot._target_rooms = ["room:1", "room:3"]
+	_bot._target_index = 1
 	_arena.floor_state.room_centers["room:3"] = Vector2(-100000.0, -100000.0)
 	_player.global_position = Vector2.ZERO
 
@@ -406,7 +409,7 @@ func test_the_bot_declares_stuck_relocating_when_a_room_is_unreachable() -> void
 	(
 		assert_str(String(_bot.last_result.get("reason", "")))
 		. override_failure_message("expected the stuck-relocating reason naming room:3")
-		. is_equal("stuck-relocating:room:3")
+		. is_equal("%s:room:3" % FullRunBot.STUCK_RELOCATING)
 	)
 
 
@@ -445,7 +448,7 @@ func test_the_room_advance_and_hostile_relocation_stalls_share_the_same_bound() 
 		. is_equal(FullRunBot.ROOM_ARRIVAL_STALL_FRAMES + 1)
 	)
 	var navigate_reason := String(_bot.last_result.get("reason", ""))
-	assert_str(navigate_reason).is_equal("stuck-navigating:room:1")
+	assert_str(navigate_reason).is_equal("%s:room:1" % FullRunBot.STUCK_NAVIGATING)
 
 	var relocation_bot: FullRunBot = auto_free(FullRunBot.new())
 	relocation_bot.actor = _player
@@ -454,10 +457,8 @@ func test_the_room_advance_and_hostile_relocation_stalls_share_the_same_bound() 
 	relocation_bot._arena = _arena
 	var room_center: Vector2 = _arena.floor_state.room_centers["room:3"]
 	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:shared-bound-test", room_center))
-	relocation_bot._target_rooms = ["room:3"]
-	relocation_bot._target_index = relocation_bot._target_rooms.size()
-	relocation_bot._route = ["room:3"]
-	relocation_bot._route_index = 1
+	relocation_bot._target_rooms = ["room:1", "room:3"]
+	relocation_bot._target_index = 1
 	_arena.floor_state.room_centers["room:3"] = Vector2(100000.0, 100000.0)
 	_player.global_position = Vector2.ZERO
 
@@ -480,7 +481,7 @@ func test_the_room_advance_and_hostile_relocation_stalls_share_the_same_bound() 
 		. is_equal(FullRunBot.ROOM_ARRIVAL_STALL_FRAMES + 1)
 	)
 	var relocate_reason := String(relocation_bot.last_result.get("reason", ""))
-	assert_str(relocate_reason).is_equal("stuck-relocating:room:3")
+	assert_str(relocate_reason).is_equal("%s:room:3" % FullRunBot.STUCK_RELOCATING)
 
 	(
 		assert_bool(navigate_reason.begins_with("stuck-") and relocate_reason.begins_with("stuck-"))

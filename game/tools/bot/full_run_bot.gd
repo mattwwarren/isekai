@@ -48,6 +48,8 @@ const FLOOR_CLEAR_GRACE_FRAMES := 20
 ## silently spending the test's full frame budget, shared by both call sites
 ## via _advance_to_room_or_stall() below.
 const ROOM_ARRIVAL_STALL_FRAMES := 180
+const STUCK_NAVIGATING := "stuck-navigating"
+const STUCK_RELOCATING := "stuck-relocating"
 
 const MOVE_ACTIONS: Array[String] = [
 	"move_left",
@@ -354,7 +356,7 @@ func _play_current_floor() -> void:
 		return
 	if (
 		_target_index < _target_rooms.size()
-		and _advance_to_room_or_stall(target_room, "stuck-navigating")
+		and _advance_to_room_or_stall(target_room, STUCK_NAVIGATING)
 	):
 		_record_room(target_room)
 		_target_index += 1
@@ -372,16 +374,14 @@ func _play_past_the_room_list() -> void:
 			# A standing hostile the arena will never clear on its own: no grace.
 			_finish(false, "floor-not-clear")
 			return
-		if (
-			not _target_rooms.is_empty()
-			and String(_target_rooms.back()) == room_id
-			and not _route.is_empty()
-		):
+		if _target_index < _target_rooms.size() and String(_target_rooms[_target_index]) == room_id:
 			# Already retargeted this same room on a prior call -- re-verify
 			# arrival instead of re-appending and growing the target list
-			# forever (#370).
-			_advance_to_room_or_stall(room_id, "stuck-relocating")
+			# forever (#370). This uses the pending target/index, not `_route`,
+			# because the append path clears the route.
+			_advance_to_room_or_stall(room_id, STUCK_RELOCATING)
 			return
+		_room_arrival_target = room_id
 		_room_arrival_stall = 0
 		_target_rooms.append(room_id)
 		_route.clear()
