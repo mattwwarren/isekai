@@ -24,11 +24,11 @@ report is evidence, not the contract.
 
 Branch `docs/322-playtest`, created from `origin/main` at `b4e0fef` ("feat(#366):
 schedule a let go, with or without a held skill (#369)") — `origin/main`'s tip
-at task start, confirmed with `git log --oneline -3`. No `game/`, `oracle/`, or
+when the capture ran, confirmed with `git log --oneline -3`. No `game/`, `oracle/`, or
 `contract/` files were touched; only this report and its captures are new.
 
-**Ports.** A live `godot` process was already bound to UDP 7777 at task start
-(another session's own work; not touched or killed). Every capture here ran
+**Ports.** A live `godot` process was already bound to UDP 7777 (another
+session's concurrent work; not touched or killed). Every capture here ran
 offline (no `--oracle=`), so only the game's own listen port mattered; each
 used `--port=7778` to stay clear of it. Dev Postgres (`isekai-oracle-postgres`)
 was not needed and not touched.
@@ -227,7 +227,7 @@ docs-only branch does not make. Evidenced instead at the unit level, same
 commit:
 
 - `test_a_body_downed_below_every_cost_dies_with_no_panel`
-  (`game/tests/test_downed_panel.gd:258-272`) — a body at `hp_max = 1.0` takes
+  (`game/tests/test_downed_panel.gd:258-273`) — a body at `hp_max = 1.0` takes
   the killing blow and is left dead, not downed, with an empty panel-frame
   list and the panel itself never opening (`panel.is_open()` false after a
   forced `_process`).
@@ -297,12 +297,15 @@ confirm the specific behavior this report is about.
   `DeathMessage` branch (`:299-303`) reads, verbatim: "Acked like an event
   and logged nowhere here: what happened to the job this schedules is
   `backfill_service`'s own accounting". Confirmed by reading the branch, not
-  by running an oracle (none was needed for this offline capture) — every
-  other reported frame type (`event`, `MeditateMessage`, `DownedMessage`,
-  `PanelResolvedMessage`) reaches `_dispatch_report`
-  (`link.py:348-350`), which does log; `death` is routed around it entirely.
+  by running an oracle (none was needed for this offline capture). The other
+  reported frame types (`MeditateMessage`, `DownedMessage`,
+  `PanelResolvedMessage`) reach `_dispatch_report` (`link.py:348-350`), which
+  does log; `death` is routed around it entirely.
 - The now-familiar `contract: isekai/contract_root is unset` push_warning on
   every launch; pre-existing, unrelated, falls back correctly.
+
+The three logging gaps above (the let go payer, the death print's kept skill,
+and the oracle's silent death branch) are filed as #371.
 
 ## Regression evidence
 
