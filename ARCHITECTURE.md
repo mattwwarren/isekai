@@ -420,18 +420,23 @@ See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
 A run counts how many times each body has been downed. Struggle's success
 chance falls with each downing in that count, down to a floor; when the
 ratchet engages and how steeply it falls are tuning parameters, not contract.
-The count survives meditation and clears only when a new run starts, though a
-body reborn in place mid-run under D-DEATH's co-op reach starts its own count
-over while the rest of the party's counts continue.
+The count survives meditation and clears when a new run starts. Because a
+co-op death ends only the dying body's run (D-DEATH), that body's count clears
+when it is reborn, while the rest of the party's counts continue.
+See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
 
 The downing spiral also feeds the hijack: each downing costs will, rising
 with the same downing count, on tuning parameters of its own. When a downed
 body's will empties, a chance roll decides between death and hijack, its odds
 tuning and shown on the panel beside the others. A death this way keeps
 nothing and is reborn from its origin, with the same reach as D-DEATH's
-nothing-left door; a hijack is a D-SOCIAL break. This is decided but not yet
+nothing-left door. A hijack is a D-SOCIAL break; which break state it takes
+when no verb emptied the will is left to #376. This is decided but not yet
 built: until #376 ships, no downing costs will and no such roll runs.
-See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
+Recorded directly, 2026-09-24: the operator's answer to RFC 0007's open
+Settle-on-review reading 6, on
+[#325](https://github.com/mattwwarren/isekai/issues/325#issuecomment-5822119198);
+implementation #376.
 
 ### D-EMBER — An ember is what the dead spend to answer a call-out
 D-CHORUS already defines an ember as one of the dead paying a death for you,
