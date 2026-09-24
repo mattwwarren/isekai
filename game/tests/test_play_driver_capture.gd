@@ -279,6 +279,7 @@ func test_held_skill_fixture_is_a_valid_skill_document() -> void:
 ## rather than a crash.
 func test_grant_held_skill_is_a_no_op_before_the_player_exists() -> void:
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
 	driver._hold_skill = true
 
 	driver._grant_held_skill()

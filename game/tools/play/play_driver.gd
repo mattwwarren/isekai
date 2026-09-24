@@ -124,6 +124,37 @@ const _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES := 72
 const _DOWNED_SOURCE_SCHEDULE := {
 	9: ContractLinkChecks.PAID_WITH_SCAR,
 }
+## Named variant (#366): presses LET_GO instead of the ordinary
+## struggle/aggress/escape/call_out sequence, so a scripted capture can show
+## B3's fifth answer instead of call-out always winning the race back up.
+const _DOWNED_OPTION_SCHEDULE_LET_GO := {
+	10: [DownedResolver.LET_GO, true],
+	12: [DownedResolver.LET_GO, false],
+}
+## Selected by `--downed-options=` (default: unset, meaning `"default"`).
+## `"default"` is `_DOWNED_OPTION_SCHEDULE` itself, not a copy, so an unset
+## flag presses exactly what every existing capture always has.
+const _DOWNED_OPTION_SCHEDULES := {
+	"default": _DOWNED_OPTION_SCHEDULE,
+	"let_go": _DOWNED_OPTION_SCHEDULE_LET_GO,
+}
+## The let_go variant's source-schedule counterpart (#352's hook, reused
+## rather than a new payer surface): targets a skill entry one frame before
+## the LET_GO press. A no-op through `_target_source_entry` when the body
+## holds no skill (no `--hold-skill`), which is what makes the same variant
+## serve both acceptance branches -- named skill vs. nothing -- differing
+## only in whether `--hold-skill` also ran.
+const _DOWNED_SOURCE_SCHEDULE_LET_GO := {
+	9: ContractLinkChecks.PAID_WITH_SKILL,
+}
+const _DOWNED_SOURCE_SCHEDULES := {
+	"default": _DOWNED_SOURCE_SCHEDULE,
+	"let_go": _DOWNED_SOURCE_SCHEDULE_LET_GO,
+}
+## The fixture skill `--hold-skill` grants (D-LOAN, D-SEED): shaped like
+## `TestSupport.make_skill`, never an `OriginCatalog` rite -- the loan's one
+## gated path is `RunState.choose_origin` and stays untouched by this file.
+const _HELD_SKILL_FIXTURE_ID := "skill:play-driver-fixture"
 
 var _frame: int = 0
 ## Frame to kill the local player on, or -1. Opt-in through a user argument so
@@ -143,6 +174,12 @@ var _bot_name: String = ""
 ## waiting. Latched rather than re-read every frame so `_report_frame()` can
 ## answer from a stable value once observed.
 var _death_resolved_at_frame: int = -1
+## The `--downed-options=` value, or empty for the default schedule (#366).
+var _downed_options: String = ""
+## Whether `--hold-skill` was passed (#366).
+var _hold_skill: bool = false
+## Whether `_grant_held_skill()` has already granted the fixture.
+var _held_skill_granted: bool = false
 
 
 func _ready() -> void:
@@ -153,10 +190,16 @@ func _ready() -> void:
 			_kill_enemy_frame = argument.trim_prefix("--kill-enemy-frame=").to_int()
 		elif argument.begins_with("--bot="):
 			_bot_name = argument.trim_prefix("--bot=")
+		elif argument.begins_with("--downed-options="):
+			_downed_options = argument.trim_prefix("--downed-options=")
+		elif argument == "--hold-skill":
+			_hold_skill = true
 
 
 func _process(_delta: float) -> void:
 	_frame += 1
+	if _hold_skill and not _held_skill_granted:
+		_grant_held_skill()
 	if _SCHEDULE.has(_frame):
 		var action: Array = _SCHEDULE[_frame]
 		var name: String = action[0]
@@ -166,12 +209,14 @@ func _process(_delta: float) -> void:
 	if _death_frame >= 0:
 		var since := _frame - _death_frame
 		if not _downed_input_owned_by_bot():
-			if _DOWNED_SOURCE_SCHEDULE.has(since):
-				_select_downed_source(str(_DOWNED_SOURCE_SCHEDULE[since]))
-			if _DOWNED_OPTION_SCHEDULE.has(since):
+			var source_schedule := _source_schedule_for(_downed_options)
+			var option_schedule := _option_schedule_for(_downed_options)
+			if source_schedule.has(since):
+				_select_downed_source(str(source_schedule[since]))
+			if option_schedule.has(since):
 				var panel := _downed_panel()
 				if panel != null and panel.is_open():
-					var action: Array = _DOWNED_OPTION_SCHEDULE[since]
+					var action: Array = option_schedule[since]
 					dispatch_action(action[0], bool(action[1]))
 		if since >= _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES and _death_resolved_at_frame < 0:
 			if _death_has_resolved():
@@ -303,6 +348,58 @@ static func _target_source_entry(entries: Array[String], target_kind: String) ->
 					return entry
 			return ""
 	return ""
+
+
+## `--hold-skill` (#366): grants the fixture once the driven player exists,
+## offline only -- matches the ticket's own framing, and avoids a locally
+## granted skill racing the oracle-owned ledger sync in a connected run.
+func _grant_held_skill() -> void:
+	if not _hold_skill or _held_skill_granted or OracleLink.is_active():
+		return
+	var player := _driven_player()
+	if player == null:
+		return
+	if SkillLedger.apply_grant(player.actor_id, _held_skill_fixture()):
+		_held_skill_granted = true
+
+
+static func _option_schedule_for(name: String) -> Dictionary:
+	return _DOWNED_OPTION_SCHEDULES.get(name, _DOWNED_OPTION_SCHEDULE)
+
+
+static func _source_schedule_for(name: String) -> Dictionary:
+	return _DOWNED_SOURCE_SCHEDULES.get(name, _DOWNED_SOURCE_SCHEDULE)
+
+
+## Shaped like `TestSupport.make_skill` (D-LOAN, D-SEED) -- not read from
+## `OriginCatalog`.
+static func _held_skill_fixture() -> Dictionary:
+	return {
+		"id": _HELD_SKILL_FIXTURE_ID,
+		"name": "Borrowed Step",
+		"flavor": "The roll that outlasts the swing.",
+		"lineage": [],
+		"trigger": "dodge_burst",
+		"effects":
+		[
+			{
+				"target": "verb.dodge.window_ms",
+				"op": "add",
+				"value": 30,
+				"when": null,
+				"duration": "instant",
+			}
+		],
+		"costs": {},
+		"decay_class": "normal",
+		"provenance":
+		{
+			"motif_id": "motif:play-driver-fixture",
+			"event_ids": ["play:driver"],
+			"prompt_hash": "sha256:playdriverfixture000000",
+		},
+		"proficiency": 0,
+	}
 
 
 func _battle_action_menu() -> BattleActionMenu:
