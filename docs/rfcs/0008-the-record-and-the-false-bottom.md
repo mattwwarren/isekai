@@ -21,18 +21,21 @@ word — yields that figure as a rite stamped with their name, through the paths
 the game already has: a social break teaches, and a kill is the Chorus naming
 what it saw. The surface's record moves.
 
-**The boss introduces themselves.** When the bravest fall, the boss of the
-next boss floor speaks, once, on a card: who they are and that they are the
-end of this. The floor they stand on has not been generated yet, so their
-identity is a pure function of the run seed, computable at any depth, and the
-document that eventually carries them agrees.
+**The boss taunts.** When floor five's bravest fall, the boss on floor ten
+speaks, once, on a card: who they are, that the bravest were theirs, and that
+they are the end of this. The floor they stand on has not been generated yet,
+so their identity is a pure function of the run seed, computable at any depth,
+and the document that eventually carries them agrees.
 
 **The bottom is false.** When the tenth-floor boss dies, the stairs do not
 simply open. The player is told the floors below are open and is asked the one
 question the game has never asked: go back up and let it all refill, or go on.
 Going back ends the run alive, with everything the body holds. Going on is the
-oracle's descent without end (D-FLOOR), which is why it exists only online: the
-offline mirror stops at the first boss floor, and says so.
+descent without end: the oracle's (D-FLOOR) when one is configured, which is
+the full experience and the one this design favours, and the offline mirror's
+otherwise, which follows the same cadence and is not cut off. A later version
+may reserve the full descent for online play and reset the body on a return;
+this RFC does neither, so testing is never arbitrarily stopped at ten.
 
 A seam ticket also rewords one clause of `world_flavor`, per the operator's
 answer recorded in Lore 0003: the city did not forget the stair; it forgot
@@ -60,9 +63,10 @@ The engine already promises what this RFC delivers, and does not deliver it.
   sole caller of `RunState.end_run`). A body that has beaten the first boss has
   no way to stop while it is winning, and nothing above knows it happened.
 - D-FLOOR calls the offline mirror "deliberately bounded", and the local
-  generator follows the cadence without limit. The bound is asserted and not
-  built. This RFC builds it at the one floor where a bound is a statement
-  rather than a wall.
+  generator follows the cadence without limit. This RFC relies on the
+  generator as built and leaves D-FLOOR's wording alone: the operator's
+  direction is that offline play is not cut off, and the online descent is
+  favoured by being the fuller one, not by being the only one.
 
 The lore rule in 0001 is that no lore is invented the engine cannot enforce and
 no mechanic is left unspoken. The account from above leaves the engine with
@@ -94,7 +98,7 @@ The ember bonus stays. The reward is the rite, and the surface's record changing
 is the rest of it: a floor-five rumor names the bravest by name, and once they
 fall, the rumor pool on every later floor of the run may say who bested them.
 
-### Epic II — The introduction
+### Epic II — The taunt
 
 The boss on a boss floor is a pure function of the run seed and the floor
 number — name from the pool, archetype from the boss archetype set — and is
@@ -102,17 +106,18 @@ computable on floor five without generating floor ten. The floor-ten document,
 when it is generated on floor nine (D-FLOOR), carries the same name and
 archetype, so the promise made at five is kept at ten.
 
-When the bravest fall, the boss speaks. One line, first person, in the persona
-register: who they are, that the bravest were theirs, and that they are the
-end of this. The model writes it against the world and the bravest's death,
-through the backfill prompt's shape; a recorded fixture serves it offline. The
-line is delivered on a card, not a screen (D-CARD): the world is speaking, and
-the card is where the world speaks. The card is skippable from its first frame,
-like the opening.
+When floor five's bravest fall — floor five only; the bravest on fifteen and
+twenty-five are named and yield as D-BRAVEST says, and nobody speaks for them
+— the boss speaks. One line, first person, in the persona register: who they
+are, that the bravest were theirs, and that they are the end of this. The model
+writes it against the world and the bravest's death, through the backfill
+prompt's shape; a recorded fixture serves it offline. The line is delivered on
+a card, not a screen (D-CARD): the world is speaking, and the card is where the
+world speaks. The card is skippable from its first frame, like the opening.
 
 The line is stored on the run so it is shown once and survives a reconnect.
 It is never a rumor: a rumor is something a standing knows and can be talked
-out of, and an introduction is something said to your face.
+out of, and a taunt is something said to your face.
 
 ### Epic III — The false bottom
 
@@ -127,15 +132,21 @@ register (D-CARD: the game explains, the world does not):
   surface's record moves to ten. The next run starts from the hub with the same
   body, and the bravest stand on five again, because the monsters always come
   back.
-- **Go on.** The stairs work. Floor eleven is the oracle's, and so is every
-  floor after it, on the cadence D-CADENCE already sets: a boss on twenty, on
-  thirty, without end. This choice exists only under `--oracle`. Offline, the
-  local generator does not produce floor eleven and the screen says why: what
-  is below is not a thing this machine can make up.
+- **Go on.** The stairs work. Floor eleven and every floor after it follow
+  the cadence D-CADENCE already sets: a boss on twenty, on thirty, without
+  end. Under `--oracle` they are the oracle's, which is the full experience.
+  Offline they are the local mirror's, as every floor already is, and nothing
+  stops at ten. The screen does not moralise about which one the player has.
 
 The question is asked once per run and only on the first boss floor. Deeper
 bosses open their stairs as they do today; the surface has no record past ten
 and nothing there to update.
+
+The body survives a return whole. The operator's direction is that a later
+version will likely make a return a full reset, with the online run as the
+full experience; that is a future RFC's, and the ledger a return keeps is also
+the seam for reusing a past run's skills, tuned by a second model pass, which
+the operator has named as a future update. Neither is built here.
 
 ### Epic IV — The city and the record
 
@@ -145,17 +156,17 @@ opposite: the city forgot that there was ever a time before the stair. The
 clause changes to say so, the recorded fixtures re-record against the new
 prompt hash (D-LLM), and the dated check in Lore 0002 is re-run. This is a
 seam because every invention, backfill, and conversation fixture keys on the
-text, and the introduction fixture in Epic II should be captured once, against
+text, and the taunt fixture in Epic II should be captured once, against
 the final text.
 
 ## Phasing
 
 | Wave | Track A (oracle) | Track B (game) | Seams / docs |
 |------|------------------|----------------|--------------|
-| 0 (seams, blocking) | | | S1 — contract: the bravest, the boss's name, the introduction · S2 — `world_flavor` re-record |
+| 0 (seams, blocking) | | | S1 — contract: the bravest, the boss's name, the taunt · S2 — `world_flavor` re-record |
 | 1 | A1 — the bravest on the document · A2 — the boss is a function of the seed | B1 — a named miniboss with a will and a figure | |
-| 2 | A3 — the reward path · A4 — the introduction line | B2 — the introduction card | |
-| 3 | | B3 — the false bottom and the return · B4 — the offline bound | |
+| 2 | A3 — the reward path · A4 — the taunt line | B2 — the taunt card | |
+| 3 | | B3 — the false bottom and the return | |
 | 4 | | | C1 — docs: carry these decisions into ARCHITECTURE.md |
 
 ## Resolved decisions
@@ -164,53 +175,50 @@ Every `D-*` below is a **proposal**. None is the contract until a pull request
 touching `ARCHITECTURE.md` carries it and the operator merges that pull request.
 Rewords of standing entries are marked as such.
 
-- **D-BRAVEST — The miniboss on the fives is a named body with one figure, and besting it yields the figure.** The floor document's miniboss carries a name from the shared pool, the archetype `the-bravest`, a `will_max`, and a `motif_id` from the shipped catalogue, seeded. Breaking its will teaches through the existing taught path with the miniboss as teacher; killing it runs the same invention with a Chorus teacher and the loan's `chorus:<name>` provenance convention. Either way the rite is invented, not authored, granted at proficiency zero on that motif's trigger. The ember bonus is unchanged.
-- **D-INTRO — A boss floor's boss is a pure function of the seed, and introduces themselves when the bravest above fall.** Name and archetype derive from `(seed, floor)` with the keyed RNG and are identical whether computed on floor five or written into floor ten's document. The introduction is one model-written line in the persona register, served offline from a recorded fixture, stored on the run, shown once on a card (D-CARD), and skippable from its first frame.
-- **D-BOTTOM — The first boss floor is the end of the offline Descent and the false bottom of the online one.** When the boss on floor ten dies, the run asks once whether to go back or go on. Offline there is no floor eleven and the screen says why. Online, going on is D-FLOOR's descent without end on D-CADENCE's cadence, and no deeper boss asks again.
-- **D-RETURN — A body that walks back up out of the Descent ends its run alive and keeps what it holds.** Reaching the hub after choosing to go back calls `end_run`; the body's skills, attributes, and ledger survive into the next run, which starts from the hub. Every floor refills (D-ASCENT). The surface's record is the deepest floor a body has returned from, and the rumor pool reads it.
-- **D-FLOOR — Oracle generates one floor ahead.** *Rewords the standing D-FLOOR.* Replaces "a deliberately bounded, deterministic mirror for floor 3 onward" with: the offline mirror generates floors up to and including the first boss floor and refuses the floor after it (D-BOTTOM); it is not an online source of truth and is never used when `--oracle` is configured.
+- **D-BRAVEST — The miniboss on the fives is a named body with one figure, and besting it yields the figure.** The floor document's miniboss carries a name from the shared pool, the archetype `the-bravest`, a `will_max`, and a `motif_id` from the shipped catalogue, seeded. Breaking its will teaches through the existing taught path with the miniboss as teacher; killing it runs the same invention with a Chorus teacher and the loan's `chorus:<name>` provenance convention. Either way the rite is invented, not authored, granted at proficiency zero on that motif's trigger. The bravest die as any hostile does; hostiles have no downed state. The ember bonus is unchanged.
+- **D-TAUNT — A boss floor's boss is a pure function of the seed, and the first boss taunts when floor five's bravest fall.** Name and archetype derive from `(seed, floor)` with the keyed RNG and are identical whether computed on floor five or written into floor ten's document. The taunt fires once per run, on floor five only, when that floor's bravest are bested: one model-written line in the persona register, served offline from a recorded fixture, stored on the run, shown once on a card (D-CARD), and skippable from its first frame. No deeper miniboss triggers one.
+- **D-BOTTOM — The first boss floor is the false bottom.** When the boss on floor ten dies, the run asks once whether to go back or go on, offline and online alike. Going on is the descent without end on D-CADENCE's cadence: the oracle's under `--oracle`, the local mirror's otherwise, and nothing cuts the mirror off at ten. No deeper boss asks again. A later version may reserve the full descent for online play; this one does not.
+- **D-RETURN — A body that walks back up out of the Descent ends its run alive and keeps what it holds.** Reaching the hub after choosing to go back calls `end_run`; the body's skills, attributes, and ledger survive into the next run, which starts from the hub. Every floor refills (D-ASCENT). The surface's record is the deepest floor a body has returned from, per body (D-SCOPE), and the rumor pool reads it. A later version will likely make a return a full reset with the online run as the full experience, and may reuse a past run's skills after a second model pass; the kept ledger is the seam for both and this RFC builds neither.
+- **D-FLOOR — Oracle generates one floor ahead.** Unchanged. The offline mirror keeps following the cadence past ten, as it does today.
 - **D-CADENCE — Bosses every ten floors, minibosses on the fives.** Unchanged. D-BRAVEST says what a miniboss is; D-CADENCE still says where.
 - **D-LOAN — The origin is the one authored skill, authored to be replaced.** Unchanged. The bravest's rite is invented from a named motif, and this RFC does not add an authored skill.
 
-### Settle on review
+### Settled on review — 2026-09-24
 
-These are readings of the operator's 2026-09-24 messages, stated so a wrong
-one is caught here rather than in a ticket:
+Readings of the operator's messages, with the operator's answers:
 
-1. **"The whole system will reset" means the floors, not the body.** Going
-   back refills every floor and stands the bravest and the boss up again; the
-   player keeps everything. The reading follows from D-GEN — a skill is
-   something the player did — and from the alternative being worse than a
-   death, which keeps one skill. If the operator meant the body resets too, a
-   return is a death with a better screen, and D-RETURN shrinks to that.
-2. **A kill yields the figure, not only a break.** 0001 says the dead cannot
-   teach. The reading here is that a kill is not teaching: it is the Chorus
-   naming what it saw, which is what the Chorus always does, with the loan's
-   `chorus:` provenance rather than a persona's. If only a break should yield,
-   D-BRAVEST loses its second clause and the strike-first player gets the
-   ember bonus and nothing else.
-3. **The introduction happens on five, the moment the bravest fall**, not on
-   arrival at ten. The operator's words were "upon beating the mini boss."
-4. **The question is asked once, on the first boss floor only.** The surface
-   has no record past ten. Deeper bosses are the untold horrors and need no
-   ceremony.
-5. **The surface's record is per body**, since the world is one per oracle
-   instance and nothing travels between players (D-SCOPE). A shared record is
-   RFC 0002's.
+1. **"The whole system will reset" means the floors, not the body.** Settled:
+   the body keeps everything on a return. A later version will likely make it
+   a full reset, with online play as the full experience; not this one.
+2. **A kill yields the figure, not only a break.** Settled. The bravest die
+   when killed, as any hostile does; the kill reward is the Chorus naming what
+   it saw, not a second chance. A downed state for hostiles is future tuning
+   and out of scope.
+3. **The taunt happens on five, the moment the bravest fall.** Settled.
+4. **The question is asked once, on the first boss floor only.** Settled, and
+   sharpened: only floor five's bravest trigger the taunt. The bravest on
+   fifteen and twenty-five are named and yield, and nobody speaks for them.
+5. **The surface's record is per body.** Settled. A future update will reuse a
+   past run's skills, tuned by a second model pass; D-RETURN's kept ledger is
+   the seam and nothing here builds on it.
+6. **Offline play is not cut off at ten.** The operator's earlier "online only"
+   for going on is superseded: the local mirror continues on the cadence, the
+   oracle's descent is favoured by being the fuller one, and testing is never
+   arbitrarily stopped.
 
 ## Tickets
 
-### S1 — Contract: the bravest, the boss's name, and the introduction
+### S1 — Contract: the bravest, the boss's name, and the taunt
 
 - **Epic:** none
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** none
-- **Context:** D-BRAVEST needs the floor document to carry a named miniboss with a will and a figure, D-INTRO needs the boss entry to carry a name and the run to carry an introduction line, and D-RETURN needs a way for the game to tell the oracle a body returned. Add `name`, `will_max`, and `motif_id` to a miniboss floor event (or a `miniboss` object beside `boss`, whichever the schema takes cleanly), `name` to `boss`, an `introduction` object (`floor`, `boss_name`, `text`) the run can store, and a `returned` link message carrying the deepest floor, with fixtures for each.
-- **Scope:** D-BRAVEST, D-INTRO, D-RETURN
+- **Context:** D-BRAVEST needs the floor document to carry a named miniboss with a will and a figure, D-TAUNT needs the boss entry to carry a name and the run to carry a taunt line, and D-RETURN needs a way for the game to tell the oracle a body returned. Add `name`, `will_max`, and `motif_id` to a miniboss floor event (or a `miniboss` object beside `boss`, whichever the schema takes cleanly), `name` to `boss`, a `taunt` object (`floor`, `boss_name`, `text`) the run can store, and a `returned` link message carrying the deepest floor, with fixtures for each.
+- **Scope:** D-BRAVEST, D-TAUNT, D-RETURN
 - **Acceptance:**
   - A floor-five document with a named, willed, motif-bearing miniboss validates and round-trips on both sides in CI; one on floor three with a miniboss is rejected, as today.
-  - A boss entry carries `name` and round-trips; an `introduction` object and a `returned` link message validate with fixtures for present and absent.
+  - A boss entry carries `name` and round-trips; a `taunt` object and a `returned` link message validate with fixtures for present and absent.
   - The drift test between the schema and both implementations passes.
 
 ### S2 — Oracle: the city forgot the time before the stair
@@ -245,8 +253,8 @@ one is caught here rather than in a ticket:
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** A boss floor's `name` and `archetype` derive from `(seed, floor)` through the keyed RNG so they can be computed before the floor is generated. The floor generator writes them into the boss entry; a pure function exposes them to the introduction path. The floor-five rumor template that names a boss archetype now names the boss below by name.
-- **Scope:** D-INTRO
+- **Context:** A boss floor's `name` and `archetype` derive from `(seed, floor)` through the keyed RNG so they can be computed before the floor is generated. The floor generator writes them into the boss entry; a pure function exposes them to the taunt path. The floor-five rumor template that names a boss archetype now names the boss below by name.
+- **Scope:** D-TAUNT
 - **Acceptance:**
   - A pure function of `(seed, floor)` returns the boss name and archetype for a boss floor and raises for a non-boss floor.
   - A generated floor ten's boss entry carries exactly the name and archetype that function returns for `(seed, 10)`.
@@ -258,24 +266,24 @@ one is caught here rather than in a ticket:
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** A1
-- **Context:** When the bravest's will breaks with `yield`, the existing taught path runs with the miniboss as teacher and its `motif_id` as the crossed motif. When the bravest dies, the same invention runs with a Chorus teacher, `taught_by` set to `chorus:<name>` per the loan convention in `contract/origins/shipped.json`, and no persona. The oracle records which path produced the rite in the model-call record and updates the run's record depth.
+- **Context:** When the bravest's will breaks with `yield`, the existing taught path runs with the miniboss as teacher and its `motif_id` as the crossed motif. When the bravest dies — an ordinary hostile death, no downed state — the same invention runs with a Chorus teacher, `taught_by` set to `chorus:<name>` per the loan convention in `contract/origins/shipped.json`, and no persona. The oracle records which path produced the rite in the model-call record and updates the run's record depth. This applies on every floor that is five modulo ten.
 - **Scope:** D-BRAVEST
 - **Acceptance:**
   - A `yield` break on a floor-five miniboss enqueues a taught invention whose provenance names the miniboss; a death event for it enqueues one whose `taught_by` is `chorus:<name>`; both produce a validated skill at proficiency zero on the miniboss's motif trigger.
   - A second best of the same bravest in the same run enqueues nothing.
   - Recorded fixtures cover both paths and no test reaches a model.
 
-### A4 — Oracle: the introduction line
+### A4 — Oracle: the taunt line
 
 - **Epic:** II
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** A2, S2
-- **Context:** On the bravest's fall, the oracle writes the boss's introduction with a new prompt shaped like the backfill prompt: the world, who died and where, and who is speaking (the boss's name and archetype, from A2). One or two sentences, first person, persona register, supplied names only. The line is stored on the run as an `introduction` object and pushed to the game. The prompt is checked against Lore 0002 before the fixture is recorded.
-- **Scope:** D-INTRO
+- **Context:** On floor five's bravest falling, and only floor five's, the oracle writes the boss's taunt with a new prompt shaped like the backfill prompt: the world, who died and where, and who is speaking (the floor-ten boss's name and archetype, from A2). One or two sentences, first person, persona register, supplied names only. The line is stored on the run as a `taunt` object and pushed to the game. The prompt is checked against Lore 0002 before the fixture is recorded.
+- **Scope:** D-TAUNT
 - **Acceptance:**
-  - The bravest's fall enqueues exactly one introduction job per run, whose prompt carries `world_flavor` as "The world", names the bravest as the one who died, and names the boss as the speaker.
-  - The stored introduction round-trips through the contract and is returned on reconnect.
+  - Floor five's bravest falling enqueues exactly one taunt job per run, whose prompt carries `world_flavor` as "The world", names the bravest as the one who died, and names the floor-ten boss as the speaker; the bravest falling on fifteen enqueues none.
+  - The stored taunt round-trips through the contract and is returned on reconnect.
   - A recorded fixture serves the line offline; Lore 0002's reserved words and persona rules are honoured by the prompt text.
 
 ### B1 — Game: a named miniboss with a will and a figure
@@ -291,16 +299,16 @@ one is caught here rather than in a ticket:
   - The offline generator's floor five carries a named miniboss that validates against the contract.
   - gdUnit4 covers spawn-from-document and the break; `TestSupport.assert_input_flag_clear` passes after each test.
 
-### B2 — Game: the introduction card
+### B2 — Game: the taunt card
 
 - **Epic:** II
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** B1, A4
-- **Context:** When the run receives an `introduction`, the game shows it once as a card in the opening's staging (black ground, iris, serif, flicker), skippable from the first frame, then returns input to the player. A reconnecting peer who has not seen it sees it; one who has does not. Offline, the card shows the recorded line.
-- **Scope:** D-INTRO, D-CARD
+- **Context:** When the run receives a `taunt`, the game shows it once as a card in the opening's staging (black ground, iris, serif, flicker), skippable from the first frame, then returns input to the player. A reconnecting peer who has not seen it sees it; one who has does not. Offline, the card shows the recorded line.
+- **Scope:** D-TAUNT, D-CARD
 - **Acceptance:**
-  - A scripted run that fells the floor-five miniboss shows one card carrying the boss's name, and a second best in the same run shows none.
+  - A scripted run that fells the floor-five miniboss shows one card carrying the boss's name; the floor-fifteen miniboss falling in the same run shows none.
   - Any input on the card's first frame dismisses it and the input-handled flag is clear afterward.
   - A playtest capture of the card is filed under `docs/playtests/`.
 
@@ -310,38 +318,26 @@ one is caught here rather than in a ticket:
 - **Wave:** 3
 - **Sprint:** 3
 - **Depends on:** B2
-- **Context:** On the first boss floor's clear, the authority opens a screen in the plain register with two answers: go back, or go on. Go on releases the stairs down. Go back marks the run as returning; `FloorTransitions.ascend` continues to work, and reaching the hub calls `RunState.end_run` with the body intact, sends `returned` with the deepest floor, and the next `start_run` begins from the hub with the same ledger. The screen is authority-owned and, like the downed panel, never opens with no available answer.
+- **Context:** On the first boss floor's clear, the authority opens a screen in the plain register with two answers: go back, or go on. Go on releases the stairs down, offline and online alike; the local mirror already generates floor eleven. Go back marks the run as returning; `FloorTransitions.ascend` continues to work, and reaching the hub calls `RunState.end_run` with the body intact, sends `returned` with the deepest floor, and the next `start_run` begins from the hub with the same ledger. The screen is authority-owned and, like the downed panel, never opens with no available answer. The full-run bot and scripted play answer it so offline test runs never stall.
 - **Scope:** D-BOTTOM, D-RETURN
 - **Acceptance:**
   - Killing the floor-ten boss opens the screen exactly once per run; deeper boss floors open their stairs with no screen.
   - Choosing go back and reaching the hub ends the run with `active` false and every skill, attribute, and ember the body held still present at the next `start_run`.
-  - Choosing go on releases the stairs and floor eleven loads under `--oracle`.
+  - Choosing go on releases the stairs and floor eleven loads both offline and under `--oracle`.
+  - The full-run bot's offline run passes the screen and reaches floor eleven.
   - A joining peer sees the same screen state the authority holds.
-
-### B4 — Game: the offline bound
-
-- **Epic:** III
-- **Wave:** 3
-- **Sprint:** 3
-- **Depends on:** B3
-- **Context:** `LocalFloorGenerator` refuses to generate any floor past the first boss floor, and the false-bottom screen offers only go back when no oracle is configured, with one sentence saying what is below is not something this machine can make up. `scripts/game-tests.sh` and the full-run bot stop at ten offline.
-- **Scope:** D-BOTTOM, D-FLOOR
-- **Acceptance:**
-  - Offline, requesting floor eleven from the local generator returns nothing and the screen shows go back as the only answer.
-  - Under `--oracle`, both answers are offered.
-  - The full-run bot's offline run ends alive at the hub after floor ten.
 
 ### C1 — Docs: carry these decisions into ARCHITECTURE.md
 
 - **Epic:** none
 - **Wave:** 4
 - **Sprint:** 4
-- **Depends on:** A3, A4, B3, B4
-- **Context:** Add D-BRAVEST, D-INTRO, D-BOTTOM, and D-RETURN to ARCHITECTURE.md as one-paragraph principles under the concerns they belong to, reword D-FLOOR as this RFC says, and note D-CADENCE and D-LOAN as unchanged. Update Lore 0003's "The fifth floor" to say the record is now a thing the engine keeps. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
-- **Scope:** D-BRAVEST, D-INTRO, D-BOTTOM, D-RETURN, D-FLOOR
+- **Depends on:** A3, A4, B3
+- **Context:** Add D-BRAVEST, D-TAUNT, D-BOTTOM, and D-RETURN to ARCHITECTURE.md as one-paragraph principles under the concerns they belong to, and note D-FLOOR, D-CADENCE, and D-LOAN as unchanged. Update Lore 0003's "The fifth floor" to say the record is now a thing the engine keeps. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
+- **Scope:** D-BRAVEST, D-TAUNT, D-BOTTOM, D-RETURN
 - **Acceptance:**
   - Each new `D-*` appears in ARCHITECTURE.md with a link to this RFC's resolved decisions.
-  - D-FLOOR's text matches this RFC's reword and cites it.
+  - D-FLOOR, D-CADENCE, and D-LOAN are cited as unchanged and their text is not edited.
   - No `confirmed by the operator` line is written by an agent.
 
 ## References
@@ -351,14 +347,15 @@ one is caught here rather than in a ticket:
 - `oracle/isekai_oracle/floors/personas.py:71` — `unused_persona_name`, the keyed pick from the shared name pool the bravest and the boss reuse.
 - `oracle/isekai_oracle/floors/keyed_rng.py` — the keyed RNG that makes a boss's identity a pure function of `(seed, floor)`.
 - `oracle/isekai_oracle/invention/service.py:231` — `enqueue_taught`, the taught path the bravest's break runs through.
-- `oracle/isekai_oracle/invention/prompt.py:192` — `NPC_VOICE` and `build_backfill_prompt`, the shape the introduction prompt follows.
+- `oracle/isekai_oracle/invention/prompt.py:192` — `NPC_VOICE` and `build_backfill_prompt`, the shape the taunt prompt follows.
 - `oracle/isekai_oracle/core/config.py:49` — `world_flavor`, the clause S2 rewords.
 - `contract/origins/shipped.json` — the `chorus:<name>` provenance convention the kill path reuses.
 - `contract/schema/floor.json` — the `boss` and `floor_event` definitions S1 extends.
 - `game/scenes/arena.gd:415` — `_spawn_miniboss`, today a formula body with no name.
 - `game/floors/floor_transitions.gd:70` — `ascend`, which already knows the hub is floor zero's entry room.
 - `game/run/run_state.gd:157` — `end_run`, today called only from the game-over flow.
-- `game/floors/local_floor_generator.gd:24` — the offline cadence that B4 bounds.
+- `game/floors/local_floor_generator.gd:24` — the offline cadence, which already runs past ten and is left running.
+- `game/tools/bot/full_run_bot.gd` — the offline full run that must answer the false-bottom screen.
 - `docs/lore/0003-the-account-from-above.md` — the surface's account this RFC makes playable.
 
 ## Issues
