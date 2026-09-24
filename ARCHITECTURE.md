@@ -336,14 +336,11 @@ range, telegraph, and cooldown like a strike, damaging will instead of HP.
 Will reaching zero yields a break state — flee, yield, extract, follow, or
 betray — chosen by which verb broke it. Observe is cheap and reveals will,
 disposition, and attention. A floor counts as clear when every hostile is
-dead or non-hostile. A player body's will breaks exactly as any body's does,
-closing the standing gap where the break state was set on a player but never
-acted out — only a hostile carried one out: for the break's duration the
-authority drives the body through the break state the verb chose — yield
-stands, flee and extract run, follow walks with the breaker, betray turns on
-the nearest ally — ignoring the player's own input until the break ends. How
-strong a breaker must be to empty a default player's will is balance, not
-contract.
+dead or non-hostile. A player body's will breaks exactly as any body's does:
+for the break's duration the authority drives the body through the break
+state the verb chose, ignoring the player's own input until the break ends.
+Before this, a player's break state was set but never acted out. How strong a
+breaker must be to empty a default player's will is balance, not contract.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
 
@@ -428,13 +425,12 @@ body reborn in place mid-run under D-DEATH's co-op reach starts its own count
 over while the rest of the party's counts continue.
 
 The downing spiral also feeds the hijack: each downing costs will, rising
-with the same downing count, on tuning parameters of its own. A downed body
-whose will empties does not simply die outright — a chance roll, its odds
-tuning and shown on the panel beside the others, decides between death and
-hijack. A death this way keeps nothing and is reborn from its origin, the same
-reach as D-DEATH's nothing-left door; a hijack drives the body through the
-break state a social verb would choose, per D-SOCIAL. This is decided, not
-yet built: until #376 ships, no downing costs will and no such roll runs.
+with the same downing count, on tuning parameters of its own. When a downed
+body's will empties, a chance roll decides between death and hijack, its odds
+tuning and shown on the panel beside the others. A death this way keeps
+nothing and is reborn from its origin, with the same reach as D-DEATH's
+nothing-left door; a hijack is a D-SOCIAL break. This is decided but not yet
+built: until #376 ships, no downing costs will and no such roll runs.
 See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
 
 ### D-EMBER — An ember is what the dead spend to answer a call-out
