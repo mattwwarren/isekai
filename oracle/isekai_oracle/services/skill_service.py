@@ -409,10 +409,11 @@ async def apply_panel_sacrifice(
     The link is at-least-once (``game/net/oracle_link.gd``'s reconnect resend),
     so the same ``panel_resolved`` frame can reach the oracle twice for one real
     payment. ``replay_key`` -- built by the caller from the frame's own content
-    (world, actor, floor, option, ``t_ms`` and ``seq``; ``link.py`` has the
-    exact shape) rather than ``seq`` alone, because a game process restart
-    resets its in-memory ``seq`` counter to 1 (``game/net/link_buffer.gd``), so
-    ``seq`` by itself can collide with an earlier, unrelated payment -- is
+    (world, actor, floor, option, ``t_ms``, ``seq`` and any game-process
+    ``epoch``; ``link.py`` has the exact shape) rather than ``seq`` alone,
+    because a game process restart resets its in-memory ``seq`` counter to 1
+    (``game/net/link_buffer.gd``), so ``seq`` by itself can collide with an
+    earlier, unrelated payment (#335) -- is
     claimed via ``credit_service._claim_events``, the same
     ``INSERT ... ON CONFLICT DO NOTHING RETURNING`` ledger claim
     ``credit_fires``'s own ingest path uses, before any row is touched; a

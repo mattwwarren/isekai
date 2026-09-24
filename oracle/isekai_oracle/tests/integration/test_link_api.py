@@ -407,22 +407,12 @@ class TestDeathFrame:
     """R3: the game reports a death; the oracle schedules the replacement and acks."""
 
     @staticmethod
-    def _death_frame(
-        seq: int,
-        actor: str,
-        floor: int = 2,
-        t_ms: int = 9000,
-        kept_skill: str | None = None,
-        epoch: str | None = None,
-    ) -> dict[str, Any]:
-        # kept_skill and epoch are omitted rather than null when absent:
-        # DeathPayload refuses an explicit null for either, since absence is
-        # what "kept nothing" and "a game from before #335" mean.
-        payload: dict[str, Any] = {"actor": actor, "floor": floor, "killer": "player:1", "t_ms": t_ms}
-        if kept_skill is not None:
-            payload["kept_skill"] = kept_skill
-        if epoch is not None:
-            payload["epoch"] = epoch
+    def _death_frame(seq: int, actor: str, floor: int = 2, t_ms: int = 9000, **optional: str) -> dict[str, Any]:
+        # The optional string fields -- kept_skill, epoch -- are passed by name
+        # and land only when given, so an absent one is omitted rather than
+        # null: DeathPayload refuses an explicit null for either, since absence
+        # is what "kept nothing" and "a game from before #335" mean.
+        payload: dict[str, Any] = {"actor": actor, "floor": floor, "killer": "player:1", "t_ms": t_ms, **optional}
         return {"type": "death", "seq": seq, "payload": payload}
 
     @staticmethod
@@ -838,10 +828,11 @@ class TestDownedFrames:
     log line is asserted field by field rather than by substring for -- the
     other payers still change nothing. The at-least-once link can redeliver the
     same frame (a resend after a reconnect); the sacrifice is keyed on the
-    frame's own content -- world, actor, floor, option, ``t_ms`` and ``seq`` --
-    so a redelivery drains the skill once, not once per delivery, and a
-    ``seq`` that collides with an earlier payment after a game process restart
-    is not mistaken for that earlier payment (RFC 0007 review #4).
+    frame's own content -- world, actor, floor, option, ``t_ms``, ``seq`` and
+    any game-process ``epoch`` -- so a redelivery drains the skill once, not
+    once per delivery, and a ``seq`` that collides with an earlier payment
+    after a game process restart is not mistaken for that earlier payment
+    (RFC 0007 review #4, #335).
     """
 
     NUMERIC_FIELDS: ClassVar[set[str]] = {"floor", "hp_max", "cost", "exhaustion_cleared", "exhaustion_residue"}
@@ -1019,7 +1010,8 @@ class TestDownedFrames:
     async def _proficiency(session: AsyncSession, skill_id: str) -> float:
         session.expire_all()
         result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == skill_id))
-        return result.scalar_one().proficiency
+        granted: GrantedSkill = result.scalar_one()
+        return granted.proficiency
 
     async def test_a_panel_resolved_frame_resent_on_a_second_connection_before_its_own_hello_drains_once(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory

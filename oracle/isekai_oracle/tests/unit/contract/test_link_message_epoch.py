@@ -69,7 +69,9 @@ def test_hello_carries_no_epoch() -> None:
 
 
 def test_a_death_carrying_epoch_round_trips_it() -> None:
-    payload = _payload_of(validate.round_trip("link_message", link_message_fixture("valid", "39_death_with_epoch.json")))
+    payload = _payload_of(
+        validate.round_trip("link_message", link_message_fixture("valid", "39_death_with_epoch.json"))
+    )
 
     assert payload["epoch"] == EPOCH
     assert set(payload) == DEATH_REQUIRED_FIELDS | {"epoch"}
@@ -109,9 +111,7 @@ def test_an_explicit_null_epoch_is_refused(
         model.model_validate({**payload, "epoch": None})
 
 
-@pytest.mark.parametrize(
-    "name", ["39_death_epoch_empty_string.json", "41_panel_resolved_epoch_empty_string.json"]
-)
+@pytest.mark.parametrize("name", ["39_death_epoch_empty_string.json", "41_panel_resolved_epoch_empty_string.json"])
 def test_an_empty_epoch_is_refused(name: str) -> None:
     """Refused for being empty, not for being an unknown key -- or the fixture proves nothing about the grammar."""
     check = validate.check_document("link_message", link_message_fixture("invalid", name))
