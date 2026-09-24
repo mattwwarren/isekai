@@ -407,15 +407,23 @@ class TestDeathFrame:
     """R3: the game reports a death; the oracle schedules the replacement and acks."""
 
     @staticmethod
-    def _death_frame(
-        seq: int, actor: str, floor: int = 2, t_ms: int = 9000, kept_skill: str | None = None
-    ) -> dict[str, Any]:
-        # kept_skill is omitted rather than null when absent: DeathPayload
-        # refuses an explicit null, since absence is what "kept nothing" means.
-        payload: dict[str, Any] = {"actor": actor, "floor": floor, "killer": "player:1", "t_ms": t_ms}
-        if kept_skill is not None:
-            payload["kept_skill"] = kept_skill
+    def _death_frame(seq: int, actor: str, floor: int = 2, t_ms: int = 9000, **optional: str) -> dict[str, Any]:
+        # The optional string fields -- kept_skill, epoch -- are passed by name
+        # and land only when given, so an absent one is omitted rather than
+        # null: DeathPayload refuses an explicit null for either, since absence
+        # is what "kept nothing" and "a game from before #335" mean.
+        payload: dict[str, Any] = {"actor": actor, "floor": floor, "killer": "player:1", "t_ms": t_ms, **optional}
         return {"type": "death", "seq": seq, "payload": payload}
+
+    @staticmethod
+    async def _assert_vitals_decayed(session: AsyncSession, actor: str, *, deaths: int) -> None:
+        """Every vital of ``actor`` sits ``deaths`` floor-3 decays below the seeded 40.0."""
+        session.expire_all()
+        per_death = vitals_decay_amount(decay_debt(3))
+        for kind in VitalKind:
+            row = await _vital(session, actor, kind)
+            assert row is not None
+            assert row.proficiency == pytest.approx(40.0 - deaths * per_death)
 
     @staticmethod
     async def _skill_ids(session: AsyncSession, actor: str) -> list[str]:
@@ -517,6 +525,73 @@ class TestDeathFrame:
             row = await _vital(session, actor, kind)
             assert row is not None
             assert row.proficiency == pytest.approx(40.0 - 2 * per_death)
+
+    async def test_a_death_frame_resent_on_a_second_connection_before_its_own_hello_decays_vitals_once(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        """The game's `LinkBuffer` replays unacked frames ahead of the reconnect's
+        own hello, so the resend lands on a connection that has greeted nobody.
+        The replay key reads only the frame, epoch included (#335), so that
+        ordering cannot change it."""
+        actor = "player:death-resend-before-hello"
+        await _seed_vitals(session, actor, proficiency=40.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor, floor=3, t_ms=9000, epoch="epoch-a"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            # No hello on this socket at all: the resend is the first frame.
+            await socket.send(self._death_frame(1, actor, floor=3, t_ms=9000, epoch="epoch-a"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        await self._assert_vitals_decayed(session, actor, deaths=1)
+
+    async def test_a_death_frame_resent_after_an_oracle_restart_decays_vitals_once(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        """The dedup claim is a Postgres row (`IngestedEvent`), which an oracle
+        restart -- `link_service.reset()` -- does not touch, so a frame resent to
+        a fresh oracle is still recognised by its frame-carried key (#335)."""
+        actor = "player:death-resend-after-oracle-restart"
+        await _seed_vitals(session, actor, proficiency=40.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor, floor=3, t_ms=9000, epoch="epoch-a"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        link_service.reset()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor, floor=3, t_ms=9000, epoch="epoch-a"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        await self._assert_vitals_decayed(session, actor, deaths=1)
+
+    async def test_two_deaths_identical_but_for_their_epoch_both_decay_vitals(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        """A restarted game process reuses `seq` 1, and nothing stops its first
+        death from matching an earlier process's in every content field too.
+        Two epochs are two processes, so two deaths (#335)."""
+        actor = "player:death-two-epochs"
+        await _seed_vitals(session, actor, proficiency=40.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor, floor=3, t_ms=9000, epoch="epoch-a"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor, floor=3, t_ms=9000, epoch="epoch-b"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        await self._assert_vitals_decayed(session, actor, deaths=2)
 
     async def test_a_death_frame_is_acked(self, open_link: Callable[..., LinkSocket]) -> None:
         async with open_link() as socket:
@@ -753,10 +828,11 @@ class TestDownedFrames:
     log line is asserted field by field rather than by substring for -- the
     other payers still change nothing. The at-least-once link can redeliver the
     same frame (a resend after a reconnect); the sacrifice is keyed on the
-    frame's own content -- world, actor, floor, option, ``t_ms`` and ``seq`` --
-    so a redelivery drains the skill once, not once per delivery, and a
-    ``seq`` that collides with an earlier payment after a game process restart
-    is not mistaken for that earlier payment (RFC 0007 review #4).
+    frame's own content -- world, actor, floor, option, ``t_ms``, ``seq`` and
+    any game-process ``epoch`` -- so a redelivery drains the skill once, not
+    once per delivery, and a ``seq`` that collides with an earlier payment
+    after a game process restart is not mistaken for that earlier payment
+    (RFC 0007 review #4, #335).
     """
 
     NUMERIC_FIELDS: ClassVar[set[str]] = {"floor", "hp_max", "cost", "exhaustion_cleared", "exhaustion_residue"}
@@ -929,6 +1005,71 @@ class TestDownedFrames:
         session.expire_all()
         result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:answering-step"))
         assert result.scalar_one().proficiency == pytest.approx(40.0)
+
+    @staticmethod
+    async def _proficiency(session: AsyncSession, skill_id: str) -> float:
+        session.expire_all()
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == skill_id))
+        granted: GrantedSkill = result.scalar_one()
+        return granted.proficiency
+
+    async def test_a_panel_resolved_frame_resent_on_a_second_connection_before_its_own_hello_drains_once(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """The death test's twin: the resend is the new socket's first frame, ahead of any hello (#335)."""
+        await grant_skill("player:1", id="skill:answering-step", proficiency=50.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            # No hello on this socket at all: the resend is the first frame.
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert await self._proficiency(session, "skill:answering-step") == pytest.approx(45.0)
+
+    async def test_a_panel_resolved_frame_resent_after_an_oracle_restart_drains_once(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """The dedup claim is a Postgres row that `link_service.reset()` does not touch (#335)."""
+        await grant_skill("player:1", id="skill:answering-step", proficiency=50.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        link_service.reset()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert await self._proficiency(session, "skill:answering-step") == pytest.approx(45.0)
+
+    async def test_two_panel_resolved_payments_identical_but_for_their_epoch_both_drain(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """Same seq, same content, even the same `t_ms`: only the epoch says a
+        restarted process sent the second, and that is enough for two drains (#335)."""
+        await grant_skill("player:1", id="skill:answering-step", proficiency=50.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-b"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert await self._proficiency(session, "skill:answering-step") == pytest.approx(40.0)
 
     async def test_a_panel_resolved_naming_a_skill_the_actor_does_not_hold_is_acked_and_changes_nothing(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession

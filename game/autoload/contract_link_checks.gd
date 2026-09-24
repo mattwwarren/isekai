@@ -128,9 +128,11 @@ static func _validate_link_hello(payload: Variant, where: String, errors: Array)
 ## `kept_skill` names the one skill the dying body keeps into its next run, at
 ## the proficiency it held (D-DEATH, RFC 0007 S2) — optional, and absent means
 ## the body kept nothing; an explicit null is refused as a non-string.
+## `epoch` names the sending game process's own link epoch (#335), which the
+## oracle folds into this frame's replay key — optional and never null too.
 static func _validate_link_death(payload: Variant, where: String, errors: Array) -> void:
 	if not ContractChecks.shape(
-		payload, ["actor", "floor", "killer", "t_ms"], ["kept_skill"], where, errors
+		payload, ["actor", "floor", "killer", "t_ms"], ["kept_skill", "epoch"], where, errors
 	):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
@@ -138,6 +140,7 @@ static func _validate_link_death(payload: Variant, where: String, errors: Array)
 	ContractChecks.non_empty_string(payload, "killer", where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
 	ContractChecks.non_empty_string(payload, "kept_skill", where, errors)
+	ContractChecks.non_empty_string(payload, "epoch", where, errors)
 
 
 ## A player meditated at a checkpoint (#143, D-MEDITATE). Registered as a public doc type too,
@@ -187,7 +190,8 @@ static func _validate_link_downed(payload: Variant, where: String, errors: Array
 ## in the payer's own units — HP points off the `hp_max` ceiling (never off the
 ## current pool, which is already 0), proficiency points, or a count of scars —
 ## and may be 0; `hp_max` is the ceiling left after that spend. No price and no
-## death threshold is fixed here.
+## death threshold is fixed here. `epoch` is the sending game process's link
+## epoch, for the death frame's reason (#335) — optional and never null.
 static func _validate_link_panel_resolved(
 	payload: Variant,
 	where: String,
@@ -197,7 +201,8 @@ static func _validate_link_panel_resolved(
 	known_paid_with: Array
 ) -> void:
 	var required := ["actor", "floor", "option", "outcome", "cost", "hp_max", "t_ms"]
-	if not ContractChecks.shape(payload, required, ["paid_with", "skill_id"], where, errors):
+	var optional := ["paid_with", "skill_id", "epoch"]
+	if not ContractChecks.shape(payload, required, optional, where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
@@ -208,6 +213,7 @@ static func _validate_link_panel_resolved(
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
 	ContractChecks.enum_value(payload, "paid_with", known_paid_with, where, errors)
 	ContractChecks.non_empty_string(payload, "skill_id", where, errors)
+	ContractChecks.non_empty_string(payload, "epoch", where, errors)
 	var paid_with: Variant = payload.get("paid_with", PAID_WITH_DEFAULT)
 	if typeof(paid_with) != TYPE_STRING:
 		return

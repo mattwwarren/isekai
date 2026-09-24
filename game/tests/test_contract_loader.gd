@@ -118,6 +118,31 @@ func test_the_death_fixtures_breaking_the_kept_skill_grammar_are_rejected() -> v
 	)
 
 
+## `epoch` names the game process that sent a death or a panel resolution (#335),
+## so the oracle can tell a restarted process's reused seq from a resend. Named
+## beside the sweep for the kept_skill fixtures' reason: only a named test says
+## the stamped frames are the ordinary ones, with one optional key more.
+func test_the_death_and_panel_fixtures_carrying_epoch_are_accepted() -> void:
+	_assert_named_fixtures(
+		"valid", ["39_death_with_epoch.json", "40_panel_resolved_with_epoch.json"], true
+	)
+
+
+## The other side of the same field: an empty epoch, and an explicit null, on
+## each frame — omission is the only way to say a game sent none.
+func test_the_epoch_fixtures_breaking_the_absent_not_null_grammar_are_rejected() -> void:
+	_assert_named_fixtures(
+		"invalid",
+		[
+			"39_death_epoch_empty_string.json",
+			"40_death_epoch_null.json",
+			"41_panel_resolved_epoch_empty_string.json",
+			"42_panel_resolved_epoch_null.json",
+		],
+		false
+	)
+
+
 ## A body whose HP reached zero is downed, not dead (D-DOWNED, RFC 0006 S2).
 ## Named beside the sweep for the calm fixtures' reason: the sweep counts files,
 ## and what matters here is that the downed frame and the death that may follow

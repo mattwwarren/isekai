@@ -17,6 +17,11 @@ that state is the ordinary ``death`` frame -- D-DEATH moved its trigger, not its
 shape, until RFC 0007 S2 gave it an optional ``kept_skill`` -- so the pair tells
 the oracle nothing ``death`` already told it, and carries no option of its own.
 
+``death`` and ``panel_resolved`` are also the two frames the oracle dedups by a
+replay key, so both may carry the sending game process's ``epoch`` (#335): the
+game's ``seq`` restarts at 1 with its process, and the epoch is what keeps a
+restarted process's frame from being mistaken for a resend.
+
 ``offer_request``, ``offer`` and ``offer_choice`` are the level-up trio: the game
 asks, the oracle answers with what it invented, and the game names what the
 player took. The oracle's answer rides a later frame rather than the request's
@@ -93,6 +98,13 @@ class DeathPayload(ContractModel):
     means the body kept nothing -- it had nothing left to pay with -- and a
     death from before RFC 0007 keeps validating. What the oracle then does
     with the run is not this shape's business.
+
+    ``epoch`` names the sending game process's own link epoch (#335). The
+    game's ``seq`` lives in memory and restarts at 1 with its process, so the
+    oracle folds ``epoch`` into this frame's replay key to tell a restarted
+    process's frame from a resend of an earlier one. It rides the frame rather
+    than a hello, so a resend carries the identical value whichever connection
+    it lands on. Optional: absent means a game from before #335.
     """
 
     actor: NonEmptyStr
@@ -100,6 +112,7 @@ class DeathPayload(ContractModel):
     killer: NonEmptyStr
     t_ms: Annotated[int, Field(ge=0)]
     kept_skill: NonEmptyStr | None = None
+    epoch: NonEmptyStr | None = None
 
     @field_validator("kept_skill", mode="before")
     @classmethod
@@ -107,6 +120,15 @@ class DeathPayload(ContractModel):
         """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
         if value is None:
             msg = "kept_skill must be omitted, not null: absent means the body kept nothing"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("epoch", mode="before")
+    @classmethod
+    def _epoch_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "epoch must be omitted, not null: absent means a game from before #335"
             raise ValueError(msg)
         return value
 
@@ -195,6 +217,10 @@ class PanelResolvedPayload(ContractModel):
 
     When no option is payable no panel opens and no frame of this kind is sent:
     the next frame is a ``death`` (D-DEATH), not another option.
+
+    ``epoch`` names the sending game process's own link epoch, for
+    ``DeathPayload.epoch``'s reason (#335). It is independent of who paid, so
+    it has its own validator rather than joining the payer's.
     """
 
     actor: NonEmptyStr
@@ -206,6 +232,7 @@ class PanelResolvedPayload(ContractModel):
     t_ms: Annotated[int, Field(ge=0)]
     paid_with: PaidWith | None = None
     skill_id: NonEmptyStr | None = None
+    epoch: NonEmptyStr | None = None
 
     @field_validator("paid_with", "skill_id", mode="before")
     @classmethod
@@ -213,6 +240,15 @@ class PanelResolvedPayload(ContractModel):
         """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
         if value is None:
             msg = "paid_with and skill_id must be omitted, not null: absent means the ceiling paid"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("epoch", mode="before")
+    @classmethod
+    def _epoch_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "epoch must be omitted, not null: absent means a game from before #335"
             raise ValueError(msg)
         return value
 
