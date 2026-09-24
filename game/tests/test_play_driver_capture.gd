@@ -218,3 +218,150 @@ func test_the_default_source_schedule_targets_a_scar_before_aggress() -> void:
 			break
 	assert_int(aggress_press_offset).is_greater_equal(0)
 	assert_int(9).is_less(aggress_press_offset)
+
+
+## #366: an unset or unknown `--downed-options=` value must always resolve
+## back to the original schedule -- the direct proof that the named variant
+## can never leak into an ordinary capture.
+func test_the_default_downed_options_variant_is_the_original_schedule() -> void:
+	for name: String in ["default", "", "nonsense"]:
+		assert_dict(PLAY_DRIVER_SCRIPT._option_schedule_for(name)).is_equal(
+			PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE
+		)
+		assert_dict(PLAY_DRIVER_SCRIPT._source_schedule_for(name)).is_equal(
+			PLAY_DRIVER_SCRIPT._DOWNED_SOURCE_SCHEDULE
+		)
+
+
+## #366: the let_go variant presses only LET_GO -- never struggle, aggress,
+## escape or call_out -- so a scripted capture can show B3's fifth answer
+## instead of call-out always winning the race back up.
+func test_the_let_go_downed_options_variant_presses_only_let_go() -> void:
+	var schedule := PLAY_DRIVER_SCRIPT._option_schedule_for("let_go")
+	assert_bool(schedule.is_empty()).is_false()
+	for offset: int in schedule.keys():
+		var entry: Array = schedule[offset]
+		assert_str(str(entry[0])).is_equal(DownedResolver.LET_GO)
+
+
+## #366: the let_go variant reuses #352's source-targeting hook -- it targets
+## a skill entry strictly before the LET_GO press, the same way the default
+## schedule targets a scar before AGGRESS.
+func test_the_let_go_variant_targets_a_skill_before_the_press() -> void:
+	var source_schedule := PLAY_DRIVER_SCRIPT._source_schedule_for("let_go")
+	var option_schedule := PLAY_DRIVER_SCRIPT._option_schedule_for("let_go")
+	var skill_target_offset := -1
+	for offset: int in source_schedule.keys():
+		if str(source_schedule[offset]) == ContractLinkChecks.PAID_WITH_SKILL:
+			skill_target_offset = offset
+			break
+	assert_int(skill_target_offset).is_greater_equal(0)
+	var let_go_press_offset := -1
+	for offset: int in option_schedule.keys():
+		var entry: Array = option_schedule[offset]
+		if entry[0] == DownedResolver.LET_GO and entry[1] == true:
+			let_go_press_offset = offset
+			break
+	assert_int(let_go_press_offset).is_greater_equal(0)
+	assert_int(skill_target_offset).is_less(let_go_press_offset)
+
+
+## #366: the fixture the driver grants under `--hold-skill` is a valid Skill
+## document -- shaped like `TestSupport.make_skill`, never read from
+## `OriginCatalog` (D-LOAN, D-SEED).
+func test_held_skill_fixture_is_a_valid_skill_document() -> void:
+	var fixture := PLAY_DRIVER_SCRIPT._held_skill_fixture()
+	assert_array(ContractLoader.validate("skill", fixture)).is_empty()
+	assert_str(str(fixture["id"])).is_equal(PLAY_DRIVER_SCRIPT._HELD_SKILL_FIXTURE_ID)
+
+
+## #366: before the driven player exists, granting the held skill is a no-op
+## rather than a crash.
+func test_grant_held_skill_is_a_no_op_before_the_player_exists() -> void:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	driver._hold_skill = true
+
+	driver._grant_held_skill()
+
+	assert_bool(driver._held_skill_granted).is_false()
+
+
+## #366: once the driven player exists, `--hold-skill` grants the fixture
+## exactly once.
+func test_grant_held_skill_grants_the_fixture_once_the_player_exists() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	driver._hold_skill = true
+
+	driver._grant_held_skill()
+
+	assert_bool(driver._held_skill_granted).is_true()
+	var held := SkillLedger.skills_for(player.actor_id)
+	assert_array(held).has_size(1)
+	assert_str(String(held[0]["id"])).is_equal(PLAY_DRIVER_SCRIPT._HELD_SKILL_FIXTURE_ID)
+
+
+## #366: with the flag unset, granting the held skill stays a no-op -- the
+## direct proof an ordinary capture never picks up the fixture.
+func test_grant_held_skill_does_nothing_when_the_flag_is_unset() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+
+	driver._grant_held_skill()
+
+	assert_bool(driver._held_skill_granted).is_false()
+	assert_array(SkillLedger.skills_for(player.actor_id)).is_empty()
+
+
+## #366: a scripted let go that names the held skill keeps it, and the next
+## run starts holding it -- the ticket's first acceptance checkbox.
+func test_a_scripted_let_go_keeps_the_held_skill_and_the_next_run_starts_holding_it() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(20260924)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	driver._hold_skill = true
+	driver._grant_held_skill()
+	TestSupport.down_player(self, player, _ROOMY_CEILING)
+
+	arena.turn_controller.request_downed_action(
+		player.actor_id,
+		DownedResolver.LET_GO,
+		ContractLinkChecks.PAID_WITH_SKILL,
+		PLAY_DRIVER_SCRIPT._HELD_SKILL_FIXTURE_ID
+	)
+	await TestSupport.finish_death(self, arena)
+
+	var kept := SkillLedger.skills_for(player.actor_id)
+	assert_array(kept).has_size(1)
+	assert_str(String(kept[0]["id"])).is_equal(PLAY_DRIVER_SCRIPT._HELD_SKILL_FIXTURE_ID)
+
+
+## #366: a scripted let go with no held skill keeps nothing -- the ticket's
+## second acceptance checkbox.
+func test_a_scripted_let_go_with_no_held_skill_keeps_nothing() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(20260924)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	TestSupport.down_player(self, player, _ROOMY_CEILING)
+
+	arena.turn_controller.request_downed_action(player.actor_id, DownedResolver.LET_GO)
+	await TestSupport.finish_death(self, arena)
+
+	assert_array(SkillLedger.skills_for(player.actor_id)).is_empty()
