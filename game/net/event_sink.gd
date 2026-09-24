@@ -51,7 +51,7 @@ func submit_death(payload: Dictionary) -> bool:
 	if not errors.is_empty():
 		push_error("death: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
 		return false
-	print("death: %s killed by %s" % [payload["actor"], payload["killer"]])
+	print(death_log_line(payload))
 	death_submitted.emit(payload)
 	return true
 
@@ -103,14 +103,30 @@ func submit_meditate(payload: Dictionary) -> bool:
 ## The print line `submit_panel_resolved` emits, factored out for the same
 ## reason `play_events_line()` is (#278): a `print()` line's content is
 ## otherwise not assertable by any stdout-capture facility in this repo.
+##
+## Let go pays nothing (D-DEATH), so its line carries no `paid_with=` segment
+## at all rather than the ceiling default every other option gets.
 func panel_resolved_log_line(payload: Dictionary) -> String:
-	var paid_with: String = str(payload.get("paid_with", ContractLinkChecks.PAID_WITH_DEFAULT))
 	var line := (
-		"panel_resolved: %s %s %s paid_with=%s cost=%s"
-		% [payload["actor"], payload["option"], payload["outcome"], paid_with, payload["cost"]]
+		"panel_resolved: %s %s %s" % [payload["actor"], payload["option"], payload["outcome"]]
 	)
+	if payload["option"] == DownedResolver.LET_GO:
+		line += " cost=%s" % payload["cost"]
+	else:
+		var paid_with: String = str(payload.get("paid_with", ContractLinkChecks.PAID_WITH_DEFAULT))
+		line += " paid_with=%s cost=%s" % [paid_with, payload["cost"]]
 	if payload.has("skill_id"):
 		line += " skill_id=%s" % payload["skill_id"]
+	return line
+
+
+## The print line `submit_death` emits, factored out for the same reason
+## `panel_resolved_log_line` is: a `print()` line's content is otherwise not
+## assertable by any stdout-capture facility in this repo.
+func death_log_line(payload: Dictionary) -> String:
+	var line := "death: %s killed by %s" % [payload["actor"], payload["killer"]]
+	if payload.has("kept_skill"):
+		line += " kept_skill=%s" % payload["kept_skill"]
 	return line
 
 

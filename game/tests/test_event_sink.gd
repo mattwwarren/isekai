@@ -135,7 +135,7 @@ func test_panel_resolved_log_line_omits_the_payer_for_a_let_go() -> void:
 	}
 	var line := EventSink.panel_resolved_log_line(payload)
 	assert_str(line).not_contains("paid_with")
-	assert_str(line).is_equal("panel_resolved: player:1 let_go success cost=0")
+	assert_str(line).is_equal("panel_resolved: player:1 let_go success cost=0.0")
 
 
 func test_death_log_line_names_the_killer() -> void:
