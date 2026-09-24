@@ -270,6 +270,18 @@ def _replay_key(kind: str, world: str, *parts: object) -> str:
     return json.dumps([kind, world, *parts])
 
 
+def _epoch_parts(epoch: str | None) -> tuple[str, ...]:
+    """The frame's own game-process epoch as trailing replay-key parts, or none at all (#335).
+
+    Absent adds nothing, so a frame from a game before #335 keeps the exact key
+    it always had. Read off the frame's payload and nothing else: never off the
+    connection or a hello, because the game's ``LinkBuffer`` replays an unacked
+    frame ahead of the reconnect's own hello, and a key that depended on which
+    of the two landed first would not match its own resend.
+    """
+    return () if epoch is None else (epoch,)
+
+
 async def _dispatch(
     connection: _Connection, session: SessionDep, world: str, message: LinkMessage, received_at: float
 ) -> None:
@@ -295,8 +307,9 @@ async def _dispatch(
             # Content-based, not seq-alone: seq is monotonic only within its own
             # stream (contract/link_message.py's own guarantee), but
             # game/net/link_buffer.gd keeps it in memory only, so it restarts at
-            # 1 with the game process (#335) -- the same reasoning
-            # panel_resolved's own replay_key comment gives.
+            # 1 with the game process. The frame's own epoch names that process
+            # (#335), so a restarted one's death is never taken for a resend --
+            # the same reasoning panel_resolved's own replay_key comment gives.
             replay_key=_replay_key(
                 "death",
                 world,
@@ -305,6 +318,7 @@ async def _dispatch(
                 message.payload.killer,
                 message.payload.t_ms,
                 message.seq,
+                *_epoch_parts(message.payload.epoch),
             ),
         )
         await connection.send("ack", {"seq": connection.inbound_watermark})
@@ -358,11 +372,12 @@ async def _dispatch_report(
     happens next". A downing alone is still log-only. A panel resolution paid
     for with a skill is not (RFC 0007 A1, D-SACRIFICE): it is applied through
     ``skill_service.apply_panel_sacrifice`` before the ack, keyed on the
-    frame's own content (world, actor, floor, option, ``t_ms`` and ``seq``) so
-    a resend after a reconnect drains the skill once rather than once per
-    delivery, and a ``seq`` that collides with an earlier payment after a game
-    process restart (``seq`` resets to 1 with the process, RFC 0007 review #4)
-    is not mistaken for that earlier payment. Every other payer (the ceiling,
+    frame's own content (world, actor, floor, option, ``t_ms``, ``seq`` and,
+    when the game sent one, its process ``epoch``) so a resend after a
+    reconnect drains the skill once rather than once per delivery, and a
+    ``seq`` that collides with an earlier payment after a game process restart
+    (``seq`` resets to 1 with the process, RFC 0007 review #4, #335) is not
+    mistaken for that earlier payment. Every other payer (the ceiling,
     a scar, letting go) still persists and broadcasts nothing.
 
     A meditation is no longer one of them (RFC 0006 A1) and is handed straight
@@ -412,9 +427,9 @@ async def _dispatch_report(
                 # payload, so folding in the payload's own actor/floor/option
                 # and t_ms means a post-restart seq collision needs the same
                 # seq in the same millisecond for the same actor, floor and
-                # option to be mistaken for a replay (RFC 0007 review #4). The
-                # principled fix -- a per-process link epoch in hello -- is a
-                # contract change, filed as #335.
+                # option to be mistaken for a replay (RFC 0007 review #4). A
+                # game that stamps its process epoch on the frame closes even
+                # that: two processes are two epochs, so two keys (#335).
                 replay_key=_replay_key(
                     "panel_resolved",
                     world,
@@ -423,6 +438,7 @@ async def _dispatch_report(
                     message.payload.option.value,
                     message.payload.t_ms,
                     message.seq,
+                    *_epoch_parts(message.payload.epoch),
                 ),
             )
     LOGGER.info(event_name, extra={**get_logging_context(), "world": world, **fields})

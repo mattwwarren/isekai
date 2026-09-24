@@ -421,7 +421,7 @@ func _on_event_submitted(event: Dictionary) -> void:
 func _on_death_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue(ContractLinkChecks.TYPE_DEATH, payload)
+	_buffer.enqueue(ContractLinkChecks.TYPE_DEATH, _with_epoch(payload))
 
 
 ## Buffered like the death it may precede, so the pair keeps its stream order
@@ -437,7 +437,19 @@ func _on_downed_submitted(payload: Dictionary) -> void:
 func _on_panel_resolved_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue(ContractLinkChecks.TYPE_PANEL_RESOLVED, payload)
+	_buffer.enqueue(ContractLinkChecks.TYPE_PANEL_RESOLVED, _with_epoch(payload))
+
+
+## The two frames the oracle dedups by replay key carry this process's link
+## epoch (#335), so a restarted game — whose seq starts back at 1 — is never
+## taken for a resend. The epoch rides the payload itself, so a resend carries
+## the identical value whichever connection or hello it lands after. Stamped on
+## a duplicate: every other `death_submitted` / `panel_resolved_submitted`
+## listener sees the frame exactly as the game reported it.
+func _with_epoch(payload: Dictionary) -> Dictionary:
+	var stamped := payload.duplicate()
+	stamped["epoch"] = _buffer.epoch()
+	return stamped
 
 
 ## Buffered like a death, and for the weaker version of the same reason: nothing

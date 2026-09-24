@@ -14,11 +14,24 @@ extends RefCounted
 ## Pruning is cumulative: an ack for seq N drops every buffered frame at or
 ## below N, not just the one numbered N. That is the whole reason a per-message
 ## id is not needed on the wire.
+##
+## The seq lives here and nowhere else, so it restarts at 1 whenever a buffer
+## is built — which is what a game process restart does. `epoch()` names this
+## buffer's seq stream so the oracle can tell a restarted process's frame from
+## a resend of an earlier one (#335).
 
 var _next_seq := 1
 var _outbound: Array = []
 var _transmitted_through := 0
 var _last_ack := 0
+var _epoch := _mint_epoch()
+
+
+## This buffer's own seq stream, minted once alongside `_next_seq` and never
+## changed: an enqueue, an ack and a dropped socket all leave the seq running,
+## so they leave the epoch too. A new buffer is a new stream and a new epoch.
+func epoch() -> String:
+	return _epoch
 
 
 ## Buffers one frame and returns the envelope to send. The envelope stays
@@ -75,3 +88,10 @@ func last_ack() -> int:
 ## seq deliberately does not move.
 func on_disconnected() -> void:
 	_transmitted_through = 0
+
+
+## Process id, a microsecond tick and a random draw: enough to keep two
+## processes — or two buffers in one — apart. The contract promises only a
+## non-empty string, so nothing may read structure into it.
+static func _mint_epoch() -> String:
+	return "%d:%d:%d" % [OS.get_process_id(), Time.get_ticks_usec(), randi()]

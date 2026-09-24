@@ -1,0 +1,12 @@
+{
+  "_reason": "Game to oracle: a death stamped with the sending game process's own link epoch (#335), so a resend carries the identical value on whichever connection it rides, and a restarted process's reused seq is never mistaken for it",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "npc:persona:3:0",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 318920,
+    "epoch": "epoch:abc123"
+  }
+}

@@ -114,6 +114,33 @@ func test_an_out_of_order_inbound_seq_does_not_lower_the_last_ack() -> void:
 	assert_int(_buffer.last_ack()).is_equal(5)
 
 
+func test_epoch_is_a_non_empty_string() -> void:
+	(
+		assert_str(_buffer.epoch())
+		. override_failure_message("a buffer must name the process its seq stream belongs to")
+		. is_not_empty()
+	)
+
+
+# A fresh buffer is what a game process restart builds, and its seq starts back
+# at 1 — so its epoch must differ, or the oracle cannot tell the streams apart.
+func test_two_fresh_buffers_mint_different_epochs() -> void:
+	assert_str(LinkBuffer.new().epoch()).is_not_equal(_buffer.epoch())
+
+
+# The epoch lives exactly as long as the seq stream it names: nothing that
+# leaves the seq running may change it.
+func test_epoch_is_unchanged_by_enqueue_ack_and_a_reconnect() -> void:
+	var minted := _buffer.epoch()
+
+	_buffer.enqueue("event", TestSupport.make_event())
+	assert_str(_buffer.epoch()).is_equal(minted)
+	_buffer.ack(1)
+	assert_str(_buffer.epoch()).is_equal(minted)
+	_buffer.on_disconnected()
+	assert_str(_buffer.epoch()).is_equal(minted)
+
+
 func test_a_hello_round_trip_prunes_and_replays() -> void:
 	for index in 3:
 		_buffer.enqueue("event", TestSupport.make_event({"id": "event-%d" % index}))

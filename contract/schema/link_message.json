@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/link_message.json",
   "title": "LinkMessage",
-  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death`, `meditate`, `downed` and `panel_resolved` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle and `offer` is oracle-to-game: the game asks at a level-up, the oracle answers with the candidates it invented, and the game names the one the player took. `downed` records a body entering the downed state (D-DOWNED), optionally with which of the run's downings it is (D-RATCHET), and `panel_resolved` records one panel option it took, with its outcome, what paid for it (D-SACRIFICE) and its cost in that payer's units; a death that ends the downed state is the ordinary `death` frame, which may name the one skill the body keeps into its next run (`kept_skill`, RFC 0007 S2).",
+  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death`, `meditate`, `downed` and `panel_resolved` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle and `offer` is oracle-to-game: the game asks at a level-up, the oracle answers with the candidates it invented, and the game names the one the player took. `downed` records a body entering the downed state (D-DOWNED), optionally with which of the run's downings it is (D-RATCHET), and `panel_resolved` records one panel option it took, with its outcome, what paid for it (D-SACRIFICE) and its cost in that payer's units; a death that ends the downed state is the ordinary `death` frame, which may name the one skill the body keeps into its next run (`kept_skill`, RFC 0007 S2). `death` and `panel_resolved` may also carry the sending game process's `epoch` (#335), which is what keeps their replay keys apart across a game restart that sends `seq` back to 1.",
   "type": "object",
   "properties": {
     "type": {
@@ -112,14 +112,15 @@
       "additionalProperties": false
     },
     "death": {
-      "description": "A body on the floor fell (C4). `actor` is the dying body's own id; only a persona-backed one is worth reporting, since an anonymous body has no persona to replace. `killer` is whoever landed the blow. `kept_skill` is the one skill the dying body keeps into its next run, at the proficiency it held (D-DEATH, RFC 0007 S2); it is optional, and absent means the body kept nothing -- never null.",
+      "description": "A body on the floor fell (C4). `actor` is the dying body's own id; only a persona-backed one is worth reporting, since an anonymous body has no persona to replace. `killer` is whoever landed the blow. `kept_skill` is the one skill the dying body keeps into its next run, at the proficiency it held (D-DEATH, RFC 0007 S2); it is optional, and absent means the body kept nothing -- never null. `epoch` names the sending game process's own link epoch (#335): the game's `seq` restarts at 1 with its process, so the oracle folds `epoch` into the frame's replay key to tell a restarted process's frame from a resend. It rides the frame, never a hello, so a resend carries the identical value on whichever connection it lands; absent means a game from before #335, and it is never null.",
       "type": "object",
       "properties": {
         "actor": { "type": "string", "minLength": 1 },
         "floor": { "type": "integer", "minimum": 0 },
         "killer": { "type": "string", "minLength": 1 },
         "t_ms": { "type": "integer", "minimum": 0 },
-        "kept_skill": { "type": "string", "minLength": 1 }
+        "kept_skill": { "type": "string", "minLength": 1 },
+        "epoch": { "type": "string", "minLength": 1 }
       },
       "required": ["actor", "floor", "killer", "t_ms"],
       "additionalProperties": false
@@ -275,7 +276,7 @@
       "additionalProperties": false
     },
     "panel_resolved": {
-      "description": "One panel option a downed body took while downed (D-DOWNED). `option` is one of `common.json#/$defs/downed_option`. `outcome` is the resolver's verdict on that one option only, in the success, fail and partial vocabulary; it makes no claim about whether the body stays downed or leaves downed, and it is neither a recovery signal nor a credit. `paid_with` names what paid for the option (D-SACRIFICE): absent means `hp_max`, the only payer a game from before RFC 0007 has. `skill_id` names the skill that gave up proficiency, and is present exactly when `paid_with` is `skill`. `cost` is the amount paid in the payer's own units: HP points off the `hp_max` ceiling (never off the current pool, already 0), proficiency points off the named skill, or a count of scars, one scar per option. It may be 0, as it is for `let_go`, which pays nothing, and the contract does not tie it to `outcome` or to `option`. `hp_max` is the ceiling after that spend (on `downed` it is the ceiling at entry). This contract fixes neither what an option costs nor the ceiling at which nothing is payable, and it cannot check that `hp_max` fell by `cost` from the frame before. When no option is payable no panel opens and no `panel_resolved` frame is sent: the next frame is a `death` frame (D-DEATH), not another option.",
+      "description": "One panel option a downed body took while downed (D-DOWNED). `option` is one of `common.json#/$defs/downed_option`. `outcome` is the resolver's verdict on that one option only, in the success, fail and partial vocabulary; it makes no claim about whether the body stays downed or leaves downed, and it is neither a recovery signal nor a credit. `paid_with` names what paid for the option (D-SACRIFICE): absent means `hp_max`, the only payer a game from before RFC 0007 has. `skill_id` names the skill that gave up proficiency, and is present exactly when `paid_with` is `skill`. `cost` is the amount paid in the payer's own units: HP points off the `hp_max` ceiling (never off the current pool, already 0), proficiency points off the named skill, or a count of scars, one scar per option. It may be 0, as it is for `let_go`, which pays nothing, and the contract does not tie it to `outcome` or to `option`. `hp_max` is the ceiling after that spend (on `downed` it is the ceiling at entry). This contract fixes neither what an option costs nor the ceiling at which nothing is payable, and it cannot check that `hp_max` fell by `cost` from the frame before. When no option is payable no panel opens and no `panel_resolved` frame is sent: the next frame is a `death` frame (D-DEATH), not another option. `epoch` names the sending game process's own link epoch, for `death`'s reason (#335); absent means a game from before #335, and it is never null.",
       "type": "object",
       "properties": {
         "actor": { "type": "string", "minLength": 1 },
@@ -286,7 +287,8 @@
         "hp_max": { "type": "number", "minimum": 0 },
         "t_ms": { "type": "integer", "minimum": 0 },
         "paid_with": { "$ref": "common.json#/$defs/paid_with" },
-        "skill_id": { "type": "string", "minLength": 1 }
+        "skill_id": { "type": "string", "minLength": 1 },
+        "epoch": { "type": "string", "minLength": 1 }
       },
       "required": ["actor", "floor", "option", "outcome", "cost", "hp_max", "t_ms"],
       "additionalProperties": false,
