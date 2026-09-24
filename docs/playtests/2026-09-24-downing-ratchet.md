@@ -2,10 +2,13 @@
 
 RFC 0007 B4 (`#323`, PR #356): a run counts how many times each body has been
 downed, and struggle's success chance falls with each downing, to a floor.
-This capture connects a scripted downed episode to the authority path
-(`TurnBasedCombat.request_downed_action` -> `RunState.record_downing` ->
-`DownedResolver.chance_for`) and shows the first half of that chain live: a
-downing is counted and the count rides the `downed` frame. The other half —
+The ratchet runs on two paths: `GameOverFlow.handle_downed` ->
+`RunState.record_downing` counts a downing when the body goes down, and
+`TurnBasedCombat.request_downed_action` -> `RunState.downing_count` ->
+`DownedResolver.chance_for` reads that count when an option resolves. This
+capture drives a scripted downed episode through the first path: a downing is
+counted and the count rides the `downed` frame, which is confirmed by reading
+the code path, since no log line or frame prints the count. The second path —
 struggle actually resolving at a lower chance on a second downing — could not
 be reached on video with any existing scripted-play surface; it is evidenced
 at the unit level instead (`game/tests/test_downed_ratchet.gd`, 12/12
@@ -20,14 +23,14 @@ evidence, not the contract.
 
 Branch `docs/323-playtest`, created from `origin/main` at `c37f0d1`
 ("feat(#323): ratchet struggle chance by downing count (RFC 0007 B4) (#356)")
-— `origin/main`'s tip at task start. No `game/`, `oracle/`, or `contract/`
+— `origin/main`'s tip when the capture ran. No `game/`, `oracle/`, or `contract/`
 files were touched; `git status` shows only the new report and its captures.
 
 **Ports.** A live `godot` process was already bound to UDP 7777 (another
 session's concurrent work; not touched or killed). This capture ran offline
 (no oracle involved — the ratchet is pure local `RunState`/`DownedResolver`
 logic, nothing an oracle observes), so only the game's own listen port
-mattered; it used `--port=7778` per this task's constraints regardless. Dev
+mattered; it used `--port=7778` to stay clear of the live process. Dev
 Postgres (`isekai-oracle-postgres`) was not needed and not touched.
 
 ## Reaching a scripted downing (no code change)
@@ -47,26 +50,27 @@ ratchet specifically**, for two independent reasons:
    (`game/tools/play/play_driver.gd:96-105`) presses struggle last, at offset
    70, deliberately after call out at offset 50 — but call out landing (with
    the default ember) sets `ends_downed` true
-   (`game/combat/downed_resolver.gd:200-203`) and closes the panel around 5
+   (`game/combat/downed_resolver.gd:203`) and closes the panel around 5
    frames later. The struggle press at offset 70 lands on empty air. Since
    the ratchet only touches `chance_for(STRUGGLE, …)`
-   (`game/combat/downed_resolver.gd:150-166`), no run driven by this schedule
+   (`game/combat/downed_resolver.gd:156-163`), no run driven by this schedule
    ever exercises the one option the ratchet changes, on a first downing or
    any other.
 2. **A second downing cannot be reached at all.** `play_driver.gd` takes
    exactly one `--death-frame=<N>` value, and its own `_report_frame()`
    (`game/tools/play/play_driver.gd:150-156`) fixes the run's end at
    `death_frame + 72 (_DOWNED_OPTION_SCHEDULE_SPAN_FRAMES) + 90
-   (_DEATH_TAIL_FRAMES, derived from GameOverFlow.DEATH_DELAY_MS)` — 167
-   frames after the forced kill, always. There is no flag to force a second
+   (_DEATH_TAIL_FRAMES, derived from GameOverFlow.DEATH_DELAY_MS)` — 162
+   frames after the forced kill, always (frame 167 in this run, since
+   `--death-frame=5`). There is no flag to force a second
    kill, and `--bot=full-run`'s own hard-coded struggle-only policy both
    fights the schedule's timing (documented in the embers-tell report) and,
    per this repo's own known limits, rarely reaches even a first downing
    before stalling. Neither surface gets a body downed twice inside a single
    scripted capture.
 
-Both gaps are structural — not a seed or a flag away — and no `game/` file
-was changed to add the missing hooks, per this task's constraints.
+Both gaps are structural — not a seed or a flag away. Closing them needs a
+`game/` change, which a docs-only capture doesn't make; it is filed as #357.
 
 ## The capture
 
@@ -104,7 +108,7 @@ PLAY_EVENTS total=6 verbs={ "intimidate/success": 1, "strike/success": 2, "strik
 frame — confirmed from source, not from the wire.** `GameOverFlow.handle_downed`
 calls `arena.run_state.record_downing(actor.actor_id)` and passes the
 resulting ordinal straight into `_report_persona_downed`
-(`game/scenes/game_over_flow.gd:57-61`), which sets `downing_ordinal` on the
+(`game/scenes/game_over_flow.gd:60-61`), which sets `downing_ordinal` on the
 payload (`game/scenes/game_over_flow.gd:311-322`). For this run's single
 downing that ordinal is `1`. **Nothing in this run's own visible output
 shows the number**: `EventSink.submit_downed`'s local print
@@ -149,8 +153,8 @@ the two structural gaps in "Reaching a scripted downing" above: no existing
 `play_driver.gd`/`full_run_bot.gd` surface presses struggle while the panel
 is still open, and none can force a body down twice inside one scripted run.
 Reaching either would need a `game/` change (a driver flag to force a second
-kill, or a schedule that does not let call-out win the race first) that this
-task is not authorized to make. Evidenced instead at the unit level, same
+kill, or a schedule that does not let call-out win the race first), filed as
+#357. Evidenced instead at the unit level, same
 commit, `game/tests/test_downed_ratchet.gd`:
 
 - `test_struggle_chance_is_unchanged_before_the_engage_point` — the first
@@ -194,23 +198,20 @@ confirm the specific behavior this report is about.
   ordinal, even though naming it is the entire point of this ticket** — the
   same shape of gap the sacrifice report found for `paid_with`. The local
   print (`game/net/event_sink.gd:66`) carries `actor` and `downed_by` only.
-  `oracle/isekai_oracle/api/link.py`'s `link_downed_reported` log line was
-  not re-checked against `downing_ordinal` specifically in this session (no
-  oracle was run for this capture — the ratchet has no oracle-side behavior
-  to exercise), but given the identical pattern already found twice for
-  `panel_resolved`'s `paid_with`/`cost`, it is worth checking as part of
-  whatever debt ticket already covers that omission, rather than assuming it
-  is fine by default.
+  The oracle's `link_downed_reported` log line
+  (`oracle/isekai_oracle/api/link.py`) logs `actor`, `floor`, `downed_by`
+  and `hp_max`, and not `downing_ordinal` either (read from source; no
+  oracle ran for this capture). Filed as #358, beside #353 for
+  `panel_resolved`'s payer.
 - The now-familiar `contract: isekai/contract_root is unset` push_warning on
   every launch; pre-existing, unrelated, falls back correctly.
 - `play_driver.gd`'s `_DOWNED_OPTION_SCHEDULE` scheduling struggle after
   call-out (see "Reaching a scripted downing") means no scripted capture
   using this schedule has ever exercised struggle's resolution, ratchet or
-  not, across this whole report series. Worth a debt ticket if a future
-  ticket needs struggle's own landing on video — today it needs a
-  `game/tools/play/play_driver.gd` change (a schedule that doesn't let
-  call-out win first, or a flag to omit call-out) that this task is not
-  authorized to make.
+  not, across this whole report series. Putting struggle's own landing on
+  video needs a `game/tools/play/play_driver.gd` change (a schedule that
+  doesn't let call-out win first, or a flag to omit call-out), filed as
+  #357.
 
 ## Regression evidence
 
