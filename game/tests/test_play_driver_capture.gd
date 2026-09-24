@@ -51,7 +51,26 @@ func test_driver_leaves_unknown_downed_option_unmapped() -> void:
 	assert_int(PLAY_DRIVER_SCRIPT.downed_panel_key_for("nonsense")).is_equal(KEY_NONE)
 
 
-func test_report_frame_covers_the_full_downed_option_schedule() -> void:
+## #338: the schedule dispatch is arbitrated by which bot, if any, already owns
+## downed input -- only `full-run`/`strongarm` do (`full_run_bot.gd` presses
+## `request_downed_action` unconditionally whenever a body it drives is
+## downed); `dodge` has no downed-input path of its own.
+func test_downed_input_owned_by_bot_for_full_run_and_strongarm_only() -> void:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+
+	for owned_name: String in [GameBootstrap.FULL_RUN_BOT, GameBootstrap.STRONGARM_BOT]:
+		driver._bot_name = owned_name
+		assert_bool(driver._downed_input_owned_by_bot()).is_true()
+
+	for unowned_name: String in ["", GameBootstrap.DODGE_BOT, "nonsense"]:
+		driver._bot_name = unowned_name
+		assert_bool(driver._downed_input_owned_by_bot()).is_false()
+
+
+## #338: with resolution never observed, the quit frame falls back to the
+## bounded max-wait past the schedule's own span rather than a fixed tail --
+## the fallback D-AUTH requires when a downstream round trip never answers.
+func test_report_frame_falls_back_to_the_max_wait_when_resolution_is_never_observed() -> void:
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
 	driver._death_frame = 5
 
@@ -59,9 +78,71 @@ func test_report_frame_covers_the_full_downed_option_schedule() -> void:
 		(
 			5
 			+ PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE_SPAN_FRAMES
-			+ PLAY_DRIVER_SCRIPT._DEATH_TAIL_FRAMES
+			+ PLAY_DRIVER_SCRIPT._DEATH_RESOLUTION_MAX_WAIT_FRAMES
 		)
 	)
+
+
+## #338: once resolution is actually observed, the quit frame follows it
+## directly instead of waiting out the bounded max.
+func test_report_frame_follows_the_observed_resolution_frame_once_set() -> void:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	driver._death_frame = 5
+	driver._death_resolved_at_frame = 40
+
+	assert_int(driver._report_frame()).is_equal(40 + PLAY_DRIVER_SCRIPT._DEATH_TAIL_MARGIN_FRAMES)
+
+
+## #338: a still-downed body has not resolved -- neither reachable branch
+## (rebirth in place, or terminal game over) has happened yet.
+func test_death_has_not_resolved_while_still_downed() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	TestSupport.down_player(self, player, _ROOMY_CEILING)
+
+	assert_bool(driver._death_has_resolved()).is_false()
+
+
+## #338: the terminal game-over branch (RFC 0007 B3) is not resolved mid-beat,
+## and is resolved once the beat actually ends.
+func test_death_has_resolved_once_the_run_reaches_its_terminal_game_over() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	player.hp_max = 1.0
+	player.take_damage(1.0e6, "enemy:downer")
+
+	assert_bool(driver._death_has_resolved()).is_false()
+
+	await TestSupport.finish_death(self, arena)
+
+	assert_bool(player.is_game_over).is_true()
+	assert_bool(driver._death_has_resolved()).is_true()
+
+
+## #338: the "survived, never died" branch -- a landed call_out stands the
+## body back up, and that alone counts as resolved.
+func test_death_has_resolved_once_a_landed_call_out_stands_the_body_back_up() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(1)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	TestSupport.down_player(self, player, _ROOMY_CEILING)
+
+	arena.turn_controller.request_downed_action(player.actor_id, DownedResolver.CALL_OUT)
+
+	assert_bool(player.is_downed).is_false()
+	assert_bool(driver._death_has_resolved()).is_true()
 
 
 func test_kill_player_credits_the_targets_exhaustion() -> void:
