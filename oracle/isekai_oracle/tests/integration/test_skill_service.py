@@ -853,8 +853,8 @@ class TestObservability:
             {"skill_id": "skill:death-log-b", "proficiency": pytest.approx(20.0)},
         ]
         expected = vitals_decay_amount(decay_debt(FLOOR))
-        assert logged_number(dropped, "vitality_decay_amount") == pytest.approx(expected)
-        assert logged_number(dropped, "resolve_decay_amount") == pytest.approx(expected)
+        for kind in VitalKind:
+            assert logged_number(dropped, f"{kind.value}_decay_amount") == pytest.approx(expected)
 
     @pytest.mark.asyncio
     async def test_an_evolution_enqueue_logs_its_parent(
