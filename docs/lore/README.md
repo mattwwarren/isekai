@@ -30,6 +30,13 @@ floor before it.
   an oracle prompt are the world's voice and which are engineering, the reserved
   words, the persona register, and a dated check of the prompts against them.
   Read it before editing `oracle/isekai_oracle/invention/prompt.py`.
+- [0003 — The account from above](0003-the-account-from-above.md) — the
+  operator's baseline for the world, in the voice of the living above: the
+  institutions that fell first, the endless stair, the gifts, the record at
+  floor five. Each claim is set against the mechanic that already carries it
+  and marked where the Descent knows better, since a surface belief is what a
+  run can prove false. Reserves ground for more than one stair and for the
+  world writing itself back.
 
 The decisions this material is held to are in
 [ARCHITECTURE.md](../../ARCHITECTURE.md) under `## World and voice`, most of
