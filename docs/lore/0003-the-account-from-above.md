@@ -119,8 +119,9 @@ The way to tell the voices apart is the nouns. Above says monsters, evil, the
 beyond, gifts, the abyss, the basement, the dungeon. Below says hollow, the
 Rote, the Chorus, a Rite, the Descent, a floor. Neither voice uses the other's
 words, which is why [Lore 0002](0002-the-prompt-register.md) keeps dungeon and
-labyrinth out of voice lines: they are the words of people who have not been
-down. A persona lives below, and their nouns are below's. Someone newly down
+labyrinth out of the Descent's own voice lines: they are the words of people who
+have not been down, and nothing enforces that beyond a reviewer's eye
+(D-LORE). A persona lives below, and their nouns are below's. Someone newly down
 from above would still be using the surface's words, and would lose them a
 floor at a time. That is texture a persona prompt may find one day, not a rule.
 
@@ -135,17 +136,21 @@ existing text can be read as disagreeing, with the reading this page takes and
 what it would cost to take the other one.
 
 1. **A city that has forgotten it** (`world_flavor`) against villages that fell
-   and a humanity that evolved. The reading here: what fell first were the ones
-   who kept the knowing, so the city above knows there is a stair and has
-   nobody left who can say what it is. *Forgotten* means *lost the ones who
-   knew*. If the operator wants the stair to be the central fact of life above
-   instead, that is a `world_flavor` change: a ticket with a fixture re-record
-   (D-LLM), never an edit to this page.
-2. **Gifts from the beyond** against the card's fourth line and D-CHORUS. The
-   reading here: the surface is wrong about where gifts come from. Nothing is
-   granted; something you did was named. The word *gift* never appears in the
-   world's own voice, and the model is never told it is granting one (0002,
-   rule 5).
+   and a humanity that evolved. The operator's answer, 2026-09-24: the city
+   forgot that there was ever a time when the pit did not exist. Nobody can
+   say when the last day was that someone did not have to go down the stairs.
+   `world_flavor`'s last sentence already says this — a war going on since
+   before anyone alive remembers — and its clause *a city that has forgotten
+   it* says the opposite, read literally: that the city forgot the stair. The
+   clause should say the city forgot the time before the stair. That is a
+   `world_flavor` change, a ticket with a fixture re-record (D-LLM), never an
+   edit to this page. Until it lands, `world_flavor` wins as written.
+2. **Gifts from the beyond** against the card's fourth line and D-CHORUS. Not a
+   disagreement. The gifts the surface talks about are the Chorus naming a
+   figure it watched; the surface calls that a grant from the beyond because
+   from above the difference is invisible. The one line the card holds is that
+   nothing is authored for you: a skill is something you did that got noticed,
+   and the model is never told it is granting one (0002, rule 5).
 3. **Floor five** against D-CADENCE and D-FLOOR: see above. The number is a
    record, not a wall.
 4. **Evil built it** against D-WAR's *no new cosmology*. This page says evil
@@ -191,4 +196,7 @@ Two more, for text in the surface voice, after 0001's five.
 6. **The surface may be wrong, and a run that proves it wrong wins.** Never
    write a surface claim the engine can neither confirm nor disprove. *No one
    makes it past floor five* passes: the engine can count.
-7. **The surface says monsters and evil. The world never does.**
+7. **The surface says monsters and evil; the Descent says hollow and the
+   Rote.** Not a ban — the surface's words are artistic direction too, and
+   they are how a reader knows who is speaking. A persona newly down from
+   above still uses the surface's words. One who has lived here has stopped.
