@@ -124,3 +124,37 @@ func test_panel_resolved_log_line_omits_skill_id_when_paid_with_a_scar() -> void
 	}
 	var line := EventSink.panel_resolved_log_line(payload)
 	assert_str(line).not_contains("skill_id")
+
+
+func test_panel_resolved_log_line_omits_the_payer_for_a_let_go() -> void:
+	var payload := {
+		"actor": "player:1",
+		"option": DownedResolver.LET_GO,
+		"outcome": "success",
+		"cost": 0.0,
+	}
+	var line := EventSink.panel_resolved_log_line(payload)
+	assert_str(line).not_contains("paid_with")
+	assert_str(line).is_equal("panel_resolved: player:1 let_go success cost=0")
+
+
+func test_death_log_line_names_the_killer() -> void:
+	var payload := {"actor": "player:1", "killer": "npc:persona:3:0"}
+	var line := EventSink.death_log_line(payload)
+	assert_str(line).is_equal("death: player:1 killed by npc:persona:3:0")
+
+
+func test_death_log_line_names_the_kept_skill_when_present() -> void:
+	var payload := {
+		"actor": "player:1",
+		"killer": "npc:persona:3:0",
+		"kept_skill": "skill:answering-step",
+	}
+	var line := EventSink.death_log_line(payload)
+	assert_str(line).ends_with("kept_skill=skill:answering-step")
+
+
+func test_death_log_line_omits_kept_skill_when_absent() -> void:
+	var payload := {"actor": "player:1", "killer": "npc:persona:3:0"}
+	var line := EventSink.death_log_line(payload)
+	assert_str(line).not_contains("kept_skill")
