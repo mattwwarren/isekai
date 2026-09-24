@@ -840,7 +840,8 @@ func test_an_option_key_still_resolves_and_leaves_the_source_untouched() -> void
 ## #360: struggle, aggress and escape show the odds `DownedResolver.chance_for`
 ## actually resolves against, so the ratchet's lowered chance is visible on the
 ## button and not just in the resolver.
-func test_struggle_aggress_and_escapes_buttons_show_their_chance_for_the_current_downing_ordinal() -> void:
+func test_struggle_aggress_and_escapes_buttons_show_their_chance_for_the_current_downing_ordinal(
+) -> void:
 	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)

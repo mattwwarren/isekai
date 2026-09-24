@@ -270,9 +270,10 @@ func test_the_downed_panels_struggle_button_shows_a_lower_chance_after_a_second_
 		"%d%%" % roundi(DownedResolver.chance_for(DownedResolver.STRUGGLE, params, 2) * 100.0)
 	)
 	assert_str(panel.button_for(DownedResolver.STRUGGLE).text).contains(second_expected)
-	assert_int(
-		roundi(DownedResolver.chance_for(DownedResolver.STRUGGLE, params, 2) * 100.0)
-	).is_less(roundi(DownedResolver.chance_for(DownedResolver.STRUGGLE, params, 1) * 100.0))
+	(
+		assert_int(roundi(DownedResolver.chance_for(DownedResolver.STRUGGLE, params, 2) * 100.0))
+		. is_less(roundi(DownedResolver.chance_for(DownedResolver.STRUGGLE, params, 1) * 100.0))
+	)
 
 
 func _build(floor: int) -> void:

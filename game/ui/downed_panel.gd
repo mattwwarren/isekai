@@ -281,7 +281,10 @@ func _chance_label(option: String) -> String:
 	if option == DownedResolver.CALL_OUT:
 		return "ember"
 	var ordinal := maxi(1, player.downing_ordinal)
-	return "%d%%" % roundi(DownedResolver.chance_for(option, player.downed_panel_params, ordinal) * 100.0)
+	return (
+		"%d%%"
+		% roundi(DownedResolver.chance_for(option, player.downed_panel_params, ordinal) * 100.0)
+	)
 
 
 func _entry_label(entry: String) -> String:
