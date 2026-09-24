@@ -297,9 +297,10 @@ async def _dispatch(
         return
 
     if isinstance(message, DeathMessage):
-        # Acked like an event and logged nowhere here: what happened to the job
-        # this schedules is `backfill_service`'s own accounting, the same
-        # division `invention/service.py` keeps between `enqueue` and `_work`.
+        # What happened to the job this schedules is `backfill_service`'s own
+        # accounting, the same division `invention/service.py` keeps between
+        # `enqueue` and `_work`; the frame itself is logged the same way a
+        # downed or panel_resolved report is (`_dispatch_report`).
         await backfill_service.schedule_backfill(session, world, message.payload)
         await skill_service.apply_player_death(
             session,
@@ -321,6 +322,14 @@ async def _dispatch(
                 *_epoch_parts(message.payload.epoch),
             ),
         )
+        fields: dict[str, Any] = {
+            "actor": message.payload.actor,
+            "floor": message.payload.floor,
+            "killer": message.payload.killer,
+        }
+        if message.payload.kept_skill is not None:
+            fields["kept_skill"] = message.payload.kept_skill
+        LOGGER.info("link_death_reported", extra={**get_logging_context(), "world": world, **fields})
         await connection.send("ack", {"seq": connection.inbound_watermark})
         return
 
