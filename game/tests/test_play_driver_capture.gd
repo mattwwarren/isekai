@@ -110,9 +110,9 @@ func test_the_downed_source_hook_targets_a_held_skill() -> void:
 	panel._process(0.0)
 
 	var entries := panel.source_entries()
-	assert_str(
-		driver._target_source_entry(entries, ContractLinkChecks.PAID_WITH_SKILL)
-	).is_equal("skill:tide")
+	assert_str(driver._target_source_entry(entries, ContractLinkChecks.PAID_WITH_SKILL)).is_equal(
+		"skill:tide"
+	)
 	SkillLedger.clear()
 
 
@@ -121,8 +121,8 @@ func test_the_downed_source_hook_targets_a_held_skill() -> void:
 ## than scheduling a permanent no-op.
 func test_the_default_source_schedule_targets_a_scar_before_aggress() -> void:
 	assert_bool(PLAY_DRIVER_SCRIPT._DOWNED_SOURCE_SCHEDULE.has(9)).is_true()
-	assert_str(
-		str(PLAY_DRIVER_SCRIPT._DOWNED_SOURCE_SCHEDULE[9])
-	).is_equal(ContractLinkChecks.PAID_WITH_SCAR)
+	assert_str(str(PLAY_DRIVER_SCRIPT._DOWNED_SOURCE_SCHEDULE[9])).is_equal(
+		ContractLinkChecks.PAID_WITH_SCAR
+	)
 	var aggress_press_offset := 10
 	assert_int(9).is_less(aggress_press_offset)

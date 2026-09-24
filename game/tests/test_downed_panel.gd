@@ -823,9 +823,10 @@ func test_an_option_key_still_resolves_and_leaves_the_source_untouched() -> void
 
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_str(str(_panel_frames[-1]["option"])).is_equal("struggle")
-	assert_bool(
-		panel.source_button_for(ContractLinkChecks.PAID_WITH_DEFAULT).button_pressed
-	).is_true()
+	(
+		assert_bool(panel.source_button_for(ContractLinkChecks.PAID_WITH_DEFAULT).button_pressed)
+		. is_true()
+	)
 
 
 func _grant(skill_id: String, proficiency: float) -> void:

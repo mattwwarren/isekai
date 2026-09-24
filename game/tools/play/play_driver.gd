@@ -204,8 +204,7 @@ func _select_downed_source(target_kind: String) -> void:
 		return
 	var current_entry := _current_source_entry(panel, entries)
 	var steps := (
-		(entries.find(target_entry) - entries.find(current_entry) + entries.size())
-		% entries.size()
+		(entries.find(target_entry) - entries.find(current_entry) + entries.size()) % entries.size()
 	)
 	for _i in steps:
 		Input.parse_input_event(_key_event(DownedPanel.CYCLE_SOURCE_KEY, true))
