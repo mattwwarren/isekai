@@ -835,7 +835,14 @@ class TestDownedFrames:
     (RFC 0007 review #4, #335).
     """
 
-    NUMERIC_FIELDS: ClassVar[set[str]] = {"floor", "hp_max", "cost", "exhaustion_cleared", "exhaustion_residue"}
+    NUMERIC_FIELDS: ClassVar[set[str]] = {
+        "floor",
+        "hp_max",
+        "cost",
+        "exhaustion_cleared",
+        "exhaustion_residue",
+        "downing_ordinal",
+    }
     PLAIN_STRING_FIELDS: ClassVar[set[str]] = {"option", "outcome", "paid_with"}
     LOGGED_FRAMES: ClassVar[list[tuple[str, str, tuple[str, ...]]]] = [
         (
@@ -843,7 +850,11 @@ class TestDownedFrames:
             "link_meditate_reported",
             ("actor", "floor", "exhaustion_cleared", "exhaustion_residue"),
         ),
-        ("23_downed.json", "link_downed_reported", ("actor", "floor", "downed_by", "hp_max")),
+        (
+            "23_downed.json",
+            "link_downed_reported",
+            ("actor", "floor", "downed_by", "hp_max", "downing_ordinal"),
+        ),
         (
             "25_panel_struggle.json",
             "link_panel_resolved_reported",
