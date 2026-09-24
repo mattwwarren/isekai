@@ -517,7 +517,7 @@ func test_a_skill_pays_for_an_option_the_ceiling_cannot_cover() -> void:
 	assert_array(ContractLoader.validate("link_message", wrapped)).is_empty()
 
 
-## Operator decision 1: which skill pays is the body's choice. Naming the less
+## RFC 0007 D-SACRIFICE: which skill pays is the body's choice. Naming the less
 ## proficient of two qualifying skills drains that one — never the richer one an
 ## auto-pick would reach for — and never below zero.
 func test_the_named_skill_pays_not_the_most_proficient_one() -> void:
@@ -614,7 +614,7 @@ func test_a_skill_payment_the_body_cannot_make_is_refused() -> void:
 	assert_array(_panel_frames).is_empty()
 
 
-## Operator decision 2, connected: the oracle owns proficiency (A1's
+## Connected: the oracle owns proficiency (A1's
 ## `apply_panel_sacrifice`), so the game sends the frame naming the skill and
 ## leaves its own ledger for the oracle's refresh to move.
 func test_connected_a_skill_payment_sends_the_frame_and_leaves_the_ledger_alone() -> void:
@@ -637,7 +637,7 @@ func test_connected_a_skill_payment_sends_the_frame_and_leaves_the_ledger_alone(
 	assert_float(_proficiency("skill:tide")).is_equal_approx(30.0, 0.001)
 
 
-## Operator decision 2, offline: with no oracle to own the sacrifice, the game's
+## Offline: with no oracle to own the sacrifice, the game's
 ## own ledger applies it, the same fork `RunRebirth` takes for its skill option.
 func test_offline_a_skill_payment_is_applied_to_the_local_ledger() -> void:
 	assert_bool(OracleLink.is_active()).is_false()
@@ -656,7 +656,7 @@ func test_offline_a_skill_payment_is_applied_to_the_local_ledger() -> void:
 	)
 
 
-## Operator decision 3: meditation (B1) restores only ceiling the panel spent, so
+## Meditation (B1) restores only ceiling the panel spent, so
 ## only a ceiling payment is recorded as owed back. A skill or a scar payment
 ## leaves the record where it was.
 func test_only_a_ceiling_payment_is_recorded_for_meditation_to_restore() -> void:
@@ -696,7 +696,7 @@ func test_a_body_a_skill_can_still_pay_for_is_not_fallen_through() -> void:
 	assert_bool(panel.is_open()).is_true()
 
 
-## Operator decision 1: the source picker is one flat list — the ceiling, a scar,
+## RFC 0007 D-SACRIFICE: the source picker is one flat list — the ceiling, a scar,
 ## then each skill with proficiency to give, in the ledger's order — on the panel
 ## and the touch surface alike. A new proficient skill adds one entry at the end;
 ## a spent one is never offered.
