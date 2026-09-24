@@ -376,7 +376,18 @@ func test_a_remote_let_go_is_reborn_in_place_while_the_host_stands() -> void:
 	for skill_id: String in ["skill:kept", "skill:lost"]:
 		var skill := TestSupport.make_skill({"id": skill_id, "proficiency": 30.0})
 		assert_bool(SkillLedger.apply_grant(server_actor.actor_id, skill)).is_true()
+	var host_skill := TestSupport.make_skill({"id": "skill:host", "proficiency": 25.0})
+	assert_bool(SkillLedger.apply_grant(host_actor.actor_id, host_skill)).is_true()
+	# The surviving body carries run state of its own into the other's death: a
+	# downing already on its count, and a wound. A rebirth that restarted the run,
+	# or reset every body rather than the dead one, would wipe both.
+	_net.server_arena.run_state.record_downing(host_actor.actor_id)
+	host_actor.hp = host_actor.hp_max * 0.5
+	var host_before := _host_run_state(host_actor)
+	var run_before := _net.server_arena.run_state.snapshot()
 	var floor_before := _net.server_arena.floor_index
+	var floor_doc_before := _net.server_arena.floor_state.floor_doc.duplicate(true)
+	var checkpoint_before := _net.server_arena.floor_state.last_checkpoint_key
 	TestSupport.down_player(self, server_actor, 1000.0)
 	await _net.pump_until(func() -> bool: return client_actor.is_downed)
 
@@ -402,6 +413,21 @@ func test_a_remote_let_go_is_reborn_in_place_while_the_host_stands() -> void:
 	var kept := SkillLedger.skills_for(server_actor.actor_id)
 	assert_array(kept).has_size(1)
 	assert_str(String(kept[0]["id"])).is_equal("skill:kept")
+	# The surviving peer's run and floor are exactly as the other body's death
+	# found them: the shared run (the dead body's own downing came and went), the
+	# floor document and its checkpoint, and every piece of the host body's own.
+	(
+		assert_dict(_net.server_arena.run_state.snapshot())
+		. override_failure_message("the other body's rebirth changed the party's run")
+		. is_equal(run_before)
+	)
+	assert_dict(_net.server_arena.floor_state.floor_doc).is_equal(floor_doc_before)
+	assert_str(_net.server_arena.floor_state.last_checkpoint_key).is_equal(checkpoint_before)
+	(
+		assert_dict(_host_run_state(host_actor))
+		. override_failure_message("the other body's rebirth touched the surviving host's body")
+		. is_equal(host_before)
+	)
 
 
 ## Co-op with nothing left: the remote body is reborn in place from its origin
@@ -437,6 +463,25 @@ func test_a_remote_nothing_left_rebirth_offers_that_player_the_origin_again() ->
 	assert_object(screen).is_not_null()
 	if screen != null:
 		assert_bool(screen.is_open()).is_true()
+
+
+## What of a standing body's run is its own: where it stands, its vitals, its
+## downing count, what it holds and whether it is owed a loan. The position is
+## rounded to whole pixels so sub-pixel settling cannot read as a move.
+func _host_run_state(host: PlayerActor) -> Dictionary:
+	var run_state := _net.server_arena.run_state
+	return {
+		"position": host.global_position.round(),
+		"hp": host.hp,
+		"hp_max": host.hp_max,
+		"will": host.will,
+		"downing_count": run_state.downing_count(host.actor_id),
+		"skills": SkillLedger.skills_for(host.actor_id).duplicate(true),
+		"origin_pending": run_state._origin_pending_for(host),
+		"is_downed": host.is_downed,
+		"is_dead": host.is_dead,
+		"is_game_over": host.is_game_over,
+	}
 
 
 func test_game_over_state_reaches_a_remote_player() -> void:
