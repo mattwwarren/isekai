@@ -72,8 +72,9 @@ Tracing how the panel picks a payer surfaced the actual gap:
 (`game/ui/downed_panel.gd:210-212`). Every existing scripted-play surface —
 `play_driver.gd`'s raw key events and `full_run_bot.gd`'s direct call — can
 only ever leave `_selected_source` at its default,
-`ContractLinkChecks.PAID_WITH_DEFAULT` (`game/ui/downed_panel.gd:44`, reset
-every time the panel opens at `:68`). No seed, timing, or schedule change
+`ContractLinkChecks.PAID_WITH_DEFAULT` (`game/ui/downed_panel.gd:44`, held
+there every frame while the panel is hidden, at `:68` in `_process()`, so it
+is back at the default whenever the panel next shows). No seed, timing, or schedule change
 gets around this; it is a structural gap, not a flaky one. Per this task's
 constraints, no `game/` file was changed to add it.
 
@@ -185,7 +186,8 @@ to confirm the specific behavior this report is about.
     `print("panel_resolved: %s %s %s" % [payload["actor"], payload["option"], payload["outcome"]])`
     — prints actor, option and outcome only. `paid_with`, `skill_id` and
     `cost` are all present on `payload` (`game/scenes/game_over_flow.gd:337-357`
-    builds and validates them before calling `submit_panel_resolved`) but
+    builds them; `game/net/event_sink.gd:73-79` validates the payload inside
+    `submit_panel_resolved`) but
     none of the three appear in this line. Every prior report in this series
     inferred the spend from the on-screen ceiling delta, not from this log
     line, for exactly this reason (unremarked until now, because `cost` and
