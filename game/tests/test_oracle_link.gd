@@ -176,7 +176,7 @@ func test_a_submitted_panel_resolution_reaches_the_link_buffer() -> void:
 ## The link stamps its own process epoch onto every death it buffers (#335), and
 ## onto a duplicate: other `death_submitted` listeners see the frame exactly as
 ## the game reported it.
-func test_a_submitted_death_is_stamped_with_the_links_epoch_without_mutating_the_caller_dict() -> void:
+func test_a_submitted_death_is_stamped_with_the_links_epoch_on_a_copy() -> void:
 	_connect()
 	var death := _death_payload(9000)
 
@@ -192,7 +192,7 @@ func test_a_submitted_death_is_stamped_with_the_links_epoch_without_mutating_the
 	)
 
 
-func test_a_submitted_panel_resolution_is_stamped_with_the_links_epoch_without_mutating_the_caller_dict() -> void:
+func test_a_submitted_panel_resolution_is_stamped_with_the_links_epoch_on_a_copy() -> void:
 	_connect()
 	var resolution := _panel_payload()
 
