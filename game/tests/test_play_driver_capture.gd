@@ -112,6 +112,9 @@ func test_death_has_not_resolved_while_still_downed() -> void:
 func test_death_has_resolved_once_the_run_reaches_its_terminal_game_over() -> void:
 	var arena: Arena = auto_free(TestSupport.make_arena())
 	add_child(arena)
+	# The run has to be active for a solo death with no living player left to
+	# reach game over rather than an in-place rebirth (GameOverFlow.respawn_after_death).
+	arena.run_state.start_run(1)
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	arena.actors.add_child(player, true)
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
