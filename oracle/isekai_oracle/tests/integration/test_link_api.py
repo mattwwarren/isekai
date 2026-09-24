@@ -843,7 +843,7 @@ class TestDownedFrames:
         "exhaustion_residue",
         "downing_ordinal",
     }
-    PLAIN_STRING_FIELDS: ClassVar[set[str]] = {"option", "outcome"}
+    PLAIN_STRING_FIELDS: ClassVar[set[str]] = {"option", "outcome", "paid_with"}
     LOGGED_FRAMES: ClassVar[list[tuple[str, str, tuple[str, ...]]]] = [
         (
             "14_meditate.json",
@@ -859,6 +859,16 @@ class TestDownedFrames:
             "25_panel_struggle.json",
             "link_panel_resolved_reported",
             ("actor", "floor", "option", "outcome", "cost", "hp_max"),
+        ),
+        (
+            "33_panel_paid_with_hp_max.json",
+            "link_panel_resolved_reported",
+            ("actor", "floor", "option", "outcome", "cost", "hp_max", "paid_with"),
+        ),
+        (
+            "34_panel_paid_with_skill.json",
+            "link_panel_resolved_reported",
+            ("actor", "floor", "option", "outcome", "cost", "hp_max", "paid_with", "skill_id"),
         ),
     ]
 
@@ -1130,6 +1140,34 @@ class TestDownedFrames:
 
         assert closed["type"] == "websocket.close"
         assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
+
+    async def test_a_panel_resolved_frame_with_no_paid_with_logs_a_null_payer_and_no_skill_id(
+        self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
+                await socket.send(self._frame("25_panel_struggle.json", 1))
+                assert (await socket.receive_json())["type"] == "ack"
+
+        records = [record for record in caplog.records if record.message == "link_panel_resolved_reported"]
+        assert len(records) == 1
+        record = records[0]
+        assert record.__dict__["paid_with"] is None
+        assert "skill_id" not in record.__dict__
+
+    async def test_a_panel_resolved_paid_with_a_scar_logs_no_skill_id(
+        self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
+                await socket.send(self._frame("35_panel_paid_with_scar.json", 1))
+                assert (await socket.receive_json())["type"] == "ack"
+
+        records = [record for record in caplog.records if record.message == "link_panel_resolved_reported"]
+        assert len(records) == 1
+        assert "skill_id" not in records[0].__dict__
 
     @pytest.mark.parametrize(("name", "event", "fields"), LOGGED_FRAMES)
     async def test_a_reported_frame_logs_its_own_payload(

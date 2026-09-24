@@ -413,8 +413,10 @@ async def _dispatch_report(
             "outcome": message.payload.outcome.value,
             "cost": message.payload.cost,
             "hp_max": message.payload.hp_max,
+            "paid_with": message.payload.paid_with.value if message.payload.paid_with is not None else None,
         }
         if message.payload.skill_id is not None:
+            fields["skill_id"] = message.payload.skill_id
             await skill_service.apply_panel_sacrifice(
                 session,
                 actor=message.payload.actor,
