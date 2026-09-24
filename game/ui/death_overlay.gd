@@ -5,11 +5,12 @@ extends Control
 ## death that held the player still for a second and a half without changing a
 ## pixel read as a dropped input rather than as dying.
 ##
-## Attached at runtime under the local player alone, the same way `DecayScreen`
-## and the camera are and for the same reason: a full-screen dim riding every
-## replicated copy would grey out the whole table when one player falls. Unlike
-## `DecayScreen` it never takes input — the beat is something that happens to
-## the player, not something they answer — so its `mouse_filter` is IGNORE.
+## Attached at runtime under the local player alone, the same way every local
+## screen and the camera are and for the same reason: a full-screen dim riding
+## every replicated copy would grey out the whole table when one player falls.
+## Unlike those screens it never takes input — the beat is something that
+## happens to the player, not something they answer — so its `mouse_filter` is
+## IGNORE.
 
 ## How dark the world goes, and over how long. Both transcribed from the ticket:
 ## "the viewport dims to about 60 percent" over "the first 300 ms".

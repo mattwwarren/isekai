@@ -398,7 +398,7 @@ func _arm_origin_for(player: PlayerActor) -> bool:
 ## took one. Deliberately skips `_arm_origin_for`'s once-per-run gate, which is
 ## the join-time rule; everything downstream (the screen, `choose_origin`, the
 ## remote round trip) already keys off the per-body entry this sets.
-func arm_origin_for_rebirth(player: PlayerActor) -> bool:
+func _arm_origin_for_rebirth(player: PlayerActor) -> bool:
 	var arena := _arena()
 	if (
 		arena == null

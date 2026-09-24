@@ -122,10 +122,11 @@ static func down_player(
 	suite.assert_bool(player.is_downed).is_true()
 
 
-## The deadline-driven respawn/rebirth beat every death-adjacent suite needs:
-## back-dates `GameOverFlow.death_deadline_ms` past `Time.get_ticks_msec()` so
-## `Arena._physics_process` reaches `respawn_after_death()` or
-## `_open_rebirth_choices()` without a real 1.5s wait. `SceneTree.physics_frame`
+## The deadline-driven death beat every death-adjacent suite needs: back-dates
+## `GameOverFlow.death_deadline_ms` past `Time.get_ticks_msec()` so
+## `Arena._physics_process` reaches `respawn_after_death()` — which rebirths in
+## place or ends the run, both in that same frame — without a real 1.5s wait.
+## `SceneTree.physics_frame`
 ## fires immediately *before* the step, so awaiting it once resumes ahead of
 ## `Arena._physics_process`; the second await carries the whole frame, deferred
 ## frees included. Takes a bare `Node` rather than `GdUnitTestSuite`, like

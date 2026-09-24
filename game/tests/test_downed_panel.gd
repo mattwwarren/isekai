@@ -49,9 +49,8 @@ func after_test() -> void:
 ## (RFC 0007 B3) is the fifth, so key 5 lets go on every surface.
 func test_the_panel_offers_the_contracts_options_in_its_order() -> void:
 	var contract_options := ContractLoader.downed_options()
-	(
-		assert_array(DownedResolver.OPTIONS)
-		. is_equal(["struggle", "aggress", "escape", "call_out", "let_go"])
+	assert_array(DownedResolver.OPTIONS).is_equal(
+		["struggle", "aggress", "escape", "call_out", "let_go"]
 	)
 	(
 		assert_array(contract_options)

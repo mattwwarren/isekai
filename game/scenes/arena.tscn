@@ -1,8 +1,7 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
-[ext_resource type="Script" path="res://net/decay_client.gd" id="3_dcy01"]
 [ext_resource type="Script" path="res://floors/floor_state.gd" id="4_flst1"]
 [ext_resource type="Script" path="res://floors/corpse_ledger.gd" id="5_crpl1"]
 [ext_resource type="Script" path="res://run/run_state.gd" id="6_run01"]
@@ -10,7 +9,6 @@
 [ext_resource type="Script" path="res://net/conversation_client.gd" id="8_conv01"]
 [ext_resource type="Script" path="res://scenes/conversation_flow.gd" id="9_cflw1"]
 [ext_resource type="Script" path="res://scenes/game_over_flow.gd" id="10_gof01"]
-[ext_resource type="Script" path="res://run/run_rebirth.gd" id="11_rreb1"]
 [ext_resource type="Script" path="res://run/run_level_up.gd" id="12_rlvl1"]
 [ext_resource type="Script" path="res://scenes/meditation.gd" id="13_ckpr1"]
 [ext_resource type="Script" path="res://floors/floor_transitions.gd" id="14_fltr1"]
@@ -51,14 +49,6 @@ spawn_path = NodePath("../Actors")
 [node name="FloorLoader" type="Node" parent="." unique_id=1327581437]
 script = ExtResource("2_flr01")
 
-; Sibling to `FloorLoader` and declared here for the same reason it is: reaching
-; the oracle is a side effect of playing, and CI's other headless `-s` scripts
-; must not pay for it. Two clients rather than one because the two answer
-; different questions — a floor is the world's, a decay debt is one actor's —
-; and a death arriving mid-descent must not cancel the floor it lands on.
-[node name="DecayClient" type="Node" parent="." unique_id=1327581438]
-script = ExtResource("3_dcy01")
-
 ; The floor lifecycle's bookkeeping and the corpse record, held beside the arena
 ; rather than inside it. Plain child nodes for the same reason `FloorLoader` is
 ; one: they are reached through `Arena`'s own `@onready` accessors, and neither
@@ -70,15 +60,11 @@ script = ExtResource("4_flst1")
 [node name="RunState" type="Node" parent="." unique_id=1327581441]
 script = ExtResource("6_run01")
 
-; A flat sibling of RunState rather than a child of it: what rebirth costs is
-; spent against the run's counters, but every other extracted component sits at
-; this level and a two-tier shape would buy nothing.
-[node name="RunRebirth" type="Node" parent="." unique_id=1327581446]
-script = ExtResource("11_rreb1")
-
-; The level curve and the level-up moment, a flat sibling for the same reason
-; as RunRebirth. The counters it spends stay on RunState; #142 grows this
-; surface with the oracle's offers, and it grows here rather than back there.
+; The level curve and the level-up moment, a flat sibling of RunState rather
+; than a child of it: every other extracted component sits at this level and a
+; two-tier shape would buy nothing. The counters it spends stay on RunState;
+; #142 grows this surface with the oracle's offers, and it grows here rather
+; than back there.
 [node name="RunLevelUp" type="Node" parent="." unique_id=1327581447]
 script = ExtResource("12_rlvl1")
 

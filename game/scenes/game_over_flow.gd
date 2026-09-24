@@ -202,7 +202,7 @@ func _settle_one_death(player: PlayerActor) -> void:
 	SkillLedger.keep_only(player.actor_id, kept_id)
 	GameBootstrap.suppress_intro = not kept_id.is_empty()
 	if kept_id.is_empty():
-		arena.run_state.arm_origin_for_rebirth(player)
+		arena.run_state._arm_origin_for_rebirth(player)
 	arena.run_state.clear_downing_count(player.actor_id)
 	player._pending_death_kept_skill_id = ""
 

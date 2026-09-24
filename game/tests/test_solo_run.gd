@@ -236,8 +236,6 @@ func test_revisiting_a_cleared_floor_does_not_pay_the_reward_again() -> void:
 	assert_int(player.carried_currency).is_equal(currency)
 
 
-
-
 ## Solo, letting go ends the run (D-DEATH, RFC 0007 B3): the next run starts
 ## from the top holding only the named skill, at the proficiency it had, and the
 ## First Loan is not offered on top of it.

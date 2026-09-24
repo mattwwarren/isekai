@@ -145,8 +145,8 @@ func back() -> bool:
 
 ## Marks an event handled only when this screen actually consumed it. Doing it
 ## unconditionally is what turns a refused loan into a soft lock: this screen is
-## the last local layer attached, so it sees `1`-`9` before `RebirthScreen` and
-## `LevelUpScreen` do, and swallowing a digit it did nothing with would leave
+## the last local layer attached, so it sees `1`-`9` before `LevelUpScreen` and
+## the downed panel do, and swallowing a digit it did nothing with would leave
 ## those screens unanswerable.
 ##
 ## An auto-repeat echo is not a press, for the reason `IntroSequence` says: the

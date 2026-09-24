@@ -270,7 +270,7 @@ func test_a_run_that_has_not_begun_is_not_in_the_fight() -> void:
 
 
 ## The soft lock this pins: the screen is the last local layer attached, so it
-## sees `1`-`9` before `RebirthScreen` does. A digit it did nothing with must not
+## sees `1`-`9` before the screens behind it do. A digit it did nothing with must not
 ## be marked handled, or the screens behind it can never be answered.
 func test_a_digit_the_screen_refuses_is_left_for_the_screens_behind() -> void:
 	var screen := _open_loan()
@@ -376,7 +376,7 @@ func test_a_rebirth_reopens_the_loan_without_the_cards() -> void:
 	assert_bool(screen.choose(String(rite["id"]))).is_true()
 	assert_bool(screen.is_open()).is_false()
 
-	assert_bool(_arena.run_state.arm_origin_for_rebirth(_player)).is_true()
+	assert_bool(_arena.run_state._arm_origin_for_rebirth(_player)).is_true()
 	_player.local_surfaces.ensure_origin_flow()
 
 	assert_bool(screen.is_open()).is_true()

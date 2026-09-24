@@ -154,10 +154,13 @@ func _play_frame() -> void:
 		_release_movement()
 		actor.request_downed_action(DownedResolver.STRUGGLE)
 		return
+	# A death is reborn by the authority once its beat ends (D-DEATH); there is
+	# nothing to choose, so the bot counts it and waits.
 	if actor.is_dead:
+		if not _was_dead:
+			_deaths += 1
 		_was_dead = true
 		_release_movement()
-		_choose_rebirth()
 		return
 	if _was_dead:
 		_was_dead = false
@@ -503,20 +506,6 @@ func _handle_event_screen() -> bool:
 		_event_choices.append(choice_id)
 		return true
 	return true
-
-
-func _choose_rebirth() -> void:
-	var screen := actor.screens.rebirth_screen()
-	if screen == null or not screen.is_open():
-		return
-	var options := _arena.run_rebirth.rebirth_options(actor)
-	var option_id := "scar"
-	for option: Dictionary in options:
-		if String(option.get("id", "")) == "ember":
-			option_id = "ember"
-			break
-	if screen.choose(option_id):
-		_deaths += 1
 
 
 func _observe_floor_clears() -> void:

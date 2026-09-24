@@ -107,6 +107,9 @@ func test_the_run_ends_once_when_the_last_two_bodies_die_in_one_beat() -> void:
 ## The same beat with the order reversed: the body with nothing left fell first,
 ## so its reason is the one the whole party reads.
 func test_the_run_ends_once_when_nothing_left_falls_before_the_let_go() -> void:
+	# Offline, every body answers to peer 1 and the request resolves the first one
+	# listed; moving that one off it lets the second body ask for itself.
+	_first.owner_peer_id = 2
 	_first.hp_max = 1.0
 	_first.take_damage(_KILLING_BLOW, _KILLER_ID)
 	TestSupport.down_player(self, _second, _ROOMY_CEILING, _KILLER_ID)
@@ -150,7 +153,7 @@ func test_one_death_while_another_stands_is_reborn_in_place() -> void:
 ## Reborn in place with nothing kept, the body is owed its origin again (D-LOAN)
 ## — the First Loan re-armed for it alone, on the run the party is still in.
 func test_a_co_op_nothing_left_rebirth_is_offered_the_origin() -> void:
-	_grant(_first, "skill:lost", 20.0)
+	_grant(_first, "skill:spent", 0.0)
 	_first.hp_max = 1.0
 	_first.take_damage(_KILLING_BLOW, _KILLER_ID)
 

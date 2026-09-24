@@ -44,17 +44,6 @@ var is_dead := false
 var is_game_over := false
 var game_over_reason := ""
 
-## The last `decay_debt` the oracle stated, flattened onto the body so it reaches
-## the owning peer through the same synchronizer everything else does.
-var decay_pending := 0.0
-var decay_floor := 0
-var decay_skills: Array = []
-## Bumped once per debt. The screen watches this rather than the fields above,
-## which can legitimately repeat — two deaths on the same floor owing the same
-## amount is an ordinary run, not a duplicate — the same "notice the value moved"
-## convention `Actor._track_hp_change` uses.
-var decay_seq := 0
-
 ## The bonus over `Meditation.BASE_DEPTH` from the last vitals frame. 0.0 is
 ## the base depth, never zero depth. `Meditation.try_meditate` reads it to
 ## decide how deep a meditation clears (D-CALM, B4/#260). Authority-only and
@@ -66,7 +55,6 @@ var calm_bonus := 0.0
 
 var _predicted_position := Vector2.ZERO
 var _turn_move_held := false
-var _decay_seq_seen := 0
 ## Open from the frame the death is noticed until the frame the respawn has
 ## actually moved the body. Local to the owning peer: the beat is a screen, and
 ## `is_dead` is the replicated state it watches.
@@ -121,7 +109,6 @@ func _physics_process(_delta: float) -> void:
 	local_surfaces.ensure_origin_flow()
 	_watch_game_over()
 	local_surfaces.watch_origin_abandoned()
-	_watch_decay_debt()
 	_watch_death_beat()
 	camera_rig._update_camera_room_framing()
 	# A player choosing what to lose is not also dodging, and neither is one who
@@ -137,9 +124,7 @@ func _physics_process(_delta: float) -> void:
 		or is_game_over
 		or is_dead
 		or _death_beat_holding
-		or screens.is_decay_screen_open()
 		or screens.is_run_event_screen_open()
-		or screens.is_rebirth_screen_open()
 		or screens.is_conversation_screen_open()
 		or _is_level_up_screen_open()
 		or _is_origin_open()
@@ -425,7 +410,7 @@ func _is_level_up_screen_open() -> bool:
 ## first seen, and the frame the respawn has actually moved the body. Nothing
 ## announces either — `is_dead` and `global_position` both arrive replicated —
 ## so both are noticed by watching a value move, the same convention
-## `_watch_decay_debt` and `Actor._track_hp_change` already follow.
+## `Actor._track_hp_change` already follows.
 ##
 ## The camera cut is deliberately not smoothed: `Camera2D.position_smoothing` is
 ## what makes ordinary movement read as a follow, and letting it interpolate
@@ -470,12 +455,6 @@ func _watch_game_over() -> void:
 	var overlay := screens.death_overlay()
 	if overlay != null:
 		overlay.lift()
-	var decay := screens.decay_screen()
-	if decay != null:
-		decay.visible = false
-	var rebirth := screens.rebirth_screen()
-	if rebirth != null:
-		rebirth.close()
 	var level_up := _level_up_screen()
 	if level_up != null:
 		level_up.close()
@@ -487,67 +466,6 @@ func _watch_game_over() -> void:
 ## the arena-fallback rule lives; `VerbController._floor_index` shares it too.
 func _floor_index() -> int:
 	return Arena.floor_index_of(self)
-
-
-## The debt is replicated, not signalled: `Arena` writes the fields and bumps the
-## counter on the authority, and the owning peer notices the counter moved.
-func _watch_decay_debt() -> void:
-	if decay_seq == _decay_seq_seen:
-		return
-	_decay_seq_seen = decay_seq
-	var screen := screens.decay_screen()
-	if screen == null:
-		return
-	(
-		screen
-		. open_with_debt(
-			{
-				"actor": actor_id,
-				"floor": decay_floor,
-				"pending_decay": decay_pending,
-				"skills": decay_skills,
-			}
-		)
-	)
-
-
-func _on_distribution_ready(distribution: Dictionary) -> void:
-	if _has_active_multiplayer_peer():
-		submit_decay.rpc_id(1, distribution)
-	else:
-		# The offline sandbox has no RPC transport, but the authority still owns
-		# the same validation and oracle handoff path.
-		submit_decay(distribution)
-
-
-## The answer travels to the authority the same way a verb request does, and
-## reaches the oracle through the arena's own client — the same shape
-## `Stairs.touch` uses for `floor_loader`. Only ever `rpc_id(1, ...)`, so this
-## body runs on the server: a client posting its own distribution would be
-## spending proficiency nobody watched it agree to (D-AUTH, D-SPLIT).
-##
-## `any_peer` accepts the call from anyone, so this node -- one `PlayerActor`
-## among possibly several, all visible to every client -- has to check for
-## itself that the call actually came from the peer it belongs to, and that the
-## distribution names that same player, before ever forwarding it. Skipping
-## either check would let one client zero or reassign a different player's
-## skill decay by calling this RPC against that player's node with a forged
-## `distribution["actor"]` (#17 cycle 3 MUST_FIX).
-@rpc("any_peer", "call_local", "reliable")
-func submit_decay(distribution: Dictionary) -> void:
-	var arena := Arena.containing(self)
-	if is_game_over or arena == null or not arena.is_multiplayer_authority():
-		return
-	# `call_local` also runs this on the caller's own machine, where no RPC is
-	# actually in flight and `get_remote_sender_id()` reads 0 -- treat that as
-	# "sent by the local peer" (matters when the server is itself the owning
-	# player, i.e. a listen-server host playing).
-	var sender_id := multiplayer.get_remote_sender_id()
-	if sender_id == 0:
-		sender_id = multiplayer.get_unique_id()
-	if sender_id != owner_peer_id or String(distribution.get("actor", "")) != actor_id:
-		return
-	arena.decay_client.send_distribution(distribution)
 
 
 func _update_body_visual() -> void:

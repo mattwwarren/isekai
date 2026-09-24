@@ -13,20 +13,12 @@ extends Node
 @onready var _player := get_parent() as PlayerActor
 
 
-func decay_screen() -> DecayScreen:
-	return _player.get_node_or_null("DecayLayer/DecayScreen") as DecayScreen
-
-
 func death_overlay() -> DeathOverlay:
 	return _player.get_node_or_null("DeathLayer/DeathOverlay") as DeathOverlay
 
 
 func run_event_screen() -> RunEventScreen:
 	return _player.get_node_or_null("RunEventLayer/RunEventScreen") as RunEventScreen
-
-
-func rebirth_screen() -> RebirthScreen:
-	return _player.get_node_or_null("RebirthLayer/RebirthScreen") as RebirthScreen
 
 
 func build_screen() -> BuildScreen:
@@ -62,11 +54,6 @@ func is_run_event_screen_open() -> bool:
 	return screen != null and screen.is_open()
 
 
-func is_rebirth_screen_open() -> bool:
-	var screen := rebirth_screen()
-	return screen != null and screen.is_open()
-
-
 func is_conversation_screen_open() -> bool:
 	var screen := conversation_screen()
 	return screen != null and screen.is_open()
@@ -75,11 +62,6 @@ func is_conversation_screen_open() -> bool:
 func is_game_over_screen_open() -> bool:
 	var screen := game_over_screen()
 	return screen != null and screen.is_open()
-
-
-func is_decay_screen_open() -> bool:
-	var screen := decay_screen()
-	return screen != null and screen.visible
 
 
 ## Returns the highest-priority local surface that should receive a phone tap.
@@ -98,9 +80,7 @@ func active_touch_surface() -> Control:
 		"ConversationLayer/ConversationScreen",
 		"LevelUpLayer/LevelUpScreen",
 		"BuildLayer/BuildScreen",
-		"RebirthLayer/RebirthScreen",
 		"RunEventLayer/RunEventScreen",
-		"DecayLayer/DecayScreen",
 		"DeathLayer/DeathOverlay",
 		"WarpMenu",
 	]:
