@@ -365,6 +365,25 @@ func test_the_tool_mains_suppress_the_opening() -> void:
 		)
 
 
+## A body reborn from its origin mid-run (D-LOAN, RFC 0007 B3) is asked for the
+## loan again on the screen it already answered once — straight to the question,
+## without replaying the opening cards, which belong to the run's first moment.
+func test_a_rebirth_reopens_the_loan_without_the_cards() -> void:
+	var screen := _open_loan()
+	var leaning: Dictionary = OriginCatalog.leanings()[0]
+	var rite: Dictionary = OriginCatalog.rites()[0]
+	assert_bool(screen.choose(String(leaning["id"]))).is_true()
+	assert_bool(screen.choose(String(rite["id"]))).is_true()
+	assert_bool(screen.is_open()).is_false()
+
+	assert_bool(_arena.run_state.arm_origin_for_rebirth(_player)).is_true()
+	_player.local_surfaces.ensure_origin_flow()
+
+	assert_bool(screen.is_open()).is_true()
+	assert_bool(_player._intro_sequence().is_playing()).is_false()
+	assert_array(screen.choices()).is_equal(OriginCatalog.leanings())
+
+
 func test_a_loan_line_survives_a_half_it_cannot_resolve() -> void:
 	assert_str(OriginCatalog.summary_line("", "")).is_equal("No loan taken")
 	assert_str(OriginCatalog.summary_line("leaning:swift", "skill:loan:gone")).is_equal(

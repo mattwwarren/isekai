@@ -380,12 +380,17 @@ func test_death_and_respawn_restores_ceiling_spent_on_the_downed_panel() -> void
 	assert_float(_player.hp).is_equal(_player.hp_max)
 
 
-## The active-run half: rebirth's scar clamp (`RunState.apply_to_player`) floors
-## `hp_max` at 20, so it has to see the restored ceiling rather than the spent
-## one. A spend of 90 off 100 leaves 10, which the clamp would floor to 20 and
-## the restore would then lift to 110; restored first, the scar lands on 100.
-func test_death_and_rebirth_with_a_scar_restores_ceiling_before_the_scar_clamp_runs() -> void:
+## The active-run half (RFC 0007 B3): with another body still standing, a death
+## is reborn in place, and the in-place rebirth syncs the run's state to every
+## body — `RunState.apply_to_player`, whose scar clamp floors `hp_max` at 20. It
+## has to see the restored ceiling rather than the spent one: a spend of 90 off
+## 100 leaves 10, which a clamp would floor to 20 and the restore would then lift
+## to 110. Restored first, the ceiling comes back to exactly 100, and the death
+## itself cuts no scar.
+func test_an_in_place_rebirth_restores_ceiling_before_the_run_state_sync() -> void:
 	_arena.run_state.active = true
+	var standing: PlayerActor = auto_free(TestSupport.make_player("player:standing"))
+	_arena.actors.add_child(standing, true)
 	_player.downed_panel_params.struggle_cost = 90.0
 	var ceiling := 100.0
 	var struggle_cost := _player.downed_panel_params.struggle_cost
@@ -394,16 +399,14 @@ func test_death_and_rebirth_with_a_scar_restores_ceiling_before_the_scar_clamp_r
 
 	_arena.game_over.handle_death(_player)
 	await TestSupport.finish_death(self, _arena)
-	assert_bool(_arena.game_over.complete_rebirth(_player, "scar")).is_true()
 
-	assert_int(_arena.run_state.scars).is_equal(1)
-	var expected_hp_max := maxf(20.0, ceiling - 8.0 * float(_arena.run_state.scars))
+	assert_bool(_player.is_dead).is_false()
+	assert_bool(_player.is_game_over).is_false()
+	assert_int(_arena.run_state.scars).is_equal(0)
 	(
 		assert_float(_player.hp_max)
-		. override_failure_message(
-			"rebirth's scar clamp ran on a still-spent ceiling instead of the restored one"
-		)
-		. is_equal(expected_hp_max)
+		. override_failure_message("the in-place rebirth did not hand the spent ceiling back whole")
+		. is_equal(ceiling)
 	)
 
 

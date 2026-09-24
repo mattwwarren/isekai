@@ -120,6 +120,36 @@ func test_starting_a_new_run_clears_the_downing_count() -> void:
 	assert_int(_arena.run_state.downing_count(_player.actor_id)).is_equal(0)
 
 
+## A co-op rebirth clears only the reborn body's count (D-RATCHET, RFC 0007 B3):
+## the party's run goes on, so `start_run()` never runs for it.
+func test_clearing_one_downing_count_leaves_the_others_alone() -> void:
+	_arena.run_state.record_downing("player:a")
+	_arena.run_state.record_downing("player:b")
+	_arena.run_state.record_downing("player:b")
+
+	_arena.run_state.clear_downing_count("player:b")
+
+	assert_int(_arena.run_state.downing_count("player:b")).is_equal(0)
+	assert_int(_arena.run_state.downing_count("player:a")).is_equal(1)
+	assert_int(_arena.run_state.record_downing("player:b")).is_equal(1)
+
+
+## A body that already took its First Loan this run is offered it again after a
+## death that kept nothing (D-LOAN) — the once-per-run gate the join-time arm
+## keeps does not apply to a rebirth.
+func test_a_rebirth_arms_the_origin_again_after_the_loan_was_taken() -> void:
+	_arena.run_state.start_run(4242, true)
+	assert_bool(
+		_arena.run_state.choose_origin(_player, "leaning:swift", "skill:loan:borrowed-step")
+	).is_true()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_false()
+	assert_bool(_arena.run_state._arm_origin_for(_player)).is_false()
+
+	assert_bool(_arena.run_state.arm_origin_for_rebirth(_player)).is_true()
+
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_true()
+
+
 # --- Integration: the downed frame carries the count -----------------------
 
 

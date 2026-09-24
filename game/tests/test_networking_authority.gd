@@ -360,33 +360,83 @@ func test_a_remote_event_request_after_server_cancellation_closes_the_screen() -
 	assert_bool(screen.is_open()).is_false()
 
 
-func test_a_remote_player_chooses_rebirth_instead_of_receiving_an_automatic_scar() -> void:
+## Co-op (RFC 0007 B3): a remote player lets go while the host's body still
+## stands. Only that body's life ends — it is reborn in place holding the skill
+## it named, with a fresh downing count, and nothing is reloaded: the client
+## stays connected and the party's run and floor go on untouched.
+func test_a_remote_let_go_is_reborn_in_place_while_the_host_stands() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
 	_net.server_arena.run_state.start_run(5252)
+	var host_actor := _net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
 	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
-
-	_net.server_arena.game_over.handle_death(server_actor)
-	_net.server_arena.game_over._open_rebirth_choices()
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	for skill_id: String in ["skill:kept", "skill:lost"]:
+		var skill := TestSupport.make_skill({"id": skill_id, "proficiency": 30.0})
+		assert_bool(SkillLedger.apply_grant(server_actor.actor_id, skill)).is_true()
+	var floor_before := _net.server_arena.floor_index
+	TestSupport.down_player(self, server_actor, 1000.0)
+	await _net.pump_until(func() -> bool: return client_actor.is_downed)
+
+	client_actor.request_downed_action(
+		DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:kept"
+	)
+	await _net.pump_until(func() -> bool: return server_actor.is_dead)
+	_net.server_arena.game_over.death_deadline_ms = Time.get_ticks_msec() - 1
+	await _net.pump_until(func() -> bool: return not server_actor.is_dead)
+	await _net.pump_until(func() -> bool: return not client_actor.is_dead)
+
+	assert_bool(server_actor.is_game_over).is_false()
+	assert_bool(host_actor.is_game_over).is_false()
+	assert_bool(host_actor.is_dead).is_false()
+	assert_bool(_net.server_arena.run_state.is_active()).is_true()
+	assert_int(_net.server_arena.floor_index).is_equal(floor_before)
+	(
+		assert_int(_net.client_peer.get_connection_status())
+		. override_failure_message("a co-op rebirth dropped the connection to the reborn peer")
+		. is_equal(MultiplayerPeer.CONNECTION_CONNECTED)
+	)
+	assert_int(_net.server_arena.run_state.downing_count(server_actor.actor_id)).is_equal(0)
+	var kept := SkillLedger.skills_for(server_actor.actor_id)
+	assert_array(kept).has_size(1)
+	assert_str(String(kept[0]["id"])).is_equal("skill:kept")
+
+
+## Co-op with nothing left: the remote body is reborn in place from its origin
+## (D-LOAN), so the authority re-arms the First Loan for it alone and the owning
+## client is asked again — the same prompt a joining player gets.
+func test_a_remote_nothing_left_rebirth_offers_that_player_the_origin_again() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.run_state.start_run(5254)
+	var host_actor := _net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
+	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	assert_bool(_net.server_arena.run_state._origin_pending_for(server_actor)).is_false()
+	server_actor.hp_max = 1.0
+
+	server_actor.take_damage(1.0e6, "enemy:downer")
+	assert_bool(server_actor.is_dead).is_true()
+	_net.server_arena.game_over.death_deadline_ms = Time.get_ticks_msec() - 1
+	await _net.pump_until(func() -> bool: return not server_actor.is_dead)
 	await _net.pump_until(
 		func() -> bool:
-			var screen := client_actor.screens.rebirth_screen()
+			var screen := client_actor._origin_screen()
 			return screen != null and screen.is_open()
 	)
-	var screen := client_actor.screens.rebirth_screen()
-	assert_bool(screen != null).is_true()
-	if screen == null:
-		return
-	assert_int(_net.server_arena.run_state.scars).is_equal(0)
-	assert_bool(screen.choose("scar")).is_true()
-	await _net.pump_until(func() -> bool: return not server_actor.is_dead)
 
-	assert_int(_net.server_arena.run_state.scars).is_equal(1)
-	assert_bool(server_actor.is_dead).is_false()
-	await _net.pump_until(func() -> bool: return not screen.is_open())
+	assert_bool(host_actor.is_game_over).is_false()
+	assert_bool(server_actor.is_game_over).is_false()
+	assert_bool(_net.server_arena.run_state._origin_pending_for(server_actor)).is_true()
+	assert_bool(_net.server_arena.run_state._origin_pending_for(host_actor)).is_false()
+	var screen := client_actor._origin_screen()
+	assert_object(screen).is_not_null()
+	if screen != null:
+		assert_bool(screen.is_open()).is_true()
 
 
 func test_game_over_state_reaches_a_remote_player() -> void:

@@ -1,0 +1,172 @@
+extends GdUnitTestSuite
+
+# RFC 0007 B3: what a player's death reports and when it ends the run. A death
+# ends only the dead body's life while anyone else in the party still stands;
+# the shared run ends — once — only when no living player remains, whether the
+# last body let go or had nothing left.
+
+const _ROOMY_CEILING := 1000.0
+const _KILLER_ID := "enemy:downer"
+const _KILLING_BLOW := 1.0e6
+
+var _arena: Arena
+var _first: PlayerActor
+var _second: PlayerActor
+var _deaths: Array = []
+
+
+func before_test() -> void:
+	EventSink.clear()
+	SkillLedger.clear()
+	GameBootstrap.suppress_intro = false
+	_deaths = []
+	EventSink.death_submitted.connect(_record_death)
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	_arena.run_state.start_run(20260924)
+	_first = auto_free(TestSupport.make_player("player:first"))
+	_arena.actors.add_child(_first, true)
+	_second = auto_free(TestSupport.make_player("player:second"))
+	_arena.actors.add_child(_second, true)
+
+
+func after_test() -> void:
+	EventSink.death_submitted.disconnect(_record_death)
+	EventSink.clear()
+	SkillLedger.clear()
+	GameBootstrap.suppress_intro = false
+	TestSupport.assert_input_flag_clear(self)
+
+
+## The death frame a let go sends names the kept skill, and its killer is the
+## body that downed it — the captured `37_death_keeps_a_skill` shape.
+func test_a_let_go_death_frame_reports_the_kept_skill() -> void:
+	_grant(_first, "skill:tide", 30.0)
+	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+
+	_arena.turn_controller.request_downed_action(
+		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
+	)
+
+	assert_int(_deaths.size()).is_equal(1)
+	var frame: Dictionary = _deaths[-1]
+	assert_str(str(frame["actor"])).is_equal(_first.actor_id)
+	assert_str(str(frame["killer"])).is_equal(_KILLER_ID)
+	assert_str(str(frame["kept_skill"])).is_equal("skill:tide")
+	assert_array(ContractLoader.validate("death", frame)).is_empty()
+
+
+## Nothing left keeps nothing: the frame omits `kept_skill` entirely rather than
+## sending an empty string or null, which the contract refuses — the captured
+## `38_death_keeps_nothing` shape.
+func test_a_nothing_left_death_frame_omits_the_kept_skill() -> void:
+	_first.hp_max = 1.0
+	_first.take_damage(_KILLING_BLOW, _KILLER_ID)
+
+	assert_bool(_first.is_dead).is_true()
+	assert_int(_deaths.size()).is_equal(1)
+	var frame: Dictionary = _deaths[-1]
+	assert_bool(frame.has("kept_skill")).is_false()
+	assert_str(str(frame["killer"])).is_equal(_KILLER_ID)
+	assert_array(ContractLoader.validate("death", frame)).is_empty()
+
+
+## A let go with nothing named also keeps nothing.
+func test_a_let_go_naming_nothing_omits_the_kept_skill() -> void:
+	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+
+	_arena.turn_controller.request_downed_action(_first.actor_id, DownedResolver.LET_GO)
+
+	assert_int(_deaths.size()).is_equal(1)
+	assert_bool((_deaths[-1] as Dictionary).has("kept_skill")).is_false()
+
+
+## The whole-party generalization: both bodies die in the same beat — one lets
+## go, one has nothing left — and the run ends exactly once. The first end names
+## why for everyone; a second `end_game` would have overwritten it with the other
+## reason, so the shared reason is what shows it fired once.
+func test_the_run_ends_once_when_the_last_two_bodies_die_in_one_beat() -> void:
+	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+	_arena.turn_controller.request_downed_action(_first.actor_id, DownedResolver.LET_GO)
+	_second.hp_max = 1.0
+	_second.take_damage(_KILLING_BLOW, _KILLER_ID)
+	assert_int(_arena.game_over._dying_players.size()).is_equal(2)
+
+	await TestSupport.finish_death(self, _arena)
+
+	assert_bool(_arena.run_state.is_active()).is_false()
+	for player: PlayerActor in [_first, _second]:
+		assert_bool(player.is_game_over).is_true()
+		(
+			assert_str(player.game_over_reason)
+			. override_failure_message("the run ended a second time with another reason")
+			. is_equal(GameOverFlow.GAME_OVER_LET_GO)
+		)
+
+
+## The same beat with the order reversed: the body with nothing left fell first,
+## so its reason is the one the whole party reads.
+func test_the_run_ends_once_when_nothing_left_falls_before_the_let_go() -> void:
+	_first.hp_max = 1.0
+	_first.take_damage(_KILLING_BLOW, _KILLER_ID)
+	TestSupport.down_player(self, _second, _ROOMY_CEILING, _KILLER_ID)
+	_arena.turn_controller.request_downed_action(_second.actor_id, DownedResolver.LET_GO)
+
+	await TestSupport.finish_death(self, _arena)
+
+	assert_bool(_arena.run_state.is_active()).is_false()
+	for player: PlayerActor in [_first, _second]:
+		assert_bool(player.is_game_over).is_true()
+		assert_str(player.game_over_reason).is_equal(GameOverFlow.GAME_OVER_NO_SACRIFICE)
+
+
+## One death while another body stands ends only that body's life: it is reborn
+## in place, the party's run is still active, and nobody is at game over.
+func test_one_death_while_another_stands_is_reborn_in_place() -> void:
+	_grant(_first, "skill:tide", 30.0)
+	_grant(_first, "skill:lost", 20.0)
+	_grant(_second, "skill:theirs", 15.0)
+	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+	assert_int(_arena.run_state.downing_count(_first.actor_id)).is_equal(1)
+	_arena.turn_controller.request_downed_action(
+		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
+	)
+
+	await TestSupport.finish_death(self, _arena)
+
+	assert_bool(_arena.run_state.is_active()).is_true()
+	assert_bool(_first.is_dead).is_false()
+	assert_bool(_first.is_game_over).is_false()
+	assert_bool(_second.is_game_over).is_false()
+	assert_float(_first.hp).is_equal_approx(_first.hp_max, 0.001)
+	assert_int(_arena.run_state.downing_count(_first.actor_id)).is_equal(0)
+	var kept := SkillLedger.skills_for(_first.actor_id)
+	assert_array(kept).has_size(1)
+	assert_str(String(kept[0]["id"])).is_equal("skill:tide")
+	assert_array(SkillLedger.skills_for(_second.actor_id)).has_size(1)
+	assert_bool(_arena.run_state._origin_pending_for(_first)).is_false()
+
+
+## Reborn in place with nothing kept, the body is owed its origin again (D-LOAN)
+## — the First Loan re-armed for it alone, on the run the party is still in.
+func test_a_co_op_nothing_left_rebirth_is_offered_the_origin() -> void:
+	_grant(_first, "skill:lost", 20.0)
+	_first.hp_max = 1.0
+	_first.take_damage(_KILLING_BLOW, _KILLER_ID)
+
+	await TestSupport.finish_death(self, _arena)
+
+	assert_bool(_first.is_dead).is_false()
+	assert_bool(_first.is_game_over).is_false()
+	assert_array(SkillLedger.skills_for(_first.actor_id)).is_empty()
+	assert_bool(_arena.run_state._origin_pending_for(_first)).is_true()
+	assert_bool(_arena.run_state._origin_pending_for(_second)).is_false()
+
+
+func _grant(player: PlayerActor, skill_id: String, proficiency: float) -> void:
+	var skill := TestSupport.make_skill({"id": skill_id, "proficiency": proficiency})
+	assert_bool(SkillLedger.apply_grant(player.actor_id, skill)).is_true()
+
+
+func _record_death(payload: Dictionary) -> void:
+	_deaths.append(payload)

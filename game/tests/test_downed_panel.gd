@@ -1,11 +1,12 @@
 extends GdUnitTestSuite
 
-# D-DOWNED's panel as B2 builds it (#258): a downed player is offered struggle,
-# aggress, escape and call out. Each option resolves on the authority through
-# `TurnBasedCombat.request_downed_action`, spends its cost off `hp_max` rather
-# than off the empty pool, and reports one `panel_resolved` frame. When the
-# ceiling covers no option, no panel opens and no frame is sent: the body falls
-# through to the ordinary death (D-DEATH), never to a fifth option.
+# D-DOWNED's panel (#258, RFC 0007 B3): a downed player is offered struggle,
+# aggress, escape, call out and let go. Each option resolves on the authority
+# through `TurnBasedCombat.request_downed_action` and reports one
+# `panel_resolved` frame; the first four spend their cost off what the body
+# holds, and let go pays nothing and dies. When no source covers any of the
+# first four, no panel opens and no frame is sent: the body falls through to
+# the ordinary death with nothing kept (D-DEATH).
 
 ## Far past any fixture's `hp_max`, `_ROOMY_CEILING` included, so a single call is
 ## always the emptying blow.
@@ -43,18 +44,19 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-## The panel's four names are drawn from the contract's closed set, in the
-## contract's order — the order the number keys and the touch buttons are laid
-## out in. The contract names a fifth, `let_go` (RFC 0007 S1), before the panel
-## offers it: making it playable is B3's, so until then the panel's options are
-## a prefix of the contract's rather than all of them.
+## The panel's five names are the contract's closed set, in the contract's order
+## — the order the number keys and the touch buttons are laid out in. Let go
+## (RFC 0007 B3) is the fifth, so key 5 lets go on every surface.
 func test_the_panel_offers_the_contracts_options_in_its_order() -> void:
 	var contract_options := ContractLoader.downed_options()
-	assert_array(DownedResolver.OPTIONS).is_equal(["struggle", "aggress", "escape", "call_out"])
 	(
-		assert_array(contract_options.slice(0, DownedResolver.OPTIONS.size()))
+		assert_array(DownedResolver.OPTIONS)
+		. is_equal(["struggle", "aggress", "escape", "call_out", "let_go"])
+	)
+	(
+		assert_array(contract_options)
 		. override_failure_message(
-			"the panel's options must lead the contract's, in order: %s" % str(contract_options)
+			"the panel's options must be the contract's, in order: %s" % str(contract_options)
 		)
 		. is_equal(DownedResolver.OPTIONS)
 	)
@@ -62,12 +64,15 @@ func test_the_panel_offers_the_contracts_options_in_its_order() -> void:
 
 ## The acceptance criterion itself, and the operator's pin on it: a *player's*
 ## panel choice reports its frame, although a player never carries a persona.
-## Every option spends exactly its cost off the ceiling, and the frame it reports
-## validates on its own and wrapped as a link message.
+## Every option a sacrifice pays spends exactly its cost off the ceiling, and the
+## frame it reports validates on its own and wrapped as a link message. Let go
+## pays nothing and ends the body, so it has its own tests below.
 func test_a_players_every_option_spends_and_emits_a_contract_valid_frame() -> void:
 	assert_str(_player.persona_id).is_empty()
 	var params := _player.downed_panel_params
 	for option: String in DownedResolver.OPTIONS:
+		if option == DownedResolver.LET_GO:
+			continue
 		TestSupport.down_player(self, _player, _ROOMY_CEILING)
 		var cost := DownedResolver.cost_for(option, params)
 		var before := _panel_frames.size()
@@ -426,6 +431,8 @@ func test_keyboard_panel_and_touch_reach_the_same_resolver_with_the_same_option(
 
 	for index: int in DownedResolver.OPTIONS.size():
 		var option: String = DownedResolver.OPTIONS[index]
+		if option == DownedResolver.LET_GO:
+			continue
 		var key := InputEventKey.new()
 		key.pressed = true
 		key.physical_keycode = KEY_1 + index
@@ -447,8 +454,108 @@ func test_keyboard_panel_and_touch_reach_the_same_resolver_with_the_same_option(
 		get_viewport().push_input(touch)
 		_assert_resolved(option, "the touch button", before)
 
-	assert_int(_panel_frames.size()).is_equal(DownedResolver.OPTIONS.size() * 3)
+	assert_int(_panel_frames.size()).is_equal((DownedResolver.OPTIONS.size() - 1) * 3)
 	assert_bool(_player.is_downed).is_true()
+
+
+## Let go with a skill named (RFC 0007 B3): the row parked on a skill names the
+## one it keeps. It pays nothing, reports one `panel_resolved` frame shaped like
+## the captured fixture — no payer, no skill id — and the body dies with that
+## skill stamped as the one it keeps.
+func test_let_go_with_a_skill_named_reports_a_free_frame_and_dies_keeping_it() -> void:
+	_grant("skill:tide", 30.0)
+	_grant("skill:ember", 12.0)
+	TestSupport.down_player(self, _player, 88.0)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+	assert_bool(panel.button_for(DownedResolver.LET_GO).disabled).is_false()
+
+	panel.source_button_for("skill:tide").pressed.emit()
+	panel.button_for(DownedResolver.LET_GO).pressed.emit()
+
+	assert_int(_panel_frames.size()).is_equal(1)
+	var frame: Dictionary = _panel_frames[-1]
+	assert_str(str(frame["option"])).is_equal("let_go")
+	assert_str(str(frame["outcome"])).is_equal("success")
+	assert_float(float(frame["cost"])).is_equal_approx(0.0, 0.001)
+	assert_float(float(frame["hp_max"])).is_equal_approx(88.0, 0.001)
+	(
+		assert_bool(frame.has("paid_with") or frame.has("skill_id"))
+		. override_failure_message("a let_go frame names a payer, but letting go pays nothing")
+		. is_false()
+	)
+	assert_array(ContractLoader.validate("panel_resolved", frame)).is_empty()
+	var wrapped := {"type": "panel_resolved", "seq": 1, "payload": frame}
+	assert_array(ContractLoader.validate("link_message", wrapped)).is_empty()
+	assert_bool(_player.is_downed).is_false()
+	assert_bool(_player.is_dead).is_true()
+	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:tide")
+	assert_bool(_player._pending_death_was_let_go).is_true()
+
+
+## Let go with nothing named: the row parked on the ceiling (or a scar) names no
+## skill, which is as legal a let go as naming one — the body keeps nothing.
+func test_let_go_with_nothing_named_dies_keeping_nothing() -> void:
+	_grant("skill:tide", 30.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.physical_keycode = KEY_1 + DownedResolver.OPTIONS.find(DownedResolver.LET_GO)
+	panel._unhandled_input(key)
+
+	assert_int(_panel_frames.size()).is_equal(1)
+	assert_str(str(_panel_frames[-1]["option"])).is_equal("let_go")
+	assert_bool(_player.is_dead).is_true()
+	assert_str(_player._pending_death_kept_skill_id).is_empty()
+	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
+
+
+## A skill named on let go must be one the body holds; any proficiency counts,
+## zero included, but a stranger's or an unknown name is refused like every
+## other invalid downed request — no frame, no death.
+func test_let_go_naming_a_skill_the_body_does_not_hold_is_a_no_op() -> void:
+	SkillLedger.apply_grant("player:other", TestSupport.make_skill({"id": "skill:theirs"}))
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+
+	_arena.turn_controller.request_downed_action(
+		_player.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:theirs"
+	)
+
+	assert_array(_panel_frames).is_empty()
+	assert_bool(_player.is_downed).is_true()
+	assert_bool(_player.is_dead).is_false()
+
+	_grant("skill:worn", 0.0)
+	_arena.turn_controller.request_downed_action(
+		_player.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:worn"
+	)
+
+	assert_int(_panel_frames.size()).is_equal(1)
+	assert_bool(_player.is_dead).is_true()
+	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:worn")
+
+
+## The touch surface offers let go as its fifth button and forwards the payer
+## row's skill as the one kept, through the same request the panel sends.
+func test_the_touch_let_go_button_forwards_the_skill_on_the_payer_row() -> void:
+	_grant("skill:tide", 30.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var controls: TouchControls = auto_free(TouchControls.new())
+	add_child(controls)
+	controls.size = Vector2(1152.0, 648.0)
+	controls.player = _player
+	assert_bool(controls.visible_button_actions().has(DownedResolver.LET_GO)).is_true()
+
+	_tap(controls.downed_source_button_center("skill:tide"))
+	_tap(controls.button_center(DownedResolver.LET_GO))
+
+	assert_int(_panel_frames.size()).is_equal(1)
+	assert_str(str(_panel_frames[-1]["option"])).is_equal("let_go")
+	assert_bool(_player.is_dead).is_true()
+	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:tide")
 
 
 ## D-AUTH: an ember spent on the authority to answer a call-out replicates to
@@ -638,7 +745,7 @@ func test_connected_a_skill_payment_sends_the_frame_and_leaves_the_ledger_alone(
 
 
 ## Offline: with no oracle to own the sacrifice, the game's
-## own ledger applies it, the same fork `RunRebirth` takes for its skill option.
+## own ledger applies it.
 func test_offline_a_skill_payment_is_applied_to_the_local_ledger() -> void:
 	assert_bool(OracleLink.is_active()).is_false()
 	var params := _player.downed_panel_params
