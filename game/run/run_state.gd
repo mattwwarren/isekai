@@ -103,6 +103,10 @@ var upgrade_levels: Dictionary = {}
 var claimed_events: Dictionary = {}
 var rewarded_floors: Dictionary = {}
 var defeated_actor_ids: Dictionary = {}
+## How many times each actor_id has been downed this run (D-RATCHET, RFC 0007
+## B4). Run-scoped, not floor-scoped like `defeated_actor_ids`: it survives
+## meditation and clears only on `start_run()`.
+var downing_counts: Dictionary = {}
 var active := false
 ## A run snapshot can outrun the MultiplayerSpawner's player packet by one
 ## frame. Keep it until that player's local body exists instead of silently
@@ -138,6 +142,7 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	claimed_events = {}
 	rewarded_floors = {}
 	defeated_actor_ids = {}
+	downing_counts = {}
 	_pending_player_snapshots = {}
 	changed.emit()
 
@@ -211,6 +216,21 @@ func record_defeat(actor_id: String, floor: int, tier := 0) -> int:
 	var amount := DEFEAT_XP_BASE + maxi(0, floor) * DEFEAT_XP_FLOOR_STEP
 	amount += maxi(0, int(tier)) * DEFEAT_XP_FLOOR_STEP
 	return add_experience(amount)
+
+
+## How many times `actor_id` has been downed this run so far (D-RATCHET, RFC
+## 0007 B4). 0 until its first downing.
+func downing_count(actor_id: String) -> int:
+	return int(downing_counts.get(actor_id, 0))
+
+
+## Records one more downing for `actor_id` and returns its ordinal, counting
+## from 1. Not floor-scoped like `record_defeat`: the ratchet counts every
+## downing across the whole run.
+func record_downing(actor_id: String) -> int:
+	var ordinal := downing_count(actor_id) + 1
+	downing_counts[actor_id] = ordinal
+	return ordinal
 
 
 ## A hostile's death or successful social neutralisation pays the same usage
@@ -575,6 +595,7 @@ func snapshot() -> Dictionary:
 		"claimed_events": claimed_events.duplicate(true),
 		"rewarded_floors": rewarded_floors.duplicate(true),
 		"defeated_actor_ids": defeated_actor_ids.duplicate(true),
+		"downing_counts": downing_counts.duplicate(true),
 		"active": active,
 	}
 
@@ -615,6 +636,9 @@ func apply_snapshot(state: Dictionary) -> void:
 	var incoming_defeats: Variant = state.get("defeated_actor_ids", defeated_actor_ids)
 	if incoming_defeats is Dictionary:
 		defeated_actor_ids = (incoming_defeats as Dictionary).duplicate(true)
+	var incoming_downing_counts: Variant = state.get("downing_counts", downing_counts)
+	if incoming_downing_counts is Dictionary:
+		downing_counts = (incoming_downing_counts as Dictionary).duplicate(true)
 	active = bool(state.get("active", active))
 	changed.emit()
 	build_changed.emit()

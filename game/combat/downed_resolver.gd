@@ -141,11 +141,25 @@ static func can_afford_any(
 	return false
 
 
+## Struggle's chance after D-RATCHET (RFC 0007 B4): each downing at or past
+## ratchet_engage_at lowers struggle_chance by ratchet_step, never below
+## ratchet_floor. downing_ordinal is 1 on a body's first downing this run.
+static func struggle_chance_for(downing_ordinal: int, params: DownedPanelParams) -> float:
+	var engaged_steps := maxi(0, downing_ordinal - params.ratchet_engage_at + 1)
+	var lowered := params.struggle_chance - float(engaged_steps) * params.ratchet_step
+	return maxf(params.ratchet_floor, lowered)
+
+
 ## The odds `option` lands. Call out is never rolled — its landing is the
-## caller's own `ember_paid` decision, not a chance (D-EMBER).
-static func chance_for(option: String, params: DownedPanelParams) -> float:
+## caller's own `ember_paid` decision, not a chance (D-EMBER). Struggle alone
+## is ratcheted by `downing_ordinal` (D-RATCHET, RFC 0007 B4).
+static func chance_for(
+	option: String, params: DownedPanelParams, downing_ordinal: int = 1
+) -> float:
 	if option == CALL_OUT:
 		return 0.0
+	if option == STRUGGLE:
+		return struggle_chance_for(downing_ordinal, params)
 	return float(params.get("%s_chance" % option))
 
 
@@ -171,12 +185,17 @@ static func resolve(
 	rng: RandomNumberGenerator,
 	ember_paid: bool = false,
 	source: String = ContractLinkChecks.PAID_WITH_DEFAULT,
+	downing_ordinal: int = 1,
 ) -> Dictionary:
 	var cost := cost_for_source(option, source, params)
 	var after := hp_max
 	if source == ContractLinkChecks.PAID_WITH_DEFAULT:
 		after = maxf(0.0, hp_max - cost)
-	var landed := ember_paid if option == CALL_OUT else rng.randf() < chance_for(option, params)
+	var landed := (
+		ember_paid
+		if option == CALL_OUT
+		else rng.randf() < chance_for(option, params, downing_ordinal)
+	)
 	return {
 		"outcome": SUCCESS if landed else FAIL,
 		"cost": cost,

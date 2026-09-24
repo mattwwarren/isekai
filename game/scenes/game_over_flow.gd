@@ -57,7 +57,8 @@ func handle_downed(actor: Actor, killer_id: String) -> void:
 	# Every downing starts with no open call-out (D-ORDER): an ask left open by
 	# an earlier downing that ended some other way is not this one's.
 	actor.awaiting_call_out = false
-	_report_persona_downed(actor)
+	var downing_ordinal := arena.run_state.record_downing(actor.actor_id)
+	_report_persona_downed(actor, downing_ordinal)
 	_check_downed_afford_or_die(actor)
 
 
@@ -307,7 +308,7 @@ func _report_persona_death(actor: Actor) -> void:
 ## but a player's own downed frame has no other path to the oracle — the state
 ## RFC 0006 built the whole bleed around — so a player is reported regardless
 ## of `persona_id`, which is always empty on a player body.
-func _report_persona_downed(actor: Actor) -> void:
+func _report_persona_downed(actor: Actor, downing_ordinal: int) -> void:
 	if actor.persona_id.is_empty() and not actor is PlayerActor:
 		return
 	(
@@ -318,6 +319,7 @@ func _report_persona_downed(actor: Actor) -> void:
 				"floor": _arena().floor_index,
 				"downed_by": actor.downed_by,
 				"hp_max": actor.hp_max,
+				"downing_ordinal": downing_ordinal,
 				"t_ms": Time.get_ticks_msec(),
 			}
 		)

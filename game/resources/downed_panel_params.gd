@@ -52,3 +52,16 @@ extends Resource
 ## What a landed aggress deals to the body that downed this one. Tune at
 ## hardening.
 @export var aggress_damage: float = 10.0
+
+## D-RATCHET (RFC 0007 B4): the downing ordinal (counting from 1) at which the
+## ratchet starts lowering struggle_chance. Downings before this one struggle
+## at the unmodified struggle_chance. Tune at hardening.
+@export var ratchet_engage_at: int = 2
+
+## How much struggle_chance falls per downing at or past ratchet_engage_at.
+## Tune at hardening.
+@export var ratchet_step: float = 0.05
+
+## The lowest struggle_chance the ratchet can fall to, however many downings
+## this run holds. Tune at hardening.
+@export var ratchet_floor: float = 0.1
