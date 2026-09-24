@@ -246,6 +246,35 @@ func test_ratchet_engage_past_current_downing_leaves_struggle_unaffected_end_to_
 	)
 
 
+## #360, end to end: the panel's own struggle button shows a lower chance after
+## a second downing, the same ratchet the resolver already applies to the roll
+## — two direct downings, no panel resolution between them, matching
+## `test_the_downed_frame_carries_the_downing_ordinal` above.
+func test_the_downed_panels_struggle_button_shows_a_lower_chance_after_a_second_downing() -> void:
+	var params := _player.downed_panel_params
+	params.struggle_chance = 0.9
+	params.ratchet_engage_at = 2
+	params.ratchet_step = 0.3
+	params.ratchet_floor = 0.0
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+	var first_expected := (
+		"%d%%" % roundi(DownedResolver.chance_for(DownedResolver.STRUGGLE, params, 1) * 100.0)
+	)
+	assert_str(panel.button_for(DownedResolver.STRUGGLE).text).contains(first_expected)
+
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	panel._process(0.0)
+	var second_expected := (
+		"%d%%" % roundi(DownedResolver.chance_for(DownedResolver.STRUGGLE, params, 2) * 100.0)
+	)
+	assert_str(panel.button_for(DownedResolver.STRUGGLE).text).contains(second_expected)
+	assert_int(
+		roundi(DownedResolver.chance_for(DownedResolver.STRUGGLE, params, 2) * 100.0)
+	).is_less(roundi(DownedResolver.chance_for(DownedResolver.STRUGGLE, params, 1) * 100.0))
+
+
 func _build(floor: int) -> void:
 	_arena.build_floor(_floor_doc(floor))
 

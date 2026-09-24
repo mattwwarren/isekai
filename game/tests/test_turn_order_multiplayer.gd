@@ -453,6 +453,29 @@ func test_two_players_across_a_real_loopback_agree_on_the_order_and_its_effects(
 	net.teardown()
 
 
+## #360: `Actor.downing_ordinal` replicates alongside `is_downed` (D-AUTH), so a
+## client's own mirror of "which downing this is" is never a stale read of
+## `RunState.downing_counts` between floor transitions — it is stamped where
+## `is_downed` is, in the same authority-only write.
+func test_a_downed_players_downing_ordinal_replicates_to_every_peer() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var server_host := net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
+	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(1) != null)
+	var client_host := net.client_arena.actor_for_peer(1)
+	assert_object(client_host).is_not_null()
+	if client_host == null:
+		net.teardown()
+		return
+
+	TestSupport.down_player(self, server_host, _ROOMY_CEILING)
+
+	await net.pump_until(func() -> bool: return client_host.is_downed)
+	assert_int(client_host.downing_ordinal).is_equal(server_host.downing_ordinal)
+	assert_int(server_host.downing_ordinal).is_equal(1)
+
+	net.teardown()
+
+
 ## Escape disengages only the escaping body: the fight the others are still in
 ## goes on, and the next queued player's turn opens without the clock restarting.
 func test_escaping_while_downed_removes_only_that_player_from_the_queue() -> void:
