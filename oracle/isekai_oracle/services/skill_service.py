@@ -58,7 +58,6 @@ from isekai_oracle.domain.skill_progress import (
 from isekai_oracle.domain.vitals import vitals_decay_amount
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
-from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.services import credit_service, stream_service
 
@@ -389,8 +388,9 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
             # only recoverable record of what a permanent delete took
             # (codex review #319 round 2).
             "dropped_skills": dropped_rows,
-            "vitality_decay_amount": vitals_taken[VitalKind.VITALITY],
-            "resolve_decay_amount": vitals_taken[VitalKind.RESOLVE],
+            # Every VitalKind decay_vitals_by reports on, not a fixed subset,
+            # so a future VitalKind member needs no edit here.
+            **{f"{kind.value}_decay_amount": amount for kind, amount in vitals_taken.items()},
         },
     )
 
