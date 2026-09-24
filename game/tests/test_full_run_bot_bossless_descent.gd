@@ -178,6 +178,328 @@ func test_the_bot_waits_out_the_grace_window_before_declaring_a_floor_not_clear(
 	)
 
 
+## Pins #370's room-advance fix: the room-advance branch's old bare `if` (no
+## `else`) did nothing when the bot was still short of `_at_room(target_room)`
+## after its route had already latched "arrived" (`_walk_route()`'s one-shot
+## check, `full_run_bot.gd:414-416`). Forces that exact latched state directly
+## (house precedent, same idiom as the grace-window test above) rather than
+## relying on a real physics-driven walk, since no physics tick runs here.
+func test_the_bot_re_drives_toward_the_room_center_when_it_has_drifted_off_it_after_combat(
+) -> void:
+	for enemy in _arena.actors.get_children():
+		if enemy is EnemySquare:
+			enemy.free()
+	_bot._arena = _arena
+	_bot._target_rooms = ["room:1"]
+	_bot._target_index = 0
+	_bot._route = ["room:1"]
+	_bot._route_index = 1
+	var room_center: Vector2 = _arena.floor_state.room_centers["room:1"]
+	_player.global_position = room_center + Vector2(FullRunBot.ROOM_EPSILON_PX + 40.0, 0.0)
+
+	_bot._play_current_floor()
+	var pressed_after_first_call := false
+	for action in FullRunBot.MOVE_ACTIONS:
+		if Input.is_action_pressed(action):
+			pressed_after_first_call = true
+	(
+		assert_bool(pressed_after_first_call)
+		. override_failure_message(
+			"the bot did not re-drive toward room:1 after finding itself drifted off it"
+		)
+		. is_true()
+	)
+
+	for _stall_frame in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES - 1:
+		_bot._play_current_floor()
+		(
+			assert_bool(_bot._finished)
+			. override_failure_message(
+				"the bot silently spun past its stall bound without failing loud"
+			)
+			. is_false()
+		)
+
+	_bot._play_current_floor()
+	(
+		assert_bool(_bot._finished)
+		. override_failure_message(
+			"the bot never declared stuck-navigating once its stall bound elapsed"
+		)
+		. is_true()
+	)
+	(
+		assert_str(String(_bot.last_result.get("reason", "")))
+		. override_failure_message("expected the stuck-navigating reason naming room:1")
+		. is_equal("%s:room:1" % FullRunBot.STUCK_NAVIGATING)
+	)
+
+
+## Pins #370's stall bound itself: pinning `room_centers` so the distance can
+## never close proves the bounded failure fires within `ROOM_ARRIVAL_STALL_FRAMES`
+## calls, not the outer 6000-physics-tick/100s run budget.
+func test_the_bot_declares_stuck_navigating_after_the_stall_bound_without_ever_reaching_the_room(
+) -> void:
+	for enemy in _arena.actors.get_children():
+		if enemy is EnemySquare:
+			enemy.free()
+	_bot._arena = _arena
+	_bot._target_rooms = ["room:1"]
+	_bot._target_index = 0
+	_bot._route = ["room:1"]
+	_bot._route_index = 1
+	_arena.floor_state.room_centers["room:1"] = Vector2(-100000.0, -100000.0)
+	_player.global_position = Vector2.ZERO
+
+	for _stall_frame in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES:
+		_bot._play_current_floor()
+		(
+			assert_bool(_bot._finished)
+			. override_failure_message(
+				"the bot declared stuck-navigating before its stall bound elapsed"
+			)
+			. is_false()
+		)
+
+	_bot._play_current_floor()
+	(
+		assert_bool(_bot._finished)
+		. override_failure_message(
+			"the bot never declared stuck-navigating once its stall bound elapsed"
+		)
+		. is_true()
+	)
+	(
+		assert_str(String(_bot.last_result.get("reason", "")))
+		. override_failure_message("expected the stuck-navigating reason naming room:1")
+		. is_equal("%s:room:1" % FullRunBot.STUCK_NAVIGATING)
+	)
+
+
+## Pins #370's second contributing mechanism at the room-advance site: a
+## movement key held from the bot's last `_drive_to()` call must not stay
+## pressed through a fight and after it, since a still-held key is one of the
+## two independently real ways the bot can end up short of a room center once
+## combat ends.
+func test_fight_releases_movement_input_before_requesting_a_battle_action() -> void:
+	_bot._arena = _arena
+	var enemy: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:fight-release-test", _player.global_position)
+	)
+	Input.action_press("move_right")
+
+	_bot._fight(enemy)
+
+	for action in FullRunBot.MOVE_ACTIONS:
+		(
+			assert_bool(Input.is_action_pressed(action))
+			. override_failure_message(
+				"expected _fight() to release %s before requesting a battle action" % action
+			)
+			. is_false()
+		)
+
+
+## Pins #370's hostile-relocation fix: a remaining hostile in a different room
+## replaces the existing pending target instead of growing the room list, and
+## the next call re-verifies arrival through the shared helper. The
+## deduplication uses the pending target/index because the replacement path
+## clears `_route`.
+func test_the_bot_re_drives_toward_a_remaining_hostiles_room_past_the_room_list() -> void:
+	for enemy in _arena.actors.get_children():
+		if enemy is EnemySquare:
+			enemy.free()
+	_bot._arena = _arena
+	var room_center: Vector2 = _arena.floor_state.room_centers["room:3"]
+	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:relocation-test", room_center))
+	_bot._target_rooms = ["room:1", "room:2"]
+	_bot._target_index = 1
+	_bot._route = ["room:2"]
+	_bot._route_index = 1
+	_bot._room_arrival_target = "room:2"
+	_bot._room_arrival_stall = 17
+	_player.global_position = room_center + Vector2(FullRunBot.ROOM_EPSILON_PX + 40.0, 0.0)
+
+	_bot._play_past_the_room_list()
+	(
+		assert_int(_bot._target_rooms.size())
+		. override_failure_message(
+			"the bot grew the room list instead of replacing its pending target"
+		)
+		. is_equal(2)
+	)
+	assert_str(String(_bot._target_rooms[_bot._target_index])).is_equal("room:3")
+	assert_str(_bot._room_arrival_target).is_equal("room:3")
+	assert_int(_bot._room_arrival_stall).is_equal(0)
+	assert_int(_bot._route.size()).is_equal(0)
+	assert_int(_bot._route_index).is_equal(0)
+	_bot._play_past_the_room_list()
+	(
+		assert_int(_bot._target_rooms.size())
+		. override_failure_message(
+			"the bot appended a duplicate target room instead of re-verifying the existing one"
+		)
+		. is_equal(2)
+	)
+	var pressed_after_first_call := false
+	for action in FullRunBot.MOVE_ACTIONS:
+		if Input.is_action_pressed(action):
+			pressed_after_first_call = true
+	(
+		assert_bool(pressed_after_first_call)
+		. override_failure_message(
+			"the bot did not re-drive toward the remaining hostile's room after the first call"
+		)
+		. is_true()
+	)
+
+	for _stall_frame in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES - 1:
+		_bot._play_past_the_room_list()
+		(
+			assert_int(_bot._target_rooms.size())
+			. override_failure_message("target_rooms grew past one new entry for the same room")
+			. is_equal(2)
+		)
+		(
+			assert_bool(_bot._finished)
+			. override_failure_message(
+				"the bot silently spun past its stall bound without failing loud"
+			)
+			. is_false()
+		)
+
+	_bot._play_past_the_room_list()
+	(
+		assert_bool(_bot._finished)
+		. override_failure_message(
+			"the bot never declared stuck-relocating once its stall bound elapsed"
+		)
+		. is_true()
+	)
+	(
+		assert_str(String(_bot.last_result.get("reason", "")))
+		. override_failure_message("expected the stuck-relocating reason naming room:3")
+		. is_equal("%s:room:3" % FullRunBot.STUCK_RELOCATING)
+	)
+
+
+## The hostile-relocation sibling of the room-advance stall-bound test: pins
+## `room_centers` so the distance can never close, proving the bounded failure
+## fires within `ROOM_ARRIVAL_STALL_FRAMES` calls here too.
+func test_the_bot_declares_stuck_relocating_when_a_room_is_unreachable() -> void:
+	for enemy in _arena.actors.get_children():
+		if enemy is EnemySquare:
+			enemy.free()
+	_bot._arena = _arena
+	var room_center: Vector2 = _arena.floor_state.room_centers["room:3"]
+	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:relocation-stall-test", room_center))
+	_bot._target_rooms = ["room:1", "room:3"]
+	_bot._target_index = 1
+	_arena.floor_state.room_centers["room:3"] = Vector2(-100000.0, -100000.0)
+	_player.global_position = Vector2.ZERO
+
+	for _stall_frame in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES:
+		_bot._play_past_the_room_list()
+		(
+			assert_bool(_bot._finished)
+			. override_failure_message(
+				"the bot declared stuck-relocating before its stall bound elapsed"
+			)
+			. is_false()
+		)
+
+	_bot._play_past_the_room_list()
+	(
+		assert_bool(_bot._finished)
+		. override_failure_message(
+			"the bot never declared stuck-relocating once its stall bound elapsed"
+		)
+		. is_true()
+	)
+	(
+		assert_str(String(_bot.last_result.get("reason", "")))
+		. override_failure_message("expected the stuck-relocating reason naming room:3")
+		. is_equal("%s:room:3" % FullRunBot.STUCK_RELOCATING)
+	)
+
+
+## The closest structural proof available without reflection that the
+## room-advance and hostile-relocation stalls share one helper rather than two
+## independently-tuned copies: both must take exactly `ROOM_ARRIVAL_STALL_FRAMES
+## + 1` calls to fail loud, and both reasons must follow the same
+## `"stuck-<verb>:<room_id>"` shape.
+func test_the_room_advance_and_hostile_relocation_stalls_share_the_same_bound() -> void:
+	for enemy in _arena.actors.get_children():
+		if enemy is EnemySquare:
+			enemy.free()
+
+	_bot._arena = _arena
+	_bot._target_rooms = ["room:1"]
+	_bot._target_index = 0
+	_bot._route = ["room:1"]
+	_bot._route_index = 1
+	_arena.floor_state.room_centers["room:1"] = Vector2(-100000.0, -100000.0)
+	_player.global_position = Vector2.ZERO
+
+	var navigate_calls := 0
+	for call_index in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES + 5:
+		navigate_calls = call_index + 1
+		_bot._play_current_floor()
+		if _bot._finished:
+			break
+	(
+		assert_bool(_bot._finished)
+		. override_failure_message("room-advance stall never failed loud within the shared bound")
+		. is_true()
+	)
+	(
+		assert_int(navigate_calls)
+		. override_failure_message("room-advance stall did not take exactly the shared bound")
+		. is_equal(FullRunBot.ROOM_ARRIVAL_STALL_FRAMES + 1)
+	)
+	var navigate_reason := String(_bot.last_result.get("reason", ""))
+	assert_str(navigate_reason).is_equal("%s:room:1" % FullRunBot.STUCK_NAVIGATING)
+
+	var relocation_bot: FullRunBot = auto_free(FullRunBot.new())
+	relocation_bot.actor = _player
+	relocation_bot.quit_on_finish = false
+	add_child(relocation_bot)
+	relocation_bot._arena = _arena
+	var room_center: Vector2 = _arena.floor_state.room_centers["room:3"]
+	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:shared-bound-test", room_center))
+	relocation_bot._target_rooms = ["room:1", "room:3"]
+	relocation_bot._target_index = 1
+	_arena.floor_state.room_centers["room:3"] = Vector2(100000.0, 100000.0)
+	_player.global_position = Vector2.ZERO
+
+	var relocate_calls := 0
+	for call_index in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES + 5:
+		relocate_calls = call_index + 1
+		relocation_bot._play_past_the_room_list()
+		if relocation_bot._finished:
+			break
+	(
+		assert_bool(relocation_bot._finished)
+		. override_failure_message(
+			"hostile-relocation stall never failed loud within the shared bound"
+		)
+		. is_true()
+	)
+	(
+		assert_int(relocate_calls)
+		. override_failure_message("hostile-relocation stall did not take the shared bound")
+		. is_equal(FullRunBot.ROOM_ARRIVAL_STALL_FRAMES + 1)
+	)
+	var relocate_reason := String(relocation_bot.last_result.get("reason", ""))
+	assert_str(relocate_reason).is_equal("%s:room:3" % FullRunBot.STUCK_RELOCATING)
+
+	(
+		assert_bool(navigate_reason.begins_with("stuck-") and relocate_reason.begins_with("stuck-"))
+		. override_failure_message("both stall reasons must share the stuck-<verb>:<room_id> shape")
+		. is_true()
+	)
+
+
 ## Pins the #307 budget mechanism cheaply, without a full simulated run: a
 ## `physics_frame`+`process_frame` await pair (the loop's own idiom, see class
 ## doc) must advance `Engine.get_physics_frames()` by at least one tick per
