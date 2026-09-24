@@ -837,6 +837,74 @@ func test_an_option_key_still_resolves_and_leaves_the_source_untouched() -> void
 	)
 
 
+## #360: struggle, aggress and escape show the odds `DownedResolver.chance_for`
+## actually resolves against, so the ratchet's lowered chance is visible on the
+## button and not just in the resolver.
+func test_struggle_aggress_and_escapes_buttons_show_their_chance_for_the_current_downing_ordinal(
+) -> void:
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+	var params := _player.downed_panel_params
+	for option: String in [DownedResolver.STRUGGLE, DownedResolver.AGGRESS, DownedResolver.ESCAPE]:
+		var expected := "%d%%" % roundi(DownedResolver.chance_for(option, params, 1) * 100.0)
+		(
+			assert_str(panel.button_for(option).text)
+			. override_failure_message("%s button missing its chance %s" % [option, expected])
+			. contains(expected)
+		)
+
+
+## Call out is never rolled (D-EMBER); showing a percentage next to it would
+## read as odds nothing computes. It marks its cell "ember" instead.
+func test_call_out_shows_no_percentage() -> void:
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+	var text := panel.button_for(DownedResolver.CALL_OUT).text
+	assert_str(text).not_contains("%")
+	assert_str(text).contains("ember")
+
+
+## Let go pays nothing and has never shown a second field (#360 Decisions):
+## regression pin that adding chance display elsewhere did not add one here.
+func test_let_go_shows_no_percentage() -> void:
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+	assert_str(panel.button_for(DownedResolver.LET_GO).text).not_contains("%")
+
+
+## The layout decision (#360): buttons grow to fit the longest label rather
+## than clipping it, so every option's minimum size must still fit inside its
+## configured width at its worst case — a 100% chance, the longest percentage.
+func test_every_option_buttons_minimum_size_fits_its_configured_width() -> void:
+	var params := _player.downed_panel_params
+	params.struggle_chance = 1.0
+	params.aggress_chance = 1.0
+	params.escape_chance = 1.0
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+	for option: String in DownedResolver.OPTIONS:
+		var button := panel.button_for(option)
+		(
+			assert_float(button.get_minimum_size().x)
+			. override_failure_message(
+				(
+					"%s button's minimum width %.1f exceeds BUTTON_WIDTH_PX %.1f (label %s)"
+					% [
+						option,
+						button.get_minimum_size().x,
+						DownedPanel.BUTTON_WIDTH_PX,
+						button.text,
+					]
+				)
+			)
+			. is_less_equal(DownedPanel.BUTTON_WIDTH_PX)
+		)
+
+
 func _grant(skill_id: String, proficiency: float) -> void:
 	var skill := TestSupport.make_skill({"id": skill_id, "proficiency": proficiency})
 	assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()

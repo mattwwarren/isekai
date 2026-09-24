@@ -105,6 +105,13 @@ var downed_at_turn := -1
 ## beside `is_downed`: a living ally's client needs to see the open ask to offer
 ## the answer.
 var awaiting_call_out := false
+## Mirrors `RunState.downing_count(actor_id)` at the moment this body was last
+## downed (D-RATCHET, RFC 0007 B4). Replicated beside `is_downed`, like
+## `awaiting_call_out`, rather than read off `RunState` on the client: that
+## node's own count only reaches a joining or reconnecting peer on a floor
+## transition, so a downing between transitions would otherwise read stale on
+## every peer but the authority. Reset with `is_downed` at rebirth.
+var downing_ordinal := 0
 ## Replicated edge that tells every peer when a persona's death line should be
 ## shown. Anonymous bodies leave it at zero and never display a line.
 var death_words_stamp_at_ms := 0

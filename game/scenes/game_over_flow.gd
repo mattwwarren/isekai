@@ -58,6 +58,7 @@ func handle_downed(actor: Actor, killer_id: String) -> void:
 	# an earlier downing that ended some other way is not this one's.
 	actor.awaiting_call_out = false
 	var downing_ordinal := arena.run_state.record_downing(actor.actor_id)
+	actor.downing_ordinal = downing_ordinal
 	_report_persona_downed(actor, downing_ordinal)
 	_check_downed_afford_or_die(actor)
 
@@ -208,6 +209,7 @@ func _settle_one_death(player: PlayerActor) -> void:
 	if not arena.run_state._holds_a_skill(player):
 		arena.run_state._arm_origin_for_rebirth(player)
 	arena.run_state.clear_downing_count(player.actor_id)
+	player.downing_ordinal = 0
 	player._pending_death_kept_skill_id = ""
 
 

@@ -29,12 +29,20 @@ extends Control
 ## to the ceiling, so a keyboard-only player can reach a scar or a skill without
 ## a click or a touch tap.
 
-const PANEL_SIZE := Vector2(680.0, 142.0)
+## Grown from 680x142/122 (#360) to fit each option's chance alongside its
+## cost without clipping, still inside the smallest supported viewport
+## (1152x648, Android/touch included): `PANEL_SIZE.x + 2*PANEL_MARGIN_PX <=
+## 1152`. `test_every_option_buttons_minimum_size_fits_its_configured_width` is
+## the actual gate; these are a reasoned starting point, not a measured one.
+const PANEL_SIZE := Vector2(1018.0, 142.0)
 const PANEL_MARGIN_PX := 20.0
 const PANEL_COLOR := Color(0.1, 0.04, 0.05, 0.94)
 const STATUS_COLOR := Color(0.92, 0.72, 0.72, 1.0)
-const BUTTON_WIDTH_PX := 122.0
+const BUTTON_WIDTH_PX := 190.0
 const BUTTON_HEIGHT_PX := 38.0
+## Smaller than the panel's other text so the longest label (name, index, cost
+## and chance together) still fits `BUTTON_WIDTH_PX` (#360).
+const OPTION_BUTTON_FONT_SIZE_PX := 13
 const SOURCE_BUTTON_WIDTH_PX := 96.0
 const SOURCE_BUTTON_HEIGHT_PX := 30.0
 const ROW_SEPARATION_PX := 8
@@ -124,7 +132,10 @@ func refresh() -> void:
 			button.disabled = false
 			continue
 		var cost := DownedResolver.cost_for_source(option, _selected_source, params)
-		button.text = "%s [%d] %s" % [_label_for(option), index + 1, _price_label(cost)]
+		button.text = (
+			"%s [%d] %s %s"
+			% [_label_for(option), index + 1, _price_label(cost), _chance_label(option)]
+		)
 		button.disabled = not DownedResolver.can_afford_source(
 			option, _selected_source, player.hp_max, params, skill_available, scar_available
 		)
@@ -201,6 +212,7 @@ func _build() -> void:
 		button.text = _label_for(option)
 		button.custom_minimum_size = Vector2(BUTTON_WIDTH_PX, BUTTON_HEIGHT_PX)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		button.add_theme_font_size_override("font_size", OPTION_BUTTON_FONT_SIZE_PX)
 		button.pressed.connect(_choose.bind(option))
 		_buttons[option] = button
 		row.add_child(button)
@@ -259,6 +271,20 @@ func _price_label(cost: float) -> String:
 	if _selected_source == ContractLinkChecks.PAID_WITH_SCAR:
 		return "scar"
 	return "−%d" % roundi(cost)
+
+
+## The odds `DownedResolver.chance_for` actually resolves this option against
+## (#360), so the ratchet's lowered struggle chance is visible where the player
+## chooses, not only in the roll. Call out never rolls (D-EMBER), so it shows
+## "ember" instead of a percentage that would misrepresent it as one.
+func _chance_label(option: String) -> String:
+	if option == DownedResolver.CALL_OUT:
+		return "ember"
+	var ordinal := maxi(1, player.downing_ordinal)
+	return (
+		"%d%%"
+		% roundi(DownedResolver.chance_for(option, player.downed_panel_params, ordinal) * 100.0)
+	)
 
 
 func _entry_label(entry: String) -> String:
