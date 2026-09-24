@@ -23,6 +23,14 @@ optional `kept_skill`, the one skill the body keeps into its next run, but
 otherwise the same shape — whose `killer` is that `downed` frame's `downed_by`;
 the contract cannot check that across frames.
 
+`death` and `panel_resolved` may each carry an optional `epoch`: the sending
+game process's own link epoch (#335). The game keeps its outbound `seq` in
+memory, so it restarts at 1 with the process; the oracle folds `epoch` into
+those two frames' replay keys so a restarted process's frame is not mistaken
+for a resend of an earlier one. It rides the frame, not the `hello`, so a
+resend carries the identical value on whichever connection it lands. Absent
+means a game from before #335; it is never null.
+
 Clamp ranges (per-target `mul`/`add` bounds on verb, resource, attribute, and
 compositional effect parameters) are enforced by the oracle's
 `skills.clamps`/`skills.validator` layer at validation time — `set` is
