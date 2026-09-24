@@ -43,11 +43,9 @@ var _pending_run_events: Dictionary = {}
 @onready var actors: Node2D = $Actors
 @onready var spawner: MultiplayerSpawner = $ActorSpawner
 @onready var floor_loader: FloorLoader = $FloorLoader
-@onready var decay_client: DecayClient = $DecayClient
 @onready var floor_state: FloorState = $FloorState
 @onready var corpse_ledger: CorpseLedger = $CorpseLedger
 @onready var run_state: RunState = $RunState
-@onready var run_rebirth: RunRebirth = $RunRebirth
 @onready var run_level_up: RunLevelUp = $RunLevelUp
 @onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 @onready var conversation_client: ConversationClient = $ConversationClient
@@ -83,7 +81,6 @@ func _ready() -> void:
 	floor_loader.floor_loaded.connect(build_floor)
 	floor_loader.refresh_loaded.connect(apply_refresh)
 	floor_loader.floor_load_failed.connect(_on_floor_load_failed)
-	decay_client.debt_received.connect(_on_debt_received)
 	conversation_client.conversation_completed.connect(conversation_flow._on_conversation_completed)
 	OracleLink.refresh_requested.connect(_on_refresh_requested)
 	OracleLink.vitals_received.connect(_on_vitals_received)
@@ -107,10 +104,7 @@ func _physics_process(_delta: float) -> void:
 		# `HitStop` uses: a per-frame comparison is already exact, and it is the only
 		# version a suite can test by back-dating the deadline.
 		if game_over._death_armed and Time.get_ticks_msec() >= game_over.death_deadline_ms:
-			if decay_client.is_configured():
-				game_over.respawn_after_death()
-			else:
-				game_over._open_rebirth_choices()
+			game_over.respawn_after_death()
 	# The authority decides when a body dies, but each peer owns its own drawing
 	# clock and therefore its own visual cleanup. A replicated hp drop is enough
 	# for a client to discover the corpse; it must not wait for the authority's
@@ -577,26 +571,6 @@ static func floor_from_checkpoint_key(key: String) -> int:
 	return head.to_int() if head.is_valid_int() else -1
 
 
-## The debt the oracle stated, flattened onto the body it belongs to. Written as
-## replicated state rather than pushed as an RPC, so a client that reconnects
-## mid-decision still receives the question.
-func _on_debt_received(doc: Dictionary) -> void:
-	if not is_multiplayer_authority():
-		return
-	var player := _player_by_actor_id(String(doc["actor"]))
-	if player == null:
-		return
-	var pending_decay := float(doc["pending_decay"])
-	var skills: Array = doc["skills"]
-	if pending_decay > 0.0 and skills.is_empty():
-		game_over.end_game(player)
-		return
-	player.decay_pending = float(doc["pending_decay"])
-	player.decay_floor = int(doc["floor"])
-	player.decay_skills = doc["skills"]
-	player.decay_seq += 1
-
-
 ## Growth the credit engine has grown on one body (D-VITALS, RFC 0004 B2). Not
 ## floor state, so unlike `_on_refresh_requested` this never re-reads anything —
 ## it reaches straight for the body the frame names. A frame naming a body this
@@ -882,8 +856,7 @@ func despawn_player(peer_id: int) -> void:
 		game_over._dying_players.erase(player)
 		OracleLink.remove_hosted_actor(player.actor_id)
 		player.queue_free()
-	if game_over._rebirth_waiting and game_over._dying_players.is_empty():
-		game_over._rebirth_waiting = false
+	if game_over._death_armed and game_over._dying_players.is_empty():
 		game_over._death_armed = false
 		game_over.death_deadline_ms = 0
 

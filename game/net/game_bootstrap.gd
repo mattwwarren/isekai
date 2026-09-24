@@ -45,7 +45,10 @@ const CLIENT_RECONNECT_MAX_DELAY_S := 8.0
 ## Set by a tool main before it hands control to `main.tscn` (see
 ## `tools/play/play_main.gd`). A static rather than an argument because the
 ## drivers cannot add to `OS.get_cmdline_user_args()`, and it has to survive the
-## `change_scene_to_file` that creates this node.
+## `change_scene_to_file` that creates this node. `GameOverFlow` writes it on
+## every settled death for the same reason: a run that ends keeping a skill
+## restarts through a scene reload, and the next run starts from that skill
+## rather than from the First Loan (D-DEATH, D-LOAN).
 static var suppress_intro := false
 
 var arena: Arena = null
@@ -263,9 +266,6 @@ func _ready() -> void:
 	arena.floor_loader.configure(
 		parsed["oracle"], parsed["world"], parsed["oracle_token"], arena.run_state.run_seed
 	)
-	# The same oracle, world and token: a floor and a decay debt are two questions
-	# for one service, so a launch that reaches one reaches both.
-	arena.decay_client.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
 	arena.conversation_client.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
 	if _mode == LaunchMode.REMOTE_CLIENT:
 		_start_client(parsed["host"], parsed["port"])

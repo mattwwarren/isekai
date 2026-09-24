@@ -473,7 +473,9 @@ func _finish_player_move(player: PlayerActor) -> void:
 ##
 ## The spend lands first, then what the option did, then the frame reporting it,
 ## then the affordability check that may fall the body through: a spend that
-## leaves nothing payable is followed by the death, never by a fifth option.
+## leaves nothing payable is followed by the death with nothing kept, not by a
+## panel offering only let go. Let go itself is paid by nothing and branches off
+## before any of that (`_let_go`).
 ##
 ## Only a ceiling payment is recorded for meditation to restore (D-DOWNED); a
 ## scar and a skill's proficiency are not given back. A skill payment is applied
@@ -493,6 +495,9 @@ func request_downed_action(
 		sender_id = multiplayer.get_unique_id()
 	var player := _arena.actor_for_peer(sender_id) as PlayerActor
 	if player == null or player.actor_id != actor_id or not player.is_downed:
+		return
+	if option == DownedResolver.LET_GO:
+		_let_go(player, skill_id)
 		return
 	var params := player.downed_panel_params
 	var skill_available := player.can_sacrifice_skill(skill_id)
@@ -527,6 +532,23 @@ func request_downed_action(
 		player, option, str(result["outcome"]), float(result["cost"]), paid_with, skill_id
 	)
 	_arena.game_over._check_downed_afford_or_die(player)
+
+
+## Let go (D-DEATH, RFC 0007 B3): the body names the one skill it keeps — any it
+## holds, whatever its proficiency — or none, and dies. It pays nothing, draws no
+## roll, and reports one free `panel_resolved` frame ahead of the death, which is
+## the ordinary one and settles what is kept once the death beat ends. A named
+## skill the body does not hold is a no-op, like every other invalid request.
+func _let_go(player: PlayerActor, skill_id: String) -> void:
+	if not skill_id.is_empty() and not player.can_keep_skill(skill_id):
+		return
+	player._pending_death_kept_skill_id = skill_id
+	player._pending_death_was_let_go = true
+	player.is_downed = false
+	_arena.game_over._report_persona_panel_resolved(
+		player, DownedResolver.LET_GO, DownedResolver.SUCCESS, 0.0
+	)
+	player._on_death()
 
 
 ## A living player spends their own turn standing up a downed ally whose
