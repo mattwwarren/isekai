@@ -595,6 +595,117 @@ func test_two_players_disconnect_across_a_real_loopback_removes_only_the_leaving
 	net.teardown()
 
 
+## #328: a remote player whose very first combat action is a move — never a
+## verb — must still be joined to the shared queue (D-ORDER) the same way
+## `_begin_or_join_battle` joins one whose first action is a verb (D-TURN).
+## Deliberately does *not* pre-join `server_remote` the way the other
+## real-loopback tests here do, so this reproduces the gap directly.
+func test_a_remote_players_first_combat_action_being_a_move_joins_the_turn_queue() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var spawned := await net.spawn_client_owned_player()
+	var client_remote := spawned as PlayerActor
+	assert_object(client_remote).is_not_null()
+	if client_remote == null:
+		net.teardown()
+		return
+	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
+	assert_object(server_remote).is_not_null()
+	if server_remote == null:
+		net.teardown()
+		return
+
+	var turns := net.server_arena.turn_controller
+	turns.enabled = true
+	client_remote.position = _REMOTE_AT
+	await net.pump_until(
+		func() -> bool:
+			return server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
+	)
+	var enemy := TestSupport.add_enemy_to_arena(
+		net.server_arena, "enemy:remote-first-move", _REMOTE_AT + _ENEMY_OFFSET
+	)
+	enemy.set_physics_process(false)
+
+	assert_bool(turns._turn_queue.is_empty()).is_true()
+
+	# The remote peer's very first combat ask, ever: a move, not a verb.
+	net.client_arena.turn_controller.request_player_move.rpc_id(1, server_remote.actor_id)
+	await net.pump_until(func() -> bool: return not turns._turn_queue.is_empty())
+
+	(
+		assert_bool(turns._turn_queue.has(server_remote))
+		. override_failure_message(
+			(
+				"a remote player's first combat action being a move should join it"
+				+ " to the turn queue (#328)"
+			)
+		)
+		. is_true()
+	)
+	# Joining an empty queue opens turn 1 and immediately spends it as the
+	# move itself (`_begin_or_join_battle` then `_finish_player_move` in the
+	# same handler call), the same as the local `request_player_move_step` ->
+	# `player_move_resolved` path already does, so the clock is on turn 2.
+	assert_int(turns.turn_index).is_equal(2)
+
+	net.teardown()
+
+
+## #328 (operator-approved scope addition): a remote player whose very first
+## combat action is a pass — the broken-body fallback with nowhere to go, per
+## `pass_player_turn`'s own doc comment — has the same shape and the same gap
+## as the move case above: `request_pass_player_turn` calls `_finish_player_move`
+## directly with no `_begin_or_join_battle` in between. Deliberately does *not*
+## pre-join `server_remote`, so this reproduces the gap directly.
+func test_a_remote_players_first_combat_action_being_a_pass_joins_the_turn_queue() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var spawned := await net.spawn_client_owned_player()
+	var client_remote := spawned as PlayerActor
+	assert_object(client_remote).is_not_null()
+	if client_remote == null:
+		net.teardown()
+		return
+	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
+	assert_object(server_remote).is_not_null()
+	if server_remote == null:
+		net.teardown()
+		return
+
+	var turns := net.server_arena.turn_controller
+	turns.enabled = true
+	client_remote.position = _REMOTE_AT
+	await net.pump_until(
+		func() -> bool:
+			return server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
+	)
+	var enemy := TestSupport.add_enemy_to_arena(
+		net.server_arena, "enemy:remote-first-pass", _REMOTE_AT + _ENEMY_OFFSET
+	)
+	enemy.set_physics_process(false)
+
+	assert_bool(turns._turn_queue.is_empty()).is_true()
+
+	# The remote peer's very first combat ask, ever: a pass, not a move or a verb.
+	net.client_arena.turn_controller.request_pass_player_turn.rpc_id(1, server_remote.actor_id)
+	await net.pump_until(func() -> bool: return not turns._turn_queue.is_empty())
+
+	(
+		assert_bool(turns._turn_queue.has(server_remote))
+		. override_failure_message(
+			(
+				"a remote player's first combat action being a pass should join it"
+				+ " to the turn queue (#328)"
+			)
+		)
+		. is_true()
+	)
+	# Same as the move case above: joining an empty queue opens turn 1 and
+	# the pass immediately spends it in the same handler call, landing on 2.
+	assert_int(turns.turn_index).is_equal(2)
+
+	net.teardown()
+
+
 ## Acceptance criterion 1: asking whether a player can act is a pure read. It
 ## must not itself start a fight or join the turn queue as a side effect —
 ## that is `_begin_or_join_battle`'s job, called explicitly at the few places a
