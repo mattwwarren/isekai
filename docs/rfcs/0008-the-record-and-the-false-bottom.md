@@ -74,6 +74,81 @@ three unspoken mechanics. This RFC speaks them.
 
 ## Design
 
+### What the engine does today, and what has to move
+
+Read against the tree at `21d1a0a` on 2026-09-24, before filing. Each item is
+a mechanic this RFC leans on, what the code does now, and the change a ticket
+below carries. The first three are the ones that would have failed silently.
+
+1. **Teaching is persona-only.** `domain/social.py`'s `detect_taught_break`
+   returns nothing unless the broken target's id is `npc:persona:*`, and
+   `teaching_service` reads the teacher off the floor document's `personas`.
+   A miniboss is `enemy:miniboss:<event id>` and has no persona. The game side
+   is already fine: `EnemySquare` enters every break state, and `yield` stops
+   it in place. The gap is entirely the oracle's. A3 gives the teaching
+   service a second lookup: an `enemy:miniboss:` target resolves to the floor
+   document's miniboss object as teacher. The `enemy:` prefix stays, because
+   the `npc:`/`enemy:` split is what `FloorState` uses to decide who refills,
+   and the bravest refill.
+2. **A taught skill takes the teacher's own crossed motif.** `enqueue_taught`
+   picks the teacher's highest crossed motif, then the player's, and skips
+   when neither has one. The bravest have no crossings. D-MOTIF allows a
+   shipped motif document as a source, so A3 lets `enqueue_taught` take a
+   document-supplied motif id, and the crossing's tier comes off the breaking
+   event's `telegraph_tier` as today.
+3. **The oracle cannot see a hostile die.** An Event's ctx carries the actor's
+   `hp_pct` and the target's `will_pct`, never the target's HP or death. The
+   `death` frame's only sender in the game is the player's game-over flow, and
+   the oracle's `apply_player_death` treats every actor outside the `npc:`
+   space as a player, so a `death` frame for `enemy:miniboss:` would today
+   prune a nonexistent ledger and teach nothing. S1 and A3: the game sends
+   `death` for the bravest, the link routes `enemy:` deaths to the reward path,
+   and `apply_player_death` checks the player id space explicitly. S1 also
+   confirms whether persona deaths are sent by the game at all; no sender was
+   found on this tree.
+4. **There is no run on the oracle.** Nothing oracle-side carries a run id or
+   seed; the oracle knows a world, actors, and each event's `ctx.floor`.
+   "Stored on the run" has nowhere to live. The taunt is keyed by actor, which
+   is per body as settled, and is re-armed when that body's run ends: a
+   `death` frame or the new `returned` frame. D-TAUNT and A4 say so.
+5. **A body's identity outlives its run.** `RunState` lives for one process
+   and starts fresh on launch; the player's actor id is minted from the
+   multiplayer peer id, so a solo host is the same actor every launch. The
+   oracle's skill ledger is per actor and is pruned only by
+   `apply_player_death`. So the oracle already keeps everything unless the
+   body dies: D-RETURN's "keeps what it holds" is, oracle-side, doing nothing.
+   Game-side, `start_run` resets level, XP, embers, upgrade points, and
+   upgrade levels, and that is what a return resets too: a return is a death
+   without the ledger prune. Whether run-owned progress should also survive is
+   a settle item below.
+6. **Going back is a walk.** `FloorTransitions.ascend` moves one floor at a
+   time by the stairs up; there is no warp to the hub. Every floor left for
+   its `respawn_after_s` has refilled (D-ASCENT), so a return from ten is ten
+   refilled floors climbed. This RFC keeps it a walk and says so on the
+   screen; a warp is a settle item.
+7. **Run-level screens are per body.** `RunState`'s origin and run-event
+   choices are requested per actor id, and `end_run` ends the run for every
+   body on a listen server. The false-bottom screen is asked per body; the
+   run ends when every body has returned or died; a body that goes on keeps
+   the run alive for the others.
+8. **The miniboss is an event, not a spawn.** `Arena._spawn_miniboss` spawns
+   from the floor event with formula HP and will, and `floor_event` is
+   `additionalProperties: false`. S1 extends the event (or adds a `miniboss`
+   object keyed by the event id) rather than the roster.
+9. **The taunt is a new model-call kind.** `ModelCallKind` has invention,
+   teaching, evolution, offer, backfill, mining, and conversation. A4 adds
+   `taunt`, on the backfill job's shape.
+10. **Ten shipped motifs.** `contract/motifs/shipped.json` carries ten, and the
+    First Loan's six rites use six of them. The bravest's figure may coincide
+    with the player's loan; that is the same figure with a different name on
+    it, and A1 does not exclude it.
+
+What already works and needs no ticket: hostiles enter and leave break states
+on the game side; the full-run bot answers screens through the same choose
+call the level-up screen uses, so B3's bot acceptance is reachable; the boss
+spawn already carries the document's archetype; and the local generator
+already produces floor eleven.
+
 ### Epic I — The bravest
 
 The miniboss on every floor that is five modulo ten is the village's bravest:
@@ -176,9 +251,9 @@ touching `ARCHITECTURE.md` carries it and the operator merges that pull request.
 Rewords of standing entries are marked as such.
 
 - **D-BRAVEST — The miniboss on the fives is a named body with one figure, and besting it yields the figure.** The floor document's miniboss carries a name from the shared pool, the archetype `the-bravest`, a `will_max`, and a `motif_id` from the shipped catalogue, seeded. Breaking its will teaches through the existing taught path with the miniboss as teacher; killing it runs the same invention with a Chorus teacher and the loan's `chorus:<name>` provenance convention. Either way the rite is invented, not authored, granted at proficiency zero on that motif's trigger. The bravest die as any hostile does; hostiles have no downed state. The ember bonus is unchanged.
-- **D-TAUNT — A boss floor's boss is a pure function of the seed, and the first boss taunts when floor five's bravest fall.** Name and archetype derive from `(seed, floor)` with the keyed RNG and are identical whether computed on floor five or written into floor ten's document. The taunt fires once per run, on floor five only, when that floor's bravest are bested: one model-written line in the persona register, served offline from a recorded fixture, stored on the run, shown once on a card (D-CARD), and skippable from its first frame. No deeper miniboss triggers one.
+- **D-TAUNT — A boss floor's boss is a pure function of the seed, and the first boss taunts when floor five's bravest fall.** Name and archetype derive from `(seed, floor)` with the keyed RNG and are identical whether computed on floor five or written into floor ten's document. The taunt fires once per body per run, on floor five only, when that floor's bravest are bested: one model-written line in the persona register, served offline from a recorded fixture, stored against the actor (the oracle has no run; the taunt re-arms when the body's run ends by `death` or `returned`), shown once on a card (D-CARD), and skippable from its first frame. No deeper miniboss triggers one.
 - **D-BOTTOM — The first boss floor is the false bottom.** When the boss on floor ten dies, the run asks once whether to go back or go on, offline and online alike. Going on is the descent without end on D-CADENCE's cadence: the oracle's under `--oracle`, the local mirror's otherwise, and nothing cuts the mirror off at ten. No deeper boss asks again. A later version may reserve the full descent for online play; this one does not.
-- **D-RETURN — A body that walks back up out of the Descent ends its run alive and keeps what it holds.** Reaching the hub after choosing to go back calls `end_run`; the body's skills, attributes, and ledger survive into the next run, which starts from the hub. Every floor refills (D-ASCENT). The surface's record is the deepest floor a body has returned from, per body (D-SCOPE), and the rumor pool reads it. A later version will likely make a return a full reset with the online run as the full experience, and may reuse a past run's skills after a second model pass; the kept ledger is the seam for both and this RFC builds neither.
+- **D-RETURN — A body that walks back up out of the Descent ends its run alive and keeps what it holds.** Reaching the hub after choosing to go back calls `end_run`; everything the oracle owns for the body (skills, proficiency, vitals, verb modifiers) survives untouched, since only `apply_player_death` prunes it, and everything the run owns (level, XP, embers, upgrade points and levels) resets with the next `start_run`, exactly as after a death. A return is a death without the ledger prune. The walk up is a walk: every floor left has refilled (D-ASCENT). The surface's record is the deepest floor a body has returned from, per body (D-SCOPE), and the rumor pool reads it. A later version will likely make a return a full reset with the online run as the full experience, and may reuse a past run's skills after a second model pass; the kept ledger is the seam for both and this RFC builds neither.
 - **D-FLOOR — Oracle generates one floor ahead.** Unchanged. The offline mirror keeps following the cadence past ten, as it does today.
 - **D-CADENCE — Bosses every ten floors, minibosses on the fives.** Unchanged. D-BRAVEST says what a miniboss is; D-CADENCE still says where.
 - **D-LOAN — The origin is the one authored skill, authored to be replaced.** Unchanged. The bravest's rite is invented from a named motif, and this RFC does not add an authored skill.
@@ -206,6 +281,20 @@ Readings of the operator's messages, with the operator's answers:
    oracle's descent is favoured by being the fuller one, and testing is never
    arbitrarily stopped.
 
+Open after the code audit, for the operator before buildout:
+
+7. **A return is a walk, not a warp.** Ten refilled floors climbed, with the
+   screen saying so. The lore holds either way; the walk needs no new
+   mechanic and makes "go back" a real choice. If the operator wants a warp,
+   B3 places the body in the hub and the walk is gone.
+8. **A return resets run-owned progress** (level, XP, embers, points), as a
+   death does, and keeps everything oracle-owned. If run-owned progress should
+   survive too, B3 has to persist `RunState` across `start_run`, which today
+   nothing does, death included.
+9. **On a listen server the question is per body**, and the run ends when
+   every body has returned or died. One body going on keeps the run alive for
+   the rest.
+
 ## Tickets
 
 ### S1 — Contract: the bravest, the boss's name, and the taunt
@@ -214,11 +303,12 @@ Readings of the operator's messages, with the operator's answers:
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** none
-- **Context:** D-BRAVEST needs the floor document to carry a named miniboss with a will and a figure, D-TAUNT needs the boss entry to carry a name and the run to carry a taunt line, and D-RETURN needs a way for the game to tell the oracle a body returned. Add `name`, `will_max`, and `motif_id` to a miniboss floor event (or a `miniboss` object beside `boss`, whichever the schema takes cleanly), `name` to `boss`, a `taunt` object (`floor`, `boss_name`, `text`) the run can store, and a `returned` link message carrying the deepest floor, with fixtures for each.
+- **Context:** D-BRAVEST needs the floor document to carry a named miniboss with a will and a figure, D-TAUNT needs the boss entry to carry a name and the run to carry a taunt line, and D-RETURN needs a way for the game to tell the oracle a body returned. Add `name`, `will_max`, and `motif_id` to a miniboss floor event (`floor_event` is closed, so the schema grows or a `miniboss` object keyed by the event id sits beside `boss`), `name` to `boss`, a `taunt` object (`actor`, `floor`, `boss_name`, `text`), and a `returned` link message (`actor`, `deepest_floor`, `epoch`), with fixtures for each. The `death` frame's description stops saying only persona-backed deaths are worth reporting: a bravest's death is. Confirm on this tree whether the game sends `death` for persona-backed NPCs at all; the only sender found is the player's game-over flow.
 - **Scope:** D-BRAVEST, D-TAUNT, D-RETURN
 - **Acceptance:**
   - A floor-five document with a named, willed, motif-bearing miniboss validates and round-trips on both sides in CI; one on floor three with a miniboss is rejected, as today.
   - A boss entry carries `name` and round-trips; a `taunt` object and a `returned` link message validate with fixtures for present and absent.
+  - A `death` frame whose actor is `enemy:miniboss:*` validates, and the finding on persona-backed NPC deaths is recorded on the ticket.
   - The drift test between the schema and both implementations passes.
 
 ### S2 — Oracle: the city forgot the time before the stair
@@ -266,10 +356,11 @@ Readings of the operator's messages, with the operator's answers:
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** A1
-- **Context:** When the bravest's will breaks with `yield`, the existing taught path runs with the miniboss as teacher and its `motif_id` as the crossed motif. When the bravest dies — an ordinary hostile death, no downed state — the same invention runs with a Chorus teacher, `taught_by` set to `chorus:<name>` per the loan convention in `contract/origins/shipped.json`, and no persona. The oracle records which path produced the rite in the model-call record and updates the run's record depth. This applies on every floor that is five modulo ten.
+- **Context:** Teaching today is persona-only (`detect_taught_break` requires an `npc:persona:` target and `teaching_service` reads the teacher off `personas`) and `enqueue_taught` takes the teacher's own crossed motif. Extend both: an `enemy:miniboss:` target resolves to the floor document's miniboss as teacher, and `enqueue_taught` accepts a document-supplied shipped motif id (D-MOTIF's shipped source), with the crossing's tier off the event's `telegraph_tier`. On `yield`, that path runs with the miniboss as teacher. On the bravest's death — an ordinary hostile death, no downed state, reported by the game as a `death` frame — the link routes `enemy:` deaths to the same invention with a Chorus teacher, `taught_by` set to `chorus:<name>` per `contract/origins/shipped.json`, and `apply_player_death` checks the player id space explicitly instead of treating every non-`npc:` actor as a player. The model-call record says which path produced the rite, and the oracle keeps the actor's record depth. Applies on every floor that is five modulo ten.
 - **Scope:** D-BRAVEST
 - **Acceptance:**
-  - A `yield` break on a floor-five miniboss enqueues a taught invention whose provenance names the miniboss; a death event for it enqueues one whose `taught_by` is `chorus:<name>`; both produce a validated skill at proficiency zero on the miniboss's motif trigger.
+  - A `yield` break on a floor-five miniboss enqueues a taught invention whose provenance names the miniboss and whose motif is the document's; a `death` frame for it enqueues one whose `taught_by` is `chorus:<name>`; both produce a validated skill at proficiency zero on that motif's trigger.
+  - A `death` frame for an `enemy:miniboss:*` actor never reaches `apply_player_death` and never schedules a backfill; a player's `death` frame still does what RFC 0007 A2 says.
   - A second best of the same bravest in the same run enqueues nothing.
   - Recorded fixtures cover both paths and no test reaches a model.
 
@@ -279,11 +370,12 @@ Readings of the operator's messages, with the operator's answers:
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** A2, S2
-- **Context:** On floor five's bravest falling, and only floor five's, the oracle writes the boss's taunt with a new prompt shaped like the backfill prompt: the world, who died and where, and who is speaking (the floor-ten boss's name and archetype, from A2). One or two sentences, first person, persona register, supplied names only. The line is stored on the run as a `taunt` object and pushed to the game. The prompt is checked against Lore 0002 before the fixture is recorded.
+- **Context:** On floor five's bravest falling, and only floor five's, the oracle writes the boss's taunt with a new prompt shaped like the backfill prompt: the world, who died and where, and who is speaking (the floor-ten boss's name and archetype, from A2). One or two sentences, first person, persona register, supplied names only. The line is stored against the actor as a `taunt` object (the oracle has no run) and pushed to the game; a `death` or `returned` frame for that actor re-arms it. `ModelCallKind` gains `taunt`, on the backfill job's shape. The prompt is checked against Lore 0002 before the fixture is recorded.
 - **Scope:** D-TAUNT
 - **Acceptance:**
-  - Floor five's bravest falling enqueues exactly one taunt job per run, whose prompt carries `world_flavor` as "The world", names the bravest as the one who died, and names the floor-ten boss as the speaker; the bravest falling on fifteen enqueues none.
-  - The stored taunt round-trips through the contract and is returned on reconnect.
+  - Floor five's bravest falling enqueues exactly one taunt job per actor per run, whose prompt carries `world_flavor` as "The world", names the bravest as the one who died, and names the floor-ten boss as the speaker; the bravest falling on fifteen enqueues none, and a second floor-five fall before the actor's run ends enqueues none.
+  - The stored taunt round-trips through the contract, is returned on `hello` for the actors it names, and is re-armed by a `death` or `returned` frame.
+  - The model-call record for the taunt carries kind `taunt`.
   - A recorded fixture serves the line offline; Lore 0002's reserved words and persona rules are honoured by the prompt text.
 
 ### B1 — Game: a named miniboss with a will and a figure
@@ -318,11 +410,12 @@ Readings of the operator's messages, with the operator's answers:
 - **Wave:** 3
 - **Sprint:** 3
 - **Depends on:** B2
-- **Context:** On the first boss floor's clear, the authority opens a screen in the plain register with two answers: go back, or go on. Go on releases the stairs down, offline and online alike; the local mirror already generates floor eleven. Go back marks the run as returning; `FloorTransitions.ascend` continues to work, and reaching the hub calls `RunState.end_run` with the body intact, sends `returned` with the deepest floor, and the next `start_run` begins from the hub with the same ledger. The screen is authority-owned and, like the downed panel, never opens with no available answer. The full-run bot and scripted play answer it so offline test runs never stall.
+- **Context:** On the first boss floor's clear, the authority opens a screen in the plain register with two answers: go back, or go on. Go on releases the stairs down, offline and online alike; the local mirror already generates floor eleven. Go back marks the body as returning and says on the screen that the way up is ten refilled floors; `FloorTransitions.ascend` is unchanged, and a returning body reaching the hub sends `returned` with its deepest floor. The run ends (`RunState.end_run`) when every body has returned or died, and the next `start_run` resets run-owned progress as it does after a death while the oracle-owned ledger is untouched. The screen is requested per actor like the origin choice, is authority-owned, and, like the downed panel, never opens with no available answer. The full-run bot and scripted play answer it so offline test runs never stall.
 - **Scope:** D-BOTTOM, D-RETURN
 - **Acceptance:**
-  - Killing the floor-ten boss opens the screen exactly once per run; deeper boss floors open their stairs with no screen.
-  - Choosing go back and reaching the hub ends the run with `active` false and every skill, attribute, and ember the body held still present at the next `start_run`.
+  - Killing the floor-ten boss opens the screen exactly once per body per run; deeper boss floors open their stairs with no screen.
+  - Choosing go back and reaching the hub sends `returned`, ends the run once every body has returned or died, and every skill the body held is still in `SkillLedger` after the next `start_run` while level, XP, embers and points are reset.
+  - On a listen server, one body going on keeps the run active while another returns.
   - Choosing go on releases the stairs and floor eleven loads both offline and under `--oracle`.
   - The full-run bot's offline run passes the screen and reaches floor eleven.
   - A joining peer sees the same screen state the authority holds.
@@ -346,7 +439,14 @@ Readings of the operator's messages, with the operator's answers:
 - `oracle/isekai_oracle/floors/rumors.py:26` — the floor rumor templates, one of which already names a boss archetype below.
 - `oracle/isekai_oracle/floors/personas.py:71` — `unused_persona_name`, the keyed pick from the shared name pool the bravest and the boss reuse.
 - `oracle/isekai_oracle/floors/keyed_rng.py` — the keyed RNG that makes a boss's identity a pure function of `(seed, floor)`.
-- `oracle/isekai_oracle/invention/service.py:231` — `enqueue_taught`, the taught path the bravest's break runs through.
+- `oracle/isekai_oracle/domain/social.py:29` — `detect_taught_break` and `persona_id_from_actor`, which today admit only `npc:persona:` teachers.
+- `oracle/isekai_oracle/services/teaching_service.py:27` — `maybe_enqueue_teaching`, which reads the teacher off the floor document's personas.
+- `oracle/isekai_oracle/invention/service.py:231` — `enqueue_taught`, which takes the teacher's own crossed motif and skips without one.
+- `oracle/isekai_oracle/services/skill_service.py:288` — `apply_player_death`, which treats every non-`npc:` actor as a player.
+- `oracle/isekai_oracle/models/model_call.py:74` — `ModelCallKind`, which the taunt joins.
+- `game/scenes/game_over_flow.gd:294` — the only `death` frame sender found on this tree.
+- `game/actors/enemy_square.gd:177` — hostiles already tick every break state, `yield` included.
+- `game/net/game_bootstrap.gd:304` — the player body is minted from the multiplayer peer id, so a solo host is one actor across launches.
 - `oracle/isekai_oracle/invention/prompt.py:192` — `NPC_VOICE` and `build_backfill_prompt`, the shape the taunt prompt follows.
 - `oracle/isekai_oracle/core/config.py:49` — `world_flavor`, the clause S2 rewords.
 - `contract/origins/shipped.json` — the `chorus:<name>` provenance convention the kill path reuses.
