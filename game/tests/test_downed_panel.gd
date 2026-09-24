@@ -757,6 +757,78 @@ func test_a_chosen_skill_is_forwarded_exactly_by_every_surface() -> void:
 	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
 
 
+## #352: a keyboard-only player has no way to reach a scar or a skill payer —
+## the source row only responds to a click or a touch tap. The cycle key walks
+## the same `_select_entry` every other surface already uses (D-INPUT), one
+## entry per press, in `source_entries()` order, wrapping back to the ceiling.
+func test_a_key_press_cycles_the_selected_source() -> void:
+	_grant("skill:tide", 30.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+	assert_array(panel.source_entries()).is_equal(["hp_max", "scar", "skill:tide"])
+
+	var cycle := InputEventKey.new()
+	cycle.pressed = true
+	cycle.physical_keycode = DownedPanel.CYCLE_SOURCE_KEY
+
+	for entry: String in ["scar", "skill:tide", "hp_max"]:
+		panel._unhandled_input(cycle)
+		panel._process(0.0)
+		(
+			assert_bool(panel.source_button_for(entry).button_pressed)
+			. override_failure_message("cycling did not land on %s" % entry)
+			. is_true()
+		)
+
+
+## The same echo guard the option-key branch already has: a held key does not
+## advance the source twice.
+func test_a_held_cycle_key_does_not_advance_the_source_twice() -> void:
+	_grant("skill:tide", 30.0)
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+
+	var cycle := InputEventKey.new()
+	cycle.pressed = true
+	cycle.physical_keycode = DownedPanel.CYCLE_SOURCE_KEY
+	panel._unhandled_input(cycle)
+	panel._process(0.0)
+	assert_bool(panel.source_button_for("scar").button_pressed).is_true()
+
+	cycle.echo = true
+	panel._unhandled_input(cycle)
+	panel._process(0.0)
+	(
+		assert_bool(panel.source_button_for("scar").button_pressed)
+		. override_failure_message("an echoed cycle key advanced the source")
+		. is_true()
+	)
+
+
+## An option key resolves its option exactly as before and never touches the
+## selected source.
+func test_an_option_key_still_resolves_and_leaves_the_source_untouched() -> void:
+	_grant("skill:tide", 30.0)
+	_player.downed_panel_params.struggle_chance = 0.0
+	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	var panel := _player.screens.downed_panel()
+	panel._process(0.0)
+
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.physical_keycode = KEY_1
+	panel._unhandled_input(key)
+
+	assert_int(_panel_frames.size()).is_equal(1)
+	assert_str(str(_panel_frames[-1]["option"])).is_equal("struggle")
+	(
+		assert_bool(panel.source_button_for(ContractLinkChecks.PAID_WITH_DEFAULT).button_pressed)
+		. is_true()
+	)
+
+
 func _grant(skill_id: String, proficiency: float) -> void:
 	var skill := TestSupport.make_skill({"id": skill_id, "proficiency": proficiency})
 	assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()

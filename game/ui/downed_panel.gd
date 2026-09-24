@@ -18,6 +18,11 @@ extends Control
 ##
 ## Gated on `is_downed`, not on combat: a body can be downed outside a fight, and
 ## a downed body is never "in combat" anyway, since it is not targetable.
+##
+## The source row also answers one keyboard key (D-INPUT, #352): it cycles the
+## selected payer through `source_entries()`, one entry per press, wrapping back
+## to the ceiling, so a keyboard-only player can reach a scar or a skill without
+## a click or a touch tap.
 
 const PANEL_SIZE := Vector2(560.0, 142.0)
 const PANEL_MARGIN_PX := 20.0
@@ -28,6 +33,10 @@ const BUTTON_HEIGHT_PX := 38.0
 const SOURCE_BUTTON_WIDTH_PX := 96.0
 const SOURCE_BUTTON_HEIGHT_PX := 30.0
 const ROW_SEPARATION_PX := 8
+## `]` collides with no built-in `ui_*` action, unlike `KEY_TAB`, which
+## `ui_focus_next` would consume at the Control-focus layer before
+## `_unhandled_input` ever saw it once a panel Button holds focus.
+const CYCLE_SOURCE_KEY := KEY_BRACKETRIGHT
 
 var player: PlayerActor = null
 ## Touch mode draws its own four downed buttons, so this panel must not also
@@ -121,6 +130,10 @@ func _unhandled_input(input: InputEvent) -> void:
 		return
 	var key := input as InputEventKey
 	if not key.pressed or key.echo:
+		return
+	if key.physical_keycode == CYCLE_SOURCE_KEY:
+		_cycle_source()
+		get_viewport().set_input_as_handled()
 		return
 	var index := key.physical_keycode - KEY_1
 	if index < 0 or index >= DownedResolver.OPTIONS.size():
@@ -216,6 +229,15 @@ func _selected_entry() -> String:
 	if _selected_source == ContractLinkChecks.PAID_WITH_SKILL:
 		return _selected_skill_id
 	return _selected_source
+
+
+func _cycle_source() -> void:
+	if _source_entries.is_empty():
+		return
+	var index := _source_entries.find(_selected_entry())
+	if index < 0:
+		index = 0
+	_select_entry(_source_entries[(index + 1) % _source_entries.size()])
 
 
 func _choose(option: String) -> void:
