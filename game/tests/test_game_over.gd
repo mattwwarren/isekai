@@ -1,19 +1,22 @@
 extends GdUnitTestSuite
 
-## A live death that owes more proficiency than the actor can sacrifice ends the
-## run. The empty-skills decay fixture remains a valid contract document and is
-## still covered by `test_death_and_decay.gd`; this suite covers the arena's
-## gameplay decision and its terminal presentation.
+## The last living body dying with nothing left to sacrifice ends the run (D-DEATH,
+## RFC 0007 B3). This suite covers that terminal decision and its presentation;
+## `test_let_go_and_rebirth.gd` covers the co-op and let-go branches.
 
 var _arena: Arena
 var _player: PlayerActor
 
 
 func after_test() -> void:
+	SkillLedger.clear()
+	GameBootstrap.suppress_intro = false
 	TestSupport.assert_input_flag_clear(self)
 
 
 func before_test() -> void:
+	SkillLedger.clear()
+	GameBootstrap.suppress_intro = false
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_player = auto_free(TestSupport.make_player("player:game-over"))
@@ -21,19 +24,11 @@ func before_test() -> void:
 	_arena.run_state.start_run(20260911)
 
 
-func test_a_positive_debt_with_no_skills_ends_the_run() -> void:
+func test_the_last_body_dying_with_nothing_left_ends_the_run() -> void:
 	_arena._floor_loaded = true
-	(
-		_arena
-		. _on_debt_received(
-			{
-				"actor": _player.actor_id,
-				"floor": 0,
-				"pending_decay": 10.0,
-				"skills": [],
-			}
-		)
-	)
+	_player.hp_max = 1.0
+	_player.take_damage(1.0e6, "enemy:downer")
+	await TestSupport.finish_death(self, _arena)
 
 	assert_bool(_player.is_game_over).is_true()
 	assert_str(_player.game_over_reason).is_equal(GameOverFlow.GAME_OVER_NO_SACRIFICE)
@@ -43,25 +38,6 @@ func test_a_positive_debt_with_no_skills_ends_the_run() -> void:
 	_player.local_surfaces._attach_game_over_screen()
 	_player._watch_game_over()
 	assert_bool(_player.screens.is_game_over_screen_open()).is_true()
-
-
-func test_a_debt_with_a_skill_keeps_the_decay_decision_alive() -> void:
-	(
-		_arena
-		. _on_debt_received(
-			{
-				"actor": _player.actor_id,
-				"floor": 1,
-				"pending_decay": 15.0,
-				"skills": [{"skill_id": "skill:test", "name": "Test Skill", "proficiency": 25.0}],
-			}
-		)
-	)
-
-	assert_bool(_player.is_game_over).is_false()
-	assert_float(_player.decay_pending).is_equal_approx(15.0, 0.001)
-	assert_int(_player.decay_seq).is_equal(1)
-	assert_array(_player.decay_skills).has_size(1)
 
 
 func test_game_over_screen_is_terminal_and_offers_a_new_run() -> void:

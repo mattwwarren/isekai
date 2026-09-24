@@ -122,10 +122,11 @@ static func down_player(
 	suite.assert_bool(player.is_downed).is_true()
 
 
-## The deadline-driven respawn/rebirth beat every death-adjacent suite needs:
-## back-dates `GameOverFlow.death_deadline_ms` past `Time.get_ticks_msec()` so
-## `Arena._physics_process` reaches `respawn_after_death()` or
-## `_open_rebirth_choices()` without a real 1.5s wait. `SceneTree.physics_frame`
+## The deadline-driven death beat every death-adjacent suite needs: back-dates
+## `GameOverFlow.death_deadline_ms` past `Time.get_ticks_msec()` so
+## `Arena._physics_process` reaches `respawn_after_death()` — which rebirths in
+## place or ends the run, both in that same frame — without a real 1.5s wait.
+## `SceneTree.physics_frame`
 ## fires immediately *before* the step, so awaiting it once resumes ahead of
 ## `Arena._physics_process`; the second await carries the whole frame, deferred
 ## frees included. Takes a bare `Node` rather than `GdUnitTestSuite`, like
@@ -135,6 +136,34 @@ static func finish_death(suite: Node, arena: Arena) -> void:
 	arena.game_over.death_deadline_ms = Time.get_ticks_msec() - 1
 	await suite.get_tree().physics_frame
 	await suite.get_tree().process_frame
+
+
+## The run a finished one restarts into, after `GameOverScreen.restart` reloads
+## the scene: a fresh arena whose `start_run` reads an ordinary listen-server
+## relaunch exactly as `GameBootstrap._ready` does, then each of `bodies` spawned
+## again under its old id and owner and armed the way `FloorSpawner.spawn_player`
+## arms a body. `SkillLedger` is an autoload, so what each body kept survives
+## this as it survives the real reload. Returns the new bodies in `bodies`' order;
+## `Arena.containing` reaches the new run from any of them.
+static func relaunch_run(
+	suite: GdUnitTestSuite, bodies: Array[PlayerActor], seed: int = 20260925
+) -> Array[PlayerActor]:
+	var arena: Arena = suite.auto_free(make_arena())
+	suite.add_child(arena)
+	var relaunch := {"mode": GameBootstrap.LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT}
+	arena.run_state.start_run(
+		seed,
+		GameBootstrap.origin_armed(relaunch, GameBootstrap.suppress_intro),
+		GameBootstrap.origin_joiners_armed(relaunch, GameBootstrap.suppress_intro)
+	)
+	var reborn: Array[PlayerActor] = []
+	for body: PlayerActor in bodies:
+		var next: PlayerActor = suite.auto_free(make_player(body.actor_id))
+		next.owner_peer_id = body.owner_peer_id
+		arena.actors.add_child(next, true)
+		arena.run_state._arm_origin_for(next)
+		reborn.append(next)
+	return reborn
 
 
 static func make_npc(actor_id: String = "npc:test") -> NPCSquare:

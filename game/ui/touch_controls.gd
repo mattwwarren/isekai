@@ -55,8 +55,9 @@ const COMBAT_BUTTON_ACTIONS := [
 	"jump",
 	"social_menu",
 ]
-## A downed body's whole touch surface: the four panel options in the panel's own
-## order, so button N and number key N are the same option (D-INPUT).
+## A downed body's whole touch surface: the five panel options in the panel's own
+## order, so button N and number key N are the same option (D-INPUT). Five wrap
+## onto a second row of `BUTTON_COLUMNS`.
 const DOWNED_BUTTON_ACTIONS := DownedResolver.OPTIONS
 ## The action panel's Answer button on the touch surface (D-INPUT): spends the
 ## turn standing up a downed ally whose call-out is open (D-ORDER). Appended to
@@ -85,6 +86,7 @@ const BUTTON_LABELS := {
 	"aggress": "aggress",
 	"escape": "escape",
 	"call_out": "call out",
+	"let_go": "let go",
 	ANSWER_ACTION: "answer",
 }
 const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
@@ -324,14 +326,16 @@ func social_button_center(action: String) -> Vector2:
 
 ## A downed body's payer row (D-SACRIFICE): one flat list, recomputed from the
 ## ledger each time it is asked, the same way `visible_button_actions` is. Empty
-## unless the body is downed.
+## unless the body is downed. Every held skill is on it, a worn one included,
+## because let go may keep any of them (RFC 0007 B3); `_downed_option_payable`
+## is what keeps a worn one from reading as a payer.
 func _downed_source_actions() -> Array[String]:
 	if not _is_downed():
 		return []
-	return DownedResolver.source_entries(player.sacrificeable_skill_ids())
+	return DownedResolver.source_entries(player.keepable_skill_ids())
 
 
-## Laid out above the four downed options, row after row, with the same
+## Laid out above the five downed options, row after row, with the same
 ## arithmetic `social_button_center` uses for its sub-menu.
 func downed_source_button_center(entry: String) -> Vector2:
 	var index := _downed_source_actions().find(entry)
@@ -702,7 +706,7 @@ func _submit_turn_action(action: String) -> void:
 
 ## A downed option is a direct request for the same edge-loss reason as
 ## `_submit_turn_action`, to the same method the downed panel calls, with the
-## payer picked on the payer row.
+## payer picked on the payer row — which, for let go, names the skill kept.
 func _submit_downed_action(action: String) -> void:
 	if player == null:
 		return
@@ -764,8 +768,11 @@ func _is_downed() -> bool:
 
 
 ## Display only, like the battle panel's disabled buttons: the authority is what
-## refuses an unpayable option. Asked of the payer picked on the payer row.
+## refuses an unpayable option. Asked of the payer picked on the payer row. Let
+## go is paid by nothing, so it is always available.
 func _downed_option_payable(action: String) -> bool:
+	if action == DownedResolver.LET_GO:
+		return true
 	return DownedResolver.can_afford_source(
 		action,
 		_downed_source,

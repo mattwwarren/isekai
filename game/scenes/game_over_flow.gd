@@ -1,9 +1,9 @@
 class_name GameOverFlow
 extends Node
 
-## What a death costs and what it opens: the beat before the warp home, the
-## rebirth offer that replaces it once the oracle is out of reach, and the
-## terminal end of a run that has nothing left to sacrifice.
+## What a death costs and what it opens (D-DEATH, RFC 0007 B3): the beat before
+## the body is reborn, what that body keeps into its next life, and the end of
+## the run once no living player remains.
 ##
 ## A plain child of `arena.tscn` reached as `arena.game_over`, the same shape
 ## `FloorState` and `CorpseLedger` use. `Arena` keeps the per-frame branch that
@@ -15,6 +15,7 @@ const DEATH_DELAY_MS := 1500
 ## How long a fallen enemy or NPC remains in the room while fading.
 const NPC_DEATH_FADE_MS := 400
 const GAME_OVER_NO_SACRIFICE := "There is nothing left to sacrifice."
+const GAME_OVER_LET_GO := "The last one standing let go."
 
 ## Wall-clock deadline for the warp home, the same convention `HitStop.until_ms`
 ## uses and public for the same reason: a suite back-dates it rather than waiting
@@ -22,7 +23,6 @@ const GAME_OVER_NO_SACRIFICE := "There is nothing left to sacrifice."
 var death_deadline_ms := 0
 
 var _death_armed := false
-var _rebirth_waiting := false
 ## Everyone waiting out the delay. A list rather than one body: two players can
 ## fall in the same fight, and the second one arriving must not leave the first
 ## lying there forever. They share one deadline, which a later death pushes out —
@@ -80,6 +80,10 @@ func _check_downed_afford_or_die(actor: Actor) -> bool:
 	)
 	if payable:
 		return false
+	# Nothing left keeps nothing, and is not a let go — set rather than trusted to
+	# the defaults, so a stamp from some earlier request can never leak into it.
+	player._pending_death_kept_skill_id = ""
+	player._pending_death_was_let_go = false
 	actor.is_downed = false
 	actor._on_death()
 	return true
@@ -124,12 +128,13 @@ func handle_death(actor: Actor) -> void:
 	death_deadline_ms = maxi(death_deadline_ms, Time.get_ticks_msec() + DEATH_DELAY_MS)
 	_death_armed = true
 	_dying_players.append(player)
-	arena.decay_client.record_death(player.actor_id, arena.floor_index)
+	_report_persona_death(player)
 
 
-## A live death with no legal sacrifice is terminal. The run belongs to the
-## arena, so all player copies receive the same end state and no peer can keep
-## advancing the shared floor after the debt has become impossible to settle.
+## The run ends once no living player remains (D-DEATH, RFC 0007 B3). The run
+## belongs to the arena, so all player copies receive the same end state and no
+## peer can keep advancing the shared floor. Reached only from
+## `respawn_after_death`, never because one body died while another stands.
 func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 	var arena := _arena()
 	if not arena.is_multiplayer_authority() or player == null:
@@ -137,7 +142,6 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 	if player.is_game_over and not arena.run_state.is_active():
 		return
 	_death_armed = false
-	_rebirth_waiting = false
 	death_deadline_ms = 0
 	arena.turn_controller._end_battle()
 	_dying_players.clear()
@@ -153,22 +157,74 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 	arena._sync_run_state_to_all_players()
 
 
-## The warp home, once the death has been held its full beat. Public and
+## What follows a death, once it has been held its full beat. Public and
 ## delta-free like `evaluate_floor_clear`, but driven only by
 ## `Arena._physics_process`: calling it directly is what skipping the delay
 ## looks like.
+##
+## Every dying body is settled first — what it keeps into its next life — by the
+## one routine both outcomes share. Then, if no living player remains on an
+## active run, the run ends (solo, or the whole party gone); otherwise each dying
+## body is reborn in place and rejoins the party's current descent (co-op),
+## with no scene reload that would drop every connected peer.
 func respawn_after_death() -> void:
 	var arena := _arena()
 	if not arena.is_multiplayer_authority():
 		return
 	_death_armed = false
-	_rebirth_waiting = false
 	death_deadline_ms = 0
 	var dying := _dying_players
 	_dying_players = []
 	for player in dying:
+		_settle_one_death(player)
+	if arena.run_state.is_active() and _no_living_player_remains():
+		for player in dying:
+			if is_instance_valid(player) and not player.is_game_over:
+				end_game(player, _terminal_reason_for(player))
+		return
+	for player in dying:
 		_respawn_player_after_death(player)
 	arena.run_level_up._present_level_up_screens()
+	arena._sync_run_state_to_all_players()
+
+
+## The mechanics every death shares, solo or co-op (D-DEATH, D-LOAN, D-RATCHET):
+## the body keeps only the skill it named, or nothing; a body left holding
+## nothing is owed its origin again; and its downing count starts over.
+##
+## Whether the origin is owed is read off this body's own ledger, the rule
+## `RunState._holds_a_skill` states for every arm. Reborn in place, the body is
+## armed here. When the run ends instead, that arm dies with the reloaded scene,
+## and the ledger — an autoload — carries the same answer across the reload for
+## `RunState._arm_origin_for` to read when each body spawns into the next run
+## (D-BODY). Nothing run-wide is written, so one body's death never decides
+## another's offer.
+func _settle_one_death(player: PlayerActor) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var arena := _arena()
+	var kept_id := player._pending_death_kept_skill_id
+	SkillLedger.keep_only(player.actor_id, kept_id)
+	if not arena.run_state._holds_a_skill(player):
+		arena.run_state._arm_origin_for_rebirth(player)
+	arena.run_state.clear_downing_count(player.actor_id)
+	player._pending_death_kept_skill_id = ""
+
+
+## True when no player body is left standing — every one is dead or already at
+## game over. A downed body is still living: it may yet stand up.
+func _no_living_player_remains() -> bool:
+	for child in _arena().actors.get_children():
+		if not child is PlayerActor or child.is_queued_for_deletion():
+			continue
+		var player := child as PlayerActor
+		if not player.is_dead and not player.is_game_over:
+			return false
+	return true
+
+
+func _terminal_reason_for(player: PlayerActor) -> String:
+	return GAME_OVER_LET_GO if player._pending_death_was_let_go else GAME_OVER_NO_SACRIFICE
 
 
 func _respawn_player_after_death(player: PlayerActor) -> void:
@@ -176,11 +232,11 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 		return
 	var arena := _arena()
 	player.is_dead = false
-	# Nothing but the kept skill survives a death (D-DEATH; RFC 0007
-	# Settle-on-review #1), so a spent-ceiling reduction (D-DOWNED, RFC 0007 B1)
-	# must not outlive one either. On the rebirth path `complete_rebirth` has
-	# already restored it, and this call is a no-op. What death does to scars is
-	# B3 #322's job.
+	player._pending_death_was_let_go = false
+	# Nothing but the kept skill survives a death (D-DEATH), so a spent-ceiling
+	# reduction (D-DOWNED, RFC 0007 B1) must not outlive one either. Restored
+	# before `respawn_after_death` syncs run state, whose scar clamp
+	# (`RunState.apply_to_player`) must read the whole ceiling, not the spent one.
 	player._restore_downed_ceiling()
 	player.hp = player.hp_max
 	player.will = player.will_max
@@ -194,66 +250,6 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 		arena.floor_state.place_at_entry(player)
 	arena.corpse_ledger.mark_respawned(player)
 	arena._cancel_run_event_for_peer(player.owner_peer_id)
-	var screen := player.screens.rebirth_screen()
-	if screen != null:
-		screen.close()
-
-
-func _open_rebirth_choices() -> void:
-	var arena := _arena()
-	if _rebirth_waiting:
-		return
-	if not arena.run_state.is_active():
-		respawn_after_death()
-		return
-	_death_armed = false
-	_rebirth_waiting = true
-	death_deadline_ms = 0
-	for player in _dying_players:
-		if player == null or not is_instance_valid(player):
-			continue
-		var options := arena.run_rebirth.rebirth_options(player)
-		if options.is_empty():
-			end_game(player)
-			return
-		var peer_id := player.owner_peer_id
-		if peer_id == multiplayer.get_unique_id():
-			var screen := player.screens.rebirth_screen()
-			if screen != null:
-				screen.open(player, options)
-		elif arena.run_state._peer_is_connected(peer_id):
-			arena.run_rebirth._present_rebirth.rpc_id(
-				peer_id, peer_id, options, arena.run_state.snapshot()
-			)
-
-
-func complete_rebirth(player: PlayerActor, option_id: String) -> bool:
-	var arena := _arena()
-	if (
-		not arena.is_multiplayer_authority()
-		or not _rebirth_waiting
-		or not arena.run_state.is_active()
-		or player == null
-		or player.is_game_over
-	):
-		return false
-	if not _dying_players.has(player):
-		return false
-	# Restore before `rebirth()`: the scar clamp in `RunState.apply_to_player`
-	# reads `player.hp_max` and floors it, so a still-spent ceiling would let the
-	# floor absorb part of a spend it never should have seen.
-	player._restore_downed_ceiling()
-	if not arena.run_rebirth.rebirth(player, option_id):
-		return false
-	_dying_players.erase(player)
-	_respawn_player_after_death(player)
-	if _dying_players.is_empty():
-		_rebirth_waiting = false
-		_death_armed = false
-		death_deadline_ms = 0
-	arena._sync_run_state_to_all_players()
-	arena.run_level_up._present_level_up_screens()
-	return true
 
 
 func _sweep_finished_fades() -> void:
@@ -284,22 +280,31 @@ func _sweep_finished_fades() -> void:
 
 ## A persona-backed body that fell is the oracle's business: it owes the floor a
 ## replacement (C4). Reported from here rather than from `Actor` because the
-## floor index is the arena's, and an anonymous body is deliberately silent —
-## there is no persona behind it to replace.
+## floor index is the arena's, and an anonymous non-player body is deliberately
+## silent — there is no persona behind it to replace.
+##
+## Widened by one clause for players, the same way `_report_persona_downed` is: a
+## player's death is where the oracle learns what that body keeps (D-DEATH, RFC
+## 0007 B3). `kept_skill` rides only when a let go named one — the contract
+## refuses an empty string or null, so nothing kept is the key's absence. A
+## player's killer is the blow that downed it; one with no such blow on record
+## names itself, the convention a bleed-out already reports under.
 func _report_persona_death(actor: Actor) -> void:
-	if actor.persona_id.is_empty():
+	var is_player := actor is PlayerActor
+	if actor.persona_id.is_empty() and not is_player:
 		return
-	(
-		EventSink
-		. submit_death(
-			{
-				"actor": actor.actor_id,
-				"floor": _arena().floor_index,
-				"killer": actor.last_killer_id,
-				"t_ms": Time.get_ticks_msec(),
-			}
-		)
-	)
+	var killer := actor.last_killer_id
+	if is_player and killer.is_empty():
+		killer = actor.downed_by if not actor.downed_by.is_empty() else actor.actor_id
+	var payload := {
+		"actor": actor.actor_id,
+		"floor": _arena().floor_index,
+		"killer": killer,
+		"t_ms": Time.get_ticks_msec(),
+	}
+	if is_player and not actor._pending_death_kept_skill_id.is_empty():
+		payload["kept_skill"] = actor._pending_death_kept_skill_id
+	EventSink.submit_death(payload)
 
 
 ## The same bodies, the same gate and the same floor as `_report_persona_death`,
@@ -333,9 +338,11 @@ func _report_persona_downed(actor: Actor, downing_ordinal: int) -> void:
 ## body that resolves a panel option is a player, and a player never carries a
 ## persona. Gating here would drop every frame this reporter exists to send.
 ##
-## Names its payer on every frame (D-SACRIFICE), and the paying skill exactly
-## when a skill paid, the pairing the contract requires. `cost` is in that
-## payer's own units.
+## Names its payer on every paid frame (D-SACRIFICE), and the paying skill
+## exactly when a skill paid, the pairing the contract requires. `cost` is in
+## that payer's own units. A let go pays nothing, so its frame names no payer at
+## all — the captured `36_panel_let_go` shape — and what it keeps rides the death
+## frame instead.
 func _report_persona_panel_resolved(
 	actor: Actor,
 	option: String,
@@ -352,8 +359,9 @@ func _report_persona_panel_resolved(
 		"cost": cost,
 		"hp_max": actor.hp_max,
 		"t_ms": Time.get_ticks_msec(),
-		"paid_with": paid_with,
 	}
-	if paid_with == ContractLinkChecks.PAID_WITH_SKILL:
-		payload["skill_id"] = skill_id
+	if option != DownedResolver.LET_GO:
+		payload["paid_with"] = paid_with
+		if paid_with == ContractLinkChecks.PAID_WITH_SKILL:
+			payload["skill_id"] = skill_id
 	EventSink.submit_panel_resolved(payload)

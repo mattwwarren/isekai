@@ -843,8 +843,9 @@ func _validate_floor_events(doc: Dictionary, where: String, errors: Array) -> vo
 		ContractChecks.bounded_string(event, "text", 280, event_where, errors)
 
 
-## What a death costs, and the skills the debt may be taken from (D-DEATH). The
-## oracle states it; `DecayScreen` answers it with a `decay_distribution`.
+## What a death used to cost, and the skills the debt could be taken from. The
+## game no longer receives one (RFC 0007 A2/B3); the validator stays while the
+## contract still ships the schema and its fixtures.
 func _validate_decay_debt(doc: Variant, where: String, errors: Array) -> void:
 	var required := ["actor", "floor", "pending_decay", "skills"]
 	if not ContractChecks.shape(doc, required, [], where, errors):

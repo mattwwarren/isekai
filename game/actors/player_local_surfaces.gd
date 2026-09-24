@@ -31,10 +31,8 @@ func attach_all() -> void:
 	_attach_attention_line()
 	_attach_social_radial()
 	_attach_warp_menu()
-	_attach_decay_screen()
 	_attach_death_overlay()
 	_attach_run_event_screen()
-	_attach_rebirth_screen()
 	_attach_build_screen()
 	_attach_level_up_screen()
 	_attach_battle_action_menu()
@@ -78,24 +76,9 @@ func _attach_warp_menu() -> void:
 	_player.add_child(menu)
 
 
-## The only surface here opened by the authority rather than by a key: which
-## skills fade is this player's choice about this player's tree.
-func _attach_decay_screen() -> void:
-	# Under a CanvasLayer rather than straight onto the body: a Control parented
-	# to a Node2D inherits the camera's transform, so the panel would slide and
-	# rescale with the square it belongs to.
-	var layer := CanvasLayer.new()
-	layer.name = "DecayLayer"
-	var screen := DecayScreen.new()
-	screen.name = "DecayScreen"
-	screen.distribution_ready.connect(_player._on_distribution_ready)
-	layer.add_child(screen)
-	_player.add_child(layer)
-
-
-## Under its own `CanvasLayer` for the reason `_attach_decay_screen` states: a
-## Control parented to a Node2D rides the camera's transform, and a full-screen
-## dim that scaled with the square would not cover the screen at all.
+## Under its own `CanvasLayer` rather than straight onto the body: a Control
+## parented to a Node2D rides the camera's transform, and a full-screen dim that
+## scaled with the square would not cover the screen at all.
 func _attach_death_overlay() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "DeathLayer"
@@ -106,7 +89,7 @@ func _attach_death_overlay() -> void:
 
 
 ## Last in the local UI stack and on an explicit high CanvasLayer: game over is
-## terminal, so a lower build, combat, decay, or conversation surface cannot
+## terminal, so a lower build, combat, or conversation surface cannot
 ## remain interactive underneath it.
 func _attach_game_over_screen() -> void:
 	var layer := CanvasLayer.new()
@@ -156,6 +139,10 @@ func _attach_origin_flow() -> void:
 		screen.open(_player)
 
 
+## Attaches the origin flow the first time a loan is owed, and reopens its screen
+## when one is owed again: a body reborn from its origin mid-run (D-LOAN, RFC
+## 0007 B3) already has the layer from its first loan. The reopen goes straight
+## to the question — the opening cards belong to the run's first moment only.
 func ensure_origin_flow() -> void:
 	var arena := Arena.containing(_player)
 	if (
@@ -163,10 +150,22 @@ func ensure_origin_flow() -> void:
 		or not _player.is_local_player()
 		or (not arena.is_multiplayer_authority() and not _has_remote_origin_transport())
 		or not arena.run_state._origin_pending_for(_player)
-		or _player.get_node_or_null("OriginLayer") != null
 	):
 		return
-	_attach_origin_flow()
+	if _player.get_node_or_null("OriginLayer") == null:
+		_attach_origin_flow()
+		return
+	var intro := _player._intro_sequence()
+	var screen := _player._origin_screen()
+	if (
+		screen == null
+		or screen.is_open()
+		or (intro != null and intro.is_playing())
+		or _player.is_dead
+		or _player.is_game_over
+	):
+		return
+	screen.open(_player)
 
 
 func _has_remote_origin_transport() -> bool:
@@ -211,16 +210,6 @@ func _attach_run_event_screen() -> void:
 	layer.name = "RunEventLayer"
 	var screen := RunEventScreen.new()
 	screen.name = "RunEventScreen"
-	screen.arena = Arena.containing(_player)
-	layer.add_child(screen)
-	_player.add_child(layer)
-
-
-func _attach_rebirth_screen() -> void:
-	var layer := CanvasLayer.new()
-	layer.name = "RebirthLayer"
-	var screen := RebirthScreen.new()
-	screen.name = "RebirthScreen"
 	screen.arena = Arena.containing(_player)
 	layer.add_child(screen)
 	_player.add_child(layer)

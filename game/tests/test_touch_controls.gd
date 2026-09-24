@@ -45,7 +45,7 @@ func after_test() -> void:
 
 
 ## D-SACRIFICE on the touch surface: a downed body gets one flat row of payers —
-## the ceiling, a scar, then each proficient skill — above its four options,
+## the ceiling, a scar, then each skill it holds — above its five options,
 ## with the ceiling selected until a tap picks another, and back to the ceiling
 ## on a reset. A body that is not downed has no payer row at all.
 func test_a_downed_body_gets_a_flat_payer_row_above_its_options() -> void:

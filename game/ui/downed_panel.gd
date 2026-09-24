@@ -1,9 +1,10 @@
 class_name DownedPanel
 extends Control
 
-## The downed body's four answers, on screen (D-DOWNED): struggle, aggress,
+## The downed body's five answers, on screen (D-DOWNED): struggle, aggress,
 ## escape and call out, each labelled with what it costs the payer the body has
-## chosen — its ceiling, a skill's proficiency or a scar (D-SACRIFICE).
+## chosen — its ceiling, a skill's proficiency or a scar (D-SACRIFICE) — and let
+## go, which costs nothing and dies keeping the skill the row names (D-DEATH).
 ##
 ## Shaped like `BattleActionMenu` and for the same reason: the authority owns the
 ## decision and `PlayerActor.request_downed_action` owns the request, so this
@@ -13,8 +14,12 @@ extends Control
 ## what refuses it.
 ##
 ## The payer is picked from one flat row above the options: the ceiling (the
-## default), a scar, then each skill with proficiency left, in the ledger's
-## order. Choosing a skill names that skill; nothing here picks one for the body.
+## default), a scar, then each skill the body holds, in the ledger's order.
+## Choosing a skill names that skill; nothing here picks one for the body.
+## For let go the same row names what is kept: a skill keeps that skill, and the
+## ceiling or a scar keeps nothing. A skill worn to zero is on the row because
+## it can still be kept; parked on it, the four paid options grey out, since it
+## pays for nothing.
 ##
 ## Gated on `is_downed`, not on combat: a body can be downed outside a fight, and
 ## a downed body is never "in combat" anyway, since it is not targetable.
@@ -24,11 +29,11 @@ extends Control
 ## to the ceiling, so a keyboard-only player can reach a scar or a skill without
 ## a click or a touch tap.
 
-const PANEL_SIZE := Vector2(560.0, 142.0)
+const PANEL_SIZE := Vector2(680.0, 142.0)
 const PANEL_MARGIN_PX := 20.0
 const PANEL_COLOR := Color(0.1, 0.04, 0.05, 0.94)
 const STATUS_COLOR := Color(0.92, 0.72, 0.72, 1.0)
-const BUTTON_WIDTH_PX := 126.0
+const BUTTON_WIDTH_PX := 122.0
 const BUTTON_HEIGHT_PX := 38.0
 const SOURCE_BUTTON_WIDTH_PX := 96.0
 const SOURCE_BUTTON_HEIGHT_PX := 30.0
@@ -39,7 +44,7 @@ const ROW_SEPARATION_PX := 8
 const CYCLE_SOURCE_KEY := KEY_BRACKETRIGHT
 
 var player: PlayerActor = null
-## Touch mode draws its own four downed buttons, so this panel must not also
+## Touch mode draws its own five downed buttons, so this panel must not also
 ## resolve a click or a key.
 var touch_controls_active := false
 
@@ -99,7 +104,7 @@ func source_entries() -> Array[String]:
 func refresh() -> void:
 	if _status == null or player == null:
 		return
-	var entries := DownedResolver.source_entries(player.sacrificeable_skill_ids())
+	var entries := DownedResolver.source_entries(player.keepable_skill_ids())
 	if entries != _source_entries:
 		_rebuild_sources(entries)
 	if not entries.has(_selected_entry()):
@@ -114,6 +119,10 @@ func refresh() -> void:
 	for index: int in DownedResolver.OPTIONS.size():
 		var option: String = DownedResolver.OPTIONS[index]
 		var button := button_for(option)
+		if option == DownedResolver.LET_GO:
+			button.text = "%s [%d]" % [_label_for(option), index + 1]
+			button.disabled = false
+			continue
 		var cost := DownedResolver.cost_for_source(option, _selected_source, params)
 		button.text = "%s [%d] %s" % [_label_for(option), index + 1, _price_label(cost)]
 		button.disabled = not DownedResolver.can_afford_source(

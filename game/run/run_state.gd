@@ -105,7 +105,8 @@ var rewarded_floors: Dictionary = {}
 var defeated_actor_ids: Dictionary = {}
 ## How many times each actor_id has been downed this run (D-RATCHET, RFC 0007
 ## B4). Run-scoped, not floor-scoped like `defeated_actor_ids`: it survives
-## meditation and clears only on `start_run()`.
+## meditation and clears on `start_run()`, or for one body alone through
+## `clear_downing_count` when that body is reborn in place mid-run (RFC 0007 B3).
 var downing_counts: Dictionary = {}
 var active := false
 ## A run snapshot can outrun the MultiplayerSpawner's player packet by one
@@ -231,6 +232,12 @@ func record_downing(actor_id: String) -> int:
 	var ordinal := downing_count(actor_id) + 1
 	downing_counts[actor_id] = ordinal
 	return ordinal
+
+
+## A co-op rebirth starts the reborn body's count over while the party's run —
+## and everyone else's count — goes on (D-RATCHET, RFC 0007 B3).
+func clear_downing_count(actor_id: String) -> void:
+	downing_counts.erase(actor_id)
 
 
 ## A hostile's death or successful social neutralisation pays the same usage
@@ -376,7 +383,16 @@ func _arm_origin_for(player: PlayerActor) -> bool:
 	if _origin_pending_for(player):
 		return false
 	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
-	if player.owner_peer_id == local_peer_id:
+	var is_local := player.owner_peer_id == local_peer_id
+	if _holds_a_skill(player):
+		# The local body's loan is the run-wide readout: settle it to what this
+		# body is owed, so the snapshot sent after this spawn does not still
+		# promise a loan nobody will be asked for.
+		if is_local and origin_pending:
+			origin_pending = false
+			changed.emit()
+		return false
+	if is_local:
 		if not origin_pending:
 			return false
 	else:
@@ -386,13 +402,45 @@ func _arm_origin_for(player: PlayerActor) -> bool:
 	return true
 
 
+## A body that died keeping nothing is reborn from its origin (D-LOAN, RFC 0007
+## B3), so it is owed the First Loan again even though it — or the run — already
+## took one. Deliberately skips `_arm_origin_for`'s once-per-run gate, which is
+## the join-time rule; everything downstream (the screen, `choose_origin`, the
+## remote round trip) already keys off the per-body entry this sets.
+func _arm_origin_for_rebirth(player: PlayerActor) -> bool:
+	var arena := _arena()
+	if (
+		arena == null
+		or not arena.is_multiplayer_authority()
+		or not active
+		or player == null
+		or not OriginCatalog.is_offerable()
+	):
+		return false
+	origin_pending_players[player.actor_id] = true
+	return true
+
+
+## A body that already holds a skill is not owed the First Loan (D-LOAN,
+## D-BODY): a death that kept one is where that body's next life starts
+## (D-DEATH, RFC 0007 B3). Asked of each body's own ledger, which is an autoload
+## and so survives the scene reload a finished run restarts through — never of
+## one run-wide switch whichever death settled last would have written.
+func _holds_a_skill(player: PlayerActor) -> bool:
+	return not SkillLedger.skills_for(player.actor_id).is_empty()
+
+
+## The per-body entry, when the authority armed one, is the answer. The run-wide
+## `origin_pending` fallback speaks only for the local body, and only while it
+## holds nothing: the body is asked from its `_ready`, before `_arm_origin_for`
+## has settled that readout for it.
 func _origin_pending_for(player: PlayerActor) -> bool:
 	if player == null:
 		return false
 	if origin_pending_players.has(player.actor_id):
 		return bool(origin_pending_players[player.actor_id])
 	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
-	return origin_pending and player.owner_peer_id == local_peer_id
+	return origin_pending and player.owner_peer_id == local_peer_id and not _holds_a_skill(player)
 
 
 func _forget_origin_for(player: PlayerActor) -> void:

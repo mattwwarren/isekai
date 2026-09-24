@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 
 ## The solo sandbox's new seam: a run can keep building past the bundled
-## fixtures, events offer build choices, and death can trade one kind of power
-## for another without requiring a live oracle.
+## fixtures, events offer build choices, and a death ends the run holding only
+## what the body chose to keep, without requiring a live oracle.
 
 var _arena: Arena
 
@@ -10,6 +10,7 @@ var _arena: Arena
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
+	GameBootstrap.suppress_intro = false
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_arena.run_state.start_run(12345)
@@ -18,6 +19,7 @@ func before_test() -> void:
 func after_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
+	GameBootstrap.suppress_intro = false
 	TestSupport.assert_input_flag_clear(self)
 
 
@@ -234,36 +236,57 @@ func test_revisiting_a_cleared_floor_does_not_pay_the_reward_again() -> void:
 	assert_int(player.carried_currency).is_equal(currency)
 
 
-func test_rebirth_can_trade_an_llm_skill_for_a_return() -> void:
-	var player: PlayerActor = auto_free(TestSupport.make_player("player:rebirth"))
+## Solo, letting go ends the run (D-DEATH, RFC 0007 B3): the next run starts
+## from the top holding only the named skill, at the proficiency it had, and the
+## First Loan is not offered on top of it.
+func test_a_solo_let_go_ends_the_run_and_keeps_only_the_named_skill() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:let-go"))
 	_arena.actors.add_child(player, true)
-	(
-		SkillLedger
-		. apply_grant(
-			player.actor_id,
-			TestSupport.make_skill({"id": "skill:rebirth", "proficiency": 50.0}),
-		)
+	_grant(player, "skill:kept", 42.0)
+	_grant(player, "skill:lost", 18.0)
+	TestSupport.down_player(self, player, 1000.0)
+
+	_arena.turn_controller.request_downed_action(
+		player.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:kept"
 	)
+	await TestSupport.finish_death(self, _arena)
 
-	assert_bool(_arena.run_rebirth.rebirth(player, "skill:rebirth")).is_true()
-	var skill: Dictionary = SkillLedger.skills_for(player.actor_id)[0]
-	assert_float(skill["proficiency"]).is_equal_approx(25.0, 0.001)
-	assert_int(_arena.run_state.rebirths).is_equal(1)
+	assert_bool(player.is_game_over).is_true()
+	assert_str(player.game_over_reason).is_equal(GameOverFlow.GAME_OVER_LET_GO)
+	assert_bool(_arena.run_state.is_active()).is_false()
+	var kept := SkillLedger.skills_for(player.actor_id)
+	assert_array(kept).has_size(1)
+	assert_str(String(kept[0]["id"])).is_equal("skill:kept")
+	assert_float(float(kept[0]["proficiency"])).is_equal_approx(42.0, 0.001)
+	var next: PlayerActor = TestSupport.relaunch_run(self, [player])[0]
+	(
+		assert_bool(Arena.containing(next).run_state._origin_pending_for(next))
+		. override_failure_message("the next run offers the First Loan beside the kept skill")
+		. is_false()
+	)
+	assert_object(next.get_node_or_null("OriginLayer")).is_null()
 
 
-func test_active_run_opens_rebirth_choices_and_returns_with_a_scar() -> void:
-	var player: PlayerActor = auto_free(TestSupport.make_player("player:rebirth-ui"))
+## Solo, a body with nothing left dies without a panel and ends the run; the next
+## run starts from its origin (D-LOAN) holding no skill.
+func test_a_solo_nothing_left_death_ends_the_run_and_rearms_the_origin() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:nothing-left"))
 	_arena.actors.add_child(player, true)
-	_arena.game_over.handle_death(player)
-	_arena.game_over.death_deadline_ms = Time.get_ticks_msec() - 1
-	await get_tree().physics_frame
-	await get_tree().process_frame
+	_grant(player, "skill:spent", 0.0)
+	player.hp_max = 1.0
 
-	var screen := player.screens.rebirth_screen()
-	assert_bool(screen != null).is_true()
-	if screen == null:
-		return
-	assert_bool(screen.is_open()).is_true()
-	assert_bool(_arena.game_over.complete_rebirth(player, "scar")).is_true()
-	assert_bool(player.is_dead).is_false()
-	assert_int(_arena.run_state.scars).is_equal(1)
+	player.take_damage(1.0e6, "enemy:downer")
+	assert_bool(player.is_dead).is_true()
+	await TestSupport.finish_death(self, _arena)
+
+	assert_bool(player.is_game_over).is_true()
+	assert_str(player.game_over_reason).is_equal(GameOverFlow.GAME_OVER_NO_SACRIFICE)
+	assert_array(SkillLedger.skills_for(player.actor_id)).is_empty()
+	var next: PlayerActor = TestSupport.relaunch_run(self, [player])[0]
+	assert_bool(Arena.containing(next).run_state._origin_pending_for(next)).is_true()
+	assert_object(next.get_node_or_null("OriginLayer")).is_not_null()
+
+
+func _grant(player: PlayerActor, skill_id: String, proficiency: float) -> void:
+	var skill := TestSupport.make_skill({"id": skill_id, "proficiency": proficiency})
+	assert_bool(SkillLedger.apply_grant(player.actor_id, skill)).is_true()

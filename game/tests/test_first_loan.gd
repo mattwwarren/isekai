@@ -270,7 +270,7 @@ func test_a_run_that_has_not_begun_is_not_in_the_fight() -> void:
 
 
 ## The soft lock this pins: the screen is the last local layer attached, so it
-## sees `1`-`9` before `RebirthScreen` does. A digit it did nothing with must not
+## sees `1`-`9` before the screens behind it do. A digit it did nothing with must not
 ## be marked handled, or the screens behind it can never be answered.
 func test_a_digit_the_screen_refuses_is_left_for_the_screens_behind() -> void:
 	var screen := _open_loan()
@@ -363,6 +363,25 @@ func test_the_tool_mains_suppress_the_opening() -> void:
 			. override_failure_message("%s no longer suppresses the opening" % script_path)
 			. contains("GameBootstrap.suppress_intro = true")
 		)
+
+
+## A body reborn from its origin mid-run (D-LOAN, RFC 0007 B3) is asked for the
+## loan again on the screen it already answered once — straight to the question,
+## without replaying the opening cards, which belong to the run's first moment.
+func test_a_rebirth_reopens_the_loan_without_the_cards() -> void:
+	var screen := _open_loan()
+	var leaning: Dictionary = OriginCatalog.leanings()[0]
+	var rite: Dictionary = OriginCatalog.rites()[0]
+	assert_bool(screen.choose(String(leaning["id"]))).is_true()
+	assert_bool(screen.choose(String(rite["id"]))).is_true()
+	assert_bool(screen.is_open()).is_false()
+
+	assert_bool(_arena.run_state._arm_origin_for_rebirth(_player)).is_true()
+	_player.local_surfaces.ensure_origin_flow()
+
+	assert_bool(screen.is_open()).is_true()
+	assert_bool(_player._intro_sequence().is_playing()).is_false()
+	assert_array(screen.choices()).is_equal(OriginCatalog.leanings())
 
 
 func test_a_loan_line_survives_a_half_it_cannot_resolve() -> void:

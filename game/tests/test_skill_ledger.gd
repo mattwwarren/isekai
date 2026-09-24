@@ -130,6 +130,53 @@ func test_two_actors_keep_their_own_skills() -> void:
 	assert_array(SkillLedger.skills_for("player:2")).has_size(1)
 
 
+## A death keeps one named skill (D-DEATH, RFC 0007 B3): every other skill that
+## body held is dropped, the kept one keeps the proficiency it had, and a second
+## body's skills are not touched.
+func test_keep_only_drops_every_other_skill_of_that_actor_alone() -> void:
+	SkillLedger.apply_grant(
+		"player:1", TestSupport.make_skill({"id": "skill:kept", "proficiency": 37.0})
+	)
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:lost"}))
+	SkillLedger.apply_grant("player:2", TestSupport.make_skill({"id": "skill:theirs"}))
+
+	SkillLedger.keep_only("player:1", "skill:kept")
+
+	var kept := SkillLedger.skills_for("player:1")
+	assert_array(kept).has_size(1)
+	assert_str(String(kept[0]["id"])).is_equal("skill:kept")
+	assert_float(float(kept[0]["proficiency"])).is_equal_approx(37.0, 0.001)
+	(
+		assert_array(SkillLedger.skills_for("player:2"))
+		. override_failure_message("another body's skills were dropped by this body's death")
+		. has_size(1)
+	)
+
+
+func test_keep_only_twice_is_the_same_as_once() -> void:
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:kept"}))
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:lost"}))
+
+	SkillLedger.keep_only("player:1", "skill:kept")
+	SkillLedger.keep_only("player:1", "skill:kept")
+
+	assert_array(SkillLedger.skills_for("player:1")).has_size(1)
+	assert_str(String(SkillLedger.skills_for("player:1")[0]["id"])).is_equal("skill:kept")
+
+
+## Nothing named is nothing kept: a body that died with nothing left is reborn
+## from its origin holding no skill at all.
+func test_keep_only_with_no_skill_named_empties_that_actor() -> void:
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:one"}))
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:two"}))
+	SkillLedger.apply_grant("player:2", TestSupport.make_skill({"id": "skill:theirs"}))
+
+	SkillLedger.keep_only("player:1", "")
+
+	assert_array(SkillLedger.skills_for("player:1")).is_empty()
+	assert_array(SkillLedger.skills_for("player:2")).has_size(1)
+
+
 func test_a_grant_replicates_to_a_second_peer() -> void:
 	_net = TestSupport.NodeLoopback.new(
 		get_tree(), func() -> Node: return load(SKILL_LEDGER_SCRIPT).new(), "SkillLedger"

@@ -1,11 +1,13 @@
 extends GdUnitTestSuite
 
-# Death, the corpse it leaves, and the decay debt it opens (RFC 0001 D-DEATH).
+# Death, the corpse it leaves, and the warp home (D-DEATH). What a death keeps is
+# chosen on the downed panel (RFC 0007 B3; `test_let_go_and_rebirth.gd`), so
+# nothing here opens after one.
 #
 # The oracle half is never stood up here, matching `test_floor_loader.gd`'s own
 # split: the offline sandbox is the ordinary configuration, so the death flow is
-# driven end to end with no oracle at all, and the decay *screen* is driven
-# directly with a golden `DecayDebt` fixture rather than through HTTP.
+# driven end to end with no oracle at all. No run is started, so every death
+# takes the in-place respawn rather than ending a run.
 
 ## Godot's Area2D overlap detection (and the `body_entered`/`body_exited`
 ## signals it drives) lags a real position change by a few physics ticks under
@@ -474,17 +476,9 @@ func test_touching_the_body_returns_the_currency_it_holds() -> void:
 	assert_bool(_arena.corpse_ledger.recoverable_body(_player.actor_id) == null).is_true()
 
 
-## The acceptance criterion's own coherent sequence -- a death, a distribution,
-## and a corpse recovery, chained together rather than exercised in three
-## unrelated tests the way the rest of this suite splits them. The offline
-## sandbox never gets a debt of its own (`decay_client` skips every call with no
-## oracle configured, per `test_a_death_with_no_oracle_still_sends_the_player_home`
-## above), so a `decay_debt` fixture stands in for the oracle's answer, the same
-## fixture `test_the_decay_screen_accepts_only_a_distribution_that_matches_the_debt`
-## uses -- addressed to this test's own player rather than its fixture actor id,
-## so the distribution that comes back is one this death could plausibly have
-## produced.
-func test_a_death_a_distribution_and_a_corpse_recovery_chain_together() -> void:
+## A death, the warp home and a corpse recovery, chained together rather than
+## exercised in three unrelated tests the way the rest of this suite splits them.
+func test_a_death_a_respawn_and_a_corpse_recovery_chain_together() -> void:
 	_checkpoint().touch(_player)
 	_player.carried_currency = 40
 	_player.global_position = Vector2(150.0, -20.0)
@@ -497,17 +491,7 @@ func test_a_death_a_distribution_and_a_corpse_recovery_chain_together() -> void:
 	if corpse == null:
 		return
 	assert_int(corpse.currency).is_equal(40)
-
-	var screen := _screen()
-	var debt := _debt_fixture("01_basic.json")
-	debt["actor"] = _player.actor_id
-	screen.open_with_debt(debt)
-	screen.set_allocation("skill:answering-step", 22.0)
-	screen.set_allocation("skill:second-wind", 6.0)
-	assert_bool(screen.can_accept()).is_true()
-	var distribution := screen.accept()
-	assert_array(ContractLoader.validate("decay_distribution", distribution)).is_empty()
-	assert_str(String(distribution["actor"])).is_equal(_player.actor_id)
+	assert_bool(_player.is_dead).is_false()
 
 	assert_bool(_arena.corpse_ledger.recover_body(_player, corpse)).is_true()
 	assert_int(_player.carried_currency).is_equal(40)
@@ -518,282 +502,25 @@ func test_a_death_a_distribution_and_a_corpse_recovery_chain_together() -> void:
 	)
 
 
-## `submit_decay` is `any_peer`, so any client can address it against a node
-## that is not theirs; the handler itself has to refuse a distribution naming
-## someone else's actor rather than trust the caller (D-AUTH, #17 cycle 3
-## MUST_FIX 1). `arena.decay_client.unconfigured_skips` is the same offline-mode
-## counter `test_a_death_with_no_oracle_still_sends_the_player_home` uses -- it
-## only advances when `send_distribution` is actually reached, which is exactly
-## what a rejected call must not do.
-func test_submit_decay_is_a_noop_when_the_distribution_names_a_different_actor() -> void:
-	var before := _arena.decay_client.unconfigured_skips
-
-	_player.submit_decay({"actor": "player:someone-else", "reset": true})
-
-	(
-		assert_int(_arena.decay_client.unconfigured_skips)
-		. override_failure_message("a forged distribution for another actor was forwarded")
-		. is_equal(before)
-	)
-
-
-## The companion case to the test above: a distribution that genuinely names
-## this player is still forwarded -- the ownership check must not have turned
-## into a blanket refusal.
-func test_submit_decay_forwards_the_players_own_distribution() -> void:
-	var before := _arena.decay_client.unconfigured_skips
-
-	_player.submit_decay({"actor": _player.actor_id, "reset": true})
-
-	(
-		assert_int(_arena.decay_client.unconfigured_skips)
-		. override_failure_message("a legitimate distribution for this player was not forwarded")
-		. is_equal(before + 1)
-	)
-
-
-func test_the_decay_screen_accepts_only_a_distribution_that_matches_the_debt() -> void:
-	var screen := _screen()
-	screen.open_with_debt(_debt_fixture("01_basic.json"))
-
-	assert_bool(screen.can_accept()).is_false()
-	screen.set_allocation("skill:answering-step", 22.0)
-	(
-		assert_bool(screen.can_accept())
-		. override_failure_message("a distribution short of the debt was accepted")
-		. is_false()
-	)
-	screen.set_allocation("skill:second-wind", 6.0)
-	assert_bool(screen.can_accept()).is_true()
-
-	var doc := screen.accept()
-	assert_array(ContractLoader.validate("decay_distribution", doc)).is_empty()
-	assert_str(String(doc["actor"])).is_equal("player:1")
-	var shares: Dictionary = doc["distribution"]
-	assert_float(float(shares["skill:answering-step"])).is_equal_approx(22.0, 0.001)
-	assert_float(float(shares["skill:second-wind"])).is_equal_approx(6.0, 0.001)
-
-
-## The real scene wraps `DecayScreen` under a `CanvasLayer` (`DecayLayer`), not
-## directly under the viewport the way `_screen()` adds it for every other
-## test here. `set_anchors_preset` alone only sets anchor ratios -- it never
-## resolves them into offsets, so a screen added straight to the test suite's
-## own already-sized Control root happened to read as full-rect by accident,
-## while the same screen under a `CanvasLayer` stayed sized (0, 0) and never
-## dimmed anything (#84 review cycle 2 operator capture).
-func test_the_screen_fills_the_viewport_when_opened_under_its_canvas_layer() -> void:
-	var layer := CanvasLayer.new()
-	add_child(auto_free(layer))
-	var screen: DecayScreen = DecayScreen.new()
-	layer.add_child(auto_free(screen))
-
-	screen.open_with_debt(_debt_fixture("01_basic.json"))
-	await get_tree().process_frame
-
-	var viewport_rect := get_viewport().get_visible_rect()
-	(
-		assert_vector(screen.get_global_rect().size)
-		. override_failure_message("the screen never resolved to the viewport's size")
-		. is_equal(viewport_rect.size)
-	)
-
-	var backdrop := screen.get_node("Backdrop") as ColorRect
-	(
-		assert_vector(backdrop.get_global_rect().size)
-		. override_failure_message("the backdrop never resolved to the viewport's size")
-		. is_equal(viewport_rect.size)
-	)
-
-
-## `accept()` never submits a reset (R1) -- an empty-skills debt can only be
-## answered by arming the reset gesture and confirming it with a second press
-## within its own window, the same commit path `_commit()` gives every other
-## distribution.
-func test_a_debt_with_no_skills_can_only_be_answered_by_a_reset() -> void:
-	var screen := _screen()
-	screen.open_with_debt(_debt_fixture("02_no_skills.json"))
-	var captured: Array = []
-	screen.distribution_ready.connect(func(doc: Dictionary) -> void: captured.append(doc))
-
-	screen.request_reset()
-	assert_bool(screen.is_reset_armed()).is_true()
-	screen.request_reset()
-
-	assert_int(captured.size()).is_equal(1)
-	var doc: Dictionary = captured[0]
-	assert_array(ContractLoader.validate("decay_distribution", doc)).is_empty()
-	assert_bool(bool(doc["reset"])).is_true()
-	(
-		assert_bool(doc.has("distribution"))
-		. override_failure_message("a reset must not carry a distribution as well")
-		. is_false()
-	)
-	(
-		assert_bool(screen.visible)
-		. override_failure_message("the commit left the screen open")
-		. is_false()
-	)
-
-
-func test_reset_arm_disarms_itself_after_the_confirm_window() -> void:
-	var screen := _screen()
-	screen.open_with_debt(_debt_fixture("01_basic.json"))
-
-	screen.request_reset()
-	assert_bool(screen.is_reset_armed()).is_true()
-
-	screen.reset_armed_until_ms = Time.get_ticks_msec() - 1
-	await get_tree().process_frame
-
-	(
-		assert_bool(screen.is_reset_armed())
-		. override_failure_message("reset stayed armed past its own confirm window")
-		. is_false()
-	)
-
-
-## Assigning a share mid-arm is the player changing their mind about the whole-
-## tree reset -- a second press right after must not read as the confirm the
-## player never gave.
-func test_adjusting_an_allocation_disarms_a_pending_reset() -> void:
-	var screen := _screen()
-	screen.open_with_debt(_debt_fixture("01_basic.json"))
-
-	screen.request_reset()
-	assert_bool(screen.is_reset_armed()).is_true()
-	screen.set_allocation("skill:answering-step", 5.0)
-
-	(
-		assert_bool(screen.is_reset_armed())
-		. override_failure_message("assigning a share left the reset armed")
-		. is_false()
-	)
-
-
-func test_accept_refuses_a_distribution_while_reset_is_armed() -> void:
-	var screen := _screen()
-	screen.open_with_debt(_debt_fixture("01_basic.json"))
-	screen.set_allocation("skill:answering-step", 22.0)
-	screen.set_allocation("skill:second-wind", 6.0)
-	assert_bool(screen.can_accept()).is_true()
-
-	screen.request_reset()
-
-	(
-		assert_bool(screen.can_accept())
-		. override_failure_message("accept stayed available while a reset was armed")
-		. is_false()
-	)
-	assert_dict(screen.accept()).is_empty()
-
-
-func test_format_loss_never_renders_a_signed_zero() -> void:
-	assert_str(DecayScreen.format_loss(0.0)).is_equal("0")
-	assert_str(DecayScreen.format_loss(3.0)).is_equal("3")
-	assert_str(DecayScreen.format_loss(2.5)).is_equal("2.5")
-
-
-## The bug the ticket names verbatim: an untouched row must never read "-0.0".
-func test_an_untouched_row_never_shows_a_negative_zero_share() -> void:
-	var screen := _screen()
-	screen.open_with_debt(_debt_fixture("01_basic.json"))
-
-	var row := screen.get_node("Panel/Rows/Row0") as HBoxContainer
-	var share := row.get_node("Share") as Label
-	assert_str(share.text).is_equal("0")
-
-
-## Holding `More` steps once on press, then keeps stepping once the repeat
-## deadline backdates into the past, and stops the instant the button is
-## released -- released state must not keep firing off a stale deadline (R4).
-func test_holding_more_repeats_the_step_past_the_initial_delay() -> void:
-	var screen := _screen()
-	screen.open_with_debt(_debt_fixture("01_basic.json"))
-	var row := screen.get_node("Panel/Rows/Row0") as HBoxContainer
-	var more := row.get_node("More") as Button
-
-	more.button_down.emit()
-	assert_float(screen.allocated_total()).is_equal_approx(1.0, 0.001)
-
-	screen.repeat_next_ms = Time.get_ticks_msec() - 1
-	await get_tree().process_frame
-	assert_float(screen.allocated_total()).is_equal_approx(2.0, 0.001)
-
-	more.button_up.emit()
-	screen.repeat_next_ms = Time.get_ticks_msec() - 1
-	await get_tree().process_frame
-	(
-		assert_float(screen.allocated_total())
-		. override_failure_message("releasing the button did not stop the repeat")
-		. is_equal_approx(2.0, 0.001)
-	)
-
-
-## The same hold, but with the physical shift key down the whole time -- every
-## step it fires, including the first, must move by 5 rather than 1.
-func test_holding_more_with_shift_steps_by_five() -> void:
-	var screen := _screen()
-	screen.open_with_debt(_debt_fixture("01_basic.json"))
-	var row := screen.get_node("Panel/Rows/Row0") as HBoxContainer
-	var more := row.get_node("More") as Button
-
-	Input.parse_input_event(_key_event(KEY_SHIFT, true))
-	Input.flush_buffered_events()
-	more.button_down.emit()
-	more.button_up.emit()
-	Input.parse_input_event(_key_event(KEY_SHIFT, false))
-	Input.flush_buffered_events()
-
-	assert_float(screen.allocated_total()).is_equal_approx(5.0, 0.001)
-
-
-## Up/down move the selection, left/right adjust the selected row's share, and
-## enter accepts only when the sum rule is already satisfied -- pressing it
-## early must neither close the screen nor emit anything (R6).
-func test_keyboard_navigation_selects_and_adjusts_rows() -> void:
-	var screen := _screen()
-	screen.open_with_debt(_debt_fixture("01_basic.json"))
-	var captured: Array = []
-	screen.distribution_ready.connect(func(doc: Dictionary) -> void: captured.append(doc))
-
-	Input.action_press("ui_down")
-	await get_tree().process_frame
-	Input.action_release("ui_down")
-	assert_int(screen.selected_index()).is_equal(1)
-
-	Input.action_press("ui_right")
-	await get_tree().process_frame
-	Input.action_release("ui_right")
-	assert_float(screen.allocated_total()).is_equal_approx(1.0, 0.001)
-
-	Input.action_press("ui_accept")
-	await get_tree().process_frame
-	Input.action_release("ui_accept")
-
-	assert_array(captured).is_empty()
-	(
-		assert_bool(screen.visible)
-		. override_failure_message("accept closed the screen on a sum that did not match the debt")
-		. is_true()
-	)
-
-
-## The offline sandbox is the ordinary configuration, and it has to stay playable
-## with no Python process anywhere near it: no debt, no screen, one warning.
-func test_a_death_with_no_oracle_still_sends_the_player_home() -> void:
+## RFC 0007 B3: the downed panel is where the price of a death is chosen, so no
+## decay screen or rebirth fork opens after one — the body is simply sent home
+## once the beat ends, with no Python process anywhere near it.
+func test_a_death_opens_no_decay_screen_or_rebirth_fork() -> void:
 	_checkpoint().touch(_player)
 	_player.global_position = Vector2(250.0, 0.0)
 
 	_arena.game_over.handle_death(_player)
 	await TestSupport.finish_death(self, _arena)
 
-	assert_int(_arena.decay_client.unconfigured_skips).is_equal(1)
 	assert_vector(_player.global_position).is_equal_approx(
 		_checkpoint().global_position, Vector2.ONE
 	)
-	assert_int(_player.decay_seq).is_equal(0)
-	assert_float(_player.decay_pending).is_equal_approx(0.0, 0.001)
-	assert_array(_player.decay_skills).is_empty()
+	for layer: String in ["DecayLayer", "RebirthLayer"]:
+		(
+			assert_object(_player.get_node_or_null(layer))
+			. override_failure_message("a death still attaches %s" % layer)
+			. is_null()
+		)
 
 
 func test_the_warp_menu_can_send_the_player_to_another_floors_checkpoint() -> void:
@@ -812,20 +539,6 @@ func test_the_warp_menu_can_send_the_player_to_another_floors_checkpoint() -> vo
 	await _retire_floors()
 
 
-## The request shape only, the same split `test_floor_loader.gd` states for the
-## oracle path: an actor id carries a colon, which has to survive into the URL as
-## an escape rather than a second path segment.
-func test_the_decay_urls_escape_the_actor_id() -> void:
-	assert_str(DecayClient.deaths_url("http://oracle/", "world-1", "player:1")).is_equal(
-		"http://oracle/worlds/world-1/actors/player%3A1/deaths"
-	)
-	assert_str(DecayClient.decay_url("http://oracle", "world-1", "player:1")).is_equal(
-		"http://oracle/worlds/world-1/actors/player%3A1/decay"
-	)
-	assert_array(OracleHttp.build_headers("")).is_empty()
-	assert_array(OracleHttp.build_headers("shh")).contains(["X-Isekai-Token: shh"])
-
-
 ## A floor left behind is retired with `queue_free`, so a test that built more
 ## than one has to give the frame that actually runs them — otherwise the whole
 ## subtree survives the suite as orphans. The same trailing await
@@ -841,18 +554,6 @@ func _settle_physics() -> void:
 	for _tick in _SETTLE_PHYSICS_TICKS:
 		await get_tree().physics_frame
 		await get_tree().process_frame
-
-
-func _screen() -> DecayScreen:
-	var screen: DecayScreen = auto_free(DecayScreen.new())
-	add_child(screen)
-	return screen
-
-
-func _debt_fixture(file_name: String) -> Dictionary:
-	return TestSupport.make_floor_doc(
-		"%s/fixtures/decay_debt/valid/%s" % [ContractLoader.contract_dir(), file_name]
-	)
 
 
 func _corpses() -> Array:
@@ -895,15 +596,3 @@ func _menu_for(player: PlayerActor) -> WarpMenu:
 
 func _checkpoint() -> Checkpoint:
 	return _arena.find_child("Checkpoint", true, false) as Checkpoint
-
-
-## A raw physical keydown/keyup fed straight to the `Input` singleton --
-## `DecayScreen` reads `Input.is_key_pressed()` directly for shift, not an
-## action, so a suite driving that has to speak the same physical-key language
-## rather than press an action nothing binds to.
-func _key_event(keycode: Key, is_pressed: bool) -> InputEventKey:
-	var event := InputEventKey.new()
-	event.keycode = keycode
-	event.physical_keycode = keycode
-	event.pressed = is_pressed
-	return event

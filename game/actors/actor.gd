@@ -189,17 +189,23 @@ var last_skill_mana_gate_fail_id := ""
 ## seeded roll (`"<actor>|downed|<n>"`), so a replay draws the same outcomes in the
 ## same order. Authority-only, like `downed_by`.
 var _downed_panel_attempts := 0
-## Ceiling spent on the downed panel since the last meditation, respawn, or
-## rebirth (D-DOWNED, D-MEDITATE, D-DEATH, RFC 0007 B1): the running total
-## `Meditation.try_meditate`, `GameOverFlow._respawn_player_after_death`, and
-## `GameOverFlow.complete_rebirth` all hand back through
-## `_restore_downed_ceiling`. Kept apart from the
+## Ceiling spent on the downed panel since the last meditation or respawn
+## (D-DOWNED, D-MEDITATE, D-DEATH, RFC 0007 B1): the running total
+## `Meditation.try_meditate` and `GameOverFlow._respawn_player_after_death` hand
+## back through `_restore_downed_ceiling`. Kept apart from the
 ## scar's own permanent cut to `hp_max` (`RunState.apply_to_player`) and the
 ## vitals bonus (`PlayerActor.apply_vitals`) so a restore undoes exactly the
 ## panel's own spend and nothing else — the same "independent writer"
 ## discipline `hp_max` already keeps between those two. Authority-only, like
 ## `_downed_panel_attempts` above.
 var _downed_ceiling_spent := 0.0
+## What the death in flight keeps (D-DEATH, RFC 0007 B3): the skill a let go
+## named, or empty for nothing kept. Stamped where the death is chosen and read
+## once the death beat settles it. Authority-only, like the two above.
+var _pending_death_kept_skill_id := ""
+## Whether the death in flight was a let go rather than nothing left, which is
+## all the run's end needs to say why it ended. Authority-only.
+var _pending_death_was_let_go := false
 var _will_bar_fill: StyleBoxFlat = null
 var _mana_bar_fill: StyleBoxFlat = null
 ## The theme's own mana fill, captured once so the flash has something to
@@ -536,7 +542,7 @@ func _on_death() -> void:
 
 
 ## Gives back the ceiling the downed panel spent and zeroes the tracker, so a
-## meditation, respawn, or rebirth undoes that spend alone, never the scar's cut
+## meditation or respawn undoes that spend alone, never the scar's cut
 ## or the vitals bonus. Idempotent: a second call restores nothing.
 func _restore_downed_ceiling() -> void:
 	hp_max += _downed_ceiling_spent
