@@ -1,7 +1,7 @@
 # RFC 0009 — The clock
 
 **Date:** 2026-09-25
-**Status:** draft — awaiting the operator
+**Status:** items 1–5 settled with the operator, 2026-09-25; item 6 taken under delegation, open to override
 **Project:** isekai (異世界)
 **Milestone:** _(filled by `/sprint-buildout`)_
 **Issues:** _(filled by `/sprint-buildout`)_
@@ -89,7 +89,8 @@ Read against `origin/main` at `dd2bce6` on 2026-09-25.
    (`domain/credit.py`), the invention clamps (`skills/clamps.py:37`,
    `add=(-500,500)`), and the balance model (`balance/fight.py:167-190`). Stored
    skills in the ledger carry effects that target it. Changing the unit is one
-   seam across all three and a data migration.
+   seam across all three and a data migration. Under D-WINDOW the `window_ms`
+   targets are removed rather than converted.
 4. **The oracle's balance model has no clock either.** `fight.py` alternates
    rounds (`MAX_ROUNDS=120`, `ENEMY_ATTACK_PERIOD_ROUNDS=3`). With every speed at
    1.0 the new clock is that model; the model only changes units.
@@ -126,7 +127,10 @@ equivalence the first ticket proves before anything is tuned.
 The clock does not stop outside a fight. D-TURN already says hostile movement
 never advances on the wall clock with the mode on, in or out of a fight; out of
 a fight each player decision simply advances the clock by that player's
-interval, which is what lets a left floor refill on ticks rather than seconds.
+interval, which is what lets a left floor refill on ticks rather than seconds. The
+barrier between the two is D-TURN's existing fight-start rule, unchanged; how
+that barrier should really work — visible encounters the player chooses, aggro
+areas a player can walk between — is a later design (#406), not this RFC's.
 
 Speed comes from the spawn and the body this RFC ships, never from the gap:
 deriving it from the attribute gap is D-TEMPO's, in RFC 0005, and this clock is
@@ -144,11 +148,13 @@ A cooldown counts the acting body's own turns: "strike: ready again after one of
 your turns". A faster body cycles its verbs faster in field time, which is what
 makes speed a reward, and slower bodies are braked the same way. The contract
 unit becomes `cooldown_turns` (an integer), converted once from the shipped
-milliseconds by a nominal turn length, and every consumer moves in the same
+milliseconds at 700 ms to the turn, rounded up, and every consumer moves in the same
 change: the Effect targets, `VerbSpec`, `verb_params.tres`, the oracle's
 `VerbModifier`, the invention clamps, the balance model, every fixture, and every
 stored skill whose effect targets a cooldown. Woozy's multiplier applies to turns
-and rounds up.
+and rounds up. Response windows go entirely (D-WINDOW): under D-TURN a dodge,
+block or parry already answers the attack that lands after it, so a window in
+milliseconds has nothing left to measure.
 
 ### Epic III — No wall clock
 
@@ -190,11 +196,12 @@ Every `D-*` below is a **proposal**. None is the contract until a pull request
 touching `ARCHITECTURE.md` carries it and the operator merges that pull request.
 Rewords of standing entries are marked as such.
 
-- **D-CLOCK — One seeded clock, owned by the authority, for the whole run.** Its unit is a fixed integer tick. Every body has a `speed` and a `next_at`; a body that acts is rescheduled at `next_at + BASE_INTERVAL_TICKS / speed`; the body due soonest acts next, ties broken by a seeded order. A player decision resolves first and every hostile action due before that player's next decision lands after it, in clock order, as one beat. The clock runs in and out of a fight; out of a fight each decision advances it by the deciding player's interval.
+- **D-CLOCK — One seeded clock, owned by the authority, for the whole run.** Its unit is a fixed integer tick. Every body has a `speed` and a `next_at`; a body that acts is rescheduled at `next_at + BASE_INTERVAL_TICKS / speed`; the body due soonest acts next, ties broken by a seeded order. A player decision resolves first and every hostile action due before that player's next decision lands after it, in clock order, as one beat. The clock runs in and out of a fight; out of a fight each decision advances it by the deciding player's interval. D-TURN's fight-start rule remains the barrier between the two.
 - **D-SPEED — Speed comes from the spawn, and is 1.0 for everything this RFC ships.** The clock is proven equivalent to today's one-action-per-rotation turn at uniform speed before anything is tuned. Deriving speed from the attribute gap is D-TEMPO's (RFC 0005, draft) and is not built here.
 - **D-PACE — Time is paced relative to the fastest thing on the field.** The beat between two player decisions plays at a pace normalised to the fastest body present, and the turn strip reads in those terms. The clock's unit never changes with who is present.
-- **D-COOLDOWN — A cooldown counts the acting body's own turns.** The contract unit is `cooldown_turns`, an integer, converted once from the shipped `cooldown_ms` by a nominal turn length. This closes D-TURN's open item on how cooldowns count in turns.
-- **D-WALL — No gameplay decision reads the wall clock.** Cooldowns, breaks, windows, stagger, backlash, floor refill, deadlines and motif windows count clock ticks or own turns. Presentation may read wall time and says so where it does. A run is a pure function of its seed, and the replay harness gates it in CI.
+- **D-COOLDOWN — A cooldown counts the acting body's own turns.** The contract unit is `cooldown_turns`, an integer, converted once from the shipped `cooldown_ms` at 700 ms to the turn, rounded up (strike 1400 → 2, dodge 350 → 1); a nonzero delta converts to at least one turn in its direction. This closes D-TURN's open item on how cooldowns count in turns.
+- **D-WALL — No gameplay decision reads the wall clock.** Cooldowns, breaks, stagger, backlash, floor refill, deadlines and motif windows count clock ticks or own turns; a motif's `window_ms` becomes `window_ticks` in the contract. Presentation may read wall time and says so where it does. A run is a pure function of its seed, and the replay harness gates it in CI.
+- **D-WINDOW — Response windows are gone.** `window_ms` is removed as a `VerbSpec` field and as an Effect target. A dodge, block or parry answers the attacks that land after it in the same beat, as D-TURN already has it, and the block-to-parry conversion becomes a turn rule that keeps today's turn-based outcome. Stored skill effects that target a window are removed by migration; a skill left with no effect is removed from the ledger, and each removal is logged.
 - **D-GROUP — A horde acts as groups.** Hostiles of one archetype in one speed band share one clock entry and act together in the beat; the turn strip shows the next entries, groups as a count, and no internal numbers.
 - **D-TURN — Combat pauses at the decision.** *Rewords the standing D-TURN.* The turn clock is D-CLOCK, not a layer over a real-time simulation; the sentence keeping `--realtime` for harnesses is deleted; the open item on cooldowns is closed by D-COOLDOWN. The decision-then-waiting-attacks order and explicit target selection's open status are unchanged.
 - **D-BACKLASH — Losing control is a backlash the model invents.** *Rewords the standing D-BACKLASH.* "A bounded number of turns, or their equivalent in real time" becomes "a bounded number of the body's own turns"; the wall-clock fallback is removed.
@@ -204,57 +211,54 @@ Rewords of standing entries are marked as such.
 - **D-LLM — One model, recorded in tests.** Unchanged. If any prompt renders the Effect target list, its fixtures re-record against the new target names.
 - **D-MOVE — Momentum-based movement.** Unchanged. Velocity and friction animate a step between decisions; they never decide when anything happens.
 
-### Open for the operator before buildout
+### Settled with the operator — 2026-09-25
 
-1. **Windows.** `window_ms` (dodge i-frames, parry) is also an Effect target.
-   Under D-TURN a block already lasts one response and dodge and parry resolve
-   against the attack that lands after them. Recommendation: convert it in S1
-   alongside cooldowns to `window_ticks`, meaning how far along the clock a
-   response covers, so a dodge can cover a fast hostile's second strike in the
-   same beat. The alternative is deleting it as a target and migrating the
-   skills that touch it.
-2. **The nominal turn length for conversion.** Shipped values include strike
-   `cooldown_ms=1400` and dodge `350`. Recommendation: 700 ms per turn, rounded
-   up, minimum zero for a verb shipped at zero — strike becomes 2 turns, dodge
-   1 — with every verb's converted value listed in S1's pull request before it
-   merges.
-3. **One clock outside a fight.** Recommended above (D-CLOCK). RFC 0005's D-TEMPO
-   says "out of combat there is no clock at all"; this RFC would reword that when
-   0005 is revised. The alternative keeps refill and deadlines on a separate
-   exploration counter and needs a clean handover at the fight boundary, which is
-   where #345's trouble lived.
-4. **The reading of "relative to the fastest".** This RFC reads it as pacing and
-   display (D-PACE), with a fixed unit underneath, for the reason given in
-   Epic I. If the operator meant the unit itself, D-CLOCK changes and every
-   duration rescales on a death.
-5. **RFC 0005.** This RFC takes D-TURN's clock and builds the substrate D-TEMPO
-   needs; it does not take D-TEMPO, D-GATE, D-POOL or anything else from 0005.
-   0005's B2 (`_prepare_attacks` reads the gap) becomes "derive `speed` from the
-   gap" when 0005 is revised.
-6. **Motif windows.** A motif's `window_ms` (`contract/schema/motif.json`,
-   `contract/motifs/shipped.json`) is a contract field separate from the verb
-   Effect targets S1 converts, and both B3's game-side trim
-   (`effect_interpreter.gd:158`) and the oracle's motif matching read it.
-   Recommendation: convert it to ticks in S1 as well, with the shipped motifs
-   and any stored motif documents migrated, so the authority and the oracle
-   count a motif window in the same unit. The alternative leaves it in
-   milliseconds of event time on the oracle and has B3 convert on read, which is
-   two units for one field.
+1. **Windows are dropped.** The operator: "Do whatever makes sense for the game.
+   I think dropping it is the right call." D-WINDOW removes `window_ms` rather
+   than converting it.
+2. **700 ms to the turn, rounded up.** The operator: "I think your conversion
+   rate makes sense." Written into D-COOLDOWN.
+3. **One clock outside fights, with a clear barrier.** The operator: "Yes, one
+   clock outside of fights but I think that also necessitates a clear barrier
+   between combat and non-combat", in the spirit of recent Pokémon games
+   (visible hostiles, chosen encounters) and Toontown (walking between enemies
+   without pulling aggro), and "probably too much for this particular RFC".
+   This RFC keeps D-TURN's fight-start rule as the barrier; the design is filed
+   as #406. RFC 0005's "out of combat there is no clock at all" is reworded when
+   0005 is revised.
+4. **"Relative to the fastest" is pacing.** The operator: "I think you got the
+   reading correct. The pace is determined by whoever is fastest." D-PACE
+   stands.
+5. **RFC 0005.** The operator: "That seems fine." This RFC builds the substrate
+   and takes nothing else from 0005.
+
+Taken without an operator answer, under item 1's "do whatever makes sense for
+the game", and open to the operator's override before buildout:
+
+6. **Motif windows convert to ticks.** A motif's `window_ms`
+   (`contract/schema/motif.json`, `contract/motifs/shipped.json`) is a separate
+   contract field that both B3's game-side trim (`effect_interpreter.gd:158`)
+   and the oracle's motif matching read. It becomes `window_ticks` in S1, with
+   the shipped motifs and any stored motif documents migrated, so the authority
+   and the oracle count a motif window in one unit. Unlike a response window it
+   still measures something on the clock: how close together a body's actions
+   must fall to count as one figure.
 
 ## Tickets
 
-### S1 — Contract: cooldowns and windows in turns
+### S1 — Contract: cooldowns in turns, response windows dropped
 
 - **Epic:** II
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** none
-- **Context:** Replace `verb.<verb>.cooldown_ms` with `verb.<verb>.cooldown_turns` (integer, minimum 0) in the Effect target enumeration (`contract/schema/common.json:149-161`), and `window_ms` with `window_ticks` if the operator takes open item 1. Convert every fixture under `contract/fixtures/` and re-sync `game/contract/` (`scripts/sync-game-contract.sh`). Add an alembic data migration that rewrites every stored skill effect targeting a cooldown or window, converting `add` values by the nominal turn length and leaving `mul` values unchanged. The oracle and game consumers move in A1 and B2; this ticket lands the contract, the fixtures and the migration, and both sides keep validating.
-- **Scope:** D-COOLDOWN, D-LLM
+- **Context:** Replace `verb.<verb>.cooldown_ms` with `verb.<verb>.cooldown_turns` (integer, minimum 0) in the Effect target enumeration (`contract/schema/common.json:149-161`), remove every `verb.<verb>.window_ms` target (D-WINDOW), and replace a motif's `window_ms` with `window_ticks` in `contract/schema/motif.json` and `contract/motifs/shipped.json`. Convert every fixture under `contract/fixtures/` and re-sync `game/contract/` (`scripts/sync-game-contract.sh`). Add an alembic data migration that converts every stored skill effect targeting a cooldown (700 ms to the turn, rounded up; `mul` unchanged; a nonzero `add` becomes at least one turn in its direction), removes every stored effect targeting a window, removes and logs any skill left with no effect, and converts stored motif windows to ticks. The oracle and game consumers move in A1 and B2; this ticket lands the contract, the fixtures and the migration, and both sides keep validating.
+- **Scope:** D-COOLDOWN, D-WINDOW, D-WALL, D-LLM
 - **Acceptance:**
   - No schema or fixture under `contract/` mentions `cooldown_ms`; every Effect fixture that targeted it targets `cooldown_turns` with the converted value, and the drift test between the schema and both implementations passes.
-  - The pull request lists every shipped verb's `cooldown_ms` and its converted `cooldown_turns`, using the nominal turn length the operator settled.
-  - The alembic migration converts a seeded ledger containing a cooldown-targeting skill and is reversible; `uv run alembic heads` prints one head.
+  - The pull request lists every shipped verb's `cooldown_ms` and its converted `cooldown_turns`, at 700 ms to the turn, rounded up, and every shipped motif's converted `window_ticks`.
+  - No schema, fixture or shipped motif mentions `window_ms`.
+  - The alembic migration converts a seeded ledger containing a cooldown-targeting skill, drops a window-targeting effect, removes and logs a skill left with no effect, and is reversible; `uv run alembic heads` prints one head.
   - `scripts/ci-local.sh` is green.
 
 ### A1 — Oracle: the oracle counts turns
@@ -291,12 +295,13 @@ Rewords of standing entries are marked as such.
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** S1, B1
-- **Context:** `VerbSpec.cooldown_ms` becomes `cooldown_turns` (`game/resources/verb_spec.gd`, converted values in `verb_params.tres`). The verb gate (`verb_controller.gd:480,561,614`) records the body's own turn count when a verb fires and refuses it until that many of the body's own turns have passed, read from the clock, never `Time.get_ticks_msec()`. The enemy-internal `resolve_turn` bypass (`:222-228`) goes, since hostiles now obey the same gate on their own turns. The block-to-parry conversion (`parry_window_ms()` and `is_parrying()` at `:468-476`, the `block_press_time_ms` stamp at `:639`) reads the clock too. Woozy multiplies turns and rounds up (`:368-371`). `EffectInterpreter.FIELDS`/`INT_FIELDS` (`effect_interpreter.gd:51-52`) follow the new target names. `dodge_bot.gd:171` stops converting cooldowns to physics frames.
-- **Scope:** D-COOLDOWN, D-CLOCK
+- **Context:** `VerbSpec.cooldown_ms` becomes `cooldown_turns` (`game/resources/verb_spec.gd`, converted values in `verb_params.tres`). The verb gate (`verb_controller.gd:480,561,614`) records the body's own turn count when a verb fires and refuses it until that many of the body's own turns have passed, read from the clock, never `Time.get_ticks_msec()`. The enemy-internal `resolve_turn` bypass (`:222-228`) goes, since hostiles now obey the same gate on their own turns. `window_ms` leaves `VerbSpec` (D-WINDOW), and the block-to-parry conversion (`parry_window_ms()` and `is_parrying()` at `:468-476`, the `block_press_time_ms` stamp at `:639`) becomes a turn rule: the plan measures what today's turn-based play yields for a block answering a telegraphed attack and states that outcome as the rule. Woozy multiplies turns and rounds up (`:368-371`). `EffectInterpreter.FIELDS`/`INT_FIELDS` (`effect_interpreter.gd:51-52`) follow the new target names. `dodge_bot.gd:171` stops converting cooldowns to physics frames.
+- **Scope:** D-COOLDOWN, D-WINDOW, D-CLOCK
 - **Acceptance:**
   - A strike with `cooldown_turns = 2` is refused on the body's next turn and accepted on the one after, whatever the frame rate, shown under `--fixed-fps 30` and without it.
   - A body at speed 2.0 gets its strike back in half the field ticks of a body at 1.0.
   - A skill that modifies a cooldown through the Effect grammar changes the turn count, with a test.
+  - `test_parry_window.gd` and `test_dodge_iframes.gd` assert the turn rules instead of millisecond windows, and a block answering a telegraphed attack produces the same outcome it does in today's turn-based play.
   - `test_verb_authority_and_events.gd` no longer stamps `Time.get_ticks_msec()`; `git grep -n cooldown_ms game/` returns nothing outside generated contract copies.
 
 ### B3 — Game: no wall clock in gameplay
@@ -305,7 +310,7 @@ Rewords of standing entries are marked as such.
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** B1
-- **Context:** Move every gameplay-deciding wall-clock read and frame-delta accumulator onto the clock: the observe/deceive attention deadline (`actor.gd:355,360`), social breaks (`actor.gd:378,398`), dodge i-frames and stagger (`guarded_body.gd:31-37,67-71`), the backlash fallback (`backlash_remap.gd:46-51,124-140`, keeping `duration_turns` and deleting `active_backlash_until_ms`), floor refill (`floor_state.gd:161-163`), the level-up listening deadline (`run_level_up.gd:326`), the death delay (`game_over_flow.gd:209`), motif window trimming (`effect_interpreter.gd:158`), and the hostile telegraph state machine (`enemy_square.gd:27-28,61-68`). Presentation files keep wall time with a one-line comment saying so. Add a test clock that suites drive instead of waiting, and a guard test that fails when a file outside a named presentation allowlist calls `Time.get_ticks_msec()` or `Time.get_ticks_usec()`.
+- **Context:** Move every gameplay-deciding wall-clock read and frame-delta accumulator onto the clock: the observe/deceive attention deadline (`actor.gd:355,360`), social breaks (`actor.gd:378,398`), stagger (`guarded_body.gd:31-37,67-71`; its dodge i-frames go with D-WINDOW), the backlash fallback (`backlash_remap.gd:46-51,124-140`, keeping `duration_turns` and deleting `active_backlash_until_ms`), floor refill (`floor_state.gd:161-163`), the level-up listening deadline (`run_level_up.gd:326`), the death delay (`game_over_flow.gd:209`), motif window trimming (`effect_interpreter.gd:158`), and the hostile telegraph state machine (`enemy_square.gd:27-28,61-68`). Presentation files keep wall time with a one-line comment saying so. Add a test clock that suites drive instead of waiting, and a guard test that fails when a file outside a named presentation allowlist calls `Time.get_ticks_msec()` or `Time.get_ticks_usec()`.
 - **Scope:** D-WALL, D-BACKLASH, D-ASCENT
 - **Acceptance:**
   - The guard test passes on the tree and fails when a gameplay file adds a wall-clock read.
@@ -346,8 +351,8 @@ Rewords of standing entries are marked as such.
 - **Wave:** 4
 - **Sprint:** 4
 - **Depends on:** A1, B4, B5
-- **Context:** Add D-CLOCK, D-SPEED, D-PACE, D-COOLDOWN, D-WALL and D-GROUP to ARCHITECTURE.md under the concerns they belong to, apply the D-TURN, D-BACKLASH and D-ASCENT rewords, and note D-ORDER, D-SIM, D-LLM and D-MOVE as unchanged. Record in RFC 0005 that its D-TEMPO now derives `speed` on D-CLOCK. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
-- **Scope:** D-CLOCK, D-SPEED, D-PACE, D-COOLDOWN, D-WALL, D-GROUP, D-TURN, D-BACKLASH, D-ASCENT
+- **Context:** Add D-CLOCK, D-SPEED, D-PACE, D-COOLDOWN, D-WINDOW, D-WALL and D-GROUP to ARCHITECTURE.md under the concerns they belong to, apply the D-TURN, D-BACKLASH and D-ASCENT rewords, and note D-ORDER, D-SIM, D-LLM and D-MOVE as unchanged. Record in RFC 0005 that its D-TEMPO now derives `speed` on D-CLOCK. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
+- **Scope:** D-CLOCK, D-SPEED, D-PACE, D-COOLDOWN, D-WINDOW, D-WALL, D-GROUP, D-TURN, D-BACKLASH, D-ASCENT
 - **Acceptance:**
   - Each new `D-*` appears in ARCHITECTURE.md with a link to this RFC's resolved decisions, and each reword is marked as one.
   - D-ORDER, D-SIM, D-LLM and D-MOVE are cited as unchanged and their text is not edited.
