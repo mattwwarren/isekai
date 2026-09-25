@@ -3,8 +3,8 @@
 **Date:** 2026-09-24
 **Status:** draft
 **Project:** isekai (異世界)
-**Milestone:** _(filled by `/sprint-buildout`)_
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** [v0.5.0 — The record and the false bottom](https://github.com/mattwwarren/isekai/milestone/5)
+**Issues:** #384–#397
 
 ## Summary
 
@@ -463,4 +463,7 @@ Open after the code audit, for the operator before buildout:
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: Epics #384 (I), #385 (II), #386 (III), #387 (IV). Tickets S1 #388, S2
+#389, A1 #390, A2 #391, A3 #392, A4 #393, B1 #394, B2 #395, B3 #396, C1 #397.
+Pulled in: #346, #345, #339, #224, #269. Milestone:
+https://github.com/mattwwarren/isekai/milestone/5
