@@ -121,8 +121,12 @@ func refresh() -> void:
 	var skill_available := player.can_sacrifice_skill(_selected_skill_id)
 	var scar_available := player.can_sacrifice_scar()
 	_status.text = (
-		"DOWNED  •  ceiling %d  •  paying with %s"
-		% [roundi(player.hp_max), _entry_label(_selected_entry())]
+		"DOWNED  •  ceiling %d  •  paying with %s  •  %s"
+		% [
+			roundi(player.hp_max),
+			_entry_label(_selected_entry()),
+			_break_odds_label(params),
+		]
 	)
 	for index: int in DownedResolver.OPTIONS.size():
 		var option: String = DownedResolver.OPTIONS[index]
@@ -285,6 +289,16 @@ func _chance_label(option: String) -> String:
 		"%d%%"
 		% roundi(DownedResolver.chance_for(option, player.downed_panel_params, ordinal) * 100.0)
 	)
+
+
+## The odds a downing's own will cost would resolve to if it ever emptied
+## this body's will (D-RATCHET, #376), shown beside every paid option's own
+## odds since the panel is the one place all of a downed body's odds live.
+## Hijack's share comes straight off the tunable; death is whatever share of
+## the roll is left.
+func _break_odds_label(params: DownedPanelParams) -> String:
+	var hijack_pct := roundi(DownedResolver.hijack_chance_for(params) * 100.0)
+	return "will break: %d%% death / %d%% hijack" % [100 - hijack_pct, hijack_pct]
 
 
 func _entry_label(entry: String) -> String:

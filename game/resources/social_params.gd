@@ -66,3 +66,26 @@ static func standing_break_duration_ms(state: String, params: SocialParams) -> i
 			return params.follow_duration_ms
 		_:
 			return 0
+
+
+## The duration for any of the five break states, unlike
+## `standing_break_duration_ms` above, which deliberately covers only yield
+## and follow for the standing badge. Needed by a downing-cost hijack
+## (D-RATCHET, #376), which has no verb call site to read a
+## `social_params.<state>_duration_ms` field directly the way every existing
+## `enter_break_state` call does. Extract shares flee's duration -- it is the
+## same exit, taken by a square that had something to give up on the way out
+## -- matching `VerbController._break_into_flight`'s own reuse of
+## flee_duration_ms for both states.
+static func duration_ms_for(state: String, params: SocialParams) -> int:
+	match state:
+		YIELD_STATE:
+			return params.yield_duration_ms
+		FLEE_STATE, EXTRACT_STATE:
+			return params.flee_duration_ms
+		BETRAY_STATE:
+			return params.betray_duration_ms
+		FOLLOW_STATE:
+			return params.follow_duration_ms
+		_:
+			return 0

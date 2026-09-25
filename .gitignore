@@ -45,4 +45,6 @@ wiki/private/
 .claude/settings.local.json
 .claude/cw-context.json
 .claude/cw-context.json.lock
+.claude/review-verdict.md
+.claude/review-verdict.json
 CLAUDE.local.md

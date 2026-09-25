@@ -271,6 +271,12 @@ func test_answering_with_no_open_call_out_is_a_no_op() -> void:
 ## call-out is open.
 func test_keyboard_panel_and_touch_answer_through_the_same_request() -> void:
 	var a := _called_out_ally()
+	# This loop downs `a` again for each surface with no will recovery between
+	# them, which is orthogonal to what is under test here (D-RATCHET, #376) --
+	# zeroed so the downing-cost will roll never fires and steals a later
+	# surface's call-out.
+	a.downed_panel_params.downing_will_cost_base = 0.0
+	a.downed_panel_params.downing_will_cost_step = 0.0
 	var b: PlayerActor = _arena.actor_for_id("player:b")
 	var c: PlayerActor = _arena.actor_for_id("player:c")
 	var turns := _arena.turn_controller

@@ -65,3 +65,25 @@ extends Resource
 ## The lowest struggle_chance the ratchet can fall to, however many downings
 ## this run holds. Tune at hardening.
 @export var ratchet_floor: float = 0.1
+
+## The will a downing's own cost takes off, no verb involved (D-RATCHET, RFC
+## 0007 settle-on-review 6, #376). Rises by downing_will_cost_step per
+## downing past the first, never past downing_will_cost_cap. Tune at
+## hardening.
+@export var downing_will_cost_base: float = 20.0
+@export var downing_will_cost_step: float = 15.0
+@export var downing_will_cost_cap: float = 80.0
+
+## Once a downing's own cost empties will, the odds it hijacks the body
+## instead of killing it (D-RATCHET). Tune at hardening.
+@export var downing_break_hijack_chance: float = 0.5
+
+## Which D-SOCIAL break state a downing-cost hijack enters, since the downing
+## cost has no verb of its own to pick one -- settled A1 -> ALT-b, #376. Tune
+## at hardening.
+@export var downing_break_hijack_state: String = SocialParams.FOLLOW_STATE
+
+## What a hijacked body stands back up with, the same convention
+## struggle_stand_hp/call_out_stand_hp already set (settled P2, #376). Tune
+## at hardening.
+@export var hijack_stand_hp: float = 10.0
