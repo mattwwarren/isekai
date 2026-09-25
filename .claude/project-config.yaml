@@ -27,3 +27,11 @@ sprint_buildout:
     labels: [enhancement]
     footer_pattern: "Part of RFC {rfc_num} Wave {wave} (Sprint {sprint})"
     footer_epic_clause: ", Epic #{epic}"
+
+pr:
+  # Private free-plan repo: no branch protection or required status checks,
+  # so `gh pr merge --auto` would merge the instant the PR is mergeable,
+  # before CI has even run. The operator merges every PR here (CLAUDE.md
+  # "Merge gate"; ship-it.md Step 4) — auto-dev-finalize's automerge arm
+  # must never fire.
+  auto_merge: false
