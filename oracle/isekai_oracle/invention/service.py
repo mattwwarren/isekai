@@ -508,6 +508,9 @@ def _judge(
     bookkeeping: a third-generation skill is allowed to be stronger than a
     first-generation one, and this is the only place that permission is granted.
     """
+    # An untaught skill omits ``taught_by`` rather than naming it null: the
+    # schema has no null branch for it, and neither does the model.
+    teacher = {} if taught_by is None else {"taught_by": taught_by}
     try:
         document = parse_skill_document(
             raw,
@@ -515,7 +518,7 @@ def _judge(
                 motif_id=crossing.motif_id,
                 event_ids=list(crossing.event_ids),
                 prompt_hash=prompt_hash,
-                taught_by=taught_by,
+                **teacher,
             ),
             lineage=lineage,
         )
