@@ -75,6 +75,7 @@ func test_a_players_every_option_spends_and_emits_a_contract_valid_frame() -> vo
 	# #376) -- zeroed so the downing-cost will roll never fires and steals a
 	# later iteration's panel.
 	params.downing_will_cost_base = 0.0
+	params.downing_will_cost_step = 0.0
 	for option: String in DownedResolver.OPTIONS:
 		if option == DownedResolver.LET_GO:
 			continue

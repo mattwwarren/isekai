@@ -136,6 +136,8 @@ func test_a_downing_lowers_will_by_the_configured_amount() -> void:
 
 func test_a_bodys_second_downing_costs_more_will_than_its_first() -> void:
 	var params := _player.downed_panel_params
+	_player.will_max = 1000.0
+	_player.will = _player.will_max
 	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 	var first_delta := _player.will_max - _player.will
 	var will_before_second := _player.will
@@ -160,6 +162,7 @@ func test_a_will_broken_downing_still_reports_the_downed_frame() -> void:
 	var params := _player.downed_panel_params
 	params.downing_break_hijack_chance = 1.0
 	params.downing_will_cost_base = _player.will_max
+	params.downing_will_cost_cap = _player.will_max
 
 	_player.hp_max = _ROOMY_CEILING
 	_player.hp = _ROOMY_CEILING

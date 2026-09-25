@@ -276,6 +276,7 @@ func test_keyboard_panel_and_touch_answer_through_the_same_request() -> void:
 	# zeroed so the downing-cost will roll never fires and steals a later
 	# surface's call-out.
 	a.downed_panel_params.downing_will_cost_base = 0.0
+	a.downed_panel_params.downing_will_cost_step = 0.0
 	var b: PlayerActor = _arena.actor_for_id("player:b")
 	var c: PlayerActor = _arena.actor_for_id("player:c")
 	var turns := _arena.turn_controller
