@@ -3,6 +3,8 @@ extends GdUnitTestSuite
 # The game side must reach the same verdict as the oracle on every golden
 # fixture; CI diffs the two pass/fail matrices (RFC 0001, Epic I).
 
+const MINIBOSS_KEYS := ["name", "will_max", "motif_id"]
+
 
 func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
@@ -356,6 +358,152 @@ func test_the_death_frame_did_not_grow_a_panel_option() -> void:
 	)
 
 
+## Floor five's bravest (D-BRAVEST, RFC 0008 S1): a miniboss event may carry a
+## name, a will pool and the shipped motif its rite is invented from. Named
+## beside the floor sweep for the calm fixtures' reason — the sweep counts
+## files, and only a named test says the three keys survived validation intact.
+func test_floor_fives_bravest_is_accepted_with_its_fields_intact() -> void:
+	var doc: Dictionary = _load_doc(_floor_fixture_path("05_miniboss_bravest.json"))
+
+	var errors: Array = ContractLoader.validate("floor", doc)
+
+	(
+		assert_array(errors)
+		. override_failure_message("floor five's bravest should be accepted, got %s" % str(errors))
+		. is_empty()
+	)
+	var event: Dictionary = doc["events"][0]
+	assert_str(str(event["kind"])).is_equal("miniboss")
+	assert_str(str(event["name"])).is_equal("Halbrec")
+	assert_int(int(event["will_max"])).is_equal(90)
+	assert_str(str(event["motif_id"])).is_equal("dodge_burst")
+
+
+## The three miniboss keys belong to `kind: miniboss` and nothing else, and the
+## refusal names the key rather than failing on some other ground.
+func test_a_miniboss_field_on_another_kind_is_refused_naming_the_key() -> void:
+	for key in MINIBOSS_KEYS:
+		var doc := _floor_five_with_a_bare_event()
+		var event: Dictionary = doc["events"][0]
+		event["kind"] = "shop"
+		event[key] = _bravest_event()[key]
+
+		var errors: Array = ContractLoader.validate("floor", doc)
+
+		var expected := "floor.events[0]: %s rides only a miniboss event" % key
+		(
+			assert_array(errors)
+			. override_failure_message("%s: expected [%s], got %s" % [key, expected, str(errors)])
+			. is_equal([expected])
+		)
+
+
+## Optional, never null — omission is the only way to say a miniboss has none.
+func test_a_miniboss_field_is_optional_and_never_null() -> void:
+	var bare := _floor_five_with_a_bare_event()
+	assert_array(ContractLoader.validate("floor", bare)).is_empty()
+
+	for key in MINIBOSS_KEYS:
+		var doc: Dictionary = _load_doc(_floor_fixture_path("05_miniboss_bravest.json"))
+		doc["events"][0][key] = null
+
+		var errors: Array = ContractLoader.validate("floor", doc)
+
+		(
+			assert_array(errors)
+			. override_failure_message("%s: an explicit null should be rejected" % key)
+			. is_not_empty()
+		)
+
+
+## A boss entry may carry its own name (D-TAUNT, RFC 0008 S1), optional, never
+## null, and bounded the way a persona's name is.
+func test_a_boss_entry_carrying_its_name_is_accepted() -> void:
+	var doc: Dictionary = _load_doc(_floor_fixture_path("02_deeper_floor.json"))
+
+	assert_array(ContractLoader.validate("floor", doc)).is_empty()
+	assert_str(str(doc["boss"]["name"])).is_equal("Ossery")
+
+	doc["boss"]["name"] = null
+	(
+		assert_array(ContractLoader.validate("floor", doc))
+		. override_failure_message("an explicit null boss name should be rejected")
+		. contains(["floor.boss.name: expected a non-empty string"])
+	)
+
+	doc["boss"]["name"] = "N".repeat(ContractLoader.PERSONA_NAME_MAX_LEN + 1)
+	assert_array(ContractLoader.validate("floor", doc)).is_equal(
+		["floor.boss.name: longer than 40 characters"]
+	)
+
+
+## A hello may carry the taunts fired for the bodies it names (D-TAUNT, RFC 0008
+## S1); a hello without the key is the ordinary one, as before.
+func test_the_hello_fixtures_with_and_without_taunts_are_accepted() -> void:
+	_assert_named_fixtures(
+		"valid", ["01_hello.json", "19_hello_with_actors.json", "41_hello_with_taunts.json"], true
+	)
+
+
+## Each taunt is held to its own grammar, and the refusal names the key.
+func test_a_taunt_breaking_its_grammar_is_refused_naming_the_key() -> void:
+	var cases := {
+		"boss_name": ["", "link_message.payload.taunts[0].boss_name: expected a non-empty string"],
+		"floor": [-1, "link_message.payload.taunts[0].floor: below 0.0"],
+		"text":
+		[
+			"x".repeat(ContractLoader.PERSONA_TEXT_MAX_LEN + 1),
+			"link_message.payload.taunts[0].text: longer than 400 characters"
+		],
+	}
+	for key: String in cases:
+		var doc: Dictionary = _load_doc(
+			"%s/fixtures/link_message/valid/41_hello_with_taunts.json" % ContractLoader.contract_dir()
+		)
+		doc["payload"]["taunts"][0][key] = cases[key][0]
+
+		var errors: Array = ContractLoader.validate("link_message", doc)
+
+		(
+			assert_array(errors)
+			. override_failure_message(
+				"%s: expected [%s], got %s" % [key, cases[key][1], str(errors)]
+			)
+			. is_equal([cases[key][1]])
+		)
+
+
+## A body walked back up and ended its run alive (D-RETURN, RFC 0008 S1): the
+## return frame with and without the sending process's epoch (#335).
+func test_the_returned_fixtures_are_accepted() -> void:
+	_assert_named_fixtures("valid", ["42_returned.json", "43_returned_with_epoch.json"], true)
+
+
+## The other side of the same field: an empty epoch, and an explicit null.
+func test_the_returned_fixtures_breaking_the_epoch_grammar_are_rejected() -> void:
+	_assert_named_fixtures(
+		"invalid",
+		["43_returned_epoch_empty_string.json", "44_returned_epoch_null.json"],
+		false
+	)
+
+
+## Registered as a bare doc type too, the way `death` is, so a future sender
+## can validate its payload on the way in.
+func test_a_returned_payload_validates_as_its_own_doc_type() -> void:
+	var doc: Dictionary = _load_doc(
+		"%s/fixtures/link_message/valid/43_returned_with_epoch.json" % ContractLoader.contract_dir()
+	)
+
+	assert_array(ContractLoader.validate(ContractLinkChecks.TYPE_RETURNED, doc["payload"])).is_empty()
+
+
+## A bravest's death is worth reporting (D-BRAVEST, RFC 0008 S1): the ordinary
+## death frame, with a body that carries no persona.
+func test_a_death_whose_actor_is_a_miniboss_is_accepted() -> void:
+	_assert_named_fixtures("valid", ["44_death_miniboss_actor.json"], true)
+
+
 ## _validate_red's rejection branches (D-RED) have no coverage anywhere else:
 ## the fixture sweep above only ever feeds it well-formed `red` objects.
 ## Mutating a captured valid one keeps each case sparse and targeted instead
@@ -402,7 +550,7 @@ func test_red_deficit_pct_above_max_is_rejected() -> void:
 	)
 
 
-## The consolidated definition (#278) must still produce the same 12 values in
+## The consolidated definition (#278) must still produce the same 13 values in
 ## the same order — a pin against a future typo in a TYPE_* constant, or a
 ## future reviewer re-introducing a raw literal at a dispatch site.
 func test_link_message_types_are_defined_once() -> void:
@@ -422,10 +570,12 @@ func test_link_message_types_are_defined_once() -> void:
 				ContractLinkChecks.TYPE_OFFER_CHOICE,
 				ContractLinkChecks.TYPE_DOWNED,
 				ContractLinkChecks.TYPE_PANEL_RESOLVED,
+				ContractLinkChecks.TYPE_RETURNED,
 			]
 		)
 	)
 	assert_str(ContractLinkChecks.TYPE_DEATH).is_equal("death")
+	assert_str(ContractLinkChecks.TYPE_RETURNED).is_equal("returned")
 	assert_str(ContractLinkChecks.TYPE_DOWNED).is_equal("downed")
 	assert_str(ContractLinkChecks.TYPE_PANEL_RESOLVED).is_equal("panel_resolved")
 	assert_str(ContractLinkChecks.TYPE_MEDITATE).is_equal("meditate")
@@ -520,9 +670,10 @@ func test_enums_mirror_the_schema() -> void:
 
 
 ## Judges `link_message` fixtures named one by one, where the sweep above globs
-## a whole directory. Every named test in this file is a link_message one, so
-## the doc type is fixed rather than taken as an argument; a second doc type
-## needing names is what would earn the parameter.
+## a whole directory. Every fixture-list test in this file is a link_message
+## one — the floor tests each load a single document to edit — so the doc type
+## is fixed rather than taken as an argument; a second doc type needing lists
+## of names is what would earn the parameter.
 func _assert_named_fixtures(kind: String, file_names: Array, expect_valid: bool) -> void:
 	for file_name in file_names:
 		var path := (
@@ -599,6 +750,24 @@ func _load_doc(path: String) -> Dictionary:
 	if not parsed is Dictionary:
 		return {}
 	return parsed
+
+
+func _floor_fixture_path(file_name: String) -> String:
+	return "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
+
+
+func _bravest_event() -> Dictionary:
+	var doc: Dictionary = _load_doc(_floor_fixture_path("05_miniboss_bravest.json"))
+	return doc["events"][0]
+
+
+## Floor five's document with its miniboss event stripped of the three optional
+## keys, so a case can put back exactly the one it is about.
+func _floor_five_with_a_bare_event() -> Dictionary:
+	var doc: Dictionary = _load_doc(_floor_fixture_path("05_miniboss_bravest.json"))
+	for key in MINIBOSS_KEYS:
+		(doc["events"][0] as Dictionary).erase(key)
+	return doc
 
 
 ## The three frames one downed state produces: downed, the panel resolution,
