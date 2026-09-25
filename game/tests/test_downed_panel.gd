@@ -70,6 +70,11 @@ func test_the_panel_offers_the_contracts_options_in_its_order() -> void:
 func test_a_players_every_option_spends_and_emits_a_contract_valid_frame() -> void:
 	assert_str(_player.persona_id).is_empty()
 	var params := _player.downed_panel_params
+	# This loop downs the same body four times in a row with no will recovery
+	# between them, which is orthogonal to what is under test here (D-RATCHET,
+	# #376) -- zeroed so the downing-cost will roll never fires and steals a
+	# later iteration's panel.
+	params.downing_will_cost_base = 0.0
 	for option: String in DownedResolver.OPTIONS:
 		if option == DownedResolver.LET_GO:
 			continue
