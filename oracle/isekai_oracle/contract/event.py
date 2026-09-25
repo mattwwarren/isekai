@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from isekai_oracle.contract.common import (
     ContractModel,
@@ -33,6 +33,15 @@ class RedRoll(ContractModel):
     chance: Annotated[float, Field(ge=0, le=1)]
     success: bool
     backlash_id: NonEmptyStr | None = None
+
+    @field_validator("backlash_id", mode="before")
+    @classmethod
+    def _backlash_id_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "backlash_id must be omitted, not null: absent means a clean success or a failure"
+            raise ValueError(msg)
+        return value
 
 
 class EventCtx(ContractModel):
@@ -66,6 +75,15 @@ class EventCtx(ContractModel):
     ``follow`` without spending any will at all. Optional, so every event written
     before C4 stays valid.
     """
+
+    @field_validator("red", mode="before")
+    @classmethod
+    def _red_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch, unlike ``social_break``'s; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "red must be omitted, not null: absent means the pool covered the cost"
+            raise ValueError(msg)
+        return value
 
 
 class Event(ContractModel):

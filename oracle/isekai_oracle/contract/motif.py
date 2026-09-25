@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from isekai_oracle.contract.common import Condition, ContractModel, MotifKind, NonEmptyStr, Outcome, Verb
 
@@ -18,6 +18,15 @@ Milliseconds = Annotated[int, Field(ge=0)]
 class SequenceStep(ContractModel):
     verb: Verb
     outcome: Outcome | None = None
+
+    @field_validator("outcome", mode="before")
+    @classmethod
+    def _outcome_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "outcome must be omitted, not null: absent means any outcome matches this step"
+            raise ValueError(msg)
+        return value
 
 
 class SocialStep(ContractModel):
@@ -37,6 +46,15 @@ class ContextPattern(ContractModel):
     verb: Verb
     outcome: Outcome | None = None
     where: Condition
+
+    @field_validator("outcome", mode="before")
+    @classmethod
+    def _outcome_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "outcome must be omitted, not null: absent means any outcome matches this step"
+            raise ValueError(msg)
+        return value
 
 
 class FrequencyPattern(ContractModel):
