@@ -1,0 +1,11 @@
+{
+  "_reason": "Game to oracle: floor five's bravest fell (D-BRAVEST, RFC 0008). Its body carries no persona, and its death is worth reporting all the same -- 05_death.json's frame with a miniboss actor",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "enemy:miniboss:0",
+    "floor": 5,
+    "killer": "player:1",
+    "t_ms": 318920
+  }
+}

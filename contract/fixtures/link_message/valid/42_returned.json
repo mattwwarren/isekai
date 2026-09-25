@@ -1,0 +1,9 @@
+{
+  "_reason": "Game to oracle: a body walked back up out of the Descent and ended its run alive (D-RETURN, RFC 0008); epoch is optional and absent, as from a game before #335",
+  "type": "returned",
+  "seq": 21,
+  "payload": {
+    "actor": "player:1",
+    "deepest_floor": 7
+  }
+}

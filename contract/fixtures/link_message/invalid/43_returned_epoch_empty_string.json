@@ -1,0 +1,10 @@
+{
+  "_reason": "a return's epoch names the sending game process and is held to the same non-empty-string grammar the death frame's epoch is",
+  "type": "returned",
+  "seq": 21,
+  "payload": {
+    "actor": "player:1",
+    "deepest_floor": 7,
+    "epoch": ""
+  }
+}

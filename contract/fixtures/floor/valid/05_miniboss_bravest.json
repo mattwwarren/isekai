@@ -1,0 +1,202 @@
+{
+  "_note": "Floor five's bravest (D-BRAVEST, RFC 0008): the generator's own floor-5 document for seed 6, whose one event is the miniboss, with the three optional miniboss fields filled in -- a name from the shared pool, a will pool, and a motif_id from the shipped catalogue. The fields are legal only on kind miniboss.",
+  "id": "floor:world-1:5",
+  "world": "world-1",
+  "floor": 5,
+  "seed": 6,
+  "rooms": [
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "checkpoint", "depth": 1, "w": 5, "h": 5 },
+    { "id": "room:2", "kind": "chamber", "depth": 1, "w": 11, "h": 6 },
+    { "id": "room:3", "kind": "chamber", "depth": 2, "w": 9, "h": 9 },
+    { "id": "room:4", "kind": "chamber", "depth": 1, "w": 7, "h": 9 },
+    { "id": "room:5", "kind": "chamber", "depth": 2, "w": 8, "h": 6 },
+    { "id": "room:6", "kind": "chamber", "depth": 2, "w": 8, "h": 9 },
+    { "id": "room:7", "kind": "chamber", "depth": 3, "w": 6, "h": 6 },
+    { "id": "room:8", "kind": "chamber", "depth": 2, "w": 11, "h": 6 }
+  ],
+  "edges": [
+    ["room:0", "room:1"],
+    ["room:0", "room:2"],
+    ["room:1", "room:3"],
+    ["room:0", "room:4"],
+    ["room:1", "room:5"],
+    ["room:4", "room:6"],
+    ["room:6", "room:7"],
+    ["room:4", "room:8"],
+    ["room:1", "room:6"]
+  ],
+  "spawns": [
+    {
+      "room": "room:2",
+      "actor_kind": "hostile",
+      "archetype": "stitched-choir",
+      "telegraph_tier": 1,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 42,
+      "strike_power": 10
+    },
+    {
+      "room": "room:3",
+      "actor_kind": "hostile",
+      "archetype": "censer-bearer",
+      "telegraph_tier": 1,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 42,
+      "strike_power": 10
+    },
+    {
+      "room": "room:4",
+      "actor_kind": "hostile",
+      "archetype": "lamp-thief",
+      "telegraph_tier": 1,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 42,
+      "strike_power": 10
+    },
+    {
+      "room": "room:5",
+      "actor_kind": "hostile",
+      "archetype": "lamp-thief",
+      "telegraph_tier": 1,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 42,
+      "strike_power": 10
+    },
+    {
+      "room": "room:6",
+      "actor_kind": "hostile",
+      "archetype": "stitched-choir",
+      "telegraph_tier": 1,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 42,
+      "strike_power": 10
+    },
+    {
+      "room": "room:7",
+      "actor_kind": "hostile",
+      "archetype": "censer-bearer",
+      "telegraph_tier": 1,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 42,
+      "strike_power": 10
+    },
+    {
+      "room": "room:8",
+      "actor_kind": "hostile",
+      "archetype": "kennel-hound",
+      "telegraph_tier": 1,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 42,
+      "strike_power": 10
+    },
+    {
+      "room": "room:0",
+      "actor_kind": "neutral",
+      "archetype": "npc",
+      "telegraph_tier": 0,
+      "count": 1,
+      "persona_id": "persona:5:0",
+      "hp_max": 100,
+      "strike_power": 12
+    },
+    {
+      "room": "room:0",
+      "actor_kind": "neutral",
+      "archetype": "npc",
+      "telegraph_tier": 0,
+      "count": 1,
+      "persona_id": "persona:5:1",
+      "hp_max": 100,
+      "strike_power": 12
+    },
+    {
+      "room": "room:2",
+      "actor_kind": "neutral",
+      "archetype": "npc",
+      "telegraph_tier": 0,
+      "count": 1,
+      "persona_id": "persona:5:2",
+      "hp_max": 100,
+      "strike_power": 12
+    }
+  ],
+  "personas": [
+    {
+      "id": "persona:5:0",
+      "name": "Ashgate",
+      "room": "room:0",
+      "archetype": "ledger-keeper",
+      "text": "The gate-warden opens only for those who can name the stone.",
+      "rumors": ["rumor:5:2"],
+      "disposition": 0.19774619900200413,
+      "will_max": 90,
+      "hp_max": 55
+    },
+    {
+      "id": "persona:5:1",
+      "name": "Marrow",
+      "room": "room:0",
+      "archetype": "ledger-keeper",
+      "text": "Has the corridor’s stone ever asked the wall-listener to choose a side?",
+      "rumors": ["rumor:5:2", "rumor:5:0"],
+      "disposition": 0.1724749966738457,
+      "will_max": 90,
+      "hp_max": 55
+    },
+    {
+      "id": "persona:5:2",
+      "name": "Vess",
+      "room": "room:2",
+      "archetype": "gate-warden",
+      "text": "The bell-carrier rings the shrine bell only to mark the hour, never to call a fight.",
+      "rumors": [],
+      "disposition": -0.18048456470390808,
+      "will_max": 90,
+      "hp_max": 55
+    }
+  ],
+  "rumors": [
+    {
+      "id": "rumor:5:0",
+      "about": "floor",
+      "subject": "5",
+      "text": "Something on floor 5 answers to no one down here"
+    },
+    {
+      "id": "rumor:5:1",
+      "about": "persona",
+      "subject": "Marrow",
+      "text": "Marrow keeps a door in room room:5 closed"
+    },
+    {
+      "id": "rumor:5:2",
+      "about": "floor",
+      "subject": "5",
+      "text": "Something on floor 5 answers to no one down here"
+    }
+  ],
+  "checkpoint": "room:1",
+  "heal_on_kill": 0.5,
+  "stairs_room": "room:7",
+  "respawn_after_s": 300.0,
+  "events": [
+    {
+      "id": "event:5:0",
+      "room": "room:6",
+      "kind": "miniboss",
+      "title": "A Name in the Dark",
+      "text": "A smaller tyrant has claimed this room. Defeat it and the descent will remember you.",
+      "name": "Halbrec",
+      "will_max": 90,
+      "motif_id": "dodge_burst"
+    }
+  ]
+}
