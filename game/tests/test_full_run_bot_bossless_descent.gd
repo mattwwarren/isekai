@@ -274,6 +274,52 @@ func test_the_bot_declares_stuck_navigating_after_the_stall_bound_without_ever_r
 	)
 
 
+## The `_walk_route()` variant of the stall-bound test above (#345): with
+## `_route_index < _route.size()` the stall runs through `_walk_route()`'s own
+## per-waypoint arrival check, which had no bound at all and froze a real run
+## for 1680 frames under `--fixed-fps` before recovering by chance.
+func test_the_bot_declares_stuck_navigating_when_a_route_waypoint_is_never_reached() -> void:
+	for enemy in _arena.actors.get_children():
+		if enemy is EnemySquare:
+			enemy.free()
+	_bot._arena = _arena
+	_bot._target_rooms = ["room:1"]
+	_bot._target_index = 0
+	_bot._route = ["room:1"]
+	_bot._route_index = 0
+	_arena.floor_state.room_centers["room:1"] = Vector2(-100000.0, -100000.0)
+	_player.global_position = Vector2.ZERO
+
+	for _stall_frame in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES:
+		_bot._play_current_floor()
+		(
+			assert_bool(_bot._finished)
+			. override_failure_message(
+				"the bot declared stuck-navigating before its stall bound elapsed"
+			)
+			. is_false()
+		)
+	(
+		assert_int(_bot._route_index)
+		. override_failure_message("the stall never ran through _walk_route()'s waypoint check")
+		. is_equal(0)
+	)
+
+	_bot._play_current_floor()
+	(
+		assert_bool(_bot._finished)
+		. override_failure_message(
+			"_walk_route() never declared stuck-navigating once its stall bound elapsed"
+		)
+		. is_true()
+	)
+	(
+		assert_str(String(_bot.last_result.get("reason", "")))
+		. override_failure_message("expected the stuck-navigating reason naming room:1")
+		. is_equal("%s:room:1" % FullRunBot.STUCK_NAVIGATING)
+	)
+
+
 ## Pins #370's second contributing mechanism at the room-advance site: a
 ## movement key held from the bot's last `_drive_to()` call must not stay
 ## pressed through a fight and after it, since a still-held key is one of the
