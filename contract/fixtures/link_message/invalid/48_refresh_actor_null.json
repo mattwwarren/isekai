@@ -1,0 +1,9 @@
+{
+  "_reason": "the refresh frame's actor is an explicit null; the schema has no null branch for it, so omission is the only way to name no actor -- absent means a refresh carrying no growth",
+  "type": "refresh",
+  "seq": 7,
+  "payload": {
+    "floor": 3,
+    "actor": null
+  }
+}

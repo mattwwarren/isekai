@@ -1,0 +1,28 @@
+{
+  "_reason": "provenance.taught_by is an explicit null; the schema has no null branch for it, so omission is the only way to say nobody taught the skill -- absent means the player earned it unaided (#104's read side)",
+  "id": "skill:hands-in-sight",
+  "name": "Hands In Sight",
+  "flavor": "What the lamplighter did with her hands before she spoke.",
+  "lineage": [],
+  "trigger": "observe_then_persuade",
+  "effects": [
+    {
+      "target": "verb.dodge.window_ms",
+      "op": "add",
+      "value": 30,
+      "when": null,
+      "duration": "instant"
+    }
+  ],
+  "costs": {},
+  "decay_class": "normal",
+  "provenance": {
+    "motif_id": "observe_then_persuade",
+    "event_ids": [
+      "f2a71c40-8d13-4a6b-9c02-51ee7b3d0a88"
+    ],
+    "prompt_hash": "sha256:41b7d0e2c9a35f68",
+    "taught_by": null
+  },
+  "proficiency": 0
+}

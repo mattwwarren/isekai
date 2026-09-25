@@ -1,0 +1,69 @@
+{
+  "_reason": "top-level boss is an explicit null; the schema has no null branch for it, so omission is the only way to say a floor has no boss -- absent means the floor ends at its stairs_room instead (D-CADENCE)",
+  "id": "floor:world-1:9",
+  "world": "world-1",
+  "floor": 9,
+  "seed": 20260905,
+  "rooms": [
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "chamber", "depth": 1, "w": 9, "h": 7 },
+    { "id": "room:2", "kind": "chamber", "depth": 1, "w": 11, "h": 5 },
+    { "id": "room:3", "kind": "checkpoint", "depth": 2, "w": 5, "h": 5 },
+    { "id": "room:4", "kind": "chamber", "depth": 2, "w": 6, "h": 9 },
+    { "id": "room:5", "kind": "boss", "depth": 3, "w": 12, "h": 10 }
+  ],
+  "edges": [
+    ["room:0", "room:1"],
+    ["room:0", "room:2"],
+    ["room:1", "room:3"],
+    ["room:2", "room:4"],
+    ["room:4", "room:5"],
+    ["room:1", "room:4"]
+  ],
+  "spawns": [
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 3,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
+    },
+    {
+      "room": "room:2",
+      "actor_kind": "hostile",
+      "archetype": "pikeman",
+      "telegraph_tier": 3,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
+    },
+    {
+      "room": "room:4",
+      "actor_kind": "hostile",
+      "archetype": "censer-bearer",
+      "telegraph_tier": 3,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
+    }
+  ],
+  "personas": [],
+  "rumors": [
+    {
+      "id": "rumor:world-1:9:0",
+      "about": "floor",
+      "subject": "9",
+      "text": "Something on floor 9 answers to the-choirmaster"
+    }
+  ],
+  "boss": null,
+  "checkpoint": "room:3",
+  "heal_on_kill": 1.0,
+  "stairs_room": "room:5",
+  "respawn_after_s": 300
+}
