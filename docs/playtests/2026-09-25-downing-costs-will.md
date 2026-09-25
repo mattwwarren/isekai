@@ -17,13 +17,14 @@ reachable with the existing `play_driver.gd` surface — so they are evidenced
 at the unit level instead.
 
 Decisions this is evidence for: D-RATCHET's second paragraph
-(`ARCHITECTURE.md:434-441`), and D-DEATH's will-broken death trigger
+(`ARCHITECTURE.md:430-444`), and D-DEATH's will-broken death trigger
 (`ARCHITECTURE.md:396-397`). This report is evidence, not the contract.
 
 ## Setup
 
 Branch `docs/376-playtest`, created from `origin/main` at `98368c2`
-("chore: gitignore `.claude/review-verdict.{md,json}`") — `origin/main`'s tip
+("feat(downed): downing costs will, death or hijack on break (#376) (#380)")
+— `origin/main`'s tip
 when the capture ran, confirmed with `git rev-parse HEAD`. No `game/`,
 `oracle/`, or `contract/` files were touched; `git status` shows only this
 report and its captures as new.
