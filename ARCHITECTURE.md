@@ -434,14 +434,14 @@ tuning and shown on the panel beside the others. A death this way keeps
 nothing and is reborn from its origin, with the same reach as D-DEATH's
 nothing-left door. A hijack is a D-SOCIAL break that stands the body up:
 with no verb to choose the state, it takes the follow state, walking with
-whatever downed it (the state is tuning). This is decided but not yet built:
-until #376 ships, no downing costs will and no such roll runs.
+whatever downed it (the state is tuning). It stands at a tuned HP, so no
+body is left standing at zero once the break ends.
 Recorded directly, 2026-09-24: the operator's answer to RFC 0007's open
 Settle-on-review reading 6, on
 [#325](https://github.com/mattwwarren/isekai/issues/325#issuecomment-5822119198),
 and the follow state on
 [#376](https://github.com/mattwwarren/isekai/issues/376#issuecomment-5824085545);
-implementation #376.
+shipped in #376 (PR #380).
 
 ### D-EMBER — An ember is what the dead spend to answer a call-out
 D-CHORUS already defines an ember as one of the dead paying a death for you,
