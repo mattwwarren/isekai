@@ -201,6 +201,8 @@ func test_a_downed_players_unmapped_press_does_nothing_and_a_mapped_one_resolves
 		. override_failure_message("the panel's mapped key did not resolve its option")
 		. is_equal(1)
 	)
+	if _panel_frames.is_empty():
+		return
 	assert_str(str(_panel_frames[0]["option"])).is_equal("call_out")
 	var cost := DownedResolver.cost_for("call_out", _player.downed_panel_params)
 	assert_float(_player.hp_max).is_equal_approx(ceiling - cost, 0.001)
