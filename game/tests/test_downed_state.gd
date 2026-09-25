@@ -488,6 +488,15 @@ func _walk(player: PlayerActor, distance_px: float) -> void:
 		walked += stride
 
 
+## Both awaits, the same pair `test_level_up_offers.gd` uses to let a back-dated
+## deadline actually fire: `physics_frame` resumes a caller *before* the tree
+## propagates `_process`, so awaiting it alone can return ahead of the downed
+## panel's own idle pass (#351, see #307/#311).
+func _advance_one_physics_frame() -> void:
+	await get_tree().physics_frame
+	await get_tree().process_frame
+
+
 ## Runs one `decision`, downing `enemy` at the moment the battle turns to the
 ## enemy phase — inside the decision, after the player's action and before its
 ## pending attacks land.
