@@ -373,7 +373,7 @@ func test_floor_fives_bravest_is_accepted_with_its_fields_intact() -> void:
 		. is_empty()
 	)
 	var event: Dictionary = doc["events"][0]
-	assert_str(str(event["kind"])).is_equal("miniboss")
+	assert_str(str(event["kind"])).is_equal(ContractVocabulary.MINIBOSS_EVENT_KIND)
 	assert_str(str(event["name"])).is_equal("Halbrec")
 	assert_int(int(event["will_max"])).is_equal(90)
 	assert_str(str(event["motif_id"])).is_equal("dodge_burst")

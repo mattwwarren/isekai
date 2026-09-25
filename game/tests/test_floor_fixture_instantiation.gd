@@ -60,7 +60,7 @@ func test_spawn_counts_are_honoured_per_entry() -> void:
 		# A miniboss event is the same kind of single body: `Arena._place_events`
 		# spawns exactly one per miniboss event (D-CADENCE, D-BRAVEST).
 		for event: Dictionary in doc.get("events", []):
-			if String(event.get("kind", "")) == "miniboss":
+			if String(event.get("kind", "")) == ContractVocabulary.MINIBOSS_EVENT_KIND:
 				expected += 1
 		(
 			assert_int(_actor_count())

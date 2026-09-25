@@ -19,8 +19,6 @@ const PERSONA_NAME_MAX_LEN := 40
 const PERSONA_TEXT_MAX_LEN := 400
 const RUMOR_TEXT_MAX_LEN := 280
 const EDGE_LEN := 2
-## The one floor event kind that may name its body (D-BRAVEST, RFC 0008).
-const MINIBOSS_EVENT_KIND := "miniboss"
 ## Restated by value, the same way `contract/decay.py` restates it rather than
 ## importing the domain tunable: a wire shape that reads a balance constant makes
 ## retuning the balance a breaking protocol change.
@@ -860,7 +858,7 @@ func _validate_floor_events(doc: Dictionary, where: String, errors: Array) -> vo
 		ContractChecks.bounded_string(event, "name", PERSONA_NAME_MAX_LEN, event_where, errors)
 		ContractChecks.integer(event, "will_max", 0.0, event_where, errors)
 		ContractChecks.non_empty_string(event, "motif_id", event_where, errors)
-		if event.get("kind") == MINIBOSS_EVENT_KIND:
+		if event.get("kind") == ContractVocabulary.MINIBOSS_EVENT_KIND:
 			continue
 		for key in miniboss_keys:
 			if event.has(key):
