@@ -170,17 +170,17 @@ func test_player_a_never_falls_through_a_downed_player_b() -> void:
 ## an option resolves that option, through the real input pipeline.
 func test_a_downed_players_unmapped_press_does_nothing_and_a_mapped_one_resolves() -> void:
 	Input.action_press("strike")
-	await get_tree().physics_frame
-	await get_tree().physics_frame
+	await _advance_one_physics_frame()
+	await _advance_one_physics_frame()
 
 	_player.take_damage(_KILLING_BLOW, "enemy:x")
 	var ceiling := _player.hp_max
-	await get_tree().physics_frame
+	await _advance_one_physics_frame()
 	Input.action_release("strike")
-	await get_tree().physics_frame
+	await _advance_one_physics_frame()
 	Input.action_press("observe")
-	await get_tree().physics_frame
-	await get_tree().physics_frame
+	await _advance_one_physics_frame()
+	await _advance_one_physics_frame()
 
 	assert_bool(_player.is_downed).is_true()
 	(
