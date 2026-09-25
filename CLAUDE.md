@@ -93,10 +93,20 @@ Step 4.
 - Playtest capture (a scripted run, as frames) needs a display-backed renderer;
   never combine `--headless` with `--write-movie`. Godot 4.7.2's dummy renderer
   crashes in the movie writer with `texture_2d_get: Parameter "t" is null`,
-  even for a minimal project. On a desktop display, use:
-  `godot --rendering-method gl_compatibility --path game res://tools/play/play_main.tscn --write-movie <dir>/f.png --fixed-fps 30 --quit-after 420`
+  even for a minimal project. `--write-movie`'s path resolves against `--path`'s
+  directory, not the shell's cwd — a relative path silently writes zero frames
+  while Godot still logs a normal "Done recording movie" summary and exits 0
+  (see `docs/playtests/2026-09-23-ceiling-recovery.md`). On a desktop display,
+  use an absolute path:
+  `godot --rendering-method gl_compatibility --path game res://tools/play/play_main.tscn --write-movie <absolute-dir>/f.png --fixed-fps 30 --quit-after 420`
+  Confirm frames were written: `ls <absolute-dir>/f*.png | wc -l` must be
+  non-zero — Godot's "Done recording" summary is not evidence frames were
+  written.
   In displayless CI, wrap the same command with Xvfb:
-  `xvfb-run -a godot --rendering-method gl_compatibility --path game res://tools/play/play_main.tscn --write-movie <dir>/f.png --fixed-fps 30 --quit-after 420`
+  `xvfb-run -a godot --rendering-method gl_compatibility --path game res://tools/play/play_main.tscn --write-movie <absolute-dir>/f.png --fixed-fps 30 --quit-after 420`
+  Confirm frames were written: `ls <absolute-dir>/f*.png | wc -l` must be
+  non-zero — Godot's "Done recording" summary is not evidence frames were
+  written.
 - Oracle: `uv`, `ruff check`, `mypy --strict`, `pytest`. Postgres in a local
   docker container per the template's quickstart. Run every gate from the
   `oracle/` root (`uv run ruff format --check .`, `uv run ruff check .`), never
