@@ -60,6 +60,11 @@ func handle_downed(actor: Actor, killer_id: String) -> void:
 	var downing_ordinal := arena.run_state.record_downing(actor.actor_id)
 	actor.downing_ordinal = downing_ordinal
 	_report_persona_downed(actor, downing_ordinal)
+	if actor is PlayerActor:
+		var player := actor as PlayerActor
+		_apply_downing_will_cost(player, downing_ordinal)
+		if player.will <= 0.0 and _resolve_broken_will_while_downed(player):
+			return
 	_check_downed_afford_or_die(actor)
 
 
@@ -81,13 +86,88 @@ func _check_downed_afford_or_die(actor: Actor) -> bool:
 	)
 	if payable:
 		return false
-	# Nothing left keeps nothing, and is not a let go — set rather than trusted to
-	# the defaults, so a stamp from some earlier request can never leak into it.
+	_die_with_nothing_kept(player)
+	return true
+
+
+## D-DOWNED's nothing-left door, shared by the panel's own unpayable
+## fallthrough above and the will-broken death branch below (D-RATCHET,
+## #376): keeps nothing and dies, down the ordinary path. Set rather than
+## trusted to the defaults, so a stamp from some earlier request can never
+## leak into it.
+func _die_with_nothing_kept(player: PlayerActor) -> void:
 	player._pending_death_kept_skill_id = ""
 	player._pending_death_was_let_go = false
-	actor.is_downed = false
-	actor._on_death()
+	player.is_downed = false
+	player._on_death()
+
+
+## Every downing costs will on its own, rising with the downing count
+## (D-RATCHET, RFC 0007 settle-on-review 6, #376) -- no verb involved, so this
+## runs whether or not a social verb ever touches this body too. A downed body
+## is never targetable (`PlayerActor.is_targetable()`), so no social verb can
+## reach this body to lower its will a second way while it is down -- the
+## ticket's "applies whether the downing cost did or a social verb did while
+## downed" clause needs no branch here.
+func _apply_downing_will_cost(player: PlayerActor, downing_ordinal: int) -> void:
+	var cost := DownedResolver.downing_will_cost_for(downing_ordinal, player.downed_panel_params)
+	player.will = maxf(0.0, player.will - cost)
+
+
+## The roll once a downing's own will cost empties the bar (D-RATCHET):
+## death or hijack, seeded off the run seed and this body's downing ordinal
+## the same way `TurnBasedCombat._downed_rng` seeds the panel's own rolls, so
+## a replay draws the same outcome. Always returns true when called -- hijack
+## and death are its only two branches, and both resolve the will-broken
+## state, so there is no third path that falls through (mirrors
+## `_check_downed_afford_or_die`'s own documented return contract).
+func _resolve_broken_will_while_downed(player: PlayerActor) -> bool:
+	var arena := _arena()
+	var params := player.downed_panel_params
+	var key := "%s|downing_break|%d" % [player.actor_id, player.downing_ordinal]
+	var rng := arena.run_state.rng_for(key)
+	if DownedResolver.rolls_hijack(rng, params):
+		_hijack(player, params)
+	else:
+		_die_with_nothing_kept(player)
 	return true
+
+
+## A downing-cost hijack (D-RATCHET): the body stands back up driven by the
+## break state the tunable names, rather than dying. `is_downed` and
+## `downed_at_turn` end the same way struggle/call-out stand the body back up
+## (`TurnBasedCombat._apply_downed_outcome`); `downed_by` is left alone on
+## purpose -- the hijack's whole point is that the body keeps walking with
+## whoever downed it, which `_hijack_attention_target` reads straight off this
+## same field.
+func _hijack(player: PlayerActor, params: DownedPanelParams) -> void:
+	player.is_downed = false
+	player.downed_at_turn = -1
+	player.hp = minf(params.hijack_stand_hp, player.hp_max)
+	var state := params.downing_break_hijack_state
+	_hijack_attention_target(player, state)
+	var social_params := player.verb_controller.social_params
+	player.enter_break_state(state, SocialParams.duration_ms_for(state, social_params))
+
+
+## Where a downing-cost hijack's attention points (D-SOCIAL, settled P5,
+## #376): follow, flee and extract walk with whoever downed the body, the
+## same convention `VerbController._soothe` aims at the caster with; betray
+## has no caster here, so it falls back to `VerbController._nearest_ally_of`'s
+## own disposition-band peer search; yield leaves attention unset, matching
+## `VerbController._break_will`'s own persuade/yield branch.
+func _hijack_attention_target(player: PlayerActor, state: String) -> void:
+	match state:
+		SocialParams.FOLLOW_STATE, SocialParams.FLEE_STATE, SocialParams.EXTRACT_STATE:
+			player.attention_id = player.downed_by
+		SocialParams.BETRAY_STATE:
+			var side := player.disposition_kind()
+			var peer := player.nearest_peer_in_range(
+				INF, func(other: Actor) -> bool: return other.disposition_kind() != side
+			)
+			player.set_attention(peer)
+		_:
+			player.set_attention(null)
 
 
 ## Death, from the killing blow to the body left behind (D-DEATH). Called by
