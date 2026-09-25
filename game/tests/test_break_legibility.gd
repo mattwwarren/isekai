@@ -308,6 +308,28 @@ func test_last_extracted_rumor_text_clears_on_a_non_extract_break() -> void:
 	)
 
 
+## A spawned miniboss carries `persona_name` off the document (D-BRAVEST), so
+## its break banner reads its name the same as any other named body.
+func test_a_spawned_miniboss_break_banner_reads_its_documents_name() -> void:
+	var miniboss: EnemySquare = (
+		auto_free(TestSupport.make_enemy(FloorSpawner.miniboss_actor_id("event:5:0")))
+		as EnemySquare
+	)
+	add_child(miniboss)
+	miniboss.set_physics_process(false)
+	miniboss.persona_name = "Halbrec"
+	miniboss.will_max = 90.0
+	miniboss.global_position = _player.global_position + Vector2(40.0, 0.0)
+
+	_reset_caster()
+	miniboss.disposition = -0.5
+	miniboss.will = 1.0
+	_player.verb_controller.resolve("persuade", {"target": miniboss})
+	await _settle()
+
+	assert_object(_banner_label("Halbrec yields")).is_not_null()
+
+
 func _telegraph() -> VerbTelegraphComponent:
 	return _enemy.verb_telegraph_component
 
