@@ -181,6 +181,12 @@
     "boss": {
       "type": "object",
       "properties": {
+        "name": {
+          "description": "The boss's own name, a pure function of `(seed, floor)` (D-TAUNT, RFC 0008), so floor five can name the boss below before floor ten is generated. Optional, and never null: absent means a document written before the boss had one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
         "room": { "type": "string", "minLength": 1 },
         "archetype": { "type": "string", "minLength": 1 },
         "telegraph_tier": { "type": "integer", "minimum": 0 },
@@ -191,16 +197,39 @@
       "additionalProperties": false
     },
     "floor_event": {
+      "description": "A seeded opportunity or complication in one room. `name`, `will_max` and `motif_id` describe floor five's bravest (D-BRAVEST, RFC 0008) and ride only a `miniboss` event; each is optional even there, and never null, so a document written before the bravest had them keeps validating.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "room": { "type": "string", "minLength": 1 },
         "kind": { "$ref": "common.json#/$defs/floor_event_kind" },
         "title": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "text": { "type": "string", "minLength": 1, "maxLength": 280 }
+        "text": { "type": "string", "minLength": 1, "maxLength": 280 },
+        "name": {
+          "description": "A miniboss's name, drawn from the shared persona name pool (D-BRAVEST, RFC 0008).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "will_max": {
+          "description": "A miniboss's will pool: the figure a social verb depletes to best it without a strike (D-BRAVEST).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "motif_id": {
+          "description": "The shipped-catalogue motif a miniboss's rite is invented from when it is bested (D-BRAVEST).",
+          "type": "string",
+          "minLength": 1
+        }
       },
       "required": ["id", "room", "kind", "title", "text"],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "not": { "properties": { "kind": { "const": "miniboss" } }, "required": ["kind"] } },
+          "then": { "properties": { "name": false, "will_max": false, "motif_id": false } }
+        }
+      ]
     }
   }
 }

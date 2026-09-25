@@ -1,4 +1,4 @@
-"""The twelve frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
+"""The thirteen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
 
 One envelope shape, discriminated on ``type``, so a frame that does not name a
 known type is refused before anything reads its payload. ``seq`` is monotonic
@@ -21,6 +21,10 @@ the oracle nothing ``death`` already told it, and carries no option of its own.
 replay key, so both may carry the sending game process's ``epoch`` (#335): the
 game's ``seq`` restarts at 1 with its process, and the epoch is what keeps a
 restarted process's frame from being mistaken for a resend.
+
+``returned`` is a run's other ending (D-RETURN, RFC 0008): a body that walked
+back up and ended its run alive. It is ``death`` without a ``killer``, and
+carries the same optional ``epoch``.
 
 ``offer_request``, ``offer`` and ``offer_choice`` are the level-up trio: the game
 asks, the oracle answers with what it invented, and the game names what the
@@ -46,12 +50,33 @@ from isekai_oracle.contract.common import (
     Verb,
 )
 from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
 from isekai_oracle.contract.skill import Skill
 
 Seq = Annotated[int, Field(ge=1)]
 
 
 MAX_HELLO_ACTORS = 8
+
+
+class Taunt(ContractModel):
+    """One model-written line from the boss below (D-TAUNT, RFC 0008).
+
+    Fired once per body per run, when floor five's bravest are bested.
+    ``actor`` is the body it belongs to; ``floor`` is the floor the taunt fired
+    on, always 5; ``boss_name`` is the speaking boss's name, a pure function of
+    ``(seed, floor)``; ``text`` is the recorded line itself, bounded the way a
+    persona's own text is.
+
+    The oracle has no run of its own, so fired state is tracked against the
+    actor rather than the run -- the taunt re-arms when the body's run ends by
+    ``death`` or ``returned``.
+    """
+
+    actor: NonEmptyStr
+    floor: Annotated[int, Field(ge=0)]
+    boss_name: NonEmptyStr
+    text: Annotated[str, Field(min_length=1, max_length=PERSONA_TEXT_MAX_LEN)]
 
 
 class HelloPayload(ContractModel):
@@ -65,11 +90,16 @@ class HelloPayload(ContractModel):
     oracle never scans for who might be interested. Capped at
     ``MAX_HELLO_ACTORS``, a listen server's practical body count -- each named
     actor costs about 3 queries on hello, so the worst case stays around 24.
+
+    ``taunts`` carries the taunt fired for each actor this run (D-TAUNT). It
+    collapses absent and empty into one value for ``actors``'s reason: both
+    mean no taunt has fired.
     """
 
     world: NonEmptyStr
     last_ack: Annotated[int, Field(ge=0)]
     actors: Annotated[list[NonEmptyStr], Field(max_length=MAX_HELLO_ACTORS)] = Field(default_factory=list)
+    taunts: list[Taunt] = Field(default_factory=list)
 
 
 class AckPayload(ContractModel):
@@ -88,10 +118,11 @@ class GrantPayload(ContractModel):
 class DeathPayload(ContractModel):
     """A body on the floor fell (C4).
 
-    ``actor`` is the dying body's own id. Only a persona-backed one is worth
-    reporting -- an anonymous body has no persona for the oracle to replace --
-    but the filter lives in ``domain.social.persona_id_from_actor`` rather than
-    here, because a wire shape has no business knowing how an id is built.
+    ``actor`` is the dying body's own id -- a bravest's death is worth reporting
+    too, not only a persona-backed one's (D-BRAVEST, RFC 0008). What the oracle
+    does with a death naming no persona lives in
+    ``domain.social.persona_id_from_actor`` rather than here, because a wire
+    shape has no business knowing how an id is built.
 
     ``kept_skill`` names the one skill the dying body keeps into its next run,
     at the proficiency it held (D-DEATH, RFC 0007 S2). It is optional: absent
@@ -258,6 +289,33 @@ class PanelResolvedPayload(ContractModel):
             msg = "skill_id names the skill that paid, exactly when paid_with is skill"
             raise ValueError(msg)
         return self
+
+
+class ReturnedPayload(ContractModel):
+    """A body walked back up out of the Descent and ended its run alive (D-RETURN, RFC 0008).
+
+    A return is a death without the ledger prune: everything the oracle owns
+    for the body survives, and everything the run owns resets with the next
+    start. ``actor`` is the returning body's own id. ``deepest_floor`` is the deepest
+    floor this body reached before turning back -- the surface's per-body
+    record (D-SCOPE) that the rumor pool reads. ``epoch`` names the sending
+    game process's own link epoch (#335), identical in purpose and
+    null-handling to ``DeathPayload.epoch``: absent means a game from before
+    #335, and it is never null.
+    """
+
+    actor: NonEmptyStr
+    deepest_floor: Annotated[int, Field(ge=0)]
+    epoch: NonEmptyStr | None = None
+
+    @field_validator("epoch", mode="before")
+    @classmethod
+    def _epoch_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "epoch must be omitted, not null: absent means a game from before #335"
+            raise ValueError(msg)
+        return value
 
 
 class Vitals(ContractModel):
@@ -531,6 +589,12 @@ class PanelResolvedMessage(ContractModel):
     payload: PanelResolvedPayload
 
 
+class ReturnedMessage(ContractModel):
+    type: Literal["returned"]
+    seq: Seq
+    payload: ReturnedPayload
+
+
 LinkMessage = Annotated[
     HelloMessage
     | EventMessage
@@ -543,7 +607,8 @@ LinkMessage = Annotated[
     | OfferMessage
     | OfferChoiceMessage
     | DownedMessage
-    | PanelResolvedMessage,
+    | PanelResolvedMessage
+    | ReturnedMessage,
     Field(discriminator="type"),
 ]
 

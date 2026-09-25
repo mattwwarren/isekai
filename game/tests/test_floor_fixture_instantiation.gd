@@ -57,6 +57,11 @@ func test_spawn_counts_are_honoured_per_entry() -> void:
 		# dispatched exactly once, and only a boss floor has one (D-CADENCE).
 		if doc.has("boss"):
 			expected += 1
+		# A miniboss event is the same kind of single body: `Arena._place_events`
+		# spawns exactly one per miniboss event (D-CADENCE, D-BRAVEST).
+		for event: Dictionary in doc.get("events", []):
+			if String(event.get("kind", "")) == ContractVocabulary.MINIBOSS_EVENT_KIND:
+				expected += 1
 		(
 			assert_int(_actor_count())
 			. override_failure_message("%s: spawn.count was not honoured" % path)

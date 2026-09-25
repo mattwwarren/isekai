@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from isekai_oracle.contract.common import (
     ActorKind,
@@ -57,22 +57,70 @@ class Persona(ContractModel):
     does not lose an entry out from under it."""
 
 
+PersonaName = Annotated[str, Field(min_length=1, max_length=PERSONA_NAME_MAX_LEN)]
+
+
 class Boss(ContractModel):
+    name: PersonaName | None = None
+    """The boss's own name, a pure function of ``(seed, floor)`` (D-TAUNT, RFC 0008), so floor
+    five can name the boss below before floor ten is generated. Optional, and never null: absent
+    means a document written before the boss had one."""
+
     room: NonEmptyStr
     archetype: NonEmptyStr
     telegraph_tier: Annotated[int, Field(ge=0)]
     hp_max: Annotated[int, Field(ge=0)]
     will_max: Annotated[int, Field(ge=0)]
 
+    @field_validator("name", mode="before")
+    @classmethod
+    def _name_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "name must be omitted, not null: absent means a boss written before it had one"
+            raise ValueError(msg)
+        return value
+
 
 class FloorEvent(ContractModel):
-    """A non-combat opportunity or complication on a generated floor."""
+    """A non-combat opportunity or complication on a generated floor.
+
+    ``name``, ``will_max`` and ``motif_id`` describe floor five's bravest
+    (D-BRAVEST, RFC 0008) and ride only a ``miniboss`` event. Each is optional
+    even there -- the generator fills none of them yet -- and never null, so a
+    document written before the bravest had them keeps validating.
+    """
 
     id: NonEmptyStr
     room: NonEmptyStr
     kind: FloorEventKind
     title: Annotated[str, Field(min_length=1, max_length=60)]
     text: Annotated[str, Field(min_length=1, max_length=280)]
+    name: PersonaName | None = None
+    """A miniboss's name, drawn from the shared persona name pool."""
+    will_max: Annotated[int, Field(ge=0)] | None = None
+    """A miniboss's will pool: the figure a social verb depletes to best it without a strike."""
+    motif_id: NonEmptyStr | None = None
+    """The shipped-catalogue motif a miniboss's rite is invented from when it is bested."""
+
+    @field_validator("name", "will_max", "motif_id", mode="before")
+    @classmethod
+    def _miniboss_field_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch for any of the three; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "name, will_max and motif_id must be omitted, not null: absent means the miniboss has none"
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def _miniboss_fields_ride_a_miniboss(self) -> FloorEvent:
+        if self.kind is FloorEventKind.MINIBOSS:
+            return self
+        named = [field for field in ("name", "will_max", "motif_id") if getattr(self, field) is not None]
+        if named:
+            msg = f"{', '.join(named)}: only a miniboss event carries a name, a will_max or a motif_id"
+            raise ValueError(msg)
+        return self
 
 
 __all__ = ["Boss", "Edge", "Floor", "FloorEvent", "Persona", "Room", "Rumor", "Spawn"]

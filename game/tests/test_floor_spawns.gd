@@ -330,7 +330,7 @@ func test_a_miniboss_event_only_appears_on_the_halfway_floors() -> void:
 		for seed: int in [1, 4242, 99991, 20260915]:
 			var doc := LocalFloorGenerator.build("world-1", floor, seed)
 			for event in doc["events"]:
-				if String(event["kind"]) != "miniboss":
+				if String(event["kind"]) != ContractVocabulary.MINIBOSS_EVENT_KIND:
 					continue
 				(
 					assert_int(floor % 10)

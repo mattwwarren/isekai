@@ -1,0 +1,10 @@
+{
+  "_reason": "Game to oracle: a return stamped with the sending game process's own link epoch (#335), for the death frame's reason",
+  "type": "returned",
+  "seq": 21,
+  "payload": {
+    "actor": "player:1",
+    "deepest_floor": 7,
+    "epoch": "epoch:abc123"
+  }
+}

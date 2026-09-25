@@ -2,15 +2,15 @@ class_name ContractLinkChecks
 extends RefCounted
 
 ## The link envelope and every payload shape it carries: hello, event, ack,
-## grant, death, meditate, refresh, the three offer messages, downed and
-## panel_resolved. Split out of
+## grant, death, meditate, refresh, the three offer messages, downed,
+## panel_resolved and returned. Split out of
 ## `ContractLoader` the way `ContractChecks` was (#158) — the loader owns what a
 ## document type is and dispatches to here; this owns what a link payload looks
 ## like. Stateless: the verb list and the event/skill validators that some of
 ## these payloads need are loader state, so they arrive as arguments rather than
 ## being reached back for.
 
-## The link envelope's twelve types live in link_message.json, not in the shared
+## The link envelope's thirteen types live in link_message.json, not in the shared
 ## vocabulary, because nothing but the link speaks them. Each spelling is
 ## defined exactly once here (#278) and every dispatch site elsewhere in the
 ## game references the constant identifier, the way `backlash_remap.gd`'s
@@ -27,6 +27,7 @@ const TYPE_OFFER := "offer"
 const TYPE_OFFER_CHOICE := "offer_choice"
 const TYPE_DOWNED := "downed"
 const TYPE_PANEL_RESOLVED := "panel_resolved"
+const TYPE_RETURNED := "returned"
 const LINK_MESSAGE_TYPES := [
 	TYPE_HELLO,
 	TYPE_EVENT,
@@ -40,6 +41,7 @@ const LINK_MESSAGE_TYPES := [
 	TYPE_OFFER_CHOICE,
 	TYPE_DOWNED,
 	TYPE_PANEL_RESOLVED,
+	TYPE_RETURNED,
 ]
 const MAX_OFFER_CANDIDATES := 3
 ## The payer an absent `paid_with` means on `panel_resolved` (RFC 0007 S1): the
@@ -106,13 +108,18 @@ static func _validate_link_message(
 				known_outcomes,
 				known_paid_with
 			)
+		TYPE_RETURNED:
+			_validate_link_returned(payload, payload_where, errors)
 
 
 ## Opens a connection in either direction. `actors` names the bodies this client
 ## hosts, which is what scopes the oracle's resend of persisted growth — absent
-## or empty asks for none.
+## or empty asks for none. `taunts` carries the taunt fired for each of those
+## actors this run (D-TAUNT, RFC 0008) — absent or empty means none has fired.
 static func _validate_link_hello(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["world", "last_ack"], ["actors"], where, errors):
+	if not ContractChecks.shape(
+		payload, ["world", "last_ack"], ["actors", "taunts"], where, errors
+	):
 		return
 	ContractChecks.non_empty_string(payload, "world", where, errors)
 	ContractChecks.integer(payload, "last_ack", 0.0, where, errors)
@@ -120,6 +127,40 @@ static func _validate_link_hello(payload: Variant, where: String, errors: Array)
 	if payload.has("actors") and typeof(payload["actors"]) == TYPE_ARRAY:
 		if payload["actors"].size() > MAX_HELLO_ACTORS:
 			errors.append("%s.actors: at most %d actors" % [where, MAX_HELLO_ACTORS])
+	if not payload.has("taunts"):
+		return
+	var taunts: Variant = payload["taunts"]
+	if typeof(taunts) != TYPE_ARRAY:
+		errors.append("%s.taunts: expected an array" % where)
+		return
+	for index in taunts.size():
+		_validate_taunt(taunts[index], "%s.taunts[%d]" % [where, index], errors)
+
+
+## The boss below's one line, fired when floor five's bravest are bested
+## (D-TAUNT, RFC 0008). `boss_name` is the speaking boss's name; `text` is
+## bounded the way a persona's own text is.
+static func _validate_taunt(taunt: Variant, where: String, errors: Array) -> void:
+	var required := ["actor", "floor", "boss_name", "text"]
+	if not ContractChecks.shape(taunt, required, [], where, errors):
+		return
+	ContractChecks.non_empty_string(taunt, "actor", where, errors)
+	ContractChecks.integer(taunt, "floor", 0.0, where, errors)
+	ContractChecks.non_empty_string(taunt, "boss_name", where, errors)
+	ContractChecks.non_empty_string(taunt, "text", where, errors)
+	ContractChecks.bounded_string(taunt, "text", ContractLoader.PERSONA_TEXT_MAX_LEN, where, errors)
+
+
+## A body walked back up and ended its run alive (D-RETURN, RFC 0008): a death
+## without a killer and without the ledger prune. Registered as a public doc
+## type too, for `death`'s reason. `epoch` is the sending game process's link
+## epoch (#335) — optional and never null, as on `death`.
+static func _validate_link_returned(payload: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(payload, ["actor", "deepest_floor"], ["epoch"], where, errors):
+		return
+	ContractChecks.non_empty_string(payload, "actor", where, errors)
+	ContractChecks.integer(payload, "deepest_floor", 0.0, where, errors)
+	ContractChecks.non_empty_string(payload, "epoch", where, errors)
 
 
 ## A body on the floor fell (C4). Registered as a public doc type too, so
