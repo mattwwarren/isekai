@@ -21,9 +21,8 @@ extends GdUnitTestSuite
 ## the only thing that actually advances `Arena.evaluate_floor_clear()`
 ## (arena.gd:103-105) — falls behind, which spent the whole budget on iteration
 ## count with no proportional simulated progress and produced a false failure
-## under load. The pair is the same idiom `test_death_and_decay.gd`'s
-## `_settle_physics()` and `test_level_up_offers.gd`'s
-## `_advance_one_physics_frame()` already use.
+## under load. The pair is centralized in
+## `TestSupport.advance_one_physics_frame()`.
 
 const _MAX_PHYSICS_TICKS := 6000
 
@@ -93,8 +92,7 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 	var descended := false
 
 	for _tick in _MAX_PHYSICS_TICKS:
-		await get_tree().physics_frame
-		await get_tree().process_frame
+		await TestSupport.advance_one_physics_frame(self)
 		if not boss_spawned:
 			for child in _arena.actors.get_children():
 				if (
@@ -500,21 +498,20 @@ func test_the_room_advance_and_hostile_relocation_stalls_share_the_same_bound() 
 	)
 
 
-## Pins the #307 budget mechanism cheaply, without a full simulated run: a
-## `physics_frame`+`process_frame` await pair (the loop's own idiom, see class
-## doc) must advance `Engine.get_physics_frames()` by at least one tick per
-## pass. `>=` rather than `==` on purpose — verified empirically false under
-## contention, where a single `physics_frame` await in one pass can observe a
-## catch-up burst of up to `max_physics_steps_per_frame` (8) physics steps
-## landing in that one pass, which would fail an exact-equality assertion for
-## a reason that has nothing to do with the mechanism being pinned here.
+## Pins the #307 budget mechanism cheaply, without a full simulated run:
+## `TestSupport.advance_one_physics_frame()` must advance
+## `Engine.get_physics_frames()` by at least one tick per pass. `>=` rather
+## than `==` on purpose — verified empirically false under contention, where a
+## single await pair in one pass can observe a catch-up burst of up to
+## `max_physics_steps_per_frame` (8) physics steps landing in that one pass,
+## which would fail an exact-equality assertion for a reason that has nothing
+## to do with the mechanism being pinned here.
 func test_the_physics_frame_and_process_frame_pair_advances_the_physics_tick_counter() -> void:
 	const _TICKS_TO_AWAIT := 8
 	var start_tick := Engine.get_physics_frames()
 
 	for _tick in _TICKS_TO_AWAIT:
-		await get_tree().physics_frame
-		await get_tree().process_frame
+		await TestSupport.advance_one_physics_frame(self)
 
 	var advanced := Engine.get_physics_frames() - start_tick
 	(

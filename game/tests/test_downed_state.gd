@@ -170,17 +170,17 @@ func test_player_a_never_falls_through_a_downed_player_b() -> void:
 ## an option resolves that option, through the real input pipeline.
 func test_a_downed_players_unmapped_press_does_nothing_and_a_mapped_one_resolves() -> void:
 	Input.action_press("strike")
-	await get_tree().physics_frame
-	await get_tree().physics_frame
+	await TestSupport.advance_one_physics_frame(self)
+	await TestSupport.advance_one_physics_frame(self)
 
 	_player.take_damage(_KILLING_BLOW, "enemy:x")
 	var ceiling := _player.hp_max
-	await get_tree().physics_frame
+	await TestSupport.advance_one_physics_frame(self)
 	Input.action_release("strike")
-	await get_tree().physics_frame
+	await TestSupport.advance_one_physics_frame(self)
 	Input.action_press("observe")
-	await get_tree().physics_frame
-	await get_tree().physics_frame
+	await TestSupport.advance_one_physics_frame(self)
+	await TestSupport.advance_one_physics_frame(self)
 
 	assert_bool(_player.is_downed).is_true()
 	(
@@ -201,6 +201,8 @@ func test_a_downed_players_unmapped_press_does_nothing_and_a_mapped_one_resolves
 		. override_failure_message("the panel's mapped key did not resolve its option")
 		. is_equal(1)
 	)
+	if _panel_frames.is_empty():
+		return
 	assert_str(str(_panel_frames[0]["option"])).is_equal("call_out")
 	var cost := DownedResolver.cost_for("call_out", _player.downed_panel_params)
 	assert_float(_player.hp_max).is_equal_approx(ceiling - cost, 0.001)
