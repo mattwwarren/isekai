@@ -334,8 +334,9 @@ confirmed by the operator.
 Persuade, intimidate, deceive, and soothe are aimed, cost mana, and carry
 range, telegraph, and cooldown like a strike, damaging will instead of HP.
 Will reaching zero yields a break state — flee, yield, extract, follow, or
-betray — chosen by which verb broke it. Observe is cheap and reveals will,
-disposition, and attention. A floor counts as clear when every hostile is
+betray — chosen by which verb broke it; a will emptied by a downing's own
+cost, which has no verb, breaks as D-RATCHET states. Observe is cheap and
+reveals will, disposition, and attention. A floor counts as clear when every hostile is
 dead or non-hostile. A player body's will breaks exactly as any body's does:
 for the break's duration the authority drives the body through the break
 state the verb chose, ignoring the player's own input until the break ends.
@@ -390,9 +391,10 @@ See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
 
 ### D-DEATH — Death is what a downed body chooses, or can no longer pay
 HP reaching zero enters the downed state (D-DOWNED) rather than ending the
-run. A downed body dies when it lets go, or when D-SACRIFICE can no longer
+run. A downed body dies when it lets go, when D-SACRIFICE can no longer
 pay for any remaining option — the ceiling too small, no skill above zero,
-no room for another scar. Letting go names one skill from those it holds, at
+no room for another scar — or when its will empties and D-RATCHET's roll
+comes up death. Letting go names one skill from those it holds, at
 whatever proficiency that skill has, zero included: a skill worn all the way
 down is still the body's to keep, even though it could no longer pay with it.
 That skill starts the body's next run at the proficiency it held. A body that
@@ -430,12 +432,15 @@ with the same downing count, on tuning parameters of its own. When a downed
 body's will empties, a chance roll decides between death and hijack, its odds
 tuning and shown on the panel beside the others. A death this way keeps
 nothing and is reborn from its origin, with the same reach as D-DEATH's
-nothing-left door. A hijack is a D-SOCIAL break; which break state it takes
-when no verb emptied the will is left to #376. This is decided but not yet
-built: until #376 ships, no downing costs will and no such roll runs.
+nothing-left door. A hijack is a D-SOCIAL break that stands the body up:
+with no verb to choose the state, it takes the follow state, walking with
+whatever downed it (the state is tuning). This is decided but not yet built:
+until #376 ships, no downing costs will and no such roll runs.
 Recorded directly, 2026-09-24: the operator's answer to RFC 0007's open
 Settle-on-review reading 6, on
-[#325](https://github.com/mattwwarren/isekai/issues/325#issuecomment-5822119198);
+[#325](https://github.com/mattwwarren/isekai/issues/325#issuecomment-5822119198),
+and the follow state on
+[#376](https://github.com/mattwwarren/isekai/issues/376#issuecomment-5824085545);
 implementation #376.
 
 ### D-EMBER — An ember is what the dead spend to answer a call-out
