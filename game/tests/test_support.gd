@@ -102,6 +102,16 @@ static func fall_through_downed(arena: Arena) -> void:
 	arena.on_turn_consumed()
 
 
+## Advances one complete physics frame, including the idle/process pass that
+## follows it. `physics_frame` resumes a caller before the tree propagates the
+## physics step, so awaiting it alone can observe state before `_process()`;
+## this pairing is the deterministic test idiom from #307/#311 and fixes the
+## downed-panel timing gap in #351.
+static func advance_one_physics_frame(suite: Node) -> void:
+	await suite.get_tree().physics_frame
+	await suite.get_tree().process_frame
+
+
 ## Stands `player` up clean at `ceiling` and downs it with one blow from
 ## `killer_id`, so a case starts from the same entry into the downed panel
 ## (D-DOWNED) whichever suite it lives in. The default blow is far past any
@@ -134,8 +144,7 @@ static func down_player(
 ## `get_tree()`.
 static func finish_death(suite: Node, arena: Arena) -> void:
 	arena.game_over.death_deadline_ms = Time.get_ticks_msec() - 1
-	await suite.get_tree().physics_frame
-	await suite.get_tree().process_frame
+	await advance_one_physics_frame(suite)
 
 
 ## The run a finished one restarts into, after `GameOverScreen.restart` reloads

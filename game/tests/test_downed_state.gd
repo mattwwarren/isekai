@@ -170,17 +170,17 @@ func test_player_a_never_falls_through_a_downed_player_b() -> void:
 ## an option resolves that option, through the real input pipeline.
 func test_a_downed_players_unmapped_press_does_nothing_and_a_mapped_one_resolves() -> void:
 	Input.action_press("strike")
-	await _advance_one_physics_frame()
-	await _advance_one_physics_frame()
+	await TestSupport.advance_one_physics_frame(self)
+	await TestSupport.advance_one_physics_frame(self)
 
 	_player.take_damage(_KILLING_BLOW, "enemy:x")
 	var ceiling := _player.hp_max
-	await _advance_one_physics_frame()
+	await TestSupport.advance_one_physics_frame(self)
 	Input.action_release("strike")
-	await _advance_one_physics_frame()
+	await TestSupport.advance_one_physics_frame(self)
 	Input.action_press("observe")
-	await _advance_one_physics_frame()
-	await _advance_one_physics_frame()
+	await TestSupport.advance_one_physics_frame(self)
+	await TestSupport.advance_one_physics_frame(self)
 
 	assert_bool(_player.is_downed).is_true()
 	(
@@ -488,15 +488,6 @@ func _walk(player: PlayerActor, distance_px: float) -> void:
 		player.global_position += Vector2(-stride, 0.0)
 		player.post_move_step()
 		walked += stride
-
-
-## Both awaits, the same pair `test_level_up_offers.gd` uses to let a back-dated
-## deadline actually fire: `physics_frame` resumes a caller *before* the tree
-## propagates `_process`, so awaiting it alone can return ahead of the downed
-## panel's own idle pass (#351, see #307/#311).
-func _advance_one_physics_frame() -> void:
-	await get_tree().physics_frame
-	await get_tree().process_frame
 
 
 ## Runs one `decision`, downing `enemy` at the moment the battle turns to the

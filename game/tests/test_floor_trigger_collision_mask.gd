@@ -52,8 +52,7 @@ func test_a_player_still_triggers_stairs_after_clear() -> void:
 
 func _settle_physics() -> void:
 	for _tick in _SETTLE_PHYSICS_TICKS:
-		await get_tree().physics_frame
-		await get_tree().process_frame
+		await TestSupport.advance_one_physics_frame(self)
 
 
 func _clear_the_floor() -> void:

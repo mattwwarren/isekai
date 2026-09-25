@@ -463,8 +463,7 @@ func test_touching_the_body_returns_the_currency_it_holds() -> void:
 	# pairing it with `process_frame` is what actually carries one further
 	# completed physics step past the respawn tick `TestSupport.finish_death()`
 	# already landed.
-	await get_tree().physics_frame
-	await get_tree().process_frame
+	await TestSupport.advance_one_physics_frame(self)
 	var corpse := _arena.corpse_ledger.recoverable_body(_player.actor_id)
 	assert_bool(corpse != null).is_true()
 	if corpse == null:
@@ -552,8 +551,7 @@ func _retire_floors() -> void:
 ## constant's own doc comment above).
 func _settle_physics() -> void:
 	for _tick in _SETTLE_PHYSICS_TICKS:
-		await get_tree().physics_frame
-		await get_tree().process_frame
+		await TestSupport.advance_one_physics_frame(self)
 
 
 func _corpses() -> Array:
