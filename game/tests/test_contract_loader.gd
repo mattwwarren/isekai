@@ -458,7 +458,10 @@ func test_a_taunt_breaking_its_grammar_is_refused_naming_the_key() -> void:
 	}
 	for key: String in cases:
 		var doc: Dictionary = _load_doc(
-			"%s/fixtures/link_message/valid/41_hello_with_taunts.json" % ContractLoader.contract_dir()
+			(
+				"%s/fixtures/link_message/valid/41_hello_with_taunts.json"
+				% ContractLoader.contract_dir()
+			)
 		)
 		doc["payload"]["taunts"][0][key] = cases[key][0]
 
@@ -482,9 +485,7 @@ func test_the_returned_fixtures_are_accepted() -> void:
 ## The other side of the same field: an empty epoch, and an explicit null.
 func test_the_returned_fixtures_breaking_the_epoch_grammar_are_rejected() -> void:
 	_assert_named_fixtures(
-		"invalid",
-		["43_returned_epoch_empty_string.json", "44_returned_epoch_null.json"],
-		false
+		"invalid", ["43_returned_epoch_empty_string.json", "44_returned_epoch_null.json"], false
 	)
 
 
@@ -495,7 +496,10 @@ func test_a_returned_payload_validates_as_its_own_doc_type() -> void:
 		"%s/fixtures/link_message/valid/43_returned_with_epoch.json" % ContractLoader.contract_dir()
 	)
 
-	assert_array(ContractLoader.validate(ContractLinkChecks.TYPE_RETURNED, doc["payload"])).is_empty()
+	(
+		assert_array(ContractLoader.validate(ContractLinkChecks.TYPE_RETURNED, doc["payload"]))
+		. is_empty()
+	)
 
 
 ## A bravest's death is worth reporting (D-BRAVEST, RFC 0008 S1): the ordinary
