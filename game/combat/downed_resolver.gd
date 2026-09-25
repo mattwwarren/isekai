@@ -164,6 +164,30 @@ static func struggle_chance_for(downing_ordinal: int, params: DownedPanelParams)
 	return maxf(params.ratchet_floor, lowered)
 
 
+## Every downing costs will on its own, rising by downing_will_cost_step per
+## downing past the first and never past downing_will_cost_cap (D-RATCHET,
+## RFC 0007 settle-on-review 6, #376) -- no verb involved, unlike every other
+## will cost in the game.
+static func downing_will_cost_for(downing_ordinal: int, params: DownedPanelParams) -> float:
+	var steps := maxi(0, downing_ordinal - 1)
+	var raw := params.downing_will_cost_base + float(steps) * params.downing_will_cost_step
+	return minf(params.downing_will_cost_cap, raw)
+
+
+## The odds a downing's own will cost hijacks the body instead of killing it,
+## once it empties the will bar (D-RATCHET). Configured flat, unlike
+## struggle's ratchet -- the ordinal already shaped the will cost that got here.
+static func hijack_chance_for(params: DownedPanelParams) -> float:
+	return params.downing_break_hijack_chance
+
+
+## The death-vs-hijack roll itself, drawn from the caller's own seeded stream
+## (D-RATCHET) -- the same "caller owns the RNG, this owns the odds" split
+## every other roll here keeps.
+static func rolls_hijack(rng: RandomNumberGenerator, params: DownedPanelParams) -> bool:
+	return rng.randf() < hijack_chance_for(params)
+
+
 ## The odds `option` lands. Call out is never rolled — its landing is the
 ## caller's own `ember_paid` decision, not a chance (D-EMBER). Struggle alone
 ## is ratcheted by `downing_ordinal` (D-RATCHET, RFC 0007 B4).
