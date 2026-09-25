@@ -29,7 +29,7 @@ PERSONA_TEMPLATE = "{name} keeps a door in room {room} closed"
 # Shared with the game-side local generator through the contract-owned catalog,
 # so a rumor and the persona it names can draw from one vocabulary.
 _NAMES_PATH = CONTRACT_ROOT / "personas" / "shipped.json"
-NAMES = tuple(json.loads(_NAMES_PATH.read_text())["names"])
+NAMES: tuple[str, ...] = tuple(json.loads(_NAMES_PATH.read_text())["names"])
 
 
 def generate_rumor_pool(floor: int, seed: int, boss_archetype: str | None, rooms: Sequence[Room]) -> list[Rumor]:
