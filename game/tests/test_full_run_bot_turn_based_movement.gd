@@ -48,7 +48,7 @@ func test_drive_to_steps_the_body_through_request_player_move_step_in_turn_based
 		. is_equal_approx(before.x + PlayerActor.TURN_MOVE_STEP_PX, 0.001)
 	)
 	(
-		assert_bool(Input.is_action_pressed("move_right"))
+		assert_bool(Input.is_action_pressed(FullRunBot.MOVE_RIGHT_ACTION))
 		. override_failure_message(
 			"turn-based movement must route through request_player_move_step, not held Input"
 		)
@@ -80,7 +80,7 @@ func test_drive_to_still_uses_held_input_when_realtime() -> void:
 	_bot._drive_to(Vector2(500.0, 0.0))
 
 	(
-		assert_bool(Input.is_action_pressed("move_right"))
+		assert_bool(Input.is_action_pressed(FullRunBot.MOVE_RIGHT_ACTION))
 		. override_failure_message("the real-time path must still hold the movement key")
 		. is_true()
 	)

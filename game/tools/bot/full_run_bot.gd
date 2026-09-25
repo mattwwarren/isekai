@@ -21,6 +21,10 @@ const ROOM_EPSILON_PX := 64.0
 const TRIGGER_EPSILON_PX := 36.0
 const AXIS_TIE_PX := 8.0
 const DODGE_LEAD_MS := 180.0
+const MOVE_LEFT_ACTION := "move_left"
+const MOVE_RIGHT_ACTION := "move_right"
+const MOVE_UP_ACTION := "move_up"
+const MOVE_DOWN_ACTION := "move_down"
 
 ## Arena.evaluate_floor_clear() (arena.gd:139) only runs on the fixed physics
 ## tick; this bot ticks on the variable _process tick (#201). A frame can
@@ -52,10 +56,10 @@ const STUCK_NAVIGATING := "stuck-navigating"
 const STUCK_RELOCATING := "stuck-relocating"
 
 const MOVE_ACTIONS: Array[String] = [
-	"move_left",
-	"move_right",
-	"move_up",
-	"move_down",
+	MOVE_LEFT_ACTION,
+	MOVE_RIGHT_ACTION,
+	MOVE_UP_ACTION,
+	MOVE_DOWN_ACTION,
 ]
 
 var actor: PlayerActor = null
@@ -606,13 +610,13 @@ func _drive_to(destination: Vector2) -> void:
 		return
 	_release_movement()
 	if direction.x < 0.0:
-		Input.action_press("move_left")
+		Input.action_press(MOVE_LEFT_ACTION)
 	elif direction.x > 0.0:
-		Input.action_press("move_right")
+		Input.action_press(MOVE_RIGHT_ACTION)
 	if direction.y < 0.0:
-		Input.action_press("move_up")
+		Input.action_press(MOVE_UP_ACTION)
 	elif direction.y > 0.0:
-		Input.action_press("move_down")
+		Input.action_press(MOVE_DOWN_ACTION)
 
 
 func _step_direction(delta: Vector2) -> Vector2:
