@@ -63,7 +63,9 @@ def test_an_explicit_null_epoch_is_refused() -> None:
 
 
 def test_an_empty_epoch_is_refused_on_both_sides() -> None:
-    check = validate.check_document("link_message", link_message_fixture("invalid", "43_returned_epoch_empty_string.json"))
+    check = validate.check_document(
+        "link_message", link_message_fixture("invalid", "43_returned_epoch_empty_string.json")
+    )
 
     assert not check.schema_valid, "the schema accepted an empty epoch"
     assert not check.pydantic_valid, "the model accepted an empty epoch"

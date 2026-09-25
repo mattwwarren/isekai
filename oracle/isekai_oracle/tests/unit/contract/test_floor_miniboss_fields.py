@@ -75,7 +75,7 @@ def test_the_schema_and_the_model_name_the_same_fields(definition: str, model: t
 def test_the_miniboss_fields_are_optional() -> None:
     schema = validate.load_schema("floor")["$defs"]
 
-    assert MINIBOSS_FIELDS <= set(schema["floor_event"]["properties"])
+    assert set(schema["floor_event"]["properties"]) >= MINIBOSS_FIELDS
     assert set(schema["floor_event"]["required"]) == EVENT_REQUIRED_FIELDS
     assert "name" in schema["boss"]["properties"]
     assert set(schema["boss"]["required"]) == BOSS_REQUIRED_FIELDS

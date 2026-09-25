@@ -2,7 +2,7 @@
 
 ``taunts`` is optional the way ``actors`` is: absent and empty are one answer,
 "no taunt has fired", so they collapse to one Python value and an absent list
-stays absent through the serializer.
+goes out as an empty one, never as a ``null``.
 """
 
 from __future__ import annotations
@@ -48,10 +48,13 @@ def test_a_hello_carrying_taunts_round_trips_them() -> None:
 
 
 @pytest.mark.parametrize("name", ["01_hello.json", "19_hello_with_actors.json"])
-def test_a_hello_without_taunts_dumps_without_the_key(name: str) -> None:
-    payload = _payload_of(validate.round_trip("link_message", link_message_fixture("valid", name)))
+def test_a_hello_without_taunts_dumps_an_empty_list_the_schema_accepts(name: str) -> None:
+    """Absent and empty are one answer, so absent goes out as ``[]`` exactly as ``actors`` does -- never ``null``."""
+    dumped = validate.round_trip("link_message", link_message_fixture("valid", name))
 
-    assert "taunts" not in payload
+    assert _payload_of(dumped)["taunts"] == []
+    check = validate.check_document("link_message", dumped)
+    assert check.schema_valid, check.detail
 
 
 def test_a_hello_parsed_without_taunts_holds_an_empty_list() -> None:
