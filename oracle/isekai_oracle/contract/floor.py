@@ -146,6 +146,15 @@ class Floor(ContractModel):
     """Seconds a cleared floor waits before its hostiles stand again (D-ASCENT)."""
     events: list[FloorEvent] = Field(default_factory=list)
 
+    @field_validator("boss", mode="before")
+    @classmethod
+    def _boss_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "boss must be omitted, not null: absent means the floor ends at stairs_room instead"
+            raise ValueError(msg)
+        return value
+
     def persona(self, persona_id: str) -> Persona | None:
         """The persona named ``persona_id``, or ``None`` if this document has none by that id."""
         return next((persona for persona in self.personas if persona.id == persona_id), None)

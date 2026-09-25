@@ -1,0 +1,34 @@
+{
+  "_reason": "costs.mana is an explicit null; the schema has no null branch for it, so omission is the only way to say the skill costs no mana -- absent means no mana cost (#104's read side)",
+  "id": "skill:undertow",
+  "name": "Undertow",
+  "flavor": "Two generations of running away taught the counter.",
+  "lineage": ["skill:tide-step", "skill:riptide"],
+  "trigger": "motif:dodge-then-strike",
+  "effects": [
+    {
+      "form": "chain",
+      "from": "dodge",
+      "to": "strike",
+      "window_ms": 600
+    },
+    {
+      "target": "verb.strike.power",
+      "op": "mul",
+      "value": 1.2,
+      "when": { "field": "hp_pct", "op": "lt", "value": 40 },
+      "duration": 1500
+    }
+  ],
+  "costs": { "mana": null },
+  "decay_class": "slow",
+  "provenance": {
+    "motif_id": "motif:dodge-then-strike",
+    "event_ids": [
+      "3d1c8a97-5f20-41d6-8b7c-9e4a0d2c6b02",
+      "0f6b2f4a-7c3e-4c8e-9a41-2b6d5e1f0a11"
+    ],
+    "prompt_hash": "sha256:2a99df10c47be035"
+  },
+  "proficiency": 43.5
+}

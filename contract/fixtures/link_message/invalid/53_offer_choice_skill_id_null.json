@@ -1,0 +1,10 @@
+{
+  "_reason": "the offer_choice frame's skill_id is an explicit null beside declined true; the schema has no null branch for skill_id, so omission is the only way to name no skill -- absent, with declined true, means the player took nothing. declined is true so the payload's exactly-one-outcome check cannot be what refuses it",
+  "type": "offer_choice",
+  "seq": 45,
+  "payload": {
+    "offer_id": "9b1f2c7a-0d64-4d1e-8a3b-5c7e2f409a11",
+    "skill_id": null,
+    "declined": true
+  }
+}

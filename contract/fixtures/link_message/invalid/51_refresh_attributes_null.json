@@ -1,0 +1,10 @@
+{
+  "_reason": "the refresh frame's attributes is an explicit null; the schema has no null branch for it, so omission is the only way to send no attributes -- absent means this refresh carries no growth there (D-ATTR)",
+  "type": "refresh",
+  "seq": 7,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "attributes": null
+  }
+}

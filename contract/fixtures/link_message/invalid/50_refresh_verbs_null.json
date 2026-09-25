@@ -1,0 +1,10 @@
+{
+  "_reason": "the refresh frame's verbs is an explicit null; the schema has no null branch for it, so omission is the only way to send no verb modifiers -- absent means this refresh carries no growth there (D-VERBMOD)",
+  "type": "refresh",
+  "seq": 7,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "verbs": null
+  }
+}

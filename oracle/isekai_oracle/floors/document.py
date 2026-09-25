@@ -21,6 +21,9 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
     pool = rumors.generate_rumor_pool(floor, seed, boss.archetype if boss is not None else None, graph.rooms)
     people, persona_spawns = personas.generate_personas(floor, seed, graph.rooms, persona_source, pool)
     floor_events = events.generate_events(floor, seed, graph, stairs_room)
+    # A floor with no boss omits the key rather than naming it null: the schema
+    # has no null branch for ``boss``, and neither does the model.
+    boss_field = {} if boss is None else {"boss": boss}
 
     return Floor(
         id=f"floor:{world}:{floor}",
@@ -32,7 +35,7 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
         spawns=hostiles + persona_spawns,
         personas=people,
         rumors=pool,
-        boss=boss,
+        **boss_field,
         checkpoint=graph.checkpoint_room,
         heal_on_kill=curves.heal_on_kill(floor),
         stairs_room=stairs_room,
