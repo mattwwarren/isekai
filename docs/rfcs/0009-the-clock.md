@@ -51,7 +51,8 @@ function of its seed, which is a CI gate.
   dodge i-frames and stagger (`guarded_body.gd:31-37,67-71`), the backlash
   fallback (`backlash_remap.gd:46-51,124-140`), floor refill
   (`floor_state.gd:161-163`), the level-up listening deadline
-  (`run_level_up.gd:326`), the death delay (`game_over_flow.gd:209`), and motif
+  (`run_level_up.gd:326`), the observe/deceive attention deadline
+  (`actor.gd:355,360`), the block-to-parry window (`verb_controller.gd:468-476,639`), the death delay (`game_over_flow.gd:209`), and motif
   window trimming (`effect_interpreter.gd:158`). `scripts/loop-test.sh:68-70`
   states the dependency outright: every cooldown, telegraph and motif window "is
   measured in real milliseconds".
@@ -199,7 +200,7 @@ Rewords of standing entries are marked as such.
 - **D-BACKLASH — Losing control is a backlash the model invents.** *Rewords the standing D-BACKLASH.* "A bounded number of turns, or their equivalent in real time" becomes "a bounded number of the body's own turns"; the wall-clock fallback is removed.
 - **D-ASCENT — Stairs go up, and a left floor refills.** *Rewords the standing D-ASCENT.* A left floor's `respawn_after_s` becomes a refill after a number of clock ticks; the rule is otherwise unchanged.
 - **D-ORDER — The clock tracks every player in a fight.** Unchanged. D-CLOCK is the one queue D-ORDER already requires; players are bodies with due times.
-- **D-SIM — Two simulators with different jobs.** Unchanged. The balance model changes units from milliseconds to turns and is otherwise the same stat-level Monte Carlo.
+- **D-SIM — Two simulators with different jobs.** Unchanged. Its text is untouched; A1 moves the balance model's inputs from milliseconds to turns.
 - **D-LLM — One model, recorded in tests.** Unchanged. If any prompt renders the Effect target list, its fixtures re-record against the new target names.
 - **D-MOVE — Momentum-based movement.** Unchanged. Velocity and friction animate a step between decisions; they never decide when anything happens.
 
@@ -230,6 +231,15 @@ Rewords of standing entries are marked as such.
    needs; it does not take D-TEMPO, D-GATE, D-POOL or anything else from 0005.
    0005's B2 (`_prepare_attacks` reads the gap) becomes "derive `speed` from the
    gap" when 0005 is revised.
+6. **Motif windows.** A motif's `window_ms` (`contract/schema/motif.json`,
+   `contract/motifs/shipped.json`) is a contract field separate from the verb
+   Effect targets S1 converts, and both B3's game-side trim
+   (`effect_interpreter.gd:158`) and the oracle's motif matching read it.
+   Recommendation: convert it to ticks in S1 as well, with the shipped motifs
+   and any stored motif documents migrated, so the authority and the oracle
+   count a motif window in the same unit. The alternative leaves it in
+   milliseconds of event time on the oracle and has B3 convert on read, which is
+   two units for one field.
 
 ## Tickets
 
@@ -281,7 +291,7 @@ Rewords of standing entries are marked as such.
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** S1, B1
-- **Context:** `VerbSpec.cooldown_ms` becomes `cooldown_turns` (`game/resources/verb_spec.gd`, converted values in `verb_params.tres`). The verb gate (`verb_controller.gd:480,561,614`) records the body's own turn count when a verb fires and refuses it until that many of the body's own turns have passed, read from the clock, never `Time.get_ticks_msec()`. The enemy-internal `resolve_turn` bypass (`:222-228`) goes, since hostiles now obey the same gate on their own turns. Woozy multiplies turns and rounds up (`:368-371`). `EffectInterpreter.FIELDS`/`INT_FIELDS` (`effect_interpreter.gd:51-52`) follow the new target names. `dodge_bot.gd:171` stops converting cooldowns to physics frames.
+- **Context:** `VerbSpec.cooldown_ms` becomes `cooldown_turns` (`game/resources/verb_spec.gd`, converted values in `verb_params.tres`). The verb gate (`verb_controller.gd:480,561,614`) records the body's own turn count when a verb fires and refuses it until that many of the body's own turns have passed, read from the clock, never `Time.get_ticks_msec()`. The enemy-internal `resolve_turn` bypass (`:222-228`) goes, since hostiles now obey the same gate on their own turns. The block-to-parry conversion (`parry_window_ms()` and `is_parrying()` at `:468-476`, the `block_press_time_ms` stamp at `:639`) reads the clock too. Woozy multiplies turns and rounds up (`:368-371`). `EffectInterpreter.FIELDS`/`INT_FIELDS` (`effect_interpreter.gd:51-52`) follow the new target names. `dodge_bot.gd:171` stops converting cooldowns to physics frames.
 - **Scope:** D-COOLDOWN, D-CLOCK
 - **Acceptance:**
   - A strike with `cooldown_turns = 2` is refused on the body's next turn and accepted on the one after, whatever the frame rate, shown under `--fixed-fps 30` and without it.
@@ -295,7 +305,7 @@ Rewords of standing entries are marked as such.
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** B1
-- **Context:** Move every gameplay-deciding wall-clock read and frame-delta accumulator onto the clock: social breaks (`actor.gd:378,398`), dodge i-frames and stagger (`guarded_body.gd:31-37,67-71`), the backlash fallback (`backlash_remap.gd:46-51,124-140`, keeping `duration_turns` and deleting `active_backlash_until_ms`), floor refill (`floor_state.gd:161-163`), the level-up listening deadline (`run_level_up.gd:326`), the death delay (`game_over_flow.gd:209`), motif window trimming (`effect_interpreter.gd:158`), and the hostile telegraph state machine (`enemy_square.gd:27-28,61-68`). Presentation files keep wall time with a one-line comment saying so. Add a test clock that suites drive instead of waiting, and a guard test that fails when a file outside a named presentation allowlist calls `Time.get_ticks_msec()` or `Time.get_ticks_usec()`.
+- **Context:** Move every gameplay-deciding wall-clock read and frame-delta accumulator onto the clock: the observe/deceive attention deadline (`actor.gd:355,360`), social breaks (`actor.gd:378,398`), dodge i-frames and stagger (`guarded_body.gd:31-37,67-71`), the backlash fallback (`backlash_remap.gd:46-51,124-140`, keeping `duration_turns` and deleting `active_backlash_until_ms`), floor refill (`floor_state.gd:161-163`), the level-up listening deadline (`run_level_up.gd:326`), the death delay (`game_over_flow.gd:209`), motif window trimming (`effect_interpreter.gd:158`), and the hostile telegraph state machine (`enemy_square.gd:27-28,61-68`). Presentation files keep wall time with a one-line comment saying so. Add a test clock that suites drive instead of waiting, and a guard test that fails when a file outside a named presentation allowlist calls `Time.get_ticks_msec()` or `Time.get_ticks_usec()`.
 - **Scope:** D-WALL, D-BACKLASH, D-ASCENT
 - **Acceptance:**
   - The guard test passes on the tree and fails when a gameplay file adds a wall-clock read.
@@ -346,9 +356,9 @@ Rewords of standing entries are marked as such.
 ## References
 
 - `game/combat/turn_based_combat.gd` — D-TURN's layer: `_turn_queue`, `_rotate_queue_after_turn`, `_prepare_attacks`, `_resolve_pending_attacks`, `_consume_turn`; no speed anywhere.
-- `game/actors/verb_controller.gd:614` — the cooldown deadline off `Time.get_ticks_msec()`; `:480` `cooldown_remaining_ms`, `:561` `_on_cooldown`, `:222-228` the enemy-internal bypass, `:368-371` woozy.
+- `game/actors/verb_controller.gd:614` — the cooldown deadline off `Time.get_ticks_msec()`; `:480` `cooldown_remaining_ms`, `:561` `_on_cooldown`, `:222-228` the enemy-internal bypass, `:368-371` woozy, `:468-476` and `:639` the block-to-parry window.
 - `game/resources/verb_spec.gd` and `verb_params.tres` — `cooldown_ms` and `window_ms` per verb.
-- `game/actors/actor.gd:378,398` — social breaks on the wall clock.
+- `game/actors/actor.gd:355,360` — the observe/deceive attention deadline; `:378,398` — social breaks; both on the wall clock.
 - `game/actors/guarded_body.gd:31-37,67-71` — dodge i-frames and stagger on the wall clock.
 - `game/combat/backlash_remap.gd:46-51,124-140` — the one dual clock: `duration_turns` with a millisecond fallback.
 - `game/floors/floor_state.gd:161-163` — `respawn_after_s` refill on the wall clock.
