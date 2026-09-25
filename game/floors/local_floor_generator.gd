@@ -62,7 +62,6 @@ const BOSS_ARCHETYPES := [
 	"the-kennel-master",
 ]
 const EVENT_KINDS := ["shop", "firepit", "social"]
-const MINIBOSS_EVENT_KIND := "miniboss"
 const EVENT_COPY := {
 	"shop":
 	{
@@ -85,7 +84,7 @@ const EVENT_COPY := {
 			+ "rather than a blow."
 		),
 	},
-	"miniboss":
+	ContractVocabulary.MINIBOSS_EVENT_KIND:
 	{
 		"title": "A Name in the Dark",
 		"text":
@@ -289,7 +288,7 @@ static func _events(
 	# halfway floors D-CADENCE names.
 	var kinds := EVENT_KINDS.duplicate()
 	if is_miniboss_floor(floor):
-		kinds.append(MINIBOSS_EVENT_KIND)
+		kinds.append(ContractVocabulary.MINIBOSS_EVENT_KIND)
 	var wanted := mini(1 + floor / 8, 2)
 	var generated: Array = []
 	for index in wanted:

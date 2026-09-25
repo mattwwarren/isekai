@@ -260,6 +260,10 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			ContractLinkChecks._validate_link_refresh(
 				clean, ContractLinkChecks.TYPE_REFRESH, errors, _verbs, _backlash_ops
 			)
+		ContractLinkChecks.TYPE_RETURNED:
+			ContractLinkChecks._validate_link_returned(
+				clean, ContractLinkChecks.TYPE_RETURNED, errors
+			)
 		_:
 			errors.append("unknown document type: %s" % doc_type)
 	return errors
@@ -810,10 +814,14 @@ func _validate_rumor_doc(rumor: Variant, where: String, errors: Array) -> void:
 	ContractChecks.bounded_string(rumor, "text", RUMOR_TEXT_MAX_LEN, where, errors)
 
 
+## `name` is the boss's own name, a pure function of `(seed, floor)` (D-TAUNT,
+## RFC 0008): optional, never null, and bounded the way a persona's name is.
 func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
 	var required := ["room", "archetype", "telegraph_tier", "hp_max", "will_max"]
-	if not ContractChecks.shape(boss, required, [], where, errors):
+	if not ContractChecks.shape(boss, required, ["name"], where, errors):
 		return
+	ContractChecks.non_empty_string(boss, "name", where, errors)
+	ContractChecks.bounded_string(boss, "name", PERSONA_NAME_MAX_LEN, where, errors)
 	ContractChecks.non_empty_string(boss, "room", where, errors)
 	ContractChecks.non_empty_string(boss, "archetype", where, errors)
 	ContractChecks.integer(boss, "telegraph_tier", 0.0, where, errors)
@@ -821,6 +829,10 @@ func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
 	ContractChecks.integer(boss, "will_max", 0.0, where, errors)
 
 
+## `name`, `will_max` and `motif_id` describe floor five's bravest (D-BRAVEST,
+## RFC 0008): optional and never null, and carried only by a miniboss event —
+## written out by hand, as `_validate_link_panel_resolved`'s pairing is, since
+## GDScript has no `if`/`then`.
 func _validate_floor_events(doc: Dictionary, where: String, errors: Array) -> void:
 	if not doc.has("events"):
 		return
@@ -829,10 +841,11 @@ func _validate_floor_events(doc: Dictionary, where: String, errors: Array) -> vo
 		errors.append("%s.events: expected an array" % where)
 		return
 	var required := ["id", "room", "kind", "title", "text"]
+	var miniboss_keys := ["name", "will_max", "motif_id"]
 	for index in events.size():
 		var event_where := "%s.events[%d]" % [where, index]
 		var event: Variant = events[index]
-		if not ContractChecks.shape(event, required, [], event_where, errors):
+		if not ContractChecks.shape(event, required, miniboss_keys, event_where, errors):
 			continue
 		ContractChecks.non_empty_string(event, "id", event_where, errors)
 		ContractChecks.non_empty_string(event, "room", event_where, errors)
@@ -841,6 +854,15 @@ func _validate_floor_events(doc: Dictionary, where: String, errors: Array) -> vo
 		ContractChecks.bounded_string(event, "title", 60, event_where, errors)
 		ContractChecks.non_empty_string(event, "text", event_where, errors)
 		ContractChecks.bounded_string(event, "text", 280, event_where, errors)
+		ContractChecks.non_empty_string(event, "name", event_where, errors)
+		ContractChecks.bounded_string(event, "name", PERSONA_NAME_MAX_LEN, event_where, errors)
+		ContractChecks.integer(event, "will_max", 0.0, event_where, errors)
+		ContractChecks.non_empty_string(event, "motif_id", event_where, errors)
+		if event.get("kind") == ContractVocabulary.MINIBOSS_EVENT_KIND:
+			continue
+		for key in miniboss_keys:
+			if event.has(key):
+				errors.append("%s: %s rides only a miniboss event" % [event_where, key])
 
 
 ## What a death used to cost, and the skills the debt could be taken from. The

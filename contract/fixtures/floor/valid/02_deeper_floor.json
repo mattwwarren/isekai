@@ -1,5 +1,5 @@
 {
-  "_note": "Depth scales telegraph tier and hostile count; the room graph widens with a loop edge.",
+  "_note": "Depth scales telegraph tier and hostile count; the room graph widens with a loop edge. The boss carries its optional name (D-TAUNT, RFC 0008).",
   "id": "floor:world-1:9",
   "world": "world-1",
   "floor": 9,
@@ -62,6 +62,7 @@
     }
   ],
   "boss": {
+    "name": "Ossery",
     "room": "room:5",
     "archetype": "the-choirmaster",
     "telegraph_tier": 4,

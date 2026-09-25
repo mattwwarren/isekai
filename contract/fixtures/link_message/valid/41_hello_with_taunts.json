@@ -1,0 +1,17 @@
+{
+  "_reason": "Oracle to game: a hello carrying the one taunt floor five's bravest fired for this body this run (D-TAUNT, RFC 0008). taunts is optional -- 01_hello.json is a hello without it, and an absent list means no taunt has fired",
+  "type": "hello",
+  "seq": 17,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "taunts": [
+      {
+        "actor": "player:1",
+        "floor": 5,
+        "boss_name": "Ossery",
+        "text": "So the bravest fell to you. Keep walking down; I have a longer memory than they did."
+      }
+    ]
+  }
+}

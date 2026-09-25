@@ -397,7 +397,7 @@ func _place_events(doc: Dictionary, centers: Dictionary) -> void:
 		var event_id := String(event.get("id", ""))
 		var room_id := String(event.get("room", ""))
 		var position: Vector2 = centers.get(room_id, Vector2.ZERO)
-		if String(event.get("kind", "")) == "miniboss":
+		if String(event.get("kind", "")) == ContractVocabulary.MINIBOSS_EVENT_KIND:
 			_spawn_miniboss(position, event)
 		var trigger := RunEventTrigger.new()
 		trigger.name = "Event:%s" % event_id.replace(":", "-")

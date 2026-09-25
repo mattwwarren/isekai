@@ -1,0 +1,10 @@
+{
+  "_reason": "the returned frame's epoch is an explicit null; omission is the only way to say the game sent none, the way every other optional on this link is absent rather than null (#104)",
+  "type": "returned",
+  "seq": 21,
+  "payload": {
+    "actor": "player:1",
+    "deepest_floor": 7,
+    "epoch": null
+  }
+}

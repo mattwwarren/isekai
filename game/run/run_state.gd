@@ -174,7 +174,7 @@ func on_floor_clear(floor: int, floor_doc: Dictionary = {}) -> bool:
 	var reward := 1 + floor / 3
 	var miniboss_bonus := 0
 	for event: Dictionary in floor_doc.get("events", []):
-		if String(event.get("kind", "")) == "miniboss":
+		if String(event.get("kind", "")) == ContractVocabulary.MINIBOSS_EVENT_KIND:
 			miniboss_bonus += 1
 	upgrade_points += reward + miniboss_bonus
 	embers += 1 + floor / 5 + miniboss_bonus
