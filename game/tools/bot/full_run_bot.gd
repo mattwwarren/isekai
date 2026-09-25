@@ -600,6 +600,22 @@ func _drive_to(destination: Vector2) -> void:
 	if delta.length() <= TRIGGER_EPSILON_PX:
 		_release_movement()
 		return
+	var direction := _step_direction(delta)
+	if _arena != null and _arena.turn_controller.enabled:
+		_arena.turn_controller.request_player_move_step(actor, direction)
+		return
+	_release_movement()
+	if direction.x < 0.0:
+		Input.action_press("move_left")
+	elif direction.x > 0.0:
+		Input.action_press("move_right")
+	if direction.y < 0.0:
+		Input.action_press("move_up")
+	elif direction.y > 0.0:
+		Input.action_press("move_down")
+
+
+func _step_direction(delta: Vector2) -> Vector2:
 	var direction := Vector2.ZERO
 	if absf(delta.x) > AXIS_TIE_PX and absf(delta.y) > AXIS_TIE_PX:
 		# Align the smaller offset first. A body that was stopped at a doorway
@@ -618,15 +634,7 @@ func _drive_to(destination: Vector2) -> void:
 		# axis-aligned, so this is mostly a deterministic fallback for a custom
 		# document or a body that was pushed off a corridor by combat.
 		direction = delta.normalized()
-	_release_movement()
-	if direction.x < 0.0:
-		Input.action_press("move_left")
-	elif direction.x > 0.0:
-		Input.action_press("move_right")
-	if direction.y < 0.0:
-		Input.action_press("move_up")
-	elif direction.y > 0.0:
-		Input.action_press("move_down")
+	return direction
 
 
 func _release_movement() -> void:
