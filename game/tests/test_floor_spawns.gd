@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 # described.
 
 const BOSS_BODY_HALF_EXTENT_PX := 18.0
+const MINIBOSS_EVENT_ID := "event:5:0"
 
 var _arena: Arena
 
@@ -473,7 +474,8 @@ func test_no_floors_entry_room_ever_gets_a_hostile_spawn() -> void:
 func test_a_miniboss_spawns_with_the_documents_name_will_max_and_archetype() -> void:
 	var doc := _fixture("05_miniboss_bravest.json")
 	_arena.build_floor(doc)
-	var miniboss := _enemy_with_id("enemy:miniboss:event:5:0")
+	var miniboss_id := FloorSpawner.miniboss_actor_id(MINIBOSS_EVENT_ID)
+	var miniboss := _enemy_with_id(miniboss_id)
 	assert_bool(miniboss != null).override_failure_message("no miniboss was spawned").is_true()
 	if miniboss == null:
 		return
@@ -491,7 +493,7 @@ func test_a_miniboss_spawns_with_the_documents_name_will_max_and_archetype() -> 
 	miniboss.disposition = -0.5
 	miniboss.will = 1.0
 	var event := player.verb_controller.resolve("persuade", {"target": miniboss})
-	assert_str(String(event.get("target", ""))).is_equal("enemy:miniboss:event:5:0")
+	assert_str(String(event.get("target", ""))).is_equal(miniboss_id)
 
 
 ## The schema's own back-compat guarantee: a miniboss event carrying none of the
@@ -504,7 +506,7 @@ func test_a_miniboss_with_no_bravest_fields_still_spawns_with_formula_defaults()
 		event.erase("motif_id")
 	assert_array(ContractLoader.validate("floor", doc)).is_empty()
 	_arena.build_floor(doc)
-	var miniboss := _enemy_with_id("enemy:miniboss:event:5:0")
+	var miniboss := _enemy_with_id(FloorSpawner.miniboss_actor_id(MINIBOSS_EVENT_ID))
 	assert_bool(miniboss != null).override_failure_message("no miniboss was spawned").is_true()
 	if miniboss == null:
 		return

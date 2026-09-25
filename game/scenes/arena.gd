@@ -408,7 +408,7 @@ func _place_events(doc: Dictionary, centers: Dictionary) -> void:
 
 func _spawn_miniboss(at: Vector2, event: Dictionary) -> Actor:
 	var event_id := String(event.get("id", ""))
-	var actor_id := "enemy:miniboss:%s" % event_id
+	var actor_id := FloorSpawner.miniboss_actor_id(event_id)
 	if floor_state.is_spawn_dead(floor_index, actor_id):
 		return null
 	var enemy := floor_spawner.spawn_enemy(

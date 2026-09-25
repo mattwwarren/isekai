@@ -62,20 +62,6 @@ const BOSS_ARCHETYPES := [
 	"the-first-descender",
 	"the-kennel-master",
 ]
-## Shared with the oracle's `floors/rumors.py` `NAMES` tuple so a miniboss event
-## names itself from the same pool on both sides of D-SPLIT (D-BRAVEST).
-const BRAVEST_NAMES := [
-	"Oreni",
-	"Vess",
-	"Halbrec",
-	"Nim",
-	"Sowder",
-	"Ashgate",
-	"Petrel",
-	"Quill",
-	"Marrow",
-	"Tallow",
-]
 const EVENT_KINDS := ["shop", "firepit", "social"]
 const EVENT_COPY := {
 	"shop":
@@ -323,9 +309,11 @@ static func _events(
 		}
 		if kind == ContractVocabulary.MINIBOSS_EVENT_KIND:
 			var bravest_rng := _rng(seed, floor, BRAVEST_SALT + index)
-			generated_event["name"] = (BRAVEST_NAMES[bravest_rng.randi_range(
-				0, BRAVEST_NAMES.size() - 1
-			)])
+			var bravest_names: Array = ContractLoader.bravest_names()
+			if not bravest_names.is_empty():
+				generated_event["name"] = String(bravest_names[bravest_rng.randi_range(
+					0, bravest_names.size() - 1
+				)])
 			generated_event["will_max"] = 60 + floor * 10
 			var motif_ids: Array = MotifCatalog.motif_ids()
 			if not motif_ids.is_empty():

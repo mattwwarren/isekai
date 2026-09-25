@@ -1,0 +1,16 @@
+{
+  "_comment": "The shipped persona-name pool used by both floor generators (D-BRAVEST). The game/ mirror is bundled for exported clients.",
+  "version": 1,
+  "names": [
+    "Oreni",
+    "Vess",
+    "Halbrec",
+    "Nim",
+    "Sowder",
+    "Ashgate",
+    "Petrel",
+    "Quill",
+    "Marrow",
+    "Tallow"
+  ]
+}

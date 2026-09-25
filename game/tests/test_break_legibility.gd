@@ -312,7 +312,7 @@ func test_last_extracted_rumor_text_clears_on_a_non_extract_break() -> void:
 ## its break banner reads its name the same as any other named body.
 func test_a_spawned_miniboss_break_banner_reads_its_documents_name() -> void:
 	var miniboss: EnemySquare = (
-		auto_free(TestSupport.make_enemy("enemy:miniboss:event:5:0")) as EnemySquare
+		auto_free(TestSupport.make_enemy(FloorSpawner.miniboss_actor_id("event:5:0"))) as EnemySquare
 	)
 	add_child(miniboss)
 	miniboss.set_physics_process(false)
