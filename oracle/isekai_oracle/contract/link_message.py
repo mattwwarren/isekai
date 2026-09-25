@@ -323,6 +323,15 @@ class VerbModifier(ContractModel):
     cooldown_ms: float | None = None
     power: float | None = None
 
+    @field_validator("cost", "window_ms", "range", "cooldown_ms", "power", mode="before")
+    @classmethod
+    def _column_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch for any column; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "a verb modifier column must be omitted, not null: absent means it moves nothing"
+            raise ValueError(msg)
+        return value
+
 
 class RefreshPayload(ContractModel):
     """The named floor's document has moved; re-fetch it (C4).
@@ -349,6 +358,27 @@ class RefreshPayload(ContractModel):
     verbs: dict[Verb, VerbModifier] | None = None
     attributes: Attributes | None = None
     backlashes: list[Backlash] | None = None
+
+    @field_validator("actor", mode="before")
+    @classmethod
+    def _actor_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "actor must be omitted, not null: absent means a refresh carrying no growth"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("vitals", "verbs", "attributes", "backlashes", mode="before")
+    @classmethod
+    def _growth_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch for any of the four; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = (
+                "vitals, verbs, attributes and backlashes must be omitted, not null: "
+                "absent means this refresh carries no growth"
+            )
+            raise ValueError(msg)
+        return value
 
     @model_validator(mode="after")
     def _growth_requires_actor(self) -> RefreshPayload:
@@ -411,6 +441,15 @@ class OfferChoicePayload(ContractModel):
     offer_id: NonEmptyStr
     skill_id: NonEmptyStr | None = None
     declined: bool = False
+
+    @field_validator("skill_id", mode="before")
+    @classmethod
+    def _skill_id_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "skill_id must be omitted, not null: name it or set declined"
+            raise ValueError(msg)
+        return value
 
     @model_validator(mode="after")
     def _exactly_one_outcome(self) -> OfferChoicePayload:
