@@ -408,17 +408,21 @@ func _place_events(doc: Dictionary, centers: Dictionary) -> void:
 
 func _spawn_miniboss(at: Vector2, event: Dictionary) -> Actor:
 	var event_id := String(event.get("id", ""))
-	var actor_id := "enemy:miniboss:%s" % event_id
+	var actor_id := FloorSpawner.miniboss_actor_id(event_id)
 	if floor_state.is_spawn_dead(floor_index, actor_id):
 		return null
 	var enemy := floor_spawner.spawn_enemy(
-		at + Vector2(52.0, 0.0), mini(floor_index / 3 + 1, 6), actor_id
+		at + Vector2(52.0, 0.0),
+		mini(floor_index / 3 + 1, 6),
+		actor_id,
+		ContractVocabulary.BRAVEST_ARCHETYPE
 	)
 	if enemy == null:
 		return null
+	enemy.persona_name = String(event.get("name", ""))
 	enemy.hp_max = 80.0 + floor_index * 20.0
 	enemy.hp = enemy.hp_max
-	enemy.will_max = 60.0 + floor_index * 10.0
+	enemy.will_max = float(event.get("will_max", 60.0 + floor_index * 10.0))
 	enemy.will = enemy.will_max
 	(enemy as EnemySquare).resize_body(30.0)
 	return enemy

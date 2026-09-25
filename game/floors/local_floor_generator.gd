@@ -15,6 +15,7 @@ extends RefCounted
 const TILE_PX := 32
 const LAYOUT_SALT := 0x10F
 const EVENT_SALT := 0x61B
+const BRAVEST_SALT := 0x7A9
 const ROOM_COUNT_BASE := 7
 const ROOM_COUNT_MAX := 26
 const EXTRA_EDGES_MAX := 4
@@ -299,18 +300,27 @@ static func _events(
 		candidates.remove_at(room_index)
 		var kind: String = kinds[rng.randi_range(0, kinds.size() - 1)]
 		var copy: Dictionary = EVENT_COPY[kind]
-		(
-			generated
-			. append(
-				{
-					"id": "event:%s:%d:%d" % [world, floor, index],
-					"room": room_id,
-					"kind": kind,
-					"title": copy["title"],
-					"text": copy["text"],
-				}
-			)
-		)
+		var generated_event := {
+			"id": "event:%s:%d:%d" % [world, floor, index],
+			"room": room_id,
+			"kind": kind,
+			"title": copy["title"],
+			"text": copy["text"],
+		}
+		if kind == ContractVocabulary.MINIBOSS_EVENT_KIND:
+			var bravest_rng := _rng(seed, floor, BRAVEST_SALT + index)
+			var bravest_names: Array = PersonaCatalog.names()
+			if not bravest_names.is_empty():
+				generated_event["name"] = String(
+					bravest_names[bravest_rng.randi_range(0, bravest_names.size() - 1)]
+				)
+			generated_event["will_max"] = 60 + floor * 10
+			var motif_ids: Array = MotifCatalog.motif_ids()
+			if not motif_ids.is_empty():
+				generated_event["motif_id"] = (motif_ids[bravest_rng.randi_range(
+					0, motif_ids.size() - 1
+				)])
+		generated.append(generated_event)
 	return generated
 
 

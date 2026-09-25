@@ -9,11 +9,13 @@ Rumors *about the player* are C4's; A7 mints only the two categories below.
 
 from __future__ import annotations
 
+import json
 import random
 from collections.abc import Sequence
 
 from isekai_oracle.contract.common import RumorAbout
 from isekai_oracle.contract.floor import Room, Rumor
+from isekai_oracle.contract.validate import CONTRACT_ROOT
 from isekai_oracle.floors import curves
 
 RUMOR_SALT = 0x3B7
@@ -24,20 +26,10 @@ FLOOR_TEMPLATE = "Something on floor {n} answers to {boss_archetype}"
 FLOOR_TEMPLATE_NO_BOSS = "Something on floor {n} answers to no one down here"
 PERSONA_TEMPLATE = "{name} keeps a door in room {room} closed"
 
-# Shared with personas.py so a rumor and the persona it names can draw from one
-# vocabulary rather than two that drift apart.
-NAMES = (
-    "Oreni",
-    "Vess",
-    "Halbrec",
-    "Nim",
-    "Sowder",
-    "Ashgate",
-    "Petrel",
-    "Quill",
-    "Marrow",
-    "Tallow",
-)
+# Shared with the game-side local generator through the contract-owned catalog,
+# so a rumor and the persona it names can draw from one vocabulary.
+_NAMES_PATH = CONTRACT_ROOT / "personas" / "shipped.json"
+NAMES: tuple[str, ...] = tuple(json.loads(_NAMES_PATH.read_text())["names"])
 
 
 def generate_rumor_pool(floor: int, seed: int, boss_archetype: str | None, rooms: Sequence[Room]) -> list[Rumor]:

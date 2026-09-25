@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 # described.
 
 const BOSS_BODY_HALF_EXTENT_PX := 18.0
+const MINIBOSS_EVENT_ID := "event:5:0"
 
 var _arena: Arena
 
@@ -464,6 +465,72 @@ func test_no_floors_entry_room_ever_gets_a_hostile_spawn() -> void:
 					. override_failure_message("floor %d puts a hostile in the entry room" % floor)
 					. is_not_equal(entry_room)
 				)
+
+
+## A miniboss's `name`/`will_max`/`archetype` come off the document (D-BRAVEST,
+## RFC 0008 B1), not a floor-index formula -- `hp_max` alone stays
+## formula-derived, since the contract's `floor_event` schema has no `hp_max`
+## field.
+func test_a_miniboss_spawns_with_the_documents_name_will_max_and_archetype() -> void:
+	var doc := _fixture("05_miniboss_bravest.json")
+	_arena.build_floor(doc)
+	var miniboss_id := FloorSpawner.miniboss_actor_id(MINIBOSS_EVENT_ID)
+	var miniboss := _enemy_with_id(miniboss_id)
+	assert_bool(miniboss != null).override_failure_message("no miniboss was spawned").is_true()
+	if miniboss == null:
+		return
+	assert_str(miniboss.persona_name).is_equal("Halbrec")
+	assert_float(miniboss.will_max).is_equal_approx(90.0, 0.001)
+	assert_float(miniboss.will).is_equal_approx(90.0, 0.001)
+	assert_str(miniboss.archetype).is_equal(ContractVocabulary.BRAVEST_ARCHETYPE)
+	assert_float(miniboss.hp_max).is_equal_approx(80.0 + 5 * 20.0, 0.001)
+
+	# The break event a persuade lands on the miniboss carries the same
+	# actor id the spawn minted -- the acceptance bullet's "same break event...
+	# with the miniboss's actor id".
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(player, true)
+	miniboss.disposition = -0.5
+	miniboss.will = 1.0
+	var event := player.verb_controller.resolve("persuade", {"target": miniboss})
+	assert_str(String(event.get("target", ""))).is_equal(miniboss_id)
+
+
+## The schema's own back-compat guarantee: a miniboss event carrying none of the
+## three optional fields still spawns, on the old floor-index formulas.
+func test_a_miniboss_with_no_bravest_fields_still_spawns_with_formula_defaults() -> void:
+	var doc := _fixture("05_miniboss_bravest.json")
+	for event: Dictionary in doc["events"]:
+		event.erase("name")
+		event.erase("will_max")
+		event.erase("motif_id")
+	assert_array(ContractLoader.validate("floor", doc)).is_empty()
+	_arena.build_floor(doc)
+	var miniboss := _enemy_with_id(FloorSpawner.miniboss_actor_id(MINIBOSS_EVENT_ID))
+	assert_bool(miniboss != null).override_failure_message("no miniboss was spawned").is_true()
+	if miniboss == null:
+		return
+	assert_str(miniboss.persona_name).is_empty()
+	assert_float(miniboss.will_max).is_equal_approx(60.0 + 5 * 10.0, 0.001)
+
+
+## The offline generator has to carry the same three fields the oracle does, or
+## a solo run's miniboss event fails the shared validator.
+func test_the_local_generators_floor_five_carries_a_named_bravest_that_validates() -> void:
+	# Seed 6, matching `contract/fixtures/floor/valid/05_miniboss_bravest.json` --
+	# the one floor-5 seed a miniboss event is known to land on rather than one
+	# of the event table's other three kinds.
+	var doc := LocalFloorGenerator.build("world-1", 5, 6)
+	var miniboss_events: Array = []
+	for event: Dictionary in doc["events"]:
+		if String(event["kind"]) == ContractVocabulary.MINIBOSS_EVENT_KIND:
+			miniboss_events.append(event)
+	assert_int(miniboss_events.size()).is_equal(1)
+	var event: Dictionary = miniboss_events[0]
+	assert_str(String(event.get("name", ""))).is_not_empty()
+	assert_bool(event.has("will_max")).is_true()
+	assert_bool(MotifCatalog.motif_ids().has(String(event.get("motif_id", "")))).is_true()
+	assert_array(ContractLoader.validate("floor", doc)).is_empty()
 
 
 func _fixture(file_name: String) -> Dictionary:

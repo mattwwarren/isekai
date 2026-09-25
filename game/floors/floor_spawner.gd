@@ -30,6 +30,7 @@ const HOSTILE_ACTOR_KIND := "hostile"
 ## The one `actor_id` `_spawn_boss` ever uses. Spelled once so the dead-spawn
 ## record and the spawn that reads it cannot drift.
 const BOSS_ACTOR_ID := "enemy:boss"
+const MINIBOSS_ACTOR_PREFIX := "enemy:miniboss:"
 ## What `spawn_actor_id` puts in front of every hostile id and nothing else —
 ## the boss and any miniboss included, while every non-hostile body is
 ## `npc:`-prefixed. `FloorState` references this same constant rather than
@@ -58,6 +59,10 @@ const ENTRY_SPAWN_OFFSETS := [
 
 func _arena() -> Arena:
 	return get_parent() as Arena
+
+
+static func miniboss_actor_id(event_id: String) -> String:
+	return "%s%s" % [MINIBOSS_ACTOR_PREFIX, event_id]
 
 
 ## A persona-backed body is named after its persona, and an anonymous one after

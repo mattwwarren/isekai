@@ -34,6 +34,7 @@ default_connect_port.android=7777
 [autoload]
 
 ContractLoader="*res://autoload/contract_loader.gd"
+PersonaCatalog="*res://autoload/persona_catalog.gd"
 MotifCatalog="*res://autoload/motif_catalog.gd"
 BacklashCatalog="*res://autoload/backlash_catalog.gd"
 OriginCatalog="*res://autoload/origin_catalog.gd"
