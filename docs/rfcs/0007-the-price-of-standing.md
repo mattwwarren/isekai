@@ -1,7 +1,7 @@
 # RFC 0007 — The price of standing
 
 **Date:** 2026-09-23
-**Status:** draft
+**Status:** accepted — 2026-09-24
 **Project:** isekai (異世界)
 **Milestone:** [v0.4.0 — The price of standing](https://github.com/mattwwarren/isekai/milestone/4)
 **Issues:** #312–#325

@@ -11,8 +11,9 @@ A decision reaches this file one of two ways, and each entry names which.
   `## Resolved decisions` are restated here in the same pass. Approved and
   restated below: [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md),
   [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md),
-  [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md), and
-  [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md).
+  [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md),
+  [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md), and
+  [RFC 0007](docs/rfcs/0007-the-price-of-standing.md).
 - **Recorded directly.** A decision found during ticket hardening, implementation,
   or a playtest does not need an RFC written around it. It is recorded here with
   a `Recorded directly` line giving the date, the evidence (commit, ticket,
@@ -329,14 +330,20 @@ Recorded directly, 2026-09-20: `a3af9bb` and
 [the 2026-09-19 touch and network report](docs/playtests/2026-09-19-touch-network.md);
 confirmed by the operator.
 
-### D-SOCIAL — Social verbs are combat verbs
+### D-SOCIAL — Social verbs are combat verbs, on every body
 Persuade, intimidate, deceive, and soothe are aimed, cost mana, and carry
 range, telegraph, and cooldown like a strike, damaging will instead of HP.
 Will reaching zero yields a break state — flee, yield, extract, follow, or
-betray — chosen by which verb broke it. Observe is cheap and reveals will,
-disposition, and attention. A floor counts as clear when every hostile is
-dead or non-hostile.
+betray — chosen by which verb broke it; a will emptied by a downing's own
+cost, which has no verb, breaks as D-RATCHET states. Observe is cheap and
+reveals will, disposition, and attention. A floor counts as clear when every hostile is
+dead or non-hostile. A player body's will breaks exactly as any body's does:
+for the break's duration the authority drives the body through the break
+state the verb chose, ignoring the player's own input until the break ends.
+Before this, a player's break state was set but never acted out. How strong a
+breaker must be to empty a default player's will is balance, not contract.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
 
 ### D-CREDIT — Usage credit is logistic, difficulty-weighted, nonzero on failure
 Credit for using a verb scales with context difficulty (target telegraph
@@ -355,34 +362,86 @@ that spending it is the last thing a body can do, not that it is hard to get
 back.
 See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 
-### D-DOWNED — Emptying HP downs a body; it does not kill it
-A downed body is offered a panel of four: struggle, aggress, escape, and call
-out. Each option spends, so acting while downed shortens the time left to act.
-Downed panel actions spend from `hp_max` — a temporary reduction of the
-ceiling, not of the current pool — so a downed body trades the size of its
-recovery for the chance to act, and death arrives when the ceiling can no
-longer cover any option. At least one option is always affordable, or the
-panel falls through to a stated default, per the rule D-DEATH already states:
-the authority never opens a decision screen with no available answer. Downed
-is its own state and is not a D-SOCIAL break; break remains what emptying will
-produces.
-See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
+### D-SACRIFICE — A downed body pays with what it can give up
+A downed panel option is paid with one sacrifice the body chooses when it
+acts: its ceiling (`hp_max`, recovering at the next meditation per
+D-MEDITATE), proficiency from one of its own skills, or a scar (a
+permanent-for-the-run cut to the ceiling). The ceiling is always offered
+while it can cover the option, and is the riskiest payment — a smaller
+ceiling stands up closer to the next downing, which the ratchet (D-RATCHET)
+makes harder to leave. A skill pays whatever proficiency it has left, so the
+last payment may drain it to zero, and any skill above zero can pay. What
+each source costs for each option is tuning; the event records which source
+paid and how much. Embers are not a general sacrifice: D-EMBER is unchanged
+and stays call-out only.
+See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
 
-### D-DEATH — Death is what a downed body can no longer pay
+### D-DOWNED — Emptying HP downs a body; it does not kill it
+A downed body is offered five answers: struggle, aggress, escape, call out,
+and let go — a fifth answer beside the standing four. Each of the first four
+is paid per D-SACRIFICE, so acting while downed spends whatever the body
+chooses to give up, not only its ceiling as before; let go costs nothing and
+is D-DEATH's door, not a payment. The panel shows each paid option's resolved
+chance to the player; call out shows "ember" in its place, since answering a
+call-out spends an ember (D-EMBER) rather than rolling. At least one answer is
+always available, or the panel falls through to death with nothing kept, per
+D-DEATH. Downed is its own state and is not a D-SOCIAL break.
+See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
+See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
+
+### D-DEATH — Death is what a downed body chooses, or can no longer pay
 HP reaching zero enters the downed state (D-DOWNED) rather than ending the
-run. Death fires when a downed body can no longer pay for any remaining panel
-option. From there, death computes a decay debt scaled by floor depth. The
-player chooses how to distribute that debt across skills, or resets instead.
-Skills that fall below a floor go dormant and re-earn proficiency faster than
-normal.
-In the offline mechanics playground, where no oracle can own that debt, the
-same fork is represented by spending an ember, sacrificing proficiency from one
-LLM skill, or taking a per-run scar; the connected path keeps the oracle-owned
-decay flow above. A positive connected debt with no available skill is terminal:
-the authority ends the run and replicates a game-over state rather than opening
-an unanswerable decision screen.
+run. A downed body dies when it lets go, when D-SACRIFICE can no longer
+pay for any remaining option — the ceiling too small, no skill above zero,
+no room for another scar — or when its will empties and D-RATCHET's roll
+comes up death. Letting go names one skill from those it holds, at
+whatever proficiency that skill has, zero included: a skill worn all the way
+down is still the body's to keep, even though it could no longer pay with it.
+That skill starts the body's next run at the proficiency it held. A body that
+dies with nothing left keeps no skill, and is reborn from its origin instead
+(D-LOAN). Either way, everything else the body held — every other skill, all
+run state — is lost. Vitals still decay at D-VITALS's unchanged half rate
+through either door.
+
+How far a death reaches depends on who else is standing. Solo, it ends the
+run, and the next run starts from the top, holding the kept skill or only the
+origin. In co-op, a death ends only the dying body's run: that player is
+reborn and rejoins the party's current descent, and the shared descent ends
+only when no living player remains — the same reach applies to the
+nothing-left door, which used to end the run for every peer.
+
+There is no decay debt, no distribution screen, and no offline rebirth fork:
+the panel is where the price of death is chosen, in the moment that made it
+matter, not after. The authority still never opens a decision screen with no
+available answer.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
+See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
+
+### D-RATCHET — Each downing makes the next harder to leave
+A run counts how many times each body has been downed. Struggle's success
+chance falls with each downing in that count, down to a floor; when the
+ratchet engages and how steeply it falls are tuning parameters, not contract.
+The count survives meditation and clears when a new run starts. Because a
+co-op death ends only the dying body's run (D-DEATH), that body's count clears
+when it is reborn, while the rest of the party's counts continue.
+See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
+
+The downing spiral also feeds the hijack: each downing costs will, rising
+with the same downing count, on tuning parameters of its own. When a downed
+body's will empties, a chance roll decides between death and hijack, its odds
+tuning and shown on the panel beside the others. A death this way keeps
+nothing and is reborn from its origin, with the same reach as D-DEATH's
+nothing-left door. A hijack is a D-SOCIAL break that stands the body up:
+with no verb to choose the state, it takes the follow state, walking with
+whatever downed it (the state is tuning). This is decided but not yet built:
+until #376 ships, no downing costs will and no such roll runs.
+Recorded directly, 2026-09-24: the operator's answer to RFC 0007's open
+Settle-on-review reading 6, on
+[#325](https://github.com/mattwwarren/isekai/issues/325#issuecomment-5822119198),
+and the follow state on
+[#376](https://github.com/mattwwarren/isekai/issues/376#issuecomment-5824085545);
+implementation #376.
 
 ### D-EMBER — An ember is what the dead spend to answer a call-out
 D-CHORUS already defines an ember as one of the dead paying a death for you,
@@ -500,11 +559,14 @@ See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 Neutral ground is the hub and any floor whose clear flag is set. Meditation,
 out of combat on neutral ground, still restores mana and HP in full. It no
 longer fully clears exhaustion: it clears to the depth D-CALM sets, and what
-remains is residue the body carries to the next floor. It replaces the
-checkpoint rest: checkpoints keep the death return and the warp menu, and the
-`rest` link message becomes `meditate`.
+remains is residue the body carries to the next floor. It also restores
+ceiling spent on the downed panel (D-SACRIFICE); a scar, being permanent for
+the run, does not recover. It replaces the checkpoint rest: checkpoints keep
+the death return and the warp menu, and the `rest` link message becomes
+`meditate`.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
+See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
 
 ### D-ASCENT — Stairs go up, and a left floor refills
 Every floor past the first has stairs up in its entry room, landing at the
