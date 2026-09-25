@@ -309,11 +309,11 @@ static func _events(
 		}
 		if kind == ContractVocabulary.MINIBOSS_EVENT_KIND:
 			var bravest_rng := _rng(seed, floor, BRAVEST_SALT + index)
-			var bravest_names: Array = ContractLoader.bravest_names()
+			var bravest_names: Array = PersonaCatalog.names()
 			if not bravest_names.is_empty():
-				generated_event["name"] = String(bravest_names[bravest_rng.randi_range(
-					0, bravest_names.size() - 1
-				)])
+				generated_event["name"] = String(
+					bravest_names[bravest_rng.randi_range(0, bravest_names.size() - 1)]
+				)
 			generated_event["will_max"] = 60 + floor * 10
 			var motif_ids: Array = MotifCatalog.motif_ids()
 			if not motif_ids.is_empty():

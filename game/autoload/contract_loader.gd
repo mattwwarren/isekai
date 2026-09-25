@@ -46,7 +46,6 @@ var _rumor_abouts: Array = []
 var _social_break_states: Array = []
 var _downed_options: Array = []
 var _paid_with: Array = []
-var _bravest_names: Array = []
 
 
 func _ready() -> void:
@@ -143,11 +142,6 @@ func paid_with_values() -> Array:
 	return _paid_with
 
 
-func bravest_names() -> Array:
-	_ensure_loaded()
-	return _bravest_names.duplicate()
-
-
 ## Lazy rather than _ready()-only: a `-s` headless script becomes the main loop
 ## and runs _initialize() before the autoload's _ready() is ever processed, so
 ## the matrix dump would otherwise see an empty vocabulary and reject everything.
@@ -179,12 +173,6 @@ func _ensure_loaded() -> void:
 	_paid_with = _schema_enum(schema, "paid_with")
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
 	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
-	var names_path := "%s/personas/shipped.json" % _contract_dir
-	var names_document: Variant = read_json(names_path)
-	if typeof(names_document) == TYPE_DICTIONARY and typeof(names_document.get("names")) == TYPE_ARRAY:
-		_bravest_names = names_document["names"]
-	else:
-		push_error("contract: cannot read bravest names at %s" % names_path)
 
 
 func _resolve_contract_dir() -> String:
