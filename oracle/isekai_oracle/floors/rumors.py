@@ -24,6 +24,7 @@ MAX_RUMORS_PER_PERSONA = 2
 
 FLOOR_TEMPLATE = "Something on floor {n} answers to {boss_archetype}"
 FLOOR_TEMPLATE_NO_BOSS = "Something on floor {n} answers to no one down here"
+FLOOR_TEMPLATE_BRAVEST = "The bravest on floor {n} is {name}"
 PERSONA_TEMPLATE = "{name} keeps a door in room {room} closed"
 
 # Shared with the game-side local generator through the contract-owned catalog,
@@ -66,6 +67,21 @@ def generate_rumor_pool(floor: int, seed: int, boss_archetype: str | None, rooms
             )
         )
     return pool
+
+
+def name_the_bravest_rumor(pool: Sequence[Rumor], floor: int, name: str) -> list[Rumor]:
+    """Rewrite the first floor rumor to name the bravest (D-BRAVEST).
+
+    Rewritten in place rather than appended: the pool's size is
+    ``curves.rumor_count``'s to decide, and the rumor keeps its id and subject
+    so a persona already holding it still holds the same rumor.
+    """
+    rewritten = list(pool)
+    for index, rumor in enumerate(rewritten):
+        if rumor.about is RumorAbout.FLOOR:
+            rewritten[index] = rumor.model_copy(update={"text": FLOOR_TEMPLATE_BRAVEST.format(n=floor, name=name)})
+            break
+    return rewritten
 
 
 def assign_persona_rumors(seed: int, persona_ids: Sequence[str], pool: Sequence[Rumor]) -> dict[str, list[str]]:
