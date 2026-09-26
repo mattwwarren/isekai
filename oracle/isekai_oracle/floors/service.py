@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from datetime import UTC, datetime
 from functools import cache
 from typing import Any
 
@@ -26,6 +27,7 @@ from isekai_oracle.floors import events as events_module
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 
 LOGGER = logging.getLogger(__name__)
@@ -340,10 +342,31 @@ async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | N
     if record is None:
         return None
 
+    before_events = {event["id"]: event for event in record.document.get("events", [])}
     filled, changed, delta = _fill_missing_fields(record.document, record.seed, floor)
     if changed:
         record.document = filled
         session.add(record)
+        after_events = {event["id"]: event for event in filled.get("events", [])}
+        for event_id in delta.get("filled_miniboss_event_ids", []):
+            session.add(
+                ActivityLog(
+                    action=ActivityAction.UPDATE,
+                    resource_type="floor_record",
+                    resource_id=record.id,
+                    details={
+                        "world": world,
+                        "floor": floor,
+                        "seed": record.seed,
+                        "event_id": event_id,
+                        "before": before_events[event_id],
+                        "after": after_events[event_id],
+                        "timestamp": datetime.now(UTC).isoformat(),
+                        "source": "read_floor_backfill",
+                        "initiator": "system",
+                    },
+                )
+            )
         await session.commit()
         LOGGER.warning(
             "floor_document_filled",
