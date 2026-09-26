@@ -126,9 +126,10 @@ below carries. The first four are the ones that would have failed silently.
    `persona_source.py` ships exactly one source, `RecordedPersonaSource`,
    shuffled by seed; the live counterpart was deferred to A5/C2 of RFC 0001
    and never written. Backfill *is* live (`backfill_service`). So "a persona
-   told what happened here" needs a live persona source first (A3), with the
-   recorded one as its offline and transport-failure fallback, and the floor
-   document saying which one wrote each persona.
+   told what happened here" needs a live persona source first (S3, which
+   depends on nothing else here and can ship on its own), with the recorded
+   one as its offline and transport-failure fallback, and the floor document
+   saying which one wrote each persona.
 5. **Rumors are templates and are minted at generation only.** `rumors.py`
    has two templates, alternates two categories, and reserves `about:
    player` for C4 (D-SCOPE). A2 mints the third category from the record,
@@ -156,9 +157,9 @@ below carries. The first four are the ones that would have failed silently.
    timeout, serve the previous rotation's floor with a logged line, never a
    half-turned world.
 9. **Model-call kinds.** `ModelCallKind` has invention, teaching, evolution,
-   offer, backfill, mining, conversation, and (RFC 0008 A4) taunt. A3 adds
-   `persona` and `floor_name`; A4 adds `account`. Each rides the backfill
-   job's shape: a job row, claim-and-swap, one `model_call` row.
+   offer, backfill, mining, conversation, and (RFC 0008 A4) taunt. S3 adds
+   `persona`, A3 `floor_name`, A4 `account`, and A5 `rotation`. Each rides
+   the backfill job's shape: a job row, claim-and-swap, one `model_call` row.
 10. **The offline mirror already turns without memory.** `start_run`'s fresh
     seed gives the local generator new geometry every run. B3 gives it a
     memory small enough to keep in `user://`: deepest floor, deaths per
