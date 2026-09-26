@@ -3,8 +3,8 @@
 **Date:** 2026-09-25
 **Status:** items 1–5 settled with the operator, 2026-09-25; item 6 taken under delegation, open to override
 **Project:** isekai (異世界)
-**Milestone:** _(filled by `/sprint-buildout`)_
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** [v0.6.0 — The clock](https://github.com/mattwwarren/isekai/milestone/7)
+**Issues:** #411–#422
 
 ## Summary
 
@@ -383,4 +383,7 @@ the game", and open to the operator's override before buildout:
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: Epics #411 (I), #412 (II), #413 (III), #414 (IV). Tickets S1 #415,
+A1 #416, B1 #417, B2 #418, B3 #419, B4 #420, B5 #421, C1 #422. Pulled in:
+#238, #345 (moved from v0.5.0), #342, #266, #232. Milestone:
+https://github.com/mattwwarren/isekai/milestone/7
