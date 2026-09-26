@@ -13,7 +13,8 @@ import random
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Boss, Spawn
-from isekai_oracle.floors import curves
+from isekai_oracle.floors import curves, layout, rumors
+from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.layout import Layout
 
 ROSTER_SALT = 0x2C3
@@ -58,11 +59,36 @@ def generate_roster(floor: int, seed: int, graph: Layout) -> tuple[list[Spawn], 
     ]
     if not curves.is_boss_floor(floor):
         return spawns, None
+    name, archetype = _boss_identity(seed, floor, graph.boss_room)
     boss = Boss(
+        name=name,
         room=graph.boss_room,
-        archetype=rng.choice(BOSS_ARCHETYPES),
+        archetype=archetype,
         telegraph_tier=curves.boss_telegraph_tier(floor),
         hp_max=curves.boss_hp_max(floor),
         will_max=curves.boss_will_max(floor),
     )
     return spawns, boss
+
+
+def boss_identity(seed: int, floor: int) -> tuple[str, str]:
+    """The boss's name and archetype -- a pure function of ``(seed, floor)`` (D-TAUNT, RFC 0008).
+
+    Callable before the floor exists: floor five names the boss it is
+    taunted by long before floor ten is generated. ``generate_roster`` draws
+    the identical pair over the same layout it already built, so a floor's
+    boss always carries exactly what this returns for its floor. Raises for a
+    floor off D-CADENCE's boss cadence: asking a bossless floor who its boss
+    is is a caller error, not an absent value.
+    """
+    if not curves.is_boss_floor(floor):
+        msg = f"floor {floor} is not a boss floor"
+        raise ValueError(msg)
+    boss_room = layout.generate_layout(floor, seed).boss_room
+    return _boss_identity(seed, floor, boss_room)
+
+
+def _boss_identity(seed: int, floor: int, boss_room: str) -> tuple[str, str]:
+    """``boss_identity``'s draw, keyed on a boss room already in hand (keyed_rng.py)."""
+    rng = keyed_random(seed, floor, "boss", boss_room)
+    return rng.choice(rumors.NAMES), rng.choice(BOSS_ARCHETYPES)
