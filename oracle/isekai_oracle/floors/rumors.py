@@ -69,8 +69,9 @@ def generate_rumor_pool(
             if boss_archetype is not None:
                 named_floor, text = floor, FLOOR_TEMPLATE.format(n=floor, boss_archetype=boss_archetype)
             elif boss_below is not None:
-                named_floor, text = boss_below.floor, FLOOR_TEMPLATE_BOSS_BELOW.format(
-                    n=boss_below.floor, boss_name=boss_below.name
+                named_floor, text = (
+                    boss_below.floor,
+                    FLOOR_TEMPLATE_BOSS_BELOW.format(n=boss_below.floor, boss_name=boss_below.name),
                 )
             else:
                 named_floor, text = floor, FLOOR_TEMPLATE_NO_BOSS.format(n=floor)
