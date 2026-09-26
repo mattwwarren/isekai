@@ -21,6 +21,10 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
     pool = rumors.generate_rumor_pool(floor, seed, boss.archetype if boss is not None else None, graph.rooms)
     people, persona_spawns = personas.generate_personas(floor, seed, graph.rooms, persona_source, pool)
     floor_events = events.generate_events(floor, seed, graph, stairs_room)
+    floor_events = events.name_the_bravest(seed, floor, floor_events, people)
+    bravest_names = [event.name for event in floor_events if event.name is not None]
+    if bravest_names:
+        pool = rumors.name_the_bravest_rumor(pool, floor, bravest_names[0])
     # A floor with no boss omits the key rather than naming it null: the schema
     # has no null branch for ``boss``, and neither does the model.
     boss_field = {} if boss is None else {"boss": boss}

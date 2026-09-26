@@ -35,6 +35,11 @@ BOSS_HP_MAX_PER_FLOOR = 40
 BOSS_WILL_MAX_BASE = 100
 BOSS_WILL_MAX_PER_FLOOR = 20
 
+# The bravest's will pool (D-BRAVEST). Mirrors `game/floors/local_floor_generator.gd`'s
+# offline miniboss; retuning either means retuning both.
+MINIBOSS_WILL_MAX_BASE = 60
+MINIBOSS_WILL_MAX_PER_FLOOR = 10
+
 # The flat numbers a non-hostile spawn still carries. An ordinary hostile now
 # answers to the D-FODDER curves below, but a persona's neutral spawn does not:
 # D-FODDER is about what the descent throws at the player, and a persona is
@@ -205,3 +210,8 @@ def boss_hp_max(floor: int) -> int:
 def boss_will_max(floor: int) -> int:
     """Uncapped for the same reason as ``boss_hp_max``: a boss is beatable socially, not cheaply."""
     return BOSS_WILL_MAX_BASE + BOSS_WILL_MAX_PER_FLOOR * floor
+
+
+def miniboss_will_max(floor: int) -> int:
+    """The figure a social verb depletes to best the bravest without a strike (D-BRAVEST)."""
+    return MINIBOSS_WILL_MAX_BASE + MINIBOSS_WILL_MAX_PER_FLOOR * floor

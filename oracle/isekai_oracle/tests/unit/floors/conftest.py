@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 
@@ -25,3 +25,17 @@ def source() -> RecordedPersonaSource:
 
 def _build(floor: int, source: RecordedPersonaSource, seed: int = SEED) -> Floor:
     return build_floor_document(WORLD, floor, seed, source)
+
+
+def _persona(persona_id: str, *, name: str = "Filler") -> Persona:
+    return Persona(
+        id=persona_id,
+        name=name,
+        room="room-a",
+        archetype="lamplighter",
+        text="filler",
+        rumors=[],
+        disposition=0.0,
+        will_max=1,
+        hp_max=1,
+    )

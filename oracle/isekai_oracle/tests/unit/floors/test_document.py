@@ -11,7 +11,7 @@ import pytest
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind, RumorAbout
-from isekai_oracle.floors import curves, layout, personas, rumors
+from isekai_oracle.floors import curves, events, layout, personas, rumors
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD, _build
 
@@ -263,3 +263,33 @@ def test_at_least_one_persona_ends_up_holding_a_rumor(source: RecordedPersonaSou
     document = _build(7, source)
 
     assert any(persona.rumors for persona in document.personas)
+
+
+def _first_seed_with_a_miniboss(floor: int, source: RecordedPersonaSource) -> int:
+    """The roll is probabilistic, so sweep seeds the way the events-module reachability test does."""
+    for seed in range(40):
+        if any(event.kind is FloorEventKind.MINIBOSS for event in _build(floor, source, seed=seed).events):
+            return seed
+    pytest.fail(f"no seed in range(40) rolled a miniboss on floor {floor}")
+
+
+def test_a_rolled_miniboss_is_the_named_bravest_end_to_end(source: RecordedPersonaSource) -> None:
+    """D-BRAVEST: a name nobody on the floor holds, a will off the curve, a shipped figure."""
+    seed = _first_seed_with_a_miniboss(5, source)
+    document = _build(5, source, seed=seed)
+
+    [bravest] = [event for event in document.events if event.kind is FloorEventKind.MINIBOSS]
+
+    assert bravest.name is not None
+    assert bravest.name not in {persona.name for persona in document.personas}
+    assert bravest.will_max is not None
+    assert bravest.will_max > 0
+    assert bravest.will_max == curves.miniboss_will_max(5)
+    assert bravest.motif_id in events.MOTIF_IDS
+    assert any(bravest.name in rumor.text for rumor in document.rumors)
+
+
+def test_a_floor_with_the_bravest_is_deterministic_end_to_end(source: RecordedPersonaSource) -> None:
+    seed = _first_seed_with_a_miniboss(5, source)
+
+    assert _build(5, source, seed=seed) == _build(5, source, seed=seed)
