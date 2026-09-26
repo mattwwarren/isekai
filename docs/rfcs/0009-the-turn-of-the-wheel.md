@@ -14,9 +14,10 @@ changing what the next prompt is told about the world, or what the surface
 says. This RFC is that mechanism, cut to what the existing map and floor
 structure can carry. **The world turns when a run ends.** The oracle learns
 what a run is, keeps a bounded record of it as it happens, and when the run
-ends — every body dead or returned — it turns the stair: the floors it will
-serve the next run are a new rotation, generated from the same world seed
-turned once, and told what happened on the last one.
+ends in a full team wipe — every body dead, nobody walked out — it turns the
+stair: the floors it will serve the next run are a new rotation, generated
+from the same world seed turned once, and told what happened on the last one.
+A run that ends by a return (RFC 0008) closes and turns nothing.
 
 **Memory reaches the floor three ways, all of them already the floor's.** The
 rumor pool reads the record, so the standing on floor two can say how far the
@@ -79,7 +80,10 @@ The engine's own text promises a world that remembers, and the engine does not.
   run's data; the basic example scaled up to lore, map, and *what grand
   features does the game need in order to satisfy how the players are
   playing*; no new tangible component outside the existing map and floor
-  structure, and no art; *but we can tell the tale*.
+  structure, and no art; *but we can tell the tale*. Answered on review
+  (2026-09-26, below): only a full team wipe turns the wheel, the persona
+  source is worth building on its own, and the rotation grammar is built even
+  where nothing reaches it yet.
 
 ## Design
 
@@ -97,7 +101,9 @@ below carries. The first four are the ones that would have failed silently.
    and S2 give the oracle a run: `hello` names the run the connection serves,
    and a new `run_ended` frame closes it. A run that is never closed — the
    game process died — is closed by the next `hello` naming a different run
-   for the same actors, so a crash never wedges the wheel.
+   for the same actors, so a crash never wedges the wheel. Only a run
+   closed by a wipe turns it; a return, an abandonment, and a server reset
+   during testing all leave the rotation where it was.
 2. **Raw events are not archived.** `ingested_event` stores only ids (an
    idempotency ledger), `actor_event_window` a bounded superset window per
    actor. There is nothing to replay a run from, and this RFC does not add an
@@ -200,9 +206,9 @@ The tickets below are shaped by what it took to land RFC 0006, 0007, and
   has been awaiting the operator since 2026-09-20; it reverses D-ATTR and
   re-times D-TURN. RFC 0007 and 0008 each add mechanics on existing seams and
   reword at most a clause, and each went to buildout within a day. This RFC adds
-  five decisions and rewords one clause of D-SCOPE. Where it touches an RFC
-  0008 proposal (the record becoming the stair's, not the body's), it says
-  so and leaves the operator the choice.
+  five decisions and rewords one clause of D-SCOPE. It rewords nothing of
+  RFC 0008: the per-body record D-RETURN proposes stays the body's, and the
+  account this RFC adds reads the run instead.
 - **Settle-on-review items answered on the ticket thread became contract**
   (#325's comment became D-RATCHET's second paragraph, recorded directly).
   So the settle list below is numbered, and each item names the ticket that
@@ -232,12 +238,16 @@ break*).
 
 ### Epic II — The wheel
 
-When a run ends, the world's rotation ordinal goes up by one, and the world's
-seed is turned: the next rotation's floor seed is the keyed RNG of the world
-seed and the ordinal, so a rotation is reproducible from `(world, rotation)`
-and no two rotations share a room graph. No stored floor is edited; the next
-run's floors are generated on demand, one ahead, as today, and each carries
-its rotation.
+When a run ends in a wipe — `run_ended` with reason `death` — the world's
+rotation ordinal goes up by one, and the world's seed is turned: the next
+rotation's floor seed is the keyed RNG of the world seed and the ordinal, so a
+rotation is reproducible from `(world, rotation)` and no two rotations share a
+room graph. No stored floor is edited; the next run's floors are generated on
+demand, one ahead, as today, and each carries its rotation. A run that ends by
+a return, or is abandoned by a dead game process, closes its row and turns
+nothing: a party that walks out leaves the stair as it found it, and a server
+reset during testing never turns the wheel. For testing, a management command
+turns the wheel or resets a world to rotation zero without a run.
 
 Three of the floor's own parts read the record at generation:
 
@@ -276,11 +286,11 @@ is shown on a screen in the hub, in the plain register, as something people
 say (D-CARD: the account is never a card). Offline, the screen shows the
 shipped paragraph. A recorded fixture serves it in tests.
 
-This widens the record RFC 0008 proposed as per body to the stair: the
-account is what this stair's village believes, and the deepest floor any run
-on this stair has returned from is what moves it. That is a reword of an RFC
-0008 proposal the operator settled as per body, so it is a settle item, not a
-decision made here.
+The account reads the run record, so every run on the stair moves it. RFC
+0008's per-body record — the deepest floor *this body* has returned from,
+which that body's rumors read — is untouched; the two answer different
+questions. A body's rumors say what the stair knows about you. The account
+says what the village believes about the stair.
 
 ### Epic IV — What the floor grows
 
@@ -313,14 +323,20 @@ event, a second stair, a named boss lineage — is listed in the schema's
 description as refused, so the next RFC adds to a list rather than to a
 blank.
 
+The grammar, its validator, its fixtures, and the generator's application of
+a stored move ship whether or not a live turn ever asks for one. The ask
+itself sits behind a setting that defaults off, so the operator's frequent
+server resets during testing exercise the wheel without a rotation call, and
+a recorded fixture exercises the grammar without a turn.
+
 ## Phasing
 
 | Wave | Track A (oracle) | Track B (game) | Seams / docs |
 |------|------------------|----------------|--------------|
-| 0 (seams, blocking) | S2 — the run and the record | | S1 — contract: the run, the rotation, the name, the account, the grammar |
+| 0 (seams, blocking) | S2 — the run and the record · S3 — a live persona source (standalone) | | S1 — contract: the run, the rotation, the name, the account, the grammar |
 | 1 | A1 — the wheel turns · A2 — the rumor pool reads the record | B1 — name the run, close the run, fetch the rotation | |
-| 2 | A3 — a live persona source and the floor's name · A4 — the account | B3 — the offline mirror remembers | |
-| 3 | A5 — the rotation grammar | B2 — the account screen and the named floor | |
+| 2 | A3 — the floor's name and the record in the prompts · A4 — the account · A5 — the rotation grammar | B3 — the offline mirror remembers | |
+| 3 | | B2 — the account screen and the named floor | |
 | 4 | | | C1 — docs: carry these decisions into ARCHITECTURE.md |
 
 ## Resolved decisions
@@ -330,9 +346,9 @@ touching `ARCHITECTURE.md` carries it and the operator merges that pull request.
 Rewords of standing entries are marked as such.
 
 - **D-RUN — The oracle knows a run.** A run is a row on the oracle keyed by the id the game mints at `start_run` from its link epoch and run seed; `hello` names it and `run_ended` closes it with a reason (`death` or `returned`), the deepest floor, and the bodies. A run is closed at most once, and a `hello` naming a new run for an actor whose run is still open closes the old one as abandoned, so a dead game process never wedges the wheel. The row keeps the record (D-MEMORY) folded at ingest; nothing else on the oracle is keyed by run.
-- **D-WHEEL — The world turns when a run ends.** Closing a run raises the world's rotation ordinal by one and turns its seed by keyed RNG of `(world seed, rotation)`. No stored floor document is ever edited by a turn; the next rotation's floors are generated on demand, one ahead (D-FLOOR unchanged), each carrying its `rotation`, from that rotation's seed and the previous run's record. A floor read during a turn waits a bounded time and then serves the previous rotation with a logged line (D-AUTH). Rotation zero has no record and is generated exactly as today. Backfill (D-NPC) is unchanged and is the same principle applied within a rotation.
+- **D-WHEEL — The world turns when a run ends in a wipe.** Closing a run with reason `death` — every body dead, none returned — raises the world's rotation ordinal by one and turns its seed by keyed RNG of `(world seed, rotation)`; a run closed by `returned` or as abandoned turns nothing, and neither does a server reset. A management command turns or resets a world for testing. No stored floor document is ever edited by a turn; the next rotation's floors are generated on demand, one ahead (D-FLOOR unchanged), each carrying its `rotation`, from that rotation's seed and the previous run's record. A floor read during a turn waits a bounded time and then serves the previous rotation with a logged line (D-AUTH). Rotation zero has no record and is generated exactly as today. Backfill (D-NPC) is unchanged and is the same principle applied within a rotation.
 - **D-MEMORY — A turn reads a bounded record, never a transcript, and never a build.** The record is counts and named facts folded at ingest and cut at a character limit, rendered as one sorted, deterministic prompt section appended after `world_flavor` (D-LORE: extends, never replaces). It names Rites and personas; it carries no effect, proficiency, or skill document, and it is never shown to the invention prompt. Rumors read it as templates; persona text, floor names, the account, and the rotation grammar read it through model calls that ride the backfill job's shape and are served offline from recorded fixtures (D-LLM).
-- **D-ACCOUNT — The account above is written by the world and shown on a screen.** At each turn one model call writes one paragraph in the surface's voice from the record and the previous paragraph, stored on the world row against its rotation, served on `hello`, and shown in the hub on a screen in the plain register as something people say. It is never a card (D-CARD unchanged) and gates nothing (D-LORE unchanged). The deepest floor any run on this stair has returned from is what moves it.
+- **D-ACCOUNT — The account above is written by the world and shown on a screen.** At each turn one model call writes one paragraph in the surface's voice from the record and the previous paragraph, stored on the world row against its rotation, served on `hello`, and shown in the hub on a screen in the plain register as something people say. It is never a card (D-CARD unchanged) and gates nothing (D-LORE unchanged). It reads the run record, so every run on the stair moves it; RFC 0008's per-body record is untouched and is what a body's own rumors read.
 - **D-GROW — The world grows only inside the rotation grammar.** A turn may ask the model what the stair should grow, and the answer is validated against `contract/schema/rotation.json` with the discipline D-GEN gives effects: enumerated ops, clamped parameters, a per-rotation budget, and a whole-reply refusal for anything outside it. Two ops ship — `roster_mix` and `add_standing` with a `lineage` — and every other candidate is listed as refused. The generator applies validated moves when it builds the rotation's floors; nothing is applied to a stored floor. This extends D-GEN and D-BACKLASH and mints no verb.
 - **D-SCOPE — Out of scope for v0.1.0.** *Rewords one clause of the standing D-SCOPE.* "Shared world between players" stays excluded and RFC 0002 stays reserved for it. Added: the memory of a run travels to the next run on the same stair through the record (D-MEMORY), whoever plays it, and that is the first thing to travel; a rumor `about: player` is now minted, naming what the last run did and never who. What a living descender may hand another — a Rite, a loan stamped with a real player's name — is still RFC 0002's.
 - **D-NPC — NPCs run the player's engine.** Unchanged. A killed NPC is still backfilled with a persona derived from what happened on that floor; D-WHEEL applies the same rule to generation across rotations.
@@ -340,44 +356,47 @@ Rewords of standing entries are marked as such.
 - **D-LORE — Lore is imitable, never obeyable.** Unchanged. The record and the account extend `world_flavor` in their own sections and gate nothing.
 - **D-GEN — Fully generative above a fixed verb set.** Unchanged. D-GROW is a third grammar under it, not a widening of it.
 
-### Settle on review
+### Settled on review — 2026-09-26
 
-Readings of the operator's 2026-09-25 message, stated so a wrong one is
-caught here rather than in a ticket. Each names the ticket that changes if the
-reading is wrong.
+Readings of the operator's 2026-09-25 message, with the operator's answers of
+2026-09-26:
 
-1. **"Every game over" means every end of a run, deaths and returns alike.**
-   RFC 0008's return is a run ending alive; the wheel turns on it too, and the
-   record says which. If only a death should turn it, S2 drops `returned`
-   from `run_ended`'s reasons. (S1, S2)
-2. **The world turns, not the body.** A turn changes what the next run's
-   floors are and know; it changes nothing the body holds (D-DEATH and
-   D-RETURN decide that). (A1)
-3. **A turn is per stair, and every run on the stair feeds it.** On a
+1. **Only a full team wipe turns the wheel.** Settled. A run ending by a
+   return (RFC 0008) closes its row and turns nothing; so does an abandoned
+   run and a server reset. `run_ended` keeps `returned` as a reason because
+   the run still has to close. Regenerating the stair on a wipe, rather than
+   expanding it in place, is the operator's stated preference.
+2. **The record is the stair's or the body's — dissolved.** The question
+   was whether the number RFC 0008 tracks per body (the deepest floor this
+   body has returned from, which its rumors read) should instead become one
+   number for the whole server. It need not: the account reads the run
+   record and the body keeps its own record. Nothing in RFC 0008 is
+   reworded.
+3. **The persona source is worth building standalone.** Settled. It is a
+   sibling of the backfill service, which is already live: a job table, a
+   prompt, a recorded fixture, a fallback, and a `source` field on the
+   persona. It is S3 below, with no dependency on anything else in this RFC,
+   so it can ship first or on its own; A3 conditions whichever source exists
+   on the record.
+4. **The rotation grammar is built even if nothing reaches it.** Settled.
+   The schema, validator, fixtures, and the generator's application of a
+   stored move ship; the live ask sits behind a setting that defaults off.
+
+Open after the code audit, for the operator before buildout:
+
+5. **A turn is per stair, and every run on the stair feeds it.** On a
    listen server the party is one run; on a shared oracle the next run is
    whoever connects next, which is why D-SCOPE gains a clause. If the record
-   should be per body until RFC 0002, A2's `about: player` rumor and A4's
+   should stay per body until RFC 0002, A2's `about: player` rumor and A4's
    account read only the connecting bodies' own runs. (S2, A2, A4)
-4. **The record is the stair's, not the body's.** This rewords RFC 0008's
-   D-RETURN, where the operator settled the surface's record as per body. The
-   account in D-ACCOUNT is a village's belief and a village has one; the
-   reading here is that RFC 0008 settled where the number lives before there
-   was a stair-level place to put it. If per body stands, A4 writes the
-   account from the connecting bodies' records and D-ACCOUNT says so. (A4)
-5. **"Regenerate or expand" is regenerate now and expand inside a grammar.**
+6. **"Regenerate or expand" is regenerate now and expand inside a grammar.**
    New rooms, realms, villages, and stairs are all reserved ground (Lore
-   0003), and the operator's own scope note says no new tangible component
-   outside the map and floor structure. D-GROW's two ops are the expansion
-   this RFC ships; the refused list is the door. (A5)
-6. **A model's mistakes become lore.** A floor name or an account paragraph
+   0003). D-GROW's two ops are the expansion this RFC ships; the refused list
+   is the door. (A5)
+7. **A model's mistakes become lore.** A floor name or an account paragraph
    that is wrong about the run is kept, as a Rite's name is kept; the record
    is the truth and the text is what people say. Nothing validates the prose
    against the record beyond length and the reserved words. (A3, A4)
-7. **The persona source goes live.** This is the ticket with a model in it
-   that no earlier RFC wrote; A3 owns the fixture, the fallback, and the
-   provenance field. If the operator would rather keep personas recorded for
-   this milestone, A3 shrinks to the floor name and the record section on the
-   backfill and conversation prompts. (A3)
 8. **The floor id stays `floor:{world}:{floor}`** and the document gains
    `rotation`. If the id should carry the rotation, S1 changes the format and
    B1 follows. (S1, B1)
@@ -394,7 +413,7 @@ reading is wrong.
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** none
-- **Context:** D-RUN needs the game to name and close a run, D-WHEEL needs a floor to carry its rotation, D-MEMORY needs a floor name and a lineage on a persona, D-ACCOUNT needs the account on `hello`, and D-GROW needs a grammar. Add `run` to `hello`; a `run_ended` link message (`run`, `reason` in `death`/`returned`, `deepest_floor`, `actors`, `epoch`); `rotation` (integer, default 0) and optional `name` (max 40) to the floor document; optional `lineage` and `source` (`recorded`/`model`) to a persona; an `account` object (`rotation`, `text` max 600) on `hello`; and `contract/schema/rotation.json` with ops `roster_mix` (`floor`, `shift` clamped to ±0.25) and `add_standing` (`floor`, `lineage`), `additionalProperties: false`, a refused-ops list in its description, and fixtures valid and invalid. Every new field has a fixture present and absent; the floor id format is unchanged (settle item 8).
+- **Context:** D-RUN needs the game to name and close a run, D-WHEEL needs a floor to carry its rotation, D-MEMORY needs a floor name and a lineage on a persona, D-ACCOUNT needs the account on `hello`, and D-GROW needs a grammar. Add `run` to `hello`; a `run_ended` link message (`run`, `reason` in `death`/`returned`, `deepest_floor`, `actors`, `epoch`); `rotation` (integer, default 0) and optional `name` (max 40) to the floor document; optional `lineage` and `source` (`recorded`/`model`) to a persona; an `account` object (`rotation`, `text` max 600) on `hello`; and `contract/schema/rotation.json` with ops `roster_mix` (`floor`, `shift` clamped to ±0.25) and `add_standing` (`floor`, `lineage`), `additionalProperties: false`, a refused-ops list in its description, and fixtures valid and invalid. Every new field has a fixture present and absent; the floor id format is unchanged (settle item 8); `run_ended` keeps every reason because a run must close however it ends, and only `death` turns the wheel (D-WHEEL).
 - **Scope:** D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, D-GROW
 - **Acceptance:**
   - A `hello` with and without `run` and `account`, and a `run_ended` for each reason, validate and round-trip on both sides in CI; a `run_ended` with an unknown reason is rejected.
@@ -416,17 +435,32 @@ reading is wrong.
   - `run_ended` closes the run with its reason and deepest floor exactly once; a second `run_ended` for the same run is acknowledged and changes nothing; the closing is logged.
   - The rendered record section is byte-identical for the same row regardless of ingest order, is cut at its limit, and contains no effect, proficiency, or skill document.
 
+### S3 — Oracle: a live persona source
+
+- **Epic:** none
+- **Wave:** 0
+- **Sprint:** 0
+- **Depends on:** none
+- **Context:** Persona text at generation is a recorded capture (`RecordedPersonaSource`, the only source since RFC 0001 A7); backfill is live and personas are not. Add a live source on the backfill job's shape — job row, claim-and-swap, `RecordingModelClient`, `ModelCallKind.persona` — whose prompt is `NPC_VOICE`, "The world" (`world_flavor`), and the persona's fixed identity as the backfill prompt already gives it; the recorded source is the fallback when the generation job's bound passes, and each persona's `source` (S1) says which wrote it. Standalone by design: it depends on nothing else in this RFC and changes no document a recorded run already produced, since a world with no reachable model generates exactly as today. The prompt is checked against Lore 0002 before the fixture is recorded.
+- **Scope:** D-MEMORY, D-LLM
+- **Acceptance:**
+  - A floor generated with a reachable recorded fixture carries personas with `source: model`, one `model_call` row of kind `persona` per persona, and prompts that carry `world_flavor` under "The world" and no second description of the world.
+  - With the model unreachable within the bound, the same floor carries `source: recorded` personas identical to today's and a logged fallback; the generation job never fails on a model failure.
+  - A restart mid-job re-drives it and appends no second persona.
+  - A recorded fixture serves the call; no test reaches a model; Lore 0002's reserved words and voice rules are honoured.
+
 ### A1 — Oracle: the wheel turns
 
 - **Epic:** II
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S2
-- **Context:** Floors are keyed on `(world, floor)` and the world seed is fixed, so a connected world serves the same floors every run. Add a `world_record` row (world, rotation, turning flag, account); key `floor_record` on `(world, rotation, floor)` and derive the rotation's seed by keyed RNG of `(seed_for_world, rotation)`; on a run closing, raise the rotation by one inside the turn and clear the flag when the turn's own work (A4's account job enqueued) is committed. `read_floor` and `generate_floor` serve the world's current rotation, stamp `rotation` on the document, and, while the turning flag is set, wait a bounded time before serving the previous rotation with a logged line (D-AUTH). No stored document is edited by a turn. Rotation zero generates exactly as today, byte for byte, so every existing floor fixture still holds.
+- **Context:** Floors are keyed on `(world, floor)` and the world seed is fixed, so a connected world serves the same floors every run. Add a `world_record` row (world, rotation, turning flag, account); key `floor_record` on `(world, rotation, floor)` and derive the rotation's seed by keyed RNG of `(seed_for_world, rotation)`; on a run closing with reason `death`, raise the rotation by one inside the turn and clear the flag when the turn's own work (A4's account job enqueued) is committed; a run closing by `returned` or as abandoned turns nothing. Add a management command (`python -m isekai_oracle.floors.turn <world> [--reset]`) that turns the wheel or resets a world to rotation zero without a run, for testing. `read_floor` and `generate_floor` serve the world's current rotation, stamp `rotation` on the document, and, while the turning flag is set, wait a bounded time before serving the previous rotation with a logged line (D-AUTH). No stored document is edited by a turn. Rotation zero generates exactly as today, byte for byte, so every existing floor fixture still holds.
 - **Scope:** D-WHEEL
 - **Acceptance:**
   - A world's rotation-zero floor N is byte-identical to the floor N generated before this ticket for the same world and seed.
-  - Closing a run raises the rotation by one; floors read after it carry the new rotation and a different room graph from the same floor in the previous rotation; the previous rotation's rows are kept.
+  - Closing a run with reason `death` raises the rotation by one; floors read after it carry the new rotation and a different room graph from the same floor in the previous rotation; the previous rotation's rows are kept.
+  - Closing a run with reason `returned`, or by a `hello` that abandons it, raises the rotation by none; the management command turns it by one and `--reset` returns it to zero, each logged.
   - A floor read during a turn returns within the stated bound; on timeout it serves the previous rotation's document and logs it.
   - Two runs closing concurrently on one world raise the rotation by exactly two, and a `run_ended` replay raises it by none.
 
@@ -444,19 +478,19 @@ reading is wrong.
   - A floor on which a persona died in the previous rotation carries a rumor naming them and the killer's name where the killer was a persona, and "nobody has said who" where it was a player.
   - The pool for the same `(world, rotation, floor)` is byte-identical across generations.
 
-### A3 — Oracle: a live persona source and the floor's name
+### A3 — Oracle: the floor's name and the record in the prompts
 
 - **Epic:** II
 - **Wave:** 2
 - **Sprint:** 2
-- **Depends on:** A1, S2
-- **Context:** Persona text at generation is a recorded capture (`RecordedPersonaSource`); there is no live source. Add one on the backfill job's shape — job row, claim-and-swap, `RecordingModelClient`, `ModelCallKind.persona` — whose prompt is `NPC_VOICE`, "The world" (`world_flavor`), and a new "What has happened on this stair" section from the record's slice for this floor, then the persona's fixed identity as the backfill prompt already gives it; the recorded source is the fallback when the job's bound passes, and each persona's `source` says which wrote it. Add a second call, `ModelCallKind.floor_name`, for a floor the previous run touched: one name of at most forty characters in the persona register, stored as the document's `name`; a floor never reached gets none. Both prompts are checked against Lore 0002 before their fixtures are recorded, and the record section is appended, never a second description of the world.
+- **Depends on:** A1, S2, S3
+- **Context:** No prompt is told what happened on the stair, and no floor has a name. Append one section, "What has happened on this stair", to the persona (S3), backfill, and conversation prompts, from the record's slice for that floor, rendered by S2 and appended after "The world" so `world_flavor` stays the only description of the world (Lore 0002 rule 1); the invention prompt is untouched. Add `ModelCallKind.floor_name` on the backfill job's shape, enqueued when a rotation's floor is generated and the previous run touched that floor: one name of at most forty characters in the persona register, stored as the document's `name`; a floor never reached gets none. Every prompt whose text changes re-records its fixtures (D-LLM), and both prompts are checked against Lore 0002 first.
 - **Scope:** D-MEMORY, D-WHEEL
 - **Acceptance:**
-  - A floor generated with a record and a reachable recorded fixture carries personas with `source: model` whose prompts contain `world_flavor` under "The world" and the floor's record slice under "What has happened on this stair"; with the model unreachable within the bound, the same floor carries `source: recorded` personas and a logged fallback.
-  - A floor the previous run touched carries a `name` of at most forty characters and a `model_call` row of kind `floor_name`; a floor it never reached carries no name and enqueues no call.
-  - Rotation zero enqueues no persona or floor-name calls and generates as today.
-  - Recorded fixtures serve both calls; no test reaches a model; Lore 0002's reserved words and voice rules are honoured by both prompts.
+  - A persona, backfill, or conversation prompt built for a floor with a record carries the floor's slice under "What has happened on this stair" after "The world", and one built on rotation zero carries no such section and is byte-identical to today's.
+  - A floor the previous run touched carries a `name` of at most forty characters and a `model_call` row of kind `floor_name`; a floor it never reached carries no name and enqueues no call; a model failure leaves the floor unnamed with a logged line.
+  - Rotation zero enqueues no floor-name call and generates as today.
+  - Recorded fixtures serve every re-keyed prompt and the floor name; no test reaches a model; Lore 0002's reserved words and voice rules are honoured.
 
 ### A4 — Oracle: the account
 
@@ -464,10 +498,10 @@ reading is wrong.
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** A1, S2
-- **Context:** Nothing writes the surface's account back. On a run closing, enqueue one `ModelCallKind.account` job on the backfill shape whose prompt carries `world_flavor`, the previous account paragraph, and the run's rendered record, and asks for one paragraph of at most 600 characters in the voice of the living above — the surface's nouns, *we* meaning the ones who have not been down — saying what the village now says about the stair. Store it on the world row against the new rotation and serve it on `hello`. The shipped paragraph for rotation zero is Lore 0003's last three sentences. The prompt is checked against Lore 0002 and Lore 0003's writing rules 6 and 7 before the fixture is recorded.
+- **Context:** Nothing writes the surface's account back. On a turn (A1), enqueue one `ModelCallKind.account` job on the backfill shape whose prompt carries `world_flavor`, the previous account paragraph, and the run's rendered record, and asks for one paragraph of at most 600 characters in the voice of the living above — the surface's nouns, *we* meaning the ones who have not been down — saying what the village now says about the stair. Store it on the world row against the new rotation and serve it on `hello`. The shipped paragraph for rotation zero is Lore 0003's last three sentences. The prompt is checked against Lore 0002 and Lore 0003's writing rules 6 and 7 before the fixture is recorded.
 - **Scope:** D-ACCOUNT
 - **Acceptance:**
-  - Closing a run enqueues exactly one account job whose prompt carries the previous paragraph and the record; a `run_ended` replay enqueues none.
+  - A turn enqueues exactly one account job whose prompt carries the previous paragraph and the record; a `run_ended` replay, a return, and an abandonment enqueue none.
   - The stored paragraph is at most 600 characters, is keyed to the rotation, and is returned on `hello`; rotation zero returns the shipped paragraph.
   - A model failure leaves the previous paragraph in place with a logged line and never blocks the turn.
   - A recorded fixture serves the line; the model-call row carries kind `account`.
@@ -475,15 +509,15 @@ reading is wrong.
 ### A5 — Oracle: the rotation grammar
 
 - **Epic:** IV
-- **Wave:** 3
-- **Sprint:** 3
-- **Depends on:** A3, S1
-- **Context:** No grammar bounds what a turn may change. Add `ModelCallKind.rotation` on the backfill shape: on a run closing, one call asks the model, from the record, for a list of moves in `rotation.json`'s grammar; the validator (on `skills/validator.py`'s pattern) rejects the whole reply for any op outside the enum, any parameter outside its clamp, any extra property, or more moves than the per-rotation budget (two), with a distinct code per refusal, keeps the raw reply as provenance, and never retries a refusal. Validated moves are stored on the world row for the rotation; the floor generator applies `roster_mix` when it builds that floor's roster and `add_standing` by adding one persona with the named `lineage` through the ordinary persona path (A3). The prompt is never told it is designing (Lore 0002 rule 5): it is asked what the stair grew after what happened.
+- **Wave:** 2
+- **Sprint:** 2
+- **Depends on:** S1, A1
+- **Context:** No grammar bounds what a turn may change. Add `ModelCallKind.rotation` on the backfill shape: on a turn, and only when the setting `ISEKAI_ROTATION_MOVES` is on (default off), one call asks the model, from the record, for a list of moves in `rotation.json`'s grammar; the validator (on `skills/validator.py`'s pattern) rejects the whole reply for any op outside the enum, any parameter outside its clamp, any extra property, or more moves than the per-rotation budget (two), with a distinct code per refusal, keeps the raw reply as provenance, and never retries a refusal. Validated moves are stored on the world row for the rotation; the floor generator applies `roster_mix` when it builds that floor's roster and `add_standing` by adding one persona with the named `lineage` through the ordinary persona path (S3 when it exists, the recorded source otherwise). The validator, the schema fixtures, the storage, and the generator's application of a stored move are tested with the setting off, through a stored move and a recorded fixture, so the grammar ships whole whether or not a live turn ever asks. The prompt is never told it is designing (Lore 0002 rule 5): it is asked what the stair grew after what happened.
 - **Scope:** D-GROW
 - **Acceptance:**
   - A reply with one in-clamp `roster_mix` and one `add_standing` naming a persona who died in the previous rotation is applied: that floor's generated roster ratio shifts by the amount and one extra persona carries the lineage and a shared-pool name.
   - A reply with an op outside the enum, a shift outside ±0.25, a third move, an extra property, or a lineage naming nobody in the record is refused whole with its distinct code, stored raw, and the rotation's floors generate as if no moves were made.
-  - A model failure or timeout applies no moves and never blocks the turn.
+  - A model failure or timeout applies no moves and never blocks the turn; with the setting off, a turn enqueues no rotation call and a move stored on the world row is still applied at generation.
   - Recorded fixtures cover an accepted and a refused reply; no test reaches a model.
 
 ### B1 — Game: name the run, close the run, fetch the rotation
@@ -492,7 +526,7 @@ reading is wrong.
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** `RunState.start_run` mints a seed and `end_run` is called from `game_over_flow.gd` with no word to the oracle. Mint a run id from the link epoch (#335) and the run seed at `start_run`, send it in `hello`, and send `run_ended` once from the authority when `end_run` fires, with the reason (`death`, or `returned` once RFC 0008 B3 lands), the deepest floor, and the bodies; a resend on reconnect carries the identical frame. Read `rotation` and `name` off every floor document and expose them on the floor state; the offline sandbox sends nothing and reads rotation zero. Log the run id on `link_hello` and `link_run_ended` the way #371 logs a death.
+- **Context:** `RunState.start_run` mints a seed and `end_run` is called from `game_over_flow.gd` with no word to the oracle. Mint a run id from the link epoch (#335) and the run seed at `start_run`, send it in `hello`, and send `run_ended` once from the authority when `end_run` fires, with the reason (`death` when no living player remains, or `returned` once RFC 0008 B3 lands), the deepest floor, and the bodies; a resend on reconnect carries the identical frame. Read `rotation` and `name` off every floor document and expose them on the floor state; the offline sandbox sends nothing and reads rotation zero. Log the run id on `link_hello` and `link_run_ended` the way #371 logs a death.
 - **Scope:** D-RUN, D-WHEEL
 - **Acceptance:**
   - A connected run's `hello` carries a run id that differs between two launches of the same process and is identical across a reconnect within one run.
@@ -533,8 +567,8 @@ reading is wrong.
 - **Epic:** none
 - **Wave:** 4
 - **Sprint:** 4
-- **Depends on:** A5, B2, B3
-- **Context:** Add D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, and D-GROW to ARCHITECTURE.md as one-paragraph principles under the concerns they belong to; reword D-SCOPE's shared-world clause as stated above; cite D-NPC, D-FLOOR, D-LORE, and D-GEN as unchanged; and, if settle item 4 holds, note D-RETURN's record as widened to the stair. Update Lore 0003's "The world writing itself back" and Lore 0001's "Reserved ground" to say the mechanism exists and point here. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
+- **Depends on:** A5, B2, B3, S3
+- **Context:** Add D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, and D-GROW to ARCHITECTURE.md as one-paragraph principles under the concerns they belong to; reword D-SCOPE's shared-world clause as stated above; cite D-NPC, D-FLOOR, D-LORE, and D-GEN as unchanged, and RFC 0008's D-RETURN as untouched. Update Lore 0003's "The world writing itself back" and Lore 0001's "Reserved ground" to say the mechanism exists and point here. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
 - **Scope:** D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, D-GROW, D-SCOPE
 - **Acceptance:**
   - Each new `D-*` appears in ARCHITECTURE.md with a link to this RFC's resolved decisions, and the D-SCOPE reword states what it replaces.
@@ -569,7 +603,7 @@ reading is wrong.
 - `docs/lore/0001-the-one-truth.md` — floors named by what happened on them; the fourth line a shared world must not break.
 - `docs/lore/0002-the-prompt-register.md` — the rules every new prompt here is checked against.
 - `docs/lore/0003-the-account-from-above.md` — the account this RFC has the world rewrite, and the reserved ground it builds on.
-- `docs/rfcs/0008-the-record-and-the-false-bottom.md` — D-RETURN's per-body record (settle item 4) and finding 4, *there is no run on the oracle*.
+- `docs/rfcs/0008-the-record-and-the-false-bottom.md` — D-RETURN's per-body record, which this RFC leaves as it is, and finding 4, *there is no run on the oracle*.
 - Issue #240 — the lineage seam `add_standing` builds narrowly.
 
 ## Issues
