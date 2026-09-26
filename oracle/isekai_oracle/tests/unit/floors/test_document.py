@@ -11,7 +11,7 @@ import pytest
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind, RumorAbout
-from isekai_oracle.floors import curves, layout, personas, rumors
+from isekai_oracle.floors import curves, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD, _build
 
@@ -256,6 +256,19 @@ def test_a_bossless_floor_reaches_the_no_boss_rumor_template(floor: int, source:
     about_floor = [rumor for rumor in document.rumors if rumor.about is RumorAbout.FLOOR]
     assert about_floor
     assert all(rumor.text == rumors.FLOOR_TEMPLATE_NO_BOSS.format(n=floor) for rumor in about_floor)
+
+
+@pytest.mark.parametrize("floor", [5, 15])
+def test_a_miniboss_floors_rumor_names_the_boss_below_by_name(floor: int, source: RecordedPersonaSource) -> None:
+    document = _build(floor, source)
+    below_floor = floor + (curves.BOSS_FLOOR_INTERVAL - curves.MINIBOSS_FLOOR_OFFSET)
+    name, _ = roster.boss_identity(SEED, below_floor)
+
+    about_floor = [rumor for rumor in document.rumors if rumor.about is RumorAbout.FLOOR]
+    assert about_floor
+    for rumor in about_floor:
+        assert rumor.text == rumors.FLOOR_TEMPLATE_BOSS_BELOW.format(n=below_floor, boss_name=name)
+        assert rumor.subject == str(below_floor)
 
 
 def test_at_least_one_persona_ends_up_holding_a_rumor(source: RecordedPersonaSource) -> None:

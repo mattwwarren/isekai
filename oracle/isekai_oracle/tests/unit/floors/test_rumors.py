@@ -89,6 +89,32 @@ def test_a_bossless_floor_gets_the_no_boss_floor_rumor_template(floor: int) -> N
         assert rumor.subject == str(floor)
 
 
+def test_a_boss_below_preview_names_it_by_name_on_the_floor_it_stands_on() -> None:
+    graph = layout.generate_layout(5, SEED)
+
+    pool = rumors.generate_rumor_pool(5, SEED, None, graph.rooms, boss_below=rumors.BossBelow(floor=10, name="Ossery"))
+
+    about_floor = [rumor for rumor in pool if rumor.about is RumorAbout.FLOOR]
+    assert about_floor
+    for rumor in about_floor:
+        assert rumor.text == rumors.FLOOR_TEMPLATE_BOSS_BELOW.format(n=10, boss_name="Ossery")
+        assert rumor.subject == "10"
+
+
+def test_boss_archetype_wins_over_boss_below_when_both_are_given() -> None:
+    graph = layout.generate_layout(5, SEED)
+
+    pool = rumors.generate_rumor_pool(
+        5, SEED, BOSS_ARCHETYPE, graph.rooms, boss_below=rumors.BossBelow(floor=10, name="Ossery")
+    )
+
+    about_floor = [rumor for rumor in pool if rumor.about is RumorAbout.FLOOR]
+    assert about_floor
+    for rumor in about_floor:
+        assert rumor.text == rumors.FLOOR_TEMPLATE.format(n=5, boss_archetype=BOSS_ARCHETYPE)
+        assert rumor.subject == "5"
+
+
 def test_a_bossless_pool_still_carries_both_rumor_categories() -> None:
     graph = layout.generate_layout(7, SEED)
 

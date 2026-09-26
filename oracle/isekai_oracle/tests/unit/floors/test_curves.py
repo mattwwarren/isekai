@@ -153,6 +153,16 @@ def test_miniboss_floors_are_five_modulo_ten(floor: int) -> None:
     assert curves.is_miniboss_floor(floor) == (floor % 10 == 5)
 
 
+@pytest.mark.parametrize(("floor", "expected"), [(5, 10), (15, 20), (25, 30)])
+def test_boss_floor_below_names_the_next_boss_floor(floor: int, expected: int) -> None:
+    assert curves.boss_floor_below(floor) == expected
+
+
+@pytest.mark.parametrize("floor", [0, 4, 10, 20])
+def test_boss_floor_below_is_none_off_the_miniboss_cadence(floor: int) -> None:
+    assert curves.boss_floor_below(floor) is None
+
+
 @pytest.mark.parametrize(
     ("floor", "expected"),
     [(0, 1.0), (4, 1.0), (5, 0.5), (9, 0.5), (10, 0.25), (15, 0.5), (20, 0.25)],
