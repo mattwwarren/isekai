@@ -141,6 +141,8 @@ addopts = "--tb=short -n auto --cov=isekai_oracle --cov-report=term-missing --co
 asyncio_mode = "auto"
 testpaths = ["isekai_oracle/tests"]
 markers = ["slow: exercises real wall-clock timing"]
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 
 [project.optional-dependencies]
 # Object storage provider dependencies (install as needed)
