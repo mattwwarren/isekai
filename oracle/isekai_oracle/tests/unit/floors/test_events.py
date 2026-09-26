@@ -140,9 +140,7 @@ class TestNameTheBravest:
         miniboss = self._event("event:5:0", FloorEventKind.MINIBOSS)
         unconstrained = personas.unused_persona_name(self.SEED, self.FLOOR, miniboss.id, [])
         others = [name for name in rumors.NAMES if name != unconstrained][:4]
-        existing = [
-            _persona(f"persona:5:{index}", name=name) for index, name in enumerate([unconstrained, *others])
-        ]
+        existing = [_persona(f"persona:5:{index}", name=name) for index, name in enumerate([unconstrained, *others])]
 
         [named] = events.name_the_bravest(self.SEED, self.FLOOR, [miniboss], existing)
 
