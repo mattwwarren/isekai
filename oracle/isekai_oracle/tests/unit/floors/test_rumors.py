@@ -98,6 +98,37 @@ def test_a_bossless_pool_still_carries_both_rumor_categories() -> None:
     assert len(pool) == curves.rumor_count(7)
 
 
+class TestNameTheBravestRumor:
+    """One floor rumor names the bravest (D-BRAVEST); the pool itself never grows."""
+
+    NAME = "Halbrec"
+
+    def test_exactly_one_floor_rumor_is_rewritten_to_name_the_bravest(self) -> None:
+        before = _pool(5)
+
+        after = rumors.name_the_bravest_rumor(before, 5, self.NAME)
+
+        changed = [(old, new) for old, new in zip(before, after, strict=True) if old != new]
+        assert len(changed) == 1
+        [(old, new)] = changed
+        assert old.about is RumorAbout.FLOOR
+        assert new.text == rumors.FLOOR_TEMPLATE_BRAVEST.format(n=5, name=self.NAME)
+        assert (new.id, new.about, new.subject) == (old.id, old.about, old.subject)
+
+    def test_pool_size_ids_and_subjects_are_unchanged(self) -> None:
+        before = _pool(5)
+
+        after = rumors.name_the_bravest_rumor(before, 5, self.NAME)
+
+        assert len(after) == len(before)
+        assert [(rumor.id, rumor.subject) for rumor in after] == [(rumor.id, rumor.subject) for rumor in before]
+
+    def test_a_pool_with_no_floor_rumor_is_returned_unchanged(self) -> None:
+        only_personas = [rumor for rumor in _pool(5) if rumor.about is RumorAbout.PERSONA]
+
+        assert rumors.name_the_bravest_rumor(only_personas, 5, self.NAME) == only_personas
+
+
 class TestAssignPersonaRumors:
     PERSONA_IDS: ClassVar[list[str]] = ["persona:4:0", "persona:4:1", "persona:4:2"]
 

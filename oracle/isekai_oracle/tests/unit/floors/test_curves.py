@@ -104,6 +104,17 @@ def test_boss_will_max_grows_twenty_a_floor_uncapped(floor: int, expected: int) 
     assert curves.boss_will_max(floor) == expected
 
 
+@pytest.mark.parametrize(
+    ("floor", "expected"),
+    [(0, 60), (5, 110), (15, 210), (25, 310)],
+)
+def test_miniboss_will_max_mirrors_the_game_sides_sixty_plus_ten_a_floor(floor: int, expected: int) -> None:
+    """The bravest's will pool (D-BRAVEST), in parity with `game/floors/local_floor_generator.gd`."""
+    assert curves.miniboss_will_max(floor) == expected
+    assert curves.miniboss_will_max(floor) == 60 + floor * 10
+    assert curves.miniboss_will_max(floor) > 0
+
+
 @pytest.mark.parametrize("floor", [50, 100, 10_000])
 def test_the_boss_curves_never_cap(floor: int) -> None:
     """Deliberate, like ``boss_telegraph_tier``: the boss always out-scales its floor."""
