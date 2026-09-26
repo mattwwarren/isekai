@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import random
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from isekai_oracle.contract.common import RumorAbout
 from isekai_oracle.contract.floor import Room, Rumor
@@ -24,6 +25,7 @@ MAX_RUMORS_PER_PERSONA = 2
 
 FLOOR_TEMPLATE = "Something on floor {n} answers to {boss_archetype}"
 FLOOR_TEMPLATE_NO_BOSS = "Something on floor {n} answers to no one down here"
+FLOOR_TEMPLATE_BOSS_BELOW = "Something on floor {n} answers to {boss_name}"
 PERSONA_TEMPLATE = "{name} keeps a door in room {room} closed"
 
 # Shared with the game-side local generator through the contract-owned catalog,
@@ -32,11 +34,27 @@ _NAMES_PATH = CONTRACT_ROOT / "personas" / "shipped.json"
 NAMES: tuple[str, ...] = tuple(json.loads(_NAMES_PATH.read_text())["names"])
 
 
-def generate_rumor_pool(floor: int, seed: int, boss_archetype: str | None, rooms: Sequence[Room]) -> list[Rumor]:
-    """Build ``floor``'s rumor pool. Pure in ``(floor, seed, boss_archetype, rooms)``.
+@dataclass(frozen=True)
+class BossBelow:
+    """The next boss floor's identity, previewed from a miniboss floor (D-TAUNT, RFC 0008)."""
+
+    floor: int
+    name: str
+
+
+def generate_rumor_pool(
+    floor: int,
+    seed: int,
+    boss_archetype: str | None,
+    rooms: Sequence[Room],
+    boss_below: BossBelow | None = None,
+) -> list[Rumor]:
+    """Build ``floor``'s rumor pool. Pure in ``(floor, seed, boss_archetype, rooms, boss_below)``.
 
     ``boss_archetype`` is ``None`` on a floor off the boss cadence (D-CADENCE),
-    which is most of them. Those floors still get a rumor about themselves --
+    which is most of them. ``boss_below``, when given, names the next boss
+    floor's boss instead -- a miniboss floor's taunt about the boss standing
+    below it. Absent either one, the floor still gets a rumor about itself --
     it just has nothing to name.
     """
     rng = random.Random(seed ^ floor ^ RUMOR_SALT)
@@ -48,12 +66,15 @@ def generate_rumor_pool(floor: int, seed: int, boss_archetype: str | None, rooms
         # six, and a random split would let a whole floor come out with no
         # rumor of one category at all.
         if index % 2 == 0:
-            text = (
-                FLOOR_TEMPLATE_NO_BOSS.format(n=floor)
-                if boss_archetype is None
-                else FLOOR_TEMPLATE.format(n=floor, boss_archetype=boss_archetype)
-            )
-            pool.append(Rumor(id=rumor_id, about=RumorAbout.FLOOR, subject=str(floor), text=text))
+            if boss_archetype is not None:
+                named_floor, text = floor, FLOOR_TEMPLATE.format(n=floor, boss_archetype=boss_archetype)
+            elif boss_below is not None:
+                named_floor, text = boss_below.floor, FLOOR_TEMPLATE_BOSS_BELOW.format(
+                    n=boss_below.floor, boss_name=boss_below.name
+                )
+            else:
+                named_floor, text = floor, FLOOR_TEMPLATE_NO_BOSS.format(n=floor)
+            pool.append(Rumor(id=rumor_id, about=RumorAbout.FLOOR, subject=str(named_floor), text=text))
             continue
         name = rng.choice(NAMES)
         room = rng.choice(list(rooms))
