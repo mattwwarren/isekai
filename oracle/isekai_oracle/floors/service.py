@@ -21,13 +21,14 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
+from isekai_oracle.core.activity_logging import log_activity
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout
 from isekai_oracle.floors import events as events_module
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
-from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
+from isekai_oracle.models.activity_log import ActivityAction
 from isekai_oracle.models.floor import FloorRecord
 
 LOGGER = logging.getLogger(__name__)
@@ -349,23 +350,22 @@ async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | N
         session.add(record)
         after_events = {event["id"]: event for event in filled.get("events", [])}
         for event_id in delta.get("filled_miniboss_event_ids", []):
-            session.add(
-                ActivityLog(
-                    action=ActivityAction.UPDATE,
-                    resource_type="floor_record",
-                    resource_id=record.id,
-                    details={
-                        "world": world,
-                        "floor": floor,
-                        "seed": record.seed,
-                        "event_id": event_id,
-                        "before": before_events[event_id],
-                        "after": after_events[event_id],
-                        "timestamp": datetime.now(UTC).isoformat(),
-                        "source": "read_floor_backfill",
-                        "initiator": "system",
-                    },
-                )
+            await log_activity(
+                action=ActivityAction.UPDATE,
+                resource_type="floor_record",
+                resource_id=record.id,
+                details={
+                    "world": world,
+                    "floor": floor,
+                    "seed": record.seed,
+                    "event_id": event_id,
+                    "before": before_events[event_id],
+                    "after": after_events[event_id],
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "source": "read_floor_backfill",
+                    "initiator": "system",
+                },
+                session=session,
             )
         await session.commit()
         LOGGER.warning(
