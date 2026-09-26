@@ -11,28 +11,14 @@ from __future__ import annotations
 
 import pytest
 
-from isekai_oracle.contract.floor import Persona
 from isekai_oracle.floors import curves, layout, rumors
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.tests.unit.floors.conftest import _persona
 
 SEED = 20260906
 FLOOR = 7
-
-
-def _persona(persona_id: str, *, name: str = "Filler") -> Persona:
-    return Persona(
-        id=persona_id,
-        name=name,
-        room="room-a",
-        archetype="lamplighter",
-        text="filler",
-        rumors=[],
-        disposition=0.0,
-        will_max=1,
-        hp_max=1,
-    )
 
 
 WARDEN_DISPOSITION = -0.4
