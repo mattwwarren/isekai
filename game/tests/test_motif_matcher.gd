@@ -32,6 +32,18 @@ func test_frequency_motif_fires_on_third_matching_verb_within_span() -> void:
 	)
 
 
+## The catalog's own `dodge_burst`, not `make_motif`'s hand copy: the shipped
+## document now carries `window_ticks`, at one tick per nominal millisecond, and
+## still fires on the same three dodges.
+func test_the_shipped_dodge_burst_still_fires_after_its_window_became_ticks() -> void:
+	var shipped := MotifCatalog.document_for("dodge_burst")
+	var window := [_event("dodge", 0), _event("dodge", 400), _event("dodge", 800)]
+
+	assert_int(int(shipped.get("window_ticks", -1))).is_equal(2000)
+	assert_bool(shipped.has("window_ms")).is_false()
+	assert_array(MotifMatcher.evaluate(shipped, window)).has_size(3)
+
+
 func test_frequency_motif_does_not_fire_below_count() -> void:
 	var window := [_event("dodge", 0), _event("dodge", 400)]
 

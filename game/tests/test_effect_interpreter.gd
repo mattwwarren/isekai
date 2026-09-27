@@ -18,12 +18,9 @@ extends GdUnitTestSuite
 const BASE_DODGE_WINDOW_MS := 260
 const BASE_DODGE_COST := 22.0
 const BASE_DODGE_RANGE := 140.0
-## The i-frame read happens a tick after the window opens, so every window
-## assertion allows the same slack `test_dodge_iframes.gd` already allows.
-const IFRAME_SLACK_MS := 50
-## Wide enough that a folded window cannot be mistaken for an unfolded one
-## within IFRAME_SLACK_MS.
-const WIDENING_MS := 240
+## What `_widening_skill` adds to dodge's range: large enough that a folded range
+## cannot be mistaken for the base one.
+const WIDENING := 240.0
 
 var _player: PlayerActor
 var _opponent: EnemySquare
@@ -50,17 +47,19 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-## A skill that widens the dodge i-frame window, at full proficiency so the
-## proficiency scale is 1.0 and the fold is the authored number.
+## A skill that widens dodge's range, at full proficiency so the proficiency
+## scale is 1.0 and the fold is the authored number. Range rather than the
+## response window D-WINDOW removed: it is a column the fold still writes, so
+## every case below still exercises the same trigger, gate and fold path.
 func _widening_skill(overrides: Dictionary = {}) -> Dictionary:
 	var base := {
 		"proficiency": 100.0,
 		"effects":
 		[
 			{
-				"target": "verb.dodge.window_ms",
+				"target": "verb.dodge.range",
 				"op": "add",
-				"value": WIDENING_MS,
+				"value": WIDENING,
 				"when": null,
 				"duration": "instant",
 			}
@@ -87,6 +86,19 @@ func _prime_dodge_burst() -> void:
 		_dodge()
 
 
+## What the next dodge would fold to, read off `effective_spec` directly: no
+## live reading shows a folded `range` the way the i-frame timer showed a
+## folded window.
+func _next_dodge_spec() -> VerbSpec:
+	var interpreted := EffectInterpreter.effective_spec(
+		_player,
+		"dodge",
+		_player.verb_controller.verb_params.get_spec("dodge"),
+		TestSupport.make_ctx()
+	)
+	return interpreted["spec"]
+
+
 func test_the_base_dodge_columns_are_what_these_tests_assume() -> void:
 	var spec := _player.verb_controller.verb_params.get_spec("dodge")
 
@@ -95,19 +107,18 @@ func test_the_base_dodge_columns_are_what_these_tests_assume() -> void:
 	assert_float(spec.range).is_equal_approx(BASE_DODGE_RANGE, 0.001)
 
 
-func test_a_granted_skills_effect_widens_dodge_iframes_after_its_trigger_fires() -> void:
+func test_a_granted_skills_effect_widens_dodge_range_after_its_trigger_fires() -> void:
 	assert_bool(SkillLedger.apply_grant("player:interp", _widening_skill())).is_true()
 	_prime_dodge_burst()
 
-	_dodge()
+	var event := _dodge()
 
-	var widened := BASE_DODGE_WINDOW_MS + WIDENING_MS
+	assert_array(event["skills_fired"]).contains_exactly(["skill:test"])
+	var widened := BASE_DODGE_RANGE + WIDENING
 	(
-		assert_int(_player.iframe_remaining_ms())
-		. override_failure_message(
-			"a matched dodge_burst should widen the window to %dms" % widened
-		)
-		. is_between(widened - IFRAME_SLACK_MS, widened)
+		assert_float(_next_dodge_spec().range)
+		. override_failure_message("a matched dodge_burst should widen the range to %.0f" % widened)
+		. is_equal_approx(widened, 0.001)
 	)
 
 
@@ -117,9 +128,9 @@ func test_no_granted_skill_leaves_verb_resolution_unchanged() -> void:
 	_dodge()
 
 	(
-		assert_int(_player.iframe_remaining_ms())
-		. override_failure_message("with nothing granted the window is the base column")
-		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+		assert_float(_next_dodge_spec().range)
+		. override_failure_message("with nothing granted the range is the base column")
+		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
 	)
 
 
@@ -130,12 +141,12 @@ func test_the_trigger_does_not_match_before_the_pattern_completes_in_history() -
 
 	_dodge()
 	_dodge()
-	_dodge()
+	var third := _dodge()
 
 	(
-		assert_int(_player.iframe_remaining_ms())
+		assert_array(third["skills_fired"])
 		. override_failure_message("the in-flight verb must not count toward its own trigger")
-		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+		. is_empty()
 	)
 
 
@@ -174,9 +185,9 @@ func test_an_unresolvable_trigger_never_fires_and_does_not_error() -> void:
 	assert_array(event["skills_fired"]).is_empty()
 	assert_str(_player.last_skill_fired_id).is_empty()
 	(
-		assert_int(_player.iframe_remaining_ms())
+		assert_float(_next_dodge_spec().range)
 		. override_failure_message("a trigger no catalog resolves folds nothing")
-		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
 	)
 
 
@@ -192,7 +203,7 @@ func test_another_actors_skill_is_never_folded_into_this_ones_verb() -> void:
 func test_proficiency_scaling_matches_the_oracle_formula() -> void:
 	# `skill_progress.effect_scale_for_proficiency`: 0.6 + (1.0 - 0.6) * (p/100).
 	# Asserted on the float `range` column so the reading is the formula itself
-	# rather than the integer rounding `window_ms` also applies.
+	# rather than the integer rounding an integer column also applies.
 	var scale := 0.6 + (1.0 - 0.6) * (43.5 / 100.0)
 	var skill := _widening_skill(
 		{
@@ -234,16 +245,17 @@ func test_the_base_spec_is_never_mutated_by_a_fold() -> void:
 	_dodge()
 
 	(
-		assert_int(_player.verb_controller.verb_params.dodge.window_ms)
+		assert_float(_player.verb_controller.verb_params.dodge.range)
 		. override_failure_message("the fold must build a copy, not edit the shared resource")
-		. is_equal(BASE_DODGE_WINDOW_MS)
+		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
 	)
 
 
 ## B3's composition order in one assertion: base -> verb modifier -> skill
 ## effects (D-VERBMOD). `add` commutes with `add`, but not with `mul`, so the
-## order is a real choice — 290 x 2 is 580, and the 520 + 30 of the other order
-## is 550. Modifier first means a skill's multiplier scales the *trained* value.
+## order is a real choice — (140 + 30) x 2 is 340, and the 140 x 2 + 30 of the
+## other order is 310. Modifier first means a skill's multiplier scales the
+## *trained* value.
 ##
 ## Driven through `effective_spec` directly rather than through `resolve`, so
 ## the reading is the composed column itself with no i-frame timing slack in it.
@@ -253,7 +265,7 @@ func test_verb_modifier_is_applied_before_a_skills_mul() -> void:
 			"effects":
 			[
 				{
-					"target": "verb.dodge.window_ms",
+					"target": "verb.dodge.range",
 					"op": "mul",
 					"value": 2.0,
 					"when": null,
@@ -263,7 +275,7 @@ func test_verb_modifier_is_applied_before_a_skills_mul() -> void:
 		}
 	)
 	SkillLedger.apply_grant("player:interp", skill)
-	_player.verb_controller.apply_verb_modifiers({"dodge": {"window_ms": 30.0}})
+	_player.verb_controller.apply_verb_modifiers({"dodge": {"range": 30.0}})
 	_prime_dodge_burst()
 
 	var interpreted := EffectInterpreter.effective_spec(
@@ -275,22 +287,22 @@ func test_verb_modifier_is_applied_before_a_skills_mul() -> void:
 
 	var folded: VerbSpec = interpreted["spec"]
 	(
-		assert_int(folded.window_ms)
-		. override_failure_message("a skill's mul scales the trained value, so (260 + 30) x 2")
-		. is_equal(580)
+		assert_float(folded.range)
+		. override_failure_message("a skill's mul scales the trained value, so (140 + 30) x 2")
+		. is_equal_approx(340.0, 0.001)
 	)
 
 
 ## The other half of the same choice: `set` is an absolute override a proficiency
 ## offset cannot shift. Modifier last would let an offset silently perturb a
-## value the oracle validated as absolute.
+## value the oracle validated as absolute — 100 + 30 is 130, not the 100 set.
 func test_a_skills_set_overrides_the_verb_modifier() -> void:
 	var skill := _widening_skill(
 		{
 			"effects":
 			[
 				{
-					"target": "verb.dodge.window_ms",
+					"target": "verb.dodge.range",
 					"op": "set",
 					"value": 100.0,
 					"when": null,
@@ -300,7 +312,7 @@ func test_a_skills_set_overrides_the_verb_modifier() -> void:
 		}
 	)
 	SkillLedger.apply_grant("player:interp", skill)
-	_player.verb_controller.apply_verb_modifiers({"dodge": {"window_ms": 30.0}})
+	_player.verb_controller.apply_verb_modifiers({"dodge": {"range": 30.0}})
 	_prime_dodge_burst()
 
 	var interpreted := EffectInterpreter.effective_spec(
@@ -312,9 +324,9 @@ func test_a_skills_set_overrides_the_verb_modifier() -> void:
 
 	var folded: VerbSpec = interpreted["spec"]
 	(
-		assert_int(folded.window_ms)
+		assert_float(folded.range)
 		. override_failure_message("a set is absolute; the offset underneath it is overwritten")
-		. is_equal(100)
+		. is_equal_approx(100.0, 0.001)
 	)
 
 
@@ -368,9 +380,9 @@ func test_an_effect_aimed_at_another_verb_is_not_folded_into_this_one() -> void:
 			"effects":
 			[
 				{
-					"target": "verb.strike.window_ms",
+					"target": "verb.strike.range",
 					"op": "add",
-					"value": WIDENING_MS,
+					"value": WIDENING,
 					"when": null,
 					"duration": "instant",
 				}
@@ -383,9 +395,9 @@ func test_an_effect_aimed_at_another_verb_is_not_folded_into_this_one() -> void:
 	_dodge()
 
 	(
-		assert_int(_player.iframe_remaining_ms())
+		assert_float(_next_dodge_spec().range)
 		. override_failure_message("verb.strike.* has nothing to say about a dodge")
-		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
 	)
 
 
@@ -395,9 +407,9 @@ func test_an_effect_whose_when_condition_is_unmet_is_not_folded() -> void:
 			"effects":
 			[
 				{
-					"target": "verb.dodge.window_ms",
+					"target": "verb.dodge.range",
 					"op": "add",
-					"value": WIDENING_MS,
+					"value": WIDENING,
 					"when": {"field": "hp_pct", "op": "lt", "value": 25},
 					"duration": "instant",
 				}
@@ -410,9 +422,9 @@ func test_an_effect_whose_when_condition_is_unmet_is_not_folded() -> void:
 	_dodge()
 
 	(
-		assert_int(_player.iframe_remaining_ms())
+		assert_float(_next_dodge_spec().range)
 		. override_failure_message("the player is at full hp, so `when` refuses the effect")
-		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
 	)
 
 
@@ -427,9 +439,9 @@ func test_insufficient_mana_skips_the_fire_and_verb_resolves_as_if_ungranted() -
 
 	assert_array(event["skills_fired"]).is_empty()
 	(
-		assert_int(_player.iframe_remaining_ms())
+		assert_float(_next_dodge_spec().range)
 		. override_failure_message("a skill that cannot be paid for folds nothing")
-		. is_between(BASE_DODGE_WINDOW_MS - IFRAME_SLACK_MS, BASE_DODGE_WINDOW_MS)
+		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
 	)
 	(
 		assert_float(_player.mana_component.current)
