@@ -49,6 +49,8 @@ const NEUTRAL_ADDEND := 0.0
 ## `VerbSpec`'s two integer columns, rounded after scaling rather than truncated
 ## so a fold cannot lose a millisecond to the cast alone.
 const INT_FIELDS := ["window_ms", "cooldown_ms"]
+## `VerbSpec`'s own field names. The contract's `cooldown_turns` has no field
+## here until B2, so an effect or modifier on it validates and folds nothing.
 const FIELDS := ["cost", "window_ms", "range", "cooldown_ms", "power"]
 
 
@@ -143,7 +145,9 @@ static func _trigger_matches(actor: Actor, skill: Dictionary) -> bool:
 	var motif := MotifCatalog.document_for(str(skill.get("trigger", "")))
 	if motif.is_empty():
 		return false
-	var window := _window_for(actor.actor_id, int(motif.get("window_ms", 0)))
+	# One tick is one nominal millisecond until B3 moves events onto the clock,
+	# so window_ticks still compares like with like against wall-clock t_ms.
+	var window := _window_for(actor.actor_id, int(motif.get("window_ticks", 0)))
 	return not MotifMatcher.evaluate(motif, window).is_empty()
 
 
