@@ -1,4 +1,4 @@
-# RFC 0009 — The turn of the wheel
+# RFC 0010 — The turn of the wheel
 
 **Date:** 2026-09-25
 **Status:** draft — awaiting the operator
