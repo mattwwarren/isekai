@@ -185,6 +185,12 @@ def _rollout_options() -> tuple[tuple[str, ...], str, int, bool]:
     return actors, run_id, batch_size, dry_run
 
 
+def _dry_run_requested() -> bool:
+    x_args = context.get_x_argument(as_dictionary=True)
+    dry_run_text = x_args.get("dry_run") or os.getenv(DRY_RUN_ENV, "false")
+    return str(dry_run_text).lower() in {"1", "true", "yes"}
+
+
 def _rename_motif_windows(
     connection: sa.Connection,
     actors: tuple[str, ...],
@@ -226,6 +232,11 @@ def upgrade() -> None:
     connection = op.get_bind()
     _ensure_quarantine_table(connection)
     if not _has_rows(connection):
+        if _dry_run_requested():
+            raise RuntimeError(
+                f"{revision} dry run complete; no Alembic revision was stamped. "
+                "Rerun with dry_run=false to finalize."
+            )
         return
     actors, run_id, batch_size, dry_run = _rollout_options()
     converted = effects_removed = skills_deleted = 0
@@ -298,12 +309,21 @@ def upgrade() -> None:
         },
     )
     _rename_motif_windows(connection, actors, run_id, batch_size, dry_run, "window_ms", "window_ticks")
+    if dry_run:
+        raise RuntimeError(
+            f"{revision} dry run complete; no Alembic revision was stamped. "
+            "Rerun with dry_run=false to finalize."
+        )
 
 
 def downgrade() -> None:
     """Rename back; quarantine preserves deleted rows, but this downgrade does not restore them."""
     connection = op.get_bind()
     if not _has_rows(connection):
+        if _dry_run_requested():
+            raise RuntimeError(
+                f"{revision} downgrade dry run complete; no Alembic revision was stamped."
+            )
         return
     actors, run_id, batch_size, dry_run = _rollout_options()
     rows = connection.execute(
@@ -320,5 +340,8 @@ def downgrade() -> None:
         ]
         if not dry_run:
             _write_skill(connection, row.id, {**row.skill_json, "effects": restored})
-    if not dry_run:
-        _rename_motif_windows(connection, actors, run_id, batch_size, dry_run, "window_ticks", "window_ms")
+    _rename_motif_windows(connection, actors, run_id, batch_size, dry_run, "window_ticks", "window_ms")
+    if dry_run:
+        raise RuntimeError(
+            f"{revision} downgrade dry run complete; no Alembic revision was stamped."
+        )

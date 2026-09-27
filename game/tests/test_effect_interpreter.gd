@@ -181,6 +181,40 @@ func test_a_cooldown_turns_multiplier_preserves_the_ratio() -> void:
 	assert_int(folded.cooldown_ms).is_equal(280)
 
 
+func test_a_cooldown_turns_set_converts_contract_turns_before_setting() -> void:
+	var spec := _player.verb_controller.verb_params.get_spec("dodge").duplicate(true)
+	EffectInterpreter._fold(
+		spec,
+		"dodge",
+		{
+			"target": "verb.dodge.cooldown_turns",
+			"op": "set",
+			"value": 2,
+		},
+		1.0,
+		{}
+	)
+
+	assert_int(spec.cooldown_ms).is_equal(1400)
+
+
+func test_an_unsupported_cooldown_operation_is_ignored_before_conversion() -> void:
+	var spec := _player.verb_controller.verb_params.get_spec("dodge").duplicate(true)
+	EffectInterpreter._fold(
+		spec,
+		"dodge",
+		{
+			"target": "verb.dodge.cooldown_turns",
+			"op": "divide",
+			"value": 2,
+		},
+		1.0,
+		{}
+	)
+
+	assert_int(spec.cooldown_ms).is_equal(BASE_DODGE_COOLDOWN_MS)
+
+
 func test_no_granted_skill_leaves_verb_resolution_unchanged() -> void:
 	_prime_dodge_burst()
 

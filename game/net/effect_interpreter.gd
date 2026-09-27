@@ -121,7 +121,13 @@ static func apply_verb_modifier(
 		if not deltas.has(field):
 			continue
 		var spec_field := _spec_field(field)
-		var delta := _cooldown_additive_delta_ms(field, float(deltas[field]))
+		var raw_delta: Variant = deltas[field]
+		if typeof(raw_delta) not in [TYPE_INT, TYPE_FLOAT]:
+			continue
+		# Link verb modifiers are additive offsets. Their cooldown_turns value
+		# is still contract turns until this boundary; other columns are already
+		# in the VerbSpec's units.
+		var delta := _modifier_delta_ms(field, float(raw_delta))
 		var moved := maxf(0.0, float(layered.get(spec_field)) + delta)
 		layered.set(spec_field, roundi(moved) if spec_field in INT_FIELDS else moved)
 	return layered
@@ -204,8 +210,12 @@ static func _fold(
 	if when != null and not MotifMatcher.evaluate_condition(when, ctx):
 		return
 	var op := str(simple.get("op", ""))
+	if op not in ["add", "mul", "set"]:
+		return
 	var value := float(simple.get("value", 0.0))
-	value = _cooldown_effect_value_ms(target, value, op)
+	# Skill add/set cooldown values are contract turns; a multiplier is a
+	# dimensionless ratio. Convert only after the operation is known.
+	value = _effect_value_ms(field, value, op)
 	var scaled := scale_toward_neutral(value, op, scale)
 	var spec_field := _spec_field(field)
 	var current := float(spec.get(spec_field))
@@ -229,16 +239,28 @@ static func _field_for(verb: String, target: String) -> String:
 	if not target.begins_with(prefix):
 		return ""
 	var field := target.substr(prefix.length())
-	return _spec_field(field) if field in FIELDS else ""
+	return field if field in FIELDS else ""
 
 
 static func _spec_field(field: String) -> String:
 	return "cooldown_ms" if field == "cooldown_turns" else field
 
 
-static func _cooldown_additive_delta_ms(field: String, value: float) -> float:
-	return value * MS_PER_TURN if field == "cooldown_turns" else value
+static func _modifier_delta_ms(field: String, value: float) -> float:
+	match field:
+		"cooldown_turns":
+			return value * MS_PER_TURN
+		_:
+			return value
 
 
-static func _cooldown_effect_value_ms(target: String, value: float, op: String) -> float:
-	return value * MS_PER_TURN if target.ends_with(".cooldown_turns") and op != "mul" else value
+static func _effect_value_ms(field: String, value: float, op: String) -> float:
+	if field != "cooldown_turns":
+		return value
+	match op:
+		"add", "set":
+			return value * MS_PER_TURN
+		"mul":
+			return value
+		_:
+			return value
