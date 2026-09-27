@@ -51,6 +51,7 @@ var _battle_started := false
 ## Clock-ordered, and a hostile due twice before the next decision is in it twice.
 var _pending_attacks: Array[EnemySquare] = []
 var _clock := TimelineClock.new()
+var _tracked_hostiles: Dictionary = {}
 ## The turn player's own due tick when its tells were prepared: the beat's floor,
 ## before which no hostile is due (`TimelineClock.due_action_plan`).
 var _beat_floor := 0
@@ -690,7 +691,11 @@ func _prepare_attacks(player: PlayerActor) -> void:
 	var hostiles: Array[EnemySquare] = []
 	for child in _arena.actors.get_children():
 		if child is EnemySquare and _is_standing_hostile(child as EnemySquare):
-			hostiles.append(child as EnemySquare)
+			var enemy := child as EnemySquare
+			if not _tracked_hostiles.has(enemy):
+				enemy.next_at = maxi(enemy.next_at, current_tick)
+				_tracked_hostiles[enemy] = true
+			hostiles.append(enemy)
 	_beat_floor = player.next_at
 	var next_decision := player.next_at + TimelineClock.interval(player)
 	for enemy: EnemySquare in _clock.due_action_plan(
@@ -722,6 +727,7 @@ func _resolve_pending_attacks(player: PlayerActor) -> void:
 func _end_battle() -> void:
 	_cancel_pending_attacks()
 	_clock.reset()
+	_tracked_hostiles.clear()
 	_turn_queue.clear()
 	_turn_player = null
 	_battle_started = false
