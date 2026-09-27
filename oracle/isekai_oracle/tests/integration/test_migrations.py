@@ -281,6 +281,10 @@ def _mined_document(connection: Connection, motif_id: str) -> dict[str, Any]:
 
 def _delete_seeded(alembic_engine: Engine, ids: dict[str, str]) -> None:
     with alembic_engine.begin() as connection:
+        connection.execute(
+            sa.text("DELETE FROM skill_migration_quarantine WHERE skill_id = ANY(:ids)"),
+            {"ids": list(ids.values())},
+        )
         connection.execute(sa.text("DELETE FROM skills WHERE id = ANY(:ids)"), {"ids": list(ids.values())})
         connection.execute(sa.text("DELETE FROM mined_motif WHERE motif_id = :id"), {"id": ids["mined"]})
 
@@ -309,8 +313,26 @@ def test_cooldowns_convert_to_turns_and_windows_are_dropped(
             assert _skill_effects(connection, ids["mixed"]) == [_simple("verb.strike.power", "add", 3)]
             assert _skill_effects(connection, ids["window_only"]) is None
             mined = _mined_document(connection, ids["mined"])
+            quarantine = connection.execute(
+                sa.text(
+                    "SELECT skill_id, actor, motif_id, skill_json, crossing_json, prompt_hash,"
+                    " granted_at, use_count, proficiency, dormant, evolved_at,"
+                    " migration_revision, reason, deleted_at"
+                    " FROM skill_migration_quarantine WHERE skill_id = :id"
+                ),
+                {"id": ids["window_only"]},
+            ).mappings().one()
         assert mined["window_ticks"] == 2500
         assert "window_ms" not in mined
+        assert quarantine["skill_id"] == ids["window_only"]
+        assert quarantine["actor"] == f"player:{token}"
+        assert quarantine["motif_id"] == f"motif:{token}:window_only"
+        assert quarantine["skill_json"]["effects"] == [_simple("verb.dodge.window_ms", "add", 25)]
+        assert quarantine["crossing_json"] == {}
+        assert quarantine["prompt_hash"] == "hash"
+        assert quarantine["migration_revision"] == COOLDOWN_TURNS_REVISION
+        assert quarantine["reason"] == "all_effects_removed_by_cooldown_window_migration"
+        assert quarantine["deleted_at"] is not None
 
         deleted = [record for record in records if record.getMessage() == "skill_deleted_effects_empty"]
         assert len(deleted) == 1
@@ -350,8 +372,18 @@ def test_the_cooldown_migration_downgrades_without_resurrecting_anything(
             assert _skill_effects(connection, ids["mixed"]) == [_simple("verb.strike.power", "add", 3)]
             assert _skill_effects(connection, ids["window_only"]) is None
             mined = _mined_document(connection, ids["mined"])
+            quarantine = connection.execute(
+                sa.text(
+                    "SELECT skill_json, migration_revision, reason"
+                    " FROM skill_migration_quarantine WHERE skill_id = :id"
+                ),
+                {"id": ids["window_only"]},
+            ).mappings().one()
         assert mined["window_ms"] == 2500
         assert "window_ticks" not in mined
+        assert quarantine["skill_json"]["effects"] == [_simple("verb.dodge.window_ms", "add", 25)]
+        assert quarantine["migration_revision"] == COOLDOWN_TURNS_REVISION
+        assert quarantine["reason"] == "all_effects_removed_by_cooldown_window_migration"
     finally:
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)

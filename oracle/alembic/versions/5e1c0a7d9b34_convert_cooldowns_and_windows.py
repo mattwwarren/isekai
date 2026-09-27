@@ -31,10 +31,12 @@ Create Date: 2026-09-27 22:00:00.000000
 import json
 import logging
 import math
+from collections.abc import Mapping
 from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = '5e1c0a7d9b34'
@@ -98,10 +100,69 @@ def _rename_motif_windows(connection: sa.Connection, old: str, new: str) -> None
         )
 
 
+def _ensure_quarantine_table(connection: sa.Connection) -> None:
+    """Keep a complete, durable payload before deleting an empty skill row."""
+    if sa.inspect(connection).has_table("skill_migration_quarantine"):
+        return
+    op.create_table(
+        "skill_migration_quarantine",
+        sa.Column("skill_id", sa.String(), nullable=False),
+        sa.Column("actor", sa.String(), nullable=False),
+        sa.Column("motif_id", sa.String(), nullable=False),
+        sa.Column("skill_json", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("crossing_json", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("prompt_hash", sa.String(), nullable=False),
+        sa.Column("granted_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("use_count", sa.Float(), nullable=False),
+        sa.Column("proficiency", sa.Float(), nullable=False),
+        sa.Column("dormant", sa.Boolean(), nullable=False),
+        sa.Column("evolved_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("deleted_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("migration_revision", sa.String(), nullable=False),
+        sa.Column("reason", sa.String(), nullable=False),
+        sa.Column("id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+    )
+
+
+def _quarantine_skill(connection: sa.Connection, row: Mapping[str, Any]) -> None:
+    connection.execute(
+        sa.text(
+            "INSERT INTO skill_migration_quarantine"
+            " (skill_id, actor, motif_id, skill_json, crossing_json, prompt_hash, granted_at,"
+            "  use_count, proficiency, dormant, evolved_at, migration_revision, reason)"
+            " VALUES (:skill_id, :actor, :motif_id, CAST(:skill_json AS JSONB),"
+            "  CAST(:crossing_json AS JSONB), :prompt_hash, :granted_at, :use_count,"
+            "  :proficiency, :dormant, :evolved_at, :migration_revision, :reason)"
+        ),
+        {
+            "skill_id": row["id"],
+            "actor": row["actor"],
+            "motif_id": row["motif_id"],
+            "skill_json": json.dumps(row["skill_json"]),
+            "crossing_json": json.dumps(row["crossing_json"]),
+            "prompt_hash": row["prompt_hash"],
+            "granted_at": row["granted_at"],
+            "use_count": row["use_count"],
+            "proficiency": row["proficiency"],
+            "dormant": row["dormant"],
+            "evolved_at": row["evolved_at"],
+            "migration_revision": revision,
+            "reason": "all_effects_removed_by_cooldown_window_migration",
+        },
+    )
+
+
 def upgrade() -> None:
     connection = op.get_bind()
+    _ensure_quarantine_table(connection)
     converted = effects_removed = skills_deleted = 0
-    rows = connection.execute(sa.text("SELECT id, actor, motif_id, skill_json FROM skills ORDER BY id")).all()
+    rows = connection.execute(
+        sa.text(
+            "SELECT id, actor, motif_id, skill_json, crossing_json, prompt_hash, granted_at,"
+            " use_count, proficiency, dormant, evolved_at FROM skills ORDER BY id"
+        )
+    ).all()
     for row in rows:
         effects: list[dict[str, Any]] = row.skill_json.get("effects", [])
         kept: list[dict[str, Any]] = []
@@ -120,6 +181,7 @@ def upgrade() -> None:
         if not touched:
             continue
         if not kept:
+            _quarantine_skill(connection, row._mapping)
             connection.execute(sa.text("DELETE FROM skills WHERE id = :id"), {"id": row.id})
             skills_deleted += 1
             LOGGER.warning(
@@ -136,7 +198,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Rename back; a deleted skill, a removed window effect and a ``ceil``-rounded value stay lost."""
+    """Rename back; quarantine preserves deleted rows, but this downgrade does not restore them."""
     connection = op.get_bind()
     rows = connection.execute(sa.text("SELECT id, skill_json FROM skills ORDER BY id")).all()
     for row in rows:

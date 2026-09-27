@@ -18,6 +18,7 @@ extends GdUnitTestSuite
 const BASE_DODGE_WINDOW_MS := 260
 const BASE_DODGE_COST := 22.0
 const BASE_DODGE_RANGE := 140.0
+const BASE_DODGE_COOLDOWN_MS := 350
 ## What `_widening_skill` adds to dodge's range: large enough that a folded range
 ## cannot be mistaken for the base one.
 const WIDENING := 240.0
@@ -120,6 +121,35 @@ func test_a_granted_skills_effect_widens_dodge_range_after_its_trigger_fires() -
 		. override_failure_message("a matched dodge_burst should widen the range to %.0f" % widened)
 		. is_equal_approx(widened, 0.001)
 	)
+
+
+func test_a_cooldown_turns_effect_changes_the_effective_cooldown() -> void:
+	var skill := _widening_skill(
+		{
+			"effects":
+			[
+				{
+					"target": "verb.dodge.cooldown_turns",
+					"op": "add",
+					"value": 1,
+					"when": null,
+					"duration": "instant",
+				}
+			],
+		}
+	)
+	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
+	_prime_dodge_burst()
+
+	var interpreted := EffectInterpreter.effective_spec(
+		_player,
+		"dodge",
+		_player.verb_controller.verb_params.get_spec("dodge"),
+		TestSupport.make_ctx()
+	)
+
+	var folded: VerbSpec = interpreted["spec"]
+	assert_int(folded.cooldown_ms).is_equal(BASE_DODGE_COOLDOWN_MS + 700)
 
 
 func test_no_granted_skill_leaves_verb_resolution_unchanged() -> void:
