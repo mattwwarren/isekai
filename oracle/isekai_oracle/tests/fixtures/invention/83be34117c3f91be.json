@@ -1,0 +1,4 @@
+{
+  "_provenance": "placeholder authored 2026-09-07 for C3's mining prompt (malformed reply, R7); not a model capture; replace via #40; re-keyed 2026-09-27 for #415, the motif's window key renamed to window_ticks",
+  "response": "Here's a pattern I noticed in their play:\n\n```json\n{\n  \"id\": \"endless_dash\",\n  \"kind\": \"sequence\",\n  \"window_ticks\": 2000,\n  \"threshold\": 4,\n  \"decay_half_life_s\": 90,\n  \"pattern\": {\n    \"steps\": [\n      {\n        \"verb\": \"teleport\"\n      },\n      {\n        \"verb\": \"strike\"\n      }\n    ],\n    \"max_gap_ms\": 600\n  }\n}\n```\n\nLet me know if you'd like another!"
+}
