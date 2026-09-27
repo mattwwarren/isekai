@@ -36,10 +36,12 @@ func test_every_wall_clock_read_in_the_game_says_why() -> void:
 		assert_array(offenders)
 		. override_failure_message(
 			(
-				"these gameplay lines read the wall clock without a `# wall-clock: <reason>`"
-				+ " mark on the line or the one above (D-WALL):\n%s"
+				(
+					"these gameplay lines read the wall clock without a `# wall-clock: <reason>`"
+					+ " mark on the line or the one above (D-WALL):\n%s"
+				)
+				% "\n".join(offenders)
 			)
-			% "\n".join(offenders)
 		)
 		. is_empty()
 	)

@@ -269,8 +269,10 @@ func test_out_of_fight_steps_alone_run_a_left_floor_down_to_its_refill() -> void
 	(
 		assert_bool(_arena.floor_state.is_respawn_due(0))
 		. override_failure_message(
-			"three out-of-fight steps never reached tick %d (at %d)"
-			% [_deadline(0), _arena.turn_controller.current_tick]
+			(
+				"three out-of-fight steps never reached tick %d (at %d)"
+				% [_deadline(0), _arena.turn_controller.current_tick]
+			)
 		)
 		. is_true()
 	)

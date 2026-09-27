@@ -956,7 +956,7 @@ func rng_for(key: String) -> RandomNumberGenerator:
 
 
 func _fresh_seed() -> int:
-	return int(Time.get_unix_time_from_system()) ^ Time.get_ticks_msec()
+	return int(Time.get_unix_time_from_system()) ^ Time.get_ticks_msec()  # wall-clock: seed source
 
 
 func _stable_hash(value: String) -> int:

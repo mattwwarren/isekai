@@ -94,4 +94,5 @@ func on_disconnected() -> void:
 ## processes — or two buffers in one — apart. The contract promises only a
 ## non-empty string, so nothing may read structure into it.
 static func _mint_epoch() -> String:
+	# wall-clock: identity, not timing
 	return "%d:%d:%d" % [OS.get_process_id(), Time.get_ticks_usec(), randi()]
