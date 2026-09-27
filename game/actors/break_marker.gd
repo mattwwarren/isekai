@@ -6,14 +6,14 @@ extends Node2D
 ##
 ## Shares its timing shape with `SocialRing` and `EyeRing` beside it — a
 ## `duration_ms` handed in before `add_child()`, timestamped into a local
-## `until_ms` in `_ready()` — for the same reason theirs is local: the deadline
-## has to be compared against *this* process's own clock rather than the
-## authority's (see `Actor.is_will_broken()`). Unlike them it is still a
-## *status*, not a fixed announcement, so it also re-checks
-## `owner_actor.will_break_state` every frame through
-## `Actor.is_standing_break_active()` — a plain replicated string, safe to read
-## on any process — so a break that ends early (`EnemySquare._leave_break_state()`)
-## frees the badge immediately rather than waiting out its own timer.
+## `until_ms` in `_ready()` — for the same reason theirs is local: only the
+## authority advances the run clock the break's own deadline is on (see
+## `Actor.is_will_broken()`), so this process keeps a countdown of its own for
+## drawing. Unlike them it is still a *status*, not a fixed announcement, so it
+## also re-checks the body every frame through `Actor.is_standing_break_active()`
+## — the replicated `will_break_state` and its tick deadline — so a break that
+## ends early (`EnemySquare._leave_break_state()`) frees the badge immediately
+## rather than waiting out its own timer.
 ##
 ## Only yield and follow. Flee, extract and betray are bodies on their way
 ## somewhere else, and a standing badge on one would read as an affordance the
@@ -39,7 +39,7 @@ var owner_actor: Actor = null
 func _ready() -> void:
 	top_level = true
 	z_index = DRAW_LAYER
-	until_ms = Time.get_ticks_msec() + duration_ms
+	until_ms = Time.get_ticks_msec() + duration_ms  # wall-clock: presentation
 
 
 func _process(_delta: float) -> void:
@@ -49,13 +49,14 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-## `until_ms` is this process's own local deadline (see `_ready()`), not the
-## replicated `Actor.will_break_until_ms` — that field is meaningful only on
-## the process that wrote it (`Actor.is_will_broken()`).
+## Two independent checks: the body's own break, on the run clock, and this
+## badge's own local countdown (see `_ready()`), which is what bounds it on a
+## process that never advances the clock.
 func is_still_marked() -> bool:
 	if owner_actor == null or not is_instance_valid(owner_actor):
 		return false
-	return owner_actor.is_standing_break_active(until_ms)
+	# wall-clock: presentation
+	return owner_actor.is_standing_break_active() and Time.get_ticks_msec() < until_ms
 
 
 func _draw() -> void:

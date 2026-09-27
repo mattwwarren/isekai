@@ -179,7 +179,7 @@ func request_verb(verb: String, aim: Dictionary) -> void:
 ## one, never *how*. Expiry is checked here too, so the first press past the
 ## deadline is already clean.
 func _through_backlash(verb: String, aim: Dictionary) -> Array:
-	BacklashRemap.expire_if_due(_actor, Arena.containing(_actor))
+	BacklashRemap.expire_if_due(_actor)
 	return [BacklashRemap.remap_verb(_actor, verb), BacklashRemap.remap_aim(_actor, aim)]
 
 
@@ -383,7 +383,7 @@ func _surge(
 		var backlash := BacklashCatalog.pick(rng)
 		if backlash.is_empty():
 			return
-		BacklashRemap.apply(_actor, backlash, Arena.containing(_actor), params, rng)
+		BacklashRemap.apply(_actor, backlash, rng)
 		record["backlash_id"] = str(backlash.get("id", ""))
 		return
 	effective.power *= params.dark_energy_power_multiplier
