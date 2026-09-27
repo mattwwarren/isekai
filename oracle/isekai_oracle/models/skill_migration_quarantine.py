@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
@@ -15,11 +15,10 @@ from sqlmodel import Field, SQLModel
 class SkillMigrationQuarantine(SQLModel, table=True):
     __tablename__ = "skill_migration_quarantine"
 
-    id: UUID = Field(
-        default_factory=uuid4,
+    id: UUID = Field(  # type: ignore[call-overload]
+        primary_key=True,
         sa_type=PGUUID(as_uuid=True),
         sa_column_kwargs={"server_default": sa.text("gen_random_uuid()"), "nullable": False},
-        primary_key=True,
     )
     skill_id: str = Field(nullable=False)
     actor: str = Field(nullable=False)
