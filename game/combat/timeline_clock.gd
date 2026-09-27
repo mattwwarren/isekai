@@ -1,0 +1,68 @@
+class_name TimelineClock
+extends RefCounted
+
+## D-CLOCK's queue: which hostile actions fall due before a tick, in clock order,
+## with exact ties broken by a seeded key so a replay of the same run seed lands
+## them in the same order. `TurnBasedCombat` owns one and the run-scoped
+## `current_tick`; this class holds only what one fight needs.
+
+## One action's interval at speed 1.0, converted once from the shipped 700 ms turn
+## (RFC 0009, D-COOLDOWN's conversion).
+const BASE_INTERVAL_TICKS := 700
+
+## actor_id -> seeded tie key, drawn the first time a body is ordered in a fight.
+## Keyed by id rather than by body so a freed body never leaves a stale entry.
+var _tie_keys: Dictionary = {}
+
+
+static func interval(body: Actor) -> int:
+	return roundi(float(BASE_INTERVAL_TICKS) / body.speed)
+
+
+## Every action due in `[not_before, before_tick)`, ascending by due tick then
+## tie key — a fast body appears once per action. A body whose `next_at` fell
+## behind `not_before` is due at `not_before`: the beats it missed while it could
+## not act are gone, not banked. Reads each body's schedule without moving it;
+## `advance` commits an action once it actually lands.
+func due_action_plan(
+	hostiles: Array[EnemySquare], not_before: int, before_tick: int, tie_key_source: RunState
+) -> Array[EnemySquare]:
+	var due: Array = []
+	for hostile: EnemySquare in hostiles:
+		var key := tie_key(hostile, tie_key_source)
+		var at := maxi(hostile.next_at, not_before)
+		while at < before_tick:
+			due.append([at, key, hostile.actor_id, hostile])
+			at += interval(hostile)
+	due.sort_custom(_due_first)
+	var plan: Array[EnemySquare] = []
+	for entry: Array in due:
+		plan.append(entry[3])
+	return plan
+
+
+## Reschedules `body` one interval past the tick it acted at, and returns that
+## tick. `not_before` floors a body that fell behind, as `due_action_plan` does.
+func advance(body: Actor, not_before: int = 0) -> int:
+	var acted_at := maxi(body.next_at, not_before)
+	body.next_at = acted_at + interval(body)
+	return acted_at
+
+
+func tie_key(body: Actor, tie_key_source: RunState) -> int:
+	if not _tie_keys.has(body.actor_id):
+		_tie_keys[body.actor_id] = tie_key_source.rng_for("clock:%s" % body.actor_id).randi()
+	return int(_tie_keys[body.actor_id])
+
+
+## Forgets the fight's tie keys. Never touches a body's `next_at` or the run's
+## `current_tick`: the clock outlives every fight (D-CLOCK).
+func reset() -> void:
+	_tie_keys.clear()
+
+
+func _due_first(left: Array, right: Array) -> bool:
+	for index: int in 3:
+		if left[index] != right[index]:
+			return left[index] < right[index]
+	return false
