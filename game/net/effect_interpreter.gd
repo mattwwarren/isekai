@@ -121,7 +121,7 @@ static func apply_verb_modifier(
 		if not deltas.has(field):
 			continue
 		var spec_field := _spec_field(field)
-		var delta := _cooldown_delta_ms(field, float(deltas[field]))
+		var delta := _cooldown_additive_delta_ms(field, float(deltas[field]))
 		var moved := maxf(0.0, float(layered.get(spec_field)) + delta)
 		layered.set(spec_field, roundi(moved) if spec_field in INT_FIELDS else moved)
 	return layered
@@ -205,8 +205,7 @@ static func _fold(
 		return
 	var op := str(simple.get("op", ""))
 	var value := float(simple.get("value", 0.0))
-	if target.ends_with(".cooldown_turns") and op != "mul":
-		value *= MS_PER_TURN
+	value = _cooldown_effect_value_ms(target, value, op)
 	var scaled := scale_toward_neutral(value, op, scale)
 	var spec_field := _spec_field(field)
 	var current := float(spec.get(spec_field))
@@ -237,5 +236,9 @@ static func _spec_field(field: String) -> String:
 	return "cooldown_ms" if field == "cooldown_turns" else field
 
 
-static func _cooldown_delta_ms(field: String, value: float, op := "add") -> float:
-	return value * MS_PER_TURN if field == "cooldown_turns" and op != "mul" else value
+static func _cooldown_additive_delta_ms(field: String, value: float) -> float:
+	return value * MS_PER_TURN if field == "cooldown_turns" else value
+
+
+static func _cooldown_effect_value_ms(target: String, value: float, op: String) -> float:
+	return value * MS_PER_TURN if target.ends_with(".cooldown_turns") and op != "mul" else value

@@ -152,6 +152,35 @@ func test_a_cooldown_turns_effect_changes_the_effective_cooldown() -> void:
 	assert_int(folded.cooldown_ms).is_equal(BASE_DODGE_COOLDOWN_MS + 700)
 
 
+func test_a_cooldown_turns_multiplier_preserves_the_ratio() -> void:
+	var skill := _widening_skill(
+		{
+			"effects":
+			[
+				{
+					"target": "verb.dodge.cooldown_turns",
+					"op": "mul",
+					"value": 0.8,
+					"when": null,
+					"duration": "instant",
+				}
+			],
+		}
+	)
+	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
+	_prime_dodge_burst()
+
+	var interpreted := EffectInterpreter.effective_spec(
+		_player,
+		"dodge",
+		_player.verb_controller.verb_params.get_spec("dodge"),
+		TestSupport.make_ctx()
+	)
+
+	var folded: VerbSpec = interpreted["spec"]
+	assert_int(folded.cooldown_ms).is_equal(280)
+
+
 func test_no_granted_skill_leaves_verb_resolution_unchanged() -> void:
 	_prime_dodge_burst()
 

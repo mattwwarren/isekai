@@ -37,4 +37,5 @@ class SkillMigrationQuarantine(SQLModel, table=True):
         sa_column_kwargs={"server_default": sa.func.now(), "nullable": False},
     )
     migration_revision: str = Field(nullable=False)
+    migration_run_id: str = Field(nullable=False)
     reason: str = Field(nullable=False)

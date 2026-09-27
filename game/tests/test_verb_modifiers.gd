@@ -111,6 +111,15 @@ func test_a_cooldown_turns_modifier_changes_the_effective_cooldown() -> void:
 	assert_int(layered.cooldown_ms).is_equal(1050)
 
 
+func test_a_cooldown_turns_modifier_delta_is_converted_once() -> void:
+	var base := _player.verb_controller.verb_params.get_spec("strike")
+	var layered := EffectInterpreter.apply_verb_modifier(
+		base, "strike", {"strike": {"cooldown_turns": -0.25}}
+	)
+
+	assert_int(layered.cooldown_ms).is_equal(245)
+
+
 func test_integer_columns_round_rather_than_truncate() -> void:
 	# The oracle's deltas are floats — the schema's column type is `number` — so
 	# 260 + 30.6 has to land where `_fold`'s own INT_FIELDS rounding would put

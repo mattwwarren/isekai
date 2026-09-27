@@ -287,6 +287,7 @@ class TestVerbParamBase:
         ("verb", "param", "multiplier", "expected"),
         [
             (Verb.DODGE, "cost", 0.65, 22.0 * -0.35),
+            (Verb.STRIKE, "cooldown_turns", 0.75, 1.0 * -0.25),
         ],
     )
     def test_verb_modifier_delta_scales_with_base_value(

@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import uuid4
 
+import pytest
 import sqlalchemy as sa
 from alembic.runtime.migration import MigrationContext as AlembicMigrationContext
 from pytest_alembic.runner import MigrationContext
@@ -290,7 +291,7 @@ def _delete_seeded(alembic_engine: Engine, ids: dict[str, str]) -> None:
 
 
 def test_cooldowns_convert_to_turns_and_windows_are_dropped(
-    alembic_runner: MigrationContext, alembic_engine: Engine
+    alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A stored ledger moves to D-COOLDOWN's turns and loses every D-WINDOW target.
 
@@ -301,6 +302,8 @@ def test_cooldowns_convert_to_turns_and_windows_are_dropped(
     token = uuid4().hex[:8]
     ids: dict[str, str] = {}
     try:
+        monkeypatch.setenv("COOLDOWN_MIGRATION_ACTORS", f"player:{token}")
+        monkeypatch.setenv("COOLDOWN_MIGRATION_RUN_ID", f"test-{token}")
         alembic_runner.migrate_down_to(COOLDOWN_TURNS_PREDECESSOR)
         ids = _seed_pre_turn_rows(alembic_engine, token)
 
@@ -354,12 +357,14 @@ def test_cooldowns_convert_to_turns_and_windows_are_dropped(
 
 
 def test_the_cooldown_migration_downgrades_without_resurrecting_anything(
-    alembic_runner: MigrationContext, alembic_engine: Engine
+    alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Downgrade renames back; the deleted skill and the ``ceil`` it rounded through stay lost."""
     token = uuid4().hex[:8]
     ids: dict[str, str] = {}
     try:
+        monkeypatch.setenv("COOLDOWN_MIGRATION_ACTORS", f"player:{token}")
+        monkeypatch.setenv("COOLDOWN_MIGRATION_RUN_ID", f"test-{token}")
         alembic_runner.migrate_down_to(COOLDOWN_TURNS_PREDECESSOR)
         ids = _seed_pre_turn_rows(alembic_engine, token)
         alembic_runner.migrate_up_to(COOLDOWN_TURNS_REVISION)

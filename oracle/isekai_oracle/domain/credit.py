@@ -51,8 +51,9 @@ Constants
     Each verb's base parameter values (D-SPLIT: a deliberate copy of
     ``game/resources/defaults/verb_params.tres``, mirroring ``balance/stats.py``'s
     own copy for a different consumer), covering exactly the ``(verb, param)``
-    pairs ``BASE_CURVES`` names. ``base_curve_modifiers`` returns a multiplier,
-    but ``VerbModifier`` carries an additive delta -- this is what
+    pairs ``BASE_CURVES`` names. Values use each contract field's units
+    (including turns for cooldowns). ``base_curve_modifiers`` returns a
+    multiplier, but ``VerbModifier`` carries an additive delta -- this is what
     ``verb_modifier_delta`` converts through.
 ``GOVERNING_VERBS``
     Which verbs each derived attribute averages. Attributes are computed, never
@@ -126,16 +127,15 @@ BASE_CURVES: dict[Verb, dict[str, float]] = {
     Verb.BLOCK: dict(_COST_ONLY_CURVE),
 }
 
-# A deliberate copy of game/resources/defaults/verb_params.tres, scoped to
-# exactly the (verb, param) pairs BASE_CURVES names -- see D-SPLIT's own
-# convention in balance/stats.py's PLAYER_STATS, a differently-scoped mirror of
-# the same source for a different consumer. Retuning the game's verb_params
-# means retuning this too.
+# A deliberate copy of the game's base values in each contract field's units,
+# scoped to exactly the (verb, param) pairs BASE_CURVES names. Cooldowns are
+# contract turns here; the game converts the resulting additive delta to its
+# legacy millisecond resource column at the boundary.
 VERB_PARAM_BASE: dict[Verb, dict[str, float]] = {
     Verb.DODGE: {"cost": 22.0, "range": 140.0},
-    Verb.STRIKE: {"power": 12.0, "cooldown_turns": 420.0},
+    Verb.STRIKE: {"power": 12.0, "cooldown_turns": 1.0},
     Verb.PARRY: {},
-    Verb.OBSERVE: {"cooldown_turns": 800.0, "range": 260.0},
+    Verb.OBSERVE: {"cooldown_turns": 2.0, "range": 260.0},
     Verb.PERSUADE: {"power": 10.0, "cost": 18.0},
     Verb.INTIMIDATE: {"power": 14.0, "cost": 20.0},
     Verb.DECEIVE: {"power": 12.0, "cost": 16.0},
