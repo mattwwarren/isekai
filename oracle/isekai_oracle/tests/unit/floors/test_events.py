@@ -5,7 +5,9 @@ from __future__ import annotations
 import pytest
 
 from isekai_oracle.contract.common import FloorEventKind, RoomKind
-from isekai_oracle.floors import curves, events, layout
+from isekai_oracle.contract.floor import FloorEvent
+from isekai_oracle.floors import curves, events, layout, personas, rumors
+from isekai_oracle.tests.unit.floors.conftest import _persona
 
 FLOORS = list(range(31))
 SEEDS = (20260905, 1, 7, 424242, 99991, 20260906)
@@ -79,3 +81,80 @@ def test_no_event_ever_lands_in_the_stairs_room(floor: int, seed: int) -> None:
 
     assert all(event.room != stairs_room for event in generated)
     assert curves.is_boss_floor(floor) == any(room.kind is RoomKind.BOSS for room in graph.rooms)
+
+
+class TestNameTheBravest:
+    """D-BRAVEST: the miniboss on the fives is a named body with one figure.
+
+    Built from synthetic events so the assertions never depend on whether a
+    given seed's probabilistic roll happened to land a miniboss.
+    """
+
+    SEED = 20260905
+    FLOOR = 5
+
+    @staticmethod
+    def _event(event_id: str, kind: FloorEventKind) -> FloorEvent:
+        return FloorEvent(id=event_id, room="room:1", kind=kind, title="Untitled", text="Unwritten.")
+
+    def test_a_miniboss_is_named_and_every_other_event_passes_through(self) -> None:
+        miniboss = self._event("event:5:0", FloorEventKind.MINIBOSS)
+        shop = self._event("event:5:1", FloorEventKind.SHOP)
+
+        named, untouched = events.name_the_bravest(self.SEED, self.FLOOR, [miniboss, shop], [])
+
+        assert named.name is not None
+        assert named.will_max is not None
+        assert named.motif_id is not None
+        assert named.title == events.MINIBOSS_NAMED_TITLE.format(name=named.name)
+        assert named.text == events.MINIBOSS_NAMED_TEXT.format(name=named.name)
+        assert (named.id, named.room, named.kind) == (miniboss.id, miniboss.room, miniboss.kind)
+        assert untouched == shop
+
+    def test_the_motif_is_drawn_from_the_shipped_catalogue(self) -> None:
+        for seed in range(40):
+            miniboss = self._event("event:5:0", FloorEventKind.MINIBOSS)
+
+            [named] = events.name_the_bravest(seed, self.FLOOR, [miniboss], [])
+
+            assert named.motif_id in events.MOTIF_IDS
+
+    @pytest.mark.parametrize("floor", [5, 15, 25])
+    def test_will_max_is_the_depth_curve_never_a_roll(self, floor: int) -> None:
+        miniboss = self._event(f"event:{floor}:0", FloorEventKind.MINIBOSS)
+
+        [named] = events.name_the_bravest(self.SEED, floor, [miniboss], [])
+
+        assert named.will_max == curves.miniboss_will_max(floor)
+
+    def test_the_same_key_names_the_same_bravest(self) -> None:
+        existing = [_persona("persona:5:0", name="Oreni"), _persona("persona:5:1", name="Vess")]
+        miniboss = self._event("event:5:0", FloorEventKind.MINIBOSS)
+
+        [first] = events.name_the_bravest(self.SEED, self.FLOOR, [miniboss], existing)
+        [second] = events.name_the_bravest(self.SEED, self.FLOOR, [miniboss], existing)
+
+        assert (first.name, first.will_max, first.motif_id) == (second.name, second.will_max, second.motif_id)
+
+    def test_the_bravest_never_shares_a_name_with_a_persona_on_the_floor(self) -> None:
+        miniboss = self._event("event:5:0", FloorEventKind.MINIBOSS)
+        unconstrained = personas.unused_persona_name(self.SEED, self.FLOOR, miniboss.id, [])
+        others = [name for name in rumors.NAMES if name != unconstrained][:4]
+        existing = [_persona(f"persona:5:{index}", name=name) for index, name in enumerate([unconstrained, *others])]
+
+        [named] = events.name_the_bravest(self.SEED, self.FLOOR, [miniboss], existing)
+
+        assert len(existing) == 5
+        assert named.name not in {persona.name for persona in existing}
+
+    def test_two_minibosses_are_each_keyed_on_their_own_id(self) -> None:
+        """``1 + floor // 8`` selects two rooms from floor eight, so fifteen and twenty-five can roll two."""
+        first = self._event("event:15:0", FloorEventKind.MINIBOSS)
+        second = self._event("event:15:1", FloorEventKind.MINIBOSS)
+
+        both = events.name_the_bravest(self.SEED, 15, [first, second], [])
+        [alone_first] = events.name_the_bravest(self.SEED, 15, [first], [])
+        [alone_second] = events.name_the_bravest(self.SEED, 15, [second], [])
+
+        assert (both[0].name, both[0].motif_id) == (alone_first.name, alone_first.motif_id)
+        assert (both[1].name, both[1].motif_id) == (alone_second.name, alone_second.motif_id)

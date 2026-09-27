@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
+import json
 import random
+from collections.abc import Sequence
 
 from isekai_oracle.contract.common import FloorEventKind, RoomKind
-from isekai_oracle.contract.floor import FloorEvent
-from isekai_oracle.floors import curves
+from isekai_oracle.contract.floor import FloorEvent, Persona
+from isekai_oracle.contract.validate import CONTRACT_ROOT
+from isekai_oracle.floors import curves, personas
+from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.layout import Layout
 
 EVENT_SALT = 0x61B
+
+_MOTIFS_PATH = CONTRACT_ROOT / "motifs" / "shipped.json"
+MOTIF_IDS: tuple[str, ...] = tuple(json.loads(_MOTIFS_PATH.read_text()))
+
+MINIBOSS_NAMED_TITLE = "{name}, the Bravest"
+MINIBOSS_NAMED_TEXT = (
+    "{name}, the bravest, has claimed this room. Defeat them and the descent will remember your name too."
+)
 
 _COPY = {
     FloorEventKind.SHOP: (
@@ -68,3 +80,32 @@ def generate_events(floor: int, seed: int, graph: Layout, stairs_room: str) -> l
             )
         )
     return events
+
+
+def bravest_fields(seed: int, floor: int, event_id: str, existing_personas: Sequence[Persona]) -> dict[str, object]:
+    """The bravest's name, will, figure and copy, each derived from the event's own key (D-BRAVEST).
+
+    Keyed rather than drawn from ``generate_events``'s stream, so a stored
+    miniboss that predates these fields fills to the same values on read that
+    generation would have written.
+    """
+    name = personas.unused_persona_name(seed, floor, event_id, existing_personas)
+    return {
+        "name": name,
+        "will_max": curves.miniboss_will_max(floor),
+        "motif_id": keyed_random(seed, floor, "miniboss-motif", event_id).choice(MOTIF_IDS),
+        "title": MINIBOSS_NAMED_TITLE.format(name=name),
+        "text": MINIBOSS_NAMED_TEXT.format(name=name),
+    }
+
+
+def name_the_bravest(
+    seed: int, floor: int, floor_events: Sequence[FloorEvent], existing_personas: Sequence[Persona]
+) -> list[FloorEvent]:
+    """Name every miniboss event after a body nobody on the floor is using; pass the rest through."""
+    return [
+        event.model_copy(update=bravest_fields(seed, floor, event.id, existing_personas))
+        if event.kind is FloorEventKind.MINIBOSS
+        else event
+        for event in floor_events
+    ]

@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import RoomKind
-from isekai_oracle.contract.floor import Floor, Persona
-from isekai_oracle.floors import curves, layout, service
+from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
+from isekai_oracle.floors import curves, events, layout, service
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
 from isekai_oracle.floors.service import generate_floor, on_floor_entered, read_floor, seed_for_world
 from isekai_oracle.models.floor import FloorRecord
@@ -405,6 +405,73 @@ class TestReadFloor:
         assert read is not None
         assert read.spawns[0].hp_max == 999
         assert read.spawns[0].strike_power == curves.hostile_strike_power(3)
+
+    @pytest.mark.asyncio
+    async def test_a_stored_miniboss_predating_the_bravest_is_named_and_persisted(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """D-BRAVEST: a bare miniboss is named from its own key; one already named is left alone."""
+        seed = seed_for_world(WORLD)
+        bare = {
+            "id": "event:5:0",
+            "room": "room:1",
+            "kind": "miniboss",
+            "title": "A Name in the Dark",
+            "text": "A smaller tyrant has claimed this room.",
+        }
+        already_named = {
+            "id": "event:5:1",
+            "room": "room:1",
+            "kind": "miniboss",
+            "title": "Quill, the Bravest",
+            "text": "Stored before this read.",
+            "name": "Quill",
+            "will_max": 7,
+            "motif_id": "dodge_burst",
+        }
+        await legacy_floor_record(
+            WORLD,
+            5,
+            seed,
+            drop=("boss",),
+            rooms=[
+                {"id": "room:0", "kind": "entry", "depth": 0},
+                {"id": "room:1", "kind": "chamber", "depth": 1},
+            ],
+            personas=[
+                {
+                    "id": "persona:5:0",
+                    "name": "Oreni",
+                    "room": "room:1",
+                    "archetype": "lamplighter",
+                    "text": "Keeps the last lamp burning.",
+                    "rumors": [],
+                }
+            ],
+            heal_on_kill=0.5,
+            stairs_room="room:1",
+            respawn_after_s=300.0,
+            events=[bare, already_named],
+        )
+
+        with capture_logs(service.LOGGER) as records:
+            read = await read_floor(session, WORLD, 5)
+
+        assert read is not None
+        [expected] = events.name_the_bravest(seed, 5, [FloorEvent.model_validate(bare)], read.personas)
+        assert read.events[0] == expected
+        assert read.events[0].name not in {persona.name for persona in read.personas}
+        assert read.events[0].will_max == curves.miniboss_will_max(5)
+        assert read.events[0].motif_id in events.MOTIF_IDS
+        assert read.events[1] == FloorEvent.model_validate(already_named)
+
+        fill_record = next(r for r in records if r.getMessage() == "floor_document_filled")
+        assert getattr(fill_record, "filled_miniboss_event_ids", None) == ["event:5:0"]
+        assert getattr(fill_record, "events_filled", None) is False
+
+        stored = await _stored_document(session, WORLD, 5)
+        assert stored["events"][0] == expected.model_dump(mode="json")
+        assert stored["events"][1] == already_named
 
     @pytest.mark.asyncio
     async def test_generation_and_fill_derive_identical_values_for_the_same_key(

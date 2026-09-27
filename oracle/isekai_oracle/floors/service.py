@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from datetime import UTC, datetime
 from functools import cache
 from typing import Any
 
@@ -18,13 +19,16 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.common import ActorKind, RoomKind
+from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
+from isekai_oracle.core.activity_logging import log_activity
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout
+from isekai_oracle.floors import events as events_module
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
+from isekai_oracle.models.activity_log import ActivityAction
 from isekai_oracle.models.floor import FloorRecord
 
 LOGGER = logging.getLogger(__name__)
@@ -177,6 +181,50 @@ def _fill_spawn(stored_spawn: dict[str, Any], floor: int) -> tuple[dict[str, Any
     return spawn, True
 
 
+_BRAVEST_FIELDS = ("name", "will_max", "motif_id")
+
+
+def _missing_bravest_fields(stored_event: dict[str, Any]) -> list[str]:
+    """The D-BRAVEST fields a stored miniboss predates; always none for any other kind."""
+    if stored_event["kind"] != FloorEventKind.MINIBOSS.value:
+        return []
+    return [field for field in _BRAVEST_FIELDS if field not in stored_event]
+
+
+def _fill_bravest(
+    stored_event: dict[str, Any], missing: list[str], seed: int, floor: int, existing: list[Persona]
+) -> dict[str, Any]:
+    """Fill each missing field independently; the copy is rewritten only alongside a newly drawn name."""
+    derived = events_module.bravest_fields(seed, floor, stored_event["id"], existing)
+    event = dict(stored_event)
+    for field in missing:
+        event[field] = derived[field]
+    if "name" in missing:
+        event["title"] = derived["title"]
+        event["text"] = derived["text"]
+    return event
+
+
+def _fill_events(
+    stored_events: list[dict[str, Any]], people: list[dict[str, Any]], seed: int, floor: int
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Fill every stored miniboss that predates D-BRAVEST, naming each filled event's id for the audit log."""
+    floor_events = []
+    filled_ids: list[str] = []
+    # Validated lazily: only a miniboss needing a fill needs the collision check.
+    existing_personas: list[Persona] | None = None
+    for stored_event in stored_events:
+        missing = _missing_bravest_fields(stored_event)
+        if not missing:
+            floor_events.append(stored_event)
+            continue
+        if existing_personas is None:
+            existing_personas = [Persona.model_validate(persona) for persona in people]
+        floor_events.append(_fill_bravest(stored_event, missing, seed, floor, existing_personas))
+        filled_ids.append(stored_event["id"])
+    return floor_events, filled_ids
+
+
 def _fill_missing_fields(
     document: dict[str, Any], seed: int, floor: int
 ) -> tuple[dict[str, Any], bool, dict[str, Any]]:
@@ -217,6 +265,9 @@ def _fill_missing_fields(
             filled_persona_ids.append(persona["id"])
         people.append(persona)
 
+    floor_events, filled_miniboss_event_ids = _fill_events(document.get("events", []), people, seed, floor)
+    changed = changed or bool(filled_miniboss_event_ids)
+
     spawns = []
     filled_spawn_indices: list[int] = []
     for index, stored_spawn in enumerate(document["spawns"]):
@@ -246,6 +297,7 @@ def _fill_missing_fields(
         "filled_spawn_indices": filled_spawn_indices,
         "boss_filled": boss_filled,
         "events_filled": events_missing,
+        "filled_miniboss_event_ids": filled_miniboss_event_ids,
         "heal_on_kill_filled": heal_on_kill_missing,
         "stairs_room_filled": stairs_room_missing,
         "respawn_after_s_filled": respawn_after_s_missing,
@@ -269,7 +321,7 @@ def _fill_missing_fields(
         "heal_on_kill": document.get("heal_on_kill", curves.heal_on_kill(floor)),
         "stairs_room": stairs_room,
         "respawn_after_s": document.get("respawn_after_s", curves.RESPAWN_AFTER_S_DEFAULT),
-        "events": document.get("events", []),
+        "events": floor_events,
     }
     if has_boss:
         filled["boss"] = boss
@@ -291,10 +343,30 @@ async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | N
     if record is None:
         return None
 
+    before_events = {event["id"]: event for event in record.document.get("events", [])}
     filled, changed, delta = _fill_missing_fields(record.document, record.seed, floor)
     if changed:
         record.document = filled
         session.add(record)
+        after_events = {event["id"]: event for event in filled.get("events", [])}
+        for event_id in delta.get("filled_miniboss_event_ids", []):
+            await log_activity(
+                action=ActivityAction.UPDATE,
+                resource_type="floor_record",
+                resource_id=record.id,
+                details={
+                    "world": world,
+                    "floor": floor,
+                    "seed": record.seed,
+                    "event_id": event_id,
+                    "before": before_events[event_id],
+                    "after": after_events[event_id],
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "source": "read_floor_backfill",
+                    "initiator": "system",
+                },
+                session=session,
+            )
         await session.commit()
         LOGGER.warning(
             "floor_document_filled",
