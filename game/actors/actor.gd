@@ -61,11 +61,17 @@ var feedback_params: FeedbackParams = preload("res://resources/defaults/feedback
 @export var downed_panel_params: DownedPanelParams = preload(
 	"res://resources/defaults/downed_panel_params.tres"
 )
+## How often this body acts on the timeline clock (D-SPEED): 2.0 acts twice for
+## every action of a body at 1.0. Every body this RFC ships stays at 1.0.
+@export var speed := 1.0
 
 var actor_id := ""
 var height_layer := HeightLayer.GROUND
 var owner_peer_id := 1
 var cooldowns: Dictionary = {}
+## The tick this body is next due on the timeline clock (D-CLOCK). Authority-owned
+## runtime state, never spawn data, and it only ever moves forward.
+var next_at := 0
 ## Observer actor id -> wall-clock deadline, the same deadline convention the
 ## guard windows use — but this one is meaningful only on the process that
 ## wrote it (the authority). Replicated so a remote client can see *that* an

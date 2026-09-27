@@ -35,6 +35,9 @@ const TURN_MOVE_DIRECTIONS := {
 
 var phase := Phase.PLAYER
 var turn_index := 0
+## D-CLOCK: the tick of the last action anyone took, run-scoped and owned by the
+## authority. Never reset at a fight or floor boundary and never decreases.
+var current_tick := 0
 
 var _arena: Arena = null
 ## D-ORDER: every player in the fight, in turn order; the front is whose turn it
@@ -45,7 +48,13 @@ var _turn_queue: Array[PlayerActor] = []
 ## field wide.
 var _turn_player: PlayerActor = null
 var _battle_started := false
+## Clock-ordered, and a hostile due twice before the next decision is in it twice.
 var _pending_attacks: Array[EnemySquare] = []
+var _clock := TimelineClock.new()
+var _tracked_hostiles: Dictionary = {}
+## The turn player's own due tick when its tells were prepared: the beat's floor,
+## before which no hostile is due (`TimelineClock.due_action_plan`).
+var _beat_floor := 0
 
 
 func _ready() -> void:
@@ -222,6 +231,7 @@ func _begin_battle(player: PlayerActor) -> void:
 ## The clock's bootstrap, shared by `begin_battle` and the first player to join
 ## an empty queue: turn one, that player's tells prepared.
 func _start_queue_with(player: PlayerActor) -> void:
+	_enter_clock(player)
 	_turn_queue.clear()
 	_turn_queue.append(player)
 	_sync_turn_player()
@@ -240,7 +250,18 @@ func _ensure_enqueued(player: PlayerActor) -> void:
 	if _turn_queue.is_empty():
 		_begin_battle(player)
 		return
+	_enter_clock(player)
 	_turn_queue.append(player)
+
+
+## A body entering a fight is due no earlier than now, and keeps its place if it
+## is legitimately ahead (D-CLOCK; settled A1).
+func _enter_clock(player: PlayerActor) -> void:
+	player.next_at = maxi(player.next_at, current_tick)
+
+
+func _commit_action(body: Actor, not_before: int = 0) -> void:
+	current_tick = maxi(current_tick, _clock.advance(body, not_before))
 
 
 ## Drops `player` from wherever it stands in the queue (D-ORDER). See
@@ -288,6 +309,8 @@ func _sync_turn_player() -> void:
 func _consume_turn(player: PlayerActor) -> PlayerActor:
 	phase = Phase.ENEMY
 	phase_changed.emit(phase, turn_index)
+	# The decision resolves first; the hostiles it answers land after it (D-CLOCK).
+	_commit_action(player)
 	_resolve_pending_attacks(player)
 	_rotate_queue_after_turn(player)
 	if _turn_queue.is_empty():
@@ -658,26 +681,42 @@ func _downed_rng(player: PlayerActor) -> RandomNumberGenerator:
 	return _arena.run_state.rng_for(key)
 
 
+## The beat's tells (D-CLOCK): every hostile action due before `player`'s next
+## decision, in clock order. That decision's tick is known before the player
+## picks a verb, since a body's interval depends only on its speed.
 func _prepare_attacks(player: PlayerActor) -> void:
 	_pending_attacks.clear()
 	if player == null or player.is_dead or player.is_game_over:
 		return
+	var hostiles: Array[EnemySquare] = []
 	for child in _arena.actors.get_children():
-		if not child is EnemySquare:
-			continue
-		var enemy := child as EnemySquare
-		if not _is_standing_hostile(enemy):
-			continue
+		if child is EnemySquare and _is_standing_hostile(child as EnemySquare):
+			var enemy := child as EnemySquare
+			if not _tracked_hostiles.has(enemy):
+				enemy.next_at = maxi(enemy.next_at, current_tick)
+				_tracked_hostiles[enemy] = true
+			hostiles.append(enemy)
+	_beat_floor = player.next_at
+	var next_decision := player.next_at + TimelineClock.interval(player)
+	for enemy: EnemySquare in _clock.due_action_plan(
+		hostiles, _beat_floor, next_decision, _arena.run_state
+	):
 		if enemy.prepare_turn_attack(player):
 			_pending_attacks.append(enemy)
 
 
+## Lands the beat's tells in the order they were prepared, committing each
+## hostile's clock as it lands rather than when it was telegraphed.
 func _resolve_pending_attacks(player: PlayerActor) -> void:
 	var attacks := _pending_attacks.duplicate()
 	_pending_attacks.clear()
 	for enemy: EnemySquare in attacks:
 		if is_instance_valid(enemy) and enemy.is_targetable():
-			enemy.resolve_turn_attack()
+			# A hostile due again in the same beat telegraphs again before it lands.
+			if not enemy.has_pending_turn_attack():
+				enemy.prepare_turn_attack(player)
+			if not enemy.resolve_turn_attack().is_empty():
+				_commit_action(enemy, _beat_floor)
 	# Block is a decision in this mode, not a held real-time stance. Its one
 	# response has happened; release it before the next panel choice.
 	if player != null and player.blocking:
@@ -687,6 +726,8 @@ func _resolve_pending_attacks(player: PlayerActor) -> void:
 
 func _end_battle() -> void:
 	_cancel_pending_attacks()
+	_clock.reset()
+	_tracked_hostiles.clear()
 	_turn_queue.clear()
 	_turn_player = null
 	_battle_started = false
