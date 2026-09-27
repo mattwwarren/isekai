@@ -75,7 +75,7 @@ static func effective_spec(
 		# The verb modifier is already in it, because a trained verb's real cost
 		# is the modified one.
 		if not actor.mana_component.can_spend(proficient_cost + cost):
-			actor.last_skill_mana_gate_fail_at_ms = Time.get_ticks_msec()
+			actor.last_skill_mana_gate_fail_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 			actor.last_skill_mana_gate_fail_id = str(skill["id"])
 			continue
 		var scale := effect_scale_for_proficiency(float(skill.get("proficiency", 0.0)))
@@ -83,7 +83,7 @@ static func effective_spec(
 			_fold(folded, verb, effect, scale, ctx)
 		skill_mana_cost += cost
 		fired_skill_ids.append(str(skill["id"]))
-		actor.last_skill_fired_at_ms = Time.get_ticks_msec()
+		actor.last_skill_fired_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 		actor.last_skill_fired_id = str(skill["id"])
 	return {
 		"spec": folded,
@@ -143,19 +143,23 @@ static func _trigger_matches(actor: Actor, skill: Dictionary) -> bool:
 	var motif := MotifCatalog.document_for(str(skill.get("trigger", "")))
 	if motif.is_empty():
 		return false
-	var window := _window_for(actor.actor_id, int(motif.get("window_ms", 0)))
+	var window := _window_for(
+		actor.actor_id, int(motif.get("window_ms", 0)), Arena.now_tick_of(actor)
+	)
 	return not MotifMatcher.evaluate(motif, window).is_empty()
 
 
-## This actor's submitted events inside `window_ms`, oldest first — the shape
-## `MotifMatcher` expects. `EventSink` is one global ring, so the filter is
-## where per-actor windowing happens.
+## This actor's submitted events inside `window_ms` of `now_tick`, oldest first
+## — the shape `MotifMatcher` expects. `EventSink` is one global ring, so the
+## filter is where per-actor windowing happens. An Event's `t_ms` is stamped on
+## the run clock (D-WALL), and so is `now_tick`: `window_ms` is read as ticks,
+## one per nominal millisecond at speed 1.0, until the contract renames it.
 ##
 ## Walks the ring backwards and breaks on the first event older than the
 ## window, since entries are appended in ascending `t_ms` order — proportional
 ## to the window's size rather than always the full 256-entry ring.
-static func _window_for(actor_id: String, window_ms: int) -> Array:
-	var oldest := Time.get_ticks_msec() - window_ms
+static func _window_for(actor_id: String, window_ms: int, now_tick: int) -> Array:
+	var oldest := now_tick - window_ms
 	var events: Array = EventSink.events()
 	var window: Array = []
 	for index in range(events.size() - 1, -1, -1):

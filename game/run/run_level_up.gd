@@ -28,6 +28,9 @@ const PREFETCH_PERCENT := 75.0
 ## level-up and showing the canned upgrades instead. Live model calls currently
 ## average about 19 seconds, so 20 seconds made a healthy Oracle look like the
 ## offline fallback. Prefetching still hides this wait in most level-ups.
+## Wall time on purpose, like the two below (D-AUTH): each bounds a round trip to
+## the oracle rather than deciding anything in play, and on a clock that moves
+## only on decisions a player waiting at the menu would wait forever.
 const LISTENING_DEADLINE_MS := 60_000
 ## How long an unanswered request holds an actor's one offer slot. This must
 ## outlive the Oracle's five-minute default model timeout so a slow valid answer
@@ -75,7 +78,7 @@ func _physics_process(_delta: float) -> void:
 	var arena := _arena()
 	if arena == null or not arena.is_multiplayer_authority():
 		return
-	var now := Time.get_ticks_msec()
+	var now := Time.get_ticks_msec()  # wall-clock: round-trip (D-AUTH)
 	for actor_id: String in _offer_state.keys():
 		_poll_offer_deadlines(actor_id, now)
 	for actor_id: String in _awaiting_oracle_grant.keys():
@@ -320,9 +323,10 @@ func _offer_presentation(actor_id: String, level: int) -> Dictionary:
 		if offer_id.is_empty():
 			return _canned_presentation()
 		state["offer_id"] = offer_id
-		state["requested_at_ms"] = Time.get_ticks_msec()
+		state["requested_at_ms"] = Time.get_ticks_msec()  # wall-clock: round-trip (D-AUTH)
 		state["late_offer"] = {}
 		state["presented_offer_id"] = ""
+	# wall-clock: round-trip (D-AUTH)
 	state["listening_until_ms"] = Time.get_ticks_msec() + LISTENING_DEADLINE_MS
 	_offer_state[actor_id] = state
 	return {"mode": LevelUpScreen.Mode.LISTENING, "choices": [], "offer_id": offer_id}
@@ -481,7 +485,7 @@ func _maybe_prefetch_offer(actor_id: String, level: int) -> void:
 	if offer_id.is_empty():
 		return
 	state["offer_id"] = offer_id
-	state["requested_at_ms"] = Time.get_ticks_msec()
+	state["requested_at_ms"] = Time.get_ticks_msec()  # wall-clock: round-trip (D-AUTH)
 	state["listening_until_ms"] = 0
 	state["late_offer"] = state.get("late_offer", {})
 	state["presented_offer_id"] = state.get("presented_offer_id", "")
@@ -543,7 +547,7 @@ func _request_oracle_offer_choice(actor_id: String, offer_id: String, skill_id: 
 	OracleLink.send_offer_choice(offer_id, skill_id)
 	_awaiting_oracle_grant[actor_id] = {
 		"skill_id": skill_id,
-		"requested_at_ms": Time.get_ticks_msec(),
+		"requested_at_ms": Time.get_ticks_msec(),  # wall-clock: round-trip (D-AUTH)
 	}
 
 

@@ -307,7 +307,7 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 func _stamp_mana_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
 	if _gate_fail_reason(verb, spec, target) != MANA_GATE_REASON:
 		return
-	_actor.last_mana_gate_fail_at_ms = Time.get_ticks_msec()
+	_actor.last_mana_gate_fail_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	_actor.last_mana_gate_fail_verb = verb
 
 
@@ -449,7 +449,7 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 	# A parry is the one landed thing that leaves no mark on hp or will, so it
 	# gets its own breadcrumb for the feedback component to diff — see
 	# `Actor.last_parry_at_ms`.
-	_actor.last_parry_at_ms = Time.get_ticks_msec()
+	_actor.last_parry_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	# No fired ids: a parry is a conversion of a held block, not a requested
 	# verb, so it never runs through `EffectInterpreter` at all.
 	var event := _event("parry", "success", attacker, build_ctx(attacker), [])
@@ -473,10 +473,12 @@ func parry_window_ms() -> int:
 func is_parrying() -> bool:
 	if not _actor.is_blocking() or _actor.block_press_time_ms < 0:
 		return false
+	# wall-clock: parry window, D-WINDOW/B2 scope
 	return Time.get_ticks_msec() - _actor.block_press_time_ms <= parry_window_ms()
 
 
 func cooldown_remaining_ms(verb: String) -> int:
+	# wall-clock: cooldown gate, B2/#418
 	return maxi(0, int(_actor.cooldowns.get(verb, 0)) - Time.get_ticks_msec())
 
 
@@ -611,6 +613,7 @@ func _apply(
 	# the verb's own rate-based cost — a skill's cost is a charge, not a rate.
 	if costed and skill_mana_cost > 0.0:
 		_actor.mana_component.spend(skill_mana_cost)
+	# wall-clock: cooldown gate, B2/#418
 	_actor.cooldowns[verb] = Time.get_ticks_msec() + spec.cooldown_ms
 	if verb in SOCIAL_VERBS:
 		var was_hostile := target != null and target.disposition_kind() == Actor.DISPOSITION_HOSTILE
@@ -629,13 +632,14 @@ func _apply(
 	match verb:
 		"dodge":
 			_actor.open_iframes(spec.window_ms)
-			_actor.last_dodge_at_ms = Time.get_ticks_msec()
+			_actor.last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 		"strike":
 			outcome = _swing(spec, target, str(aim.get("shape", "")))
 		"observe":
 			outcome = _observe(target)
 		"block":
 			_actor.blocking = true
+			# wall-clock: parry window, D-WINDOW/B2 scope
 			_actor.block_press_time_ms = Time.get_ticks_msec()
 		"sprint":
 			_actor.movement_component.mode = MovementComponent.Mode.SPRINT
@@ -688,7 +692,7 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 ## `_gate()`'s range check already requires a non-null target for a targeted
 ## verb, so there is no swing there to report.
 func _stamp_strike(target: Actor, landed: bool) -> void:
-	_actor.last_strike_at_ms = Time.get_ticks_msec()
+	_actor.last_strike_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	var toward := target.global_position - _actor.global_position
 	_actor.last_strike_direction = Vector2.RIGHT if toward.is_zero_approx() else toward.normalized()
 	_actor.last_strike_landed = landed
@@ -710,7 +714,7 @@ func _stamp_attacker(target: Actor) -> void:
 ## (R4) true by construction instead of by a conditional somewhere downstream.
 ## `target` is non-null here for the same reason it is in `_swing()`.
 func _stamp_social(verb: String, outcome: String, target: Actor) -> void:
-	target.last_social_at_ms = Time.get_ticks_msec()
+	target.last_social_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	target.last_social_verb = verb
 	target.last_social_outcome = outcome
 	target.last_social_from_position = _actor.global_position
@@ -856,9 +860,14 @@ func _event(
 	verb: String, outcome: String, target: Actor, ctx: Dictionary, fired_skill_ids: Array
 ) -> Dictionary:
 	_sequence += 1
+	# The id is the oracle's idempotency key (D-CREDIT), unique across sessions
+	# only while its stamp is: the run clock restarts with every process, and a
+	# player's `actor_id` does not change.
+	# wall-clock: identity, not timing
+	var identity_stamp := Time.get_ticks_msec()
 	return {
-		"id": "%s|%s|%d|%d" % [_actor.actor_id, verb, Time.get_ticks_msec(), _sequence],
-		"t_ms": Time.get_ticks_msec(),
+		"id": "%s|%s|%d|%d" % [_actor.actor_id, verb, identity_stamp, _sequence],
+		"t_ms": Arena.now_tick_of(_actor),
 		"actor": _actor.actor_id,
 		"verb": verb,
 		"outcome": outcome,
@@ -872,12 +881,14 @@ func _event(
 func _record(verb: String) -> void:
 	_history.push_front(verb)
 	_history.resize(HISTORY_LEN)
+	# wall-clock: contract field (ms_since_last_verb), deferred with max_gap_ms/span_ms
 	last_verb_at_ms = Time.get_ticks_msec()
 
 
 func _gap_ms() -> int:
 	if last_verb_at_ms == 0:
 		return 0
+	# wall-clock: contract field (ms_since_last_verb), deferred with max_gap_ms/span_ms
 	return maxi(0, Time.get_ticks_msec() - last_verb_at_ms)
 
 
