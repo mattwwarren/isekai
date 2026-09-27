@@ -476,3 +476,28 @@ func test_a_parry_carries_an_empty_skills_fired_list() -> void:
 	var event := _player.verb_controller.resolve_parry(attacker)
 
 	assert_array(event["skills_fired"]).is_empty()
+
+
+## D-WALL: an Event's `t_ms` is stamped from the clock and the motif window is
+## trimmed against that same clock, so the two compare in one unit however much
+## wall time passes between a stamp and the trim that reads it.
+func test_event_stamps_and_the_motif_window_trim_share_the_clocks_unit() -> void:
+	_prime_dodge_burst()
+	var now := Arena.now_tick_of(_player)
+	for event: Dictionary in EventSink.events():
+		(
+			assert_int(int(event["t_ms"]))
+			. override_failure_message("an Event was stamped off the clock")
+			. is_equal(now)
+		)
+	var window_ms := int(MotifCatalog.document_for("dodge_burst")["window_ms"])
+
+	var inside := EffectInterpreter._window_for(_player.actor_id, window_ms, now + window_ms)
+	var past := EffectInterpreter._window_for(_player.actor_id, window_ms, now + window_ms + 1)
+
+	assert_array(inside).has_size(3)
+	(
+		assert_array(past)
+		. override_failure_message("one tick past the window must trim every stamp out of it")
+		. is_empty()
+	)

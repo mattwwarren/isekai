@@ -158,7 +158,7 @@ func test_a_mana_gated_social_press_reports_mana_and_keeps_the_fail_outcome() ->
 ## Every condition off, so each sub-case above arms exactly the one it names and
 ## the ordering `_gate_fail_reason()` walks is what decides the answer.
 func _clear_every_gate_condition() -> void:
-	_player.stagger_until_ms = 0
+	_player.stagger_until_tick = 0
 	_player.cooldowns.clear()
 	_player.mana_component.reset()
 	_enemy.global_position = Vector2(40.0, 0.0)

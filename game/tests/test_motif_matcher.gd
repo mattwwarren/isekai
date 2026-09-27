@@ -243,6 +243,37 @@ func test_social_motif_requires_same_target() -> void:
 	)
 
 
+## D-WALL (settled ALT-b): Events carry run-clock ticks, not wall milliseconds —
+## anywhere on a run's clock, a decision `BASE_INTERVAL_TICKS` apart at speed
+## 1.0, and two verbs with no step between them on one tick. `max_gap_ms` is read
+## as ticks unchanged, and only differences are compared, so a sequence or
+## social motif still binds inside its gap and still refuses one past it.
+func test_sequence_and_social_motifs_read_clock_tick_stamps() -> void:
+	var beat := TimelineClock.BASE_INTERVAL_TICKS
+	var at := 49 * beat
+	var target := {"target": "enemy:one"}
+
+	var same_tick := [_event("dodge", at), _event("strike", at)]
+	var two_beats := [_event("dodge", at), _event("strike", at + 2 * beat)]
+	var one_beat_social := [_event("observe", at, target), _event("intimidate", at + beat, target)]
+	var six_beats_social := [
+		_event("observe", at, target), _event("intimidate", at + 6 * beat, target)
+	]
+
+	assert_array(MotifMatcher.evaluate(_dodge_then_strike(), same_tick)).has_size(2)
+	(
+		assert_array(MotifMatcher.evaluate(_dodge_then_strike(), two_beats))
+		. override_failure_message("two beats is %d ticks, past max_gap_ms: 500" % (2 * beat))
+		. is_empty()
+	)
+	assert_array(MotifMatcher.evaluate(_observe_then_intimidate(), one_beat_social)).has_size(2)
+	(
+		assert_array(MotifMatcher.evaluate(_observe_then_intimidate(), six_beats_social))
+		. override_failure_message("six beats is %d ticks, past max_gap_ms: 4000" % (6 * beat))
+		. is_empty()
+	)
+
+
 func test_unknown_field_in_condition_evaluates_false_not_error() -> void:
 	var motif := _dodge_low_hp()
 	motif["pattern"] = {"verb": "dodge", "where": {"field": "nonexistent", "op": "lt", "value": 25}}
