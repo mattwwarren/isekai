@@ -119,4 +119,28 @@ Dated so it can go stale visibly. Read against `prompt.py` at `8bee2c3`.
   description (rule 1) and a genre label (rule 2). The replacement-NPC prompt
   also lost its one in-world framing sentence when it was restructured.
   Neither is a bug; both are what this page exists to catch. Fixing them is a
-  prompt change with a fixture re-record, so it belongs in its own ticket.
+  prompt change with a fixture re-record, so it belongs in its own ticket:
+  #224, folded into #389 and re-checked below.
+
+## Checked against the prompts — 2026-09-27
+
+Read against `prompt.py` and `world_flavor` as changed by #389, which also
+closes #224.
+
+- Holds: everything the 2026-09-20 check found holding still holds. The
+  mining prompt still carries no `world_flavor`.
+- Fixed: `NPC_VOICE` now reads "You write NPC dialogue for 異世界. Write brief,
+  concrete speech from someone accustomed to living here, not someone
+  describing it." It states the task and the speaker's register, and the world
+  reaches the replacement and conversation prompts only through "The world"
+  (rules 1 and 2).
+- Fixed: the replacement-NPC prompt opens with "Somebody who stood on this
+  floor is dead, and somebody else has taken their place." before it asks for
+  the line (rule 3).
+- `world_flavor`'s first clause now says the city no longer remembers a time
+  before the stair (Lore 0003, item 1). Every capture keyed on these prompts
+  was re-recorded. One re-recorded replacement line is a diagnostic sample of
+  dialogue quality, not evidence the register improved.
+- `tests/fixtures/floor_gen/persona_prompt_2026-09-15.txt` still quotes the
+  old clause. It is a dated record of a prompt actually sent, left as sent; the
+  live persona source that will send the new `world_flavor` belongs to RFC 0010.

@@ -35,16 +35,17 @@ One paragraph of this world already exists and already reaches a model: the
 `world_flavor` setting in `oracle/isekai_oracle/core/config.py`, emitted as the
 invention prompt's `## The world` section and pinned in the recorded snapshot.
 
-> The descent is a stack of stone floors under a city that has forgotten it.
-> Light comes from lamps someone else lit. Nothing down here was built for you,
+> The descent is a stack of stone floors under a city that no longer remembers
+> a time before the stair. Light comes from lamps someone else lit. Nothing down here was built for you,
 > and most of what lives here would rather be left alone than fought.
 > Somewhere below, a war between good and evil has been going on since before
 > anyone alive remembers, nobody has ever won it, and the only descenders who
 > have ever mattered are the ones who did something worth a name.
 
 Everything below extends that paragraph and contradicts none of it. *Lamps
-someone else lit* is the Chorus before anyone named it; *a city that has
-forgotten it* is why nobody above is coming; *would rather be left alone than
+someone else lit* is the Chorus before anyone named it; *a city that no longer
+remembers a time before the stair* is why nobody above is coming: from up there,
+somebody has always had to go down; *would rather be left alone than
 fought* is D-SOCIAL in one clause; *a war nobody has ever won* is the Rote and
 the Chorus, stated below under [The war](#the-war). Where this document could
 be read as disagreeing with `world_flavor`, `world_flavor` wins — it is the

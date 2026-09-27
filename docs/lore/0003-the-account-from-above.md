@@ -150,6 +150,10 @@ what it would cost to take the other one.
    clause should say the city forgot the time before the stair. That is a
    `world_flavor` change, a ticket with a fixture re-record (D-LLM), never an
    edit to this page. Until it lands, `world_flavor` wins as written.
+   **Settled, 2026-09-27 (#389):** `world_flavor` now opens *a stack of stone
+   floors under a city that no longer remembers a time before the stair*, with
+   the rest of the paragraph unchanged, and the captures keyed on it were
+   re-recorded.
 2. **Gifts from the beyond** against the card's fourth line and D-CHORUS. Not a
    disagreement. The gifts the surface talks about are the Chorus naming a
    figure it watched; the surface calls that a grant from the beyond because

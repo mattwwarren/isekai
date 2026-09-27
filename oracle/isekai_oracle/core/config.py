@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     enable_metrics: bool = Field(default=True, alias="ENABLE_METRICS")
     world_flavor: str = Field(
         default=(
-            "The descent is a stack of stone floors under a city that has forgotten it. "
+            "The descent is a stack of stone floors under a city that no longer remembers a time before the stair. "
             "Light comes from lamps someone else lit. Nothing down here was built for you, "
             "and most of what lives here would rather be left alone than fought. "
             "Somewhere below, a war between good and evil has been going on since before anyone "
