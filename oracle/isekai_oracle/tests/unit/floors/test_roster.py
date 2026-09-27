@@ -65,6 +65,28 @@ def test_generation_is_deterministic_for_the_same_floor_and_seed(floor: int) -> 
     assert roster.generate_roster(floor, SEEDS[0], graph) == roster.generate_roster(floor, SEEDS[0], graph)
 
 
+@pytest.mark.parametrize("floor", [floor for floor in FLOORS if not curves.is_boss_floor(floor)])
+def test_boss_identity_raises_for_a_non_boss_floor(floor: int) -> None:
+    with pytest.raises(ValueError, match="not a boss floor"):
+        roster.boss_identity(SEEDS[0], floor)
+
+
+@pytest.mark.parametrize("floor", [10, 20, 30])
+def test_boss_identity_is_deterministic_for_the_same_seed_and_floor(floor: int) -> None:
+    assert roster.boss_identity(SEEDS[0], floor) == roster.boss_identity(SEEDS[0], floor)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("floor", [10, 20, 30])
+def test_a_generated_bosss_name_and_archetype_match_the_pure_function(floor: int, seed: int) -> None:
+    graph = layout.generate_layout(floor, seed)
+
+    _, boss = roster.generate_roster(floor, seed, graph)
+
+    assert boss is not None
+    assert (boss.name, boss.archetype) == roster.boss_identity(seed, floor)
+
+
 @pytest.mark.parametrize("floor", FLOORS)
 def test_hostiles_fill_every_chamber_and_nothing_else(floor: int) -> None:
     """Including the stairs chamber off a boss floor, exactly as the game's offline mirror does.

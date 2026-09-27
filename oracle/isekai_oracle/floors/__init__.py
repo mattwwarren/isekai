@@ -33,7 +33,7 @@ from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.layout import Layout, generate_layout, room_size
 from isekai_oracle.floors.persona_source import PersonaFlavor, PersonaSource, RecordedPersonaSource
 from isekai_oracle.floors.personas import generate_personas, persona_disposition
-from isekai_oracle.floors.roster import generate_roster
+from isekai_oracle.floors.roster import boss_identity, generate_roster
 from isekai_oracle.floors.rumors import assign_persona_rumors, generate_rumor_pool
 from isekai_oracle.floors.service import generate_floor, on_floor_entered, read_floor, seed_for_world
 
@@ -44,6 +44,7 @@ __all__ = [
     "RecordedPersonaSource",
     "assign_persona_rumors",
     "boss_hp_max",
+    "boss_identity",
     "boss_telegraph_tier",
     "boss_will_max",
     "build_floor_document",

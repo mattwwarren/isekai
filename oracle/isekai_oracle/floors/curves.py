@@ -117,6 +117,17 @@ def is_miniboss_floor(floor: int) -> bool:
     return floor % BOSS_FLOOR_INTERVAL == MINIBOSS_FLOOR_OFFSET
 
 
+def boss_floor_below(floor: int) -> int | None:
+    """The next boss floor after a miniboss floor, or ``None`` off the cadence (D-CADENCE).
+
+    Floor five's is floor ten, fifteen's is twenty, and so on -- always the
+    fixed gap between a miniboss floor and the boss floor that follows it.
+    """
+    if not is_miniboss_floor(floor):
+        return None
+    return floor + (BOSS_FLOOR_INTERVAL - MINIBOSS_FLOOR_OFFSET)
+
+
 def _round_half_away_from_zero(value: float) -> int:
     """Round ``value`` the way Godot's ``roundi`` does, not the way Python's ``round`` does.
 

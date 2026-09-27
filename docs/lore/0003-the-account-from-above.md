@@ -194,7 +194,7 @@ its own RFC, not a paragraph here. This page says only that the account above
 is the kind of text such a mechanism would rewrite, and was written to be
 rewritten.
 
-[RFC 0009](../rfcs/0009-the-turn-of-the-wheel.md) proposes that mechanism:
+[RFC 0010](../rfcs/0010-the-turn-of-the-wheel.md) proposes that mechanism:
 the oracle learns what a run is, the world turns when one ends, and the next
 run's floors, rumors, names, and this account are told what happened.
 
