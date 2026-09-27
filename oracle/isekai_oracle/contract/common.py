@@ -152,7 +152,7 @@ class ConditionOp(enum.StrEnum):
     IN = "in"
 
 
-VERB_PARAMS = ("cost", "window_ms", "range", "cooldown_ms", "power")
+VERB_PARAMS = ("cost", "range", "cooldown_turns", "power")
 RESOURCE_STATS_BY_RESOURCE: dict[str, tuple[str, ...]] = {
     "mana": ("max",),
     "hp": ("max", "regen"),

@@ -32,10 +32,9 @@ ROUND_MS = 500
 PLAYER_STATS: Mapping[str, float] = MappingProxyType(
     {
         "verb.dodge.cost": 22.0,
-        "verb.dodge.window_ms": 260.0,
         "verb.strike.cost": 15.0,
         "verb.strike.power": 12.0,
-        "verb.strike.cooldown_ms": 420.0,
+        "verb.strike.cooldown_turns": 420.0,
         "verb.observe.cost": 3.0,
         "verb.persuade.cost": 18.0,
         "verb.persuade.power": 10.0,
@@ -46,6 +45,9 @@ PLAYER_STATS: Mapping[str, float] = MappingProxyType(
         "resource.hp.regen": 0.0,
     }
 )
+
+_DODGE_WINDOW_MS = 260.0
+"""Dodge's response window, which no Effect can address since D-WINDOW; the round loop still reads it."""
 
 TELEGRAPH_TIER_MS: tuple[int, ...] = (900, 650, 450)
 """How long the enemy shows its intent per difficulty tier -- higher tier, faster tell."""
@@ -129,8 +131,11 @@ def apply_effects(effects: Sequence[Effect] | None) -> dict[str, float]:
 
 
 def arena_for(effects: Sequence[Effect] | None, tier: int, attributes: Mapping[str, float] | None = None) -> Arena:
+    resolved = apply_effects(effects)
+    # Seeded after apply_effects, and not a target path, so no Effect can reach it.
+    resolved["_dodge_window_ms"] = _DODGE_WINDOW_MS
     return Arena(
-        stats=apply_effects(effects),
+        stats=resolved,
         enemy_power=enemy_power(tier),
         telegraph_ms=float(telegraph_ms(tier)),
         attributes=attributes if attributes is not None else NEUTRAL_ATTRIBUTES,

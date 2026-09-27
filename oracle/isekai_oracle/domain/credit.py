@@ -111,10 +111,10 @@ _SOCIAL_CURVE: dict[str, float] = {"power": 0.6, "cost": -0.3}
 _COST_ONLY_CURVE: dict[str, float] = {"cost": -0.3}
 
 BASE_CURVES: dict[Verb, dict[str, float]] = {
-    Verb.DODGE: {"window_ms": 0.6, "cost": -0.35, "range": 0.25},
-    Verb.STRIKE: {"power": 0.5, "cooldown_ms": -0.25},
-    Verb.PARRY: {"window_ms": 0.8},
-    Verb.OBSERVE: {"cooldown_ms": -0.5, "range": 0.4},
+    Verb.DODGE: {"cost": -0.35, "range": 0.25},
+    Verb.STRIKE: {"power": 0.5, "cooldown_turns": -0.25},
+    Verb.PARRY: {},
+    Verb.OBSERVE: {"cooldown_turns": -0.5, "range": 0.4},
     Verb.PERSUADE: dict(_SOCIAL_CURVE),
     Verb.INTIMIDATE: dict(_SOCIAL_CURVE),
     Verb.DECEIVE: dict(_SOCIAL_CURVE),
@@ -132,10 +132,10 @@ BASE_CURVES: dict[Verb, dict[str, float]] = {
 # the same source for a different consumer. Retuning the game's verb_params
 # means retuning this too.
 VERB_PARAM_BASE: dict[Verb, dict[str, float]] = {
-    Verb.DODGE: {"window_ms": 260.0, "cost": 22.0, "range": 140.0},
-    Verb.STRIKE: {"power": 12.0, "cooldown_ms": 420.0},
-    Verb.PARRY: {"window_ms": 140.0},
-    Verb.OBSERVE: {"cooldown_ms": 800.0, "range": 260.0},
+    Verb.DODGE: {"cost": 22.0, "range": 140.0},
+    Verb.STRIKE: {"power": 12.0, "cooldown_turns": 420.0},
+    Verb.PARRY: {},
+    Verb.OBSERVE: {"cooldown_turns": 800.0, "range": 260.0},
     Verb.PERSUADE: {"power": 10.0, "cost": 18.0},
     Verb.INTIMIDATE: {"power": 14.0, "cost": 20.0},
     Verb.DECEIVE: {"power": 12.0, "cost": 16.0},

@@ -20,7 +20,7 @@ from collections.abc import Iterable
 
 from isekai_oracle.motifs.compiler import AnyMotif
 
-_SCORING_FIELDS = ("id", "threshold", "decay_half_life_s", "window_ms")
+_SCORING_FIELDS = ("id", "threshold", "decay_half_life_s", "window_ticks")
 """What a canonical pattern deliberately drops.
 
 The id is the thing being routed around. The other three are how hard a motif

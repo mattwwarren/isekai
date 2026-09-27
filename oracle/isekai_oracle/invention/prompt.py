@@ -303,7 +303,7 @@ def build_conversation_prompt(prompt_input: ConversationPromptInput) -> str:
     return chat_prompt(system=system, user=user)
 
 
-MINED_MOTIF_FIELDS = ("id", "kind", "window_ms", "threshold", "decay_half_life_s", "pattern")
+MINED_MOTIF_FIELDS = ("id", "kind", "window_ticks", "threshold", "decay_half_life_s", "pattern")
 """Every top-level key of a motif document (D-MOTIF).
 
 Unlike a skill, nothing here is pipeline-owned: a motif *is* its id, kind,
@@ -330,7 +330,7 @@ def motif_grammar_excerpt() -> dict[str, Any]:
         "outcomes": sorted(outcome.value for outcome in Outcome),
         "shared": {
             "id": "a short snake_case name for the pattern",
-            "window_ms": "how far back the pattern may reach, in milliseconds",
+            "window_ticks": "how far back the pattern may reach, in ticks",
             "threshold": "how much accumulated score names this a habit",
             "decay_half_life_s": "how fast that score fades when unplayed, in seconds",
         },
