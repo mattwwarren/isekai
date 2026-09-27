@@ -229,8 +229,9 @@ def _seed_pre_turn_rows(alembic_engine: Engine, token: str) -> dict[str, str]:
         for name, effects in skills.items():
             connection.execute(
                 sa.text(
-                    "INSERT INTO skills (id, actor, skill_json, motif_id, crossing_json, prompt_hash)"
-                    " VALUES (:id, :actor, CAST(:doc AS JSONB), :motif, '{}', 'hash')"
+                    "INSERT INTO skills"
+                    " (id, actor, skill_json, motif_id, crossing_json, prompt_hash, use_count, proficiency, dormant)"
+                    " VALUES (:id, :actor, CAST(:doc AS JSONB), :motif, '{}', 'hash', 0, 0, false)"
                 ),
                 {
                     "id": ids[name],
@@ -320,8 +321,8 @@ def test_cooldowns_convert_to_turns_and_windows_are_dropped(
 
         summary = [record for record in records if record.getMessage() == "skills_migration_summary"]
         assert len(summary) == 1
-        assert logged_number(summary[0], "converted") >= 2
-        assert logged_number(summary[0], "effects_removed") >= 2
+        assert logged_number(summary[0], "converted") == 2
+        assert logged_number(summary[0], "effects_removed") == 2
         assert logged_number(summary[0], "skills_deleted") == 1
     finally:
         for head in alembic_runner.heads:
