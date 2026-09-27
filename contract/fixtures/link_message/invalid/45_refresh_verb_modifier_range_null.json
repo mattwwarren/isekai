@@ -7,7 +7,6 @@
     "actor": "player:1",
     "verbs": {
       "dodge": {
-        "window_ms": 30,
         "cost": -1.5,
         "range": null
       }
