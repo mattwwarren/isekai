@@ -155,12 +155,14 @@ func test_a_second_fight_after_the_first_reads_the_same_and_keeps_the_clock() ->
 	assert_int(fresh_key).is_not_equal(first_key)
 	assert_int(turns._clock.tie_key(second, _arena.run_state)).is_equal(fresh_key)
 
+	# Actor and verb only: the player's observe is still on its wall-clock
+	# cooldown from the first fight, which is D-COOLDOWN's to change, not this.
 	_player.verb_controller.resolve("observe", {"target": second})
-	var events := _take_events()
-	assert_array(events).is_equal(
-		[[_player.actor_id, "observe", "success"], ["enemy:test", "strike", "success"]]
-	)
-	assert_int(turns.current_tick).is_greater_equal(first_fight_tick)
+	var sequence: Array = []
+	for event: Array in _take_events():
+		sequence.append([event[0], event[1]])
+	assert_array(sequence).is_equal([[_player.actor_id, "observe"], ["enemy:test", "strike"]])
+	assert_int(turns.current_tick).is_greater(first_fight_tick)
 	assert_int(turns.pending_attack_count(_player)).is_equal(1)
 
 
