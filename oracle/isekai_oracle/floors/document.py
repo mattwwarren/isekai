@@ -18,7 +18,14 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
     # The descent ends at the farthest chamber either way; a boss floor just
     # has a boss standing in it (D-CADENCE).
     stairs_room = boss.room if boss is not None else graph.boss_room
-    pool = rumors.generate_rumor_pool(floor, seed, boss.archetype if boss is not None else None, graph.rooms)
+    below_floor = curves.boss_floor_below(floor)
+    boss_below = None
+    if boss is None and below_floor is not None:
+        name, _ = roster.boss_identity(seed, below_floor)
+        boss_below = rumors.BossBelow(floor=below_floor, name=name)
+    pool = rumors.generate_rumor_pool(
+        floor, seed, boss.archetype if boss is not None else None, graph.rooms, boss_below=boss_below
+    )
     people, persona_spawns = personas.generate_personas(floor, seed, graph.rooms, persona_source, pool)
     floor_events = events.generate_events(floor, seed, graph, stairs_room)
     floor_events = events.name_the_bravest(seed, floor, floor_events, people)
