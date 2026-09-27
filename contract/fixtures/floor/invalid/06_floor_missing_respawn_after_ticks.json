@@ -1,5 +1,5 @@
 {
-  "_reason": "the document omits respawn_after_s, which every floor must carry (RFC 0004 S2) to name how long a cleared floor stays cleared",
+  "_reason": "the document omits respawn_after_ticks, which every floor must carry (RFC 0004 S2) to name how long a cleared floor stays cleared",
   "id": "floor:world-1:3",
   "world": "world-1",
   "floor": 3,

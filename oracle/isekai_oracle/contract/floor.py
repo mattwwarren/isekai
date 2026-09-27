@@ -142,8 +142,8 @@ class Floor(ContractModel):
     checkpoint: NonEmptyStr
     heal_on_kill: Annotated[float, Field(ge=0, le=1)]
     stairs_room: NonEmptyStr
-    respawn_after_s: Annotated[float, Field(ge=0)]
-    """Seconds a cleared floor waits before its hostiles stand again (D-ASCENT)."""
+    respawn_after_ticks: Annotated[int, Field(ge=0)]
+    """Ticks a cleared floor waits before its hostiles stand again (D-ASCENT)."""
     events: list[FloorEvent] = Field(default_factory=list)
 
     @field_validator("boss", mode="before")

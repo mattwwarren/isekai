@@ -37,6 +37,10 @@ LOGGER = logging.getLogger(__name__)
 # into that range rather than widened -- a world seed has no need of 64 bits.
 SEED_MASK = 0x7FFFFFFF
 
+# The seconds-valued field `respawn_after_ticks` replaced (RFC 0009 B3). Read only
+# to migrate a document stored before the rename.
+LEGACY_RESPAWN_AFTER_S = "respawn_after_s"
+
 
 @cache
 def default_persona_source() -> PersonaSource:
@@ -285,8 +289,13 @@ def _fill_missing_fields(
 
     heal_on_kill_missing = "heal_on_kill" not in document
     stairs_room_missing = "stairs_room" not in document
-    respawn_after_s_missing = "respawn_after_s" not in document
-    changed = changed or heal_on_kill_missing or stairs_room_missing or respawn_after_s_missing
+    respawn_after_ticks_missing = "respawn_after_ticks" not in document
+    # RFC 0009 B3 renamed the field from seconds to ticks; the old key is not in
+    # the contract any more, so a document still carrying it has to lose it.
+    legacy_respawn_present = LEGACY_RESPAWN_AFTER_S in document
+    changed = (
+        changed or heal_on_kill_missing or stairs_room_missing or respawn_after_ticks_missing or legacy_respawn_present
+    )
 
     if not changed:
         return document, False, {}
@@ -300,7 +309,8 @@ def _fill_missing_fields(
         "filled_miniboss_event_ids": filled_miniboss_event_ids,
         "heal_on_kill_filled": heal_on_kill_missing,
         "stairs_room_filled": stairs_room_missing,
-        "respawn_after_s_filled": respawn_after_s_missing,
+        "respawn_after_ticks_filled": respawn_after_ticks_missing,
+        "legacy_respawn_after_s_migrated": legacy_respawn_present,
     }
     # The already-filled boss, so a document predating both fields still lands
     # the stairs on a room that exists rather than on a missing key. A bossless
@@ -320,12 +330,20 @@ def _fill_missing_fields(
         "spawns": spawns,
         "heal_on_kill": document.get("heal_on_kill", curves.heal_on_kill(floor)),
         "stairs_room": stairs_room,
-        "respawn_after_s": document.get("respawn_after_s", curves.RESPAWN_AFTER_S_DEFAULT),
+        "respawn_after_ticks": document.get("respawn_after_ticks", _legacy_respawn_after_ticks(document)),
         "events": floor_events,
     }
+    filled.pop(LEGACY_RESPAWN_AFTER_S, None)
     if has_boss:
         filled["boss"] = boss
     return filled, True, delta
+
+
+def _legacy_respawn_after_ticks(document: dict[str, Any]) -> int:
+    """A document written in seconds keeps its own wait, converted; one with no wait gets the default."""
+    if LEGACY_RESPAWN_AFTER_S not in document:
+        return curves.RESPAWN_AFTER_TICKS_DEFAULT
+    return round(float(document[LEGACY_RESPAWN_AFTER_S]) * curves.TICKS_PER_LEGACY_SECOND)
 
 
 async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:

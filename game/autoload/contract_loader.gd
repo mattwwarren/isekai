@@ -651,7 +651,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		"checkpoint",
 		"heal_on_kill",
 		"stairs_room",
-		"respawn_after_s",
+		"respawn_after_ticks",
 	]
 	# `boss` is optional: only a boss floor carries one (D-CADENCE).
 	if not ContractChecks.shape(doc, required, ["boss", "events"], where, errors):
@@ -665,7 +665,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 	# Checked as a bare room id, exactly like `checkpoint`: neither is verified
 	# against `rooms`, here or in the oracle's own model.
 	ContractChecks.non_empty_string(doc, "stairs_room", where, errors)
-	ContractChecks.number(doc, "respawn_after_s", 0.0, INF, where, errors)
+	ContractChecks.integer(doc, "respawn_after_ticks", 0.0, where, errors)
 	_validate_rooms(doc, where, errors)
 	_validate_edges(doc, where, errors)
 	_validate_spawns(doc, where, errors)

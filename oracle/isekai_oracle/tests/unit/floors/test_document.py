@@ -225,7 +225,7 @@ def test_the_floor_carries_its_heal_setting_and_names_where_the_stairs_stand(
 
     assert document.heal_on_kill == curves.heal_on_kill(floor)
     assert (document.boss is not None) == curves.is_boss_floor(floor)
-    assert document.respawn_after_s == curves.RESPAWN_AFTER_S_DEFAULT
+    assert document.respawn_after_ticks == curves.RESPAWN_AFTER_TICKS_DEFAULT
     if document.boss is not None:
         assert document.stairs_room == document.boss.room
     else:
