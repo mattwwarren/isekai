@@ -27,10 +27,10 @@ var owner_actor: PlayerActor = null
 ## composition just to learn a config value it could be handed directly.
 var ttl_ms := 0
 
-## `Actor.observed_by`'s raw value is a deadline in the *authority's* clock,
-## which this client cannot compare against its own `Time.get_ticks_msec()`
-## and get a real 20s window out of — the two processes have been running for
-## unrelated lengths of time (see `Actor.observed_by`). So this line keeps its
+## `Actor.observed_by`'s raw value is a deadline on the run clock, which only
+## the authority advances, so this client cannot compare it against its own
+## reading of that clock and get a real window out of it (see
+## `Actor.observed_by`). So this line keeps its
 ## own local deadline per observed peer instead, via `LocalDeadlineTracker`
 ## (shared with `TeachPrompt._is_standing_broken()`), and only reads the
 ## replicated raw value to notice *that* a fresh observe landed.
