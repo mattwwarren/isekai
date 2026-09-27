@@ -160,13 +160,12 @@
       "additionalProperties": false
     },
     "verb_modifier": {
-      "description": "An offset onto one verb's five columns, layered the way a skill effect is. Every column is optional -- a modifier names only what it moves -- and unbounded in both directions, because lowering a verb's cost or cooldown is as legitimate as raising its power.",
+      "description": "An offset onto one verb's four columns, layered the way a skill effect is. Every column is optional -- a modifier names only what it moves -- and unbounded in both directions, because lowering a verb's cost or cooldown is as legitimate as raising its power.",
       "type": "object",
       "properties": {
         "cost": { "type": "number" },
-        "window_ms": { "type": "number" },
         "range": { "type": "number" },
-        "cooldown_ms": { "type": "number" },
+        "cooldown_turns": { "type": "number" },
         "power": { "type": "number" }
       },
       "additionalProperties": false
