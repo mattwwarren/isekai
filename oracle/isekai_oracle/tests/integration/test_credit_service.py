@@ -1607,40 +1607,8 @@ class TestGetVerbModifiers:
 
         assert modifiers is not None
         dodge = modifiers[Verb.DODGE]
-        assert dodge.window_ms == pytest.approx(0.0, abs=5.0)
         assert dodge.cost == pytest.approx(0.0, abs=5.0)
         assert dodge.range == pytest.approx(0.0, abs=5.0)
-
-    @pytest.mark.asyncio
-    async def test_mid_proficiency_widens_the_dodge_window_and_lowers_cost(
-        self, session: AsyncSession, actor_factory: Callable[[], str]
-    ) -> None:
-        actor = actor_factory()
-        events = [
-            make_event(
-                actor=actor,
-                verb=Verb.DODGE,
-                t_ms=t_ms,
-                ctx=make_ctx(telegraph_tier=3, hp_pct=0.0, enemies_in_range=5, floor=0),
-            )
-            for t_ms in range(0, 23000, 1000)
-        ]
-        await ingest(session, events)
-
-        modifiers = await credit_service.get_verb_modifiers(session, actor)
-
-        assert modifiers is not None
-        dodge = modifiers[Verb.DODGE]
-        proficiency = (await get_verb_proficiencies(session, actor))[Verb.DODGE]
-        multipliers = base_curve_modifiers(Verb.DODGE, proficiency)
-        assert dodge.window_ms == pytest.approx(
-            verb_modifier_delta(Verb.DODGE, "window_ms", multipliers["verb.dodge.window_ms"])
-        )
-        assert dodge.cost == pytest.approx(verb_modifier_delta(Verb.DODGE, "cost", multipliers["verb.dodge.cost"]))
-        assert dodge.window_ms is not None
-        assert dodge.cost is not None
-        assert dodge.window_ms > 0
-        assert dodge.cost < 0
 
     @pytest.mark.asyncio
     async def test_capped_proficiency_is_clamped_to_the_effect_validators_range(
@@ -1655,7 +1623,7 @@ class TestGetVerbModifiers:
         assert modifiers is not None
         dodge = modifiers[Verb.DODGE]
         multipliers = base_curve_modifiers(Verb.DODGE, 100.0)
-        for param, value in (("window_ms", dodge.window_ms), ("cost", dodge.cost), ("range", dodge.range)):
+        for param, value in (("cost", dodge.cost), ("range", dodge.range)):
             target = f"verb.dodge.{param}"
             bounds = clamps.allowed_range(target, EffectOp.MUL)
             assert bounds is not None

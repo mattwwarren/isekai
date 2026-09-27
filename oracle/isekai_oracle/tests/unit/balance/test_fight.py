@@ -389,6 +389,22 @@ def test_woozy_onset_worsens_the_same_rounds_strike_chance() -> None:
     assert after.mana == pytest.approx(start.mana - ARENA.stats["verb.strike.cost"])
 
 
+def test_the_arena_carries_strike_cooldown_in_turns_and_no_dodge_window_target() -> None:
+    assert "verb.strike.cooldown_turns" in ARENA.stats
+    assert "verb.strike.cooldown_ms" not in ARENA.stats
+    assert "verb.dodge.window_ms" not in ARENA.stats
+
+
+def test_woozy_onset_narrows_the_dodge_window_it_reads_back() -> None:
+    woozy = fight._woozy_arena(ARENA)
+
+    assert woozy.stats["_dodge_window_ms"] == pytest.approx(stats._DODGE_WINDOW_MS / fight.WOOZY_COOLDOWN_MULTIPLIER)
+    assert woozy.stats["verb.strike.cooldown_turns"] == pytest.approx(
+        ARENA.stats["verb.strike.cooldown_turns"] * fight.WOOZY_COOLDOWN_MULTIPLIER
+    )
+    assert ARENA.stats["_dodge_window_ms"] == stats._DODGE_WINDOW_MS
+
+
 def test_woozy_never_triggers_below_its_checkpoint() -> None:
     start = state(mana=-10.0, exhaustion=10.0)
 

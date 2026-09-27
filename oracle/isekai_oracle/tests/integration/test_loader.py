@@ -23,7 +23,7 @@ WORLD = "loader-world"
 VALID_DOC: dict[str, Any] = {
     "id": "mined:sprint_then_jump_loader",
     "kind": "sequence",
-    "window_ms": 2500,
+    "window_ticks": 2500,
     "threshold": 4,
     "decay_half_life_s": 150,
     "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump"}], "max_gap_ms": 800},
@@ -32,7 +32,7 @@ VALID_DOC: dict[str, Any] = {
 UNCOMPILABLE_DOC: dict[str, Any] = {
     "id": "mined:not_a_real_kind",
     "kind": "not_a_real_kind",
-    "window_ms": 1000,
+    "window_ticks": 1000,
     "threshold": 1.0,
     "decay_half_life_s": 60.0,
     "pattern": {},

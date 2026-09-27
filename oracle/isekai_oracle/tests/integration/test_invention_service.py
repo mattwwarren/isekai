@@ -286,7 +286,7 @@ class TestValidationRejection:
     async def test_a_clamp_violation_is_rejected_without_a_second_model_call(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        out_of_clamp = make_simple(target="verb.dodge.window_ms", op="mul", value=50.0)
+        out_of_clamp = make_simple(target="verb.dodge.cooldown_turns", op="mul", value=50.0)
         client = _serve(monkeypatch, StubClient(response_for([out_of_clamp])))
 
         job = await _reload(session, await _run_one(session))

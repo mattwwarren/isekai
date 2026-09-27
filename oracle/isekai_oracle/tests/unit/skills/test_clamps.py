@@ -12,9 +12,8 @@ from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_conv
 
 VERB_PARAM_CASES: list[tuple[str, tuple[float, float], tuple[float, float]]] = [
     ("cost", (0.4, 1.5), (-15.0, 15.0)),
-    ("window_ms", (0.5, 2.5), (-100.0, 400.0)),
     ("range", (0.6, 2.0), (-40.0, 120.0)),
-    ("cooldown_ms", (0.3, 1.5), (-500.0, 500.0)),
+    ("cooldown_turns", (0.3, 1.5), (-500.0, 500.0)),
     ("power", (0.5, 2.5), (-8.0, 12.0)),
 ]
 

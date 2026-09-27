@@ -10,7 +10,7 @@ from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_conv
 
 
 def test_base_block_mirrors_the_game_defaults() -> None:
-    assert stats.PLAYER_STATS["verb.dodge.window_ms"] == 260.0
+    assert stats._DODGE_WINDOW_MS == 260.0
     assert stats.PLAYER_STATS["verb.strike.power"] == 12.0
     assert stats.PLAYER_STATS["verb.persuade.power"] == 10.0
     assert stats.PLAYER_STATS["verb.intimidate.power"] == 14.0
@@ -19,6 +19,14 @@ def test_base_block_mirrors_the_game_defaults() -> None:
 
 def test_every_base_path_is_a_legal_contract_target_path() -> None:
     assert set(stats.PLAYER_STATS) <= TARGET_PATHS
+
+
+def test_the_dodge_window_reaches_the_arena_but_no_effect_can_address_it() -> None:
+    arena = stats.arena_for(None, tier=0)
+
+    assert arena.stats["_dodge_window_ms"] == stats._DODGE_WINDOW_MS
+    assert "_dodge_window_ms" not in stats.PLAYER_STATS
+    assert "_dodge_window_ms" not in TARGET_PATHS
 
 
 @pytest.mark.parametrize(
@@ -56,9 +64,9 @@ def test_apply_effects_does_not_mutate_the_base_block() -> None:
 @pytest.mark.parametrize(
     ("target", "op", "value", "expected"),
     [
-        ("verb.dodge.window_ms", "add", 140.0, 400.0),
-        ("verb.dodge.window_ms", "mul", 2.0, 520.0),
-        ("verb.dodge.window_ms", "set", 5000.0, 5000.0),
+        ("verb.dodge.cost", "add", 8.0, 30.0),
+        ("verb.dodge.cost", "mul", 2.0, 44.0),
+        ("verb.dodge.cost", "set", 5.0, 5.0),
         ("verb.strike.power", "add", -3.0, 9.0),
         ("verb.strike.power", "mul", 0.5, 6.0),
         ("verb.strike.power", "set", 30.0, 30.0),

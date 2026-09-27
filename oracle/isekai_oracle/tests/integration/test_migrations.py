@@ -1,10 +1,15 @@
+import json
+import logging
 from collections.abc import Sequence
+from typing import Any
 from uuid import uuid4
 
 import sqlalchemy as sa
 from alembic.runtime.migration import MigrationContext as AlembicMigrationContext
 from pytest_alembic.runner import MigrationContext
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
+
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
 
 # Constants for migration testing
 FIRST_DIRECTIVE_INDEX = 0
@@ -15,6 +20,14 @@ MODEL_CALL_KIND_REVISION = "e8b4c1f70d92"
 
 MODEL_CALL_KIND_PREDECESSOR = "a7c3e91d5f28"
 """Its ``down_revision``: the last schema a row could be written under without a ``kind``."""
+
+COOLDOWN_TURNS_REVISION = "5e1c0a7d9b34"
+"""The revision that moves stored cooldowns to turns and drops stored response windows."""
+
+COOLDOWN_TURNS_PREDECESSOR = "d91c4a70e8b2"
+"""Its ``down_revision``: the last schema whose stored skills may still carry ``cooldown_ms``/``window_ms``."""
+
+COOLDOWN_TURNS_LOGGER = "isekai_oracle.migrations.cooldowns_to_turns"
 
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
@@ -180,3 +193,166 @@ def test_backfill_model_call_survives_downgrade(alembic_runner: MigrationContext
     finally:
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)
+
+
+def _simple(target: str, op: str, value: float) -> dict[str, Any]:
+    return {"target": target, "op": op, "value": value, "duration": "instant"}
+
+
+def _skill_doc(skill_id: str, effects: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "id": skill_id,
+        "name": skill_id,
+        "flavor": "seeded before cooldowns counted turns",
+        "trigger": "motif:dodge_then_strike",
+        "effects": effects,
+        "costs": {"mana": 5},
+        "decay_class": "normal",
+    }
+
+
+def _seed_pre_turn_rows(alembic_engine: Engine, token: str) -> dict[str, str]:
+    """Four skills and one mined motif in the shape stored before cooldowns counted turns.
+
+    The ``skill_json`` carries no ``provenance`` on purpose: the deletion log
+    must read ``motif_id`` off the row's own column, and a JSON-path read would
+    find nothing here.
+    """
+    skills = {
+        "cooldown": [_simple("verb.jump.cooldown_ms", "add", -200)],
+        "mul": [_simple("verb.strike.cooldown_ms", "mul", 0.8)],
+        "mixed": [_simple("verb.strike.power", "add", 3), _simple("verb.dodge.window_ms", "add", 40)],
+        "window_only": [_simple("verb.dodge.window_ms", "add", 25)],
+    }
+    ids = {name: f"skill:{token}:{name}" for name in skills}
+    with alembic_engine.begin() as connection:
+        for name, effects in skills.items():
+            connection.execute(
+                sa.text(
+                    "INSERT INTO skills (id, actor, skill_json, motif_id, crossing_json, prompt_hash)"
+                    " VALUES (:id, :actor, CAST(:doc AS JSONB), :motif, '{}', 'hash')"
+                ),
+                {
+                    "id": ids[name],
+                    "actor": f"player:{token}",
+                    "doc": json.dumps(_skill_doc(ids[name], effects)),
+                    "motif": f"motif:{token}:{name}",
+                },
+            )
+        ids["mined"] = f"mined:{token}"
+        connection.execute(
+            sa.text(
+                "INSERT INTO mined_motif (world, actor, motif_id, document, source_window, prompt_hash, status)"
+                " VALUES ('w', :actor, :motif, CAST(:doc AS JSONB), '[]', 'hash', 'active')"
+            ),
+            {
+                "actor": f"player:{token}",
+                "motif": ids["mined"],
+                "doc": json.dumps(
+                    {
+                        "id": ids["mined"],
+                        "kind": "sequence",
+                        "window_ms": 2500,
+                        "threshold": 4,
+                        "decay_half_life_s": 150,
+                        "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump"}], "max_gap_ms": 800},
+                    }
+                ),
+            },
+        )
+    return ids
+
+
+def _skill_effects(connection: Connection, skill_id: str) -> list[dict[str, Any]] | None:
+    row = connection.execute(sa.text("SELECT skill_json FROM skills WHERE id = :id"), {"id": skill_id}).one_or_none()
+    if row is None:
+        return None
+    effects: list[dict[str, Any]] = row.skill_json["effects"]
+    return effects
+
+
+def _mined_document(connection: Connection, motif_id: str) -> dict[str, Any]:
+    document: dict[str, Any] = connection.execute(
+        sa.text("SELECT document FROM mined_motif WHERE motif_id = :id"), {"id": motif_id}
+    ).scalar_one()
+    return document
+
+
+def _delete_seeded(alembic_engine: Engine, ids: dict[str, str]) -> None:
+    with alembic_engine.begin() as connection:
+        connection.execute(sa.text("DELETE FROM skills WHERE id = ANY(:ids)"), {"ids": list(ids.values())})
+        connection.execute(sa.text("DELETE FROM mined_motif WHERE motif_id = :id"), {"id": ids["mined"]})
+
+
+def test_cooldowns_convert_to_turns_and_windows_are_dropped(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """A stored ledger moves to D-COOLDOWN's turns and loses every D-WINDOW target.
+
+    Same arrangement as ``test_kind_backfill_derives_from_invention_job``: step
+    back to the predecessor, seed it, run exactly the revision under test, and
+    restore every head in the ``finally``.
+    """
+    token = uuid4().hex[:8]
+    ids: dict[str, str] = {}
+    try:
+        alembic_runner.migrate_down_to(COOLDOWN_TURNS_PREDECESSOR)
+        ids = _seed_pre_turn_rows(alembic_engine, token)
+
+        with capture_logs(logging.getLogger(COOLDOWN_TURNS_LOGGER), logging.INFO) as records:
+            alembic_runner.migrate_up_to(COOLDOWN_TURNS_REVISION)
+
+        with alembic_engine.connect() as connection:
+            assert _skill_effects(connection, ids["cooldown"]) == [_simple("verb.jump.cooldown_turns", "add", -1)]
+            assert _skill_effects(connection, ids["mul"]) == [_simple("verb.strike.cooldown_turns", "mul", 0.8)]
+            assert _skill_effects(connection, ids["mixed"]) == [_simple("verb.strike.power", "add", 3)]
+            assert _skill_effects(connection, ids["window_only"]) is None
+            mined = _mined_document(connection, ids["mined"])
+        assert mined["window_ticks"] == 2500
+        assert "window_ms" not in mined
+
+        deleted = [record for record in records if record.getMessage() == "skill_deleted_effects_empty"]
+        assert len(deleted) == 1
+        assert deleted[0].levelno == logging.WARNING
+        assert logged_text(deleted[0], "actor") == f"player:{token}"
+        assert logged_text(deleted[0], "skill_id") == ids["window_only"]
+        assert logged_text(deleted[0], "motif_id") == f"motif:{token}:window_only"
+
+        summary = [record for record in records if record.getMessage() == "skills_migration_summary"]
+        assert len(summary) == 1
+        assert logged_number(summary[0], "converted") >= 2
+        assert logged_number(summary[0], "effects_removed") >= 2
+        assert logged_number(summary[0], "skills_deleted") == 1
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+        if ids:
+            _delete_seeded(alembic_engine, ids)
+
+
+def test_the_cooldown_migration_downgrades_without_resurrecting_anything(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """Downgrade renames back; the deleted skill and the ``ceil`` it rounded through stay lost."""
+    token = uuid4().hex[:8]
+    ids: dict[str, str] = {}
+    try:
+        alembic_runner.migrate_down_to(COOLDOWN_TURNS_PREDECESSOR)
+        ids = _seed_pre_turn_rows(alembic_engine, token)
+        alembic_runner.migrate_up_to(COOLDOWN_TURNS_REVISION)
+
+        alembic_runner.migrate_down_to(COOLDOWN_TURNS_PREDECESSOR)
+
+        with alembic_engine.connect() as connection:
+            assert _skill_effects(connection, ids["cooldown"]) == [_simple("verb.jump.cooldown_ms", "add", -700)]
+            assert _skill_effects(connection, ids["mul"]) == [_simple("verb.strike.cooldown_ms", "mul", 0.8)]
+            assert _skill_effects(connection, ids["mixed"]) == [_simple("verb.strike.power", "add", 3)]
+            assert _skill_effects(connection, ids["window_only"]) is None
+            mined = _mined_document(connection, ids["mined"])
+        assert mined["window_ms"] == 2500
+        assert "window_ticks" not in mined
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+        if ids:
+            _delete_seeded(alembic_engine, ids)

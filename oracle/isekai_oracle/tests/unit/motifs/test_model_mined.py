@@ -15,7 +15,7 @@ from isekai_oracle.tests.helpers.events import make_event
 MINED_DOC: dict[str, Any] = {
     "id": "mined_sprint_then_jump",
     "kind": "sequence",
-    "window_ms": 2500,
+    "window_ticks": 2500,
     "threshold": 4,
     "decay_half_life_s": 150,
     "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump", "outcome": "success"}], "max_gap_ms": 800},
