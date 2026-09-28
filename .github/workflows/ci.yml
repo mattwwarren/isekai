@@ -152,9 +152,10 @@ jobs:
       - name: Headless smoke script
         run: godot --headless --path game -s smoke_test.gd
 
-      # gdUnit4 refuses to start headless without --ignoreHeadlessMode (exit 103).
+      # The same entry point ci-local.sh uses: every tracked suite in a fixed
+      # order, headless with --ignoreHeadlessMode (#232).
       - name: gdUnit4
-        run: godot --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests
+        run: ./scripts/game-tests.sh
 
       - name: Full-run gameplay integration
         run: ./scripts/gameplay-test.sh
