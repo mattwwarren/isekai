@@ -213,15 +213,18 @@ def actor_taunt_due() -> list[str]:
     return sorted(_STATE.pending_actor_taunts)
 
 
-def take_actor_taunt_due() -> list[str]:
+def take_actor_taunt_due(actors: Iterable[str] | None = None) -> list[str]:
     """Every actor owed a taunt push, claimed by the caller about to send them.
 
-    Cleared on read, so a taunt is pushed at most once per firing. A push lost
-    to a dying socket is not re-queued: ``hello`` resends the stored taunt on
-    the next connection, which is the only resend path.
+    When ``actors`` is supplied, only the matching actors are claimed. This is
+    important because pending taunts belong to the connection that declared
+    those actors in ``hello``, not to whichever socket happens to send the
+    next frame. A push lost to a dying socket is not re-queued: ``hello``
+    resends the stored taunt on the next connection, which is the only resend
+    path.
     """
-    due = sorted(_STATE.pending_actor_taunts)
-    _STATE.pending_actor_taunts.clear()
+    due = sorted(_STATE.pending_actor_taunts if actors is None else _STATE.pending_actor_taunts.intersection(actors))
+    _STATE.pending_actor_taunts.difference_update(due)
     return due
 
 

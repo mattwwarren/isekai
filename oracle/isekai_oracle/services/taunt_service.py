@@ -19,15 +19,14 @@ the link frame that reported the besting.
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import dataclasses
 import logging
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
@@ -36,7 +35,6 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.link_message import DeathPayload, Taunt
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
 from isekai_oracle.floors import curves, roster
 from isekai_oracle.floors import service as floor_service
@@ -45,17 +43,18 @@ from isekai_oracle.invention.client import TAUNT_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
 from isekai_oracle.invention.parse import parse_text_reply
 from isekai_oracle.invention.prompt import TauntPromptInput, build_taunt_prompt
-from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, JobStatus
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
+from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.models.taunt_job import TauntJob
-from isekai_oracle.services import backfill_service, link_service
+from isekai_oracle.services import backfill_service, job_runner, link_service
 
 LOGGER = logging.getLogger(__name__)
 
 TAUNT_FLOOR = 5
 """The literal cadence floor, not every miniboss floor: no deeper bravest triggers one (D-TAUNT)."""
 
-_BACKGROUND_JOBS: set[asyncio.Task[None]] = set()
+_JOB_RUNNER = job_runner.BackgroundJobs()
 
 
 def default_model_client() -> ModelClient:
@@ -125,18 +124,52 @@ async def _schedule_taunt(
     return job_id
 
 
-async def rearm_taunt(session: AsyncSession, actor: str) -> None:
+async def rearm_taunt(
+    session: AsyncSession,
+    actor: str,
+    *,
+    source_frame_type: str = "unknown",
+    source_frame_identity: str | None = None,
+) -> None:
     """End ``actor``'s run for the taunt's purposes: its next besting may fire one again.
 
     Called for every body a ``death`` or ``returned`` names, and a no-op for
     any body that holds no unarmed taunt -- the bravest itself, a persona, a
     player who never bested anybody.
     """
-    await session.execute(
-        update(TauntJob)
-        .where(col(TauntJob.actor) == actor, col(TauntJob.rearmed_at).is_(None))
-        .values(rearmed_at=func.now())
+    jobs = (
+        (
+            await session.execute(
+                select(TauntJob)
+                .where(col(TauntJob.actor) == actor, col(TauntJob.rearmed_at).is_(None))
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
     )
+    rearmed_at = datetime.now(UTC)
+    identity = source_frame_identity or actor
+    for job in jobs:
+        before = job.rearmed_at
+        job.rearmed_at = rearmed_at
+        session.add(
+            ActivityLog(
+                action=ActivityAction.UPDATE,
+                resource_type="taunt_rearm",
+                resource_id=job.id,
+                details={
+                    "taunt_job_id": str(job.id),
+                    "actor": job.actor,
+                    "world": job.world,
+                    "source_frame_type": source_frame_type,
+                    "source_frame_identity": identity,
+                    "timestamp": rearmed_at.isoformat(),
+                    "before_rearmed_at": before.isoformat() if before is not None else None,
+                    "after_rearmed_at": rearmed_at.isoformat(),
+                },
+            )
+        )
     await session.commit()
 
 
@@ -169,40 +202,21 @@ async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | 
     ``backfill_service.redrive_unfinished``'s shape and reasoning: the terminal
     write is a compare-and-swap, so a redrive racing a live task loses cleanly.
     """
-    result = await session.execute(
-        update(TauntJob)
-        .where(col(TauntJob.status).in_(sorted(UNFINISHED_STATUSES)))
-        .values(status=JobStatus.QUEUED)
-        .returning(TauntJob.id)
-    )
-    job_ids = list(result.scalars().all())
-    await session.commit()
-    for job_id in job_ids:
-        _schedule(job_id, model_client)
-    return len(job_ids)
+    return await job_runner.redrive_unfinished(session, TauntJob, _schedule, model_client)
 
 
 async def drain_jobs() -> None:
     """Wait for every scheduled taunt to finish. For shutdown, and for tests that assert on one."""
-    while _BACKGROUND_JOBS:
-        await asyncio.gather(*tuple(_BACKGROUND_JOBS), return_exceptions=True)
+    await _JOB_RUNNER.drain()
 
 
 def _schedule(job_id: UUID, model_client: ModelClient | None = None) -> None:
-    task = asyncio.create_task(run_taunt_job(job_id, model_client))
-    _BACKGROUND_JOBS.add(task)
-    task.add_done_callback(_BACKGROUND_JOBS.discard)
+    _JOB_RUNNER.schedule(run_taunt_job, job_id, model_client)
 
 
 async def run_taunt_job(job_id: UUID, model_client: ModelClient | None = None) -> None:
     """Drive one job to a terminal status, in a session of its own, swallowing its own failures."""
-    async with db_session.async_session_maker() as session:
-        try:
-            await _work(session, job_id, model_client)
-        except Exception:
-            LOGGER.exception("taunt_job_crashed", extra={**get_logging_context(), "job_id": str(job_id)})
-            with contextlib.suppress(Exception):
-                await session.rollback()
+    await job_runner.run_detached(job_id, model_client, _work, LOGGER, "taunt_job_crashed")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -221,15 +235,11 @@ class _Terminal:
 
 async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None) -> None:
     """Claim one job and drive it to a terminal status, working off locals after the claim."""
-    job: TauntJob | None = await session.get(TauntJob, job_id, with_for_update=True)
-    if job is None or job.status != JobStatus.QUEUED:
+    job = await job_runner.claim_job(session, TauntJob, job_id)
+    if job is None:
         return
-
     world, floor, actor = job.world, job.floor, job.actor
     bravest_actor, bravest_event_id = job.bravest_actor, job.bravest_event_id
-
-    job.status = JobStatus.RUNNING
-    await session.commit()
 
     identity = _taunt_job_context(job_id, world, floor, actor, bravest_actor)
     context = identity | {"attempts": 0}
@@ -326,11 +336,13 @@ def _reason(exc: Exception) -> str:
 
 async def _finish(session: AsyncSession, terminal: _Terminal, context: dict[str, Any]) -> bool:
     """Write one terminal status and log the event naming it; whether this task's claim landed."""
-    if not await _claim_terminal(session, terminal):
-        LOGGER.warning("taunt_job_claim_lost", extra=context)
-        return False
-    LOGGER.info(_TERMINAL_EVENTS[terminal.status], extra=context)
-    return True
+    return await job_runner.finish(
+        session,
+        TauntJob,
+        terminal,
+        context,
+        job_runner.FinishConfig(_TERMINAL_EVENTS, "taunt_job_claim_lost", LOGGER),
+    )
 
 
 _TERMINAL_EVENTS = {
@@ -338,25 +350,6 @@ _TERMINAL_EVENTS = {
     JobStatus.REJECTED: "taunt_job_rejected",
     JobStatus.FAILED: "taunt_job_failed",
 }
-
-
-async def _claim_terminal(session: AsyncSession, terminal: _Terminal) -> bool:
-    """Move the job from ``running`` to a terminal status, if this task still owns the claim."""
-    result = await session.execute(
-        update(TauntJob)
-        .where(col(TauntJob.id) == terminal.job_id, col(TauntJob.status) == JobStatus.RUNNING)
-        .values(
-            status=terminal.status,
-            error=terminal.error,
-            attempts=terminal.attempts,
-            response_json=terminal.response_json,
-            boss_name=terminal.boss_name,
-            boss_archetype=terminal.boss_archetype,
-            text=terminal.text,
-        )
-    )
-    await session.commit()
-    return bool(result.rowcount == 1)
 
 
 def _taunt_is_malformed(raw: str) -> bool:

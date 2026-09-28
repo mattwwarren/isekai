@@ -88,6 +88,15 @@ class _Connection:
         self._world = world
         self.inbound_watermark = 0
         self._meditated: set[tuple[str, int]] = set()
+        self._actors: set[str] = set()
+
+    def declare_actors(self, actors: list[str]) -> None:
+        """Record the actors this socket hosts, as declared by its latest hello."""
+        self._actors = set(actors)
+
+    def observe_actor(self, actor: str) -> None:
+        """Associate a reported actor until hello supplies the client's durable list."""
+        self._actors.add(actor)
 
     def claim_meditation(self, actor: str, floor: int) -> bool:
         """Whether this is the first meditation for ``(actor, floor)`` on this socket.
@@ -167,7 +176,7 @@ class _Connection:
             await self.send("refresh", {"floor": floor})
         for actor in link_service.take_actor_growth():
             await self.send_actor_growth(session, actor, None)
-        for actor in link_service.take_actor_taunt_due():
+        for actor in link_service.take_actor_taunt_due(self._actors):
             await self.send_actor_taunt(session, actor)
 
     async def send_actor_taunt(self, session: AsyncSession, actor: str) -> None:
@@ -305,6 +314,7 @@ async def _dispatch(
 ) -> None:
     """Route one accepted frame. Every branch is a whole exchange, not a step of one."""
     if isinstance(message, EventMessage):
+        connection.observe_actor(message.payload.actor)
         grants = await link_service.ingest_events(session, [message.payload])
         await taunt_service.schedule_taunt_for_besting(session, world, message.payload)
         link_events_total.labels(world=world).inc()
@@ -316,6 +326,7 @@ async def _dispatch(
         return
 
     if isinstance(message, DeathMessage):
+        connection.observe_actor(message.payload.killer)
         # What happened to the job this schedules is `backfill_service`'s own
         # accounting, the same division `invention/service.py` keeps between
         # `enqueue` and `_work`; the frame itself is logged the same way a
@@ -323,8 +334,23 @@ async def _dispatch(
         await backfill_service.schedule_backfill(session, world, message.payload)
         # Scheduled before the re-arm, which names a different body: the
         # killer's taunt fires, and the one who died has its own re-armed.
+        death_replay_key = _replay_key(
+            "death",
+            world,
+            message.payload.actor,
+            message.payload.floor,
+            message.payload.killer,
+            message.payload.t_ms,
+            message.seq,
+            *_epoch_parts(message.payload.epoch),
+        )
         await taunt_service.schedule_taunt_for_death(session, world, message.payload)
-        await taunt_service.rearm_taunt(session, message.payload.actor)
+        await taunt_service.rearm_taunt(
+            session,
+            message.payload.actor,
+            source_frame_type=message.type,
+            source_frame_identity=death_replay_key,
+        )
         await skill_service.apply_player_death(
             session,
             message.payload,
@@ -334,16 +360,7 @@ async def _dispatch(
             # 1 with the game process. The frame's own epoch names that process
             # (#335), so a restarted one's death is never taken for a resend --
             # the same reasoning panel_resolved's own replay_key comment gives.
-            replay_key=_replay_key(
-                "death",
-                world,
-                message.payload.actor,
-                message.payload.floor,
-                message.payload.killer,
-                message.payload.t_ms,
-                message.seq,
-                *_epoch_parts(message.payload.epoch),
-            ),
+            replay_key=death_replay_key,
         )
         fields: dict[str, Any] = {
             "actor": message.payload.actor,
@@ -361,9 +378,13 @@ async def _dispatch(
         # ack; the oracle must too, or a grant dispatched between hellos never
         # leaves `pending` until the connection drops and reopens (Risk-1).
         link_service.apply_ack(message.payload.last_ack)
+        connection.declare_actors(message.payload.actors)
         hello: dict[str, Any] = {"world": world, "last_ack": connection.inbound_watermark}
         # The resend path for a taunt (D-TAUNT), scoped to the bodies this
         # client names; absent rather than empty when none has fired.
+        # Claim a pending live push for this matching connection so the same
+        # row is not sent once in hello and once again in refresh.
+        link_service.take_actor_taunt_due(connection._actors)
         taunts = await taunt_service.stored_taunts(session, message.payload.actors)
         if taunts:
             hello["taunts"] = [taunt.model_dump(mode="json") for taunt in taunts]
@@ -450,7 +471,19 @@ async def _dispatch_report(
         fields = {"actor": message.payload.actor, "deepest_floor": message.payload.deepest_floor}
         if message.payload.epoch is not None:
             fields["epoch"] = message.payload.epoch
-        await taunt_service.rearm_taunt(session, message.payload.actor)
+        await taunt_service.rearm_taunt(
+            session,
+            message.payload.actor,
+            source_frame_type=message.type,
+            source_frame_identity=_replay_key(
+                "returned",
+                world,
+                message.payload.actor,
+                message.payload.deepest_floor,
+                message.seq,
+                *_epoch_parts(message.payload.epoch),
+            ),
+        )
     else:
         event_name = "link_panel_resolved_reported"
         fields = {
