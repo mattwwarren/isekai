@@ -863,11 +863,10 @@ func _event(
 	# The id is the oracle's idempotency key (D-CREDIT), unique across sessions
 	# only while its stamp is: the run clock restarts with every process, and a
 	# player's `actor_id` does not change.
-	# wall-clock: identity, not timing
-	var identity_stamp := Time.get_ticks_msec()
+	var now_tick := Arena.now_tick_of(_actor)
 	return {
-		"id": "%s|%s|%d|%d" % [_actor.actor_id, verb, identity_stamp, _sequence],
-		"t_ms": Arena.now_tick_of(_actor),
+		"id": "%s|%s|%d|%d" % [_actor.actor_id, verb, now_tick, _sequence],
+		"t_ms": now_tick,
 		"actor": _actor.actor_id,
 		"verb": verb,
 		"outcome": outcome,

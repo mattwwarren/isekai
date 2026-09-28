@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from copy import deepcopy
 from datetime import UTC, datetime
 from functools import cache
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -20,15 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
-from isekai_oracle.contract.floor import Floor, Persona
-from isekai_oracle.core.activity_logging import log_activity
+from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout
 from isekai_oracle.floors import events as events_module
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
-from isekai_oracle.models.activity_log import ActivityAction
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 
 LOGGER = logging.getLogger(__name__)
@@ -37,9 +38,10 @@ LOGGER = logging.getLogger(__name__)
 # into that range rather than widened -- a world seed has no need of 64 bits.
 SEED_MASK = 0x7FFFFFFF
 
-# The seconds-valued field `respawn_after_ticks` replaced (RFC 0009 B3). Read only
-# to migrate a document stored before the rename.
+# The seconds-valued field `respawn_after_s` was replaced (RFC 0009 B3). It is
+# read only by the explicit operator migration below.
 LEGACY_RESPAWN_AFTER_S = "respawn_after_s"
+FLOOR_MIGRATION_RESOURCE = "floor_record_migration"
 
 
 @cache
@@ -289,7 +291,7 @@ def _fill_missing_fields(
 
     heal_on_kill_missing = "heal_on_kill" not in document
     stairs_room_missing = "stairs_room" not in document
-    respawn_after_ticks_missing = "respawn_after_ticks" not in document
+    respawn_after_ticks_missing = RESPAWN_AFTER_TICKS_FIELD not in document
     # RFC 0009 B3 renamed the field from seconds to ticks; the old key is not in
     # the contract any more, so a document still carrying it has to lose it.
     legacy_respawn_present = LEGACY_RESPAWN_AFTER_S in document
@@ -330,7 +332,7 @@ def _fill_missing_fields(
         "spawns": spawns,
         "heal_on_kill": document.get("heal_on_kill", curves.heal_on_kill(floor)),
         "stairs_room": stairs_room,
-        "respawn_after_ticks": document.get("respawn_after_ticks", _legacy_respawn_after_ticks(document)),
+        RESPAWN_AFTER_TICKS_FIELD: document.get(RESPAWN_AFTER_TICKS_FIELD, _legacy_respawn_after_ticks(document)),
         "events": floor_events,
     }
     filled.pop(LEGACY_RESPAWN_AFTER_S, None)
@@ -347,50 +349,136 @@ def _legacy_respawn_after_ticks(document: dict[str, Any]) -> int:
 
 
 async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:
-    """Return ``(world, floor)``'s stored document, or ``None`` if it does not exist.
-
-    Never generates and never regenerates. A document written before the
-    contract grew a field is filled in here and persisted once, from the same
-    keyed functions generation would have used -- so the filled values are the
-    ones generation would have produced, and every field already present stays
-    exactly as stored. Rooms and personas a player is standing among therefore
-    never move or reroll, which is the same guarantee ``_cached`` gives against
-    a changed seed.
-    """
+    """Return the stored document without performing migrations or writes."""
     record = await _read_record(session, world, floor)
     if record is None:
         return None
+    return _cached(record, record.seed)
 
-    before_events = {event["id"]: event for event in record.document.get("events", [])}
-    filled, changed, delta = _fill_missing_fields(record.document, record.seed, floor)
-    if changed:
-        record.document = filled
-        session.add(record)
-        after_events = {event["id"]: event for event in filled.get("events", [])}
-        for event_id in delta.get("filled_miniboss_event_ids", []):
-            await log_activity(
-                action=ActivityAction.UPDATE,
-                resource_type="floor_record",
-                resource_id=record.id,
-                details={
-                    "world": world,
-                    "floor": floor,
-                    "seed": record.seed,
-                    "event_id": event_id,
-                    "before": before_events[event_id],
-                    "after": after_events[event_id],
-                    "timestamp": datetime.now(UTC).isoformat(),
-                    "source": "read_floor_backfill",
-                    "initiator": "system",
-                },
-                session=session,
-            )
-        await session.commit()
-        LOGGER.warning(
-            "floor_document_filled",
-            extra={**get_logging_context(), "world": world, "floor": floor, "seed": record.seed, **delta},
+
+async def migrate_floor_document(  # noqa: PLR0913
+    session: AsyncSession,
+    world: str,
+    floor: int,
+    *,
+    dry_run: bool = False,
+    initiator: str = "operator",
+    reason: str = "RFC 0009 B3 floor document migration",
+) -> dict[str, Any] | None:
+    """Migrate one stored floor explicitly, with a durable before/after audit.
+
+    A dry run computes the exact rewrite without taking a lock or writing. A
+    real run records the complete original and rewritten documents in the same
+    transaction as the update, so the audit row is the rollback source.
+    """
+    record = (
+        await _read_record(session, world, floor) if dry_run else await _read_record_for_update(session, world, floor)
+    )
+    if record is None:
+        return None
+
+    before = deepcopy(record.document)
+    after, changed, delta = _fill_missing_fields(before, record.seed, floor)
+    result: dict[str, Any] = {
+        "world": world,
+        "floor": floor,
+        "changed": changed,
+        "before": before,
+        "after": after,
+        "delta": delta,
+    }
+    if dry_run or not changed:
+        return result
+
+    audit = ActivityLog(
+        action=ActivityAction.UPDATE,
+        resource_type=FLOOR_MIGRATION_RESOURCE,
+        resource_id=record.id,
+        details={
+            "world": world,
+            "floor": floor,
+            "before": before,
+            "after": after,
+            "timestamp": datetime.now(UTC).isoformat(),
+            "initiator": initiator,
+            "reason": reason,
+            "delta": delta,
+        },
+    )
+    record.document = after
+    session.add(record)
+    session.add(audit)
+    await session.flush()
+    await session.commit()
+    result["migration_id"] = audit.id
+    LOGGER.warning(
+        "floor_document_migrated",
+        extra={
+            **get_logging_context(),
+            "world": world,
+            "floor": floor,
+            "seed": record.seed,
+            "migration_id": str(audit.id),
+            **delta,
+        },
+    )
+    return result
+
+
+async def rollback_floor_migration(
+    session: AsyncSession,
+    migration_id: UUID,
+    *,
+    initiator: str = "operator",
+    reason: str = "rollback of RFC 0009 B3 floor document migration",
+) -> Floor:
+    """Restore a migrated floor from its durable audit snapshot.
+
+    Rollback refuses to overwrite a subsequent change: the stored document
+    must still equal the audited ``after`` value.
+    """
+    result = await session.execute(
+        select(ActivityLog).where(
+            ActivityLog.id == migration_id,
+            ActivityLog.resource_type == FLOOR_MIGRATION_RESOURCE,
         )
-    return Floor.model_validate(filled)
+    )
+    audit: ActivityLog | None = result.scalar_one_or_none()
+    if audit is None:
+        message = f"floor migration {migration_id} was not found"
+        raise LookupError(message)
+
+    details = audit.details
+    record = await _read_record_for_update(session, str(details["world"]), int(details["floor"]))
+    if record is None:
+        message = f"floor {details['floor']} in world {details['world']} was not found"
+        raise LookupError(message)
+    if record.document != details["after"]:
+        message = "floor document changed after migration; refusing unsafe rollback"
+        raise RuntimeError(message)
+
+    before = deepcopy(record.document)
+    after = deepcopy(details["before"])
+    rollback_audit = ActivityLog(
+        action=ActivityAction.UPDATE,
+        resource_type=FLOOR_MIGRATION_RESOURCE,
+        resource_id=record.id,
+        details={
+            "world": record.world,
+            "floor": record.floor,
+            "before": before,
+            "after": after,
+            "timestamp": datetime.now(UTC).isoformat(),
+            "initiator": initiator,
+            "reason": reason,
+            "rollback_of": str(migration_id),
+        },
+    )
+    record.document = after
+    session.add(record)
+    session.add(rollback_audit)
+    await session.commit()
+    return Floor.model_validate(after)
 
 
 async def apply_backfill(
@@ -407,9 +495,9 @@ async def apply_backfill(
     ``checkpoint``, ``stairs_room``, ``heal_on_kill`` or ``rumors`` ever changes,
     because a player may be standing in those rooms and the rumor pool is a
     floor's own record. A document that predates a contract field first gets the
-    same fill ``read_floor`` applies, from the same keyed functions, so a missing
-    field is added and nothing present moves. ``personas`` and ``spawns`` are the
-    two lists a death legitimately moves.
+    same fill as the explicit migration, from the same keyed functions, so a
+    missing field is added and nothing present moves. ``personas`` and ``spawns``
+    are the two lists a death legitimately moves.
 
     The dead persona is retired in place rather than deleted. A rumor naming
     them still has someone to name, and a game holding the old document does not

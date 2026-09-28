@@ -18,6 +18,7 @@ from isekai_oracle.contract.rumor import Rumor
 PERSONA_NAME_MAX_LEN = 40
 PERSONA_TEXT_MAX_LEN = 400
 EDGE_LEN = 2
+RESPAWN_AFTER_TICKS_FIELD = "respawn_after_ticks"
 
 Edge = Annotated[list[NonEmptyStr], Field(min_length=EDGE_LEN, max_length=EDGE_LEN)]
 

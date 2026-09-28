@@ -259,7 +259,7 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 		"checkpoint": checkpoint_room,
 		"heal_on_kill": heal_on_kill(floor),
 		"stairs_room": stairs_room,
-		"respawn_after_ticks": RESPAWN_AFTER_TICKS,
+		ContractLoader.FLOOR_RESPAWN_AFTER_TICKS: RESPAWN_AFTER_TICKS,
 		"events": event_result,
 	}
 	# Off the cadence the key is absent rather than empty: a floor without a

@@ -270,7 +270,8 @@ func _commit_action(body: Actor, not_before: int = 0) -> void:
 ## entering a fight gets (`_enter_clock`). `Arena.on_turn_consumed` is the only
 ## caller, and only on the authority.
 func advance_out_of_fight(body: Actor) -> void:
-	_commit_action(body, current_tick)
+	var acted_at := _clock.advance(body, current_tick + TimelineClock.interval(body))
+	current_tick = maxi(current_tick, acted_at)
 
 
 ## Drops `player` from wherever it stands in the queue (D-ORDER). See
