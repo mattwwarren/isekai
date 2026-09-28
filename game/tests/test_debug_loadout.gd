@@ -17,7 +17,7 @@ func test_max_stats_makes_every_verb_free_and_ready() -> void:
 	for verb in player.verb_controller.verb_params.verbs():
 		var spec: VerbSpec = player.verb_controller.verb_params.get_spec(verb)
 		assert_float(spec.cost).is_equal(0.0)
-		assert_int(spec.cooldown_ms).is_equal(0)
+		assert_int(spec.cooldown_turns).is_equal(0)
 	assert_float(player.verb_controller.verb_params.strike.power).is_equal(
 		DebugLoadout.MAX_RESOURCE
 	)
@@ -30,9 +30,8 @@ func test_named_dimensions_do_not_require_the_whole_chaos_loadout() -> void:
 
 	DebugLoadout.apply(player, ["dodge", "speed"])
 	assert_float(player.verb_controller.verb_params.dodge.cost).is_equal(0.0)
-	assert_int(player.verb_controller.verb_params.dodge.window_ms).is_equal(
-		DebugLoadout.MAX_WINDOW_MS
-	)
+	assert_int(player.verb_controller.verb_params.dodge.cooldown_turns).is_equal(0)
+	assert_float(player.verb_controller.verb_params.dodge.range).is_equal(DebugLoadout.MAX_REACH_PX)
 	assert_float(player.movement_component.movement_params.sprint_max_speed).is_equal(
 		DebugLoadout.MAX_SPEED_PX_S
 	)

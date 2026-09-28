@@ -11,9 +11,6 @@ extends GdUnitTestSuite
 
 const _STRIKE_SHAPE := "sweep"
 const _SLACK_MS := 60
-## Long enough that the i-frame is still open when the swing resolves, so the
-## whiff under test is a dodged swing rather than a race with the clock.
-const _IFRAME_MS := 2000
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -56,11 +53,11 @@ func test_a_landed_strike_spawns_a_red_tinted_arc_for_the_window() -> void:
 		self, arc.color, params.strike_arc_landed_color, "a landed swing's arc reads red"
 	)
 
-	await _wait_ms(_window_ms() + _SLACK_MS)
+	await _wait_ms(_duration_ms() + _SLACK_MS)
 
 	(
 		assert_object(_telegraph().active_strike_arc())
-		. override_failure_message("the arc lives for the strike's own window_ms, not longer")
+		. override_failure_message("the arc lives for its own duration, not longer")
 		. is_null()
 	)
 
@@ -70,7 +67,7 @@ func test_a_whiffed_strike_spawns_a_white_arc() -> void:
 	# Dodged, not out of range: the gate still passes, so `_swing()` runs and
 	# fails on the i-frame check — which is the only way to reach a post-gate
 	# strike failure from a test.
-	_enemy.open_iframes(_IFRAME_MS)
+	_enemy.open_iframes()
 	var before_hp := _enemy.hp
 	_strike()
 	(
@@ -178,8 +175,8 @@ func _telegraph() -> VerbTelegraphComponent:
 	return _player.verb_telegraph_component
 
 
-func _window_ms() -> int:
-	return _player.verb_controller.verb_params.strike.window_ms
+func _duration_ms() -> int:
+	return _player.feedback_params.strike_arc_duration_ms
 
 
 ## Counted off the component's own children rather than through

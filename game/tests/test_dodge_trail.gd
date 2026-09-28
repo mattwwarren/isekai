@@ -2,8 +2,8 @@ extends GdUnitTestSuite
 
 # A dodge that reads as a teleport is a dodge nobody can learn to time. The
 # trail is three afterimages spaced across the roll, each fading on its own
-# clock, so the i-frame window has a shape on screen instead of only in
-# `GuardedBody.iframe_until_ms`.
+# clock, so the dodge has a shape on screen instead of only in
+# `GuardedBody.is_iframe_active()`.
 #
 # The channels are asserted apart here as well as together: a dodge must never
 # draw a strike arc and a strike must never leave an afterimage, which is the

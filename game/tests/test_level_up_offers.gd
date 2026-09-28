@@ -223,6 +223,33 @@ func test_offline_shows_canned_upgrades() -> void:
 	)
 
 
+## D-WINDOW left Quickstep nothing to widen, so it shortens what dodge and parry
+## make the body wait instead: one turn off each cooldown per level.
+func test_quickstep_takes_a_turn_off_dodge_and_parry_cooldowns() -> void:
+	var player := _add_player("player:quickstep")
+	var params := player.verb_controller.verb_params
+	assert_int(params.dodge.cooldown_turns).is_equal(1)
+	assert_int(params.parry.cooldown_turns).is_equal(1)
+
+	_arena.run_state.upgrade_levels["quickstep"] = 1
+	_arena.run_state.apply_to_player(player)
+
+	assert_int(params.dodge.cooldown_turns).is_equal(0)
+	assert_int(params.parry.cooldown_turns).is_equal(0)
+
+
+## A cooldown cannot run below zero turns, however many levels are stacked.
+func test_quickstep_floors_the_cooldowns_at_zero() -> void:
+	var player := _add_player("player:quickstep-floor")
+	var params := player.verb_controller.verb_params
+
+	_arena.run_state.upgrade_levels["quickstep"] = RunState.MAX_UPGRADE_LEVEL
+	_arena.run_state.apply_to_player(player)
+
+	assert_int(params.dodge.cooldown_turns).is_equal(0)
+	assert_int(params.parry.cooldown_turns).is_equal(0)
+
+
 func test_level_up_heals_to_max() -> void:
 	_connect()
 	var player := _add_player("player:heal")

@@ -41,10 +41,9 @@ extends Resource
 ## alone. Tune at hardening.
 @export var gain_per_damage_pct: float = 0.2
 
-## Woozy: the acting verb's own `cooldown_ms` is multiplied by this for the
-## attempt woozy fires on, and — for `dodge` alone — that same attempt's
-## `window_ms` is *divided* by it, shrinking the i-frame window. Multiplicative,
-## not additive. Tune at hardening.
+## Woozy: the acting verb's own `cooldown_turns` is multiplied by this for the
+## attempt woozy fires on, rounded up (D-COOLDOWN). Multiplicative, not
+## additive. Tune at hardening.
 @export var woozy_cooldown_multiplier: float = 1.5
 
 ## Steeper odds: what fires subtracts from this attempt's red chance, floored so

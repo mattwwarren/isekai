@@ -696,7 +696,6 @@ func _submit_turn_action(action: String) -> void:
 	if not _can_choose_turn_action() or player == null:
 		return
 	if action == "dodge":
-		player.open_iframes(player.verb_controller.modified_spec("dodge").window_ms)
 		player.last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	_social_menu_open = false
 	_set_turn_feedback(String(BUTTON_LABELS.get(action, action)).to_upper())

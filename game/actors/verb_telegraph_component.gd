@@ -187,7 +187,7 @@ func _spawn_strike_arc() -> void:
 		params.strike_arc_landed_color if _actor.last_strike_landed else params.strike_arc_color
 	)
 	arc.color = Color(base, params.strike_arc_alpha)
-	arc.duration_ms = _actor.verb_controller.modified_spec("strike").window_ms
+	arc.duration_ms = params.strike_arc_duration_ms
 	add_child(arc)
 	_strike_arc = arc
 
@@ -202,12 +202,7 @@ func _spawn_social_ring() -> void:
 	ring.collapsing = _actor.last_social_outcome == "success"
 	ring.from = _actor.last_social_from_position
 	ring.owner_actor = _actor
-	# Off the verb's own spec, not a field of its own: the ring lasts exactly as
-	# long as the verb does, so retuning the balance moves the visual with it —
-	# and reading the *modified* spec means a trained verb's longer ring is drawn
-	# the same on every peer (D-VERBMOD).
-	var spec := _actor.verb_controller.modified_spec(ring.verb)
-	ring.duration_ms = 0 if spec == null else spec.window_ms
+	ring.duration_ms = params.social_ring_duration_ms(ring.verb)
 	add_child(ring)
 	_social_ring = ring
 

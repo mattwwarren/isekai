@@ -6,105 +6,92 @@
 [sub_resource type="Resource" id="VerbSpec_dodge"]
 script = ExtResource("2_verb_spec")
 cost = 22.0
-window_ms = 260
 range = 140.0
-cooldown_ms = 350
+cooldown_turns = 1
 power = 0.0
 
 [sub_resource type="Resource" id="VerbSpec_strike"]
 script = ExtResource("2_verb_spec")
 cost = 15.0
-window_ms = 120
 range = 64.0
-cooldown_ms = 420
+cooldown_turns = 1
 power = 12.0
 
 [sub_resource type="Resource" id="VerbSpec_block"]
 script = ExtResource("2_verb_spec")
 cost = 6.0
-window_ms = 0
 range = 0.0
-cooldown_ms = 0
+cooldown_turns = 0
 power = 0.7
 
 [sub_resource type="Resource" id="VerbSpec_parry"]
 script = ExtResource("2_verb_spec")
 cost = 10.0
-window_ms = 140
 range = 0.0
-cooldown_ms = 600
+cooldown_turns = 1
 power = 0.0
 
 [sub_resource type="Resource" id="VerbSpec_sprint"]
 script = ExtResource("2_verb_spec")
 cost = 4.0
-window_ms = 0
 range = 0.0
-cooldown_ms = 0
+cooldown_turns = 0
 power = 0.0
 
 [sub_resource type="Resource" id="VerbSpec_jump"]
 script = ExtResource("2_verb_spec")
 cost = 12.0
-window_ms = 380
 range = 90.0
-cooldown_ms = 150
+cooldown_turns = 1
 power = 0.0
 
 [sub_resource type="Resource" id="VerbSpec_crouch"]
 script = ExtResource("2_verb_spec")
 cost = 0.0
-window_ms = 0
 range = 0.0
-cooldown_ms = 0
+cooldown_turns = 0
 power = 0.0
 
 [sub_resource type="Resource" id="VerbSpec_sneak"]
 script = ExtResource("2_verb_spec")
 cost = 0.0
-window_ms = 0
 range = 0.0
-cooldown_ms = 0
+cooldown_turns = 0
 power = 0.0
 
 [sub_resource type="Resource" id="VerbSpec_observe"]
 script = ExtResource("2_verb_spec")
 cost = 3.0
-window_ms = 300
 range = 260.0
-cooldown_ms = 800
+cooldown_turns = 2
 power = 0.0
 
 [sub_resource type="Resource" id="VerbSpec_persuade"]
 script = ExtResource("2_verb_spec")
 cost = 18.0
-window_ms = 500
 range = 200.0
-cooldown_ms = 1400
+cooldown_turns = 2
 power = 10.0
 
 [sub_resource type="Resource" id="VerbSpec_intimidate"]
 script = ExtResource("2_verb_spec")
 cost = 20.0
-window_ms = 400
 range = 220.0
-cooldown_ms = 1400
+cooldown_turns = 2
 power = 14.0
 
 [sub_resource type="Resource" id="VerbSpec_deceive"]
 script = ExtResource("2_verb_spec")
 cost = 16.0
-window_ms = 600
 range = 200.0
-cooldown_ms = 1800
+cooldown_turns = 3
 power = 12.0
 
 [sub_resource type="Resource" id="VerbSpec_soothe"]
 script = ExtResource("2_verb_spec")
 cost = 14.0
-window_ms = 700
 range = 180.0
-cooldown_ms = 1600
+cooldown_turns = 3
 power = 8.0
 
 [resource]

@@ -35,6 +35,13 @@ func after_test() -> void:
 ##
 ## The two hostiles carry distinct archetypes so D-GROUP can never fold them into
 ## one horde: this pins two individual actions, not a group of two.
+##
+## Beats three and four moved with D-WINDOW (RFC 0009 B2). The capture read the
+## beat-two dodge's 260 ms wall-clock window as still open two decisions later,
+## because the whole script runs inside one frame; no player who pauses to pick a
+## verb ever saw that. The dodge now answers its own beat only, so beat three's
+## strikes land, and beat four's fresh block parries both blows — what a block
+## answering a telegraphed attack yields in turn-based play.
 func test_uniform_speed_resolves_the_pre_clock_event_sequence() -> void:
 	var left := _add_enemy(_arena, "enemy:left", Vector2(-40.0, 0.0))
 	left.archetype = "husk"
@@ -57,8 +64,14 @@ func test_uniform_speed_resolves_the_pre_clock_event_sequence() -> void:
 	var expected := [
 		[["observe", "success"], ["strike", "success"], ["strike", "success"]],
 		[["dodge", "success"], ["strike", "fail"], ["strike", "fail"]],
-		[["strike", "success"], ["strike", "fail"], ["strike", "fail"]],
-		[["block", "success"], ["strike", "fail"], ["strike", "fail"]],
+		[["strike", "success"], ["strike", "success"], ["strike", "success"]],
+		[
+			["block", "success"],
+			["parry", "success"],
+			["strike", "fail"],
+			["parry", "success"],
+			["strike", "fail"],
+		],
 	]
 	assert_int(beats.size()).is_equal(expected.size())
 	for beat: int in beats.size():
@@ -68,7 +81,8 @@ func test_uniform_speed_resolves_the_pre_clock_event_sequence() -> void:
 		for event: Array in events:
 			shape.append([event[1], event[2]])
 		for event: Array in events.slice(1):
-			hostiles.append(event[0])
+			if event[0] != _player.actor_id:
+				hostiles.append(event[0])
 		hostiles.sort()
 		assert_array(shape).override_failure_message("beat %d: %s" % [beat + 1, events]).is_equal(
 			expected[beat]
@@ -339,6 +353,41 @@ func test_turns_taken_counts_each_bodys_own_advances() -> void:
 
 	assert_int(_player.turns_taken).is_equal(3)
 	assert_int(enemy.turns_taken).is_equal(3)
+
+
+## RFC 0009 B2's second acceptance (D-COOLDOWN): a cooldown counts the body's own
+## turns, so a body at speed 2.0 gets its strike back in half the field ticks of
+## one at 1.0. Each beat is one player interval (700 ticks); at two turns of
+## cooldown the fast body lands once every beat and the slow one every other.
+func test_a_body_at_speed_two_gets_its_strike_back_in_half_the_field_ticks() -> void:
+	var fast := _add_enemy(_arena, "enemy:fast", Vector2(40.0, 0.0))
+	fast.speed = 2.0
+	var slow := _add_enemy(_arena, "enemy:slow", Vector2(-40.0, 0.0))
+	for body: EnemySquare in [fast, slow]:
+		body.verb_controller.verb_params.strike.cooldown_turns = 2
+	var turns := _arena.turn_controller
+	turns.begin_battle(_player)
+
+	var landed := {fast.actor_id: [], slow.actor_id: []}
+	for _beat: int in 4:
+		_player.verb_controller.resolve("observe", {"target": slow})
+		for event: Array in _take_events():
+			if landed.has(event[0]) and event[1] == "strike":
+				(landed[event[0]] as Array).append(event[2])
+
+	(
+		assert_array(landed[fast.actor_id])
+		. override_failure_message("speed 2.0 at two turns: ready again every 700 ticks")
+		. is_equal(["success", "fail", "success", "fail", "success", "fail", "success", "fail"])
+	)
+	(
+		assert_array(landed[slow.actor_id])
+		. override_failure_message("speed 1.0 at two turns: ready again every 1400 ticks")
+		. is_equal(["success", "fail", "success", "fail"])
+	)
+	# Two own turns between landed strikes, in field ticks.
+	assert_int(2 * TimelineClock.interval(fast)).is_equal(700)
+	assert_int(2 * TimelineClock.interval(slow)).is_equal(1400)
 
 
 func _add_wall(at: Vector2) -> StaticBody2D:
