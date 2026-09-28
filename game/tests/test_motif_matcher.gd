@@ -94,7 +94,9 @@ func test_frequency_motif_counts_only_the_newest_events_body() -> void:
 func test_frequency_motif_span_ignores_the_clock() -> void:
 	var window := []
 	for turn in 3:
-		window.append(_event("dodge", turn, {"t_ticks": turn * 4 * TimelineClock.BASE_INTERVAL_TICKS}))
+		window.append(
+			_event("dodge", turn, {"t_ticks": turn * 4 * TimelineClock.BASE_INTERVAL_TICKS})
+		)
 
 	assert_array(MotifMatcher.evaluate(TestSupport.make_motif(), window)).has_size(3)
 

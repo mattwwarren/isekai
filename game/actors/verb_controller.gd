@@ -31,7 +31,10 @@ static var _fallback_epoch := LinkBuffer.new().epoch()
 @export var verb_params: VerbParams = preload("res://resources/defaults/verb_params.tres")
 @export var social_params: SocialParams = preload("res://resources/defaults/social_params.tres")
 
-var last_verb_at_ms := 0
+## The run-clock tick of this body's last resolution, or -1 before its first —
+## what `ms_since_last_verb` is measured against (D-WALL). The contract field
+## keeps its name; its value is clock ticks, one per nominal millisecond.
+var last_verb_at_tick := -1
 
 ## The oracle's per-verb offsets for this body (D-VERBMOD): `{verb: {column:
 ## delta}}`, absolute and additive, already clamped on the oracle. Written by
@@ -510,7 +513,7 @@ func build_ctx(target: Actor) -> Dictionary:
 		"target_will_pct": null if target == null else target.will_percent(),
 		"distance": 0.0 if target == null else _actor.edge_distance_to(target),
 		"enemies_in_range": _hostiles_in_range(),
-		"ms_since_last_verb": _gap_ms(),
+		"ms_since_last_verb": _gap_ticks(),
 		"last_verbs": _history.duplicate(),
 		"telegraph_tier": _incoming_telegraph_tier(),
 		"floor": _floor_index(),
@@ -884,7 +887,8 @@ func _event(
 	var now_tick := Arena.now_tick_of(_actor)
 	return {
 		"id": "%s|%s|%s|%d|%d" % [run_epoch, _actor.actor_id, verb, now_tick, _sequence],
-		"t_ms": now_tick,
+		"t_ticks": now_tick,
+		"actor_turn": _actor.turns_taken,
 		"actor": _actor.actor_id,
 		"verb": verb,
 		"outcome": outcome,
@@ -898,15 +902,13 @@ func _event(
 func _record(verb: String) -> void:
 	_history.push_front(verb)
 	_history.resize(HISTORY_LEN)
-	# wall-clock: contract field (ms_since_last_verb), deferred with max_gap_ms/span_ms
-	last_verb_at_ms = Time.get_ticks_msec()
+	last_verb_at_tick = Arena.now_tick_of(_actor)
 
 
-func _gap_ms() -> int:
-	if last_verb_at_ms == 0:
+func _gap_ticks() -> int:
+	if last_verb_at_tick < 0:
 		return 0
-	# wall-clock: contract field (ms_since_last_verb), deferred with max_gap_ms/span_ms
-	return maxi(0, Time.get_ticks_msec() - last_verb_at_ms)
+	return maxi(0, Arena.now_tick_of(_actor) - last_verb_at_tick)
 
 
 ## Reach for spotting `observed`: sneak and crouch are the observed actor's own

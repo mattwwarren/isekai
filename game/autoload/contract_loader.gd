@@ -328,13 +328,15 @@ func _strip_underscore_keys(value: Variant) -> Variant:
 
 
 func _validate_event(doc: Variant, where: String, errors: Array) -> void:
-	var required := ["id", "t_ms", "actor", "verb", "outcome", "target", "observers", "ctx"]
-	# `skills_fired` is optional rather than required so every Event written
-	# before #75 stays valid — the same reason `ctx.social_break` is.
-	if not ContractChecks.shape(doc, required, ["skills_fired"], where, errors):
+	var required := ["id", "t_ticks", "actor", "verb", "outcome", "target", "observers", "ctx"]
+	# `skills_fired` and `actor_turn` are optional rather than required so every
+	# Event written before #75 and #431 stays valid — the same reason
+	# `ctx.social_break` is.
+	if not ContractChecks.shape(doc, required, ["skills_fired", "actor_turn"], where, errors):
 		return
 	ContractChecks.non_empty_string(doc, "id", where, errors)
-	ContractChecks.integer(doc, "t_ms", 0.0, where, errors)
+	ContractChecks.integer(doc, "t_ticks", 0.0, where, errors)
+	ContractChecks.integer(doc, "actor_turn", 0.0, where, errors)
 	ContractChecks.non_empty_string(doc, "actor", where, errors)
 	ContractChecks.enum_value(doc, "verb", _verbs, where, errors)
 	ContractChecks.enum_value(doc, "outcome", _outcomes, where, errors)
@@ -444,12 +446,12 @@ func _validate_motif(doc: Variant, where: String, errors: Array) -> void:
 func _validate_step_pattern(
 	pattern: Variant, where: String, step_optional: Array, same_target: bool, errors: Array
 ) -> void:
-	var required := ["steps", "max_gap_ms"]
+	var required := ["steps", "max_gap_turns"]
 	if same_target:
 		required.append("same_target")
 	if not ContractChecks.shape(pattern, required, [], where, errors):
 		return
-	ContractChecks.integer(pattern, "max_gap_ms", 0.0, where, errors)
+	ContractChecks.integer(pattern, "max_gap_turns", 0.0, where, errors)
 	if same_target and pattern.has("same_target"):
 		if typeof(pattern["same_target"]) != TYPE_BOOL:
 			errors.append("%s.same_target: expected a boolean" % where)
@@ -477,11 +479,11 @@ func _validate_context_pattern(pattern: Variant, where: String, errors: Array) -
 
 
 func _validate_frequency_pattern(pattern: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(pattern, ["verb", "count", "span_ms"], [], where, errors):
+	if not ContractChecks.shape(pattern, ["verb", "count", "span_turns"], [], where, errors):
 		return
 	ContractChecks.enum_value(pattern, "verb", _verbs, where, errors)
 	ContractChecks.integer(pattern, "count", 1.0, where, errors)
-	ContractChecks.integer(pattern, "span_ms", 0.0, where, errors)
+	ContractChecks.integer(pattern, "span_turns", 0.0, where, errors)
 
 
 func _validate_optional_condition(

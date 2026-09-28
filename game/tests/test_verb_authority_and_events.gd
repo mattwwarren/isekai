@@ -351,6 +351,7 @@ func test_ms_since_last_verb_is_zero_on_a_bodys_first_resolution() -> void:
 ## (`Actor.turns_taken`), which is what a motif's gap and span count. In a fight
 ## each decision spends one of the body's turns, so two in a row are one apart.
 func test_actor_turn_advances_by_one_across_consecutive_decisions() -> void:
+	_arena.turn_controller.enabled = true
 	_arena.turn_controller.begin_battle(_player)
 	var first: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})
 	var second: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})

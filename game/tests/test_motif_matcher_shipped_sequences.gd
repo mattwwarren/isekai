@@ -27,14 +27,17 @@ func after_test() -> void:
 
 func _act(speed: float, turn: int, verb: String) -> Dictionary:
 	var interval := roundi(float(TimelineClock.BASE_INTERVAL_TICKS) / speed)
-	return TestSupport.make_event(
-		{
-			"id": "%s-%d" % [verb, turn],
-			"verb": verb,
-			"t_ticks": turn * interval,
-			"actor_turn": turn,
-			"target": "enemy:one",
-		}
+	return (
+		TestSupport
+		. make_event(
+			{
+				"id": "%s-%d" % [verb, turn],
+				"verb": verb,
+				"t_ticks": turn * interval,
+				"actor_turn": turn,
+				"target": "enemy:one",
+			}
+		)
 	)
 
 

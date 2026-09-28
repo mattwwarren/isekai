@@ -15,6 +15,13 @@ extends RefCounted
 ## qualifying occurrence and one stream can never credit two overlapping hits
 ## that share a step.
 ##
+## Gaps and spans count the acting body's own turns (`actor_turn`), never the
+## clock (D-WALL). A turn count means something only within one body, so a
+## match is made of the newest event's own actor's events and any other body's
+## are passed over — the oracle's windows fold in watched events (D-NPC), and
+## this port keeps the same rule even though the authority's windows are one
+## actor's own.
+##
 ## Purely functional, like `Attack`: no state, no signals, nothing persisted.
 
 
@@ -88,7 +95,7 @@ static func _evaluate_leaf(leaf: Dictionary, ctx: Dictionary) -> bool:
 
 ## N uses of one verb inside a span, ending on the newest event. The span is
 ## measured back from the newest event rather than across the whole window,
-## which is why three dodges spread wider than `span_ms` do not fire.
+## which is why three dodges spread wider than `span_turns` do not fire.
 static func _evaluate_frequency(pattern: Dictionary, window: Array) -> Array:
 	if window.is_empty():
 		return []
@@ -96,13 +103,14 @@ static func _evaluate_frequency(pattern: Dictionary, window: Array) -> Array:
 	var verb := str(pattern.get("verb", ""))
 	if str(newest.get("verb", "")) != verb:
 		return []
-	var span_ms := int(pattern.get("span_ms", 0))
+	var span_turns := int(pattern.get("span_turns", 0))
 	var count := int(pattern.get("count", 0))
 	var within: Array = []
 	for entry: Dictionary in window:
 		if (
-			str(entry.get("verb", "")) == verb
-			and int(newest["t_ms"]) - int(entry["t_ms"]) <= span_ms
+			_same_body(entry, newest)
+			and str(entry.get("verb", "")) == verb
+			and _turn(newest) - _turn(entry) <= span_turns
 		):
 			within.append(entry)
 	if within.size() < count:
@@ -128,7 +136,17 @@ static func _steps(pattern: Dictionary) -> Array:
 
 
 static func _gap(pattern: Dictionary) -> int:
-	return int(pattern.get("max_gap_ms", 0))
+	return int(pattern.get("max_gap_turns", 0))
+
+
+## An event written before `actor_turn` existed reads as turn 0, as the oracle's
+## defaulted field does.
+static func _turn(event: Dictionary) -> int:
+	return int(event.get("actor_turn", 0))
+
+
+static func _same_body(event: Dictionary, other: Dictionary) -> bool:
+	return str(event.get("actor", "")) == str(other.get("actor", ""))
 
 
 ## The backwards walk both the sequence and social kinds share. `same_target`
@@ -136,7 +154,7 @@ static func _gap(pattern: Dictionary) -> int:
 ## "read someone, then lean on that same someone" a different motif from
 ## "read someone, then lean on anyone".
 static func _match_backwards(
-	window: Array, steps: Array, max_gap_ms: int, same_target: bool
+	window: Array, steps: Array, max_gap_turns: int, same_target: bool
 ) -> Array:
 	if window.is_empty() or steps.is_empty() or not _matches(steps[-1], window[-1]):
 		return []
@@ -145,7 +163,7 @@ static func _match_backwards(
 	var cursor := window.size() - 1
 	for index in range(steps.size() - 2, -1, -1):
 		var found := _previous_match(
-			window, cursor, steps[index], max_gap_ms, same_target, required_target
+			window, cursor, steps[index], max_gap_turns, same_target, required_target
 		)
 		if found < 0:
 			return []
@@ -157,19 +175,21 @@ static func _match_backwards(
 
 ## The index of the newest earlier event satisfying `step`, or -1. The gap is
 ## measured against the step that already bound, not against the newest event in
-## the window, so `max_gap_ms` is a per-hop budget rather than a total.
+## the window, so `max_gap_turns` is a per-hop budget rather than a total.
 static func _previous_match(
 	window: Array,
 	cursor: int,
 	step: Dictionary,
-	max_gap_ms: int,
+	max_gap_turns: int,
 	same_target: bool,
 	required_target: Variant
 ) -> int:
 	var later: Dictionary = window[cursor]
 	for index in range(cursor - 1, -1, -1):
 		var candidate: Dictionary = window[index]
-		if int(later["t_ms"]) - int(candidate["t_ms"]) > max_gap_ms:
+		if not _same_body(candidate, later):
+			continue
+		if _turn(later) - _turn(candidate) > max_gap_turns:
 			return -1
 		if not _matches(step, candidate):
 			continue
