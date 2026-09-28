@@ -8,7 +8,8 @@ extends Node
 
 signal phase_changed(phase: Phase, turn_number: int)
 ## Presentation-only beat playback. Resolution remains synchronous and seeded;
-## local screen surfaces use this duration to pace their beat presentation.
+## local screen surfaces use this duration to pace their beat presentation. The
+## authority broadcasts it through `_broadcast_beat_playback` below.
 signal beat_playback_started(duration_ms: int, turn_number: int)
 
 enum Phase { PLAYER, ENEMY }
@@ -351,7 +352,11 @@ func _sync_turn_player() -> void:
 ## `_finish_player_move` can run `Arena.on_turn_consumed` at its existing point
 ## in the sequence; each caller finishes with the same three-line tail.
 func _consume_turn(player: PlayerActor) -> PlayerActor:
-	beat_playback_started.emit(beat_playback_duration_ms(player), turn_index)
+	var duration_ms := beat_playback_duration_ms(player)
+	if multiplayer.has_multiplayer_peer():
+		_broadcast_beat_playback.rpc(duration_ms, turn_index)
+	else:
+		_broadcast_beat_playback(duration_ms, turn_index)
 	phase = Phase.ENEMY
 	phase_changed.emit(phase, turn_index)
 	# The decision resolves first; the hostiles it answers land after it (D-CLOCK).
@@ -363,6 +368,13 @@ func _consume_turn(player: PlayerActor) -> PlayerActor:
 		return null
 	turn_index += 1
 	return _turn_queue[0]
+
+
+## D-PACE is presentation state, but it is still authority-owned: every local
+## turn strip must start the same beat interval as the authority computed.
+@rpc("authority", "call_local", "reliable")
+func _broadcast_beat_playback(duration_ms: int, beat_turn: int) -> void:
+	beat_playback_started.emit(duration_ms, beat_turn)
 
 
 ## Pops the player who just decided off the front and re-appends it at the back
