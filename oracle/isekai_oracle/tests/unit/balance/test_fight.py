@@ -70,17 +70,17 @@ def test_dodge_avoid_chance(window_ms: float, telegraph_ms: float, expected: flo
 
 
 @pytest.mark.parametrize(
-    ("cooldown_ms", "expected"),
+    ("cooldown_turns", "expected"),
     [
-        (420.0, 0.75),
-        (840.0, 0.375),
-        (210.0, fight.PROBABILITY_CEIL),
+        (1.0, 0.75),
+        (2.0, 0.375),
+        (0.5, fight.PROBABILITY_CEIL),
         (0.0, fight.PROBABILITY_CEIL),
-        (100_000.0, fight.PROBABILITY_FLOOR),
+        (250.0, fight.PROBABILITY_FLOOR),
     ],
 )
-def test_strike_hit_chance_rises_as_recovery_shortens(cooldown_ms: float, expected: float) -> None:
-    assert fight.strike_hit_chance(cooldown_ms) == pytest.approx(expected)
+def test_strike_hit_chance_rises_as_recovery_shortens(cooldown_turns: float, expected: float) -> None:
+    assert fight.strike_hit_chance(cooldown_turns) == pytest.approx(expected)
 
 
 def test_dodge_avoid_chance_rises_with_the_window_and_falls_with_the_tier() -> None:

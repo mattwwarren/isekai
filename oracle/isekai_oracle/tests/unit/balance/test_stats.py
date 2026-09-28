@@ -12,6 +12,7 @@ from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_conv
 def test_base_block_mirrors_the_game_defaults() -> None:
     assert stats._DODGE_WINDOW_MS == 260.0
     assert stats.PLAYER_STATS["verb.strike.power"] == 12.0
+    assert stats.PLAYER_STATS["verb.strike.cooldown_turns"] == 1.0
     assert stats.PLAYER_STATS["verb.persuade.power"] == 10.0
     assert stats.PLAYER_STATS["verb.intimidate.power"] == 14.0
     assert stats.PLAYER_STATS["resource.mana.max"] == 100.0
