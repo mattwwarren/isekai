@@ -30,7 +30,6 @@ from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
-from isekai_oracle.contract.floor import FloorEvent
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
@@ -55,7 +54,6 @@ from isekai_oracle.services import (
     skill_service,
     stream_service,
     taunt_service,
-    teaching_service,
 )
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
@@ -727,23 +725,16 @@ class TestDeathFrame:
         assert job.teacher_text is None
 
     @pytest.mark.usefixtures("parked_invention_jobs")
-    async def test_a_later_miniboss_death_frame_enqueues_a_chorus_reward(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    async def test_a_later_miniboss_death_frame_enqueues_no_chorus_reward(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
     ) -> None:
-        document = await floor_with_bravest(session, settings.world_id)
-
-        async def named_bravest(*_args: object) -> FloorEvent:
-            return document.events[0]
-
-        monkeypatch.setattr(teaching_service, "_bravest", named_bravest)
+        await floor_with_bravest(session, settings.world_id)
         async with open_link() as socket:
             assert await socket.accepted()
             await socket.send(self._death_frame(1, BRAVEST_ACTOR, floor=15, killer="player:reward-later"))
             assert (await socket.receive_json())["type"] == "ack"
 
-        [job] = await _taught_jobs(session, "player:reward-later")
-        assert job.motif_id == document.events[0].motif_id
-        assert job.teacher_persona_id == "chorus:hesk"
+        assert await _taught_jobs(session, "player:reward-later") == []
 
     @pytest.mark.usefixtures("parked_invention_jobs")
     async def test_a_second_miniboss_death_for_the_same_bravest_enqueues_nothing(
