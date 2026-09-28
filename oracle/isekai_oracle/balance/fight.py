@@ -46,8 +46,11 @@ See ``stats.ENEMY_BASE_POWER`` for the full rationale and the measured
 TELEGRAPH_REFERENCE_MS = 900.0
 """Tier 0's tell. A dodge's chance is expressed relative to the most readable enemy."""
 
-STRIKE_COOLDOWN_REFERENCE_MS = 420.0
-"""The game's default strike recovery, at which the base hit chance holds exactly."""
+STRIKE_COOLDOWN_REFERENCE_TURNS = 1.0
+"""The game's default strike recovery, at which the base hit chance holds exactly.
+
+D-COOLDOWN converts a duration to turns at 700 ms/turn, rounding up: the game's
+420 ms default strike recovery lands on 1 turn, which is this reference."""
 
 STRIKE_BASE_HIT = 0.75
 PROBABILITY_FLOOR = 0.05
@@ -174,7 +177,7 @@ def dodge_avoid_chance(window_ms: float, telegraph_ms: float) -> float:
     return _clamped(raw)
 
 
-def strike_hit_chance(cooldown_ms: float) -> float:
+def strike_hit_chance(cooldown_turns: float) -> float:
     """How reliably a swing connects: the player's own recovery, not the enemy's tell.
 
     Keeping the tier out of this is deliberate. When the telegraph drove both the
@@ -185,9 +188,9 @@ def strike_hit_chance(cooldown_ms: float) -> float:
     ``DODGE_WINDOW_REFERENCE_MS`` above -- see that constant's docstring for
     the measured win rates and seed this formula was tuned against.
     """
-    if cooldown_ms <= 0.0:
+    if cooldown_turns <= 0.0:
         return PROBABILITY_CEIL
-    return _clamped(STRIKE_BASE_HIT * (STRIKE_COOLDOWN_REFERENCE_MS / cooldown_ms))
+    return _clamped(STRIKE_BASE_HIT * (STRIKE_COOLDOWN_REFERENCE_TURNS / cooldown_turns))
 
 
 def social_will_damage(verb: Verb, power: float) -> float:
