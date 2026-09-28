@@ -603,9 +603,7 @@ func test_event_stamps_and_the_motif_window_trim_share_the_clocks_unit() -> void
 		)
 	var window_ticks := int(MotifCatalog.document_for("dodge_burst")["window_ticks"])
 
-	var inside := EffectInterpreter._window_for(
-		_player.actor_id, window_ticks, now + window_ticks
-	)
+	var inside := EffectInterpreter._window_for(_player.actor_id, window_ticks, now + window_ticks)
 	var past := EffectInterpreter._window_for(
 		_player.actor_id, window_ticks, now + window_ticks + 1
 	)
