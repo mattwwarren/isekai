@@ -460,7 +460,7 @@ func test_twelve_identical_fodder_read_as_one_strip_entry_and_land_twelve_strike
 
 
 ## A twelfth member sharing the group's clock entry but standing out of strike
-## range is counted on the strip, yet does not swing and is not committed —
+## range is not counted on the strip, does not swing and is not committed —
 ## exactly as a lone out-of-range hostile behaves.
 func test_a_member_out_of_strike_range_does_not_act_as_part_of_the_group() -> void:
 	_retire_fixture_enemy()
@@ -472,7 +472,7 @@ func test_a_member_out_of_strike_range_does_not_act_as_part_of_the_group() -> vo
 
 	var entries := turns.pending_strip_entries(_player)
 	assert_int(entries.size()).is_equal(1)
-	assert_int(entries[0]["count"]).is_equal(12)
+	assert_int(entries[0]["count"]).is_equal(11)
 	assert_int(turns.pending_attack_count(_player)).is_equal(11)
 
 	_player.verb_controller.resolve("dodge", {})

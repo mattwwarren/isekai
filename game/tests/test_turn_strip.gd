@@ -53,7 +53,10 @@ func test_strip_matches_the_current_beats_groups() -> void:
 	assert_array(_strip.rows()).contains_exactly_in_any_order(["×12 Husks", "×1 Choirmaster"])
 
 
-func test_strip_counts_the_full_group_even_with_an_out_of_range_member() -> void:
+## The count is who will strike this beat, not who shares the clock entry: a
+## member out of strike range is left out, so the row agrees with the incoming
+## strike count the battle panel shows.
+func test_strip_excludes_an_out_of_range_member_from_its_count() -> void:
 	_hostile_group("husk", 11, Vector2(40.0, 0.0))
 	_hostile_group("husk", 1, Vector2(180.0, 0.0))
 	_arena.turn_controller.begin_battle(_player)
@@ -61,7 +64,35 @@ func test_strip_counts_the_full_group_even_with_an_out_of_range_member() -> void
 	_strip._process(0.0)
 
 	assert_int(_arena.turn_controller.pending_attack_count(_player)).is_equal(11)
-	assert_array(_strip.rows()).is_equal(["×12 Husks"])
+	assert_array(_strip.rows()).is_equal(["×11 Husks"])
+
+
+## A group with no member in strike range shows no incoming count — no "×0" row —
+## while an in-range group beside it still shows.
+func test_strip_omits_a_group_with_no_member_in_range() -> void:
+	_hostile_group("husk", 3, Vector2(40.0, 0.0))
+	_hostile_group("choirmaster", 2, Vector2(180.0, 0.0))
+	_arena.turn_controller.begin_battle(_player)
+
+	_strip._process(0.0)
+
+	assert_int(_arena.turn_controller.pending_attack_count(_player)).is_equal(3)
+	assert_array(_arena.turn_controller.pending_strip_entries(_player)).is_equal(
+		[{"archetype": "husk", "count": 3}]
+	)
+	assert_array(_strip.rows()).is_equal(["×3 Husks"])
+
+
+## Every due member out of range: no entries at all, and the panel is hidden.
+func test_strip_shows_no_rows_when_no_member_is_in_range() -> void:
+	_hostile_group("husk", 4, Vector2(180.0, 0.0))
+	_arena.turn_controller.begin_battle(_player)
+
+	_strip._process(0.0)
+
+	assert_int(_arena.turn_controller.pending_attack_count(_player)).is_equal(0)
+	assert_array(_arena.turn_controller.pending_strip_entries(_player)).is_empty()
+	assert_array(_strip.rows()).is_empty()
 
 
 ## Each decision prepares a new beat, and the strip reads that beat rather than
