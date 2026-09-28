@@ -70,6 +70,24 @@ BACKFILL_MODEL_OPTIONS: dict[str, object] = {
     },
 }
 
+TAUNT_MODEL_OPTIONS: dict[str, object] = {
+    **NON_THINKING_MODEL_OPTIONS,
+    "response_format": {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "taunt_line",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+                "additionalProperties": False,
+            },
+        },
+    },
+}
+"""``BACKFILL_MODEL_OPTIONS``'s shape under its own schema name, so a live capture says which line it wrote."""
+
 _SECTION_START = f"## {MOTIF_SECTION_HEADING}\n"
 _SECTION_END = "\n## "
 _MOTIF_ID = re.compile(r'"id":\s*"([^"]+)"')

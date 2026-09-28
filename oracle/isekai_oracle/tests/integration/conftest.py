@@ -1,7 +1,9 @@
 """Shared fixtures for integration tests."""
 
+import json
 from collections.abc import Awaitable, Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Any, cast
 from uuid import uuid4
 
@@ -11,7 +13,9 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlmodel import col
 
+from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.domain.credit import use_count_from_proficiency
+from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import crossing_to_json
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import InventionJob
@@ -23,7 +27,7 @@ from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_event
-from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, make_crossing
+from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, StubClient, make_crossing
 
 DEFAULT_TEST_ORG_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -349,3 +353,43 @@ async def org_b_with_membership(session: AsyncSession) -> tuple[Organization, Us
     session.add(membership_b)
     await session.commit()
     return org_b, user_b, membership_b
+
+
+FLOOR = 2
+KILLER = "player:1"
+T_MS = 12_000
+
+
+def death(actor: str, floor: int = FLOOR) -> DeathPayload:
+    """The wire payload a game sends when a body falls, which is what schedules a backfill or a taunt."""
+    return DeathPayload(actor=actor, floor=floor, killer=KILLER, t_ms=T_MS)
+
+
+def persona_response(text: str) -> str:
+    """The one-key ``{"text": ...}`` reply a spoken-line prompt asks for, wrapped in a model's prose."""
+    return f"Certainly:\n```json\n{json.dumps({'text': text})}\n```"
+
+
+@pytest.fixture
+def serve_persona(monkeypatch: pytest.MonkeyPatch) -> Callable[..., StubClient]:
+    """Answer one service's model calls from a script.
+
+    Takes the service module whose own ``default_model_client`` to replace:
+    backfill and taunt each resolve their client through their own indirection,
+    so a stub installed on one never answers the other's prompts.
+    """
+
+    def _serve(module: ModuleType, *script: str | Exception) -> StubClient:
+        client = StubClient(*script)
+        monkeypatch.setattr(module, "default_model_client", lambda: client)
+        return client
+
+    return _serve
+
+
+@pytest.fixture
+def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def instant(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(invention_service, "SLEEP", instant)

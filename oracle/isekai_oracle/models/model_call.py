@@ -13,8 +13,8 @@ and ``client_kind`` is what stops the two being confused afterwards.
 ``client_kind`` is ``live``: a stub has no endpoint, and naming one would make
 the row claim a call that never left the process.
 
-Three job tables and the conversation table ask this model questions -- invention,
-mining, backfill and conversation -- so a row names one of four nullable FKs.
+Four job tables and the conversation table ask this model questions -- invention,
+mining, backfill, taunt and conversation -- so a row names one of five nullable FKs.
 ``kind`` is carried *beside* those, rather than derived from which one is set,
 because ``job_id`` is shared by three pipeline kinds: an invention, a teaching
 and an evolution are the same table and different pipelines, and "which
@@ -92,6 +92,7 @@ class ModelCallKind(enum.StrEnum):
     BACKFILL = "backfill"
     MINING = "mining"
     CONVERSATION = "conversation"
+    TAUNT = "taunt"
 
 
 class ModelCallBase(SQLModel):
@@ -151,6 +152,15 @@ class ModelCallBase(SQLModel):
         ),
     )
     """The conversation turn this call answers, or ``None`` for a job call."""
+    taunt_job_id: UUID | None = Field(
+        default=None,
+        sa_column=sa.Column(
+            sa.UUID(as_uuid=True),
+            sa.ForeignKey("taunt_job.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
+    )
+    """The taunt job this call belongs to (D-TAUNT), or ``None`` when another table asked."""
     client_kind: ModelCallClientKind = Field(
         sa_column=sa.Column(
             sa.Enum(
@@ -206,8 +216,9 @@ class ModelCall(TimestampedTable, ModelCallBase, table=True):
         sa.Index("ix_model_call_mining_job_id", "mining_job_id"),
         sa.Index("ix_model_call_backfill_job_id", "backfill_job_id"),
         sa.Index("ix_model_call_conversation_turn_id", "conversation_turn_id"),
+        sa.Index("ix_model_call_taunt_job_id", "taunt_job_id"),
         sa.CheckConstraint(
-            "num_nonnulls(job_id, mining_job_id, backfill_job_id, conversation_turn_id) = 1",
+            "num_nonnulls(job_id, mining_job_id, backfill_job_id, conversation_turn_id, taunt_job_id) = 1",
             name="ck_model_call_exactly_one_job_ref",
         ),
     )

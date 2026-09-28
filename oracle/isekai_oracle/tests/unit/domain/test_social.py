@@ -92,3 +92,55 @@ class TestActorFromPersonaId:
     def test_it_is_the_exact_reverse_of_persona_id_from_actor(self) -> None:
         assert social.actor_from_persona_id("persona:3:1") == "npc:persona:3:1"
         assert social.persona_id_from_actor(social.actor_from_persona_id("persona:3:1")) == "persona:3:1"
+
+
+class TestBestedBreakStates:
+    def test_bested_means_yield_or_follow_and_nothing_else(self) -> None:
+        """One shared constant for both questions that read it; pinned so neither consumer drifts alone."""
+        assert frozenset({SocialBreakState.YIELD, SocialBreakState.FOLLOW}) == social.BESTED_BREAK_STATES
+
+
+class TestMinibossEventIdFromActor:
+    def test_it_strips_the_miniboss_prefix(self) -> None:
+        assert social.miniboss_event_id_from_actor("enemy:miniboss:event:5:0") == "event:5:0"
+
+    @pytest.mark.parametrize("actor", ["npc:persona:x", "player:1", "enemy:miniboss:", None])
+    def test_anybody_else_names_no_event(self, actor: str | None) -> None:
+        assert social.miniboss_event_id_from_actor(actor) is None
+
+
+MINIBOSS_TARGET = "enemy:miniboss:0"
+
+
+def _besting(verb: Verb, outcome: Outcome = Outcome.SUCCESS, target: str = MINIBOSS_TARGET, **ctx: object) -> Event:
+    return make_event(actor="player:1", target=target, verb=verb, outcome=outcome, ctx=make_ctx(floor=5, **ctx))
+
+
+class TestSocialBestsMiniboss:
+    @pytest.mark.parametrize("verb", [Verb.PERSUADE, Verb.INTIMIDATE, Verb.DECEIVE, Verb.SOOTHE])
+    @pytest.mark.parametrize("state", [SocialBreakState.YIELD, SocialBreakState.FOLLOW])
+    def test_a_yield_or_follow_on_the_bravest_bests_it(self, verb: Verb, state: SocialBreakState) -> None:
+        assert social.social_bests_miniboss(_besting(verb, social_break=state)) is True
+
+    @pytest.mark.parametrize("state", [SocialBreakState.FLEE, SocialBreakState.EXTRACT, SocialBreakState.BETRAY])
+    def test_a_flee_extract_or_betray_bests_nothing(self, state: SocialBreakState) -> None:
+        """The bravest that fled, was emptied, or turned is gone or still fighting, not bested."""
+        assert social.social_bests_miniboss(_besting(Verb.PERSUADE, social_break=state)) is False
+
+    def test_no_social_break_bests_nothing(self) -> None:
+        assert social.social_bests_miniboss(_besting(Verb.PERSUADE)) is False
+
+    def test_a_non_social_verb_bests_nothing(self) -> None:
+        assert social.social_bests_miniboss(_besting(Verb.STRIKE, social_break=SocialBreakState.YIELD)) is False
+
+    @pytest.mark.parametrize("outcome", [Outcome.FAIL, Outcome.PARTIAL])
+    def test_only_a_successful_verb_bests(self, outcome: Outcome) -> None:
+        event = _besting(Verb.PERSUADE, outcome, social_break=SocialBreakState.YIELD)
+
+        assert social.social_bests_miniboss(event) is False
+
+    @pytest.mark.parametrize("target", ["npc:persona:3:0", "player:1"])
+    def test_a_target_outside_the_miniboss_id_space_bests_nothing(self, target: str) -> None:
+        event = _besting(Verb.PERSUADE, target=target, social_break=SocialBreakState.YIELD)
+
+        assert social.social_bests_miniboss(event) is False

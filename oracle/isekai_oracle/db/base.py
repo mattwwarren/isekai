@@ -22,6 +22,7 @@ from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.skill_migration_quarantine import SkillMigrationQuarantine
+from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.models.user import User
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit
@@ -46,6 +47,7 @@ __all__ = [
     "MotifTrackerState",
     "Organization",
     "SkillMigrationQuarantine",
+    "TauntJob",
     "User",
     "VerbProficiency",
     "VitalCredit",

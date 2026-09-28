@@ -7,14 +7,18 @@ what makes that change a test failure instead.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import (
     BackfillPromptInput,
     ConversationPromptInput,
+    TauntPromptInput,
     build_conversation_prompt,
     build_prompt,
+    build_taunt_prompt,
     effect_grammar_excerpt,
 )
 from isekai_oracle.invention.prompt import (
@@ -239,6 +243,59 @@ class TestBackfillPrompt:
         second = build_backfill_prompt(dead_name="Nim", archetype="gate-warden", room_kind="entry", killer="player:2")
 
         assert first != second
+
+
+TAUNT_WORLD = "Lamps burn below a forgotten city."
+
+
+def _taunt_input(**overrides: str) -> TauntPromptInput:
+    values = {
+        "bravest_name": "Hesk",
+        "room_kind": "chamber",
+        "boss_name": "Ossery",
+        "boss_archetype": "the-choirmaster",
+        "world_flavor": TAUNT_WORLD,
+    }
+    return TauntPromptInput(**(values | overrides))
+
+
+def _section_json(prompt: str, heading: str) -> dict[str, object]:
+    user = prompt_messages(prompt)[1]["content"]
+    body = user.split(f"## {heading}\n", 1)[1].split("\n\n", 1)[0]
+    parsed: dict[str, object] = json.loads(body)
+    return parsed
+
+
+class TestTauntPrompt:
+    """D-TAUNT: the boss below speaks once, to whoever bested floor five's bravest."""
+
+    def test_it_carries_the_world_flavor_as_the_world(self) -> None:
+        system = prompt_messages(build_taunt_prompt(_taunt_input()))[0]["content"]
+
+        assert f"## The world\n{TAUNT_WORLD}" in system
+
+    def test_it_names_the_bravest_and_where_they_fell(self) -> None:
+        fell = _section_json(build_taunt_prompt(_taunt_input()), "Who fell")
+
+        assert fell == {"name": "Hesk", "room_kind": "chamber"}
+
+    def test_it_names_the_boss_as_the_speaker(self) -> None:
+        speaker = _section_json(build_taunt_prompt(_taunt_input()), "Who is speaking")
+
+        assert speaker == {"name": "Ossery", "archetype": "the-choirmaster"}
+
+    def test_it_bounds_the_line_to_a_personas_length(self) -> None:
+        system = prompt_messages(build_taunt_prompt(_taunt_input()))[0]["content"]
+
+        assert f"at most {PERSONA_TEXT_MAX_LEN} characters" in system
+        assert '"text"' in system
+
+    def test_it_is_deterministic(self) -> None:
+        assert build_taunt_prompt(_taunt_input()) == build_taunt_prompt(_taunt_input())
+
+    def test_a_different_bravest_builds_a_different_prompt(self) -> None:
+        """A capture is keyed by hash, so two fallen bravest must not collide onto one fixture."""
+        assert build_taunt_prompt(_taunt_input()) != build_taunt_prompt(_taunt_input(bravest_name="Nim"))
 
 
 def _conversation_input(**overrides: object) -> ConversationPromptInput:

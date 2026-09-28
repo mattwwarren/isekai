@@ -257,6 +257,55 @@ def build_backfill_prompt(prompt_input: BackfillPromptInput) -> str:
     return chat_prompt(system=system, user=user)
 
 
+@dataclass(frozen=True)
+class TauntPromptInput:
+    """What the boss below knows when floor five's bravest go down (D-TAUNT).
+
+    No owner: the listener's id is an internal actor id, not a name the boss
+    could speak, and supplied names only is the persona register's rule.
+    """
+
+    bravest_name: str
+    room_kind: str
+    boss_name: str
+    boss_archetype: str
+    world_flavor: str
+
+
+def build_taunt_prompt(prompt_input: TauntPromptInput) -> str:
+    """Write the boss's one line, shaped like the replacement prompt and in the same register."""
+    system = "\n\n".join(
+        [
+            NPC_VOICE,
+            _section("The world", prompt_input.world_flavor),
+            (
+                'Return exactly one JSON object with one key, "text", and no other output. '
+                f"The text is one or two spoken sentences, first person, of at most {PERSONA_TEXT_MAX_LEN} "
+                "characters. Use only supplied proper names; do not invent locations, numbers or "
+                "game-state changes."
+            ),
+        ]
+    )
+    user = "\n\n".join(
+        [
+            "The bravest on this floor has been bested -- struck down or talked down -- by somebody still "
+            "walking the Descent. Further down, somebody heard it happen.",
+            "Write what the speaker says to the one who bested them. Mention the bravest by name. "
+            "The speaker has not met the listener yet and is waiting further down. "
+            "Use the speaker's archetype to choose a concrete detail.",
+            _section(
+                "Who fell",
+                _as_json({"name": prompt_input.bravest_name, "room_kind": prompt_input.room_kind}),
+            ),
+            _section(
+                "Who is speaking",
+                _as_json({"name": prompt_input.boss_name, "archetype": prompt_input.boss_archetype}),
+            ),
+        ]
+    )
+    return chat_prompt(system=system, user=user)
+
+
 def build_conversation_prompt(prompt_input: ConversationPromptInput) -> str:
     """Build the bounded context for one NPC turn.
 

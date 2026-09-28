@@ -159,3 +159,7 @@ class Floor(ContractModel):
     def persona(self, persona_id: str) -> Persona | None:
         """The persona named ``persona_id``, or ``None`` if this document has none by that id."""
         return next((persona for persona in self.personas if persona.id == persona_id), None)
+
+    def event(self, event_id: str) -> FloorEvent | None:
+        """The event named ``event_id``, or ``None`` if this document has none by that id."""
+        return next((event for event in self.events if event.id == event_id), None)

@@ -56,14 +56,14 @@ from isekai_oracle.floors.service import FloorMigrationRequiredError
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
-from isekai_oracle.services import actor_window_service, backfill_service, link_service, mining_service
+from isekai_oracle.services import actor_window_service, backfill_service, link_service, mining_service, taunt_service
 from isekai_oracle.services.motif_tracker_service import load_all
 
 logger = logging.getLogger(__name__)
 
 
 async def _redrive_unfinished_jobs(app: FastAPI) -> None:
-    """Restart the invention, backfill and mining jobs a previous process left unfinished.
+    """Restart the invention, backfill, mining and taunt jobs a previous process left unfinished.
 
     Unlike the lifespan's two state reloads, this logs and continues rather than
     re-raising: those guard database connectivity, where a failure means nothing
@@ -93,6 +93,13 @@ async def _redrive_unfinished_jobs(app: FastAPI) -> None:
         logger.info("Mining jobs re-driven: %d", mining_redriven)
     except Exception:
         logger.exception("Failed to re-drive unfinished mining jobs on startup")
+
+    try:
+        async with app.state.async_session_maker() as session:
+            taunt_redriven = await taunt_service.redrive_unfinished(session)
+        logger.info("Taunt jobs re-driven: %d", taunt_redriven)
+    except Exception:
+        logger.exception("Failed to re-drive unfinished taunt jobs on startup")
 
 
 @asynccontextmanager
@@ -186,7 +193,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     logger.info("Shutting down: draining in-flight invention jobs")
     try:
         await asyncio.wait_for(
-            asyncio.gather(invention_service.drain_jobs(), backfill_service.drain_jobs(), mining_service.drain_jobs()),
+            asyncio.gather(
+                invention_service.drain_jobs(),
+                backfill_service.drain_jobs(),
+                mining_service.drain_jobs(),
+                taunt_service.drain_jobs(),
+            ),
             timeout=settings.shutdown_drain_timeout_s,
         )
     except TimeoutError:

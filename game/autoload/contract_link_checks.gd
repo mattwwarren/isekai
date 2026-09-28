@@ -127,6 +127,13 @@ static func _validate_link_hello(payload: Variant, where: String, errors: Array)
 	if payload.has("actors") and typeof(payload["actors"]) == TYPE_ARRAY:
 		if payload["actors"].size() > MAX_HELLO_ACTORS:
 			errors.append("%s.actors: at most %d actors" % [where, MAX_HELLO_ACTORS])
+	_validate_taunts(payload, where, errors)
+
+
+## An optional `taunts` array, the same on a `hello` (the resend) and a
+## `refresh` (the one live push). Each taunt names its own body, so neither
+## frame needs an `actor` beside it.
+static func _validate_taunts(payload: Dictionary, where: String, errors: Array) -> void:
 	if not payload.has("taunts"):
 		return
 	var taunts: Variant = payload["taunts"]
@@ -270,12 +277,14 @@ static func _validate_link_panel_resolved(
 ## and the one thing on this frame a re-fetch could not recover. Any of the four
 ## obliges the frame to name its `actor`: a floor is a place and needs no owner,
 ## but growth belongs to a body, and this listen server may hold several.
-## Written out by hand because GDScript has no `dependentRequired`.
+## Written out by hand because GDScript has no `dependentRequired`. `taunts`
+## (D-TAUNT, RFC 0008) is the one taunt just stored, pushed once; it names its
+## own body and so obliges no `actor`.
 static func _validate_link_refresh(
 	payload: Variant, where: String, errors: Array, known_verbs: Array, known_backlash_ops: Array
 ) -> void:
 	var growth := ["vitals", "verbs", "attributes", "backlashes"]
-	var optional := growth + ["actor"]
+	var optional := growth + ["actor", "taunts"]
 	if not ContractChecks.shape(payload, ["floor"], optional, where, errors):
 		return
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
@@ -293,6 +302,7 @@ static func _validate_link_refresh(
 		_validate_backlashes(
 			payload["backlashes"], "%s.backlashes" % where, errors, known_backlash_ops, known_verbs
 		)
+	_validate_taunts(payload, where, errors)
 
 
 ## Grown pools as bonuses over the player's starting numbers (D-VITALS). The

@@ -476,6 +476,29 @@ func test_a_taunt_breaking_its_grammar_is_refused_naming_the_key() -> void:
 		)
 
 
+## A refresh may carry the one taunt just stored, pushed once (D-TAUNT, RFC 0008
+## A4). It names its own body, so it needs no `actor` beside it.
+func test_a_refresh_carrying_a_taunt_is_accepted() -> void:
+	_assert_named_fixtures("valid", ["45_refresh_with_taunt.json"], true)
+
+
+## The refresh's taunt is held to the same grammar as the hello's, and the
+## refusal names the missing key rather than the `taunts` key itself.
+func test_a_refresh_taunt_missing_its_boss_name_is_refused_naming_the_key() -> void:
+	var doc: Dictionary = _load_doc(
+		(
+			"%s/fixtures/link_message/invalid/54_refresh_taunt_missing_boss_name.json"
+			% ContractLoader.contract_dir()
+		)
+	)
+
+	var errors: Array = ContractLoader.validate("link_message", doc)
+
+	assert_array(errors).is_equal(
+		["link_message.payload.taunts[0]: missing required key boss_name"]
+	)
+
+
 ## A body walked back up and ended its run alive (D-RETURN, RFC 0008 S1): the
 ## return frame with and without the sending process's epoch (#335).
 func test_the_returned_fixtures_are_accepted() -> void:

@@ -22,10 +22,7 @@ a job failing must not roll back the link frame that reported the death.
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import dataclasses
-import json
 import logging
 from typing import Any
 from uuid import UUID
@@ -40,23 +37,22 @@ from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
 from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import BACKFILL_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
-from isekai_oracle.invention.parse import strip_wrapper
+from isekai_oracle.invention.parse import parse_text_reply
 from isekai_oracle.invention.prompt import BackfillPromptInput, build_backfill_prompt
 from isekai_oracle.models.backfill_job import BackfillJob
-from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, JobStatus
+from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
-from isekai_oracle.services import link_service
+from isekai_oracle.services import job_runner, link_service
 
 LOGGER = logging.getLogger(__name__)
 
-_BACKGROUND_JOBS: set[asyncio.Task[None]] = set()
+_JOB_RUNNER = job_runner.BackgroundJobs()
 
 
 def default_model_client() -> ModelClient:
@@ -114,29 +110,16 @@ async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | 
     compare-and-swap -- whichever of the racing tasks commits first wins, and the
     loser writes nothing rather than appending a second replacement.
     """
-    result = await session.execute(
-        update(BackfillJob)
-        .where(col(BackfillJob.status).in_(sorted(UNFINISHED_STATUSES)))
-        .values(status=JobStatus.QUEUED)
-        .returning(BackfillJob.id)
-    )
-    job_ids = list(result.scalars().all())
-    await session.commit()
-    for job_id in job_ids:
-        _schedule(job_id, model_client)
-    return len(job_ids)
+    return await job_runner.redrive_unfinished(session, BackfillJob, _schedule, model_client)
 
 
 async def drain_jobs() -> None:
     """Wait for every scheduled backfill to finish. For shutdown, and for tests that assert on one."""
-    while _BACKGROUND_JOBS:
-        await asyncio.gather(*tuple(_BACKGROUND_JOBS), return_exceptions=True)
+    await _JOB_RUNNER.drain()
 
 
 def _schedule(job_id: UUID, model_client: ModelClient | None = None) -> None:
-    task = asyncio.create_task(run_backfill_job(job_id, model_client))
-    _BACKGROUND_JOBS.add(task)
-    task.add_done_callback(_BACKGROUND_JOBS.discard)
+    _JOB_RUNNER.schedule(run_backfill_job, job_id, model_client)
 
 
 async def run_backfill_job(job_id: UUID, model_client: ModelClient | None = None) -> None:
@@ -145,13 +128,7 @@ async def run_backfill_job(job_id: UUID, model_client: ModelClient | None = None
     Swallows its own failures: this runs detached from the link frame that
     reported the death, so an exception here has no caller left to inform.
     """
-    async with db_session.async_session_maker() as session:
-        try:
-            await _work(session, job_id, model_client)
-        except Exception:
-            LOGGER.exception("backfill_job_crashed", extra={**get_logging_context(), "job_id": str(job_id)})
-            with contextlib.suppress(Exception):
-                await session.rollback()
+    await job_runner.run_detached(job_id, model_client, _work, LOGGER, "backfill_job_crashed")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -181,15 +158,11 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     row mid-flight, and re-reading it would silently pick up someone else's
     state.
     """
-    job: BackfillJob | None = await session.get(BackfillJob, job_id, with_for_update=True)
-    if job is None or job.status != JobStatus.QUEUED:
+    job = await job_runner.claim_job(session, BackfillJob, job_id)
+    if job is None:
         return
-
     world, floor = job.world, job.floor
     dead_persona_id, killer, dead_actor = job.dead_persona_id, job.killer, job.dead_actor
-
-    job.status = JobStatus.RUNNING
-    await session.commit()
 
     document = await floor_service.read_floor(session, world, floor)
     dead = None if document is None else document.persona(dead_persona_id)
@@ -226,7 +199,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         BackfillPromptInput(
             dead_name=dead.name,
             archetype=dead.archetype,
-            room_kind=_room_kind(document, dead.room),
+            room_kind=room_kind(document, dead.room),
             killer=killer,
             world_flavor=settings.world_flavor,
             replacement_name=replacement.name,
@@ -275,7 +248,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     # Both ways a reply can fail to become a persona are the same refusal, and
     # neither is retried: asking again gets the same illegal answer.
     try:
-        text = _persona_text(raw)
+        text = parse_text_reply(raw)
         replacement = Persona.model_validate(replacement.model_dump() | {"text": text})
     except (ValueError, ValidationError) as exc:
         reason = _reason(exc)
@@ -328,10 +301,13 @@ async def _finish(session: AsyncSession, terminal: _Terminal, context: dict[str,
     does the same two things and differs only in which event it names -- and a
     claim lost during any of them is the same warning.
     """
-    if not await _claim_terminal(session, terminal):
-        LOGGER.warning("backfill_job_claim_lost", extra=context)
-        return
-    LOGGER.info(_TERMINAL_EVENTS[terminal.status], extra=context)
+    await job_runner.finish(
+        session,
+        BackfillJob,
+        terminal,
+        context,
+        job_runner.FinishConfig(_TERMINAL_EVENTS, "backfill_job_claim_lost", LOGGER),
+    )
 
 
 _TERMINAL_EVENTS = {
@@ -341,67 +317,30 @@ _TERMINAL_EVENTS = {
 }
 
 
-async def _claim_terminal(session: AsyncSession, terminal: _Terminal) -> bool:
-    """Move the job from ``running`` to a terminal status, if this task still owns the claim.
-
-    A compare-and-swap, not a blind write: a claim a redrive stole has already
-    moved on, so this affects zero rows and the caller must not treat its own
-    outcome as having landed. Returns whether it did.
-    """
-    result = await session.execute(
-        update(BackfillJob)
-        .where(col(BackfillJob.id) == terminal.job_id, col(BackfillJob.status) == JobStatus.RUNNING)
-        .values(
-            status=terminal.status,
-            error=terminal.error,
-            attempts=terminal.attempts,
-            response_json=terminal.response_json,
-            new_persona_id=terminal.new_persona_id,
-        )
-    )
-    await session.commit()
-    return bool(result.rowcount == 1)
-
-
 def _backfill_is_malformed(raw: str) -> bool:
     """Whether ``raw`` has a persona line in it at all.
 
     The default classifier parses for a skill document, which a persona reply
     never is -- left to it, every backfill call would be recorded ``MALFORMED``
     and ``model_calls_total`` would read as evidence about the model when it was
-    evidence about the wrong parser. Deliberately the real ``_persona_text``
+    evidence about the wrong parser. Deliberately the real ``parse_text_reply``
     rather than a cheaper check, for the reason ``invention.model_calls._is_malformed``
     gives: the question is exactly "would ``_work`` call this unusable", and only
     one function answers it.
     """
     try:
-        _persona_text(raw)
+        parse_text_reply(raw)
     except ValueError:  # JSONDecodeError is one of these
         return True
     return False
 
 
-def _persona_text(raw: str) -> str:
-    """The one field the backfill prompt asks for, out of whatever prose wrapped it.
-
-    Reuses ``invention.parse.strip_wrapper`` rather than re-deriving the fence
-    handling: a model that wraps a skill in prose wraps a persona line the same
-    way, and two copies of that regex would drift.
-    """
-    parsed: dict[str, Any] = json.loads(strip_wrapper(raw))
-    text = parsed.get("text")
-    if not isinstance(text, str) or not text.strip():
-        msg = "the reply carried no persona text"
-        raise ValueError(msg)
-    return text
-
-
-def _room_kind(document: Floor, room_id: str) -> str:
-    """The kind of room the dead persona stood in, for the prompt's sense of place.
+def room_kind(document: Floor, room_id: str) -> str:
+    """The kind of room somebody fell in, for a spoken-line prompt's sense of place.
 
     Falls back to the shared vocabulary's ordinary room rather than raising: a
-    persona whose room has gone missing is a floor document problem, and it must
-    not cost the floor its replacement body.
+    body whose room has gone missing is a floor document problem, and it must
+    not cost the floor its replacement body or the boss its taunt.
     """
     room = next((entry for entry in document.rooms if entry.id == room_id), None)
     return RoomKind.CHAMBER.value if room is None else room.kind.value

@@ -6,6 +6,10 @@ leaves the square willing rather than gone. The second is the join between the
 two id spaces the two processes speak -- Godot names a body ``npc:<persona_id>``
 so a dying actor can be traced back to the persona the floor document named,
 and nothing else on the wire carries that link.
+
+The same two questions are asked of a third id space, ``enemy:miniboss:<event_id>``:
+whether a social verb bested floor five's bravest (D-TAUNT), and which floor
+event the bravest stood for.
 """
 
 from __future__ import annotations
@@ -14,16 +18,23 @@ from isekai_oracle.contract.common import Outcome, SocialBreakState
 from isekai_oracle.contract.event import Event
 from isekai_oracle.domain.credit import SOCIAL_VERBS
 
-TEACHING_BREAK_STATES = frozenset({SocialBreakState.YIELD, SocialBreakState.FOLLOW})
-"""The two breaks that leave somebody to learn from.
+BESTED_BREAK_STATES = frozenset({SocialBreakState.YIELD, SocialBreakState.FOLLOW})
+"""The two breaks that leave the target bested rather than gone.
 
 A square that fled, betrayed, or was merely emptied of what it knew is not
-teaching anyone: it is gone, or it is fighting someone else. Yielding and
-following are the two outcomes where the body is still there and now willing.
+bested in the sense either question that reads this constant cares about: it
+is gone, or it is fighting someone else. Yielding and following are the two
+outcomes where the body is still there and now compliant -- shared by
+``detect_taught_break`` (is there a persona left to teach) and
+``social_bests_miniboss`` (did floor five's bravest go down), so the reward
+and the taunt (RFC 0008 A3, A4) read one definition of "bested" rather than
+two sets with the same members that could drift apart.
 """
 
 NPC_ACTOR_PREFIX = "npc:"
 PERSONA_ID_PREFIX = "persona:"
+MINIBOSS_ACTOR_PREFIX = "enemy:miniboss:"
+"""Mirrors ``game/floors/floor_spawner.gd``'s own: the bravest is ``enemy:miniboss:<event_id>``."""
 
 
 def detect_taught_break(event: Event) -> SocialBreakState | None:
@@ -35,13 +46,40 @@ def detect_taught_break(event: Event) -> SocialBreakState | None:
     spending will at all. The game stamps the state it already knows.
     """
     state = event.ctx.social_break
-    if state is None or state not in TEACHING_BREAK_STATES:
+    if state is None or state not in BESTED_BREAK_STATES:
         return None
     if event.verb not in SOCIAL_VERBS or event.outcome is not Outcome.SUCCESS:
         return None
     if persona_id_from_actor(event.target) is None:
         return None
     return state
+
+
+def social_bests_miniboss(event: Event) -> bool:
+    """True when ``event`` is the social verb that bested a miniboss (D-TAUNT, D-SOCIAL).
+
+    "Bested" is ``BESTED_BREAK_STATES`` -- ``yield`` or ``follow`` -- not all
+    five ``SocialBreakState``s: ``flee``, ``extract`` and ``betray`` leave the
+    bravest gone or still fighting, and fire nothing here. Which floor counts is
+    the caller's question, not this one's.
+    """
+    if event.ctx.social_break not in BESTED_BREAK_STATES:
+        return False
+    if event.verb not in SOCIAL_VERBS or event.outcome is not Outcome.SUCCESS:
+        return False
+    return miniboss_event_id_from_actor(event.target) is not None
+
+
+def miniboss_event_id_from_actor(actor: str | None) -> str | None:
+    """The floor event behind a miniboss's actor id, or ``None`` for anybody who is not one.
+
+    The game names the bravest after the ``FloorEvent`` it stands for, so this
+    is the join back to the floor document, the way ``persona_id_from_actor``
+    is for a persona.
+    """
+    if actor is None or not actor.startswith(MINIBOSS_ACTOR_PREFIX):
+        return None
+    return actor.removeprefix(MINIBOSS_ACTOR_PREFIX) or None
 
 
 def persona_id_from_actor(actor: str | None) -> str | None:

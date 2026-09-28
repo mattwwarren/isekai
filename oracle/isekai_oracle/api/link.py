@@ -8,10 +8,10 @@ use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
 passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
-Twelve frame types and no more (``contract/schema/link_message.json``):
+Thirteen frame types and no more (``contract/schema/link_message.json``):
 ``hello``, ``event``, ``ack``, ``grant``, ``death``, ``meditate``,
-``refresh``, ``offer_request``, ``offer``, ``offer_choice``, ``downed`` and
-``panel_resolved``. A frame
+``refresh``, ``offer_request``, ``offer``, ``offer_choice``, ``downed``,
+``panel_resolved`` and ``returned``. A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game
@@ -41,6 +41,7 @@ from isekai_oracle.contract.link_message import (
     OfferChoiceMessage,
     OfferRequestMessage,
     PanelResolvedMessage,
+    ReturnedMessage,
 )
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.auth import IsekaiTokenDep
@@ -55,6 +56,7 @@ from isekai_oracle.services import (
     offer_service,
     skill_service,
     stream_service,
+    taunt_service,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -86,6 +88,15 @@ class _Connection:
         self._world = world
         self.inbound_watermark = 0
         self._meditated: set[tuple[str, int]] = set()
+        self._actors: set[str] = set()
+
+    def declare_actors(self, actors: list[str]) -> None:
+        """Record the actors this socket hosts, as declared by its latest hello."""
+        self._actors = set(actors)
+
+    def observe_actor(self, actor: str) -> None:
+        """Associate a reported actor until hello supplies the client's durable list."""
+        self._actors.add(actor)
 
     def claim_meditation(self, actor: str, floor: int) -> bool:
         """Whether this is the first meditation for ``(actor, floor)`` on this socket.
@@ -165,6 +176,22 @@ class _Connection:
             await self.send("refresh", {"floor": floor})
         for actor in link_service.take_actor_growth():
             await self.send_actor_growth(session, actor, None)
+        for actor in link_service.take_actor_taunt_due(self._actors):
+            await self.send_actor_taunt(session, actor)
+
+    async def send_actor_taunt(self, session: AsyncSession, actor: str) -> None:
+        """The one live push of a taunt just stored for ``actor`` (D-TAUNT), or nothing.
+
+        Read back off the row rather than carried in the due-set, so a taunt
+        re-armed between being stored and being pushed -- the body's run ended
+        in the meantime -- is not sent at all. Never resent from here: ``hello``
+        is the only path that sends a stored taunt twice.
+        """
+        taunts = await taunt_service.stored_taunts(session, [actor])
+        if not taunts:
+            return
+        floor = await credit_service.get_last_seen_floor(session, actor)
+        await self.send("refresh", {"floor": floor, "taunts": [taunt.model_dump(mode="json") for taunt in taunts]})
 
     async def send_hello_vitals(self, session: AsyncSession, actors: list[str]) -> None:
         """Resend persisted growth for exactly the bodies this client says it hosts.
@@ -287,7 +314,9 @@ async def _dispatch(
 ) -> None:
     """Route one accepted frame. Every branch is a whole exchange, not a step of one."""
     if isinstance(message, EventMessage):
+        connection.observe_actor(message.payload.actor)
         grants = await link_service.ingest_events(session, [message.payload])
+        await taunt_service.schedule_taunt_for_besting(session, world, message.payload)
         link_events_total.labels(world=world).inc()
         link_event_roundtrip_ms.labels(world=world).observe((time.monotonic() - received_at) * MS_PER_SECOND)
         await connection.send("ack", {"seq": connection.inbound_watermark})
@@ -297,11 +326,31 @@ async def _dispatch(
         return
 
     if isinstance(message, DeathMessage):
+        connection.observe_actor(message.payload.killer)
         # What happened to the job this schedules is `backfill_service`'s own
         # accounting, the same division `invention/service.py` keeps between
         # `enqueue` and `_work`; the frame itself is logged the same way a
         # downed or panel_resolved report is (`_dispatch_report`).
         await backfill_service.schedule_backfill(session, world, message.payload)
+        # Scheduled before the re-arm, which names a different body: the
+        # killer's taunt fires, and the one who died has its own re-armed.
+        death_replay_key = _replay_key(
+            "death",
+            world,
+            message.payload.actor,
+            message.payload.floor,
+            message.payload.killer,
+            message.payload.t_ms,
+            message.seq,
+            *_epoch_parts(message.payload.epoch),
+        )
+        await taunt_service.schedule_taunt_for_death(session, world, message.payload)
+        await taunt_service.rearm_taunt(
+            session,
+            message.payload.actor,
+            source_frame_type=message.type,
+            source_frame_identity=death_replay_key,
+        )
         await skill_service.apply_player_death(
             session,
             message.payload,
@@ -311,16 +360,7 @@ async def _dispatch(
             # 1 with the game process. The frame's own epoch names that process
             # (#335), so a restarted one's death is never taken for a resend --
             # the same reasoning panel_resolved's own replay_key comment gives.
-            replay_key=_replay_key(
-                "death",
-                world,
-                message.payload.actor,
-                message.payload.floor,
-                message.payload.killer,
-                message.payload.t_ms,
-                message.seq,
-                *_epoch_parts(message.payload.epoch),
-            ),
+            replay_key=death_replay_key,
         )
         fields: dict[str, Any] = {
             "actor": message.payload.actor,
@@ -338,7 +378,17 @@ async def _dispatch(
         # ack; the oracle must too, or a grant dispatched between hellos never
         # leaves `pending` until the connection drops and reopens (Risk-1).
         link_service.apply_ack(message.payload.last_ack)
-        await connection.send("hello", {"world": world, "last_ack": connection.inbound_watermark})
+        connection.declare_actors(message.payload.actors)
+        hello: dict[str, Any] = {"world": world, "last_ack": connection.inbound_watermark}
+        # The resend path for a taunt (D-TAUNT), scoped to the bodies this
+        # client names; absent rather than empty when none has fired.
+        # Claim a pending live push for this matching connection so the same
+        # row is not sent once in hello and once again in refresh.
+        link_service.take_actor_taunt_due(connection._actors)
+        taunts = await taunt_service.stored_taunts(session, message.payload.actors)
+        if taunts:
+            hello["taunts"] = [taunt.model_dump(mode="json") for taunt in taunts]
+        await connection.send("hello", hello)
         actors = await link_service.actors_with_undelivered_grants(session)
         await connection.send_grants(await link_service.undelivered_grants(session, actors))
         await connection.send_hello_vitals(session, message.payload.actors)
@@ -354,7 +404,7 @@ async def _dispatch(
         await _dispatch_offer(connection, session, message)
         return
 
-    if isinstance(message, MeditateMessage | DownedMessage | PanelResolvedMessage):
+    if isinstance(message, MeditateMessage | DownedMessage | PanelResolvedMessage | ReturnedMessage):
         await _dispatch_report(connection, session, world, message)
         return
 
@@ -371,9 +421,14 @@ async def _dispatch_report(
     connection: _Connection,
     session: SessionDep,
     world: str,
-    message: MeditateMessage | DownedMessage | PanelResolvedMessage,
+    message: MeditateMessage | DownedMessage | PanelResolvedMessage | ReturnedMessage,
 ) -> None:
-    """The frames the game reports rather than asks about: a meditation, a downing, a panel resolution.
+    """The frames the game reports rather than asks about: a meditation, a downing, a panel resolution, a return.
+
+    A return (D-RETURN, RFC 0008) ends the body's run alive, and all this link
+    does with it is what D-TAUNT asks: re-arm that body's taunt, log the frame
+    and ack. The surface record its ``deepest_floor`` names is a later
+    ticket's to keep.
 
     A downing and a panel resolution are still baseline world events (RFC 0006
     S2): the oracle is told they happened so a later ticket can read them -- the
@@ -411,6 +466,24 @@ async def _dispatch_report(
             "hp_max": message.payload.hp_max,
             "downing_ordinal": message.payload.downing_ordinal,
         }
+    elif isinstance(message, ReturnedMessage):
+        event_name = "link_returned_reported"
+        fields = {"actor": message.payload.actor, "deepest_floor": message.payload.deepest_floor}
+        if message.payload.epoch is not None:
+            fields["epoch"] = message.payload.epoch
+        await taunt_service.rearm_taunt(
+            session,
+            message.payload.actor,
+            source_frame_type=message.type,
+            source_frame_identity=_replay_key(
+                "returned",
+                world,
+                message.payload.actor,
+                message.payload.deepest_floor,
+                message.seq,
+                *_epoch_parts(message.payload.epoch),
+            ),
+        )
     else:
         event_name = "link_panel_resolved_reported"
         fields = {

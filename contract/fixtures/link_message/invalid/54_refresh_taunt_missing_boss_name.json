@@ -1,0 +1,15 @@
+{
+  "_reason": "the refresh frame's one taunt names no boss_name; a taunt always names the boss who speaks it (D-TAUNT, RFC 0008 A4), on a refresh exactly as on a hello",
+  "type": "refresh",
+  "seq": 18,
+  "payload": {
+    "floor": 5,
+    "taunts": [
+      {
+        "actor": "player:1",
+        "floor": 5,
+        "text": "So the bravest fell to you. Keep walking down; I have a longer memory than they did."
+      }
+    ]
+  }
+}
