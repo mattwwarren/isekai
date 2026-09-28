@@ -356,17 +356,32 @@ def _legacy_respawn_after_ticks(document: dict[str, Any]) -> int:
 
 
 async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:
-    """Return only a migrated document; operators must migrate legacy rows first."""
+    """Return ``(world, floor)``'s document, filling in-memory anything a legacy row predates.
+
+    The fill is served, never written back here -- the player may already be
+    standing on this floor, and a read is not the place to take a row lock or
+    grow the audit log. ``migrate_floor_document``/``migrate_all_floor_documents``
+    (fronted by ``python -m isekai_oracle.floors.migrate``) are the only path
+    that persists a fill, each under its own durable before/after audit a read
+    has no reason to create. A document that is invalid for a reason the fill
+    cannot repair (missing both ``boss`` and ``stairs_room``, or otherwise not
+    shaped like a floor at all) still raises ``FloorMigrationRequiredError``,
+    since serving a guess there would be inventing state, not filling it.
+    """
     record = await _read_record(session, world, floor)
     if record is None:
         return None
     try:
-        _, changed, _ = _fill_missing_fields(record.document, record.seed, floor)
+        filled, changed, delta = _fill_missing_fields(record.document, record.seed, floor)
     except (KeyError, TypeError, ValueError) as exc:
         raise FloorMigrationRequiredError(world, floor) from exc
-    if changed:
-        raise FloorMigrationRequiredError(world, floor)
-    return _cached(record, record.seed)
+    if not changed:
+        return _cached(record, record.seed)
+    LOGGER.warning(
+        "floor_document_filled",
+        extra={**get_logging_context(), "world": world, "floor": floor, "seed": record.seed, **delta},
+    )
+    return Floor.model_validate(filled)
 
 
 async def migrate_all_floor_documents(

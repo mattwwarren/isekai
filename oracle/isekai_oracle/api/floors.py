@@ -49,12 +49,12 @@ async def get_floor(
     Two distinct 404s: ``world`` is not the single world this instance serves
     (mirrors the POST route above), or the floor's row does not exist yet --
     nothing has triggered its generation. A document stored before a contract
-    change added new fields is not migrated on this read; operators run the
-    explicit floor migration with its dry-run and audit path before serving it.
-    Requires a matching ``X-Isekai-Token`` header
-    (``core.auth.require_isekai_token``) unless ``settings.oracle_token`` is
-    unset, the same as the POST route above. A legacy row returns 503 until
-    ``python -m isekai_oracle.floors.migrate`` has completed.
+    change added new fields is filled in-memory for this response and never
+    written back; ``python -m isekai_oracle.floors.migrate`` is the explicit,
+    audited command for a permanent rewrite. Requires a matching
+    ``X-Isekai-Token`` header (``core.auth.require_isekai_token``) unless
+    ``settings.oracle_token`` is unset, the same as the POST route above. A row
+    the fill cannot repair (not shaped like a floor at all) returns 503.
     """
     require_known_world(world)
 
