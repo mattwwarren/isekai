@@ -1,7 +1,7 @@
 {
   "_reason": "verb \"backstab\" is not one of the thirteen verbs (D-VERBS); the model does not invent verbs",
   "id": "c4a7e2b0-9d11-4a63-8f52-1e0b7c3d5a88",
-  "t_ms": 90210,
+  "t_ticks": 90210,
   "actor": "player:1",
   "verb": "backstab",
   "outcome": "success",

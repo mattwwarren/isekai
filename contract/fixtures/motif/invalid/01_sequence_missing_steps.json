@@ -5,5 +5,5 @@
   "window_ticks": 4000,
   "threshold": 8,
   "decay_half_life_s": 600,
-  "pattern": { "max_gap_ms": 900 }
+  "pattern": { "max_gap_turns": 900 }
 }

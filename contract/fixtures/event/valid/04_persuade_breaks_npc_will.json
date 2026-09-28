@@ -1,7 +1,7 @@
 {
   "_reason": "The breaking event names the state it produced. `target_will_pct` is the pre-verb snapshot, so it is still nonzero here -- which is exactly why `social_break` exists",
   "id": "f2a71c40-8d13-4a6b-9c02-51ee7b3d0a88",
-  "t_ms": 318400,
+  "t_ticks": 318400,
   "actor": "player:1",
   "verb": "persuade",
   "outcome": "success",

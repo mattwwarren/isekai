@@ -1,7 +1,7 @@
 {
   "_reason": "Soothe never spends will, so its follow can only ever be reported by `social_break` -- `target_will_pct` reads full",
   "id": "0c9b4de6-71a2-4f85-b3d7-2ea18c5f9603",
-  "t_ms": 402150,
+  "t_ticks": 402150,
   "actor": "player:1",
   "verb": "soothe",
   "outcome": "success",

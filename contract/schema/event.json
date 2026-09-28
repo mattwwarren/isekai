@@ -6,7 +6,16 @@
   "type": "object",
   "properties": {
     "id": { "type": "string", "minLength": 1, "description": "Opaque non-empty string; no shape is enforced." },
-    "t_ms": { "type": "integer", "minimum": 0 },
+    "t_ticks": {
+      "description": "When the authority resolved this verb use, on the run clock (D-CLOCK). Never wall time (D-WALL).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "actor_turn": {
+      "description": "How many of its own turns the acting body had taken when this verb use resolved. What a motif's max_gap_turns and span_turns count. Absent on events written before it existed, which read as 0.",
+      "type": "integer",
+      "minimum": 0
+    },
     "actor": { "type": "string", "minLength": 1 },
     "verb": { "$ref": "common.json#/$defs/verb" },
     "outcome": { "$ref": "common.json#/$defs/outcome" },
@@ -22,7 +31,7 @@
     },
     "ctx": { "$ref": "#/$defs/event_ctx" }
   },
-  "required": ["id", "t_ms", "actor", "verb", "outcome", "target", "observers", "ctx"],
+  "required": ["id", "t_ticks", "actor", "verb", "outcome", "target", "observers", "ctx"],
   "additionalProperties": false,
   "$defs": {
     "event_ctx": {

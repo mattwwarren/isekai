@@ -1,0 +1,24 @@
+{
+  "_reason": "actor_turn counts the acting body's own turns taken, which is never below zero",
+  "id": "5b2e9c14-7a3d-4f60-9e81-0c6d4b2a7f35",
+  "t_ticks": 90210,
+  "actor_turn": -1,
+  "actor": "player:1",
+  "verb": "dodge",
+  "outcome": "success",
+  "target": null,
+  "observers": [],
+  "ctx": {
+    "hp_pct": 55.0,
+    "mana_pct": 40.0,
+    "exhaustion": 0.0,
+    "target_kind": "hostile",
+    "target_will_pct": null,
+    "distance": 44.0,
+    "enemies_in_range": 1,
+    "ms_since_last_verb": 700,
+    "last_verbs": ["strike", null, null],
+    "telegraph_tier": 1,
+    "floor": 1
+  }
+}

@@ -9,6 +9,6 @@
       { "verb": "dodge", "outcome": "success" },
       { "verb": "strike" }
     ],
-    "max_gap_ms": 900
+    "max_gap_turns": 900
   }
 }
