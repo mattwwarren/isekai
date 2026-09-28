@@ -636,17 +636,8 @@ func _pass_broken_turn() -> void:
 func request_battle_action(
 	verb: String, target: Actor = null, dodge_prediction_id: int = 0
 ) -> void:
-	var arena := Arena.containing(self)
-	if (
-		is_dead
-		or is_downed
-		or is_game_over
-		or (arena != null and arena.run_state.pending_level_ups > 0)
-	):
+	if not _can_request_battle_action(verb):
 		return
-	if not VerbController.TARGETED_VERBS.has(verb):
-		if verb not in ["dodge", "block", "jump"]:
-			return
 	var aim := {}
 	if VerbController.TARGETED_VERBS.has(verb):
 		if _has_active_multiplayer_peer():
@@ -668,6 +659,21 @@ func request_battle_action(
 			)
 
 
+func _can_request_battle_action(verb: String) -> bool:
+	var arena := Arena.containing(self)
+	if (
+		is_dead
+		or is_downed
+		or is_game_over
+		or (arena != null and arena.run_state.pending_level_ups > 0)
+	):
+		return false
+	if not VerbController.TARGETED_VERBS.has(verb):
+		if verb not in ["dodge", "block", "jump"]:
+			return false
+	return true
+
+
 func _predict_dodge() -> int:
 	_dodge_prediction_sequence += 1
 	open_iframes()
@@ -686,9 +692,10 @@ func _poll_verbs(skip_social := false) -> void:
 	if Input.is_action_just_pressed("dodge"):
 		# Predict locally so collision and presentation respond immediately. The
 		# server-owned `dodging` value is reconciled by the authority's response.
-		var prediction_id := _predict_dodge()
-		last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
-		request_battle_action("dodge", null, prediction_id)
+		if _can_request_battle_action("dodge"):
+			var prediction_id := _predict_dodge()
+			last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
+			request_battle_action("dodge", null, prediction_id)
 	if Input.is_action_just_pressed("jump"):
 		request_battle_action("jump")
 	if Input.is_action_just_pressed("strike"):
