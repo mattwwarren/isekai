@@ -42,9 +42,7 @@ func _process(_delta: float) -> void:
 	var active := arena != null and player != null and arena.turn_controller.is_combat_for(player)
 	visible = active
 	if active:
-		_playback_elapsed_ms = minf(
-			_playback_duration_ms, _playback_elapsed_ms + _delta * 1000.0
-		)
+		_playback_elapsed_ms = minf(_playback_duration_ms, _playback_elapsed_ms + _delta * 1000.0)
 		if _panel != null and _playback_duration_ms > 0:
 			var progress := _playback_elapsed_ms / float(_playback_duration_ms)
 			_panel.modulate.a = lerpf(0.65, 1.0, progress)
