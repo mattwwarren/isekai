@@ -116,11 +116,12 @@ false. That is the same gate that hides the battle panel.
 
 ## Not captured
 
-- **D-PACE playback.** B4 exposes `TurnBasedCombat.fastest_speed_present()`
-  and reuses `TimelineClock.interval()`, and both are unit tested
-  (`test_beat_pacing.gd`). No beat animation reads them yet, so there is
-  nothing on screen to pace. Every body ships at speed 1.0, so no floor has a
-  faster body anyway.
+- **D-PACE playback.** `TurnBasedCombat` emits each beat's presentation
+  interval from the fastest standing body through `TimelineClock.interval()`;
+  the local turn strip uses that measured duration for its row playback fade.
+  `test_beat_pacing.gd` checks the actual strip playback interval and the
+  unchanged resolved event sequence. This capture does not include a faster
+  body, so it does not show the differing visual duration on screen.
 - **A second row.** Both runs have one archetype on the floor, so the strip
   never shows two rows. The two-row case is covered by
   `test_strip_matches_the_current_beats_groups`.

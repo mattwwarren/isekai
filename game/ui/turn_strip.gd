@@ -22,6 +22,8 @@ var player: PlayerActor = null
 
 var _panel: PanelContainer = null
 var _rows: VBoxContainer = null
+var _playback_duration_ms := 0
+var _playback_elapsed_ms := 0.0
 
 
 func _ready() -> void:
@@ -32,13 +34,39 @@ func _ready() -> void:
 	var viewport := get_viewport()
 	if viewport != null:
 		viewport.size_changed.connect(_fit_viewport)
+	if arena != null:
+		arena.turn_controller.beat_playback_started.connect(_on_beat_playback_started)
 
 
 func _process(_delta: float) -> void:
 	var active := arena != null and player != null and arena.turn_controller.is_combat_for(player)
 	visible = active
 	if active:
+		_playback_elapsed_ms = minf(
+			_playback_duration_ms, _playback_elapsed_ms + _delta * 1000.0
+		)
+		if _panel != null and _playback_duration_ms > 0:
+			var progress := _playback_elapsed_ms / float(_playback_duration_ms)
+			_panel.modulate.a = lerpf(0.65, 1.0, progress)
 		refresh()
+
+
+## Starts the local row playback fade for the beat that just played. Resolution
+## has already completed; this is deliberately local UI playback, not a second
+## authority clock.
+func _on_beat_playback_started(duration_ms: int, _turn_number: int) -> void:
+	_playback_duration_ms = maxi(0, duration_ms)
+	_playback_elapsed_ms = 0.0
+	if _panel != null:
+		_panel.modulate.a = 0.65
+
+
+func playback_duration_ms() -> int:
+	return _playback_duration_ms
+
+
+func playback_elapsed_ms() -> float:
+	return _playback_elapsed_ms
 
 
 func refresh() -> void:
@@ -73,9 +101,9 @@ func rows() -> Array[String]:
 ## "husk" -> "Husk", the same register `VerbTelegraphComponent._who` names a lone
 ## hostile in, plural once there is more than one.
 static func _register(archetype: String, count: int) -> String:
-	var kind := UNNAMED_HOSTILE
-	if not archetype.is_empty():
-		kind = archetype.substr(0, 1).to_upper() + archetype.substr(1)
+	var kind := VerbTelegraphComponent.archetype_display_name(archetype)
+	if kind.is_empty():
+		kind = UNNAMED_HOSTILE
 	return kind + "s" if count > 1 else kind
 
 

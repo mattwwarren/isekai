@@ -7,6 +7,9 @@ extends Node
 ## enemy response lands.
 
 signal phase_changed(phase: Phase, turn_number: int)
+## Presentation-only beat playback. Resolution remains synchronous and seeded;
+## local screen surfaces use this duration to pace their beat presentation.
+signal beat_playback_started(duration_ms: int, turn_number: int)
 
 enum Phase { PLAYER, ENEMY }
 
@@ -212,10 +215,25 @@ func pending_strip_entries(player: PlayerActor) -> Array[Dictionary]:
 ## D-PACE: the fastest speed among `player` and every standing hostile, which a
 ## beat's playback is paced by. Read beside resolution, never by it.
 func fastest_speed_present(player: PlayerActor) -> float:
-	var fastest := player.speed
+	var fastest_body := _fastest_body_present(player)
+	return 0.0 if fastest_body == null else fastest_body.speed
+
+
+## The actual presentation interval for one beat. It uses the clock's fixed unit
+## and the fastest body only to pace the playback, never to reschedule actions.
+func beat_playback_duration_ms(player: PlayerActor) -> int:
+	var fastest_body := _fastest_body_present(player)
+	return 0 if fastest_body == null else TimelineClock.interval(fastest_body)
+
+
+func _fastest_body_present(player: PlayerActor) -> Actor:
+	if player == null:
+		return null
+	var fastest: Actor = player
 	for child in _arena.actors.get_children():
 		if child is EnemySquare and _is_standing_hostile(child as EnemySquare):
-			fastest = maxf(fastest, (child as EnemySquare).speed)
+			if (child as EnemySquare).speed > fastest.speed:
+				fastest = child as EnemySquare
 	return fastest
 
 
@@ -333,6 +351,7 @@ func _sync_turn_player() -> void:
 ## `_finish_player_move` can run `Arena.on_turn_consumed` at its existing point
 ## in the sequence; each caller finishes with the same three-line tail.
 func _consume_turn(player: PlayerActor) -> PlayerActor:
+	beat_playback_started.emit(beat_playback_duration_ms(player), turn_index)
 	phase = Phase.ENEMY
 	phase_changed.emit(phase, turn_index)
 	# The decision resolves first; the hostiles it answers land after it (D-CLOCK).

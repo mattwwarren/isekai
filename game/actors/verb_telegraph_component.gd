@@ -274,10 +274,18 @@ func _who() -> String:
 	if not _actor.persona_name.is_empty():
 		return _actor.persona_name
 	if _actor is EnemySquare:
-		var archetype := (_actor as EnemySquare).archetype
+		var archetype := archetype_display_name((_actor as EnemySquare).archetype)
 		if not archetype.is_empty():
-			return archetype.substr(0, 1).to_upper() + archetype.substr(1)
+			return archetype
 	return "NPC"
+
+
+## Shared plain-register normalization for floor-document archetypes. Callers
+## supply any context-specific fallback or pluralization around this helper.
+static func archetype_display_name(archetype: String) -> String:
+	if archetype.is_empty():
+		return ""
+	return archetype.substr(0, 1).to_upper() + archetype.substr(1)
 
 
 ## Fetches `VerbController` by path rather than through `_actor.verb_controller`

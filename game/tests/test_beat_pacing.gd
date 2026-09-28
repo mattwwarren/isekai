@@ -21,15 +21,31 @@ func after_test() -> void:
 func test_playback_scales_with_the_fastest_body_present() -> void:
 	var arena := _make_fight_arena()
 	var player := _add_player(arena)
+	var strip: TurnStrip = auto_free(TurnStrip.new())
+	strip.arena = arena
+	strip.player = player
+	add_child(strip)
 	_hostile_group(arena, "husk", 1.0, 3, Vector2(40.0, 0.0))
 	var turns := arena.turn_controller
 
 	assert_float(turns.fastest_speed_present(player)).is_equal_approx(player.speed, 0.0001)
+	var normal_duration := turns.beat_playback_duration_ms(player)
 
 	var fast: EnemySquare = _hostile_group(arena, "pacer", 2.0, 1, Vector2(180.0, 0.0))[0]
 
 	assert_float(turns.fastest_speed_present(player)).is_equal_approx(fast.speed, 0.0001)
 	assert_int(TimelineClock.interval(fast)).is_less(TimelineClock.interval(player))
+	assert_int(turns.beat_playback_duration_ms(player)).is_less(normal_duration)
+
+	turns.begin_battle(player)
+	player.verb_controller.resolve("dodge", {})
+	assert_int(strip.playback_duration_ms()).is_equal(TimelineClock.interval(fast))
+	strip._process(float(strip.playback_duration_ms()) / 2000.0)
+	assert_float(strip.playback_elapsed_ms()).is_less(strip.playback_duration_ms())
+	strip._process(float(strip.playback_duration_ms()) / 2000.0)
+	assert_float(strip.playback_elapsed_ms()).is_equal_approx(
+		float(strip.playback_duration_ms()), 0.001
+	)
 
 
 ## Resolution does not read pacing: the fodder's own verb/outcome sequence is the
