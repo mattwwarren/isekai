@@ -440,7 +440,7 @@ func test_a_turn_based_break_still_announces_and_marks() -> void:
 ## yet every one of them still telegraphs and lands its own strike. Grouping is
 ## how the beat reads, never how many attacks it holds.
 func test_twelve_identical_fodder_read_as_one_strip_entry_and_land_twelve_strikes() -> void:
-	_arena.actors.remove_child(_enemy)
+	_retire_fixture_enemy()
 	var fodder := _hostile_group(_arena, "husk", 12, Vector2(40.0, 0.0))
 	var turns := _arena.turn_controller
 	turns.begin_battle(_player)
@@ -463,7 +463,7 @@ func test_twelve_identical_fodder_read_as_one_strip_entry_and_land_twelve_strike
 ## range is counted on the strip, yet does not swing and is not committed —
 ## exactly as a lone out-of-range hostile behaves.
 func test_a_member_out_of_strike_range_does_not_act_as_part_of_the_group() -> void:
-	_arena.actors.remove_child(_enemy)
+	_retire_fixture_enemy()
 	var near := _hostile_group(_arena, "husk", 11, Vector2(40.0, 0.0))
 	var straggler: EnemySquare = _hostile_group(_arena, "husk", 1, Vector2(180.0, 0.0))[0]
 	var turns := _arena.turn_controller
@@ -484,7 +484,7 @@ func test_a_member_out_of_strike_range_does_not_act_as_part_of_the_group() -> vo
 
 
 func test_a_different_archetype_or_speed_band_gets_its_own_pending_entry() -> void:
-	_arena.actors.remove_child(_enemy)
+	_retire_fixture_enemy()
 	_hostile_group(_arena, "husk", 12, Vector2(40.0, 0.0))
 	_hostile_group(_arena, "choirmaster", 1, Vector2(40.0, 0.0))
 	var turns := _arena.turn_controller
@@ -498,7 +498,7 @@ func test_a_different_archetype_or_speed_band_gets_its_own_pending_entry() -> vo
 ## the player identical damage. Same ids, same speed, same seed: the archetype is
 ## the only difference, so grouping is the only thing that could move the total.
 func test_the_same_twelve_at_the_pre_b4_rotation_deal_the_same_total_damage() -> void:
-	_arena.actors.remove_child(_enemy)
+	_retire_fixture_enemy()
 	_arena.run_state.run_seed = 20260927
 	var horde := _hostile_group(_arena, "husk", 12, Vector2(40.0, 0.0))
 	_arena.turn_controller.begin_battle(_player)
@@ -537,7 +537,7 @@ func test_the_same_twelve_at_the_pre_b4_rotation_deal_the_same_total_damage() ->
 ## Groups share no fate: a member that dies between its tell and its landing
 ## loses only its own strike, the same as a lone hostile does.
 func test_a_group_members_death_between_prepare_and_resolve_does_not_affect_its_siblings() -> void:
-	_arena.actors.remove_child(_enemy)
+	_retire_fixture_enemy()
 	var trio := _hostile_group(_arena, "husk", 3, Vector2(40.0, 0.0))
 	var turns := _arena.turn_controller
 	turns.begin_battle(_player)
@@ -552,6 +552,14 @@ func test_a_group_members_death_between_prepare_and_resolve_does_not_affect_its_
 	var expected := [trio[0].actor_id, trio[2].actor_id]
 	expected.sort()
 	assert_array(strikers).is_equal(expected)
+
+
+## The shared fixture's lone hostile has no archetype and would fold into a
+## horde test's entries. Freed rather than only detached, so it is not left an
+## orphan until the suite's teardown.
+func _retire_fixture_enemy() -> void:
+	_arena.actors.remove_child(_enemy)
+	_enemy.free()
 
 
 func _hostile_group(arena: Arena, archetype: String, count: int, at: Vector2) -> Array[EnemySquare]:
