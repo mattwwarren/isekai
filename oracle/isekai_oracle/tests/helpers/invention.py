@@ -160,7 +160,7 @@ async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
 async def model_calls_for(session: AsyncSession, job_id: UUID) -> list[ModelCall]:
     """Every provenance row naming one job, in attempt order, whichever job table it names.
 
-    Matches all three job columns rather than taking the caller's word for which
+    Matches every job column rather than taking the caller's word for which
     one applies: the suites that assert on these rows are exactly the ones that
     would still pass if a call were recorded against the wrong column. A row
     found under the wrong name is then a visible assertion failure on ``kind``
@@ -177,6 +177,7 @@ async def model_calls_for(session: AsyncSession, job_id: UUID) -> list[ModelCall
                 col(ModelCall.job_id) == job_id,
                 col(ModelCall.backfill_job_id) == job_id,
                 col(ModelCall.mining_job_id) == job_id,
+                col(ModelCall.taunt_job_id) == job_id,
             )
         )
         .order_by(col(ModelCall.attempt))

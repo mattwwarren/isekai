@@ -14,7 +14,7 @@ import inspect
 from pydantic import JsonValue
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import HelloPayload, RefreshPayload
+from isekai_oracle.contract.link_message import HelloPayload, RefreshPayload, Taunt
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
 
 VALID_FIXTURE = "45_refresh_with_taunt.json"
@@ -35,7 +35,8 @@ def test_the_schema_and_the_model_both_carry_refresh_taunts_shaped_like_hellos()
     assert defs["refresh"]["properties"]["taunts"] == defs["hello"]["properties"]["taunts"]
     assert "taunts" not in defs["refresh"]["required"]
     assert "taunts" in RefreshPayload.model_fields
-    assert RefreshPayload.model_fields["taunts"].annotation == HelloPayload.model_fields["taunts"].annotation | None
+    assert HelloPayload.model_fields["taunts"].annotation == list[Taunt]
+    assert RefreshPayload.model_fields["taunts"].annotation == list[Taunt] | None
 
 
 def test_taunts_needs_no_top_level_actor() -> None:
