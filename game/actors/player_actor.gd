@@ -665,12 +665,10 @@ func _poll_verbs(skip_social := false) -> void:
 	if Input.is_action_just_pressed("talk") and open_conversation():
 		return
 	if Input.is_action_just_pressed("dodge"):
-		# Predicted, because waiting for the authority's stamp to replicate back
-		# would put the trail a round trip behind the roll it is drawing. The
-		# authoritative write lands moments later and may re-arm the trail once;
-		# that is the existing D-AUTH prediction exception, not new state to
-		# suppress it. The i-frames themselves are not predicted: they last until
-		# the body's next decision (D-WINDOW), which only the authority resolves.
+		# Predict locally so collision and presentation respond immediately. The
+		# server-owned `dodging` value is replicated back through the player scene
+		# and reconciles this state if the turn is refused.
+		open_iframes()
 		last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 		request_battle_action("dodge")
 	if Input.is_action_just_pressed("jump"):

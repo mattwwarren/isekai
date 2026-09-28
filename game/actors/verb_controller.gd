@@ -222,6 +222,11 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 
 
 func _resolve(verb: String, aim: Dictionary) -> Dictionary:
+	# D-WINDOW: any next action ends a dodge or block response, including
+	# non-decision verbs and refused decisions. The turn count below remains
+	# limited to actual turn actions.
+	_actor.close_iframes()
+	_actor.block_press_is_fresh = false
 	# Read before `_apply()`: a decision is judged by the state it was taken in,
 	# so the blow that downs the last opponent in reach still spends the turn.
 	var arena := Arena.containing(_actor)
@@ -231,12 +236,6 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 		push_error("verb: %s is outside the fixed thirteen" % verb)
 		return {}
 	var is_decision := TurnBasedCombat.TURN_ACTIONS.has(verb)
-	if is_decision:
-		# D-WINDOW: a dodge or a block press answers only the attacks that land
-		# before this body decides again, so deciding again ends it — whatever
-		# this decision turns out to be, refused ones included.
-		_actor.close_iframes()
-		_actor.block_press_is_fresh = false
 	var target := _target_for(verb, aim)
 	var ctx := build_ctx(target)
 	# Folded before the gate rather than after it, so a skill that shortens a
