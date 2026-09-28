@@ -16,8 +16,8 @@ const STICK_DEAD_ZONE_PX := 18.0
 const STICK_SPRINT_THRESHOLD := 0.78
 const STICK_EDGE_MARGIN_PX := 56.0
 
-## The mobile movement surface is a D-pad in every mode. Turn-based presses are
-## one 32px board step; realtime launches keep the existing analog stick path.
+## The mobile movement surface is a D-pad, and every press is one 32px board
+## step requested of the turn resolver (D-INPUT).
 const TURN_MOVE_BUTTON_RADIUS_PX := 54.0
 const TURN_MOVE_BUTTON_OFFSET_PX := 82.0
 
@@ -516,11 +516,7 @@ func _end_touch(index: int) -> void:
 		_button_touches.erase(index)
 		if not _button_touches.values().has(action):
 			Input.action_release(action)
-	if _turn_move_touches.has(index):
-		var move_action: String = _turn_move_touches[index]
-		_turn_move_touches.erase(index)
-		if not _is_turn_based_mode() and not _turn_move_touches.values().has(move_action):
-			Input.action_release(move_action)
+	_turn_move_touches.erase(index)
 	_social_touches.erase(index)
 	if _aim_pointers.has(index):
 		_aim_pointers.erase(index)
@@ -593,15 +589,11 @@ func _turn_move_at(at: Vector2) -> String:
 
 
 func _press_move_button(index: int, action: String) -> void:
-	var already_held := _turn_move_touches.values().has(action)
 	_turn_move_touches[index] = action
 	var direction: Vector2 = TurnBasedCombat.TURN_MOVE_DIRECTIONS.get(action, Vector2.ZERO)
 	if not direction.is_zero_approx():
 		_last_stick_direction = direction
-	if _is_turn_based_mode():
-		_press_turn_move(action)
-	elif not already_held:
-		Input.action_press(action)
+	_press_turn_move(action)
 	queue_redraw()
 
 
@@ -690,8 +682,8 @@ func _press_social_button(index: int, action: String) -> void:
 ## A phone can deliver a press and release between two physics ticks. Calling
 ## `Input.action_press()` for a turn action in that window loses the edge before
 ## `PlayerActor._poll_verbs()` can see it. Turn buttons therefore submit to the
-## same request method as the desktop action bar; realtime exploration retains
-## the held InputMap path below.
+## same request method as the desktop action bar. Outside a fight the other
+## buttons keep `_press_button`'s held InputMap path.
 func _submit_turn_action(action: String) -> void:
 	if not _can_choose_turn_action() or player == null:
 		return
@@ -792,13 +784,6 @@ func _can_choose_turn_action() -> bool:
 		and arena.turn_controller.enabled
 		and arena.turn_controller.is_player_turn(player)
 	)
-
-
-func _is_turn_based_mode() -> bool:
-	if player == null or not is_instance_valid(player):
-		return false
-	var arena := Arena.containing(player)
-	return arena != null and arena.turn_controller.enabled
 
 
 func _toggle_local_menu(action: String) -> void:

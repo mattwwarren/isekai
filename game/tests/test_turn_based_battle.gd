@@ -214,7 +214,7 @@ func test_a_turn_mode_touch_dpad_is_discrete_outside_combat_too() -> void:
 	# movement, otherwise the fixture can still contain the enemy's old position.
 	await get_tree().physics_frame
 	var before := _player.global_position
-	assert_bool(controls._is_turn_based_mode()).is_true()
+	assert_bool(_arena.turn_controller.enabled).is_true()
 	assert_bool(_arena.is_multiplayer_authority()).is_true()
 	assert_bool(_player.is_multiplayer_authority()).is_true()
 	assert_bool(_player.is_local_player()).is_true()
