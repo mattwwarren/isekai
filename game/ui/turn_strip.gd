@@ -73,7 +73,9 @@ func refresh() -> void:
 	var texts: Array[String] = []
 	for entry: Dictionary in arena.turn_controller.pending_strip_entries(player):
 		var count := int(entry[TurnBasedCombat.STRIP_COUNT_KEY])
-		texts.append("×%d %s" % [count, _register(str(entry[TurnBasedCombat.STRIP_ARCHETYPE_KEY]), count)])
+		texts.append(
+			"×%d %s" % [count, _register(str(entry[TurnBasedCombat.STRIP_ARCHETYPE_KEY]), count)]
+		)
 	if texts == rows():
 		return
 	for child in _rows.get_children():

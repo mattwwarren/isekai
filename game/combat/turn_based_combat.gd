@@ -1,9 +1,6 @@
 class_name TurnBasedCombat
 extends Node
 
-const STRIP_ARCHETYPE_KEY := "archetype"
-const STRIP_COUNT_KEY := "count"
-
 ## Authority-owned pause-at-decision clock for the mechanics playground. The
 ## existing verb controller still resolves every effect and emits every Event;
 ## this node only decides when a player gets a choice and when a telegraphed
@@ -16,6 +13,9 @@ signal phase_changed(phase: Phase, turn_number: int)
 signal beat_playback_started(duration_ms: int, turn_number: int)
 
 enum Phase { PLAYER, ENEMY }
+
+const STRIP_ARCHETYPE_KEY := "archetype"
+const STRIP_COUNT_KEY := "count"
 
 const TURN_ACTIONS := [
 	"dodge",
