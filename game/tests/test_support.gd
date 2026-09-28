@@ -559,7 +559,8 @@ static func make_ctx(overrides: Dictionary = {}) -> Dictionary:
 static func make_event(overrides: Dictionary = {}) -> Dictionary:
 	var event := {
 		"id": "test-event",
-		"t_ms": 0,
+		"t_ticks": 0,
+		"actor_turn": 0,
 		"actor": "player:test",
 		"verb": "observe",
 		"outcome": "success",
@@ -626,8 +627,8 @@ static func make_offer_frame(overrides: Dictionary = {}) -> Dictionary:
 
 
 ## The shipped `dodge_burst` motif, transcribed from
-## `oracle/isekai_oracle/motifs/dodge_burst.yaml` — three dodges inside two
-## seconds. Stated here rather than read out of `MotifCatalog` so a suite that
+## `oracle/isekai_oracle/motifs/dodge_burst.yaml` — three dodges inside three
+## of the body's own turns. Stated here rather than read out of `MotifCatalog` so a suite that
 ## asserts the catalog agrees with the shipped YAML has an independent second
 ## reading to compare against.
 static func make_motif(overrides: Dictionary = {}) -> Dictionary:
@@ -637,7 +638,7 @@ static func make_motif(overrides: Dictionary = {}) -> Dictionary:
 		"window_ticks": 2000,
 		"threshold": 10,
 		"decay_half_life_s": 90,
-		"pattern": {"verb": "dodge", "count": 3, "span_ms": 2000},
+		"pattern": {"verb": "dodge", "count": 3, "span_turns": 3},
 	}
 	for key in overrides:
 		motif[key] = overrides[key]
