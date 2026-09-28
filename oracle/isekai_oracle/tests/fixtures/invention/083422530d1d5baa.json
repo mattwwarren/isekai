@@ -1,0 +1,10 @@
+{
+  "response": "{\n  \"costs\": {\n    \"mana\": 5.0\n  },\n  \"decay_class\": \"normal\",\n  \"effects\": [\n    {\n      \"form\": \"chain\",\n      \"from\": \"dodge\",\n      \"to\": \"strike\",\n      \"window_ms\": 500\n    },\n    {\n      \"duration\": \"instant\",\n      \"op\": \"add\",\n      \"target\": \"attr.dex\",\n      \"value\": 1.0,\n      \"when\": null\n    }\n  ],\n  \"flavor\": \"Hesk taught you that the best opening isn't a punch, but the space between actions. By timing your dodge perfectly into a strike, you gain momentary kinetic advantage, improving your dexterity for that burst.\",\"name\": \"Dodge-Strike Rhythm\"}",
+  "model": "google/gemma-4-e4b",
+  "recorded_at": "2026-09-28T20:43:55.904801+00:00",
+  "_provenance": {
+    "captured_at": "2026-09-28T20:43:55.904801+00:00",
+    "source": "prompt-file:/tmp/isekai-captures/bravest.prompt",
+    "note": "captured via python -m isekai_oracle.invention.record"
+  }
+}

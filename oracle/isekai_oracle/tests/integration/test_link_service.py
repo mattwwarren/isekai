@@ -22,7 +22,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import MeditatePayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
@@ -35,13 +35,14 @@ from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import credit_service, link_service, mining_service
+from isekai_oracle.services import credit_service, link_service, mining_service, teaching_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.integration.conftest import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
     BRAVEST_FLOOR,
     GrantSkillFactory,
+    _taught_jobs,
     floor_with_bravest,
 )
 from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
@@ -670,6 +671,24 @@ class TestBravestTeachingEnqueue:
         assert len(await _taught_jobs(session, actor)) == 1
 
     @pytest.mark.asyncio
+    async def test_a_bested_break_on_a_later_miniboss_floor_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        document = await floor_with_bravest(session, settings.world_id)
+
+        async def named_bravest(*_args: object) -> FloorEvent:
+            return document.events[0]
+
+        monkeypatch.setattr(teaching_service, "_bravest", named_bravest)
+        event = _bravest_break(actor_factory(), SocialBreakState.YIELD).model_copy(
+            update={"ctx": make_ctx(floor=15, social_break=SocialBreakState.YIELD)}
+        )
+
+        await link_service.ingest_events(session, [event])
+
+        assert await _taught_jobs(session, event.actor) == []
+
+    @pytest.mark.asyncio
     async def test_a_break_on_a_miniboss_event_id_the_floor_does_not_name_enqueues_nothing(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
@@ -830,14 +849,6 @@ async def _teaching_jobs(session: AsyncSession, actor: str) -> int:
         .where(col(InventionJob.actor) == actor, col(InventionJob.teacher_persona_id).is_not(None))
     )
     return int(result.scalar_one())
-
-
-async def _taught_jobs(session: AsyncSession, actor: str) -> list[InventionJob]:
-    session.expire_all()
-    result = await session.execute(
-        select(InventionJob).where(col(InventionJob.actor) == actor, col(InventionJob.teacher_persona_id).is_not(None))
-    )
-    return list(result.scalars().all())
 
 
 class TestMiningIsScheduledFromIngest:

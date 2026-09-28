@@ -105,6 +105,15 @@ def grant_skill(session: AsyncSession) -> Callable[..., Awaitable[GrantedSkill]]
 GrantSkillFactory = Callable[..., Awaitable[GrantedSkill]]
 
 
+async def _taught_jobs(session: AsyncSession, actor: str) -> list[InventionJob]:
+    """Return teaching jobs for ``actor`` across the link integration suites."""
+    session.expire_all()
+    result = await session.execute(
+        select(InventionJob).where(col(InventionJob.actor) == actor, col(InventionJob.teacher_persona_id).is_not(None))
+    )
+    return list(result.scalars().all())
+
+
 def _legacy_floor_document(world: str, floor: int, seed: int) -> dict[str, Any]:
     """A floor document in the shape stored before this contract grew room sizes and stats.
 

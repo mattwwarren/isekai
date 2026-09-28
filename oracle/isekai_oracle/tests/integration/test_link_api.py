@@ -30,6 +30,7 @@ from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
+from isekai_oracle.contract.floor import FloorEvent
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
@@ -41,7 +42,6 @@ from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
-from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
@@ -55,6 +55,7 @@ from isekai_oracle.services import (
     skill_service,
     stream_service,
     taunt_service,
+    teaching_service,
 )
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
@@ -68,6 +69,7 @@ from isekai_oracle.tests.integration.conftest import (
     GrantSkillFactory,
     _fire,
     _seed_vitals,
+    _taught_jobs,
     _vital,
     floor_with_bravest,
     persona_response,
@@ -725,6 +727,23 @@ class TestDeathFrame:
         assert job.teacher_text is None
 
     @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_later_miniboss_death_frame_enqueues_no_chorus_reward(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        document = await floor_with_bravest(session, settings.world_id)
+
+        async def named_bravest(*_args: object) -> FloorEvent:
+            return document.events[0]
+
+        monkeypatch.setattr(teaching_service, "_bravest", named_bravest)
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, BRAVEST_ACTOR, floor=15, killer="player:reward-later"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert await _taught_jobs(session, "player:reward-later") == []
+
+    @pytest.mark.usefixtures("parked_invention_jobs")
     async def test_a_second_miniboss_death_for_the_same_bravest_enqueues_nothing(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession
     ) -> None:
@@ -781,14 +800,6 @@ def death_spies(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
     monkeypatch.setattr(backfill_service, "schedule_backfill", spy_backfill)
     monkeypatch.setattr(skill_service, "apply_player_death", spy_player_death)
     return calls
-
-
-async def _taught_jobs(session: AsyncSession, actor: str) -> list[InventionJob]:
-    session.expire_all()
-    result = await session.execute(
-        select(InventionJob).where(col(InventionJob.actor) == actor, col(InventionJob.teacher_persona_id).is_not(None))
-    )
-    return list(result.scalars().all())
 
 
 FIRST_MEDITATION_CALM = calm_bonus(proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION))

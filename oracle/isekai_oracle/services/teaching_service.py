@@ -44,6 +44,9 @@ CHORUS_TEACHER_PREFIX = "chorus:"
 DEATH_BREAK_STATE = "death"
 """The ``break_state`` a kill records: not a ``SocialBreakState``, because no verb broke anything."""
 
+BRAVEST_FLOOR = 5
+"""D-BRAVEST's reward is reserved for the first bravest floor."""
+
 _NON_SLUG_RUN = re.compile(r"[^a-z0-9]+")
 
 
@@ -63,6 +66,8 @@ async def maybe_enqueue_teaching(session: AsyncSession, event: Event) -> UUID | 
 
     bravest_event_id = social.miniboss_event_id_from_actor(event.target)
     if bravest_event_id is not None:
+        if event.ctx.floor != BRAVEST_FLOOR:
+            return None
         return await _enqueue_bravest_teaching(session, event, break_state, bravest_event_id)
 
     teacher_persona_id = social.persona_id_from_actor(event.target)
@@ -100,7 +105,7 @@ async def maybe_enqueue_chorus_reward(session: AsyncSession, world: str, death: 
     brings no text: the bravest is dead and says nothing.
     """
     event_id = social.miniboss_event_id_from_actor(death.actor)
-    if event_id is None:
+    if event_id is None or death.floor != BRAVEST_FLOOR:
         return None
     bravest = await _bravest(session, world, death.floor, event_id)
     if bravest is None or bravest.motif_id is None or bravest.name is None:

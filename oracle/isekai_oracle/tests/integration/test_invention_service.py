@@ -1005,6 +1005,64 @@ class TestTaughtSkillFromARecordedCapture:
         assert skill.provenance.motif_id == TEACHER_MOTIF
         assert skill.trigger == TEACHER_MOTIF
 
+    @pytest.mark.asyncio
+    async def test_the_recorded_miniboss_teacher_capture_grants_at_zero_proficiency(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        job_id = await service.enqueue_taught(
+            session,
+            service.Teaching(
+                actor=actor,
+                event_ids=("event:5:0",),
+                telegraph_tier=1,
+                break_state="yield",
+                teacher_persona_id="event:5:0",
+                teacher_text="Hesk stands where the stair narrows.",
+                motif_id=GRANTABLE_MOTIF,
+            ),
+        )
+        await service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        granted = await session.get(GrantedSkill, job.skill_id or "")
+        assert granted is not None
+        assert granted.proficiency == 0.0
+        skill = Skill.model_validate(granted.skill_json)
+        assert skill.provenance.taught_by == "event:5:0"
+        assert skill.provenance.motif_id == GRANTABLE_MOTIF
+
+    @pytest.mark.asyncio
+    async def test_the_recorded_chorus_capture_grants_at_zero_proficiency(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        job_id = await service.enqueue_taught(
+            session,
+            service.Teaching(
+                actor=actor,
+                event_ids=("death:enemy:miniboss:event:5:0:9000",),
+                telegraph_tier=1,
+                break_state="death",
+                teacher_persona_id="chorus:hesk",
+                teacher_text=None,
+                motif_id=GRANTABLE_MOTIF,
+            ),
+        )
+        await service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        granted = await session.get(GrantedSkill, job.skill_id or "")
+        assert granted is not None
+        assert granted.proficiency == 0.0
+        skill = Skill.model_validate(granted.skill_json)
+        assert skill.provenance.taught_by == "chorus:hesk"
+        assert skill.provenance.motif_id == GRANTABLE_MOTIF
+
 
 class TestOfferCandidateStateMachine:
     """A crossing tagged with an ``offer_id`` stops at ``offered`` (#141).
