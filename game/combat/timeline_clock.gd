@@ -27,18 +27,18 @@ static func interval(body: Actor) -> int:
 func due_action_plan(
 	hostiles: Array[EnemySquare], not_before: int, before_tick: int, tie_key_source: RunState
 ) -> Array[EnemySquare]:
-	var due: Array = []
-	for hostile: EnemySquare in hostiles:
-		var key := tie_key(hostile, tie_key_source)
-		var at := maxi(hostile.next_at, not_before)
-		while at < before_tick:
-			due.append([at, key, hostile.actor_id, hostile])
-			at += interval(hostile)
-	due.sort_custom(_due_first)
 	var plan: Array[EnemySquare] = []
-	for entry: Array in due:
+	for entry: Array in _due_entries(hostiles, not_before, before_tick, tie_key_source):
 		plan.append(entry[3])
 	return plan
+
+
+## The same due actions as `due_action_plan`, folded into horde entries
+## (D-GROUP) for the turn strip. Never what resolution reads.
+func due_action_grouped(
+	hostiles: Array[EnemySquare], not_before: int, before_tick: int, tie_key_source: RunState
+) -> Array[HordeGroupAction]:
+	return HordeGrouping.fold(_due_entries(hostiles, not_before, before_tick, tie_key_source))
 
 
 ## Reschedules `body` one interval past the tick it acted at, and returns that
@@ -59,6 +59,21 @@ func tie_key(body: Actor, tie_key_source: RunState) -> int:
 ## `current_tick`: the clock outlives every fight (D-CLOCK).
 func reset() -> void:
 	_tie_keys.clear()
+
+
+## `[at, tie key, actor id, body]` for every due action, sorted into clock order.
+func _due_entries(
+	hostiles: Array[EnemySquare], not_before: int, before_tick: int, tie_key_source: RunState
+) -> Array:
+	var due: Array = []
+	for hostile: EnemySquare in hostiles:
+		var key := tie_key(hostile, tie_key_source)
+		var at := maxi(hostile.next_at, not_before)
+		while at < before_tick:
+			due.append([at, key, hostile.actor_id, hostile])
+			at += interval(hostile)
+	due.sort_custom(_due_first)
+	return due
 
 
 func _due_first(left: Array, right: Array) -> bool:
