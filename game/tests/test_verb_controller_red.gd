@@ -200,7 +200,7 @@ func test_a_held_block_force_releases_at_the_same_floor() -> void:
 	_player.mana_component.current = -_player.mana_component.mana_params.max_mana + 0.01
 	_player.verb_controller._physics_process(STEP)
 	assert_bool(_player.blocking).is_false()
-	assert_int(_player.block_press_time_ms).is_equal(-1)
+	assert_bool(_player.block_press_is_fresh).is_false()
 
 
 ## The pool cannot pay, but the deficit is still zero — the curve makes that a

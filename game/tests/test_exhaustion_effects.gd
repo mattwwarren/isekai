@@ -11,7 +11,6 @@ extends GdUnitTestSuite
 # floor makes it an impossibility.
 
 const POINT_RAMP := 1.0
-const TOLERANCE_MS := 6
 
 var _arena: Arena
 var _player: PlayerActor
@@ -40,60 +39,46 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-## Woozy lengthens the actor's own wind-up — `cooldown_ms`, the one column that
-## means "how long before you can act again" for every verb and every body.
+## Woozy lengthens the actor's own wind-up — `cooldown_turns`, the one column
+## that means "how long before you can act again" for every verb and every body.
+## The dodge's own turn is one of the turns counted, so what is left to wait
+## once it resolves is the cooldown less one.
 func test_woozy_lengthens_this_attempt_s_cooldown() -> void:
-	var authored: int = _player.verb_controller.verb_params.dodge.cooldown_ms
+	var authored: int = _player.verb_controller.verb_params.dodge.cooldown_turns
 	_arm_success(_params.woozy_at + 1.0)
 	_player.verb_controller.resolve("dodge", {})
-	var woozy_remaining := _player.verb_controller.cooldown_remaining_ms("dodge")
 	(
-		assert_int(woozy_remaining)
+		assert_int(_player.verb_controller.cooldown_remaining_turns("dodge") + 1)
 		. override_failure_message("woozy must multiply the cooldown, not merely delay it")
-		. is_between(
-			int(authored * _params.woozy_cooldown_multiplier) - TOLERANCE_MS,
-			int(authored * _params.woozy_cooldown_multiplier)
-		)
+		. is_equal(ceili(authored * _params.woozy_cooldown_multiplier))
 	)
 
 
 func test_without_woozy_the_cooldown_is_the_authored_one() -> void:
-	var authored: int = _player.verb_controller.verb_params.dodge.cooldown_ms
+	var authored: int = _player.verb_controller.verb_params.dodge.cooldown_turns
 	_arm_success(0.0)
 	_player.verb_controller.resolve("dodge", {})
-	assert_int(_player.verb_controller.cooldown_remaining_ms("dodge")).is_between(
-		authored - TOLERANCE_MS, authored
-	)
+	assert_int(_player.verb_controller.cooldown_remaining_turns("dodge") + 1).is_equal(authored)
 
 
-## A woozy dodge has a shorter window and a longer cooldown than the same dodge
-## without it — both fields move together, mirroring the oracle's own
-## `verb.dodge.window_ms /= WOOZY_COOLDOWN_MULTIPLIER` (D-SPLIT).
-func test_woozy_shrinks_a_dodge_s_i_frame_window() -> void:
-	var authored: int = _player.verb_controller.verb_params.dodge.window_ms
-	_arm_success(_params.woozy_at + 1.0)
-	_player.verb_controller.resolve("dodge", {})
-	var expected := int(authored / _params.woozy_cooldown_multiplier)
-	(
-		assert_int(_player.iframe_remaining_ms())
-		. override_failure_message("a woozy dodge covers less, it does not cover more")
-		. is_between(expected - TOLERANCE_MS, expected)
-	)
+## D-COOLDOWN: woozy multiplies turns and rounds up, so a fraction of a turn is
+## a whole turn more to wait — never rounded away to nothing.
+func test_woozy_rounds_a_fractional_turn_up() -> void:
+	_params.woozy_cooldown_multiplier = 1.2
+	var spec: VerbSpec = _player.verb_controller.verb_params.strike.duplicate(true)
+	spec.cooldown_turns = 1
+	_player.verb_controller._apply_woozy(spec, _params)
+	assert_int(spec.cooldown_turns).is_equal(2)
 
 
-## Parry's `window_ms` is its *press* window, not an i-frame span. The oracle
-## models dodge only, and shrinking a window it does not model would invent a
-## divergence in the other direction.
-func test_woozy_never_touches_a_parry_window() -> void:
+func test_woozy_lengthens_parry_s_cooldown_too() -> void:
 	var spec: VerbSpec = _player.verb_controller.verb_params.parry.duplicate(true)
-	var authored_window: int = spec.window_ms
-	var authored_cooldown: int = spec.cooldown_ms
-	_player.verb_controller._apply_woozy("parry", spec, _params)
-	assert_int(spec.window_ms).is_equal(authored_window)
+	var authored_cooldown: int = spec.cooldown_turns
+	_player.verb_controller._apply_woozy(spec, _params)
 	(
-		assert_int(spec.cooldown_ms)
+		assert_int(spec.cooldown_turns)
 		. override_failure_message("every verb's cooldown lengthens, parry included")
-		. is_equal(int(authored_cooldown * _params.woozy_cooldown_multiplier))
+		. is_equal(ceili(authored_cooldown * _params.woozy_cooldown_multiplier))
 	)
 
 
@@ -252,7 +237,7 @@ func test_a_landed_strike_raises_the_target_s_exhaustion() -> void:
 ## exhaustion channel has nothing to credit.
 func test_a_dodged_strike_credits_no_exhaustion_from_damage() -> void:
 	_arm_success(0.0)
-	_enemy.open_iframes(2000)
+	_enemy.open_iframes()
 	var event: Dictionary = _player.verb_controller.resolve("strike", {"target": _enemy})
 	assert_str(event["outcome"]).is_equal("fail")
 	(

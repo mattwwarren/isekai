@@ -341,6 +341,40 @@ func test_turns_taken_counts_each_bodys_own_advances() -> void:
 	assert_int(enemy.turns_taken).is_equal(3)
 
 
+## RFC 0009 B2's second acceptance (D-COOLDOWN): a cooldown counts the body's own
+## turns, so a body at speed 2.0 gets its strike back in half the field ticks of
+## one at 1.0. Each beat is one player interval (700 ticks); at two turns of
+## cooldown the fast body lands once every beat and the slow one every other.
+func test_a_body_at_speed_two_gets_its_strike_back_in_half_the_field_ticks() -> void:
+	var fast := _add_enemy(_arena, "enemy:fast", Vector2(40.0, 0.0))
+	fast.speed = 2.0
+	var slow := _add_enemy(_arena, "enemy:slow", Vector2(-40.0, 0.0))
+	for body: EnemySquare in [fast, slow]:
+		body.verb_controller.verb_params.strike.cooldown_turns = 2
+	var turns := _arena.turn_controller
+	turns.begin_battle(_player)
+
+	var landed := {fast.actor_id: [], slow.actor_id: []}
+	for _beat: int in 4:
+		var tick_before := turns.current_tick
+		_player.verb_controller.resolve("observe", {"target": slow})
+		assert_int(turns.current_tick - tick_before).is_equal(TimelineClock.BASE_INTERVAL_TICKS)
+		for event: Array in _take_events():
+			if landed.has(event[0]) and event[1] == "strike":
+				(landed[event[0]] as Array).append(event[2])
+
+	(
+		assert_array(landed[fast.actor_id])
+		. override_failure_message("speed 2.0 at two turns: ready again every 700 ticks")
+		. is_equal(["success", "fail", "success", "fail", "success", "fail", "success", "fail"])
+	)
+	(
+		assert_array(landed[slow.actor_id])
+		. override_failure_message("speed 1.0 at two turns: ready again every 1400 ticks")
+		. is_equal(["success", "fail", "success", "fail"])
+	)
+
+
 func _add_wall(at: Vector2) -> StaticBody2D:
 	var wall: StaticBody2D = auto_free(StaticBody2D.new())
 	var shape := CollisionShape2D.new()

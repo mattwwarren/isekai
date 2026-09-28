@@ -14,11 +14,8 @@ extends GdUnitTestSuite
 ## moved it" rather than as a mystery number. Mirrors `test_effect_interpreter
 ## .gd:18-23`; deliberately file-local rather than hoisted into `test_support.gd`,
 ## which is a cleanup of its own.
-const BASE_DODGE_WINDOW_MS := 260
+const BASE_DODGE_COOLDOWN_TURNS := 1
 const BASE_DODGE_COST := 22.0
-## The i-frame read happens a tick after the window opens, so every window
-## assertion allows the same slack `test_dodge_iframes.gd` already allows.
-const IFRAME_SLACK_MS := 50
 
 var _arena: Arena
 var _player: PlayerActor
@@ -75,7 +72,7 @@ func _dodge() -> Dictionary:
 	return _player.verb_controller.resolve("dodge", {})
 
 
-func test_apply_verb_modifiers_adds_each_of_the_five_columns() -> void:
+func test_apply_verb_modifiers_adds_each_of_the_four_columns() -> void:
 	var base := _player.verb_controller.verb_params.get_spec("dodge")
 
 	var layered := (
@@ -87,9 +84,8 @@ func test_apply_verb_modifiers_adds_each_of_the_five_columns() -> void:
 				"dodge":
 				{
 					"cost": -5.0,
-					"window_ms": 40.0,
 					"range": 12.5,
-					"cooldown_ms": -50.0,
+					"cooldown_turns": 2.0,
 					"power": 3.0,
 				}
 			}
@@ -97,9 +93,8 @@ func test_apply_verb_modifiers_adds_each_of_the_five_columns() -> void:
 	)
 
 	assert_float(layered.cost).is_equal_approx(17.0, 0.001)
-	assert_int(layered.window_ms).is_equal(300)
 	assert_float(layered.range).is_equal_approx(152.5, 0.001)
-	assert_int(layered.cooldown_ms).is_equal(300)
+	assert_int(layered.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS + 2)
 	assert_float(layered.power).is_equal_approx(3.0, 0.001)
 
 
@@ -108,29 +103,20 @@ func test_a_cooldown_turns_modifier_changes_the_effective_cooldown() -> void:
 
 	var layered := _player.verb_controller.modified_spec("dodge")
 
-	assert_int(layered.cooldown_ms).is_equal(1050)
-
-
-func test_a_cooldown_turns_modifier_delta_is_converted_once() -> void:
-	var base := _player.verb_controller.verb_params.get_spec("strike")
-	var layered := EffectInterpreter.apply_verb_modifier(
-		base, "strike", {"strike": {"cooldown_turns": -0.25}}
-	)
-
-	assert_int(layered.cooldown_ms).is_equal(245)
+	assert_int(layered.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS + 1)
 
 
 func test_integer_columns_round_rather_than_truncate() -> void:
 	# The oracle's deltas are floats — the schema's column type is `number` — so
-	# 260 + 30.6 has to land where `_fold`'s own INT_FIELDS rounding would put
-	# it rather than on the 290 a truncating cast would give.
+	# 1 + 0.6 turns has to land where `_fold`'s own INT_FIELDS rounding would
+	# put it rather than on the 1 a truncating cast would give.
 	var base := _player.verb_controller.verb_params.get_spec("dodge")
 
 	var layered := EffectInterpreter.apply_verb_modifier(
-		base, "dodge", {"dodge": {"window_ms": 30.6}}
+		base, "dodge", {"dodge": {"cooldown_turns": 0.6}}
 	)
 
-	assert_int(layered.window_ms).is_equal(291)
+	assert_int(layered.cooldown_turns).is_equal(2)
 
 
 func test_a_result_is_never_negative() -> void:
@@ -157,18 +143,18 @@ func test_an_empty_or_unnamed_verb_layers_nothing_and_never_aliases() -> void:
 		. override_failure_message("the layer always returns a duplicate, never the live spec")
 		. is_not_same(base)
 	)
-	assert_int(empty.window_ms).is_equal(BASE_DODGE_WINDOW_MS)
+	assert_int(empty.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS)
 	assert_float(empty.cost).is_equal_approx(BASE_DODGE_COST, 0.001)
 	(
 		assert_float(other.power)
 		. override_failure_message("another verb's offset has nothing to say about a dodge")
 		. is_equal_approx(0.0, 0.001)
 	)
-	empty.window_ms = 1
+	empty.cooldown_turns = 9
 	(
-		assert_int(base.window_ms)
+		assert_int(base.cooldown_turns)
 		. override_failure_message("editing the returned copy must not reach the base spec")
-		. is_equal(BASE_DODGE_WINDOW_MS)
+		. is_equal(BASE_DODGE_COOLDOWN_TURNS)
 	)
 
 
@@ -219,18 +205,17 @@ func test_a_frame_with_an_empty_verbs_object_clears_the_layer() -> void:
 	assert_float(controller.modified_spec("dodge").cost).is_equal_approx(BASE_DODGE_COST, 0.001)
 
 
-func test_realtime_resolve_reads_the_modified_window_and_cost() -> void:
-	_player.verb_controller.apply_verb_modifiers({"dodge": {"window_ms": 40.0, "cost": -5.0}})
+## One extra turn of cooldown on a one-turn dodge leaves exactly one of the
+## body's own turns still to wait once the dodge has resolved.
+func test_realtime_resolve_reads_the_modified_cooldown_and_cost() -> void:
+	_player.verb_controller.apply_verb_modifiers({"dodge": {"cooldown_turns": 1.0, "cost": -5.0}})
 
 	_dodge()
 
-	var widened := BASE_DODGE_WINDOW_MS + 40
 	(
-		assert_int(_player.iframe_remaining_ms())
-		. override_failure_message(
-			"the i-frames opened are the modified window, not the authored one"
-		)
-		. is_between(widened - IFRAME_SLACK_MS, widened)
+		assert_int(_player.verb_controller.cooldown_remaining_turns("dodge"))
+		. override_failure_message("the gate counts the modified cooldown, not the authored one")
+		. is_equal(1)
 	)
 	(
 		assert_float(_player.mana_component.current)
@@ -239,18 +224,17 @@ func test_realtime_resolve_reads_the_modified_window_and_cost() -> void:
 	)
 
 
-func test_turn_based_resolve_reads_the_modified_window_and_cost() -> void:
+func test_turn_based_resolve_reads_the_modified_cooldown_and_cost() -> void:
 	_arena_battle()
-	_player.verb_controller.apply_verb_modifiers({"dodge": {"window_ms": 40.0, "cost": -5.0}})
+	_player.verb_controller.apply_verb_modifiers({"dodge": {"cooldown_turns": 1.0, "cost": -5.0}})
 	_arena.turn_controller.begin_battle(_player)
 
 	_dodge()
 
-	var widened := BASE_DODGE_WINDOW_MS + 40
 	(
-		assert_int(_player.iframe_remaining_ms())
-		. override_failure_message("a decision taken in turn order reads the same modified window")
-		. is_between(widened - IFRAME_SLACK_MS, widened)
+		assert_int(_player.verb_controller.cooldown_remaining_turns("dodge"))
+		. override_failure_message("a decision taken in turn order reads the same modified cooldown")
+		. is_equal(1)
 	)
 	(
 		assert_float(_player.mana_component.current)
@@ -275,13 +259,13 @@ func test_turn_based_reach_reads_the_modified_range() -> void:
 	)
 
 
-func test_hostile_resolve_turn_reads_its_own_empty_layer() -> void:
+func test_hostile_resolve_reads_its_own_empty_layer() -> void:
 	_arena_battle()
-	_player.verb_controller.apply_verb_modifiers({"strike": {"power": 40.0, "cooldown_ms": 500.0}})
+	_player.verb_controller.apply_verb_modifiers({"strike": {"power": 40.0, "cooldown_turns": 5.0}})
 	_opponent.mana_component.reset()
 	var hp_before := _player.hp
 
-	var event := _opponent.verb_controller.resolve_turn("strike", {"target": _player})
+	var event := _opponent.verb_controller.resolve("strike", {"target": _player})
 
 	assert_str(event["outcome"]).is_equal("success")
 	(
@@ -296,12 +280,49 @@ func test_hostile_resolve_turn_reads_its_own_empty_layer() -> void:
 	)
 
 
-func test_dodge_prediction_reads_the_modified_window() -> void:
-	# The number `PlayerActor._poll_verbs` and `TouchControls._submit_turn_action`
-	# hand to `open_iframes` on the owning peer, a round trip ahead of the
-	# authority's own resolution (D-PREDICT).
-	_player.verb_controller.apply_verb_modifiers({"dodge": {"window_ms": 40.0}})
+## B2's first acceptance (D-COOLDOWN): a cooldown counts the body's own turns,
+## not time. Nothing here waits or reads a clock — the fixture has no `Arena` —
+## so the outcome is the same at any frame rate, `--fixed-fps 30` or none.
+func test_a_two_turn_cooldown_refuses_the_next_turn_and_accepts_the_one_after() -> void:
+	_player.verb_controller.verb_params.strike.cooldown_turns = 2
+	var outcomes: Array[String] = []
+	for _turn in 3:
+		_player.mana_component.reset()
+		var event := _player.verb_controller.resolve("strike", {"target": _opponent})
+		outcomes.append(str(event["outcome"]))
 
-	var spec := _player.verb_controller.modified_spec("dodge")
+	(
+		assert_array(outcomes)
+		. override_failure_message("strike at cooldown_turns = 2 across three own turns")
+		. is_equal(["success", "fail", "success"])
+	)
+	assert_int(_player.verb_controller.cooldown_remaining_turns("strike")).is_equal(1)
 
-	assert_int(spec.window_ms).is_equal(BASE_DODGE_WINDOW_MS + 40)
+
+## A refused press is still the body's decision for that turn, so it spends one
+## of the turns the cooldown is counting — the refusal above is what lets the
+## third strike through.
+func test_a_refused_verb_still_spends_the_bodys_turn() -> void:
+	_player.verb_controller.verb_params.strike.cooldown_turns = 2
+	_player.mana_component.reset()
+	_player.verb_controller.resolve("strike", {"target": _opponent})
+	var before := _player.turn_count
+
+	_player.verb_controller.resolve("strike", {"target": _opponent})
+
+	assert_int(_player.turn_count).is_equal(before + 1)
+
+
+## A stance is not a decision (D-TURN's `TURN_ACTIONS`), so pressing one never
+## counts down a cooldown — otherwise a crouch between two observes would buy
+## the second one early.
+func test_a_stance_press_does_not_spend_a_turn() -> void:
+	_player.verb_controller.verb_params.observe.cooldown_turns = 2
+	_player.verb_controller.resolve("observe", {"target": _opponent})
+	var before := _player.turn_count
+
+	_player.verb_controller.resolve("crouch", {})
+	var event := _player.verb_controller.resolve("observe", {"target": _opponent})
+
+	assert_int(_player.turn_count).is_equal(before + 1)
+	assert_str(event["outcome"]).is_equal("fail")

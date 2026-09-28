@@ -15,10 +15,9 @@ extends GdUnitTestSuite
 ## Base `verb_params.dodge` columns, restated so a failure reads as "the fold
 ## moved it" rather than as a mystery number. Asserted against the resource in
 ## `test_the_base_dodge_columns_are_what_these_tests_assume`.
-const BASE_DODGE_WINDOW_MS := 260
 const BASE_DODGE_COST := 22.0
 const BASE_DODGE_RANGE := 140.0
-const BASE_DODGE_COOLDOWN_MS := 350
+const BASE_DODGE_COOLDOWN_TURNS := 1
 ## What `_widening_skill` adds to dodge's range: large enough that a folded range
 ## cannot be mistaken for the base one.
 const WIDENING := 240.0
@@ -103,7 +102,7 @@ func _next_dodge_spec() -> VerbSpec:
 func test_the_base_dodge_columns_are_what_these_tests_assume() -> void:
 	var spec := _player.verb_controller.verb_params.get_spec("dodge")
 
-	assert_int(spec.window_ms).is_equal(BASE_DODGE_WINDOW_MS)
+	assert_int(spec.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS)
 	assert_float(spec.cost).is_equal_approx(BASE_DODGE_COST, 0.001)
 	assert_float(spec.range).is_equal_approx(BASE_DODGE_RANGE, 0.001)
 
@@ -149,10 +148,46 @@ func test_a_cooldown_turns_effect_changes_the_effective_cooldown() -> void:
 	)
 
 	var folded: VerbSpec = interpreted["spec"]
-	assert_int(folded.cooldown_ms).is_equal(BASE_DODGE_COOLDOWN_MS + 700)
+	assert_int(folded.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS + 1)
 
 
-func test_a_cooldown_turns_multiplier_preserves_the_ratio() -> void:
+## B2's third acceptance, end to end rather than read off the folded spec: a
+## skill adding a turn to dodge's cooldown is what the gate then counts, so the
+## body's very next dodge is refused and the one after it goes through.
+func test_a_cooldown_turns_skill_changes_how_many_turns_the_gate_refuses() -> void:
+	var skill := _widening_skill(
+		{
+			"effects":
+			[
+				{
+					"target": "verb.dodge.cooldown_turns",
+					"op": "add",
+					"value": 1,
+					"when": null,
+					"duration": "instant",
+				}
+			],
+		}
+	)
+	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
+	_prime_dodge_burst()
+
+	var fired := _dodge()
+	_player.mana_component.reset()
+	var next := _player.verb_controller.resolve("dodge", {})
+	_player.mana_component.reset()
+	var after := _player.verb_controller.resolve("dodge", {})
+
+	assert_array(fired["skills_fired"]).contains_exactly(["skill:test"])
+	(
+		assert_str(next["outcome"])
+		. override_failure_message("two turns of cooldown refuse the body's next dodge")
+		. is_equal("fail")
+	)
+	assert_str(after["outcome"]).is_equal("success")
+
+
+func test_a_cooldown_turns_multiplier_scales_the_turn_count() -> void:
 	var skill := _widening_skill(
 		{
 			"effects":
@@ -160,7 +195,7 @@ func test_a_cooldown_turns_multiplier_preserves_the_ratio() -> void:
 				{
 					"target": "verb.dodge.cooldown_turns",
 					"op": "mul",
-					"value": 0.8,
+					"value": 3.0,
 					"when": null,
 					"duration": "instant",
 				}
@@ -178,10 +213,10 @@ func test_a_cooldown_turns_multiplier_preserves_the_ratio() -> void:
 	)
 
 	var folded: VerbSpec = interpreted["spec"]
-	assert_int(folded.cooldown_ms).is_equal(280)
+	assert_int(folded.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS * 3)
 
 
-func test_a_cooldown_turns_set_converts_contract_turns_before_setting() -> void:
+func test_a_cooldown_turns_set_is_the_turn_count_itself() -> void:
 	var spec := _player.verb_controller.verb_params.get_spec("dodge").duplicate(true)
 	(
 		EffectInterpreter
@@ -198,10 +233,10 @@ func test_a_cooldown_turns_set_converts_contract_turns_before_setting() -> void:
 		)
 	)
 
-	assert_int(spec.cooldown_ms).is_equal(1400)
+	assert_int(spec.cooldown_turns).is_equal(2)
 
 
-func test_an_unsupported_cooldown_operation_is_ignored_before_conversion() -> void:
+func test_an_unsupported_cooldown_operation_is_ignored() -> void:
 	var spec := _player.verb_controller.verb_params.get_spec("dodge").duplicate(true)
 	(
 		EffectInterpreter
@@ -218,7 +253,7 @@ func test_an_unsupported_cooldown_operation_is_ignored_before_conversion() -> vo
 		)
 	)
 
-	assert_int(spec.cooldown_ms).is_equal(BASE_DODGE_COOLDOWN_MS)
+	assert_int(spec.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS)
 
 
 func test_no_granted_skill_leaves_verb_resolution_unchanged() -> void:
@@ -456,15 +491,15 @@ func test_the_skill_mana_gate_reads_the_post_modifier_cost() -> void:
 
 func test_the_base_spec_is_never_mutated_by_a_verb_modifier() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill())
-	_player.verb_controller.apply_verb_modifiers({"dodge": {"window_ms": 30.0, "cost": -5.0}})
+	_player.verb_controller.apply_verb_modifiers({"dodge": {"cooldown_turns": 2.0, "cost": -5.0}})
 	_prime_dodge_burst()
 
 	_dodge()
 
 	(
-		assert_int(_player.verb_controller.verb_params.dodge.window_ms)
+		assert_int(_player.verb_controller.verb_params.dodge.cooldown_turns)
 		. override_failure_message("the modifier layers onto a copy, never onto the authored spec")
-		. is_equal(BASE_DODGE_WINDOW_MS)
+		. is_equal(BASE_DODGE_COOLDOWN_TURNS)
 	)
 	(
 		assert_float(_player.verb_controller.verb_params.dodge.cost)
@@ -582,7 +617,7 @@ func test_a_parry_carries_an_empty_skills_fired_list() -> void:
 	var attacker: EnemySquare = auto_free(TestSupport.make_enemy("enemy:parry"))
 	add_child(attacker)
 	_player.blocking = true
-	_player.block_press_time_ms = Time.get_ticks_msec()
+	_player.block_press_is_fresh = true
 
 	var event := _player.verb_controller.resolve_parry(attacker)
 

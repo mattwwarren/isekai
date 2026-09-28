@@ -181,7 +181,7 @@ func _arm_gate_condition(reason: String) -> void:
 		"staggered":
 			_player.stagger(5000)
 		"cooldown":
-			_player.cooldowns["persuade"] = Time.get_ticks_msec() + 5000
+			_player.cooldowns["persuade"] = _player.turn_count + 5
 		"mana":
 			_player.mana_component.spend(_player.mana_component.mana_params.max_mana)
 		"range":

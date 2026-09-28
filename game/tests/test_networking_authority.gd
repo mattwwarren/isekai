@@ -850,7 +850,7 @@ func test_a_refresh_carrying_verbs_changes_the_modified_spec_on_every_peer() -> 
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 
 	_net.server_arena._on_verbs_received(
-		server_actor.actor_id, {"dodge": {"window_ms": 30.0, "cost": -1.5}}
+		server_actor.actor_id, {"dodge": {"range": 30.0, "cost": -1.5}}
 	)
 
 	await _net.pump_until(
@@ -858,15 +858,15 @@ func test_a_refresh_carrying_verbs_changes_the_modified_spec_on_every_peer() -> 
 	)
 	var client_spec := client_actor.verb_controller.modified_spec("dodge")
 	(
-		assert_int(client_spec.window_ms)
-		. override_failure_message("the offset has to reach the peer that predicts its own dodge")
-		. is_equal(290)
+		assert_float(client_spec.range)
+		. override_failure_message("the offset has to reach the peer that reads its own reach")
+		. is_equal_approx(170.0, VITALS_EPSILON)
 	)
 	assert_float(client_spec.cost).is_equal_approx(20.5, VITALS_EPSILON)
 	(
-		assert_int(client_actor.verb_controller.verb_params.dodge.window_ms)
+		assert_float(client_actor.verb_controller.verb_params.dodge.range)
 		. override_failure_message("the authored table is untouched on the client")
-		. is_equal(260)
+		. is_equal_approx(140.0, VITALS_EPSILON)
 	)
 	(
 		assert_float(server_actor.verb_controller.verb_params.dodge.cost)
@@ -885,20 +885,20 @@ func test_a_lower_verbs_frame_after_decay_replicates_the_lower_offset() -> void:
 	var server_actor := _net.server_arena.floor_spawner.spawn_player(peer_id) as PlayerActor
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
-	_net.server_arena._on_verbs_received(server_actor.actor_id, {"dodge": {"window_ms": 120.0}})
+	_net.server_arena._on_verbs_received(server_actor.actor_id, {"dodge": {"range": 120.0}})
 	await _net.pump_until(
-		func() -> bool: return client_actor.verb_controller.modified_spec("dodge").window_ms == 380
+		func() -> bool: return is_equal_approx(_client_dodge_range(client_actor), 260.0)
 	)
 
-	_net.server_arena._on_verbs_received(server_actor.actor_id, {"dodge": {"window_ms": 20.0}})
+	_net.server_arena._on_verbs_received(server_actor.actor_id, {"dodge": {"range": 20.0}})
 
 	await _net.pump_until(
-		func() -> bool: return client_actor.verb_controller.modified_spec("dodge").window_ms == 280
+		func() -> bool: return is_equal_approx(_client_dodge_range(client_actor), 160.0)
 	)
 	(
-		assert_int(client_actor.verb_controller.modified_spec("dodge").window_ms)
+		assert_float(_client_dodge_range(client_actor))
 		. override_failure_message("a decayed frame replaces the offset rather than adding to it")
-		. is_equal(280)
+		. is_equal_approx(160.0, VITALS_EPSILON)
 	)
 
 
@@ -912,10 +912,14 @@ func test_a_client_arena_ignores_a_verbs_frame() -> void:
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 
-	_net.client_arena._on_verbs_received(server_actor.actor_id, {"dodge": {"window_ms": 30.0}})
+	_net.client_arena._on_verbs_received(server_actor.actor_id, {"dodge": {"range": 30.0}})
 
 	(
 		assert_dict(client_actor.verb_controller.verb_modifiers)
 		. override_failure_message("a client that applied its own frame would fight the authority")
 		. is_empty()
 	)
+
+
+func _client_dodge_range(client_actor: PlayerActor) -> float:
+	return client_actor.verb_controller.modified_spec("dodge").range

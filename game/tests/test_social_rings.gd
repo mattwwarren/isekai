@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 # A social verb spends the same attention a strike does and, until this ticket,
 # looked like nothing at all. The ring is that spend made visible: it runs from
 # where the caster stood to the body it was aimed at, in the verb's own colour,
-# for exactly that verb's `window_ms`.
+# for exactly that verb's ring duration in `FeedbackParams`.
 #
 # The ring belongs to the *target*, like every other receiving-end channel — the
 # breadcrumb `VerbController._stamp_social()` writes lands on the body that was
@@ -84,11 +84,11 @@ func test_a_successful_social_verb_collapses_the_ring_onto_the_target() -> void:
 		. is_true()
 	)
 
-	await _wait_ms(_window_ms("persuade") + _SLACK_MS)
+	await _wait_ms(_duration_ms("persuade") + _SLACK_MS)
 
 	(
 		assert_object(_telegraph().active_social_ring())
-		. override_failure_message("the ring lives for the verb's own window_ms, not longer")
+		. override_failure_message("the ring lives for the verb's own ring duration, not longer")
 		. is_null()
 	)
 
@@ -201,10 +201,10 @@ func test_social_ring_channel_is_independent_of_the_strike_and_will_hit_channels
 	)
 
 
-## Read off `VerbParams` rather than pinned to a literal, so retuning a verb's
-## window in `verb_params.tres` moves its ring with it instead of leaving the
-## visual and the balance disagreeing about how long the verb lasts.
-func test_window_ms_used_for_each_rings_duration_matches_verb_params() -> void:
+## Read off `FeedbackParams` rather than pinned to a literal, so retuning a
+## verb's ring there moves the drawn ring with it. A presentation span, not a
+## balance column: D-WINDOW took `window_ms` off `VerbSpec`.
+func test_each_rings_duration_matches_feedback_params() -> void:
 	for verb: String in _SOCIAL_VERBS:
 		_reset_caster()
 		_reset_target()
@@ -217,9 +217,9 @@ func test_window_ms_used_for_each_rings_duration_matches_verb_params() -> void:
 		(
 			assert_int(ring.duration_ms)
 			. override_failure_message(
-				"%s's ring has to last exactly %s's window_ms" % [verb, verb]
+				"%s's ring has to last exactly %s's ring duration" % [verb, verb]
 			)
-			. is_equal(_window_ms(verb))
+			. is_equal(_duration_ms(verb))
 		)
 
 
@@ -227,8 +227,8 @@ func _telegraph() -> VerbTelegraphComponent:
 	return _enemy.verb_telegraph_component
 
 
-func _window_ms(verb: String) -> int:
-	return _player.verb_controller.verb_params.get_spec(verb).window_ms
+func _duration_ms(verb: String) -> int:
+	return _enemy.feedback_params.social_ring_duration_ms(verb)
 
 
 func _reset_caster() -> void:

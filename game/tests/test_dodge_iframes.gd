@@ -1,8 +1,10 @@
 extends GdUnitTestSuite
 
-# The i-frame window is a parameter (VerbSpec.dodge.window_ms), and it is read
-# at the moment the attack *resolves* — not when the dodge started — so a
-# telegraphed attack landing late still meets an expired dodge.
+# D-WINDOW: a dodge has no window in milliseconds. It answers every attack that
+# lands after it until the dodging body's own next decision, the rule D-TURN's
+# beat already had — the decision resolves, then the attacks waiting on it land.
+# Read when the attack *resolves*, so an attack after the body has moved on
+# meets no dodge at all.
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -22,25 +24,14 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-func test_dodge_opens_a_window_of_the_configured_length() -> void:
-	var spec := _player.verb_controller.verb_params.get_spec("dodge")
+func test_dodge_opens_i_frames_until_the_bodys_next_decision() -> void:
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
+
 	assert_str(event["outcome"]).is_equal("success")
-	var remaining := _player.iframe_remaining_ms()
-	(
-		assert_int(remaining)
-		. override_failure_message("dodge should open a %dms window" % spec.window_ms)
-		. is_between(spec.window_ms - 50, spec.window_ms)
-	)
+	assert_bool(_player.is_iframe_active()).is_true()
 
 
-func test_the_window_length_follows_the_parameter() -> void:
-	_player.verb_controller.verb_params.dodge.window_ms = 900
-	_player.verb_controller.resolve("dodge", {})
-	assert_int(_player.iframe_remaining_ms()).is_between(850, 900)
-
-
-func test_an_attack_inside_the_window_is_negated() -> void:
+func test_an_attack_after_the_dodge_is_negated() -> void:
 	_player.verb_controller.resolve("dodge", {})
 	var before := _player.hp
 	var event: Dictionary = _enemy.verb_controller.resolve(
@@ -51,6 +42,27 @@ func test_an_attack_inside_the_window_is_negated() -> void:
 		. override_failure_message("a strike into i-frames must not connect")
 		. is_equal("fail")
 	)
+	assert_float(_player.hp).is_equal_approx(before, 0.001)
+
+
+## Every attack landing before the dodging body decides again is answered, not
+## only the first: a beat can carry more than one blow.
+func test_every_attack_before_the_next_decision_is_negated() -> void:
+	_player.verb_controller.resolve("dodge", {})
+	var before := _player.hp
+	var second: EnemySquare = auto_free(TestSupport.make_enemy("enemy:second"))
+	add_child(second)
+	second.global_position = _player.global_position + Vector2(-40.0, 0.0)
+
+	var first_event: Dictionary = _enemy.verb_controller.resolve(
+		"strike", {"shape": "sweep", "target": _player}
+	)
+	var second_event: Dictionary = second.verb_controller.resolve(
+		"strike", {"shape": "sweep", "target": _player}
+	)
+
+	assert_str(first_event["outcome"]).is_equal("fail")
+	assert_str(second_event["outcome"]).is_equal("fail")
 	assert_float(_player.hp).is_equal_approx(before, 0.001)
 
 
@@ -65,18 +77,54 @@ func test_i_frames_ignore_the_height_layer_and_the_block_state() -> void:
 	assert_float(_player.hp).is_equal_approx(before, 0.001)
 
 
-func test_an_attack_after_the_window_connects() -> void:
+## The body's own next decision spends the dodge, whatever that decision was.
+## Observe is the witness because it neither guards nor dodges against a sweep.
+func test_an_attack_after_an_intervening_own_action_connects() -> void:
 	_player.verb_controller.resolve("dodge", {})
-	# The window is read when the attack resolves, so expiring it after the
-	# dodge has already started is exactly the case worth asserting.
-	_player.iframe_until_ms = Time.get_ticks_msec() - 1
+	_player.verb_controller.resolve("observe", {"target": _enemy})
 	var before := _player.hp
+
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"shape": "sweep", "target": _player}
 	)
+
 	(
 		assert_str(event["outcome"])
-		. override_failure_message("an expired dodge must not still be protecting")
+		. override_failure_message("a dodge the body has moved on from must not still be protecting")
 		. is_equal("success")
 	)
 	assert_bool(_player.hp < before).is_true()
+	assert_bool(_player.is_iframe_active()).is_false()
+
+
+## Turn-based play: the dodge answers the tell already on screen, and a board
+## step on the next turn is a decision too, so the tell after it connects.
+func test_a_turn_dodge_answers_its_own_beat_and_not_the_next() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.turn_controller.enabled = true
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:turn"))
+	arena.actors.add_child(player, true)
+	var enemy: EnemySquare = auto_free(TestSupport.make_enemy("enemy:turn"))
+	arena.actors.add_child(enemy, true)
+	player.global_position = Vector2.ZERO
+	enemy.global_position = Vector2(40.0, 0.0)
+	arena.turn_controller.begin_battle(player)
+	var before := player.hp
+
+	player.verb_controller.resolve("dodge", {})
+
+	(
+		assert_float(player.hp)
+		. override_failure_message("the dodge answers the strike already telegraphed")
+		. is_equal_approx(before, 0.001)
+	)
+	assert_bool(player.is_iframe_active()).is_false()
+
+	arena.turn_controller.player_move_resolved(player)
+
+	(
+		assert_bool(player.hp < before)
+		. override_failure_message("a step is a decision; the dodge before it is spent")
+		. is_true()
+	)
