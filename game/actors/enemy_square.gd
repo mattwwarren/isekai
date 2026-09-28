@@ -43,7 +43,10 @@ func _ready() -> void:
 	_windup_preview.owner_enemy = self
 
 
-func _physics_process(delta: float) -> void:
+## One fixed physics step per frame, never the engine-reported `delta`: a count
+## of physics frames is the same on every run and at every `--fixed-fps`, where
+## a reported delta can stretch or shrink with load and time scale (#345).
+func _physics_process(_delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
 	var arena := Arena.containing(self)
@@ -56,7 +59,7 @@ func _physics_process(delta: float) -> void:
 		_stop_moving()
 		movement_component.hard_stop()
 		return
-	tick(delta)
+	tick(1.0 / float(Engine.physics_ticks_per_second))
 
 
 ## Driven by delta rather than a Timer node so a suite can advance the state

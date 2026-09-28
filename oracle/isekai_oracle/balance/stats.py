@@ -34,7 +34,7 @@ PLAYER_STATS: Mapping[str, float] = MappingProxyType(
         "verb.dodge.cost": 22.0,
         "verb.strike.cost": 15.0,
         "verb.strike.power": 12.0,
-        "verb.strike.cooldown_turns": 420.0,
+        "verb.strike.cooldown_turns": 1.0,
         "verb.observe.cost": 3.0,
         "verb.persuade.cost": 18.0,
         "verb.persuade.power": 10.0,

@@ -13,7 +13,7 @@ from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_conv
 VERB_PARAM_CASES: list[tuple[str, tuple[float, float], tuple[float, float]]] = [
     ("cost", (0.4, 1.5), (-15.0, 15.0)),
     ("range", (0.6, 2.0), (-40.0, 120.0)),
-    ("cooldown_turns", (0.3, 1.5), (-500.0, 500.0)),
+    ("cooldown_turns", (0.3, 1.5), (-1.0, 1.0)),
     ("power", (0.5, 2.5), (-8.0, 12.0)),
 ]
 
@@ -96,6 +96,23 @@ def test_clamp_bounds_are_inclusive(value: float) -> None:
 
 def test_value_outside_the_clamp_is_a_violation() -> None:
     assert clamps.violation(make_simple(target="verb.dodge.cost", op="mul", value=1.6)) is not None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [-1.0, 1.0],
+    ids=["at-min", "at-max"],
+)
+def test_cooldown_turns_add_clamp_bounds_are_inclusive(value: float) -> None:
+    assert clamps.violation(make_simple(target="verb.strike.cooldown_turns", op="add", value=value)) is None
+
+
+def test_cooldown_turns_add_delta_below_the_lower_bound_is_a_violation() -> None:
+    assert clamps.violation(make_simple(target="verb.strike.cooldown_turns", op="add", value=-1.1)) is not None
+
+
+def test_cooldown_turns_add_delta_above_the_upper_bound_is_a_violation() -> None:
+    assert clamps.violation(make_simple(target="verb.strike.cooldown_turns", op="add", value=1.1)) is not None
 
 
 def test_mul_on_an_attribute_is_a_violation() -> None:

@@ -142,19 +142,22 @@ func _forget_freed() -> void:
 
 func _arm_dodge_trail() -> void:
 	_afterimages_owed = _actor.feedback_params.dodge_afterimage_count
-	_next_afterimage_at_ms = Time.get_ticks_msec()
+	_next_afterimage_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 
 
 ## One image per tick at most, on the first frame at or after each interval's
 ## deadline. A second dodge mid-trail re-arms the counter rather than queueing
 ## behind it — the trail belongs to the roll happening now.
 func _tick_dodge_trail() -> void:
+	# wall-clock: presentation
 	if _afterimages_owed <= 0 or Time.get_ticks_msec() < _next_afterimage_at_ms:
 		return
 	_spawn_afterimage()
 	_afterimages_owed -= 1
 	_next_afterimage_at_ms = (
-		Time.get_ticks_msec() + _actor.feedback_params.dodge_afterimage_interval_ms
+		# wall-clock: presentation
+		Time.get_ticks_msec()
+		+ _actor.feedback_params.dodge_afterimage_interval_ms
 	)
 
 

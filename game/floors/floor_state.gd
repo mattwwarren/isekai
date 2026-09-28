@@ -53,16 +53,15 @@ var last_checkpoint_key := ""
 ## Floor index -> set of `actor_id` already killed there, so a floor rebuilt on
 ## the way back down does not stand its dead up again.
 var _dead_spawn_ids: Dictionary = {}
-## Floor index -> the `Time.get_ticks_msec()` reading at which a floor the party
-## has left refills (D-ASCENT). Compared against a deadline rather than awaited
-## on a `Timer`, the same shape `GameOverFlow.death_deadline_ms` uses: a
-## comparison is already exact, and it is the only version a suite can test by
-## back-dating.
+## Floor index -> the run-clock tick at which a floor the party has left refills
+## (D-ASCENT, D-WALL). Compared against a deadline rather than awaited on a
+## `Timer`: a comparison against `Arena.now_tick()` is already exact, and a suite
+## tests it by moving the clock.
 ##
 ## Read lazily, at the moment the floor is built again, rather than polled every
 ## physics frame — a floor nobody is standing on has no bodies to stand up, and
 ## the whole of its refill is the bookkeeping below.
-var _floor_left_deadline_ms: Dictionary = {}
+var _floor_left_deadline_tick: Dictionary = {}
 
 
 static func checkpoint_key(floor: int, room_id: String) -> String:
@@ -129,7 +128,7 @@ func clear_dead_spawn(floor: int, actor_id: String) -> void:
 ## The floor bookkeeping one `build_floor` performs, in the order the two halves
 ## have to happen. Called while this object still describes the floor being left,
 ## because the refill clock is armed from *that* floor's document: a
-## `respawn_after_s` read one line later would be the arriving floor's.
+## `respawn_after_ticks` read one line later would be the arriving floor's.
 ##
 ## The refill then runs before the arena dispatches spawns, so a floor left long
 ## enough stands its whole roster again — and is therefore a floor that has to be
@@ -141,26 +140,26 @@ func enter_floor(arriving_floor: int, leaving_floor: int, was_loaded: bool) -> v
 	if not is_respawn_due(arriving_floor):
 		return
 	_restand_hostile_roster(arriving_floor)
-	_floor_left_deadline_ms.erase(arriving_floor)
+	_floor_left_deadline_tick.erase(arriving_floor)
 
 
-## Whether `floor` has been left for its document's `respawn_after_s`. Public so
-## a suite can read the timer it back-dates rather than inferring it from the
+## Whether `floor` has been left for its document's `respawn_after_ticks`. Public
+## so a suite can read the timer it drives rather than inferring it from the
 ## roster it is about to assert on.
 func is_respawn_due(floor: int) -> bool:
-	if not _floor_left_deadline_ms.has(floor):
+	if not _floor_left_deadline_tick.has(floor):
 		return false
-	return Time.get_ticks_msec() >= int(_floor_left_deadline_ms[floor])
+	return Arena.now_tick_of(self) >= int(_floor_left_deadline_tick[floor])
 
 
 ## Each departure restarts the clock rather than stacking a second one: only the
-## most recent time the party left is what "left for `respawn_after_s`" can mean.
+## most recent time the party left is what "left for `respawn_after_ticks`" can
+## mean.
 func _mark_floor_left(floor: int) -> void:
 	if not is_multiplayer_authority():
 		return
-	var respawn_after_s := float(floor_doc["respawn_after_s"])
-	var wait_ms := int(maxf(0.0, respawn_after_s) * 1000.0)
-	_floor_left_deadline_ms[floor] = Time.get_ticks_msec() + wait_ms
+	var wait_ticks := maxi(0, int(floor_doc[ContractLoader.FLOOR_RESPAWN_AFTER_TICKS]))
+	_floor_left_deadline_tick[floor] = Arena.now_tick_of(self) + wait_ticks
 
 
 ## Forgets which of `floor`'s hostiles fell, so the next build stands them up

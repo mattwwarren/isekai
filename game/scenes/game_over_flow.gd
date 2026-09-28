@@ -10,7 +10,9 @@ extends Node
 ## drives this, so the coordinator still decides *when*; this decides *what*.
 
 ## How long a death is held before the warp home (D-DEATH). Long enough to read
-## as an ending rather than a stumble.
+## as an ending rather than a stumble. Wall time on purpose: a cinematic beat,
+## not a decision, and a clock that only moves on decisions would hold a dead
+## party here forever (`Arena._physics_process` reads it, marked).
 const DEATH_DELAY_MS := 1500
 ## How long a fallen enemy or NPC remains in the room while fading.
 const NPC_DEATH_FADE_MS := 400
@@ -186,7 +188,7 @@ func handle_death(actor: Actor) -> void:
 		arena.floor_state.record_dead_spawn(arena.floor_index, actor.actor_id)
 		_report_persona_death(actor)
 		if not actor.persona_text.is_empty():
-			actor.death_words_stamp_at_ms = Time.get_ticks_msec()
+			actor.death_words_stamp_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 		_dying_non_players.append(actor)
 		return
 	var player := actor as PlayerActor
@@ -206,6 +208,7 @@ func handle_death(actor: Actor) -> void:
 		arena.floor_state.floor_root
 	)
 	player.carried_currency = 0
+	# wall-clock: presentation — the death beat's pacing, not a decision
 	death_deadline_ms = maxi(death_deadline_ms, Time.get_ticks_msec() + DEATH_DELAY_MS)
 	_death_armed = true
 	_dying_players.append(player)
@@ -382,7 +385,7 @@ func _report_persona_death(actor: Actor) -> void:
 		"actor": actor.actor_id,
 		"floor": _arena().floor_index,
 		"killer": killer,
-		"t_ms": Time.get_ticks_msec(),
+		"t_ms": _arena().now_tick(),
 	}
 	if is_player and not actor._pending_death_kept_skill_id.is_empty():
 		payload["kept_skill"] = actor._pending_death_kept_skill_id
@@ -407,7 +410,7 @@ func _report_persona_downed(actor: Actor, downing_ordinal: int) -> void:
 				"downed_by": actor.downed_by,
 				"hp_max": actor.hp_max,
 				"downing_ordinal": downing_ordinal,
-				"t_ms": Time.get_ticks_msec(),
+				"t_ms": _arena().now_tick(),
 			}
 		)
 	)
@@ -440,7 +443,7 @@ func _report_persona_panel_resolved(
 		"outcome": outcome,
 		"cost": cost,
 		"hp_max": actor.hp_max,
-		"t_ms": Time.get_ticks_msec(),
+		"t_ms": _arena().now_tick(),
 	}
 	if option != DownedResolver.LET_GO:
 		payload["paid_with"] = paid_with

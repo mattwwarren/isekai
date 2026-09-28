@@ -43,9 +43,11 @@ func due_action_grouped(
 
 ## Reschedules `body` one interval past the tick it acted at, and returns that
 ## tick. `not_before` floors a body that fell behind, as `due_action_plan` does.
+## Also the one place a body's own turn count moves (`Actor.turns_taken`).
 func advance(body: Actor, not_before: int = 0) -> int:
 	var acted_at := maxi(body.next_at, not_before)
 	body.next_at = acted_at + interval(body)
+	body.turns_taken += 1
 	return acted_at
 
 

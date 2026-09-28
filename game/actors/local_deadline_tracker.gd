@@ -24,12 +24,12 @@ func mark(id: String, raw_value: int, duration_ms: int) -> void:
 		return
 	if _raw_seen.get(id) != raw_value:
 		_raw_seen[id] = raw_value
-		_until_ms[id] = Time.get_ticks_msec() + duration_ms
+		_until_ms[id] = Time.get_ticks_msec() + duration_ms  # wall-clock: presentation
 
 
 ## Whether `id`'s local countdown, as last seeded by `mark()`, is still running.
 func is_active(id: String) -> bool:
-	return Time.get_ticks_msec() < int(_until_ms.get(id, 0))
+	return Time.get_ticks_msec() < int(_until_ms.get(id, 0))  # wall-clock: presentation
 
 
 func forget(id: String) -> void:

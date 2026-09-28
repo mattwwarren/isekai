@@ -1,0 +1,13 @@
+{
+  "response": "{\n  \"costs\": {\n    \"mana\": 5\n  },\n  \"decay_class\": \"slow\",\n  \"effects\": [\n    {\n      \"form\": \"chain\",\n      \"from\": \"observe\",\n      \"to\": \"persuade\",\n      \"window_ms\": 400\n    },\n    {\n      \"disposition_delta\": 0.15,\n      \"form\": \"aura\",\n      \"radius\": 128.0,\n      \"when\": null\n    },\n    {\n      \"duration\": \"instant\",\n      \"op\": \"mul\",\n      \"target\": \"verb.persuade.power\",\n      \"value\": 1.15,\n      \"when\": {\n        \"field\": \"last_verbs\",\n        \"op\": \"in\",\n        \"value\": [\n          [\"observe\", \"persuade\", \"strike\"]\n        ]\n      }\n    }\n  ],\n  \"flavor\": \"The lamplighter's gaze is heavy; she sees the truth in the shadows before she speaks the words that open the gate.\",\n  \"name\": \"Watchful Diplomacy\"\n}",
+  "model": "google/gemma-4-12b-qat",
+  "recorded_at": "2026-09-28T08:29:07.251571+00:00",
+  "_provenance": {
+    "source": "live LM Studio capture for #416 (re-record against the cooldown_turns clamp add bound (-1.0, 1.0)), exact response, no edits",
+    "base_url": "http://192.168.4.32:1234/v1",
+    "case": "teaching-observe-persuade",
+    "captured_at": "2026-09-28T08:29:07.251571+00:00",
+    "temperature": 0.7,
+    "note": "captured via python -m isekai_oracle.invention.record; replaces 4b661504c322a124.json, orphaned by the #416 clamp-bound prompt-hash change"
+  }
+}

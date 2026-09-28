@@ -96,9 +96,10 @@ async def test_get_an_unknown_world_is_not_found(client: AsyncClient) -> None:
 async def test_get_fills_in_a_legacy_document_missing_new_fields(
     client: AsyncClient, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
 ) -> None:
-    """A floor stored before the contract grew these fields is served whole, not rebuilt."""
+    """A floor stored before the contract grew these fields is filled for this response, never rewritten."""
     world = settings.world_id
     await legacy_floor_record(world, 6, seed_for_world(world))
+    before = await _stored_document(session, world, 6)
 
     response = await client.get(f"/worlds/{world}/floors/6")
 
@@ -109,7 +110,7 @@ async def test_get_fills_in_a_legacy_document_missing_new_fields(
     assert "hp_max" in body["boss"]
     assert "will_max" in body["boss"]
 
-    assert await _stored_document(session, world, 6) == body
+    assert await _stored_document(session, world, 6) == before
 
 
 @pytest.mark.asyncio

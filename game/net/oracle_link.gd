@@ -366,6 +366,7 @@ func _flush() -> void:
 			push_error("link: send failed at seq %d" % envelope["seq"])
 			return
 		if envelope["type"] == ContractLinkChecks.TYPE_EVENT:
+			# wall-clock: round-trip (D-AUTH)
 			_event_sent_at_ms[int(envelope["seq"])] = Time.get_ticks_msec()
 		highest = envelope["seq"]
 	if highest > 0:
@@ -376,6 +377,7 @@ func _flush() -> void:
 func _settle_round_trips(watermark: int) -> void:
 	for seq in _event_sent_at_ms.keys().duplicate():
 		if seq <= watermark:
+			# wall-clock: round-trip (D-AUTH)
 			var rtt: int = Time.get_ticks_msec() - _event_sent_at_ms[seq]
 			_round_trips.append(rtt)
 			print("link: event seq %d round trip %dms" % [seq, rtt])

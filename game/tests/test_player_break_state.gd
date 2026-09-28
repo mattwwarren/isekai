@@ -10,7 +10,7 @@ extends GdUnitTestSuite
 const _DT := 1.0 / 60.0
 const _MOVEMENT_ACTIONS: Array[String] = ["move_left", "move_right", "move_up", "move_down"]
 const _POSITION_EPSILON := 1.0
-## A long break, so nothing in a case expires unless the case back-dates it.
+## A long break in ticks, so nothing in a case expires unless the case expires it.
 const _LONG_BREAK_MS := 60000
 ## Well past observe's reach, so a body there is never in anybody's fight.
 const _OUT_OF_REACH := Vector2(2000.0, 0.0)
@@ -133,7 +133,7 @@ func test_player_broken_into_betray_attacks_the_nearest_ally() -> void:
 
 func test_a_players_break_ends_and_input_is_honoured_again() -> void:
 	_seed_break(_player, SocialParams.FLEE_STATE, _enemy)
-	_player.will_break_until_ms = Time.get_ticks_msec() - 1
+	_expire_break(_player)
 
 	_player.verb_controller._physics_process(_DT)
 
@@ -210,7 +210,7 @@ func test_remote_client_sees_the_same_broken_player_movement() -> void:
 		. override_failure_message("the authority never saw the broken body flee")
 		. is_greater(start_gap + 24.0)
 	)
-	server_remote.will_break_until_ms = Time.get_ticks_msec() - 1
+	_expire_break(server_remote)
 	await net.pump_until(
 		func() -> bool:
 			return (
@@ -315,7 +315,7 @@ func test_a_fled_players_break_still_expires_out_of_combat() -> void:
 	_enemy.global_position = _OUT_OF_REACH
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
 	_seed_break(_player, SocialParams.FLEE_STATE, _enemy)
-	_player.will_break_until_ms = Time.get_ticks_msec() - 1
+	_expire_break(_player)
 
 	_player.verb_controller._physics_process(_DT)
 
@@ -350,7 +350,7 @@ func test_a_yielded_player_in_turn_based_mode_passes_its_turns_until_the_break_e
 	)
 	assert_int(turns.phase).is_equal(TurnBasedCombat.Phase.PLAYER)
 
-	_player.will_break_until_ms = Time.get_ticks_msec() - 1
+	_expire_break(_player)
 	_player.verb_controller._physics_process(_DT)
 	assert_str(_player.will_break_state).is_empty()
 	assert_bool(turns.is_player_turn(_player)).is_true()
@@ -629,11 +629,17 @@ func _add_enemy(actor_id: String, at: Vector2) -> EnemySquare:
 
 
 ## A break as `_break_will` leaves it, without the verb: the state, a long
-## deadline on this process's own clock, and whom the break points at.
+## deadline on the clock (D-WALL), and whom the break points at.
 func _seed_break(body: Actor, state: String, target: Actor) -> void:
 	body.will_break_state = state
-	body.will_break_until_ms = Time.get_ticks_msec() + _LONG_BREAK_MS
+	body.will_break_until_ms = Arena.now_tick_of(body) + _LONG_BREAK_MS
 	body.attention_id = "" if target == null else target.actor_id
+
+
+## The clock has reached the break's deadline — pulled in to now rather than the
+## clock pushed out, so nothing else keyed on the tick moves with it.
+func _expire_break(body: Actor) -> void:
+	body.will_break_until_ms = Arena.now_tick_of(body)
 
 
 ## Leaves `target` one point of will short of breaking under `_enemy`'s next social

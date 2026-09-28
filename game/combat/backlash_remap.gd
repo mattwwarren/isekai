@@ -23,17 +23,11 @@ const MAPPING_KEY := "mapping"
 const DRIFT_KEY := "drift"
 
 
-## Stamps a drawn backlash onto `actor`, deadlines included. `rng` is the same
+## Stamps a drawn backlash onto `actor`, its deadline included. `rng` is the same
 ## seeded stream the backfire drew the backlash from, so the panel-shuffle
 ## permutation replays identically on the authority and every peer — an unseeded
 ## shuffle would desync the two even when `red.backlash_id` matched everywhere.
-static func apply(
-	actor: Actor,
-	backlash: Dictionary,
-	arena: Arena,
-	params: ExhaustionParams,
-	rng: RandomNumberGenerator
-) -> void:
+static func apply(actor: Actor, backlash: Dictionary, rng: RandomNumberGenerator) -> void:
 	if actor == null or backlash.is_empty():
 		return
 	var op := str(backlash.get("op", ""))
@@ -43,13 +37,9 @@ static func apply(
 	actor.active_backlash_id = str(backlash.get("id", ""))
 	actor.active_backlash_op = op
 	actor.active_backlash_data = data
-	var turns := int(backlash.get("duration_turns", 1))
-	actor.active_backlash_until_turn = _turn_index(arena) + turns
-	# D-BACKLASH's "or the equivalent seconds in real time"; the contract leaves
-	# the mapping to the game, so it is one `ExhaustionParams` tunable.
-	actor.active_backlash_until_ms = (
-		Time.get_ticks_msec() + int(roundf(turns * params.real_time_seconds_per_turn * 1000.0))
-	)
+	# D-BACKLASH: a bounded number of the body's own turns, counted on the body
+	# itself so it holds with or without an `Arena` and across fights.
+	actor.active_backlash_until_turn = actor.turns_taken + int(backlash.get("duration_turns", 1))
 
 
 ## A derangement-ish permutation of the verb list, drawn from `rng` alone —
@@ -116,19 +106,13 @@ static func apply_drift(effective: VerbSpec, aim: Dictionary) -> void:
 		effective.range *= maxf(0.0, 1.0 - drift)
 
 
-## Clears the backlash once its deadline has passed — the turn counter in
-## turn-based play, the wall clock in real time — restoring the unshuffled
-## mapping. Called at resolve entry, so the first verb past the deadline is
-## already clean.
-static func expire_if_due(actor: Actor, arena: Arena) -> void:
+## Clears the backlash once the body has taken its turns, restoring the
+## unshuffled mapping. Called at resolve entry, so the first verb past the
+## deadline is already clean.
+static func expire_if_due(actor: Actor) -> void:
 	if actor == null or actor.active_backlash_op.is_empty():
 		return
-	var expired := false
-	if arena != null and arena.turn_controller != null and arena.turn_controller.enabled:
-		expired = _turn_index(arena) >= actor.active_backlash_until_turn
-	else:
-		expired = Time.get_ticks_msec() >= actor.active_backlash_until_ms
-	if expired:
+	if actor.turns_taken >= actor.active_backlash_until_turn:
 		clear(actor)
 
 
@@ -137,13 +121,6 @@ static func clear(actor: Actor) -> void:
 	actor.active_backlash_op = ""
 	actor.active_backlash_data = {}
 	actor.active_backlash_until_turn = 0
-	actor.active_backlash_until_ms = 0
-
-
-static func _turn_index(arena: Arena) -> int:
-	if arena == null or arena.turn_controller == null:
-		return 0
-	return arena.turn_controller.turn_index
 
 
 ## The thirteen, read off the actor's own verb table rather than re-listed here —

@@ -25,6 +25,7 @@ const EDGE_LEN := 2
 const DECAY_DEBT_CAP := 60.0
 const CONTRACT_ROOT_SETTING := "isekai/contract_root"
 const BUNDLED_CONTRACT_DIR := "res://contract"
+const FLOOR_RESPAWN_AFTER_TICKS := "respawn_after_ticks"
 
 var _loaded := false
 var _contract_dir := ""
@@ -651,7 +652,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		"checkpoint",
 		"heal_on_kill",
 		"stairs_room",
-		"respawn_after_s",
+		FLOOR_RESPAWN_AFTER_TICKS,
 	]
 	# `boss` is optional: only a boss floor carries one (D-CADENCE).
 	if not ContractChecks.shape(doc, required, ["boss", "events"], where, errors):
@@ -665,7 +666,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 	# Checked as a bare room id, exactly like `checkpoint`: neither is verified
 	# against `rooms`, here or in the oracle's own model.
 	ContractChecks.non_empty_string(doc, "stairs_room", where, errors)
-	ContractChecks.number(doc, "respawn_after_s", 0.0, INF, where, errors)
+	ContractChecks.integer(doc, FLOOR_RESPAWN_AFTER_TICKS, 0.0, where, errors)
 	_validate_rooms(doc, where, errors)
 	_validate_edges(doc, where, errors)
 	_validate_spawns(doc, where, errors)
