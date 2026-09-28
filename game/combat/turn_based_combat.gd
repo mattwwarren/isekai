@@ -1,6 +1,9 @@
 class_name TurnBasedCombat
 extends Node
 
+const STRIP_ARCHETYPE_KEY := "archetype"
+const STRIP_COUNT_KEY := "count"
+
 ## Authority-owned pause-at-decision clock for the mechanics playground. The
 ## existing verb controller still resolves every effect and emits every Event;
 ## this node only decides when a player gets a choice and when a telegraphed
@@ -220,7 +223,7 @@ func pending_strip_entries(player: PlayerActor) -> Array[Dictionary]:
 			if striking.has(member):
 				in_range_count += 1
 		if in_range_count > 0:
-			entries.append({"archetype": group.archetype, "count": in_range_count})
+			entries.append({STRIP_ARCHETYPE_KEY: group.archetype, STRIP_COUNT_KEY: in_range_count})
 	return entries
 
 

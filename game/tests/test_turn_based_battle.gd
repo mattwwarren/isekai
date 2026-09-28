@@ -448,7 +448,7 @@ func test_twelve_identical_fodder_read_as_one_strip_entry_and_land_twelve_strike
 	assert_int(turns.pending_attack_count(_player)).is_equal(12)
 	var entries := turns.pending_strip_entries(_player)
 	assert_int(entries.size()).is_equal(1)
-	assert_int(entries[0]["count"]).is_equal(12)
+	assert_int(entries[0][TurnBasedCombat.STRIP_COUNT_KEY]).is_equal(12)
 
 	_player.verb_controller.resolve("dodge", {})
 
@@ -472,7 +472,7 @@ func test_a_member_out_of_strike_range_does_not_act_as_part_of_the_group() -> vo
 
 	var entries := turns.pending_strip_entries(_player)
 	assert_int(entries.size()).is_equal(1)
-	assert_int(entries[0]["count"]).is_equal(11)
+	assert_int(entries[0][TurnBasedCombat.STRIP_COUNT_KEY]).is_equal(11)
 	assert_int(turns.pending_attack_count(_player)).is_equal(11)
 
 	_player.verb_controller.resolve("dodge", {})

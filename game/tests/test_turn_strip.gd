@@ -39,7 +39,9 @@ func test_strip_entries_are_archetype_and_count_only() -> void:
 	assert_int(entries.size()).is_equal(1)
 	var keys := entries[0].keys()
 	keys.sort()
-	assert_array(keys).is_equal(["archetype", "count"])
+	assert_array(keys).is_equal(
+		[TurnBasedCombat.STRIP_ARCHETYPE_KEY, TurnBasedCombat.STRIP_COUNT_KEY]
+	)
 
 
 func test_strip_matches_the_current_beats_groups() -> void:
@@ -77,9 +79,12 @@ func test_strip_omits_a_group_with_no_member_in_range() -> void:
 	_strip._process(0.0)
 
 	assert_int(_arena.turn_controller.pending_attack_count(_player)).is_equal(3)
-	assert_array(_arena.turn_controller.pending_strip_entries(_player)).is_equal(
-		[{"archetype": "husk", "count": 3}]
-	)
+	assert_array(_arena.turn_controller.pending_strip_entries(_player)).is_equal([
+		{
+			TurnBasedCombat.STRIP_ARCHETYPE_KEY: "husk",
+			TurnBasedCombat.STRIP_COUNT_KEY: 3,
+		}
+	])
 	assert_array(_strip.rows()).is_equal(["×3 Husks"])
 
 
