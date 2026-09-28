@@ -24,8 +24,8 @@ from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
 
 MINED_ID = str(MINED_DOC["id"])
 
-WIDE_DOC: dict[str, Any] = {**MINED_DOC, "id": "mined_wide", "window_ms": 999_999}
-NARROW_DOC: dict[str, Any] = {**MINED_DOC, "id": "mined_narrow", "window_ms": 1}
+WIDE_DOC: dict[str, Any] = {**MINED_DOC, "id": "mined_wide", "window_ticks": 999_999}
+NARROW_DOC: dict[str, Any] = {**MINED_DOC, "id": "mined_narrow", "window_ticks": 1}
 
 
 def _engine() -> MotifEngine:
@@ -83,7 +83,7 @@ class TestAddMotifs:
 
         engine.add_motifs([compile_motif(WIDE_DOC)])
 
-        assert engine.max_window_ms == WIDE_DOC["window_ms"]
+        assert engine.max_window_ms == WIDE_DOC["window_ticks"]
 
     def test_a_narrower_motif_does_not_shrink_it(self) -> None:
         engine = _engine()

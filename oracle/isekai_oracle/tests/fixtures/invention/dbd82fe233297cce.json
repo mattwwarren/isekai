@@ -1,0 +1,4 @@
+{
+  "_provenance": "placeholder authored 2026-09-07 for C3's mining prompt; not a model capture; replace via #40; re-keyed 2026-09-27 for #415, the motif's window key renamed to window_ticks",
+  "response": "{\n  \"id\": \"strike_then_parry\",\n  \"kind\": \"sequence\",\n  \"window_ticks\": 2000,\n  \"threshold\": 6,\n  \"decay_half_life_s\": 120,\n  \"pattern\": {\n    \"steps\": [\n      {\n        \"verb\": \"strike\"\n      },\n      {\n        \"verb\": \"parry\"\n      }\n    ],\n    \"max_gap_ms\": 800\n  }\n}"
+}

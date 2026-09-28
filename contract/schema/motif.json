@@ -7,12 +7,12 @@
   "properties": {
     "id": { "type": "string", "minLength": 1 },
     "kind": { "$ref": "common.json#/$defs/motif_kind" },
-    "window_ms": { "type": "integer", "minimum": 0 },
+    "window_ticks": { "type": "integer", "minimum": 0 },
     "threshold": { "type": "number" },
     "decay_half_life_s": { "type": "number", "minimum": 0 },
     "pattern": { "type": "object" }
   },
-  "required": ["id", "kind", "window_ms", "threshold", "decay_half_life_s", "pattern"],
+  "required": ["id", "kind", "window_ticks", "threshold", "decay_half_life_s", "pattern"],
   "additionalProperties": false,
   "allOf": [
     {

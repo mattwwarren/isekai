@@ -13,6 +13,7 @@ from pydantic import Field, field_validator
 from isekai_oracle.contract.common import Condition, ContractModel, MotifKind, NonEmptyStr, Outcome, Verb
 
 Milliseconds = Annotated[int, Field(ge=0)]
+Ticks = Annotated[int, Field(ge=0)]
 
 
 class SequenceStep(ContractModel):
@@ -75,7 +76,7 @@ class SocialPattern(ContractModel):
 
 class _MotifBase(ContractModel):
     id: NonEmptyStr
-    window_ms: Milliseconds
+    window_ticks: Ticks
     threshold: float
     decay_half_life_s: Annotated[float, Field(ge=0)]
 

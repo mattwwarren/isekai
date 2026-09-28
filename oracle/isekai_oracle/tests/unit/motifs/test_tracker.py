@@ -20,7 +20,7 @@ def _motif(threshold: float = 2.0, decay_half_life_s: float = HALF_LIFE_S) -> Co
     doc: dict[str, Any] = {
         "id": "tracked",
         "kind": "context",
-        "window_ms": 1000,
+        "window_ticks": 1000,
         "threshold": threshold,
         "decay_half_life_s": decay_half_life_s,
         "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},

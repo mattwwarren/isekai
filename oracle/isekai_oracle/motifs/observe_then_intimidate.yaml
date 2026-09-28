@@ -1,7 +1,7 @@
 # Reading someone before leaning on them.
 id: observe_then_intimidate
 kind: social
-window_ms: 8000
+window_ticks: 8000
 threshold: 6
 decay_half_life_s: 240
 pattern:

@@ -6,7 +6,7 @@ crossing re-arm. Motifs are held in id order and the replay stream is sorted by
 ``(t_ms, id)``, which is what makes a replay reproduce itself exactly.
 
 Alongside those it keeps one superset window per actor, spanning the widest
-loaded motif's ``window_ms``. That is the window that gets persisted (issue
+loaded motif's ``window_ticks``. That is the window that gets persisted (issue
 #44): every per-motif window is a suffix of it, so reloading one row per actor
 reconstructs them all.
 """
@@ -73,7 +73,7 @@ class MotifEngine:
     def __init__(self, motifs: Sequence[CompiledMotif]) -> None:
         self._motifs = sorted(motifs, key=lambda compiled: compiled.motif.id)
         self._windows: dict[tuple[str, str], deque[Event]] = {}
-        self._max_window_ms = max((compiled.motif.window_ms for compiled in motifs), default=0)
+        self._max_window_ms = max((compiled.motif.window_ticks for compiled in motifs), default=0)
         self._persist_windows: dict[str, deque[Event]] = {}
         self._tracker = MotifTracker()
 
@@ -120,7 +120,7 @@ class MotifEngine:
             return []
 
         self._motifs = sorted([*self._motifs, *added], key=lambda compiled: compiled.motif.id)
-        self._max_window_ms = max(compiled.motif.window_ms for compiled in self._motifs)
+        self._max_window_ms = max(compiled.motif.window_ticks for compiled in self._motifs)
         return [compiled.motif.id for compiled in added]
 
     def ingest(self, event: Event) -> IngestResult:
@@ -140,7 +140,7 @@ class MotifEngine:
             for compiled in self._motifs:
                 motif = compiled.motif
                 window = self._windows.setdefault((subject, motif.id), deque())
-                _append_trimmed(window, event, motif.window_ms)
+                _append_trimmed(window, event, motif.window_ticks)
 
                 self._tracker.tick(subject, motif, event.t_ms)
                 hit = compiled.evaluate(tuple(window))
@@ -177,7 +177,7 @@ class MotifEngine:
         """Restore persisted sliding windows, as on oracle start (issue #44).
 
         Each actor's persisted window spans ``max_window_ms``, so every motif's
-        own window is the suffix of it that motif's ``window_ms`` covers. The
+        own window is the suffix of it that motif's ``window_ticks`` covers. The
         events go straight in rather than through ``ingest``: replaying them
         would re-run every evaluator and credit hits the tracker already holds,
         the same double-count ``MotifTracker.restore`` exists to avoid.
@@ -188,7 +188,7 @@ class MotifEngine:
                 continue
             newest_t = events[-1].t_ms
             for compiled in self._motifs:
-                cutoff = newest_t - compiled.motif.window_ms
+                cutoff = newest_t - compiled.motif.window_ticks
                 self._windows[(actor, compiled.motif.id)] = deque(event for event in events if event.t_ms >= cutoff)
 
     def actor_windows(self, actors: Iterable[str]) -> dict[str, list[Event]]:

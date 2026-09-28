@@ -52,7 +52,7 @@ WORLD = "mining-world"
 NOVEL_DOC: dict[str, Any] = {
     "id": "mined:sprint_then_jump",
     "kind": "sequence",
-    "window_ms": 2500,
+    "window_ticks": 2500,
     "threshold": 4,
     "decay_half_life_s": 150,
     "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump"}], "max_gap_ms": 800},
@@ -61,7 +61,7 @@ NOVEL_DOC: dict[str, Any] = {
 SHIPPED_PATTERN_DOC: dict[str, Any] = {
     "id": "mined:rolling_punish",
     "kind": "sequence",
-    "window_ms": 2000,
+    "window_ticks": 2000,
     "threshold": 12,
     "decay_half_life_s": 120,
     "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_ms": 500},
@@ -467,9 +467,9 @@ class TestRejection:
     async def test_a_window_over_the_mined_cap_is_dropped(
         self, session: AsyncSession, serve_motif: Callable[..., StubClient]
     ) -> None:
-        """A mined ``window_ms`` folds into the engine-wide max for every actor -- see
+        """A mined ``window_ticks`` folds into the engine-wide max for every actor -- see
         ``MAX_MINED_WINDOW_MS``. Never reaches ``add_motifs``."""
-        serve_motif(json.dumps({**NOVEL_DOC, "window_ms": mining_service.MAX_MINED_WINDOW_MS + 1}))
+        serve_motif(json.dumps({**NOVEL_DOC, "window_ticks": mining_service.MAX_MINED_WINDOW_MS + 1}))
         owner = actor()
 
         job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
@@ -499,7 +499,7 @@ class TestRejection:
         frequency_doc = {
             "id": "mined:sprint_burst",
             "kind": "frequency",
-            "window_ms": NOVEL_DOC["window_ms"],
+            "window_ticks": NOVEL_DOC["window_ticks"],
             "threshold": NOVEL_DOC["threshold"],
             "decay_half_life_s": NOVEL_DOC["decay_half_life_s"],
             "pattern": {"verb": "sprint", "count": 3, "span_ms": mining_service.MAX_MINED_WINDOW_MS + 1},

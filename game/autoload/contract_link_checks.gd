@@ -336,7 +336,7 @@ static func _validate_backlashes(
 		)
 
 
-## Per-verb offsets onto VerbSpec's five columns. Every column is optional and
+## Per-verb offsets onto the contract's four verb columns. Every column is optional and
 ## unbounded in both directions — a modifier that lowers a cost is as ordinary
 ## as one that raises a power.
 static func _validate_verb_modifiers(
@@ -345,7 +345,7 @@ static func _validate_verb_modifiers(
 	if typeof(verbs) != TYPE_DICTIONARY:
 		errors.append("%s: expected an object" % where)
 		return
-	var columns := ["cost", "window_ms", "range", "cooldown_ms", "power"]
+	var columns := ["cost", "range", "cooldown_turns", "power"]
 	for verb in verbs.keys():
 		if not verb in known_verbs:
 			errors.append("%s: %s is not a verb" % [where, str(verb)])

@@ -383,9 +383,9 @@ static func _held_skill_fixture() -> Dictionary:
 		"effects":
 		[
 			{
-				"target": "verb.dodge.window_ms",
+				"target": "verb.dodge.cooldown_turns",
 				"op": "add",
-				"value": 30,
+				"value": -1,
 				"when": null,
 				"duration": "instant",
 			}

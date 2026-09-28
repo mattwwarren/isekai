@@ -75,10 +75,10 @@ should not accumulate mining calls for standing still.
 MAX_MINED_WINDOW_MS = 30_000
 """The longest window (or gap, or span) a mined motif is allowed to claim.
 
-A shipped motif's ``window_ms`` is chosen by a human who has to look at the
+A shipped motif's ``window_ticks`` is chosen by a human who has to look at the
 whole engine's ``max_window_ms`` before raising it. A mined one is chosen by
 the model, and ``MotifEngine.add_motifs`` folds an accepted candidate's
-``window_ms`` straight into that same engine-wide maximum -- which drives the
+``window_ticks`` straight into that same engine-wide maximum -- which drives the
 persisted-window trim for *every* actor, not just the one being mined. One
 motif with an absurd window would silently make every actor's persisted
 window that much longer. The cap is generous relative to the widest shipped
@@ -387,13 +387,13 @@ def _exceeds_window_cap(motif: AnyMotif) -> bool:
     """Whether any millisecond-scaled field on ``motif`` is over ``MAX_MINED_WINDOW_MS``.
 
     Walks the compiled document rather than switching on ``kind``, the way
-    ``dedupe.canonical_pattern`` already does: ``window_ms`` lives on every
+    ``dedupe.canonical_pattern`` already does: ``window_ticks`` lives on every
     motif, but ``max_gap_ms``/``span_ms`` live on only some pattern kinds, and
     a per-kind branch would need a hand-edit every time the grammar grows a
     fifth one.
     """
     document = motif.model_dump(mode="json", by_alias=True)
-    if document.get("window_ms", 0) > MAX_MINED_WINDOW_MS:
+    if document.get("window_ticks", 0) > MAX_MINED_WINDOW_MS:
         return True
     pattern = document.get("pattern")
     if not isinstance(pattern, dict):

@@ -1,7 +1,7 @@
 # Trading defence for the riposte window.
 id: parry_then_strike
 kind: sequence
-window_ms: 2000
+window_ticks: 2000
 threshold: 8
 decay_half_life_s: 120
 pattern:

@@ -385,8 +385,8 @@ def _credit_damage_exhaustion(state: RoundState, damage: float, hp_max: float) -
 def _woozy_arena(arena: stats.Arena) -> stats.Arena:
     """The same worsened cooldown/window this round's woozy onset applies to strike and dodge."""
     overridden = dict(arena.stats)
-    overridden["verb.strike.cooldown_ms"] *= WOOZY_COOLDOWN_MULTIPLIER
-    overridden["verb.dodge.window_ms"] /= WOOZY_COOLDOWN_MULTIPLIER
+    overridden["verb.strike.cooldown_turns"] *= WOOZY_COOLDOWN_MULTIPLIER
+    overridden["_dodge_window_ms"] /= WOOZY_COOLDOWN_MULTIPLIER
     return replace(arena, stats=overridden)
 
 
@@ -476,7 +476,7 @@ def _apply_verb(
     state: RoundState, arena: stats.Arena, roll: Roll, *, verb: Verb | None, power_scale: float = 1.0
 ) -> RoundState:
     if verb is Verb.STRIKE:
-        if roll() >= strike_hit_chance(arena.stats["verb.strike.cooldown_ms"]):
+        if roll() >= strike_hit_chance(arena.stats["verb.strike.cooldown_turns"]):
             return state
         return replace(state, enemy_hp=state.enemy_hp - arena.stats["verb.strike.power"] * power_scale)
     if verb is Verb.OBSERVE:
@@ -497,7 +497,7 @@ def _apply_attack(
 ) -> RoundState:
     if not telegraphed:
         return state
-    if verb is Verb.DODGE and roll() < dodge_avoid_chance(arena.stats["verb.dodge.window_ms"], arena.telegraph_ms):
+    if verb is Verb.DODGE and roll() < dodge_avoid_chance(arena.stats["_dodge_window_ms"], arena.telegraph_ms):
         return state
     damaged = replace(state, player_hp=state.player_hp - arena.enemy_power)
     return _credit_damage_exhaustion(damaged, arena.enemy_power, arena.stats["resource.hp.max"])

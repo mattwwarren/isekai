@@ -14,9 +14,11 @@ from __future__ import annotations
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
+from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 
 MOTIF_ID = "low-hp-dodge"
@@ -27,7 +29,7 @@ def _motif() -> CompiledMotif:
         {
             "id": MOTIF_ID,
             "kind": "context",
-            "window_ms": 1000,
+            "window_ticks": 1000,
             "threshold": 1.5,
             "decay_half_life_s": 60.0,
             "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
@@ -101,3 +103,40 @@ class TestOnFireSink:
         )
 
         assert [fire.t_ms for fire in collected] == [100, 200, 300]
+
+
+class TestShippedWindowTicks:
+    """``window_ms`` became ``window_ticks`` at one tick per nominal millisecond; the shipped motifs still fire."""
+
+    @staticmethod
+    def _dodge_burst() -> CompiledMotif:
+        return next(compiled for compiled in load_shipped_motifs() if compiled.motif.id == "dodge_burst")
+
+    def test_dodge_burst_keeps_its_two_thousand_tick_window(self) -> None:
+        assert self._dodge_burst().motif.window_ticks == 2000
+
+    @pytest.mark.asyncio
+    async def test_three_dodges_inside_the_window_fire_on_the_third(self, session: AsyncSession) -> None:
+        engine = MotifEngine([self._dodge_burst()])
+        collected: list[SkillFire] = []
+
+        await engine.ingest_batch(
+            session,
+            [make_event(actor="player:burst", verb=Verb.DODGE, t_ms=t_ms) for t_ms in (0, 700, 1400)],
+            on_fire=collected.append,
+        )
+
+        assert [(fire.motif_id, fire.t_ms) for fire in collected] == [("dodge_burst", 1400)]
+
+    @pytest.mark.asyncio
+    async def test_three_dodges_spread_past_the_window_never_fire(self, session: AsyncSession) -> None:
+        engine = MotifEngine([self._dodge_burst()])
+        collected: list[SkillFire] = []
+
+        await engine.ingest_batch(
+            session,
+            [make_event(actor="player:spread", verb=Verb.DODGE, t_ms=t_ms) for t_ms in (0, 1500, 3000)],
+            on_fire=collected.append,
+        )
+
+        assert collected == []
