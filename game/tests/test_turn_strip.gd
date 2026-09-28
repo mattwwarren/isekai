@@ -79,12 +79,17 @@ func test_strip_omits_a_group_with_no_member_in_range() -> void:
 	_strip._process(0.0)
 
 	assert_int(_arena.turn_controller.pending_attack_count(_player)).is_equal(3)
-	assert_array(_arena.turn_controller.pending_strip_entries(_player)).is_equal([
-		{
-			TurnBasedCombat.STRIP_ARCHETYPE_KEY: "husk",
-			TurnBasedCombat.STRIP_COUNT_KEY: 3,
-		}
-	])
+	(
+		assert_array(_arena.turn_controller.pending_strip_entries(_player))
+		. is_equal(
+			[
+				{
+					TurnBasedCombat.STRIP_ARCHETYPE_KEY: "husk",
+					TurnBasedCombat.STRIP_COUNT_KEY: 3,
+				}
+			]
+		)
+	)
 	assert_array(_strip.rows()).is_equal(["×3 Husks"])
 
 
