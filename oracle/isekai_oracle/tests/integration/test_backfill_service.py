@@ -21,7 +21,6 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
-from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors.service import generate_floor, read_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
@@ -33,31 +32,9 @@ from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.services import backfill_service, link_service
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, model_calls_for
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
+from isekai_oracle.tests.integration.conftest import FLOOR, KILLER, T_MS, death, persona_response
 
 WORLD = "backfill-world"
-FLOOR = 2
-KILLER = "player:1"
-T_MS = 12_000
-
-
-def death(actor: str, floor: int = FLOOR) -> DeathPayload:
-    """The wire payload a game sends when a body falls, which is what schedules a job."""
-    return DeathPayload(actor=actor, floor=floor, killer=KILLER, t_ms=T_MS)
-
-
-def persona_response(text: str) -> str:
-    """The shape the backfill prompt asks for, wrapped in the prose a model actually sends."""
-    return f"Certainly:\n```json\n{json.dumps({'text': text})}\n```"
-
-
-@pytest.fixture
-def serve_persona(monkeypatch: pytest.MonkeyPatch) -> Callable[..., StubClient]:
-    def _serve(*script: str | Exception) -> StubClient:
-        client = StubClient(*script)
-        monkeypatch.setattr(backfill_service, "default_model_client", lambda: client)
-        return client
-
-    return _serve
 
 
 @pytest.fixture(autouse=True)
@@ -136,7 +113,9 @@ class TestRunBackfillJob:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(persona_response(f"They still speak of {dead.name}, and of who put them down."))
+        serve_persona(
+            backfill_service, persona_response(f"They still speak of {dead.name}, and of who put them down.")
+        )
 
         job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
@@ -159,7 +138,7 @@ class TestRunBackfillJob:
         dead = document.personas[0]
         before_personas = len(document.personas)
         before_spawns = len(document.spawns)
-        serve_persona(persona_response(f"{dead.name} is gone; the lamps are mine now."))
+        serve_persona(backfill_service, persona_response(f"{dead.name} is gone; the lamps are mine now."))
 
         await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
@@ -178,7 +157,7 @@ class TestRunBackfillJob:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(persona_response(f"{dead.name} is gone; the lamps are mine now."))
+        serve_persona(backfill_service, persona_response(f"{dead.name} is gone; the lamps are mine now."))
 
         await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
@@ -197,7 +176,7 @@ class TestRunBackfillJob:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(persona_response(f"{dead.name} left the door open."))
+        serve_persona(backfill_service, persona_response(f"{dead.name} left the door open."))
 
         job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
@@ -216,7 +195,7 @@ class TestRunBackfillJob:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(persona_response(f"{dead.name} is gone."))
+        serve_persona(backfill_service, persona_response(f"{dead.name} is gone."))
 
         await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
@@ -239,7 +218,7 @@ class TestRunBackfillJob:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(persona_response(f"{dead.name} is gone."))
+        serve_persona(backfill_service, persona_response(f"{dead.name} is gone."))
 
         await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
@@ -263,7 +242,7 @@ class TestTerminalLogging:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(persona_response(f"{dead.name} is gone."))
+        serve_persona(backfill_service, persona_response(f"{dead.name} is gone."))
 
         records = await self._run(session, world, dead.id)
 
@@ -285,7 +264,7 @@ class TestTerminalLogging:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(TimeoutError("the model never answered"))
+        serve_persona(backfill_service, TimeoutError("the model never answered"))
 
         records = await self._run(session, world, dead.id)
 
@@ -302,7 +281,7 @@ class TestTerminalLogging:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona("I would rather not.")
+        serve_persona(backfill_service, "I would rather not.")
 
         records = await self._run(session, world, dead.id)
 
@@ -317,7 +296,7 @@ class TestTerminalLogging:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona("I would rather not.")
+        serve_persona(backfill_service, "I would rather not.")
 
         await self._run(session, world, dead.id)
 
@@ -336,7 +315,7 @@ class TestTerminalLogging:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(persona_response(f"{dead.name} is gone."))
+        serve_persona(backfill_service, persona_response(f"{dead.name} is gone."))
 
         job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         assert job_id is not None
@@ -365,7 +344,7 @@ class TestRedrive:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(persona_response(f"{dead.name} is gone."))
+        serve_persona(backfill_service, persona_response(f"{dead.name} is gone."))
         job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         assert job_id is not None
         await backfill_service.drain_jobs()
@@ -386,7 +365,7 @@ class TestRedrive:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(persona_response(f"{dead.name} is gone."))
+        serve_persona(backfill_service, persona_response(f"{dead.name} is gone."))
         await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
 
@@ -453,14 +432,6 @@ async def _queued_job(session: AsyncSession, world: str, dead_persona_id: str) -
     return job.id
 
 
-@pytest.fixture
-def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def instant(_seconds: float) -> None:
-        return None
-
-    monkeypatch.setattr(invention_service, "SLEEP", instant)
-
-
 class TestModelCallRecorded:
     """D-LLM: a backfill call is a model round-trip, so it owes a provenance row too.
 
@@ -477,7 +448,7 @@ class TestModelCallRecorded:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(persona_response(f"{dead.name} fell here; the lamps are mine now."))
+        serve_persona(backfill_service, persona_response(f"{dead.name} fell here; the lamps are mine now."))
 
         job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
@@ -517,6 +488,7 @@ class TestModelCallRecorded:
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
         serve_persona(
+            backfill_service,
             TimeoutError("first"),
             TimeoutError("second"),
             persona_response(f"{dead.name} is gone."),
@@ -547,7 +519,7 @@ class TestModelCallRecorded:
         world = f"{WORLD}-{uuid4().hex[:8]}"
         document = await _floor_with_personas(session, world)
         dead = document.personas[0]
-        serve_persona(json.dumps({"nope": True}))
+        serve_persona(backfill_service, json.dumps({"nope": True}))
 
         job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
         await backfill_service.drain_jobs()
