@@ -104,7 +104,9 @@ def malformed_probe_events() -> list[Event]:
     ``a7034ddd696a1445.json``, but for the malformed side of the drop path
     (#20 R7), so that side gets a replaceable-by-a-real-capture file too.
     """
-    return [make_event(id=f"malformed-probe:{index:04d}", t_ticks=index * 100, verb=Verb.OBSERVE) for index in range(5)]
+    return [
+        make_event(id=f"malformed-probe:{index:04d}", t_ticks=index * 100, verb=Verb.OBSERVE) for index in range(5)
+    ]
 
 
 def malformed_probe_prompt() -> str:

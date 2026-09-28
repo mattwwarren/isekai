@@ -24,7 +24,7 @@ class ActorMiningState(SQLModel, table=True):
 
     actor: str = Field(primary_key=True)
     last_mined_t_ms: int | None = Field(default=None, sa_column=sa.Column(sa.BigInteger, nullable=True))
-    """The ``t_ms`` of the newest event in the last window mined for this actor.
+    """The ``t_ticks`` of the newest event in the last window mined for this actor.
     ``None`` means never mined, which is not the same as mined at zero."""
     updated_at: datetime = Field(
         sa_type=sa.DateTime(timezone=True),

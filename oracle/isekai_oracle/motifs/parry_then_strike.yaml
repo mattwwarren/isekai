@@ -8,4 +8,4 @@ pattern:
   steps:
     - verb: parry
     - verb: strike
-  max_gap_ms: 700
+  max_gap_turns: 1

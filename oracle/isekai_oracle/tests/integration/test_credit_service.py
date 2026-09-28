@@ -1060,10 +1060,18 @@ class TestIngestCreditsResolve:
         actor, target = actor_factory(), actor_factory()
         events = [
             make_event(
-                actor=actor, target=target, verb=Verb.PERSUADE, t_ticks=1000, ctx=make_ctx(target_will_pct=100.0, floor=0)
+                actor=actor,
+                target=target,
+                verb=Verb.PERSUADE,
+                t_ticks=1000,
+                ctx=make_ctx(target_will_pct=100.0, floor=0),
             ),
             make_event(
-                actor=actor, target=target, verb=Verb.PERSUADE, t_ticks=2000, ctx=make_ctx(target_will_pct=0.0, floor=0)
+                actor=actor,
+                target=target,
+                verb=Verb.PERSUADE,
+                t_ticks=2000,
+                ctx=make_ctx(target_will_pct=0.0, floor=0),
             ),
         ]
 

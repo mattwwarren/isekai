@@ -88,7 +88,15 @@ class EventCtx(ContractModel):
 
 class Event(ContractModel):
     id: NonEmptyStr
-    t_ms: Annotated[int, Field(ge=0)]
+    t_ticks: Annotated[int, Field(ge=0)]
+    """When the authority resolved this verb use, on the run clock (D-CLOCK)."""
+    actor_turn: Annotated[int, Field(ge=0)] = 0
+    """How many of its own turns the acting body had taken at resolution.
+
+    What a motif's ``max_gap_turns`` and ``span_turns`` count. Defaulted rather
+    than required, so every event written before #431 stays valid; such an
+    event reads as turn 0 rather than a turn count invented for it.
+    """
     actor: NonEmptyStr
     verb: Verb
     outcome: Outcome

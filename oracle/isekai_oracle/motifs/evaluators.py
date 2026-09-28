@@ -1,10 +1,15 @@
 """Decide whether a motif's pattern matches, ending at the newest event in a window.
 
-Every evaluator takes a window already trimmed to the motif's ``window_ms`` with
+Every evaluator takes a window already trimmed to the motif's ``window_ticks`` with
 ``window[-1]`` as the event just ingested, and returns the events that formed the
 match. Matching is anchored on that newest event and walks backwards, so each
 step binds to the most recent qualifying occurrence: replaying the same stream
 can never credit two overlapping hits that share a step.
+
+Gaps and spans count the acting body's own turns (``Event.actor_turn``), never
+the clock (D-WALL). A turn count means something only within one body, and a
+window can hold events its subject merely watched (D-NPC), so a match is made of
+the newest event's own actor's events and every other body's are passed over.
 """
 
 from __future__ import annotations
@@ -44,12 +49,12 @@ class _TargetRule:
 
 def evaluate_sequence(motif: SequenceMotif, window: Sequence[Event]) -> Hit | None:
     steps = [_Step(step.verb, step.outcome) for step in motif.pattern.steps]
-    return _match_backwards(window, steps, motif.pattern.max_gap_ms, same_target=False)
+    return _match_backwards(window, steps, motif.pattern.max_gap_turns, same_target=False)
 
 
 def evaluate_social(motif: SocialMotif, window: Sequence[Event]) -> Hit | None:
     steps = [_Step(step.verb, None) for step in motif.pattern.steps]
-    return _match_backwards(window, steps, motif.pattern.max_gap_ms, same_target=motif.pattern.same_target)
+    return _match_backwards(window, steps, motif.pattern.max_gap_turns, same_target=motif.pattern.same_target)
 
 
 def evaluate_context(motif: ContextMotif, window: Sequence[Event]) -> Hit | None:
@@ -71,7 +76,13 @@ def evaluate_frequency(motif: FrequencyMotif, window: Sequence[Event]) -> Hit | 
     pattern = motif.pattern
     if newest.verb != pattern.verb:
         return None
-    within = [event for event in window if event.verb == pattern.verb and newest.t_ms - event.t_ms <= pattern.span_ms]
+    within = [
+        event
+        for event in window
+        if event.actor == newest.actor
+        and event.verb == pattern.verb
+        and newest.actor_turn - event.actor_turn <= pattern.span_turns
+    ]
     if len(within) < pattern.count:
         return None
     return Hit(events=tuple(within[-pattern.count :]))
@@ -84,7 +95,7 @@ def _matches(step: _Step, event: Event) -> bool:
 def _match_backwards(
     window: Sequence[Event],
     steps: Sequence[_Step],
-    max_gap_ms: int,
+    max_gap_turns: int,
     *,
     same_target: bool,
 ) -> Hit | None:
@@ -96,7 +107,7 @@ def _match_backwards(
     cursor = len(window) - 1
 
     for step in reversed(steps[:-1]):
-        found = _previous_match(window, cursor, step, max_gap_ms, rule)
+        found = _previous_match(window, cursor, step, max_gap_turns, rule)
         if found is None:
             return None
         cursor = found
@@ -109,13 +120,15 @@ def _previous_match(
     window: Sequence[Event],
     cursor: int,
     step: _Step,
-    max_gap_ms: int,
+    max_gap_turns: int,
     rule: _TargetRule,
 ) -> int | None:
     later = window[cursor]
     for index in range(cursor - 1, -1, -1):
         candidate = window[index]
-        if later.t_ms - candidate.t_ms > max_gap_ms:
+        if candidate.actor != later.actor:
+            continue
+        if later.actor_turn - candidate.actor_turn > max_gap_turns:
             return None
         if _matches(step, candidate) and rule.allows(candidate):
             return index

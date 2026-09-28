@@ -1,4 +1,4 @@
-# Panic rolling: three dodges inside two seconds.
+# Panic rolling: three dodges inside three of the body's own turns.
 id: dodge_burst
 kind: frequency
 window_ticks: 2000
@@ -7,4 +7,4 @@ decay_half_life_s: 90
 pattern:
   verb: dodge
   count: 3
-  span_ms: 2000
+  span_turns: 3

@@ -127,6 +127,8 @@ class TestDeterminismAndBound:
         assert len(summarise(events)) <= SUMMARY_LIMIT_CHARS
 
     def test_an_explicit_limit_is_honoured(self) -> None:
-        events = [make_event(id=f"event:{index}", t_ticks=index, verb=VERBS[index % len(VERBS)]) for index in range(200)]
+        events = [
+            make_event(id=f"event:{index}", t_ticks=index, verb=VERBS[index % len(VERBS)]) for index in range(200)
+        ]
 
         assert len(summarise(events, limit_chars=80)) <= 80

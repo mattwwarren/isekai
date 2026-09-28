@@ -65,16 +65,16 @@ LOGGER = logging.getLogger(__name__)
 
 
 def _group_by_actor(events: list[Event]) -> dict[str, list[Event]]:
-    """Bucket events per actor, each bucket ordered by ``t_ms``.
+    """Bucket events per actor, each bucket ordered by ``t_ticks``.
 
     Credit is order-sensitive only in what each event's snapshot reports, but
-    R9 makes per-actor ``t_ms`` order the contract, so a caller handing us a
+    R9 makes per-actor ``t_ticks`` order the contract, so a caller handing us a
     batch out of order still gets a coherent history back.
     """
     grouped: dict[str, list[Event]] = defaultdict(list)
     for event in events:
         grouped[event.actor].append(event)
-    return {actor: sorted(actor_events, key=lambda event: event.t_ms) for actor, actor_events in grouped.items()}
+    return {actor: sorted(actor_events, key=lambda event: event.t_ticks) for actor, actor_events in grouped.items()}
 
 
 async def _claim_and_lock_rows[ModelT: SQLModel, KeyT](
@@ -517,13 +517,13 @@ async def ingest(session: AsyncSession, events: list[Event]) -> tuple[list[Profi
 
     Idempotent on ``event.id``: a replayed event is skipped entirely, credits
     nothing, and increments no metric. Returns one delta per *credited* event,
-    in per-actor ``t_ms`` order -- each delta's ``event_id`` is what lets a
+    in per-actor ``t_ticks`` order -- each delta's ``event_id`` is what lets a
     caller recover exactly which input events were newly credited (as opposed
     to a within-batch or cross-call duplicate), for folding into a downstream
     consumer that has no idempotency guarantee of its own.
 
     Ledger claims happen first, in a canonical ``event.id`` sort — independent
-    of the per-actor ``t_ms`` order used below to build ``surviving`` — so two
+    of the per-actor ``t_ticks`` order used below to build ``surviving`` — so two
     concurrent ``ingest`` calls sharing overlapping event ids always claim
     them in the same global order and can never form the circular wait a
     Postgres deadlock needs on ``ingested_event``, the same reasoning
@@ -531,7 +531,7 @@ async def ingest(session: AsyncSession, events: list[Event]) -> tuple[list[Profi
 
     Row locks for every distinct ``(actor, verb)`` pair among the *surviving*
     (non-duplicate) events are acquired up front, sorted, before any credit is
-    applied — independent of the per-actor ``t_ms`` order used below to apply
+    applied — independent of the per-actor ``t_ticks`` order used below to apply
     them. See ``_lock_rows``. Duplicate detection runs first so an
     all-duplicate batch (a pure backfill replay) takes zero row locks, instead
     of locking every pair in the input only to credit none of them.
