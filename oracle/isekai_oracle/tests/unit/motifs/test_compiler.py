@@ -15,7 +15,7 @@ SEQUENCE_DOC: dict[str, Any] = {
     "window_ticks": 2000,
     "threshold": 12,
     "decay_half_life_s": 120,
-    "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike", "outcome": "success"}], "max_gap_ms": 500},
+    "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike", "outcome": "success"}], "max_gap_turns": 1},
 }
 
 CONTEXT_DOC: dict[str, Any] = {
@@ -33,7 +33,7 @@ FREQUENCY_DOC: dict[str, Any] = {
     "window_ticks": 2000,
     "threshold": 10,
     "decay_half_life_s": 90,
-    "pattern": {"verb": "dodge", "count": 3, "span_ms": 2000},
+    "pattern": {"verb": "dodge", "count": 3, "span_turns": 3},
 }
 
 SOCIAL_DOC: dict[str, Any] = {
@@ -42,7 +42,7 @@ SOCIAL_DOC: dict[str, Any] = {
     "window_ticks": 8000,
     "threshold": 6,
     "decay_half_life_s": 240,
-    "pattern": {"steps": [{"verb": "observe"}, {"verb": "persuade"}], "same_target": True, "max_gap_ms": 4000},
+    "pattern": {"steps": [{"verb": "observe"}, {"verb": "persuade"}], "same_target": True, "max_gap_turns": 6},
 }
 
 VALID_DOCS = [

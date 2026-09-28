@@ -25,7 +25,7 @@ THRESHOLD = 1.5
 
 SEQUENCE_ID = "dodge-then-strike"
 SEQUENCE_WINDOW_MS = 2000
-SEQUENCE_GAP_MS = 500
+SEQUENCE_GAP_TURNS = 1
 
 
 def _motif() -> CompiledMotif:
@@ -50,22 +50,22 @@ def _sequence_motif() -> CompiledMotif:
         "decay_half_life_s": 120.0,
         "pattern": {
             "steps": [{"verb": "dodge"}, {"verb": "strike"}],
-            "max_gap_ms": SEQUENCE_GAP_MS,
+            "max_gap_turns": SEQUENCE_GAP_TURNS,
         },
     }
     return compile_motif(doc)
 
 
 def _window_times(engine: MotifEngine, actor: str, motif_id: str) -> list[int]:
-    return [event.t_ms for event in engine._windows[(actor, motif_id)]]
+    return [event.t_ticks for event in engine._windows[(actor, motif_id)]]
 
 
-def _matching_event(actor: str = "player", t_ms: int = 0, **overrides: object) -> Event:
-    return make_event(actor=actor, t_ms=t_ms, ctx=make_ctx(hp_pct=10.0), **overrides)
+def _matching_event(actor: str = "player", t_ticks: int = 0, **overrides: object) -> Event:
+    return make_event(actor=actor, t_ticks=t_ticks, ctx=make_ctx(hp_pct=10.0), **overrides)
 
 
-def _non_matching_event(actor: str = "player", t_ms: int = 0, **overrides: object) -> Event:
-    return make_event(actor=actor, t_ms=t_ms, ctx=make_ctx(hp_pct=90.0), **overrides)
+def _non_matching_event(actor: str = "player", t_ticks: int = 0, **overrides: object) -> Event:
+    return make_event(actor=actor, t_ticks=t_ticks, ctx=make_ctx(hp_pct=90.0), **overrides)
 
 
 def test_ingest_reports_no_hits_for_an_event_that_matches_nothing() -> None:
@@ -89,8 +89,8 @@ def test_ingest_reports_a_hit_that_did_not_cross_the_threshold() -> None:
 def test_ingest_reports_a_crossing_pair_in_both_hits_and_crossings() -> None:
     engine = MotifEngine([_motif()])
 
-    engine.ingest(_matching_event(t_ms=0))
-    result = engine.ingest(_matching_event(t_ms=100))
+    engine.ingest(_matching_event(t_ticks=0))
+    result = engine.ingest(_matching_event(t_ticks=100))
 
     assert result.hits == [("player", MOTIF_ID)]
     assert len(result.crossings) == 1
@@ -102,7 +102,7 @@ def test_seed_starts_the_tracker_from_persisted_state() -> None:
     engine = MotifEngine([_motif()])
     engine.seed({("player", MOTIF_ID): (1.0, 0, False)})
 
-    result = engine.ingest(_matching_event(t_ms=100))
+    result = engine.ingest(_matching_event(t_ticks=100))
 
     assert len(result.crossings) == 1
     assert result.crossings[0].score > THRESHOLD
@@ -112,7 +112,7 @@ def test_an_unseeded_engine_does_not_cross_on_the_same_single_event() -> None:
     """The discriminator for the test above: cold, one hit is not enough."""
     engine = MotifEngine([_motif()])
 
-    result = engine.ingest(_matching_event(t_ms=100))
+    result = engine.ingest(_matching_event(t_ticks=100))
 
     assert result.crossings == []
 
@@ -121,7 +121,7 @@ def test_seed_is_scoped_to_the_pair_it_names() -> None:
     engine = MotifEngine([_motif()])
     engine.seed({("player", MOTIF_ID): (1.0, 0, False)})
 
-    result = engine.ingest(_matching_event(actor="rival", t_ms=100))
+    result = engine.ingest(_matching_event(actor="rival", t_ticks=100))
 
     assert result.hits == [("rival", MOTIF_ID)]
     assert result.crossings == []
@@ -137,7 +137,7 @@ def test_max_window_ms_is_the_largest_across_loaded_motifs() -> None:
 def test_seed_windows_repopulates_each_motifs_window_trimmed_to_its_own_window_ms() -> None:
     """One persisted list per actor, but each motif gets only the slice its own window covers."""
     engine = MotifEngine([_motif(), _sequence_motif()])
-    persisted = [_matching_event(t_ms=0), _matching_event(t_ms=1500), _matching_event(t_ms=2000)]
+    persisted = [_matching_event(t_ticks=0), _matching_event(t_ticks=1500), _matching_event(t_ticks=2000)]
 
     engine.seed_windows({"player": persisted})
 
@@ -152,22 +152,22 @@ def test_seed_windows_does_not_touch_the_tracker() -> None:
     """Windows and scores are two separate reloads; seeding one must not credit the other."""
     engine = MotifEngine([_motif()])
 
-    engine.seed_windows({"player": [_matching_event(t_ms=0)]})
+    engine.seed_windows({"player": [_matching_event(t_ticks=0)]})
 
     # No public per-pair tracker-state getter exists; ingest()'s crossings
     # below only proves the pair never crossed, not that it holds no state.
     assert engine._tracker.snapshot() == {}
-    result = engine.ingest(_matching_event(t_ms=100))
+    result = engine.ingest(_matching_event(t_ticks=100))
     assert result.crossings == []
 
 
 def test_seed_windows_then_ingest_completes_a_sequence_pattern_split_across_restart() -> None:
     """The ticket's bug at engine level: the dodge comes back, so the strike can match backwards."""
     engine = MotifEngine([_sequence_motif()])
-    dodge = make_event(t_ms=0, verb=Verb.DODGE)
+    dodge = make_event(t_ticks=0, verb=Verb.DODGE)
 
     engine.seed_windows({"player": [dodge]})
-    result = engine.ingest(make_event(t_ms=300, verb=Verb.STRIKE))
+    result = engine.ingest(make_event(t_ticks=300, actor_turn=1, verb=Verb.STRIKE))
 
     assert result.hits == [("player", SEQUENCE_ID)]
 
@@ -183,7 +183,7 @@ def test_seed_windows_with_an_empty_list_leaves_the_motif_windows_unopened() -> 
     # Behavioral half: an empty-seeded engine must ingest exactly like one that
     # was never seeded at all -- same discriminator as
     # test_an_unseeded_engine_does_not_cross_on_the_same_single_event.
-    result = engine.ingest(_matching_event(t_ms=100))
+    result = engine.ingest(_matching_event(t_ticks=100))
     assert result.crossings == []
 
 
@@ -191,7 +191,7 @@ def test_without_seed_windows_the_split_sequence_is_lost() -> None:
     """Negative control: the same strike against an empty window finds no earlier step."""
     engine = MotifEngine([_sequence_motif()])
 
-    result = engine.ingest(make_event(t_ms=300, verb=Verb.STRIKE))
+    result = engine.ingest(make_event(t_ticks=300, actor_turn=1, verb=Verb.STRIKE))
 
     assert result.hits == []
 
@@ -220,17 +220,17 @@ class TestSkillFires:
     def test_the_fire_carries_the_triggering_event_itself(self) -> None:
         """Difficulty weighting reads ``event.ctx``, so an id alone is not enough."""
         engine = MotifEngine([_motif()])
-        event = _matching_event(t_ms=400)
+        event = _matching_event(t_ticks=400)
 
         fire = engine.ingest(event).fires[0]
 
         assert fire.event is event
-        assert fire.t_ms == 400
+        assert fire.t_ticks == 400
 
     def test_the_fire_carries_every_event_that_formed_the_match(self) -> None:
         engine = MotifEngine([_sequence_motif()])
-        dodge = make_event(t_ms=0, verb=Verb.DODGE)
-        strike = make_event(t_ms=300, verb=Verb.STRIKE)
+        dodge = make_event(t_ticks=0, verb=Verb.DODGE)
+        strike = make_event(t_ticks=300, actor_turn=1, verb=Verb.STRIKE)
 
         engine.ingest(dodge)
         fire = engine.ingest(strike).fires[0]
@@ -248,8 +248,8 @@ class TestSkillFires:
     def test_a_crossing_event_reports_its_fire_too(self) -> None:
         engine = MotifEngine([_motif()])
 
-        engine.ingest(_matching_event(t_ms=0))
-        result = engine.ingest(_matching_event(t_ms=100))
+        engine.ingest(_matching_event(t_ticks=0))
+        result = engine.ingest(_matching_event(t_ticks=100))
 
         assert len(result.crossings) == 1
         assert len(result.fires) == 1
@@ -267,22 +267,22 @@ class TestObserverWindows:
     def test_an_observed_event_folds_into_the_observers_own_motif_window(self) -> None:
         engine = MotifEngine([_motif()])
 
-        engine.ingest(_matching_event(t_ms=0, observers=["npc:1"]))
+        engine.ingest(_matching_event(t_ticks=0, observers=["npc:1"]))
 
         assert _window_times(engine, "npc:1", MOTIF_ID) == [0]
 
     def test_an_observed_event_folds_into_the_observers_persisted_window(self) -> None:
         engine = MotifEngine([_motif()])
 
-        engine.ingest(_matching_event(t_ms=0, observers=["npc:1"]))
+        engine.ingest(_matching_event(t_ticks=0, observers=["npc:1"]))
 
-        assert [event.t_ms for event in engine.actor_windows(["npc:1"])["npc:1"]] == [0]
+        assert [event.t_ticks for event in engine.actor_windows(["npc:1"])["npc:1"]] == [0]
 
     def test_an_observer_crosses_on_its_own_window_reaching_the_threshold(self) -> None:
         engine = MotifEngine([_motif()])
 
-        engine.ingest(_matching_event(t_ms=0, observers=["npc:1"]))
-        result = engine.ingest(_matching_event(t_ms=100, observers=["npc:1"]))
+        engine.ingest(_matching_event(t_ticks=0, observers=["npc:1"]))
+        result = engine.ingest(_matching_event(t_ticks=100, observers=["npc:1"]))
 
         crossed = {crossing.actor for crossing in result.crossings}
         assert crossed == {"player", "npc:1"}
@@ -291,8 +291,8 @@ class TestObserverWindows:
         """The observer watched two, the actor acted one each -- only the observer crosses."""
         engine = MotifEngine([_motif()])
 
-        engine.ingest(_matching_event(actor="player:1", t_ms=0, observers=["npc:1"]))
-        result = engine.ingest(_matching_event(actor="player:2", t_ms=100, observers=["npc:1"]))
+        engine.ingest(_matching_event(actor="player:1", t_ticks=0, observers=["npc:1"]))
+        result = engine.ingest(_matching_event(actor="player:2", t_ticks=100, observers=["npc:1"]))
 
         assert [crossing.actor for crossing in result.crossings] == ["npc:1"]
 
@@ -332,20 +332,20 @@ class TestObserverWindows:
 class TestOutOfOrderWindowInsertion:
     """A reconnect can replay an older batch after a newer one already folded (#105)."""
 
-    def test_ingest_inserts_a_late_older_event_at_its_t_ms_position(self) -> None:
+    def test_ingest_inserts_a_late_older_event_at_its_t_ticks_position(self) -> None:
         engine = MotifEngine([_motif()])
 
-        engine.ingest(_matching_event(t_ms=200))
-        engine.ingest(_matching_event(t_ms=100))  # older, arrives second
+        engine.ingest(_matching_event(t_ticks=200))
+        engine.ingest(_matching_event(t_ticks=100))  # older, arrives second
 
         assert _window_times(engine, "player", MOTIF_ID) == [100, 200]
 
     def test_ingest_recomputes_the_cutoff_from_the_windows_true_newest_element(self) -> None:
-        """MOTIF_WINDOW_MS=1000: the late t_ms=100 event is >1000ms behind the true newest
-        (t_ms=2000) and must be trimmed, even though it is the event that just folded."""
+        """MOTIF_WINDOW_MS=1000: the late t_ticks=100 event is >1000 ticks behind the true newest
+        (t_ticks=2000) and must be trimmed, even though it is the event that just folded."""
         engine = MotifEngine([_motif()])
 
-        engine.ingest(_matching_event(t_ms=2000))
-        engine.ingest(_matching_event(t_ms=100))
+        engine.ingest(_matching_event(t_ticks=2000))
+        engine.ingest(_matching_event(t_ticks=100))
 
         assert _window_times(engine, "player", MOTIF_ID) == [2000]

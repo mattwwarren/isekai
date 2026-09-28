@@ -28,7 +28,8 @@ CTX_DEFAULTS: dict[str, Any] = {
 }
 
 EVENT_DEFAULTS: dict[str, Any] = {
-    "t_ms": 0,
+    "t_ticks": 0,
+    "actor_turn": 0,
     "actor": "player",
     "verb": Verb.DODGE,
     "outcome": Outcome.SUCCESS,

@@ -189,7 +189,7 @@ async def _job_count(session: AsyncSession, actor: str) -> int:
 def _fire(actor: str, motif_id: str = DODGE_THEN_STRIKE, **event_overrides: object) -> SkillFire:
     """Build a ``SkillFire`` for ``actor``, with the triggering event's field pinned by override."""
     ev = make_event(actor=actor, **event_overrides)
-    return SkillFire(actor=actor, motif_id=motif_id, event_ids=(ev.id,), t_ms=ev.t_ms, event=ev)
+    return SkillFire(actor=actor, motif_id=motif_id, event_ids=(ev.id,), t_ticks=ev.t_ticks, event=ev)
 
 
 async def _vital(session: AsyncSession, actor: str, kind: VitalKind) -> VitalCredit | None:

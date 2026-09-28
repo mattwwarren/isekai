@@ -30,6 +30,15 @@ COOLDOWN_TURNS_PREDECESSOR = "d91c4a70e8b2"
 
 COOLDOWN_TURNS_LOGGER = "isekai_oracle.migrations.cooldowns_to_turns"
 
+MOTIF_TURNS_REVISION = "b3f1e6d20a47"
+"""The revision that moves stored motif gaps and spans to turns and event timestamps to ticks."""
+
+MOTIF_TURNS_PREDECESSOR = "8cc7bcec5e3f"
+"""Its ``down_revision``: the last schema whose stored motifs and windows may still say milliseconds."""
+
+MOTIF_TURNS_LOGGER = "isekai_oracle.migrations.motif_gaps_to_turns"
+MOTIF_TURNS_ACTORS_ENV = "MOTIF_TURNS_MIGRATION_ACTORS"
+
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
     for head in alembic_runner.heads:
@@ -304,6 +313,7 @@ def test_cooldowns_convert_to_turns_and_windows_are_dropped(
     try:
         monkeypatch.setenv("COOLDOWN_MIGRATION_ACTORS", f"player:{token}")
         monkeypatch.setenv("COOLDOWN_MIGRATION_RUN_ID", f"test-{token}")
+        monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token}")
         alembic_runner.migrate_down_to(COOLDOWN_TURNS_PREDECESSOR)
         ids = _seed_pre_turn_rows(alembic_engine, token)
 
@@ -369,6 +379,7 @@ def test_the_cooldown_migration_downgrades_without_resurrecting_anything(
     try:
         monkeypatch.setenv("COOLDOWN_MIGRATION_ACTORS", f"player:{token}")
         monkeypatch.setenv("COOLDOWN_MIGRATION_RUN_ID", f"test-{token}")
+        monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token}")
         alembic_runner.migrate_down_to(COOLDOWN_TURNS_PREDECESSOR)
         ids = _seed_pre_turn_rows(alembic_engine, token)
         alembic_runner.migrate_up_to(COOLDOWN_TURNS_REVISION)
@@ -402,3 +413,180 @@ def test_the_cooldown_migration_downgrades_without_resurrecting_anything(
             alembic_runner.migrate_up_to(head)
         if ids:
             _delete_seeded(alembic_engine, ids)
+
+
+def _stored_event(event_id: str, t_ms: int) -> dict[str, Any]:
+    """An ``actor_event_window`` entry as #431's predecessor wrote it: stamped ``t_ms``, no ``actor_turn``."""
+    return {
+        "id": event_id,
+        "t_ms": t_ms,
+        "actor": "player",
+        "verb": "dodge",
+        "outcome": "success",
+        "target": None,
+        "observers": [],
+        "skills_fired": [],
+        "ctx": {
+            "hp_pct": 80.0,
+            "mana_pct": 70.0,
+            "exhaustion": 0.0,
+            "target_kind": "none",
+            "target_will_pct": None,
+            "distance": 0.0,
+            "enemies_in_range": 0,
+            "ms_since_last_verb": 300,
+            "last_verbs": [None, None, None],
+            "telegraph_tier": 0,
+            "floor": 1,
+        },
+    }
+
+
+PRE_TURN_PATTERNS: dict[str, tuple[str, dict[str, Any]]] = {
+    "sequence": ("sequence", {"steps": [{"verb": "sneak"}, {"verb": "observe"}], "max_gap_ms": 4000}),
+    "social": ("social", {"steps": [{"verb": "soothe"}, {"verb": "deceive"}], "same_target": True, "max_gap_ms": 500}),
+    "frequency": ("frequency", {"verb": "jump", "count": 3, "span_ms": 2000}),
+    "same_instant": ("sequence", {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_ms": 0}),
+}
+
+
+def _seed_pre_gap_turn_rows(alembic_engine: Engine, token: str) -> dict[str, str]:
+    """Mined motifs and a persisted window in the shape stored before gaps counted turns.
+
+    ``outsider`` is the same sequence document under an actor the allowlist
+    does not name, so the fail-closed half is visible too.
+    """
+    ids = {name: f"mined:{token}:{name}" for name in [*PRE_TURN_PATTERNS, "outsider"]}
+    owners = {name: f"player:{token}" for name in PRE_TURN_PATTERNS} | {"outsider": f"outsider:{token}"}
+    patterns = PRE_TURN_PATTERNS | {"outsider": PRE_TURN_PATTERNS["sequence"]}
+    with alembic_engine.begin() as connection:
+        for name, (kind, pattern) in patterns.items():
+            connection.execute(
+                sa.text(
+                    "INSERT INTO mined_motif (world, actor, motif_id, document, source_window, prompt_hash, status)"
+                    " VALUES ('w', :actor, :motif, CAST(:doc AS JSONB), '[]', 'hash', 'active')"
+                ),
+                {
+                    "actor": owners[name],
+                    "motif": ids[name],
+                    "doc": json.dumps(
+                        {
+                            "id": ids[name],
+                            "kind": kind,
+                            "window_ticks": 8000,
+                            "threshold": 4,
+                            "decay_half_life_s": 150,
+                            "pattern": pattern,
+                        }
+                    ),
+                },
+            )
+        ids["window"] = f"player:{token}"
+        connection.execute(
+            sa.text("INSERT INTO actor_event_window (actor, events) VALUES (:actor, CAST(:events AS JSONB))"),
+            {"actor": ids["window"], "events": json.dumps([_stored_event("e1", 700), _stored_event("e2", 1400)])},
+        )
+    return ids
+
+
+def _mined_pattern(connection: Connection, motif_id: str) -> dict[str, Any]:
+    pattern: dict[str, Any] = _mined_document(connection, motif_id)["pattern"]
+    return pattern
+
+
+def _window_events(connection: Connection, actor: str) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = connection.execute(
+        sa.text("SELECT events FROM actor_event_window WHERE actor = :actor"), {"actor": actor}
+    ).scalar_one()
+    return events
+
+
+def _delete_gap_turn_seeded(alembic_engine: Engine, ids: dict[str, str]) -> None:
+    with alembic_engine.begin() as connection:
+        connection.execute(sa.text("DELETE FROM mined_motif WHERE motif_id = ANY(:ids)"), {"ids": list(ids.values())})
+        connection.execute(sa.text("DELETE FROM actor_event_window WHERE actor = :actor"), {"actor": ids["window"]})
+
+
+def test_motif_gaps_and_spans_convert_to_turns_and_windows_to_ticks(
+    alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stored gaps and spans move to the body's own turns; stored events are renamed, not re-timed.
+
+    Same arrangement as ``test_cooldowns_convert_to_turns_and_windows_are_dropped``.
+    A stored event gains no ``actor_turn``: inventing one would credit play to a
+    turn count nobody recorded, the same reason ``MotifEngine.add_motifs`` never
+    backfills.
+    """
+    token = uuid4().hex[:8]
+    ids: dict[str, str] = {}
+    try:
+        monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token}")
+        monkeypatch.setenv("MOTIF_TURNS_MIGRATION_RUN_ID", f"test-{token}")
+        alembic_runner.migrate_down_to(MOTIF_TURNS_PREDECESSOR)
+        ids = _seed_pre_gap_turn_rows(alembic_engine, token)
+
+        with capture_logs(logging.getLogger(MOTIF_TURNS_LOGGER), logging.INFO) as records:
+            alembic_runner.migrate_up_to(MOTIF_TURNS_REVISION)
+
+        with alembic_engine.connect() as connection:
+            sequence = _mined_pattern(connection, ids["sequence"])
+            social = _mined_pattern(connection, ids["social"])
+            frequency = _mined_pattern(connection, ids["frequency"])
+            same_instant = _mined_pattern(connection, ids["same_instant"])
+            outsider = _mined_pattern(connection, ids["outsider"])
+            window = _window_events(connection, ids["window"])
+
+        assert sequence == {"steps": [{"verb": "sneak"}, {"verb": "observe"}], "max_gap_turns": 6}
+        assert social == {"steps": [{"verb": "soothe"}, {"verb": "deceive"}], "same_target": True, "max_gap_turns": 1}
+        assert frequency == {"verb": "jump", "count": 3, "span_turns": 3}
+        assert same_instant["max_gap_turns"] == 0
+        assert outsider == PRE_TURN_PATTERNS["sequence"][1]
+        assert [event["t_ticks"] for event in window] == [700, 1400]
+        assert all("t_ms" not in event and "actor_turn" not in event for event in window)
+        assert {key: value for key, value in window[0].items() if key != "t_ticks"} == {
+            key: value for key, value in _stored_event("e1", 700).items() if key != "t_ms"
+        }
+
+        summary = [record for record in records if record.getMessage() == "motif_turns_migration_summary"]
+        assert len(summary) == 1
+        assert logged_number(summary[0], "motifs_converted") == 4
+        assert logged_number(summary[0], "windows_renamed") == 1
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+        if ids:
+            _delete_gap_turn_seeded(alembic_engine, ids)
+
+
+def test_the_motif_turns_migration_downgrades_back_to_milliseconds(
+    alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Downgrade renames back at 700 ms to the turn; the rounding the upgrade did stays lost."""
+    token = uuid4().hex[:8]
+    ids: dict[str, str] = {}
+    try:
+        monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token}")
+        monkeypatch.setenv("MOTIF_TURNS_MIGRATION_RUN_ID", f"test-{token}")
+        alembic_runner.migrate_down_to(MOTIF_TURNS_PREDECESSOR)
+        ids = _seed_pre_gap_turn_rows(alembic_engine, token)
+        alembic_runner.migrate_up_to(MOTIF_TURNS_REVISION)
+
+        alembic_runner.migrate_down_to(MOTIF_TURNS_PREDECESSOR)
+
+        with alembic_engine.connect() as connection:
+            sequence = _mined_pattern(connection, ids["sequence"])
+            social = _mined_pattern(connection, ids["social"])
+            frequency = _mined_pattern(connection, ids["frequency"])
+            same_instant = _mined_pattern(connection, ids["same_instant"])
+            window = _window_events(connection, ids["window"])
+
+        assert sequence == {"steps": [{"verb": "sneak"}, {"verb": "observe"}], "max_gap_ms": 4200}
+        assert social == {"steps": [{"verb": "soothe"}, {"verb": "deceive"}], "same_target": True, "max_gap_ms": 700}
+        assert frequency == {"verb": "jump", "count": 3, "span_ms": 2100}
+        assert same_instant["max_gap_ms"] == 0
+        assert window == [_stored_event("e1", 700), _stored_event("e2", 1400)]
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+        if ids:
+            _delete_gap_turn_seeded(alembic_engine, ids)

@@ -55,7 +55,7 @@ NOVEL_DOC: dict[str, Any] = {
     "window_ticks": 2500,
     "threshold": 4,
     "decay_half_life_s": 150,
-    "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump"}], "max_gap_ms": 800},
+    "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump"}], "max_gap_turns": 1},
 }
 
 SHIPPED_PATTERN_DOC: dict[str, Any] = {
@@ -64,7 +64,7 @@ SHIPPED_PATTERN_DOC: dict[str, Any] = {
     "window_ticks": 2000,
     "threshold": 12,
     "decay_half_life_s": 120,
-    "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_ms": 500},
+    "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 1},
 }
 
 
@@ -74,7 +74,7 @@ def actor() -> str:
 
 def window(count: int) -> list[Event]:
     """A synthetic window of ``count`` events, for the scheduling gate only."""
-    return [make_event(id=f"event:{index:04d}", t_ms=index * 100, verb="dodge") for index in range(count)]
+    return [make_event(id=f"event:{index:04d}", t_ticks=index * 100, verb="dodge") for index in range(count)]
 
 
 @pytest.fixture
@@ -305,7 +305,7 @@ class TestMaybeSchedule:
 
         state = await _mining_state(session, owner)
         assert state is not None
-        assert state.last_mined_t_ms == max(event.t_ms for event in events)
+        assert state.last_mined_t_ms == max(event.t_ticks for event in events)
 
     @pytest.mark.asyncio
     async def test_a_failed_job_does_not_free_the_window_again(
@@ -482,7 +482,7 @@ class TestRejection:
     async def test_an_oversized_max_gap_is_dropped(
         self, session: AsyncSession, serve_motif: Callable[..., StubClient]
     ) -> None:
-        oversized_pattern = {**NOVEL_DOC["pattern"], "max_gap_ms": mining_service.MAX_MINED_WINDOW_MS + 1}
+        oversized_pattern = {**NOVEL_DOC["pattern"], "max_gap_turns": mining_service.MAX_MINED_GAP_TURNS + 1}
         serve_motif(json.dumps({**NOVEL_DOC, "pattern": oversized_pattern}))
         owner = actor()
 
@@ -495,14 +495,14 @@ class TestRejection:
     async def test_an_oversized_span_is_dropped(
         self, session: AsyncSession, serve_motif: Callable[..., StubClient]
     ) -> None:
-        """``span_ms`` lives on the frequency pattern, not on sequence's ``max_gap_ms`` -- its own kind."""
+        """``span_turns`` lives on the frequency pattern, not on sequence's ``max_gap_turns`` -- its own kind."""
         frequency_doc = {
             "id": "mined:sprint_burst",
             "kind": "frequency",
             "window_ticks": NOVEL_DOC["window_ticks"],
             "threshold": NOVEL_DOC["threshold"],
             "decay_half_life_s": NOVEL_DOC["decay_half_life_s"],
-            "pattern": {"verb": "sprint", "count": 3, "span_ms": mining_service.MAX_MINED_WINDOW_MS + 1},
+            "pattern": {"verb": "sprint", "count": 3, "span_turns": mining_service.MAX_MINED_GAP_TURNS + 1},
         }
         serve_motif(json.dumps(frequency_doc))
         owner = actor()

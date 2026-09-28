@@ -206,8 +206,8 @@ class TestIngestAccumulates:
     ) -> None:
         """MUST_FIX 2: `credit` is this event's increment, `use_count` is the row total."""
         actor = actor_factory()
-        first = make_event(actor=actor, verb=Verb.DODGE, t_ms=1000)
-        second = make_event(actor=actor, verb=Verb.DODGE, t_ms=2000, ctx=make_ctx(hp_pct=25.0, telegraph_tier=1))
+        first = make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000)
+        second = make_event(actor=actor, verb=Verb.DODGE, t_ticks=2000, ctx=make_ctx(hp_pct=25.0, telegraph_tier=1))
 
         first_deltas, _credited = await ingest(session, [first])
         second_deltas, _credited = await ingest(session, [second])
@@ -233,8 +233,8 @@ class TestIngestAccumulates:
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         actor = actor_factory()
-        success = make_event(actor=actor, verb=Verb.PARRY, outcome=Outcome.SUCCESS, t_ms=1000)
-        failure = make_event(actor=actor, verb=Verb.PARRY, outcome=Outcome.FAIL, t_ms=2000)
+        success = make_event(actor=actor, verb=Verb.PARRY, outcome=Outcome.SUCCESS, t_ticks=1000)
+        failure = make_event(actor=actor, verb=Verb.PARRY, outcome=Outcome.FAIL, t_ticks=2000)
 
         after_success, _credited = await ingest(session, [success])
         after_failure, _credited = await ingest(session, [failure])
@@ -248,8 +248,8 @@ class TestIngestAccumulates:
     ) -> None:
         actor = actor_factory()
         events = [
-            make_event(actor=actor, verb=Verb.DODGE, t_ms=1000),
-            make_event(actor=actor, verb=Verb.STRIKE, t_ms=2000),
+            make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000),
+            make_event(actor=actor, verb=Verb.STRIKE, t_ticks=2000),
         ]
 
         deltas, _credited = await ingest(session, events)
@@ -265,8 +265,8 @@ class TestIngestAccumulates:
         actor_a = actor_factory()
         actor_b = actor_factory()
         events = [
-            make_event(actor=actor_a, verb=Verb.DODGE, t_ms=1000),
-            make_event(actor=actor_b, verb=Verb.DODGE, t_ms=1000),
+            make_event(actor=actor_a, verb=Verb.DODGE, t_ticks=1000),
+            make_event(actor=actor_b, verb=Verb.DODGE, t_ticks=1000),
         ]
 
         await ingest(session, events)
@@ -318,10 +318,10 @@ class TestIngestIdempotency:
 
 class TestIngestOrdering:
     @pytest.mark.asyncio
-    async def test_events_are_credited_in_t_ms_order_within_an_actor(
+    async def test_events_are_credited_in_t_ticks_order_within_an_actor(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        """Deltas are emitted in t_ms order, so the snapshots reveal the sort.
+        """Deltas are emitted in t_ticks order, so the snapshots reveal the sort.
 
         Passed newest-first: unsorted processing would put the success (credit
         1.0) first and report a 1.0 snapshot; sorted processing puts the fail
@@ -329,8 +329,8 @@ class TestIngestOrdering:
         """
         actor = actor_factory()
         ctx = make_ctx(hp_pct=100.0, telegraph_tier=0, enemies_in_range=0)
-        later_success = make_event(actor=actor, verb=Verb.DODGE, t_ms=9000, outcome=Outcome.SUCCESS, ctx=ctx)
-        earlier_fail = make_event(actor=actor, verb=Verb.DODGE, t_ms=1000, outcome=Outcome.FAIL, ctx=ctx)
+        later_success = make_event(actor=actor, verb=Verb.DODGE, t_ticks=9000, outcome=Outcome.SUCCESS, ctx=ctx)
+        earlier_fail = make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000, outcome=Outcome.FAIL, ctx=ctx)
 
         deltas, _credited = await ingest(session, [later_success, earlier_fail])
 
@@ -369,7 +369,7 @@ class TestIngestBatching:
         actors = [actor_factory() for _ in range(actor_count)]
         ctx = make_ctx(floor=0)
         events = [
-            make_event(actor=actor, verb=verb, t_ms=1000 * repeat, ctx=ctx)
+            make_event(actor=actor, verb=verb, t_ticks=1000 * repeat, ctx=ctx)
             for repeat in range(BATCH_REPEATS)
             for actor in actors
             for verb in verbs
@@ -408,15 +408,15 @@ class TestIngestConcurrentCredit:
         actor = actor_factory()
         async with session_maker() as warmup_session:
             warmup_deltas, _credited = await ingest(
-                warmup_session, [make_event(actor=actor, verb=Verb.DODGE, t_ms=100)]
+                warmup_session, [make_event(actor=actor, verb=Verb.DODGE, t_ticks=100)]
             )
         baseline = warmup_deltas[0].use_count
 
         monkeypatch.setattr(credit_service, "_lock_actor_progress_rows", _unlocked_progress_rows)
 
-        event_1 = make_event(actor=actor, verb=Verb.DODGE, t_ms=1000)
+        event_1 = make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000)
         event_2 = make_event(
-            actor=actor, verb=Verb.DODGE, t_ms=2000, ctx=make_ctx(hp_pct=20.0, telegraph_tier=2, enemies_in_range=3)
+            actor=actor, verb=Verb.DODGE, t_ticks=2000, ctx=make_ctx(hp_pct=20.0, telegraph_tier=2, enemies_in_range=3)
         )
 
         gate = StatementGate(engine)
@@ -516,23 +516,23 @@ class TestIngestLockOrdering:
             warmup_deltas, _credited = await ingest(
                 warmup_session,
                 [
-                    make_event(actor=actor, verb=Verb.DODGE, t_ms=100),
-                    make_event(actor=actor, verb=Verb.STRIKE, t_ms=200),
+                    make_event(actor=actor, verb=Verb.DODGE, t_ticks=100),
+                    make_event(actor=actor, verb=Verb.STRIKE, t_ticks=200),
                 ],
             )
         baseline = {delta.verb: delta.use_count for delta in warmup_deltas}
 
         monkeypatch.setattr(credit_service, "_lock_actor_progress_rows", _unlocked_progress_rows)
 
-        # Batch 1 sees DODGE before STRIKE (by t_ms); batch 2 sees STRIKE
+        # Batch 1 sees DODGE before STRIKE (by t_ticks); batch 2 sees STRIKE
         # before DODGE - the reversed relative pair order Comment 6 names.
         batch_1 = [
-            make_event(actor=actor, verb=Verb.DODGE, t_ms=1000),
-            make_event(actor=actor, verb=Verb.STRIKE, t_ms=2000),
+            make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000),
+            make_event(actor=actor, verb=Verb.STRIKE, t_ticks=2000),
         ]
         batch_2 = [
-            make_event(actor=actor, verb=Verb.STRIKE, t_ms=1000),
-            make_event(actor=actor, verb=Verb.DODGE, t_ms=2000),
+            make_event(actor=actor, verb=Verb.STRIKE, t_ticks=1000),
+            make_event(actor=actor, verb=Verb.DODGE, t_ticks=2000),
         ]
 
         gate = StatementGate(engine)
@@ -604,16 +604,16 @@ class TestIngestLedgerClaimOrdering:
         actor_2 = actor_factory()
         id_a = str(uuid4())
         id_b = str(uuid4())
-        # Batch 1 sees id_a before id_b (by t_ms, under actor_1); batch 2
+        # Batch 1 sees id_a before id_b (by t_ticks, under actor_1); batch 2
         # shares both ids but sees id_b before id_a (under actor_2) - the
         # reversed relative claim order.
         batch_1 = [
-            make_event(id=id_a, actor=actor_1, verb=Verb.DODGE, t_ms=1000),
-            make_event(id=id_b, actor=actor_1, verb=Verb.STRIKE, t_ms=2000),
+            make_event(id=id_a, actor=actor_1, verb=Verb.DODGE, t_ticks=1000),
+            make_event(id=id_b, actor=actor_1, verb=Verb.STRIKE, t_ticks=2000),
         ]
         batch_2 = [
-            make_event(id=id_b, actor=actor_2, verb=Verb.PARRY, t_ms=1000),
-            make_event(id=id_a, actor=actor_2, verb=Verb.SNEAK, t_ms=2000),
+            make_event(id=id_b, actor=actor_2, verb=Verb.PARRY, t_ticks=1000),
+            make_event(id=id_a, actor=actor_2, verb=Verb.SNEAK, t_ticks=2000),
         ]
 
         gate = StatementGate(engine)
@@ -668,9 +668,9 @@ class TestGetVerbProficiencies:
         await ingest(
             session,
             [
-                make_event(actor=actor, verb=Verb.DODGE, t_ms=1000),
-                make_event(actor=actor, verb=Verb.OBSERVE, t_ms=2000),
-                make_event(actor=other, verb=Verb.STRIKE, t_ms=3000),
+                make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000),
+                make_event(actor=actor, verb=Verb.OBSERVE, t_ticks=2000),
+                make_event(actor=other, verb=Verb.STRIKE, t_ticks=3000),
             ],
         )
 
@@ -711,9 +711,9 @@ class TestIngestAdvancesActorProgress:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=2)),
-                make_event(actor=actor, t_ms=2000, ctx=make_ctx(floor=5)),
-                make_event(actor=actor, t_ms=3000, ctx=make_ctx(floor=3)),
+                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(floor=2)),
+                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(floor=5)),
+                make_event(actor=actor, t_ticks=3000, ctx=make_ctx(floor=3)),
             ],
         )
 
@@ -728,8 +728,8 @@ class TestIngestAdvancesActorProgress:
         """A late-arriving event from a shallower floor is not a retreat."""
         actor = actor_factory()
 
-        await ingest(session, [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=5))])
-        await ingest(session, [make_event(actor=actor, t_ms=2000, ctx=make_ctx(floor=2))])
+        await ingest(session, [make_event(actor=actor, t_ticks=1000, ctx=make_ctx(floor=5))])
+        await ingest(session, [make_event(actor=actor, t_ticks=2000, ctx=make_ctx(floor=2))])
 
         row = await _progress(session, actor)
         assert row is not None
@@ -815,8 +815,8 @@ class TestIngestMetrics:
     ) -> None:
         """MUST_FIX 1: verb_proficiency_updates_total labeled (verb, outcome)."""
         actor = actor_factory()
-        success = make_event(actor=actor, verb=Verb.SNEAK, outcome=Outcome.SUCCESS, t_ms=1000)
-        failure = make_event(actor=actor, verb=Verb.SNEAK, outcome=Outcome.FAIL, t_ms=2000)
+        success = make_event(actor=actor, verb=Verb.SNEAK, outcome=Outcome.SUCCESS, t_ticks=1000)
+        failure = make_event(actor=actor, verb=Verb.SNEAK, outcome=Outcome.FAIL, t_ticks=2000)
 
         before_success = _counter_value(Verb.SNEAK, Outcome.SUCCESS)
         before_failure = _counter_value(Verb.SNEAK, Outcome.FAIL)
@@ -945,7 +945,7 @@ class TestIngestCreditsVitality:
         """There is no prior reading to subtract from, so nothing was survived yet."""
         actor = actor_factory()
 
-        await ingest(session, [make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=80.0, floor=0))])
+        await ingest(session, [make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=80.0, floor=0))])
 
         assert await _vital_row(session, actor, VitalKind.VITALITY) is None
         progress = await _progress(session, actor)
@@ -958,8 +958,8 @@ class TestIngestCreditsVitality:
     ) -> None:
         actor = actor_factory()
         events = [
-            make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
-            make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+            make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+            make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
         ]
 
         await ingest(session, events)
@@ -977,8 +977,8 @@ class TestIngestCreditsVitality:
         """Vitality is survival. A body that reached zero HP learned nothing from the blow."""
         actor = actor_factory()
         events = [
-            make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
-            make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=0.0, floor=0)),
+            make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+            make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=0.0, floor=0)),
         ]
 
         await ingest(session, events)
@@ -991,8 +991,8 @@ class TestIngestCreditsVitality:
     ) -> None:
         actor = actor_factory()
         events = [
-            make_event(actor=actor, t_ms=1000, outcome=Outcome.FAIL, ctx=make_ctx(hp_pct=100.0, floor=0)),
-            make_event(actor=actor, t_ms=2000, outcome=Outcome.FAIL, ctx=make_ctx(hp_pct=60.0, floor=0)),
+            make_event(actor=actor, t_ticks=1000, outcome=Outcome.FAIL, ctx=make_ctx(hp_pct=100.0, floor=0)),
+            make_event(actor=actor, t_ticks=2000, outcome=Outcome.FAIL, ctx=make_ctx(hp_pct=60.0, floor=0)),
         ]
 
         await ingest(session, events)
@@ -1008,8 +1008,8 @@ class TestIngestCreditsVitality:
     ) -> None:
         actor = actor_factory()
         events = [
-            make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=40.0, floor=0)),
-            make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=95.0, floor=0)),
+            make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=40.0, floor=0)),
+            make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=95.0, floor=0)),
         ]
 
         await ingest(session, events)
@@ -1030,14 +1030,14 @@ class TestIngestCreditsResolve:
                 actor=actor,
                 target=target,
                 verb=Verb.INTIMIDATE,
-                t_ms=1000,
+                t_ticks=1000,
                 ctx=make_ctx(target_will_pct=100.0, floor=0),
             ),
             make_event(
                 actor=actor,
                 target=target,
                 verb=Verb.INTIMIDATE,
-                t_ms=2000,
+                t_ticks=2000,
                 ctx=make_ctx(target_will_pct=55.0, floor=0),
             ),
         ]
@@ -1060,10 +1060,10 @@ class TestIngestCreditsResolve:
         actor, target = actor_factory(), actor_factory()
         events = [
             make_event(
-                actor=actor, target=target, verb=Verb.PERSUADE, t_ms=1000, ctx=make_ctx(target_will_pct=100.0, floor=0)
+                actor=actor, target=target, verb=Verb.PERSUADE, t_ticks=1000, ctx=make_ctx(target_will_pct=100.0, floor=0)
             ),
             make_event(
-                actor=actor, target=target, verb=Verb.PERSUADE, t_ms=2000, ctx=make_ctx(target_will_pct=0.0, floor=0)
+                actor=actor, target=target, verb=Verb.PERSUADE, t_ticks=2000, ctx=make_ctx(target_will_pct=0.0, floor=0)
             ),
         ]
 
@@ -1081,10 +1081,10 @@ class TestIngestCreditsResolve:
         actor, target = actor_factory(), actor_factory()
         events = [
             make_event(
-                actor=actor, target=target, verb=Verb.SOOTHE, t_ms=1000, ctx=make_ctx(target_will_pct=90.0, floor=0)
+                actor=actor, target=target, verb=Verb.SOOTHE, t_ticks=1000, ctx=make_ctx(target_will_pct=90.0, floor=0)
             ),
             make_event(
-                actor=actor, target=target, verb=Verb.SOOTHE, t_ms=2000, ctx=make_ctx(target_will_pct=30.0, floor=0)
+                actor=actor, target=target, verb=Verb.SOOTHE, t_ticks=2000, ctx=make_ctx(target_will_pct=30.0, floor=0)
             ),
         ]
 
@@ -1100,8 +1100,8 @@ class TestIngestCreditsResolve:
     ) -> None:
         actor, target = actor_factory(), actor_factory()
         events = [
-            make_event(actor=actor, target=target, t_ms=1000, ctx=make_ctx(target_will_pct=100.0, floor=0)),
-            make_event(actor=actor, target=target, t_ms=2000, ctx=make_ctx(target_will_pct=None, floor=0)),
+            make_event(actor=actor, target=target, t_ticks=1000, ctx=make_ctx(target_will_pct=100.0, floor=0)),
+            make_event(actor=actor, target=target, t_ticks=2000, ctx=make_ctx(target_will_pct=None, floor=0)),
         ]
 
         await ingest(session, events)
@@ -1117,8 +1117,8 @@ class TestIngestVitalIdempotency:
     ) -> None:
         """Vitals ride the same ``_claim_events`` ledger verb proficiency does."""
         actor = actor_factory()
-        first = make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0))
-        second = make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0))
+        first = make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0))
+        second = make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0))
 
         await ingest(session, [first, second])
         row = await _vital_row(session, actor, VitalKind.VITALITY)
@@ -1150,14 +1150,14 @@ class TestIngestVitalLocking:
                 actor=actor,
                 target=target,
                 verb=Verb.DECEIVE,
-                t_ms=1000,
+                t_ticks=1000,
                 ctx=make_ctx(target_will_pct=100.0, hp_pct=100.0, floor=0),
             ),
             make_event(
                 actor=actor,
                 target=target,
                 verb=Verb.DECEIVE,
-                t_ms=2000,
+                t_ticks=2000,
                 ctx=make_ctx(target_will_pct=40.0, hp_pct=70.0, floor=0),
             ),
         ]
@@ -1182,14 +1182,14 @@ class TestIngestVitalCreditedActors:
                 actor=actor,
                 target=target,
                 verb=Verb.INTIMIDATE,
-                t_ms=1000,
+                t_ticks=1000,
                 ctx=make_ctx(target_will_pct=100.0, floor=0),
             ),
             make_event(
                 actor=actor,
                 target=target,
                 verb=Verb.INTIMIDATE,
-                t_ms=2000,
+                t_ticks=2000,
                 ctx=make_ctx(target_will_pct=20.0, floor=0),
             ),
         ]
@@ -1205,7 +1205,7 @@ class TestIngestVitalCreditedActors:
         """Deliberately not ``{delta.actor for delta in deltas}``: that fires on every event."""
         actor = actor_factory()
 
-        deltas, credited = await ingest(session, [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=0))])
+        deltas, credited = await ingest(session, [make_event(actor=actor, t_ticks=1000, ctx=make_ctx(floor=0))])
 
         assert len(deltas) == 1
         assert credited == set()
@@ -1222,8 +1222,8 @@ class TestIngestVitalMetrics:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
-                make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
             ],
         )
 
@@ -1473,8 +1473,8 @@ class TestGetVitals:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
-                make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
             ],
         )
 
@@ -1497,8 +1497,8 @@ class TestGetVitals:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
-                make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
             ],
         )
 
@@ -1534,7 +1534,7 @@ class TestGetVitals:
     ) -> None:
         """A dodge credits a verb but no vital row, so its dex bonus still waits on a real pool."""
         actor = actor_factory()
-        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ms=1000, ctx=make_ctx(floor=0))])
+        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000, ctx=make_ctx(floor=0))])
         await credit_service.credit_meditation(session, _meditation(actor, floor=1))
 
         vitals = await credit_service.get_vitals(session, actor)
@@ -1552,8 +1552,8 @@ class TestGetVitals:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
-                make_event(actor=actor, t_ms=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
             ],
         )
         await credit_service.credit_meditation(session, _meditation(actor, floor=1))
@@ -1601,7 +1601,7 @@ class TestGetVerbModifiers:
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         actor = actor_factory()
-        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ms=1000, ctx=make_ctx(floor=0))])
+        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000, ctx=make_ctx(floor=0))])
 
         modifiers = await credit_service.get_verb_modifiers(session, actor)
 
@@ -1635,7 +1635,7 @@ class TestGetVerbModifiers:
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         trained, untrained = actor_factory(), actor_factory()
-        await ingest(session, [make_event(actor=trained, verb=Verb.DODGE, t_ms=1000, ctx=make_ctx(floor=0))])
+        await ingest(session, [make_event(actor=trained, verb=Verb.DODGE, t_ticks=1000, ctx=make_ctx(floor=0))])
 
         assert await credit_service.get_verb_modifiers(session, untrained) is None
         assert await credit_service.get_verb_modifiers(session, trained) is not None
@@ -1747,7 +1747,7 @@ class TestIngestCreditsLuck:
 
         await ingest(
             session,
-            [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=0, red=_survived_red(success=True)))],
+            [make_event(actor=actor, t_ticks=1000, ctx=make_ctx(floor=0, red=_survived_red(success=True)))],
         )
 
         row = await _vital_row(session, actor, VitalKind.LUCK)
@@ -1765,8 +1765,8 @@ class TestIngestCreditsLuck:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=0, red=_survived_red(success=True))),
-                make_event(actor=actor, t_ms=2000, ctx=make_ctx(floor=0, red=_survived_red(success=True))),
+                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(floor=0, red=_survived_red(success=True))),
+                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(floor=0, red=_survived_red(success=True))),
             ],
         )
 
@@ -1782,7 +1782,7 @@ class TestIngestCreditsLuck:
 
         await ingest(
             session,
-            [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=0, red=_survived_red(success=False)))],
+            [make_event(actor=actor, t_ticks=1000, ctx=make_ctx(floor=0, red=_survived_red(success=False)))],
         )
 
         assert await _vital_row(session, actor, VitalKind.LUCK) is None
@@ -1794,7 +1794,7 @@ class TestIngestCreditsLuck:
         """Mana covered the cost, so there was no gamble to survive."""
         actor = actor_factory()
 
-        await ingest(session, [make_event(actor=actor, t_ms=1000, ctx=make_ctx(floor=0))])
+        await ingest(session, [make_event(actor=actor, t_ticks=1000, ctx=make_ctx(floor=0))])
 
         assert await _vital_row(session, actor, VitalKind.LUCK) is None
 
@@ -1812,7 +1812,7 @@ class TestIngestCreditsLuck:
                 make_event(
                     actor=actor,
                     target=target,
-                    t_ms=1000,
+                    t_ticks=1000,
                     ctx=make_ctx(floor=0, red=_survived_red(success=True)),
                 )
             ],
@@ -1842,10 +1842,10 @@ class TestGetAttributeProfile:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
                 make_event(
                     actor=actor,
-                    t_ms=2000,
+                    t_ticks=2000,
                     ctx=make_ctx(hp_pct=60.0, floor=0, red=_survived_red(success=True)),
                 ),
             ],
@@ -1876,7 +1876,7 @@ class TestGetAttributes:
     ) -> None:
         """An actor who has only ever dodged still has a ``con`` -- the baseline one."""
         actor = actor_factory()
-        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ms=1000, ctx=make_ctx(floor=0))])
+        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000, ctx=make_ctx(floor=0))])
 
         attributes = await credit_service.get_attributes(session, actor)
 
@@ -1891,10 +1891,10 @@ class TestGetAttributes:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ms=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
                 make_event(
                     actor=actor,
-                    t_ms=2000,
+                    t_ticks=2000,
                     ctx=make_ctx(hp_pct=60.0, floor=0, red=_survived_red(success=True)),
                 ),
             ],

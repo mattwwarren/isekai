@@ -26,7 +26,7 @@ DODGE_THEN_STRIKE: dict[str, Any] = {
     "window_ticks": 2000,
     "threshold": 12,
     "decay_half_life_s": 120,
-    "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_ms": 500},
+    "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 1},
 }
 
 NOVEL: dict[str, Any] = {
@@ -35,7 +35,7 @@ NOVEL: dict[str, Any] = {
     "window_ticks": 2000,
     "threshold": 6,
     "decay_half_life_s": 120,
-    "pattern": {"steps": [{"verb": "strike"}, {"verb": "parry"}], "max_gap_ms": 800},
+    "pattern": {"steps": [{"verb": "strike"}, {"verb": "parry"}], "max_gap_turns": 1},
 }
 
 
@@ -68,7 +68,7 @@ class TestCanonicalPattern:
         social = {
             **NOVEL,
             "kind": "social",
-            "pattern": {"steps": [{"verb": "strike"}, {"verb": "parry"}], "same_target": True, "max_gap_ms": 800},
+            "pattern": {"steps": [{"verb": "strike"}, {"verb": "parry"}], "same_target": True, "max_gap_turns": 1},
         }
 
         assert canonical_pattern(compile_motif(social).motif) != canonical_pattern(compile_motif(NOVEL).motif)
@@ -82,7 +82,7 @@ class TestIsDuplicate:
 
     def test_an_id_colliding_with_an_active_mined_motif_is_a_duplicate(self) -> None:
         active = compile_motif(NOVEL).motif
-        candidate = compile_motif({**NOVEL, "pattern": {**NOVEL["pattern"], "max_gap_ms": 1200}}).motif
+        candidate = compile_motif({**NOVEL, "pattern": {**NOVEL["pattern"], "max_gap_turns": 2}}).motif
 
         assert is_duplicate(candidate, existing=[active])
 
