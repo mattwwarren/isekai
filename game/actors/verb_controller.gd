@@ -26,8 +26,6 @@ const MANA_GATE_REASON := "mana"
 ## it is aimed and costed like the rest, not because it damages anything.
 const SOCIAL_VERBS := ["persuade", "intimidate", "deceive", "soothe"]
 
-static var _fallback_epoch := LinkBuffer.new().epoch()
-
 @export var verb_params: VerbParams = preload("res://resources/defaults/verb_params.tres")
 @export var social_params: SocialParams = preload("res://resources/defaults/social_params.tres")
 
@@ -50,6 +48,7 @@ var _history: Array = [null, null, null]
 var _sequence := 0
 
 @onready var _actor := get_parent() as Actor
+static var _fallback_epoch := LinkBuffer.new().epoch()
 
 
 func _ready() -> void:
