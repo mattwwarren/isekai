@@ -36,6 +36,7 @@ func attach_all() -> void:
 	_attach_build_screen()
 	_attach_level_up_screen()
 	_attach_battle_action_menu()
+	_attach_turn_strip()
 	_attach_downed_panel()
 	_attach_conversation_screen()
 	_attach_teach_prompt()
@@ -249,6 +250,19 @@ func _attach_battle_action_menu() -> void:
 	menu.arena = Arena.containing(_player)
 	menu.player = _player
 	layer.add_child(menu)
+	_player.add_child(layer)
+
+
+## Above the battle panel and on its own CanvasLayer for the same reason. It
+## ignores the mouse, so drawing over the panel never takes a click from it.
+func _attach_turn_strip() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "TurnStripLayer"
+	var strip := TurnStrip.new()
+	strip.name = "TurnStrip"
+	strip.arena = Arena.containing(_player)
+	strip.player = _player
+	layer.add_child(strip)
 	_player.add_child(layer)
 
 

@@ -155,6 +155,14 @@ const _DOWNED_SOURCE_SCHEDULES := {
 ## `TestSupport.make_skill`, never an `OriginCatalog` rite -- the loan's one
 ## gated path is `RunState.choose_origin` and stays untouched by this file.
 const _HELD_SKILL_FIXTURE_ID := "skill:play-driver-fixture"
+## `--horde=`'s bodies (D-GROUP): one archetype at one speed, so the turn strip
+## folds them into a single row. No shipped floor stacks enough of one kind in a
+## room to show that, so the capture brings its own.
+const _HORDE_ARCHETYPE := "husk"
+const _HORDE_SCENE := "res://scenes/enemy_square.tscn"
+## Centre-to-centre distance from the player: a ring close enough that every
+## member stands in strike range.
+const _HORDE_RING_RADIUS_PX := 52.0
 
 var _frame: int = 0
 ## Frame to kill the local player on, or -1. Opt-in through a user argument so
@@ -180,6 +188,10 @@ var _downed_options: String = ""
 var _hold_skill: bool = false
 ## Whether `_grant_held_skill()` has already granted the fixture.
 var _held_skill_granted: bool = false
+## The `--horde=` size, or 0 for no horde.
+var _horde_size: int = 0
+## Whether `_spawn_horde()` has already spawned it.
+var _horde_spawned: bool = false
 
 
 func _ready() -> void:
@@ -194,12 +206,16 @@ func _ready() -> void:
 			_downed_options = argument.trim_prefix("--downed-options=")
 		elif argument == "--hold-skill":
 			_hold_skill = true
+		elif argument.begins_with("--horde="):
+			_horde_size = argument.trim_prefix("--horde=").to_int()
 
 
 func _process(_delta: float) -> void:
 	_frame += 1
 	if _hold_skill and not _held_skill_granted:
 		_grant_held_skill()
+	if _horde_size > 0 and not _horde_spawned:
+		_spawn_horde()
 	if _SCHEDULE.has(_frame):
 		var action: Array = _SCHEDULE[_frame]
 		var name: String = action[0]
@@ -400,6 +416,28 @@ static func _held_skill_fixture() -> Dictionary:
 		},
 		"proficiency": 0,
 	}
+
+
+## `_horde_size` hostiles of one archetype in a ring around the driven player,
+## once it exists. A no-op until then, and whenever the flag is unset.
+func _spawn_horde() -> void:
+	var player := _driven_player()
+	if _horde_size <= 0 or player == null:
+		return
+	var arena := Arena.containing(player)
+	if arena == null:
+		return
+	for index: int in _horde_size:
+		var member: EnemySquare = load(_HORDE_SCENE).instantiate()
+		member.actor_id = "enemy:horde:%d" % index
+		member.disposition = -1.0
+		member.archetype = _HORDE_ARCHETYPE
+		arena.actors.add_child(member, true)
+		var angle := TAU * float(index) / float(_horde_size)
+		member.global_position = (
+			player.global_position + Vector2.RIGHT.rotated(angle) * _HORDE_RING_RADIUS_PX
+		)
+	_horde_spawned = true
 
 
 func _battle_action_menu() -> BattleActionMenu:

@@ -7,8 +7,15 @@ extends Node
 ## enemy response lands.
 
 signal phase_changed(phase: Phase, turn_number: int)
+## Presentation-only beat playback. Resolution remains synchronous and seeded;
+## local screen surfaces use this duration to pace their beat presentation. The
+## authority broadcasts it through `_broadcast_beat_playback` below.
+signal beat_playback_started(duration_ms: int, turn_number: int)
 
 enum Phase { PLAYER, ENEMY }
+
+const STRIP_ARCHETYPE_KEY := "archetype"
+const STRIP_COUNT_KEY := "count"
 
 const TURN_ACTIONS := [
 	"dodge",
@@ -50,6 +57,9 @@ var _turn_player: PlayerActor = null
 var _battle_started := false
 ## Clock-ordered, and a hostile due twice before the next decision is in it twice.
 var _pending_attacks: Array[EnemySquare] = []
+## The same beat folded into horde entries (D-GROUP) for the turn strip. Never
+## read by resolution: a member's group can neither gate nor fan out its strike.
+var _pending_groups: Array[HordeGroupAction] = []
 var _clock := TimelineClock.new()
 var _tracked_hostiles: Dictionary = {}
 ## The turn player's own due tick when its tells were prepared: the beat's floor,
@@ -193,6 +203,55 @@ func pending_attack_count(player: PlayerActor) -> int:
 	return _pending_attacks.size()
 
 
+## The turn strip's rows (D-GROUP): each horde entry due in the prepared beat, in
+## clock order, as its archetype and member count — nothing else, so no HP, will,
+## speed or tick can reach the screen through here. A group's count is only the
+## members that will strike this beat — the ones that also prepared a tell into
+## `_pending_attacks`, i.e. in strike range. A member out of range still acts as
+## it does today but is not counted as incoming, and a group with no member in
+## range is not shown at all.
+func pending_strip_entries(player: PlayerActor) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	if player != _turn_player or not _battle_started:
+		return entries
+	var striking: Dictionary = {}
+	for enemy: EnemySquare in _pending_attacks:
+		striking[enemy] = true
+	for group: HordeGroupAction in _pending_groups:
+		var in_range_count := 0
+		for member: EnemySquare in group.members:
+			if striking.has(member):
+				in_range_count += 1
+		if in_range_count > 0:
+			entries.append({STRIP_ARCHETYPE_KEY: group.archetype, STRIP_COUNT_KEY: in_range_count})
+	return entries
+
+
+## D-PACE: the fastest speed among `player` and every standing hostile, which a
+## beat's playback is paced by. Read beside resolution, never by it.
+func fastest_speed_present(player: PlayerActor) -> float:
+	var fastest_body := _fastest_body_present(player)
+	return 0.0 if fastest_body == null else fastest_body.speed
+
+
+## The actual presentation interval for one beat. It uses the clock's fixed unit
+## and the fastest body only to pace the playback, never to reschedule actions.
+func beat_playback_duration_ms(player: PlayerActor) -> int:
+	var fastest_body := _fastest_body_present(player)
+	return 0 if fastest_body == null else TimelineClock.interval(fastest_body)
+
+
+func _fastest_body_present(player: PlayerActor) -> Actor:
+	if player == null:
+		return null
+	var fastest: Actor = player
+	for child in _arena.actors.get_children():
+		if child is EnemySquare and _is_standing_hostile(child as EnemySquare):
+			if (child as EnemySquare).speed > fastest.speed:
+				fastest = child as EnemySquare
+	return fastest
+
+
 ## Forces a fresh battle with exactly this player at the front of a queue of one,
 ## unless it already holds the turn.
 func begin_battle(player: PlayerActor) -> void:
@@ -317,6 +376,11 @@ func _sync_turn_player() -> void:
 ## `_finish_player_move` can run `Arena.on_turn_consumed` at its existing point
 ## in the sequence; each caller finishes with the same three-line tail.
 func _consume_turn(player: PlayerActor) -> PlayerActor:
+	var duration_ms := beat_playback_duration_ms(player)
+	if multiplayer.has_multiplayer_peer():
+		_broadcast_beat_playback.rpc(duration_ms, turn_index)
+	else:
+		_broadcast_beat_playback(duration_ms, turn_index)
 	phase = Phase.ENEMY
 	phase_changed.emit(phase, turn_index)
 	# The decision resolves first; the hostiles it answers land after it (D-CLOCK).
@@ -328,6 +392,13 @@ func _consume_turn(player: PlayerActor) -> PlayerActor:
 		return null
 	turn_index += 1
 	return _turn_queue[0]
+
+
+## D-PACE is presentation state, but it is still authority-owned: every local
+## turn strip must start the same beat interval as the authority computed.
+@rpc("authority", "call_local", "reliable")
+func _broadcast_beat_playback(duration_ms: int, beat_turn: int) -> void:
+	beat_playback_started.emit(duration_ms, beat_turn)
 
 
 ## Pops the player who just decided off the front and re-appends it at the back
@@ -696,6 +767,7 @@ func _downed_rng(player: PlayerActor) -> RandomNumberGenerator:
 ## picks a verb, since a body's interval depends only on its speed.
 func _prepare_attacks(player: PlayerActor) -> void:
 	_pending_attacks.clear()
+	_pending_groups.clear()
 	if player == null or player.is_dead or player.is_game_over:
 		return
 	var hostiles: Array[EnemySquare] = []
@@ -708,6 +780,9 @@ func _prepare_attacks(player: PlayerActor) -> void:
 			hostiles.append(enemy)
 	_beat_floor = player.next_at
 	var next_decision := player.next_at + TimelineClock.interval(player)
+	_pending_groups = _clock.due_action_grouped(
+		hostiles, _beat_floor, next_decision, _arena.run_state
+	)
 	for enemy: EnemySquare in _clock.due_action_plan(
 		hostiles, _beat_floor, next_decision, _arena.run_state
 	):
@@ -750,6 +825,7 @@ func _cancel_pending_attacks() -> void:
 		if is_instance_valid(enemy):
 			enemy.cancel_turn_attack()
 	_pending_attacks.clear()
+	_pending_groups.clear()
 
 
 func _is_standing_hostile(actor: Actor) -> bool:

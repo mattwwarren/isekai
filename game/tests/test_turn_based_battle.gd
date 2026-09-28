@@ -436,6 +436,154 @@ func test_a_turn_based_break_still_announces_and_marks() -> void:
 	)
 
 
+## D-GROUP's acceptance: twelve identical fodder read as one entry on the strip,
+## yet every one of them still telegraphs and lands its own strike. Grouping is
+## how the beat reads, never how many attacks it holds.
+func test_twelve_identical_fodder_read_as_one_strip_entry_and_land_twelve_strikes() -> void:
+	_retire_fixture_enemy()
+	var fodder := _hostile_group(_arena, "husk", 12, Vector2(40.0, 0.0))
+	var turns := _arena.turn_controller
+	turns.begin_battle(_player)
+
+	assert_int(turns.pending_attack_count(_player)).is_equal(12)
+	var entries := turns.pending_strip_entries(_player)
+	assert_int(entries.size()).is_equal(1)
+	assert_int(entries[0][TurnBasedCombat.STRIP_COUNT_KEY]).is_equal(12)
+
+	_player.verb_controller.resolve("dodge", {})
+
+	var strikers := _strikers(EventSink.events())
+	strikers.sort()
+	var expected := _ids(fodder)
+	expected.sort()
+	assert_array(strikers).is_equal(expected)
+
+
+## A twelfth member sharing the group's clock entry but standing out of strike
+## range is not counted on the strip, does not swing and is not committed —
+## exactly as a lone out-of-range hostile behaves.
+func test_a_member_out_of_strike_range_does_not_act_as_part_of_the_group() -> void:
+	_retire_fixture_enemy()
+	var near := _hostile_group(_arena, "husk", 11, Vector2(40.0, 0.0))
+	var straggler: EnemySquare = _hostile_group(_arena, "husk", 1, Vector2(180.0, 0.0))[0]
+	var turns := _arena.turn_controller
+	turns.begin_battle(_player)
+	var straggler_next_at := straggler.next_at
+
+	var entries := turns.pending_strip_entries(_player)
+	assert_int(entries.size()).is_equal(1)
+	assert_int(entries[0][TurnBasedCombat.STRIP_COUNT_KEY]).is_equal(11)
+	assert_int(turns.pending_attack_count(_player)).is_equal(11)
+
+	_player.verb_controller.resolve("dodge", {})
+
+	var strikers := _strikers(EventSink.events())
+	assert_int(strikers.size()).is_equal(near.size())
+	assert_bool(strikers.has(straggler.actor_id)).is_false()
+	assert_int(straggler.next_at).is_equal(straggler_next_at)
+
+
+func test_a_different_archetype_or_speed_band_gets_its_own_pending_entry() -> void:
+	_retire_fixture_enemy()
+	_hostile_group(_arena, "husk", 12, Vector2(40.0, 0.0))
+	_hostile_group(_arena, "choirmaster", 1, Vector2(40.0, 0.0))
+	var turns := _arena.turn_controller
+	turns.begin_battle(_player)
+
+	assert_int(turns.pending_strip_entries(_player).size()).is_equal(2)
+
+
+## The same twelve bodies, once as one horde and once as twelve archetypes the
+## fold never joins (the pre-B4 rotation), take one identical decision and deal
+## the player identical damage. Same ids, same speed, same seed: the archetype is
+## the only difference, so grouping is the only thing that could move the total.
+func test_the_same_twelve_at_the_pre_b4_rotation_deal_the_same_total_damage() -> void:
+	_retire_fixture_enemy()
+	_arena.run_state.run_seed = 20260927
+	var horde := _hostile_group(_arena, "husk", 12, Vector2(40.0, 0.0))
+	_arena.turn_controller.begin_battle(_player)
+	assert_int(_arena.turn_controller.pending_strip_entries(_player).size()).is_equal(1)
+	_player.verb_controller.resolve("observe", {"target": horde[0]})
+	var grouped_damage := _player.hp_max - _player.hp
+
+	var rotation_arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(rotation_arena)
+	rotation_arena.turn_controller.enabled = true
+	rotation_arena.run_state.run_seed = 20260927
+	var rotation_player: PlayerActor = auto_free(TestSupport.make_player())
+	rotation_arena.actors.add_child(rotation_player, true)
+	rotation_player.global_position = Vector2.ZERO
+	var singles: Array[EnemySquare] = []
+	for index: int in horde.size():
+		var single: EnemySquare = auto_free(
+			TestSupport.add_enemy_to_arena(
+				rotation_arena, horde[index].actor_id, Vector2(40.0, 0.0)
+			)
+		)
+		single.archetype = "husk-%d" % index
+		singles.append(single)
+	rotation_arena.turn_controller.begin_battle(rotation_player)
+	(
+		assert_int(rotation_arena.turn_controller.pending_strip_entries(rotation_player).size())
+		. is_equal(12)
+	)
+	rotation_player.verb_controller.resolve("observe", {"target": singles[0]})
+	var rotation_damage := rotation_player.hp_max - rotation_player.hp
+
+	assert_float(grouped_damage).is_greater(0.0)
+	assert_float(grouped_damage).is_equal_approx(rotation_damage, 0.001)
+
+
+## Groups share no fate: a member that dies between its tell and its landing
+## loses only its own strike, the same as a lone hostile does.
+func test_a_group_members_death_between_prepare_and_resolve_does_not_affect_its_siblings() -> void:
+	_retire_fixture_enemy()
+	var trio := _hostile_group(_arena, "husk", 3, Vector2(40.0, 0.0))
+	var turns := _arena.turn_controller
+	turns.begin_battle(_player)
+	assert_int(turns.pending_attack_count(_player)).is_equal(3)
+	var dead := trio[1]
+	dead.hp = 0.0
+
+	_player.verb_controller.resolve("dodge", {})
+
+	var strikers := _strikers(EventSink.events())
+	strikers.sort()
+	var expected := [trio[0].actor_id, trio[2].actor_id]
+	expected.sort()
+	assert_array(strikers).is_equal(expected)
+
+
+## The shared fixture's lone hostile has no archetype and would fold into a
+## horde test's entries. Freed rather than only detached, so it is not left an
+## orphan until the suite's teardown.
+func _retire_fixture_enemy() -> void:
+	_arena.actors.remove_child(_enemy)
+	_enemy.free()
+
+
+func _hostile_group(arena: Arena, archetype: String, count: int, at: Vector2) -> Array[EnemySquare]:
+	var members := TestSupport.add_hostile_group(arena, archetype, 1.0, count, at)
+	for member: EnemySquare in members:
+		auto_free(member)
+	return members
+
+
+func _strikers(events: Array) -> Array:
+	var strikers: Array = []
+	for event: Dictionary in events:
+		if str(event["verb"]) == "strike" and str(event["actor"]) != _player.actor_id:
+			strikers.append(str(event["actor"]))
+	return strikers
+
+
+func _ids(bodies: Array[EnemySquare]) -> Array:
+	var ids: Array = []
+	for body: EnemySquare in bodies:
+		ids.append(body.actor_id)
+	return ids
+
+
 func _button_text(menu: BattleActionMenu, verb: String) -> String:
 	var button := menu._buttons.get(verb) as Button
 	return "" if button == null else button.text

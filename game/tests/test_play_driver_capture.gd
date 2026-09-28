@@ -322,6 +322,54 @@ func test_grant_held_skill_does_nothing_when_the_flag_is_unset() -> void:
 	assert_array(SkillLedger.skills_for(player.actor_id)).is_empty()
 
 
+func test_spawn_horde_is_a_no_op_before_the_player_exists() -> void:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	driver._horde_size = 12
+
+	driver._spawn_horde()
+
+	assert_bool(driver._horde_spawned).is_false()
+
+
+## #420: `--horde=` rings the driven player with one archetype's hostiles, all in
+## strike range, so the turn strip has a horde to fold.
+func test_spawn_horde_rings_the_player_with_one_archetype_in_strike_range() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	driver._horde_size = 12
+
+	driver._spawn_horde()
+
+	assert_bool(driver._horde_spawned).is_true()
+	var horde: Array = []
+	for child in arena.actors.get_children():
+		if child is EnemySquare:
+			horde.append(auto_free(child))
+	assert_int(horde.size()).is_equal(12)
+	for member: EnemySquare in horde:
+		assert_str(member.archetype).is_equal(PLAY_DRIVER_SCRIPT._HORDE_ARCHETYPE)
+		assert_bool(member._in_strike_range(player)).is_true()
+
+
+func test_spawn_horde_does_nothing_when_the_flag_is_unset() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+
+	driver._spawn_horde()
+
+	assert_bool(driver._horde_spawned).is_false()
+	assert_int(arena.actors.get_child_count()).is_equal(1)
+
+
 ## #366: a scripted let go that names the held skill keeps it, and the next
 ## run starts holding it -- the ticket's first acceptance checkbox.
 func test_a_scripted_let_go_keeps_the_held_skill_and_the_next_run_starts_holding_it() -> void:
