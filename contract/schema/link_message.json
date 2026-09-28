@@ -185,7 +185,7 @@
       "additionalProperties": false
     },
     "refresh": {
-      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff about the floor: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent. `vitals`, `verbs`, `attributes`, and `backlashes` are the exception, and are not floor state at all -- they are what the credit engine has grown on one body, or a backlash that has befallen it, since the last frame, which the game cannot re-derive by fetching anything. All four are absent on a refresh that carries no growth. `actor` says whose growth it is and is required whenever any of the four is present, the same way `grant` carries one: a floor is a place and needs no owner, but a listen server can hold several player bodies, so growth naming none would be applied to a guess.",
+      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff about the floor: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent. `vitals`, `verbs`, `attributes`, and `backlashes` are the exception, and are not floor state at all -- they are what the credit engine has grown on one body, or a backlash that has befallen it, since the last frame, which the game cannot re-derive by fetching anything. All four are absent on a refresh that carries no growth. `actor` says whose growth it is and is required whenever any of the four is present, the same way `grant` carries one: a floor is a place and needs no owner, but a listen server can hold several player bodies, so growth naming none would be applied to a guess. `taunts` is a live push, not floor state and not a resend: it carries the one taunt line that was just stored against the actor it names, sent exactly once at the moment `taunt_service` stores it, and never resent on a later refresh -- `hello`'s own `taunts` is the reconnect resend path, and this field is what a still-connected game sees without one.",
       "type": "object",
       "properties": {
         "floor": { "type": "integer", "minimum": 0 },
@@ -200,6 +200,10 @@
         "backlashes": {
           "type": "array",
           "items": { "$ref": "backlash.json" }
+        },
+        "taunts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/taunt" }
         }
       },
       "required": ["floor"],

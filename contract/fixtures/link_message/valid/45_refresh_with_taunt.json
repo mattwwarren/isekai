@@ -1,0 +1,16 @@
+{
+  "_reason": "Oracle to game: the live push of a taunt just stored for this body (D-TAUNT, RFC 0008 A4). No top-level actor -- a taunt names its own -- and no growth fields; sent once, never resent on a later refresh, since hello is the reconnect resend path",
+  "type": "refresh",
+  "seq": 18,
+  "payload": {
+    "floor": 5,
+    "taunts": [
+      {
+        "actor": "player:1",
+        "floor": 5,
+        "boss_name": "Ossery",
+        "text": "So the bravest fell to you. Keep walking down; I have a longer memory than they did."
+      }
+    ]
+  }
+}

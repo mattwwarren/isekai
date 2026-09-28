@@ -407,6 +407,14 @@ class RefreshPayload(ContractModel):
     four is present -- the same reason ``grant`` carries one. A floor is a
     place and needs no owner, but a listen server can hold several player
     bodies, so growth that named none would be applied to a guess.
+
+    ``taunts`` is not floor state either, and it is not ``hello``'s resend: it
+    carries the one taunt just written for the actor it names, pushed once, at
+    the moment the taunt is stored, through the same pending-set mechanism
+    ``vitals``/``verbs``/``attributes``/``backlashes`` use for growth. It is
+    never re-populated on a later refresh -- a game that missed the live push
+    (not connected at the moment it fired) sees the taunt on its next
+    ``hello`` instead, from the stored row, not from here.
     """
 
     floor: Annotated[int, Field(ge=0)]
@@ -415,6 +423,7 @@ class RefreshPayload(ContractModel):
     verbs: dict[Verb, VerbModifier] | None = None
     attributes: Attributes | None = None
     backlashes: list[Backlash] | None = None
+    taunts: list[Taunt] | None = None
 
     @field_validator("actor", mode="before")
     @classmethod
@@ -425,14 +434,18 @@ class RefreshPayload(ContractModel):
             raise ValueError(msg)
         return value
 
-    @field_validator("vitals", "verbs", "attributes", "backlashes", mode="before")
+    @field_validator("vitals", "verbs", "attributes", "backlashes", "taunts", mode="before")
     @classmethod
     def _growth_is_absent_not_null(cls, value: object) -> object:
-        """The schema has no null branch for any of the four; ``Vitals.calm_bonus``'s reason, and its fix."""
+        """The schema has no null branch for any of the five; ``Vitals.calm_bonus``'s reason, and its fix.
+
+        ``taunts`` shares the refusal but not ``_growth_requires_actor`` below:
+        a taunt names its own body.
+        """
         if value is None:
             msg = (
-                "vitals, verbs, attributes and backlashes must be omitted, not null: "
-                "absent means this refresh carries no growth"
+                "vitals, verbs, attributes, backlashes and taunts must be omitted, not null: "
+                "absent means this refresh carries none of them"
             )
             raise ValueError(msg)
         return value
