@@ -35,6 +35,21 @@ def strip_wrapper(text: str) -> str:
     return candidate[start : end + 1]
 
 
+def parse_text_reply(raw: str) -> str:
+    """The one ``text`` field a spoken-line prompt asks for, out of whatever prose wrapped it.
+
+    Shared by the replacement persona and the taunt, which ask for the same
+    one-key object. Reuses ``strip_wrapper`` rather than re-deriving the fence
+    handling: a model that wraps a skill in prose wraps a line the same way.
+    """
+    parsed: dict[str, Any] = json.loads(strip_wrapper(raw))
+    text = parsed.get("text")
+    if not isinstance(text, str) or not text.strip():
+        msg = "the reply carried no text"
+        raise ValueError(msg)
+    return text
+
+
 def parse_skill_document(
     raw: str,
     *,

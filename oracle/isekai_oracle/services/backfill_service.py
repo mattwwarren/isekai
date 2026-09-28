@@ -25,7 +25,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import json
 import logging
 from typing import Any
 from uuid import UUID
@@ -47,7 +46,7 @@ from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import BACKFILL_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
-from isekai_oracle.invention.parse import strip_wrapper
+from isekai_oracle.invention.parse import parse_text_reply
 from isekai_oracle.invention.prompt import BackfillPromptInput, build_backfill_prompt
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, JobStatus
@@ -275,7 +274,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     # Both ways a reply can fail to become a persona are the same refusal, and
     # neither is retried: asking again gets the same illegal answer.
     try:
-        text = _persona_text(raw)
+        text = parse_text_reply(raw)
         replacement = Persona.model_validate(replacement.model_dump() | {"text": text})
     except (ValueError, ValidationError) as exc:
         reason = _reason(exc)
@@ -369,31 +368,16 @@ def _backfill_is_malformed(raw: str) -> bool:
     The default classifier parses for a skill document, which a persona reply
     never is -- left to it, every backfill call would be recorded ``MALFORMED``
     and ``model_calls_total`` would read as evidence about the model when it was
-    evidence about the wrong parser. Deliberately the real ``_persona_text``
+    evidence about the wrong parser. Deliberately the real ``parse_text_reply``
     rather than a cheaper check, for the reason ``invention.model_calls._is_malformed``
     gives: the question is exactly "would ``_work`` call this unusable", and only
     one function answers it.
     """
     try:
-        _persona_text(raw)
+        parse_text_reply(raw)
     except ValueError:  # JSONDecodeError is one of these
         return True
     return False
-
-
-def _persona_text(raw: str) -> str:
-    """The one field the backfill prompt asks for, out of whatever prose wrapped it.
-
-    Reuses ``invention.parse.strip_wrapper`` rather than re-deriving the fence
-    handling: a model that wraps a skill in prose wraps a persona line the same
-    way, and two copies of that regex would drift.
-    """
-    parsed: dict[str, Any] = json.loads(strip_wrapper(raw))
-    text = parsed.get("text")
-    if not isinstance(text, str) or not text.strip():
-        msg = "the reply carried no persona text"
-        raise ValueError(msg)
-    return text
 
 
 def _room_kind(document: Floor, room_id: str) -> str:
