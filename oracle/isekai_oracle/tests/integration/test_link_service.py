@@ -37,7 +37,13 @@ from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import credit_service, link_service, mining_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory
+from isekai_oracle.tests.integration.conftest import (
+    BRAVEST_ACTOR,
+    BRAVEST_EVENT_ID,
+    BRAVEST_FLOOR,
+    GrantSkillFactory,
+    floor_with_bravest,
+)
 from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
 
 CROWD = "crowd_intimidate"
@@ -609,6 +615,74 @@ class TestTeachingEnqueue:
         assert await _teaching_jobs(session, actor) == 0
 
 
+def _bravest_break(actor: str, state: SocialBreakState, *, target: str = BRAVEST_ACTOR) -> Event:
+    return make_event(
+        actor=actor,
+        verb=Verb.PERSUADE,
+        outcome=Outcome.SUCCESS,
+        target=target,
+        ctx=make_ctx(floor=BRAVEST_FLOOR, social_break=state),
+    )
+
+
+@pytest.mark.usefixtures("parked_invention_jobs")
+class TestBravestTeachingEnqueue:
+    """D-BRAVEST (RFC 0008 A3): floor five's bravest, talked down, teaches from its own document.
+
+    Nobody here has a crossed motif on record: the motif is the one the floor
+    document names, which is the whole difference from a persona's teaching.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _engine(self) -> None:
+        link_service.configure(MotifEngine(load_shipped_motifs()))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("state", [SocialBreakState.YIELD, SocialBreakState.FOLLOW])
+    async def test_a_bested_break_on_the_bravest_enqueues_a_taught_job_from_the_document(
+        self, session: AsyncSession, actor_factory: Callable[[], str], state: SocialBreakState
+    ) -> None:
+        """``yield`` and ``follow`` are both "bested" (``BESTED_BREAK_STATES``), so both teach."""
+        document = await floor_with_bravest(session, settings.world_id)
+        bravest = document.event(BRAVEST_EVENT_ID)
+        assert bravest is not None
+        actor = actor_factory()
+
+        await link_service.ingest_events(session, [_bravest_break(actor, state)])
+
+        [job] = await _taught_jobs(session, actor)
+        assert job.motif_id == bravest.motif_id == "dodge_then_strike"
+        assert job.teacher_persona_id == BRAVEST_EVENT_ID
+        assert job.teacher_text == bravest.text
+
+    @pytest.mark.asyncio
+    async def test_a_second_yield_break_on_the_same_bravest_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        actor = actor_factory()
+        first = _bravest_break(actor, SocialBreakState.YIELD)
+        second = _bravest_break(actor, SocialBreakState.YIELD).model_copy(update={"id": f"{first.id}-again"})
+
+        await link_service.ingest_events(session, [first])
+        await link_service.ingest_events(session, [second])
+
+        assert len(await _taught_jobs(session, actor)) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_break_on_a_miniboss_event_id_the_floor_does_not_name_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        actor = actor_factory()
+
+        await link_service.ingest_events(
+            session, [_bravest_break(actor, SocialBreakState.YIELD, target="enemy:miniboss:event:5:9")]
+        )
+
+        assert await _taught_jobs(session, actor) == []
+
+
 class TestSkillsFiredCredit:
     """An event's ``skills_fired`` is the authority telling the oracle which
     granted skills its own approximation fired (D-PREDICT). The oracle credits
@@ -756,6 +830,14 @@ async def _teaching_jobs(session: AsyncSession, actor: str) -> int:
         .where(col(InventionJob.actor) == actor, col(InventionJob.teacher_persona_id).is_not(None))
     )
     return int(result.scalar_one())
+
+
+async def _taught_jobs(session: AsyncSession, actor: str) -> list[InventionJob]:
+    session.expire_all()
+    result = await session.execute(
+        select(InventionJob).where(col(InventionJob.actor) == actor, col(InventionJob.teacher_persona_id).is_not(None))
+    )
+    return list(result.scalars().all())
 
 
 class TestMiningIsScheduledFromIngest:

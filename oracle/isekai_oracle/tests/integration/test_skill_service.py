@@ -453,6 +453,29 @@ class TestApplyPlayerDeath:
             assert row.proficiency == pytest.approx(40.0)
 
     @pytest.mark.asyncio
+    async def test_an_enemy_miniboss_actor_is_also_untouched(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """Floor five's bravest is neither an NPC nor a player (RFC 0008 A3).
+
+        Its id sits outside ``npc:`` as well, so a guard that only named the NPC
+        space would have run D-DEATH's drop on it. The guard names the player
+        space instead, and anybody outside it is left alone.
+        """
+        actor = "enemy:miniboss:event:5:0"
+        held = await grant_skill(actor, id="skill:bravest-held", proficiency=40.0)
+        await _seed_vitals(session, actor, proficiency=40.0)
+
+        await skill_service.apply_player_death(session, death(actor), replay_key="replay:death-bravest:1")
+
+        remaining = await skill_service.skills_for(session, actor)
+        assert [skill.id for skill in remaining] == [held.id]
+        for kind in VitalKind:
+            row = await _vital(session, actor, kind)
+            assert row is not None
+            assert row.proficiency == pytest.approx(40.0)
+
+    @pytest.mark.asyncio
     async def test_an_actor_with_no_skills_is_a_no_op(self, session: AsyncSession) -> None:
         await skill_service.apply_player_death(session, death("player:death-empty"), replay_key="replay:death-empty:1")
 

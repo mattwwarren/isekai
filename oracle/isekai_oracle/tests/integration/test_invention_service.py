@@ -19,6 +19,7 @@ import json
 import logging
 from collections.abc import Callable, Sequence
 from typing import Any
+from uuid import UUID
 
 import pytest
 from sqlalchemy import func, select
@@ -740,6 +741,8 @@ class TestGrantsReachTheViewer:
 TEACHER_MOTIF = "observe_then_persuade"
 BREAKER_MOTIF = "crowd_intimidate"
 TEACHER_PERSONA_ID = "persona:1:0"
+DOCUMENT_MOTIF = "dodge_burst"
+"""A shipped motif neither side of ``_break_event`` has crossed: only a floor document could name it."""
 
 
 async def _tracker_pair(session: AsyncSession, actor: str, motif_id: str, score: float) -> None:
@@ -755,6 +758,21 @@ def _break_event(actor: str, teacher_persona_id: str = TEACHER_PERSONA_ID) -> Ev
         outcome=Outcome.SUCCESS,
         target=f"npc:{teacher_persona_id}",
         ctx=make_ctx(social_break=SocialBreakState.YIELD, telegraph_tier=1),
+    )
+
+
+async def _enqueue_break(session: AsyncSession, actor: str, *, motif_id: str | None = None) -> UUID | None:
+    """``enqueue_taught`` for a persona's ``yield``, fed from ``_break_event`` as ``teaching_service`` feeds it."""
+    event = _break_event(actor)
+    return await service.enqueue_taught(
+        session,
+        actor=event.actor,
+        event_ids=(event.id,),
+        telegraph_tier=event.ctx.telegraph_tier,
+        break_state="yield",
+        teacher_persona_id=TEACHER_PERSONA_ID,
+        teacher_text=TEACHER_TEXT,
+        motif_id=motif_id,
     )
 
 
@@ -774,7 +792,7 @@ class TestEnqueueTaught:
         await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
         await _tracker_pair(session, actor, BREAKER_MOTIF, 99.0)
 
-        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        job_id = await _enqueue_break(session, actor)
 
         assert job_id is not None
         job = await _reload(session, job_id)
@@ -791,7 +809,7 @@ class TestEnqueueTaught:
         actor = actor_factory()
         await _tracker_pair(session, actor, BREAKER_MOTIF, 5.0)
 
-        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        job_id = await _enqueue_break(session, actor)
 
         assert job_id is not None
         assert (await _reload(session, job_id)).motif_id == BREAKER_MOTIF
@@ -804,7 +822,7 @@ class TestEnqueueTaught:
         actor = actor_factory()
         await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
 
-        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        job_id = await _enqueue_break(session, actor)
 
         assert job_id is not None
         assert shipped_motif((await _reload(session, job_id)).motif_id).id == TEACHER_MOTIF
@@ -816,9 +834,7 @@ class TestEnqueueTaught:
         actor = actor_factory()
 
         with capture_logs(service.LOGGER, level=logging.INFO) as records:
-            job_id = await service.enqueue_taught(
-                session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT
-            )
+            job_id = await _enqueue_break(session, actor)
 
         assert job_id is None
         assert await _job_rows_for(session, actor) == 0
@@ -836,7 +852,7 @@ class TestEnqueueTaught:
         session.add(MotifTrackerState(actor=actor, motif_id=BREAKER_MOTIF, score=99.0, last_hit_t=1, crossed=False))
         await session.commit()
 
-        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        job_id = await _enqueue_break(session, actor)
 
         assert job_id is None
 
@@ -853,7 +869,7 @@ class TestEnqueueTaught:
         actor = actor_factory()
         await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
 
-        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        job_id = await _enqueue_break(session, actor)
         await service.drain_jobs()
 
         assert job_id is not None
@@ -894,7 +910,7 @@ class TestEnqueueTaught:
         actor = actor_factory()
         await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
 
-        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        job_id = await _enqueue_break(session, actor)
         await service.drain_jobs()
 
         assert job_id is not None
@@ -903,6 +919,52 @@ class TestEnqueueTaught:
         assert rows[0].kind is ModelCallKind.TEACHING
         assert rows[0].job_id == job_id
         assert rows[0].backfill_job_id is None
+
+    @pytest.mark.asyncio
+    async def test_a_document_supplied_motif_id_bypasses_the_crossed_motif_lookup(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """D-BRAVEST: the bravest's floor document names the motif, so nobody needs a crossing on record.
+
+        The contrast is ``test_no_crossed_motif_on_either_side_enqueues_nothing``:
+        the same empty tracker, and only the supplied id makes the difference.
+        """
+        actor = actor_factory()
+
+        job_id = await _enqueue_break(session, actor, motif_id=DOCUMENT_MOTIF)
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.motif_id == DOCUMENT_MOTIF
+        assert job.crossing_json["motif_id"] == DOCUMENT_MOTIF
+        assert job.crossing_json["score"] == pytest.approx(1.0)
+
+    @pytest.mark.asyncio
+    async def test_a_document_supplied_motif_grants_naming_no_tracker_score(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        accept_both_tiers: list[int],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The document's motif outranks a crossing the breaking player does have on record."""
+        assert accept_both_tiers is not None
+        _serve(monkeypatch, StubClient(valid_response()))
+        actor = actor_factory()
+        await _tracker_pair(session, actor, BREAKER_MOTIF, 99.0)
+
+        job_id = await _enqueue_break(session, actor, motif_id=DOCUMENT_MOTIF)
+        await service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        assert job.crossing_json["motif_id"] == DOCUMENT_MOTIF
+        granted = await session.get(GrantedSkill, job.skill_id or "")
+        assert granted is not None
+        provenance = Skill.model_validate(granted.skill_json).provenance
+        assert provenance.motif_id == DOCUMENT_MOTIF
+        assert provenance.taught_by == TEACHER_PERSONA_ID
 
 
 async def _job_rows_for(session: AsyncSession, actor: str) -> int:
@@ -928,7 +990,7 @@ class TestTaughtSkillFromARecordedCapture:
         actor = actor_factory()
         await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
 
-        job_id = await service.enqueue_taught(session, _break_event(actor), "yield", TEACHER_PERSONA_ID, TEACHER_TEXT)
+        job_id = await _enqueue_break(session, actor)
         await service.drain_jobs()
 
         assert job_id is not None
