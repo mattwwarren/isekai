@@ -39,6 +39,7 @@ const EMBER_PAYER := "chorus"
 ## already at the floor has nothing left a scar could take (D-SACRIFICE).
 const SCAR_HP_CUT := 8.0
 const SCAR_FLOOR_HP := 20.0
+const RUN_EPOCH_KEY := "run_epoch"
 
 const UPGRADE_DEFS := [
 	{
@@ -628,7 +629,7 @@ func is_event_claimed(event_id: String) -> bool:
 
 func snapshot() -> Dictionary:
 	return {
-		"run_epoch": run_epoch,
+		RUN_EPOCH_KEY: run_epoch,
 		"run_seed": run_seed,
 		"current_floor": current_floor,
 		"level": level,
@@ -656,7 +657,7 @@ func snapshot() -> Dictionary:
 func apply_snapshot(state: Dictionary) -> void:
 	if state.is_empty():
 		return
-	run_epoch = String(state.get("run_epoch", run_epoch))
+	run_epoch = String(state.get(RUN_EPOCH_KEY, run_epoch))
 	run_seed = int(state.get("run_seed", run_seed))
 	current_floor = int(state.get("current_floor", current_floor))
 	level = maxi(START_LEVEL, int(state.get("level", level)))

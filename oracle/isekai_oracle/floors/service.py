@@ -373,15 +373,16 @@ async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | N
         return None
     try:
         filled, changed, delta = _fill_missing_fields(record.document, record.seed, floor)
+        if not changed:
+            return _cached(record, record.seed)
+        validated = Floor.model_validate(filled)
     except (KeyError, TypeError, ValueError) as exc:
         raise FloorMigrationRequiredError(world, floor) from exc
-    if not changed:
-        return _cached(record, record.seed)
     LOGGER.warning(
         "floor_document_filled",
         extra={**get_logging_context(), "world": world, "floor": floor, "seed": record.seed, **delta},
     )
-    return Floor.model_validate(filled)
+    return validated
 
 
 async def migrate_all_floor_documents(
