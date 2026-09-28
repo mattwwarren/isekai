@@ -122,14 +122,18 @@ func test_it_closes_on_a_square_it_cannot_reach_yet() -> void:
 	assert_str(_bot.step()).is_equal("move_right")
 
 
-## A verb pressed every frame is a verb refused every frame: the cooldown gate is
-## what makes the run read as play rather than as a stuck key.
-func test_a_pressed_verb_is_not_pressed_again_until_its_cooldown_has_run() -> void:
-	assert_str(_bot.step()).is_equal("strike")
+## A verb pressed while its cooldown runs is a verb refused: the bot reads the
+## same gate the authority applies, in the body's own turns (D-COOLDOWN), rather
+## than counting physics frames of its own.
+func test_a_verb_on_cooldown_is_not_chosen_until_the_body_has_taken_its_turns() -> void:
+	_player.verb_controller.verb_params.strike.cooldown_turns = 2
+	_player.verb_controller.resolve("strike", {"target": _enemy})
 
-	for frame in _bot.cooldown_frames("strike") - 1:
-		assert_str(_bot.step()).is_equal("")
-	assert_str(_bot.step()).is_equal("strike")
+	assert_str(_bot.choose_action()).is_equal("")
+
+	_player.verb_controller.resolve("observe", {"target": _enemy})
+
+	assert_str(_bot.choose_action()).is_equal("strike")
 
 
 ## Same seed, same sequence — including the seeded axis tie-break, which is why

@@ -168,6 +168,9 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 @export var strike_arc_alpha: float = 0.6
 @export var strike_arc_color: Color = Color.WHITE
 @export var strike_arc_landed_color: Color = Color("c0392b")
+## How long the arc stays drawn. A presentation span of its own since D-WINDOW
+## took `window_ms` off `VerbSpec`, where this number used to be read from.
+@export var strike_arc_duration_ms: int = 120
 
 ## One colour per social verb, so which of the four was pressed is legible from
 ## the shape alone. Hex spelled out for the same reason the profiles above are:
@@ -184,6 +187,13 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 @export var social_intimidate_color: Color = Color("c0392b")
 @export var social_deceive_color: Color = Color("8e44ad")
 @export var social_soothe_color: Color = Color("27ae60")
+## How long each verb's ring stays drawn, per verb for the same legibility the
+## colours buy. Presentation only: these were the verbs' `window_ms` until
+## D-WINDOW removed that column, and they keep its values.
+@export var social_persuade_ring_ms: int = 500
+@export var social_intimidate_ring_ms: int = 400
+@export var social_deceive_ring_ms: int = 600
+@export var social_soothe_ring_ms: int = 700
 
 ## What a break costs to read. The banner is an announcement and gets a span of
 ## its own — long enough to read a name and a state, short enough that a second
@@ -255,3 +265,19 @@ func social_color(verb: String) -> Color:
 			return social_soothe_color
 		_:
 			return Color.WHITE
+
+
+## The ring span for one of the four social verbs, matched the same way
+## `social_color` is. Zero for anything else, which draws no ring at all.
+func social_ring_duration_ms(verb: String) -> int:
+	match verb:
+		SocialVerbs.PERSUADE:
+			return social_persuade_ring_ms
+		SocialVerbs.INTIMIDATE:
+			return social_intimidate_ring_ms
+		SocialVerbs.DECEIVE:
+			return social_deceive_ring_ms
+		SocialVerbs.SOOTHE:
+			return social_soothe_ring_ms
+		_:
+			return 0

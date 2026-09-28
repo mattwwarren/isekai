@@ -62,6 +62,7 @@ var _death_beat_holding := false
 var _death_spot := Vector2.ZERO
 var _game_over_seen := false
 var _run_state_requested := false
+var _dodge_prediction_sequence := 0
 ## What the last vitals frame this body applied was worth. See `apply_vitals`.
 var _applied_vitals_hp_bonus := 0.0
 var _applied_vitals_will_bonus := 0.0
@@ -610,10 +611,10 @@ func _tick_betrayal() -> void:
 		_hold_still_and_pass_broken_turn()
 		return
 	if edge_distance_to(target) <= verb_controller.modified_spec("strike").range:
-		# Edge-triggered on the replicated cooldown, read locally, so a refused
+		# Edge-triggered on the cooldown, read locally, so a refused
 		# swing does not also spend a reliable RPC every physics frame it stays
 		# in reach on cooldown.
-		if verb_controller.cooldown_remaining_ms("strike") <= 0:
+		if verb_controller.cooldown_remaining_turns("strike") <= 0:
 			request_battle_action("strike", target)
 		return
 	_break_step_toward_or_away(target, false)
@@ -632,18 +633,11 @@ func _pass_broken_turn() -> void:
 		arena.turn_controller.pass_player_turn(self)
 
 
-func request_battle_action(verb: String, target: Actor = null) -> void:
-	var arena := Arena.containing(self)
-	if (
-		is_dead
-		or is_downed
-		or is_game_over
-		or (arena != null and arena.run_state.pending_level_ups > 0)
-	):
+func request_battle_action(
+	verb: String, target: Actor = null, dodge_prediction_id: int = 0
+) -> void:
+	if not _can_request_battle_action(verb):
 		return
-	if not VerbController.TARGETED_VERBS.has(verb):
-		if verb not in ["dodge", "block", "jump"]:
-			return
 	var aim := {}
 	if VerbController.TARGETED_VERBS.has(verb):
 		if _has_active_multiplayer_peer():
@@ -656,23 +650,52 @@ func request_battle_action(verb: String, target: Actor = null) -> void:
 			# target query, but pass its object directly to the local authority.
 			aim["target"] = target if target != null else aimed_target_for_verb(verb)
 	if _has_active_multiplayer_peer():
-		verb_controller.request_verb.rpc_id(1, verb, aim)
+		verb_controller.request_verb.rpc_id(1, verb, aim, dodge_prediction_id)
 	else:
-		verb_controller.resolve(verb, aim)
+		var event := verb_controller.resolve(verb, aim)
+		if verb == "dodge" and dodge_prediction_id > 0:
+			acknowledge_dodge_prediction(
+				dodge_prediction_id, not event.is_empty() and event.get("outcome") == "success"
+			)
+
+
+func _can_request_battle_action(verb: String) -> bool:
+	var arena := Arena.containing(self)
+	if (
+		is_dead
+		or is_downed
+		or is_game_over
+		or (arena != null and arena.run_state.pending_level_ups > 0)
+	):
+		return false
+	if not VerbController.TARGETED_VERBS.has(verb):
+		if verb not in ["dodge", "block", "jump"]:
+			return false
+	return true
+
+
+func _predict_dodge() -> int:
+	_dodge_prediction_sequence += 1
+	open_iframes()
+	return _dodge_prediction_sequence
+
+
+func acknowledge_dodge_prediction(prediction_id: int, accepted: bool) -> void:
+	if prediction_id != _dodge_prediction_sequence or accepted:
+		return
+	close_iframes()
 
 
 func _poll_verbs(skip_social := false) -> void:
 	if Input.is_action_just_pressed("talk") and open_conversation():
 		return
 	if Input.is_action_just_pressed("dodge"):
-		open_iframes(verb_controller.modified_spec("dodge").window_ms)
-		# The same predicted dual-write as the i-frames beside it, for the same
-		# reason: waiting for the authority's stamp to replicate back would put
-		# the trail a round trip behind the roll it is drawing. The authoritative
-		# write lands moments later and may re-arm the trail once; that is the
-		# existing D-AUTH prediction exception, not new state to suppress it.
-		last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
-		request_battle_action("dodge")
+		# Predict locally so collision and presentation respond immediately. The
+		# server-owned `dodging` value is reconciled by the authority's response.
+		if _can_request_battle_action("dodge"):
+			var prediction_id := _predict_dodge()
+			last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
+			request_battle_action("dodge", null, prediction_id)
 	if Input.is_action_just_pressed("jump"):
 		request_battle_action("jump")
 	if Input.is_action_just_pressed("strike"):

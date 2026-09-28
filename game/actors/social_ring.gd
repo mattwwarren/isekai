@@ -50,7 +50,7 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-## 0 at the press, 1 at the verb's own `window_ms`. A zero span reports a
+## 0 at the press, 1 at the verb's own ring span. A zero span reports a
 ## finished ring rather than dividing by it.
 func progress() -> float:
 	if duration_ms <= 0:

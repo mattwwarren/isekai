@@ -18,7 +18,7 @@ const OP_AIM_DRIFT := "aim_drift"
 ## Where the shuffled verb table lives inside `active_backlash_data`, and where
 ## `remap_aim` records the drift it applied. `VerbController` folds the recorded
 ## drift onto the resolving verb's `range`, the same way woozy folds
-## `cooldown_ms` — a body that cannot line the shot up cannot reach as far.
+## `cooldown_turns` — a body that cannot line the shot up cannot reach as far.
 const MAPPING_KEY := "mapping"
 const DRIFT_KEY := "drift"
 

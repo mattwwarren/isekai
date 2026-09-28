@@ -1,8 +1,11 @@
 extends GdUnitTestSuite
 
-# Parry is block, timed. There is no parry input (D-VERBS keeps the verb set at
-# thirteen); the classification happens on the authority when the attack
-# resolves, against how recently block was pressed.
+# Parry is block, answered in its own beat. There is no parry input (D-VERBS
+# keeps the verb set at thirteen); the classification happens on the authority
+# when the attack resolves. D-WINDOW makes it a turn rule rather than a window in
+# milliseconds: a block converts every attack that lands before the blocking
+# body's own next decision, which is what turn-based play already yields for a
+# block pressed against a telegraphed attack.
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -78,12 +81,12 @@ func test_a_parry_is_mana_neutral() -> void:
 	)
 
 
-func test_a_stale_block_is_an_ordinary_block() -> void:
+## The block is still held, but the body has decided something else since it
+## pressed it, so the press is no longer this beat's answer.
+func test_a_block_followed_by_another_own_action_is_an_ordinary_block() -> void:
 	_player.verb_controller.resolve("block", {})
-	# Back-dating the press beats waiting on a real clock: the predicate under
-	# test is "now - press <= window", and a headless CI frame is not a second.
-	var window := _player.verb_controller.parry_window_ms()
-	_player.block_press_time_ms = Time.get_ticks_msec() - (window + 200)
+	_player.verb_controller.resolve("observe", {"target": _enemy})
+	assert_bool(_player.is_blocking()).is_true()
 	var before := _player.hp
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"shape": "sweep", "target": _player}
@@ -130,6 +133,33 @@ func test_an_unguarded_strike_takes_full_damage() -> void:
 	_enemy.verb_controller.resolve("strike", {"shape": "sweep", "target": _player})
 	var power := _enemy.verb_controller.verb_params.strike.power
 	assert_float(before - _player.hp).is_equal_approx(power, 0.001)
+
+
+## B2's acceptance: what today's turn-based play yields for a block answering a
+## telegraphed attack is a parry, and that is the rule this suite pins above.
+func test_a_turn_block_answering_a_telegraphed_attack_parries() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.turn_controller.enabled = true
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:turn"))
+	arena.actors.add_child(player, true)
+	var enemy: EnemySquare = auto_free(TestSupport.make_enemy("enemy:turn"))
+	arena.actors.add_child(enemy, true)
+	player.global_position = Vector2.ZERO
+	enemy.global_position = Vector2(40.0, 0.0)
+	arena.turn_controller.begin_battle(player)
+	assert_int(arena.turn_controller.pending_attack_count(player)).is_equal(1)
+	var before := player.hp
+
+	player.verb_controller.resolve("block", {})
+
+	assert_array(_parry_events()).has_size(1)
+	assert_float(player.hp).is_equal_approx(before, 0.001)
+	(
+		assert_bool(player.block_press_is_fresh)
+		. override_failure_message("the beat has landed; the press has answered what it could")
+		. is_false()
+	)
 
 
 func _parry_events() -> Array:

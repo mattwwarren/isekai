@@ -15,7 +15,6 @@ const MAX_ATTRIBUTE := 200.0
 const MAX_REACH_PX := 1600.0
 const MAX_SPEED_PX_S := 1200.0
 const MAX_ACCEL_PX_S2 := 12000.0
-const MAX_WINDOW_MS := 5000
 const MAX_SOCIAL_DURATION_MS := 120000
 
 
@@ -81,9 +80,8 @@ static func _max_every_verb(player: PlayerActor) -> void:
 		if spec == null:
 			continue
 		spec.cost = 0.0
-		spec.cooldown_ms = 0
+		spec.cooldown_turns = 0
 		spec.range = MAX_REACH_PX
-		spec.window_ms = MAX_WINDOW_MS
 		spec.power = MAX_RESOURCE
 	# A block's power is a damage multiplier, so its strongest value is zero
 	# damage rather than the offensive value used by strike/social verbs.
@@ -92,10 +90,8 @@ static func _max_every_verb(player: PlayerActor) -> void:
 
 static func _max_dodge(player: PlayerActor) -> void:
 	_max_zero_cost_spec(player.verb_controller.verb_params.dodge)
-	player.verb_controller.verb_params.dodge.window_ms = MAX_WINDOW_MS
 	player.verb_controller.verb_params.dodge.range = MAX_REACH_PX
 	_max_zero_cost_spec(player.verb_controller.verb_params.parry)
-	player.verb_controller.verb_params.parry.window_ms = MAX_WINDOW_MS
 	_max_zero_cost_spec(player.verb_controller.verb_params.block)
 	player.verb_controller.verb_params.block.power = 0.0
 	_max_zero_cost_spec(player.verb_controller.verb_params.jump)
@@ -108,8 +104,7 @@ static func _max_sneak(player: PlayerActor) -> void:
 	movement.sneak_perception_multiplier = 0.05
 	var sneak := player.verb_controller.verb_params.sneak
 	sneak.cost = 0.0
-	sneak.cooldown_ms = 0
-	sneak.window_ms = MAX_WINDOW_MS
+	sneak.cooldown_turns = 0
 
 
 static func _max_speed(player: PlayerActor) -> void:
@@ -121,13 +116,13 @@ static func _max_speed(player: PlayerActor) -> void:
 	movement.ground_friction = MAX_ACCEL_PX_S2
 	var sprint := player.verb_controller.verb_params.sprint
 	sprint.cost = 0.0
-	sprint.cooldown_ms = 0
+	sprint.cooldown_turns = 0
 
 
 static func _max_strength(player: PlayerActor) -> void:
 	var strike := player.verb_controller.verb_params.strike
 	strike.cost = 0.0
-	strike.cooldown_ms = 0
+	strike.cooldown_turns = 0
 	strike.range = MAX_REACH_PX
 	strike.power = MAX_RESOURCE
 
@@ -170,5 +165,5 @@ static func _max_zero_cost_spec(spec: VerbSpec) -> void:
 	if spec == null:
 		return
 	spec.cost = 0.0
-	spec.cooldown_ms = 0
+	spec.cooldown_turns = 0
 	spec.range = MAX_REACH_PX

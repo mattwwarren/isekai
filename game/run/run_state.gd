@@ -46,7 +46,7 @@ const UPGRADE_DEFS := [
 		"id": "quickstep",
 		"category": "dodge",
 		"name": "Quickstep",
-		"description": "+45ms dodge and parry windows.",
+		"description": "-1 turn to dodge and parry cooldowns.",
 	},
 	{
 		"id": "shadow",
@@ -920,8 +920,9 @@ func _apply_upgrade_delta(player: PlayerActor, category: String, delta: int) -> 
 	var spec: VerbSpec
 	match category:
 		"dodge":
-			player.verb_controller.verb_params.dodge.window_ms += 45 * delta
-			player.verb_controller.verb_params.parry.window_ms += 45 * delta
+			for verb: String in ["dodge", "parry"]:
+				spec = player.verb_controller.verb_params.get_spec(verb)
+				spec.cooldown_turns = maxi(0, spec.cooldown_turns - delta)
 		"sneak":
 			player.movement_component.movement_params.sneak_max_speed += 18.0 * delta
 			player.movement_component.movement_params.sneak_perception_multiplier = clampf(

@@ -6,21 +6,23 @@ extends GdUnitTestSuite
 
 const DEFAULT_VERB_PARAMS := "res://resources/defaults/verb_params.tres"
 
-# verb -> [cost, window_ms, range, cooldown_ms, power]. An unused column is 0.
+# verb -> [cost, range, cooldown_turns, power]. An unused column is 0. The
+# cooldowns are the shipped milliseconds at 700 ms to the turn, rounded up
+# (D-COOLDOWN).
 const EXPECTED := {
-	"dodge": [22.0, 260, 140.0, 350, 0.0],
-	"strike": [15.0, 120, 64.0, 420, 12.0],
-	"block": [6.0, 0, 0.0, 0, 0.7],
-	"parry": [10.0, 140, 0.0, 600, 0.0],
-	"sprint": [4.0, 0, 0.0, 0, 0.0],
-	"jump": [12.0, 380, 90.0, 150, 0.0],
-	"crouch": [0.0, 0, 0.0, 0, 0.0],
-	"sneak": [0.0, 0, 0.0, 0, 0.0],
-	"observe": [3.0, 300, 260.0, 800, 0.0],
-	"persuade": [18.0, 500, 200.0, 1400, 10.0],
-	"intimidate": [20.0, 400, 220.0, 1400, 14.0],
-	"deceive": [16.0, 600, 200.0, 1800, 12.0],
-	"soothe": [14.0, 700, 180.0, 1600, 8.0],
+	"dodge": [22.0, 140.0, 1, 0.0],
+	"strike": [15.0, 64.0, 1, 12.0],
+	"block": [6.0, 0.0, 0, 0.7],
+	"parry": [10.0, 0.0, 1, 0.0],
+	"sprint": [4.0, 0.0, 0, 0.0],
+	"jump": [12.0, 90.0, 1, 0.0],
+	"crouch": [0.0, 0.0, 0, 0.0],
+	"sneak": [0.0, 0.0, 0, 0.0],
+	"observe": [3.0, 260.0, 2, 0.0],
+	"persuade": [18.0, 200.0, 2, 10.0],
+	"intimidate": [20.0, 220.0, 2, 14.0],
+	"deceive": [16.0, 200.0, 3, 12.0],
+	"soothe": [14.0, 180.0, 3, 8.0],
 }
 
 
@@ -45,7 +47,7 @@ func test_every_verb_matches_the_table() -> void:
 		if spec == null:
 			continue
 		var row: Array = EXPECTED[verb]
-		var actual := [spec.cost, spec.window_ms, spec.range, spec.cooldown_ms, spec.power]
+		var actual := [spec.cost, spec.range, spec.cooldown_turns, spec.power]
 		(
 			assert_array(actual)
 			. override_failure_message("%s: expected %s, got %s" % [verb, str(row), str(actual)])
@@ -85,9 +87,8 @@ func test_verb_modifiers_leave_the_resource_untouched() -> void:
 	for verb in EXPECTED:
 		modifiers[verb] = {
 			"cost": 7.0,
-			"window_ms": 11.0,
 			"range": 13.0,
-			"cooldown_ms": 17.0,
+			"cooldown_turns": 17.0,
 			"power": 19.0,
 		}
 
@@ -101,7 +102,7 @@ func _assert_matches_expected(params: VerbParams, where: String) -> void:
 	for verb in EXPECTED:
 		var spec: VerbSpec = params.get_spec(verb)
 		var row: Array = EXPECTED[verb]
-		var actual := [spec.cost, spec.window_ms, spec.range, spec.cooldown_ms, spec.power]
+		var actual := [spec.cost, spec.range, spec.cooldown_turns, spec.power]
 		(
 			assert_array(actual)
 			. override_failure_message(
