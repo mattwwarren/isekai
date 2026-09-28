@@ -97,7 +97,7 @@ class TestActorFromPersonaId:
 class TestBestedBreakStates:
     def test_bested_means_yield_or_follow_and_nothing_else(self) -> None:
         """One shared constant for both questions that read it; pinned so neither consumer drifts alone."""
-        assert social.BESTED_BREAK_STATES == frozenset({SocialBreakState.YIELD, SocialBreakState.FOLLOW})
+        assert frozenset({SocialBreakState.YIELD, SocialBreakState.FOLLOW}) == social.BESTED_BREAK_STATES
 
 
 class TestMinibossEventIdFromActor:
