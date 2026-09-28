@@ -6,6 +6,8 @@ without a real database.
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -347,8 +349,12 @@ class TestReadFloor:
         result = await _migrate_floor(session, WORLD, 3)
         assert await read_floor(session, WORLD, 3) is not None
 
-        assert result["migration_id"] is not None
-        await service.rollback_floor_migration(session, result["migration_id"])
+        migration_id = result["migration_id"]
+        assert isinstance(migration_id, UUID)
+        restored = await service.rollback_floor_migration(session, migration_id)
+
+        assert restored == result["before"]
+        assert await _stored_document(session, WORLD, 3) == result["before"]
 
         with pytest.raises(service.FloorMigrationRequiredError):
             await read_floor(session, WORLD, 3)

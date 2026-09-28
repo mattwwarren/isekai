@@ -14,7 +14,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from functools import cache
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -434,7 +434,11 @@ async def migrate_floor_document(  # noqa: PLR0913
     if dry_run or not changed:
         return result
 
+    # The id is minted here rather than read back from the server default, so
+    # the migration id survives the commit without a flush or a refresh.
+    migration_id = uuid4()
     audit = ActivityLog(
+        id=migration_id,
         action=ActivityAction.UPDATE,
         resource_type=FLOOR_MIGRATION_RESOURCE,
         resource_id=record.id,
@@ -452,9 +456,8 @@ async def migrate_floor_document(  # noqa: PLR0913
     record.document = after
     session.add(record)
     session.add(audit)
-    await session.flush()
     await session.commit()
-    result["migration_id"] = audit.id
+    result["migration_id"] = migration_id
     LOGGER.warning(
         "floor_document_migrated",
         extra={
@@ -462,7 +465,7 @@ async def migrate_floor_document(  # noqa: PLR0913
             "world": world,
             "floor": floor,
             "seed": record.seed,
-            "migration_id": str(audit.id),
+            "migration_id": str(migration_id),
             **delta,
         },
     )
@@ -475,11 +478,13 @@ async def rollback_floor_migration(
     *,
     initiator: str = "operator",
     reason: str = "rollback of RFC 0009 B3 floor document migration",
-) -> Floor:
+) -> dict[str, Any]:
     """Restore a migrated floor from its durable audit snapshot.
 
     Rollback refuses to overwrite a subsequent change: the stored document
-    must still equal the audited ``after`` value.
+    must still equal the audited ``after`` value. It returns the restored
+    document as stored, not a ``Floor``: the snapshot is the pre-migration
+    shape, which the strict contract read rejects until it is migrated again.
     """
     result = await session.execute(
         select(ActivityLog).where(
@@ -502,7 +507,7 @@ async def rollback_floor_migration(
         raise RuntimeError(message)
 
     before = deepcopy(record.document)
-    after = deepcopy(details["before"])
+    after: dict[str, Any] = deepcopy(details["before"])
     rollback_audit = ActivityLog(
         action=ActivityAction.UPDATE,
         resource_type=FLOOR_MIGRATION_RESOURCE,
@@ -522,7 +527,7 @@ async def rollback_floor_migration(
     session.add(record)
     session.add(rollback_audit)
     await session.commit()
-    return Floor.model_validate(after)
+    return after
 
 
 async def apply_backfill(
