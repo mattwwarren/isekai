@@ -727,7 +727,7 @@ class TestDeathFrame:
         assert job.teacher_text is None
 
     @pytest.mark.usefixtures("parked_invention_jobs")
-    async def test_a_later_miniboss_death_frame_enqueues_no_chorus_reward(
+    async def test_a_later_miniboss_death_frame_enqueues_a_chorus_reward(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         document = await floor_with_bravest(session, settings.world_id)
@@ -741,7 +741,9 @@ class TestDeathFrame:
             await socket.send(self._death_frame(1, BRAVEST_ACTOR, floor=15, killer="player:reward-later"))
             assert (await socket.receive_json())["type"] == "ack"
 
-        assert await _taught_jobs(session, "player:reward-later") == []
+        [job] = await _taught_jobs(session, "player:reward-later")
+        assert job.motif_id == document.events[0].motif_id
+        assert job.teacher_persona_id == "chorus:hesk"
 
     @pytest.mark.usefixtures("parked_invention_jobs")
     async def test_a_second_miniboss_death_for_the_same_bravest_enqueues_nothing(

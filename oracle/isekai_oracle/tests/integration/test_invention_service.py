@@ -36,7 +36,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
-from isekai_oracle.models.model_call import ModelCallKind
+from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallKind
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.loader import shipped_motif
@@ -1036,8 +1036,10 @@ class TestTaughtSkillFromARecordedCapture:
 
     @pytest.mark.asyncio
     async def test_the_recorded_chorus_capture_grants_at_zero_proficiency(
-        self, session: AsyncSession, actor_factory: Callable[[], str]
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """The no-teacher Chorus prompt uses the exact recorded capture, never motif fallback."""
+        monkeypatch.setattr(settings, "oracle_demo_mode", False)
         actor = actor_factory()
         job_id = await service.enqueue_taught(
             session,
@@ -1056,6 +1058,9 @@ class TestTaughtSkillFromARecordedCapture:
         assert job_id is not None
         job = await _reload(session, job_id)
         assert job.status == JobStatus.GRANTED, job.error
+        assert job.prompt_hash == "5d6a71a599024222"
+        [call] = await model_calls_for(session, job_id)
+        assert call.client_kind is ModelCallClientKind.RECORDED
         granted = await session.get(GrantedSkill, job.skill_id or "")
         assert granted is not None
         assert granted.proficiency == 0.0

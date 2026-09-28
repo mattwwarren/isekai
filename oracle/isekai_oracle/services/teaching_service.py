@@ -66,7 +66,7 @@ async def maybe_enqueue_teaching(session: AsyncSession, event: Event) -> UUID | 
 
     bravest_event_id = social.miniboss_event_id_from_actor(event.target)
     if bravest_event_id is not None:
-        if event.ctx.floor != BRAVEST_FLOOR:
+        if event.ctx.floor % 10 != BRAVEST_FLOOR:
             return None
         return await _enqueue_bravest_teaching(session, event, break_state, bravest_event_id)
 
@@ -105,7 +105,7 @@ async def maybe_enqueue_chorus_reward(session: AsyncSession, world: str, death: 
     brings no text: the bravest is dead and says nothing.
     """
     event_id = social.miniboss_event_id_from_actor(death.actor)
-    if event_id is None or death.floor != BRAVEST_FLOOR:
+    if event_id is None or death.floor % 10 != BRAVEST_FLOOR:
         return None
     bravest = await _bravest(session, world, death.floor, event_id)
     if bravest is None or bravest.motif_id is None or bravest.name is None:
