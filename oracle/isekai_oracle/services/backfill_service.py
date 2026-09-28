@@ -225,7 +225,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         BackfillPromptInput(
             dead_name=dead.name,
             archetype=dead.archetype,
-            room_kind=_room_kind(document, dead.room),
+            room_kind=room_kind(document, dead.room),
             killer=killer,
             world_flavor=settings.world_flavor,
             replacement_name=replacement.name,
@@ -380,12 +380,12 @@ def _backfill_is_malformed(raw: str) -> bool:
     return False
 
 
-def _room_kind(document: Floor, room_id: str) -> str:
-    """The kind of room the dead persona stood in, for the prompt's sense of place.
+def room_kind(document: Floor, room_id: str) -> str:
+    """The kind of room somebody fell in, for a spoken-line prompt's sense of place.
 
     Falls back to the shared vocabulary's ordinary room rather than raising: a
-    persona whose room has gone missing is a floor document problem, and it must
-    not cost the floor its replacement body.
+    body whose room has gone missing is a floor document problem, and it must
+    not cost the floor its replacement body or the boss its taunt.
     """
     room = next((entry for entry in document.rooms if entry.id == room_id), None)
     return RoomKind.CHAMBER.value if room is None else room.kind.value

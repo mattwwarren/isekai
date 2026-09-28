@@ -98,6 +98,13 @@ class _LinkState:
     it to a restart costs nothing now that ``hello`` reconstructs persisted
     growth for the actors the connecting client names.
     """
+    pending_actor_taunts: set[str] = field(default_factory=set)
+    """Actors whose taunt was just stored and whose live push no connection has
+    carried yet (D-TAUNT). A set of its own rather than a reuse of
+    ``pending_actor_growth``: a taunt is sent once, never with the growth, and
+    losing it to a restart costs only the live push -- ``hello`` resends the
+    stored row.
+    """
 
 
 _STATE = _LinkState()
@@ -124,6 +131,7 @@ def reset() -> None:
     _STATE.pending_refresh.clear()
     _STATE.pending_offers.clear()
     _STATE.pending_actor_growth.clear()
+    _STATE.pending_actor_taunts.clear()
     _STATE.outbound_seq = 0
 
 
@@ -187,6 +195,33 @@ def take_actor_growth() -> list[str]:
     """
     due = sorted(_STATE.pending_actor_growth)
     _STATE.pending_actor_growth.clear()
+    return due
+
+
+def mark_actor_taunt_due(actor: str) -> None:
+    """Note that ``actor``'s taunt was just stored and a connected game should see it (D-TAUNT).
+
+    Called from the taunt job's own background task, the way a backfill marks
+    its floor due: the link only ever replies to an inbound frame, so the push
+    rides the next one.
+    """
+    _STATE.pending_actor_taunts.add(actor)
+
+
+def actor_taunt_due() -> list[str]:
+    """Every actor still owed a taunt push, in id order. Read-only; ``take_actor_taunt_due`` clears."""
+    return sorted(_STATE.pending_actor_taunts)
+
+
+def take_actor_taunt_due() -> list[str]:
+    """Every actor owed a taunt push, claimed by the caller about to send them.
+
+    Cleared on read, so a taunt is pushed at most once per firing. A push lost
+    to a dying socket is not re-queued: ``hello`` resends the stored taunt on
+    the next connection, which is the only resend path.
+    """
+    due = sorted(_STATE.pending_actor_taunts)
+    _STATE.pending_actor_taunts.clear()
     return due
 
 
