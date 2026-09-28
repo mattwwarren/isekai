@@ -48,9 +48,9 @@
       "trigger": "dodge_burst",
       "effects": [
         {
-          "target": "verb.dodge.window_ms",
+          "target": "verb.dodge.cooldown_turns",
           "op": "add",
-          "value": 25,
+          "value": -1,
           "when": null,
           "duration": "instant"
         }
@@ -98,9 +98,9 @@
       "trigger": "jump_over_sweep",
       "effects": [
         {
-          "target": "verb.jump.cooldown_ms",
+          "target": "verb.jump.cooldown_turns",
           "op": "add",
-          "value": -200,
+          "value": -1,
           "when": null,
           "duration": "instant"
         }

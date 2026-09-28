@@ -1,7 +1,7 @@
 # Answering a telegraphed low attack with height.
 id: jump_over_sweep
 kind: context
-window_ms: 1000
+window_ticks: 1000
 threshold: 8
 decay_half_life_s: 120
 pattern:

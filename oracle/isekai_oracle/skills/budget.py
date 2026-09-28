@@ -20,10 +20,7 @@ from isekai_oracle.contract.common import Duration, EffectOp
 from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
 from isekai_oracle.skills import clamps
 
-PATH_WEIGHT_OVERRIDES: dict[str, float] = {
-    "verb.dodge.window_ms": 1.5,
-    "verb.parry.window_ms": 1.5,
-}
+PATH_WEIGHT_OVERRIDES: dict[str, float] = {}
 DEFAULT_PATH_WEIGHT = 1.0
 
 CONDITIONAL_DISCOUNT = 0.6

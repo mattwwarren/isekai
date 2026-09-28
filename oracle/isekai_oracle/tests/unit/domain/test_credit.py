@@ -221,15 +221,13 @@ class TestBaseCurveModifiers:
     @pytest.mark.parametrize(
         ("verb", "param", "slope"),
         [
-            (Verb.DODGE, "window_ms", 0.6),
             (Verb.DODGE, "cost", -0.35),
             (Verb.DODGE, "range", 0.25),
             (Verb.STRIKE, "power", 0.5),
-            (Verb.STRIKE, "cooldown_ms", -0.25),
-            (Verb.PARRY, "window_ms", 0.8),
+            (Verb.STRIKE, "cooldown_turns", -0.25),
             (Verb.PERSUADE, "power", 0.6),
             (Verb.PERSUADE, "cost", -0.3),
-            (Verb.OBSERVE, "cooldown_ms", -0.5),
+            (Verb.OBSERVE, "cooldown_turns", -0.5),
             (Verb.OBSERVE, "range", 0.4),
             (Verb.SNEAK, "cost", -0.3),
         ],
@@ -276,10 +274,8 @@ class TestVerbParamBase:
     @pytest.mark.parametrize(
         ("verb", "param"),
         [
-            (Verb.DODGE, "window_ms"),
             (Verb.DODGE, "cost"),
             (Verb.STRIKE, "power"),
-            (Verb.PARRY, "window_ms"),
             (Verb.PERSUADE, "cost"),
             (Verb.CROUCH, "cost"),
         ],
@@ -290,8 +286,8 @@ class TestVerbParamBase:
     @pytest.mark.parametrize(
         ("verb", "param", "multiplier", "expected"),
         [
-            (Verb.DODGE, "window_ms", 1.6, 260.0 * 0.6),
             (Verb.DODGE, "cost", 0.65, 22.0 * -0.35),
+            (Verb.STRIKE, "cooldown_turns", 0.75, 1.0 * -0.25),
         ],
     )
     def test_verb_modifier_delta_scales_with_base_value(

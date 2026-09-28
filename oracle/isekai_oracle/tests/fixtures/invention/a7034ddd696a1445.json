@@ -1,4 +1,0 @@
-{
-  "_provenance": "placeholder authored 2026-09-07 for C3's mining prompt; not a model capture; replace via #40",
-  "response": "{\n  \"id\": \"strike_then_parry\",\n  \"kind\": \"sequence\",\n  \"window_ms\": 2000,\n  \"threshold\": 6,\n  \"decay_half_life_s\": 120,\n  \"pattern\": {\n    \"steps\": [\n      {\n        \"verb\": \"strike\"\n      },\n      {\n        \"verb\": \"parry\"\n      }\n    ],\n    \"max_gap_ms\": 800\n  }\n}"
-}

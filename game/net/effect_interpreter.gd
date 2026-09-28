@@ -46,10 +46,13 @@ const PCT_SCALE := 100.0
 ## each op, so any scale in [0, 1] lands inside the clamp.
 const NEUTRAL_MULTIPLIER := 1.0
 const NEUTRAL_ADDEND := 0.0
+const MS_PER_TURN := 700.0
 ## `VerbSpec`'s two integer columns, rounded after scaling rather than truncated
 ## so a fold cannot lose a millisecond to the cast alone.
 const INT_FIELDS := ["window_ms", "cooldown_ms"]
-const FIELDS := ["cost", "window_ms", "range", "cooldown_ms", "power"]
+## Contract fields accepted by the game layer. `cooldown_turns` is translated
+## to the existing millisecond resource column until the resource is migrated.
+const FIELDS := ["cost", "window_ms", "range", "cooldown_ms", "cooldown_turns", "power"]
 
 
 ## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array}`.
@@ -117,8 +120,16 @@ static func apply_verb_modifier(
 	for field: String in FIELDS:
 		if not deltas.has(field):
 			continue
-		var moved := maxf(0.0, float(layered.get(field)) + float(deltas[field]))
-		layered.set(field, roundi(moved) if field in INT_FIELDS else moved)
+		var spec_field := _spec_field(field)
+		var raw_delta: Variant = deltas[field]
+		if typeof(raw_delta) not in [TYPE_INT, TYPE_FLOAT]:
+			continue
+		# Link verb modifiers are additive offsets. Their cooldown_turns value
+		# is still contract turns until this boundary; other columns are already
+		# in the VerbSpec's units.
+		var delta := _modifier_delta_ms(field, float(raw_delta))
+		var moved := maxf(0.0, float(layered.get(spec_field)) + delta)
+		layered.set(spec_field, roundi(moved) if spec_field in INT_FIELDS else moved)
 	return layered
 
 
@@ -144,22 +155,22 @@ static func _trigger_matches(actor: Actor, skill: Dictionary) -> bool:
 	if motif.is_empty():
 		return false
 	var window := _window_for(
-		actor.actor_id, int(motif.get("window_ms", 0)), Arena.now_tick_of(actor)
+		actor.actor_id, int(motif.get("window_ticks", 0)), Arena.now_tick_of(actor)
 	)
 	return not MotifMatcher.evaluate(motif, window).is_empty()
 
 
-## This actor's submitted events inside `window_ms` of `now_tick`, oldest first
-## — the shape `MotifMatcher` expects. `EventSink` is one global ring, so the
-## filter is where per-actor windowing happens. An Event's `t_ms` is stamped on
-## the run clock (D-WALL), and so is `now_tick`: `window_ms` is read as ticks,
-## one per nominal millisecond at speed 1.0, until the contract renames it.
+## This actor's submitted events inside `window_ticks` of `now_tick`, oldest
+## first — the shape `MotifMatcher` expects. `EventSink` is one global ring, so
+## the filter is where per-actor windowing happens. An Event's `t_ms` is stamped
+## on the run clock (D-WALL), and so is `now_tick`, so the motif's
+## `window_ticks` compares like with like against it.
 ##
 ## Walks the ring backwards and breaks on the first event older than the
 ## window, since entries are appended in ascending `t_ms` order — proportional
 ## to the window's size rather than always the full 256-entry ring.
-static func _window_for(actor_id: String, window_ms: int, now_tick: int) -> Array:
-	var oldest := now_tick - window_ms
+static func _window_for(actor_id: String, window_ticks: int, now_tick: int) -> Array:
+	var oldest := now_tick - window_ticks
 	var events: Array = EventSink.events()
 	var window: Array = []
 	for index in range(events.size() - 1, -1, -1):
@@ -193,15 +204,23 @@ static func _fold(
 	var simple: Dictionary = effect
 	if simple.has("form"):
 		return
-	var field := _field_for(verb, str(simple.get("target", "")))
+	var target := str(simple.get("target", ""))
+	var field := _field_for(verb, target)
 	if field.is_empty():
 		return
 	var when: Variant = simple.get("when")
 	if when != null and not MotifMatcher.evaluate_condition(when, ctx):
 		return
 	var op := str(simple.get("op", ""))
-	var scaled := scale_toward_neutral(float(simple.get("value", 0.0)), op, scale)
-	var current := float(spec.get(field))
+	if op not in ["add", "mul", "set"]:
+		return
+	var value := float(simple.get("value", 0.0))
+	# Skill add/set cooldown values are contract turns; a multiplier is a
+	# dimensionless ratio. Convert only after the operation is known.
+	value = _effect_value_ms(field, value, op)
+	var scaled := scale_toward_neutral(value, op, scale)
+	var spec_field := _spec_field(field)
+	var current := float(spec.get(spec_field))
 	var folded := current
 	match op:
 		"add":
@@ -212,7 +231,7 @@ static func _fold(
 			folded = scaled
 		_:
 			return
-	spec.set(field, roundi(folded) if field in INT_FIELDS else folded)
+	spec.set(spec_field, roundi(folded) if spec_field in INT_FIELDS else folded)
 
 
 ## The `VerbSpec` column a target path names for this verb, or "" when the path
@@ -223,3 +242,27 @@ static func _field_for(verb: String, target: String) -> String:
 		return ""
 	var field := target.substr(prefix.length())
 	return field if field in FIELDS else ""
+
+
+static func _spec_field(field: String) -> String:
+	return "cooldown_ms" if field == "cooldown_turns" else field
+
+
+static func _modifier_delta_ms(field: String, value: float) -> float:
+	match field:
+		"cooldown_turns":
+			return value * MS_PER_TURN
+		_:
+			return value
+
+
+static func _effect_value_ms(field: String, value: float, op: String) -> float:
+	if field != "cooldown_turns":
+		return value
+	match op:
+		"add", "set":
+			return value * MS_PER_TURN
+		"mul":
+			return value
+		_:
+			return value

@@ -1,0 +1,15 @@
+{
+  "_reason": "a verb modifier's cooldown_turns column is an explicit null; the schema has no null branch for any modifier column, so omission is the only way to leave it out -- absent means the modifier moves nothing there (D-VERBMOD)",
+  "type": "refresh",
+  "seq": 11,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "verbs": {
+      "dodge": {
+        "cost": -1.5,
+        "cooldown_turns": null
+      }
+    }
+  }
+}

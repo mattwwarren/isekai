@@ -27,14 +27,6 @@ def test_normalize_add() -> None:
     assert budget.normalize_effect(effect) == pytest.approx(abs(6.0 / (high - low)) * 2.0)
 
 
-@pytest.mark.parametrize("path", ["verb.dodge.window_ms", "verb.parry.window_ms"])
-def test_weight_override_dodge_and_parry_window_ms(path: str) -> None:
-    weighted = budget.normalize_effect(make_simple(target=path, op="add", value=100.0))
-    plain = budget.normalize_effect(make_simple(target="verb.strike.window_ms", op="add", value=100.0))
-
-    assert weighted == pytest.approx(plain * 1.5)
-
-
 def test_when_present_discount() -> None:
     condition = {"field": "hp_pct", "op": "lt", "value": 30}
     conditional = make_simple(target="verb.strike.power", op="mul", value=2.0, when=condition)

@@ -106,7 +106,7 @@ func test_offer_present_at_level_up_shows_candidates() -> void:
 	# `EffectsSummary`, so this suite is a second reading of the Effect grammar
 	# instead of an echo of the renderer.
 	assert_str(_button_text(screen, "skill:simple")).contains("Tide Step")
-	assert_str(_button_text(screen, "skill:simple")).contains("verb.dodge.window_ms +30")
+	assert_str(_button_text(screen, "skill:simple")).contains("verb.dodge.cooldown_turns +1")
 	assert_str(_button_text(screen, "skill:chained")).contains("Undertow")
 	assert_str(_button_text(screen, "skill:chained")).contains(
 		"dodge chains into strike within 400ms"

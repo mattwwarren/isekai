@@ -418,12 +418,12 @@ func _validate_last_verbs(ctx: Dictionary, where: String, errors: Array) -> void
 
 
 func _validate_motif(doc: Variant, where: String, errors: Array) -> void:
-	var required := ["id", "kind", "window_ms", "threshold", "decay_half_life_s", "pattern"]
+	var required := ["id", "kind", "window_ticks", "threshold", "decay_half_life_s", "pattern"]
 	if not ContractChecks.shape(doc, required, [], where, errors):
 		return
 	ContractChecks.non_empty_string(doc, "id", where, errors)
 	ContractChecks.enum_value(doc, "kind", _motif_kinds, where, errors)
-	ContractChecks.integer(doc, "window_ms", 0.0, where, errors)
+	ContractChecks.integer(doc, "window_ticks", 0.0, where, errors)
 	ContractChecks.number(doc, "threshold", -INF, INF, where, errors)
 	ContractChecks.number(doc, "decay_half_life_s", 0.0, INF, where, errors)
 	if not doc.has("pattern") or not doc.has("kind"):

@@ -32,9 +32,8 @@ class Clamp:
 
 _VERB_PARAM_CLAMPS: dict[str, Clamp] = {
     "cost": Clamp(mul=(0.4, 1.5), add=(-15.0, 15.0)),
-    "window_ms": Clamp(mul=(0.5, 2.5), add=(-100.0, 400.0)),
     "range": Clamp(mul=(0.6, 2.0), add=(-40.0, 120.0)),
-    "cooldown_ms": Clamp(mul=(0.3, 1.5), add=(-500.0, 500.0)),
+    "cooldown_turns": Clamp(mul=(0.3, 1.5), add=(-500.0, 500.0)),
     "power": Clamp(mul=(0.5, 2.5), add=(-8.0, 12.0)),
 }
 

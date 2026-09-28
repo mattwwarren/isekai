@@ -104,8 +104,8 @@ def test_policy_for_picks_the_bot_that_exercises_the_motif(motif_id: str, policy
     assert check.policy_for(motif_id) == policy
 
 
-def test_a_five_second_dodge_window_is_dominant() -> None:
-    skill = make_skill([make_simple(target="verb.dodge.window_ms", op="set", value=5000.0)])
+def test_a_zero_strike_cooldown_is_dominant() -> None:
+    skill = make_skill([make_simple(target="verb.strike.cooldown_turns", op="set", value=0.0)])
 
     verdict = check.check_balance(skill, crossing(), n=TRIALS)
 
@@ -123,7 +123,7 @@ def test_halving_strike_power_is_harmful() -> None:
 
 
 def test_a_verdict_carries_both_win_rates_and_the_band_it_was_judged_against() -> None:
-    skill = make_skill([make_simple(target="verb.dodge.window_ms", op="set", value=5000.0)])
+    skill = make_skill([make_simple(target="verb.strike.cooldown_turns", op="set", value=0.0)])
 
     verdict = check.check_balance(skill, crossing(), n=TRIALS)
 
@@ -144,7 +144,7 @@ def test_a_do_nothing_skill_is_accepted() -> None:
 
 
 def test_the_decay_class_picks_the_band() -> None:
-    effects = [make_simple(target="verb.dodge.window_ms", op="set", value=5000.0)]
+    effects = [make_simple(target="verb.strike.cooldown_turns", op="set", value=0.0)]
     slow = check.check_balance(make_skill(effects, decay_class="slow"), crossing(), n=TRIALS)
 
     assert slow.band == check.BANDS[DecayClass.SLOW]
@@ -157,7 +157,7 @@ def test_check_balance_is_deterministic() -> None:
 
 
 def test_a_rejection_logs_exactly_one_warning(caplog: pytest.LogCaptureFixture) -> None:
-    skill = make_skill([make_simple(target="verb.dodge.window_ms", op="set", value=5000.0)])
+    skill = make_skill([make_simple(target="verb.strike.cooldown_turns", op="set", value=0.0)])
     moment = crossing()
 
     with caplog.at_level(logging.WARNING, logger=CHECK_LOGGER):

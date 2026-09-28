@@ -561,9 +561,9 @@ static func make_skill(overrides: Dictionary = {}) -> Dictionary:
 		"effects":
 		[
 			{
-				"target": "verb.dodge.window_ms",
+				"target": "verb.dodge.cooldown_turns",
 				"op": "add",
-				"value": 30,
+				"value": 1,
 				"when": null,
 				"duration": "instant",
 			}
@@ -611,7 +611,7 @@ static func make_motif(overrides: Dictionary = {}) -> Dictionary:
 	var motif := {
 		"id": "dodge_burst",
 		"kind": "frequency",
-		"window_ms": 2000,
+		"window_ticks": 2000,
 		"threshold": 10,
 		"decay_half_life_s": 90,
 		"pattern": {"verb": "dodge", "count": 3, "span_ms": 2000},

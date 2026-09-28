@@ -23,7 +23,7 @@ SHIPPED_ID = "dodge_then_strike"
 DODGE_THEN_STRIKE: dict[str, Any] = {
     "id": SHIPPED_ID,
     "kind": "sequence",
-    "window_ms": 2000,
+    "window_ticks": 2000,
     "threshold": 12,
     "decay_half_life_s": 120,
     "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_ms": 500},
@@ -32,7 +32,7 @@ DODGE_THEN_STRIKE: dict[str, Any] = {
 NOVEL: dict[str, Any] = {
     "id": "mined:strike_then_parry",
     "kind": "sequence",
-    "window_ms": 2000,
+    "window_ticks": 2000,
     "threshold": 6,
     "decay_half_life_s": 120,
     "pattern": {"steps": [{"verb": "strike"}, {"verb": "parry"}], "max_gap_ms": 800},

@@ -32,7 +32,7 @@ def _motif() -> CompiledMotif:
     doc: dict[str, Any] = {
         "id": MOTIF_ID,
         "kind": "context",
-        "window_ms": MOTIF_WINDOW_MS,
+        "window_ticks": MOTIF_WINDOW_MS,
         "threshold": THRESHOLD,
         "decay_half_life_s": 60.0,
         "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
@@ -45,7 +45,7 @@ def _sequence_motif() -> CompiledMotif:
     doc: dict[str, Any] = {
         "id": SEQUENCE_ID,
         "kind": "sequence",
-        "window_ms": SEQUENCE_WINDOW_MS,
+        "window_ticks": SEQUENCE_WINDOW_MS,
         "threshold": THRESHOLD,
         "decay_half_life_s": 120.0,
         "pattern": {

@@ -1,7 +1,7 @@
 # Panic rolling: three dodges inside two seconds.
 id: dodge_burst
 kind: frequency
-window_ms: 2000
+window_ticks: 2000
 threshold: 10
 decay_half_life_s: 90
 pattern:

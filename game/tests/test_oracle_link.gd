@@ -8,11 +8,11 @@ const ORACLE_URL := "http://oracle.invalid:8000"
 const WORLD := "world-1"
 const TICK := 1.0 / 60.0
 ## The `verbs` object of `contract/fixtures/link_message/valid/
-## 15_refresh_with_vitals_and_verbs.json`, verbatim — two verbs, five columns
-## between them, and a negative offset among them.
+## 15_refresh_with_vitals_and_verbs.json`, verbatim — two verbs, four columns
+## between them, and negative offsets among them.
 const _FIXTURE_VERBS := {
-	"dodge": {"window_ms": 30, "cost": -1.5},
-	"strike": {"power": 2.25, "cooldown_ms": -40, "range": 0.5},
+	"dodge": {"cost": -1.5},
+	"strike": {"power": 2.25, "cooldown_turns": -1, "range": 0.5},
 }
 
 var _peer: TestSupport.StubPeer
@@ -691,10 +691,9 @@ func test_a_refresh_carrying_verbs_emits_verbs_received() -> void:
 	# the socket really hands over, which is why `apply_verb_modifiers` casts.
 	var verbs: Dictionary = seen[0][1]
 	assert_array(verbs.keys()).contains_exactly_in_any_order(["dodge", "strike"])
-	assert_float(float(verbs["dodge"]["window_ms"])).is_equal_approx(30.0, 0.001)
 	assert_float(float(verbs["dodge"]["cost"])).is_equal_approx(-1.5, 0.001)
 	assert_float(float(verbs["strike"]["power"])).is_equal_approx(2.25, 0.001)
-	assert_float(float(verbs["strike"]["cooldown_ms"])).is_equal_approx(-40.0, 0.001)
+	assert_float(float(verbs["strike"]["cooldown_turns"])).is_equal_approx(-1.0, 0.001)
 	assert_float(float(verbs["strike"]["range"])).is_equal_approx(0.5, 0.001)
 
 

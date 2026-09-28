@@ -12,12 +12,11 @@
     },
     "verbs": {
       "dodge": {
-        "window_ms": 30,
         "cost": -1.5
       },
       "strike": {
         "power": 2.25,
-        "cooldown_ms": -40,
+        "cooldown_turns": -1,
         "range": 0.5
       }
     },

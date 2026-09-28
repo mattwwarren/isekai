@@ -368,7 +368,7 @@ class Attributes(ContractModel):
 
 
 class VerbModifier(ContractModel):
-    """An offset onto one verb's five columns, layered the way a skill effect is.
+    """An offset onto one verb's four columns, layered the way a skill effect is.
 
     Every column is optional -- a modifier names only what it moves -- and none
     is bounded, because lowering a verb's cost or cooldown is as legitimate a
@@ -376,12 +376,11 @@ class VerbModifier(ContractModel):
     """
 
     cost: float | None = None
-    window_ms: float | None = None
     range: float | None = None
-    cooldown_ms: float | None = None
+    cooldown_turns: float | None = None
     power: float | None = None
 
-    @field_validator("cost", "window_ms", "range", "cooldown_ms", "power", mode="before")
+    @field_validator("cost", "range", "cooldown_turns", "power", mode="before")
     @classmethod
     def _column_is_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch for any column; ``Vitals.calm_bonus``'s reason, and its fix."""
