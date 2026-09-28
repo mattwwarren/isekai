@@ -49,6 +49,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_event_roundtrip_ms, link_events_total
 from isekai_oracle.db.session import SessionDep
+from isekai_oracle.domain import social
 from isekai_oracle.services import (
     backfill_service,
     credit_service,
@@ -57,6 +58,7 @@ from isekai_oracle.services import (
     skill_service,
     stream_service,
     taunt_service,
+    teaching_service,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -326,51 +328,7 @@ async def _dispatch(
         return
 
     if isinstance(message, DeathMessage):
-        connection.observe_actor(message.payload.killer)
-        # What happened to the job this schedules is `backfill_service`'s own
-        # accounting, the same division `invention/service.py` keeps between
-        # `enqueue` and `_work`; the frame itself is logged the same way a
-        # downed or panel_resolved report is (`_dispatch_report`).
-        await backfill_service.schedule_backfill(session, world, message.payload)
-        # Scheduled before the re-arm, which names a different body: the
-        # killer's taunt fires, and the one who died has its own re-armed.
-        death_replay_key = _replay_key(
-            "death",
-            world,
-            message.payload.actor,
-            message.payload.floor,
-            message.payload.killer,
-            message.payload.t_ms,
-            message.seq,
-            *_epoch_parts(message.payload.epoch),
-        )
-        await taunt_service.schedule_taunt_for_death(session, world, message.payload)
-        await taunt_service.rearm_taunt(
-            session,
-            message.payload.actor,
-            source_frame_type=message.type,
-            source_frame_identity=death_replay_key,
-        )
-        await skill_service.apply_player_death(
-            session,
-            message.payload,
-            # Content-based, not seq-alone: seq is monotonic only within its own
-            # stream (contract/link_message.py's own guarantee), but
-            # game/net/link_buffer.gd keeps it in memory only, so it restarts at
-            # 1 with the game process. The frame's own epoch names that process
-            # (#335), so a restarted one's death is never taken for a resend --
-            # the same reasoning panel_resolved's own replay_key comment gives.
-            replay_key=death_replay_key,
-        )
-        fields: dict[str, Any] = {
-            "actor": message.payload.actor,
-            "floor": message.payload.floor,
-            "killer": message.payload.killer,
-        }
-        if message.payload.kept_skill is not None:
-            fields["kept_skill"] = message.payload.kept_skill
-        LOGGER.info("link_death_reported", extra={**get_logging_context(), "world": world, **fields})
-        await connection.send("ack", {"seq": connection.inbound_watermark})
+        await _dispatch_death(connection, session, world, message)
         return
 
     if isinstance(message, HelloMessage):
@@ -415,6 +373,68 @@ async def _dispatch(
         "link_unexpected_frame",
         extra={**get_logging_context(), "world": world, "frame_type": message.type},
     )
+
+
+async def _dispatch_death(connection: _Connection, session: SessionDep, world: str, message: DeathMessage) -> None:
+    """A body fell: replace it, strip it, or reward its killer -- and taunt either way.
+
+    Floor five's bravest is neither a persona to replace nor a player to strip:
+    its death is a reward for the killer instead (RFC 0008 A3), taught in the
+    Chorus's name -- D-CHORUS amended by the operator on 2026-09-28 to allow a
+    Chorus-attributed reward on a kill, the ARCHITECTURE.md text landing with
+    #397. The taunt is scheduled alongside that reward, not instead of it: a
+    kill both taunts and rewards (operator, 2026-09-28).
+    """
+    connection.observe_actor(message.payload.killer)
+    bravest_event_id = social.miniboss_event_id_from_actor(message.payload.actor)
+    # What happened to the job this schedules is `backfill_service`'s own
+    # accounting, the same division `invention/service.py` keeps between
+    # `enqueue` and `_work`; the frame itself is logged the same way a
+    # downed or panel_resolved report is (`_dispatch_report`).
+    if bravest_event_id is None:
+        await backfill_service.schedule_backfill(session, world, message.payload)
+    # Scheduled before the re-arm, which names a different body: the
+    # killer's taunt fires, and the one who died has its own re-armed.
+    death_replay_key = _replay_key(
+        "death",
+        world,
+        message.payload.actor,
+        message.payload.floor,
+        message.payload.killer,
+        message.payload.t_ms,
+        message.seq,
+        *_epoch_parts(message.payload.epoch),
+    )
+    await taunt_service.schedule_taunt_for_death(session, world, message.payload)
+    await taunt_service.rearm_taunt(
+        session,
+        message.payload.actor,
+        source_frame_type=message.type,
+        source_frame_identity=death_replay_key,
+    )
+    if bravest_event_id is None:
+        await skill_service.apply_player_death(
+            session,
+            message.payload,
+            # Content-based, not seq-alone: seq is monotonic only within its own
+            # stream (contract/link_message.py's own guarantee), but
+            # game/net/link_buffer.gd keeps it in memory only, so it restarts at
+            # 1 with the game process. The frame's own epoch names that process
+            # (#335), so a restarted one's death is never taken for a resend --
+            # the same reasoning panel_resolved's own replay_key comment gives.
+            replay_key=death_replay_key,
+        )
+    else:
+        await teaching_service.maybe_enqueue_chorus_reward(session, world, message.payload)
+    fields: dict[str, Any] = {
+        "actor": message.payload.actor,
+        "floor": message.payload.floor,
+        "killer": message.payload.killer,
+    }
+    if message.payload.kept_skill is not None:
+        fields["kept_skill"] = message.payload.kept_skill
+    LOGGER.info("link_death_reported", extra={**get_logging_context(), "world": world, **fields})
+    await connection.send("ack", {"seq": connection.inbound_watermark})
 
 
 async def _dispatch_report(

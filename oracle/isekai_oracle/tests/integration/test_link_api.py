@@ -2090,6 +2090,9 @@ class TestTauntFrames:
 
         assert [job.rearmed_at is not None for job in await _taunt_jobs(session, actor)] == [True]
 
+    # The bravest's death also enqueues the Chorus's reward (RFC 0008 A3);
+    # parked, so its grant frame cannot land between the frames this test counts.
+    @pytest.mark.usefixtures("parked_invention_jobs")
     async def test_a_stored_taunt_is_pushed_once_and_resent_only_by_hello(
         self,
         open_link: Callable[..., LinkSocket],
