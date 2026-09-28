@@ -49,12 +49,12 @@ async def get_floor(
     Two distinct 404s: ``world`` is not the single world this instance serves
     (mirrors the POST route above), or the floor's row does not exist yet --
     nothing has triggered its generation. A document stored before a contract
-    change added new fields is filled in on this read
-    (``floors.service.read_floor``) and persisted once; it is never
-    regenerated, so rooms or personas the player may already be standing near
-    never move or reroll. Requires a matching ``X-Isekai-Token`` header
-    (``core.auth.require_isekai_token``) unless ``settings.oracle_token`` is
-    unset, the same as the POST route above.
+    change added new fields is filled in-memory for this response and never
+    written back; ``python -m isekai_oracle.floors.migrate`` is the explicit,
+    audited command for a permanent rewrite. Requires a matching
+    ``X-Isekai-Token`` header (``core.auth.require_isekai_token``) unless
+    ``settings.oracle_token`` is unset, the same as the POST route above. A row
+    the fill cannot repair (not shaped like a floor at all) returns 503.
     """
     require_known_world(world)
 

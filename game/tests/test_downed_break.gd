@@ -229,7 +229,8 @@ func test_a_hijacked_body_is_an_opponent_during_and_after_the_break() -> void:
 		. is_true()
 	)
 
-	_player.will_break_until_ms = Time.get_ticks_msec() - 1
+	# The clock reaches the break's deadline (D-WALL).
+	_player.will_break_until_ms = Arena.now_tick_of(_player)
 	_player.verb_controller._physics_process(_DT)
 
 	assert_str(_player.will_break_state).is_empty()

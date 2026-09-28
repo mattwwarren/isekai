@@ -735,7 +735,7 @@ func test_a_stamped_backlash_replicates_to_the_client() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var backlash := BacklashCatalog.pick(rng)
-	BacklashRemap.apply(server_actor, backlash, _net.server_arena, ExhaustionParams.new(), rng)
+	BacklashRemap.apply(server_actor, backlash, rng)
 	var expected := str(backlash["id"])
 
 	var client_actor: Actor = _net.client_arena.actor_for_peer(peer_id)

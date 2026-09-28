@@ -11,6 +11,8 @@ const _EXPECTED_YIELD_DURATION_MS := 30000
 const _EXPECTED_FLEE_DURATION_MS := 12000
 const _EXPECTED_BETRAY_DURATION_MS := 15000
 const _EXPECTED_FOLLOW_DURATION_MS := 60000
+## Where `_prime_break` sets the clock before a tipping verb resolves.
+const _PRIMED_TICK := 5000
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -61,7 +63,7 @@ func test_persuade_breaks_into_yield() -> void:
 func test_the_dialogue_affordance_closes_when_the_yield_expires() -> void:
 	_prime_break(-0.5)
 	_player.verb_controller.resolve("persuade", {"target": _enemy})
-	_enemy.will_break_until_ms = Time.get_ticks_msec() - 1
+	_arena.turn_controller.current_tick = _enemy.will_break_until_ms
 	_enemy.tick(0.016)
 
 	assert_bool(_enemy.is_will_broken()).is_false()
@@ -167,6 +169,7 @@ func test_soothe_enters_follow_once_disposition_crosses_the_threshold() -> void:
 	var params := _params()
 	_enemy.will = _enemy.will_max
 	_enemy.disposition = 0.0
+	_arena.turn_controller.current_tick = _PRIMED_TICK
 
 	var attempts := 0
 	while _enemy.disposition < params.follow_disposition_threshold and attempts < 40:
@@ -327,14 +330,18 @@ func _prime_break(disposition: float) -> void:
 	_enemy.will_break_state = ""
 	_enemy.will_break_until_ms = 0
 	_enemy.dialogue_affordance_open = false
+	# Off zero, so a deadline stamped from anything but the clock cannot pass.
+	_arena.turn_controller.current_tick = _PRIMED_TICK
 
 
+## A break's duration is a count of clock ticks from the tick it began on
+## (D-WALL), so it is exact: nothing moves the clock inside one resolve.
 func _assert_break_lasts(duration_ms: int) -> void:
 	assert_bool(_enemy.is_will_broken()).is_true()
 	(
-		assert_int(_enemy.will_break_until_ms - Time.get_ticks_msec())
-		. override_failure_message("the break should run for about %dms" % duration_ms)
-		. is_between(duration_ms - 100, duration_ms)
+		assert_int(_enemy.will_break_until_ms - _PRIMED_TICK)
+		. override_failure_message("the break should run for %d ticks" % duration_ms)
+		. is_equal(duration_ms)
 	)
 
 

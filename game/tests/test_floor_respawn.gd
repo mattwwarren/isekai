@@ -1,15 +1,15 @@
 extends GdUnitTestSuite
 
 # The leave timer (D-ASCENT): leaving a floor starts its document's
-# `respawn_after_s`, and when it fires the roster stands again and the floor is
-# no longer clear. This deliberately reverses #143's rule that a restood roster
+# `respawn_after_ticks`, and when the clock reaches it the roster stands again
+# and the floor is no longer clear. This deliberately reverses #143's rule that a restood roster
 # is not an un-cleared floor -- and it is now the *only* thing that stands a
 # roster back up, because meditation no longer touches it
 # (`test_meditation.gd`).
 #
-# The timer is driven by back-dating `FloorState`'s own deadline rather than
-# waiting five minutes out, the same idiom `test_death_and_decay.gd` uses on
-# `GameOverFlow.death_deadline_ms`.
+# The timer counts clock ticks (D-WALL), so a case drives the clock itself —
+# `TurnBasedCombat.current_tick` moved to the deadline, or real out-of-fight
+# steps — rather than waiting anything out.
 
 const HOSTILE_ID := TestSupport.ROOM_ONE_HOSTILE_ID
 const NPC_ID := "npc:persona:0:0"
@@ -230,6 +230,56 @@ func test_re_entering_a_floor_twice_within_the_window_does_not_double_arm_or_ear
 	)
 
 
+## Acceptance (D-ASCENT): the refill is a tick count from the tick the party
+## left on — one tick short is not due, the deadline tick is.
+func test_a_left_floor_refills_after_its_tick_count() -> void:
+	_kill(HOSTILE_ID)
+	_arena.turn_controller.current_tick = 7000
+
+	_leave()
+
+	assert_int(_deadline(0)).is_equal(7000 + 300_000)
+	_arena.turn_controller.current_tick = _deadline(0) - 1
+	assert_bool(_arena.floor_state.is_respawn_due(0)).is_false()
+	_arena.turn_controller.current_tick = _deadline(0)
+	assert_bool(_arena.floor_state.is_respawn_due(0)).is_true()
+	_return()
+	(
+		assert_object(_arena.actor_for_id(HOSTILE_ID))
+		. override_failure_message("the floor's tick count ran out and the roster stayed down")
+		. is_not_null()
+	)
+
+
+## The clock is not only a fight's: each out-of-fight step spends the walker's
+## interval on it (D-CLOCK), so a party that never fights again still sees a
+## floor it left refill.
+func test_out_of_fight_steps_alone_run_a_left_floor_down_to_its_refill() -> void:
+	_kill(HOSTILE_ID)
+	var interval := TimelineClock.interval(_player)
+
+	_arena.build_floor(_floor_doc(1, interval * 2))
+	_arena.build_floor(_floor_doc(0, interval * 2))
+	_arena.build_floor(_floor_doc(1, interval * 2))
+	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
+	assert_bool(_arena.floor_state.is_respawn_due(0)).is_false()
+
+	_walk_steps(3)
+
+	(
+		assert_bool(_arena.floor_state.is_respawn_due(0))
+		. override_failure_message(
+			(
+				"three out-of-fight steps never reached tick %d (at %d)"
+				% [_deadline(0), _arena.turn_controller.current_tick]
+			)
+		)
+		. is_true()
+	)
+	_return()
+	assert_object(_arena.actor_for_id(HOSTILE_ID)).is_not_null()
+
+
 func _kill(actor_id: String) -> void:
 	var actor := _arena.actor_for_id(actor_id)
 	assert_object(actor).override_failure_message("no body with id %s" % actor_id).is_not_null()
@@ -249,18 +299,34 @@ func _return() -> void:
 	_arena.build_floor(_floor_doc(0))
 
 
-## Back-dates the floor's deadline so the next return reads it as due, rather
-## than waiting `respawn_after_s` out in real time.
+## Moves the clock to the floor's deadline so the next return reads it as due.
 func _expire(floor: int) -> void:
+	_arena.turn_controller.current_tick = _deadline(floor)
+
+
+func _deadline(floor: int) -> int:
 	(
-		assert_bool(_arena.floor_state._floor_left_deadline_ms.has(floor))
+		assert_bool(_arena.floor_state._floor_left_deadline_tick.has(floor))
 		. override_failure_message("leaving floor %d armed no timer" % floor)
 		. is_true()
 	)
-	_arena.floor_state._floor_left_deadline_ms[floor] = Time.get_ticks_msec() - 1
+	return int(_arena.floor_state._floor_left_deadline_tick.get(floor, 0))
 
 
-func _floor_doc(floor: int) -> Dictionary:
+## Out-of-fight board steps, walked in strides the way `MovementComponent` moves
+## a body, each full `TURN_MOVE_STEP_PX` one turn-consuming decision.
+func _walk_steps(steps: int) -> void:
+	var stride := PlayerActor.TURN_MOVE_STEP_PX / 4.0
+	# A floor build places the body without walking it; this settles where the
+	# walk starts, so the first stride is not read as a warp and dropped.
+	_player.post_move_step()
+	for _step: int in steps:
+		for _stride: int in 4:
+			_player.global_position += Vector2(stride, 0.0)
+			_player.post_move_step()
+
+
+func _floor_doc(floor: int, respawn_after_ticks := 300_000) -> Dictionary:
 	var doc := {
 		"id": "floor:test:%d" % floor,
 		"world": "test",
@@ -279,7 +345,7 @@ func _floor_doc(floor: int) -> Dictionary:
 		"checkpoint": "room:0",
 		"heal_on_kill": 1.0,
 		"stairs_room": "room:2",
-		"respawn_after_s": 300.0,
+		"respawn_after_ticks": respawn_after_ticks,
 	}
 	if floor != 0:
 		return doc

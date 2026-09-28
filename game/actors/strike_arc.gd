@@ -30,14 +30,14 @@ var until_ms := 0
 func _ready() -> void:
 	top_level = true
 	z_index = DRAW_LAYER
-	until_ms = Time.get_ticks_msec() + duration_ms
+	until_ms = Time.get_ticks_msec() + duration_ms  # wall-clock: presentation
 
 
 ## A deadline rather than a `Timer` child, matching every other window in this
 ## codebase: the arc is read at the moment somebody looks, not decremented every
 ## frame by something that has to be remembered to stop.
 func _process(_delta: float) -> void:
-	if Time.get_ticks_msec() >= until_ms:
+	if Time.get_ticks_msec() >= until_ms:  # wall-clock: presentation
 		queue_free()
 		return
 	queue_redraw()

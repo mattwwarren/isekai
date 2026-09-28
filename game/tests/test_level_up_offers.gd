@@ -6,6 +6,12 @@ extends GdUnitTestSuite
 ## Every test drives `OracleLink` through the peer-factory seam against
 ## `TestSupport.StubPeer`, exactly as `test_oracle_link.gd` does: no test here
 ## opens a real socket or reaches a model (D-LLM).
+##
+## The listening, offer and grant deadlines stay on the wall clock on purpose:
+## each bounds a round trip to the oracle rather than deciding anything in play
+## (D-AUTH; `RunLevelUp`'s `# wall-clock: round-trip (D-AUTH)` marks), so these
+## cases back-date the wall-clock stamps `RunLevelUp` writes rather than moving
+## the timeline clock.
 
 const ORACLE_URL := "http://oracle.invalid:8000"
 const WORLD := "world-1"

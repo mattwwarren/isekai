@@ -264,6 +264,16 @@ func _commit_action(body: Actor, not_before: int = 0) -> void:
 	current_tick = maxi(current_tick, _clock.advance(body, not_before))
 
 
+## An out-of-fight decision spends the deciding body's interval on the same
+## run clock a fight does (D-CLOCK), so a floor's refill and every break keep
+## counting between fights. Due no earlier than now, the same floor a body
+## entering a fight gets (`_enter_clock`). `Arena.on_turn_consumed` is the only
+## caller, and only on the authority.
+func advance_out_of_fight(body: Actor) -> void:
+	var acted_at := _clock.advance(body, current_tick + TimelineClock.interval(body))
+	current_tick = maxi(current_tick, acted_at)
+
+
 ## Drops `player` from wherever it stands in the queue (D-ORDER). See
 ## `_remove_queue_slot` for what happens to the fight.
 func _remove_from_queue(player: PlayerActor) -> void:
@@ -422,7 +432,7 @@ func notify_remote_move_step(actor_id: String) -> void:
 		or is_combat_for(player)
 	):
 		return
-	_arena.on_turn_consumed()
+	_arena.on_turn_consumed(player)
 
 
 @rpc("any_peer", "call_local", "reliable")

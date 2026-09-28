@@ -6,6 +6,8 @@ without a real database.
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +45,12 @@ async def _record_count(session: AsyncSession, world: str, floor: int) -> int:
         .where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
     )
     return int(result.scalar_one())
+
+
+async def _migrate_floor(session: AsyncSession, world: str, floor: int) -> dict[str, object]:
+    result = await service.migrate_floor_document(session, world, floor)
+    assert result is not None
+    return result
 
 
 class TestGenerateFloor:
@@ -163,12 +171,15 @@ class TestOnFloorEntered:
 
 
 class TestReadFloor:
-    """Fill-on-read: a stored floor grows new fields, but is never rebuilt.
+    """A read fills a legacy document in-memory; only the explicit migration persists it.
 
     A document written before the contract grew room sizes and stats is still
     the floor the player is standing on. Regenerating it would move rooms and
     reroll personas under their feet, so the missing keys are derived from the
-    same keyed functions generation would have used and merged in place.
+    same keyed functions generation would have used and merged into the
+    response -- never written back, since a read is not the place to take a
+    row lock or grow the audit log. ``migrate_floor_document`` is the one path
+    that persists a fill, for an operator's audited bulk rewrite.
     """
 
     @pytest.mark.asyncio
@@ -192,6 +203,7 @@ class TestReadFloor:
         self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
     ) -> None:
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
+        before = await _stored_document(session, WORLD, 3)
 
         with capture_logs(service.LOGGER) as records:
             read = await read_floor(session, WORLD, 3)
@@ -206,7 +218,7 @@ class TestReadFloor:
         assert [spawn.strike_power for spawn in read.spawns] == [curves.hostile_strike_power(3)]
         assert read.heal_on_kill == curves.heal_on_kill(3)
         assert read.stairs_room == read.boss.room
-        assert read.respawn_after_s == curves.RESPAWN_AFTER_S_DEFAULT
+        assert read.respawn_after_ticks == curves.RESPAWN_AFTER_TICKS_DEFAULT
         assert "floor_document_filled" in logged_events(records)
 
         fill_record = next(r for r in records if r.getMessage() == "floor_document_filled")
@@ -217,7 +229,9 @@ class TestReadFloor:
         assert getattr(fill_record, "filled_spawn_indices", None) == [0]
         assert getattr(fill_record, "heal_on_kill_filled", None) is True
         assert getattr(fill_record, "stairs_room_filled", None) is True
-        assert getattr(fill_record, "respawn_after_s_filled", None) is True
+        assert getattr(fill_record, "respawn_after_ticks_filled", None) is True
+
+        assert await _stored_document(session, WORLD, 3) == before
 
     @pytest.mark.asyncio
     async def test_a_stored_bossless_document_reads_without_inventing_a_boss(
@@ -273,16 +287,17 @@ class TestReadFloor:
             ],
         )
 
-        with pytest.raises(ValueError, match="missing both 'boss' and 'stairs_room'"):
+        with pytest.raises(service.FloorMigrationRequiredError, match="requires the explicit floor migration"):
             await read_floor(session, WORLD, 8)
 
     @pytest.mark.asyncio
-    async def test_the_fill_is_persisted_not_merely_returned(
+    async def test_the_explicit_migration_persists_the_fill(
         self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
     ) -> None:
-        """A fill that lived only in the response would be recomputed on every read."""
+        """Unlike a plain read's fill, the explicit migration command writes its rewrite back."""
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
 
+        await _migrate_floor(session, WORLD, 3)
         await read_floor(session, WORLD, 3)
 
         stored = await _stored_document(session, WORLD, 3)
@@ -292,8 +307,83 @@ class TestReadFloor:
         assert all("hp_max" in spawn and "strike_power" in spawn for spawn in stored["spawns"])
         assert "heal_on_kill" in stored
         assert "stairs_room" in stored
-        assert "respawn_after_s" in stored
+        assert "respawn_after_ticks" in stored
         assert stored["events"] == []
+
+    @pytest.mark.asyncio
+    async def test_a_legacy_seconds_wait_migrates_to_ticks_and_loses_the_old_key(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """RFC 0009 B3: a stored ``respawn_after_s`` keeps its wait, in ticks, and leaves the document."""
+        await legacy_floor_record(WORLD, 3, seed_for_world(WORLD), respawn_after_s=120.0)
+
+        with capture_logs(service.LOGGER) as records:
+            await _migrate_floor(session, WORLD, 3)
+            read = await read_floor(session, WORLD, 3)
+
+        assert read is not None
+        assert read.respawn_after_ticks == 120_000
+        stored = await _stored_document(session, WORLD, 3)
+        assert stored["respawn_after_ticks"] == 120_000
+        assert "respawn_after_s" not in stored
+        fill_record = next(r for r in records if r.getMessage() == "floor_document_migrated")
+        assert getattr(fill_record, "legacy_respawn_after_s_migrated", None) is True
+
+    @pytest.mark.asyncio
+    async def test_a_dry_run_reports_the_migration_without_writing(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        await legacy_floor_record(WORLD, 3, seed_for_world(WORLD), respawn_after_s=120.0)
+
+        result = await service.migrate_floor_document(session, WORLD, 3, dry_run=True)
+
+        assert result is not None
+        assert result["changed"] is True
+        stored = await _stored_document(session, WORLD, 3)
+        assert "respawn_after_s" in stored
+
+        read = await read_floor(session, WORLD, 3)
+
+        assert read is not None
+        assert read.respawn_after_ticks == 120_000
+        assert await _stored_document(session, WORLD, 3) == stored
+
+    @pytest.mark.asyncio
+    async def test_a_migration_can_be_read_and_rolled_back(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        await legacy_floor_record(WORLD, 3, seed_for_world(WORLD), respawn_after_s=120.0)
+
+        result = await _migrate_floor(session, WORLD, 3)
+        assert await read_floor(session, WORLD, 3) is not None
+
+        migration_id = result["migration_id"]
+        assert isinstance(migration_id, UUID)
+        restored = await service.rollback_floor_migration(session, migration_id)
+
+        assert restored == result["before"]
+        assert await _stored_document(session, WORLD, 3) == result["before"]
+
+        read = await read_floor(session, WORLD, 3)
+
+        assert read is not None
+        assert read.respawn_after_ticks == 120_000
+        assert await _stored_document(session, WORLD, 3) == result["before"]
+
+    @pytest.mark.asyncio
+    async def test_a_document_already_in_ticks_is_not_migrated_again(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        await legacy_floor_record(WORLD, 3, seed_for_world(WORLD), respawn_after_s=120.0)
+        await _migrate_floor(session, WORLD, 3)
+        await read_floor(session, WORLD, 3)
+
+        with capture_logs(service.LOGGER) as records:
+            read = await read_floor(session, WORLD, 3)
+
+        assert read is not None
+        assert read.respawn_after_ticks == 120_000
+        assert "floor_document_filled" not in logged_events(records)
 
     @pytest.mark.asyncio
     async def test_leaves_already_present_fields_byte_identical(
@@ -339,9 +429,10 @@ class TestReadFloor:
             checkpoint="room:1",
             heal_on_kill=0.25,
             stairs_room="room:1",
-            respawn_after_s=120.0,
+            respawn_after_ticks=120_000,
         )
 
+        await _migrate_floor(session, WORLD, 3)
         read = await read_floor(session, WORLD, 3)
 
         assert read is not None
@@ -360,7 +451,7 @@ class TestReadFloor:
         assert (read.spawns[0].hp_max, read.spawns[0].strike_power) == (41, 7)
         assert read.heal_on_kill == 0.25
         assert read.stairs_room == "room:1"
-        assert read.respawn_after_s == 120.0
+        assert read.respawn_after_ticks == 120_000
 
     @pytest.mark.asyncio
     async def test_leaves_a_partially_present_room_size_byte_identical(
@@ -374,6 +465,7 @@ class TestReadFloor:
         ]
         await legacy_floor_record(WORLD, 3, seed, rooms=rooms)
 
+        await _migrate_floor(session, WORLD, 3)
         read = await read_floor(session, WORLD, 3)
 
         assert read is not None
@@ -400,6 +492,7 @@ class TestReadFloor:
         ]
         await legacy_floor_record(WORLD, 3, seed, spawns=spawns)
 
+        await _migrate_floor(session, WORLD, 3)
         read = await read_floor(session, WORLD, 3)
 
         assert read is not None
@@ -450,11 +543,12 @@ class TestReadFloor:
             ],
             heal_on_kill=0.5,
             stairs_room="room:1",
-            respawn_after_s=300.0,
+            respawn_after_ticks=300_000,
             events=[bare, already_named],
         )
 
         with capture_logs(service.LOGGER) as records:
+            await _migrate_floor(session, WORLD, 5)
             read = await read_floor(session, WORLD, 5)
 
         assert read is not None
@@ -465,7 +559,7 @@ class TestReadFloor:
         assert read.events[0].motif_id in events.MOTIF_IDS
         assert read.events[1] == FloorEvent.model_validate(already_named)
 
-        fill_record = next(r for r in records if r.getMessage() == "floor_document_filled")
+        fill_record = next(r for r in records if r.getMessage() == "floor_document_migrated")
         assert getattr(fill_record, "filled_miniboss_event_ids", None) == ["event:5:0"]
         assert getattr(fill_record, "events_filled", None) is False
 
@@ -504,6 +598,7 @@ class TestReadFloor:
             checkpoint=stripped["checkpoint"],
         )
 
+        await _migrate_floor(session, OTHER_WORLD, 10)
         filled = await read_floor(session, OTHER_WORLD, 10)
 
         assert filled is not None
@@ -523,7 +618,7 @@ class TestReadFloor:
         ]
         assert filled.heal_on_kill == generated.heal_on_kill
         assert filled.stairs_room == generated.stairs_room
-        assert filled.respawn_after_s == generated.respawn_after_s
+        assert filled.respawn_after_ticks == generated.respawn_after_ticks
 
     @pytest.mark.asyncio
     async def test_generation_and_fill_derive_identical_values_for_the_same_key_without_a_boss(
@@ -558,6 +653,7 @@ class TestReadFloor:
             stairs_room=stripped["stairs_room"],
         )
 
+        await _migrate_floor(session, OTHER_WORLD, 3)
         filled = await read_floor(session, OTHER_WORLD, 3)
 
         assert filled is not None
@@ -572,7 +668,7 @@ class TestReadFloor:
         ]
         assert filled.heal_on_kill == generated.heal_on_kill
         assert filled.stairs_room == generated.stairs_room
-        assert filled.respawn_after_s == generated.respawn_after_s
+        assert filled.respawn_after_ticks == generated.respawn_after_ticks
 
     @pytest.mark.asyncio
     async def test_a_repeat_read_of_a_filled_document_does_not_log_or_write_again(
@@ -584,11 +680,12 @@ class TestReadFloor:
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
 
         with capture_logs(service.LOGGER) as records:
+            await _migrate_floor(session, WORLD, 3)
             first = await read_floor(session, WORLD, 3)
             second = await read_floor(session, WORLD, 3)
 
         assert first == second
-        assert sum(1 for record in records if record.getMessage() == "floor_document_filled") == 1
+        assert sum(1 for record in records if record.getMessage() == "floor_document_migrated") == 1
         assert count_floor_record_updates.count == 1
 
 
@@ -758,7 +855,7 @@ class TestApplyBackfill:
         assert after.heal_on_kill == curves.heal_on_kill(3)
         assert after.boss is not None
         assert after.stairs_room == after.boss.room
-        assert after.respawn_after_s == curves.RESPAWN_AFTER_S_DEFAULT
+        assert after.respawn_after_ticks == curves.RESPAWN_AFTER_TICKS_DEFAULT
         surviving_spawn = next(entry for entry in after.spawns if entry.persona_id is None)
         assert surviving_spawn.hp_max == curves.hostile_hp_max(3)
         assert surviving_spawn.strike_power == curves.hostile_strike_power(3)
@@ -766,7 +863,7 @@ class TestApplyBackfill:
         stored = await _stored_document(session, world, 3)
         assert stored["heal_on_kill"] == curves.heal_on_kill(3)
         assert stored["stairs_room"] == stored["boss"]["room"]
-        assert stored["respawn_after_s"] == curves.RESPAWN_AFTER_S_DEFAULT
+        assert stored["respawn_after_ticks"] == curves.RESPAWN_AFTER_TICKS_DEFAULT
         stored_surviving = next(entry for entry in stored["spawns"] if entry.get("persona_id") is None)
         assert stored_surviving["hp_max"] == curves.hostile_hp_max(3)
         assert stored_surviving["strike_power"] == curves.hostile_strike_power(3)

@@ -106,7 +106,7 @@ func is_offset_tween_running() -> bool:
 
 
 func is_body_flashing() -> bool:
-	return Time.get_ticks_msec() < _flash_until_ms
+	return Time.get_ticks_msec() < _flash_until_ms  # wall-clock: presentation
 
 
 func body_flash_color() -> Color:
@@ -114,7 +114,7 @@ func body_flash_color() -> Color:
 
 
 func is_will_bar_flashing() -> bool:
-	return Time.get_ticks_msec() < _will_flash_until_ms
+	return Time.get_ticks_msec() < _will_flash_until_ms  # wall-clock: presentation
 
 
 func will_bar_flash_color() -> Color:
@@ -127,11 +127,12 @@ func will_bar_flash_color() -> Color:
 ## case drives it directly rather than through a failed roll.
 func flash_mana_bar(color: Color) -> void:
 	_mana_flash_color = color
+	# wall-clock: presentation
 	_mana_flash_until_ms = Time.get_ticks_msec() + feedback_params.mana_gate_flash_ms
 
 
 func is_mana_bar_flashing() -> bool:
-	return Time.get_ticks_msec() < _mana_flash_until_ms
+	return Time.get_ticks_msec() < _mana_flash_until_ms  # wall-clock: presentation
 
 
 func mana_bar_flash_color() -> Color:
@@ -139,7 +140,7 @@ func mana_bar_flash_color() -> Color:
 
 
 func is_camera_shaking() -> bool:
-	return Time.get_ticks_msec() < _camera_shake_until_ms
+	return Time.get_ticks_msec() < _camera_shake_until_ms  # wall-clock: presentation
 
 
 func camera_shake_magnitude_px() -> float:
@@ -172,7 +173,7 @@ func _on_struck(amount: float) -> void:
 	var profile := feedback_params.strike
 	HitStop.trigger(profile.hit_stop_ms)
 	_flash_color = profile.flash_color
-	_flash_until_ms = Time.get_ticks_msec() + profile.flash_ms
+	_flash_until_ms = Time.get_ticks_msec() + profile.flash_ms  # wall-clock: presentation
 	if HitStop.is_headless_server():
 		return
 	# Motion before the number: the lurch is the channel with a timing contract
@@ -188,7 +189,7 @@ func _on_will_hit(amount: float) -> void:
 	var profile := feedback_params.will
 	HitStop.trigger(profile.hit_stop_ms)
 	_will_flash_color = profile.flash_color
-	_will_flash_until_ms = Time.get_ticks_msec() + profile.flash_ms
+	_will_flash_until_ms = Time.get_ticks_msec() + profile.flash_ms  # wall-clock: presentation
 	if HitStop.is_headless_server():
 		return
 	_play_shiver(profile)
@@ -268,6 +269,7 @@ func _shake_camera(magnitude_px: float, freeze_ms: int) -> void:
 	if camera == null:
 		return
 	_camera_shake_px = magnitude_px
+	# wall-clock: presentation
 	_camera_shake_until_ms = (Time.get_ticks_msec() + freeze_ms + feedback_params.camera_shake_ms)
 	camera_shake_tween = _restart_or_create(
 		camera_shake_tween, func() -> void: camera.offset = Vector2.ZERO, freeze_ms

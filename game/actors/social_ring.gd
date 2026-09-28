@@ -39,12 +39,12 @@ var owner_actor: Actor = null
 func _ready() -> void:
 	top_level = true
 	z_index = DRAW_LAYER
-	spawned_at_ms = Time.get_ticks_msec()
+	spawned_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	until_ms = spawned_at_ms + duration_ms
 
 
 func _process(_delta: float) -> void:
-	if Time.get_ticks_msec() >= until_ms:
+	if Time.get_ticks_msec() >= until_ms:  # wall-clock: presentation
 		queue_free()
 		return
 	queue_redraw()
@@ -55,6 +55,7 @@ func _process(_delta: float) -> void:
 func progress() -> float:
 	if duration_ms <= 0:
 		return 1.0
+	# wall-clock: presentation
 	return clampf(float(Time.get_ticks_msec() - spawned_at_ms) / float(duration_ms), 0.0, 1.0)
 
 

@@ -72,14 +72,13 @@ var cooldowns: Dictionary = {}
 ## The tick this body is next due on the timeline clock (D-CLOCK). Authority-owned
 ## runtime state, never spawn data, and it only ever moves forward.
 var next_at := 0
-## Observer actor id -> wall-clock deadline, the same deadline convention the
-## guard windows use — but this one is meaningful only on the process that
-## wrote it (the authority). Replicated so a remote client can see *that* an
-## entry changed, not so it can compare the raw value against its own clock:
-## `Time.get_ticks_msec()` is per-process engine uptime, and two different
-## processes' uptimes agree only by accident. The observing client's own
-## reveal (`AttentionLine`) tracks its own local countdown instead of reading
-## this deadline directly — see `is_observed_by` below.
+## Observer actor id -> deadline on the run clock (D-WALL: a tick, despite the
+## field's shared `_ms` sibling names) — meaningful only on the process that
+## wrote it (the authority), which is the only process that advances the clock.
+## Replicated so a remote client can see *that* an entry changed, not so it can
+## compare the raw value against its own reading of the clock. The observing
+## client's own reveal (`AttentionLine`) tracks its own local countdown instead
+## of reading this deadline directly — see `is_observed_by` below.
 var observed_by: Dictionary = {}
 ## "", or one of yield/flee/extract/betray/follow — which decision emptying this
 ## body's will turned into.
@@ -169,14 +168,17 @@ var last_mana_gate_fail_verb := ""
 ## Replicated for the same reason `will_break_state`/`will_break_until_ms` are:
 ## the deadline is written on exactly one process and read on all of them.
 ##
-## Two deadlines because a backlash's duration is authored in turns and the game
-## runs in both modes: `until_turn` is read while turn-based combat is enabled,
-## `until_ms` otherwise (`ExhaustionParams.real_time_seconds_per_turn` converts).
+## One deadline, in this body's own turns (D-BACKLASH): the backlash ends once
+## `turns_taken` reaches `active_backlash_until_turn`, whatever anyone else did
+## meanwhile, and there is no wall-clock fallback.
 var active_backlash_id := ""
 var active_backlash_op := ""
 var active_backlash_data: Dictionary = {}
 var active_backlash_until_turn := 0
-var active_backlash_until_ms := 0
+## How many actions this body has taken on the timeline clock — one per
+## `TimelineClock.advance`, in a fight or out of one. Authority-owned and
+## run-scoped; a backlash counts down in it.
+var turns_taken := 0
 
 ## When this body last rested at a checkpoint (#143). Only `PlayerActor` ever
 ## writes it — nothing else rests — and it is replicated for the same reason the
@@ -358,12 +360,12 @@ func edge_distance_to(other: Actor) -> float:
 ## authority reading back its own mark (e.g. deceive's observed check). A
 ## cross-process reader must not call this; see `observed_by` above.
 func is_observed_by(id: String) -> bool:
-	return int(observed_by.get(id, 0)) > Time.get_ticks_msec()
+	return int(observed_by.get(id, 0)) > Arena.now_tick_of(self)
 
 
-## Stamps a deadline in this process's (the authority's) own clock.
+## Stamps a deadline on the run clock, `ttl_ms` ticks out (`SocialParams`).
 func mark_observed_by(id: String, ttl_ms: int) -> void:
-	observed_by[id] = Time.get_ticks_msec() + ttl_ms
+	observed_by[id] = Arena.now_tick_of(self) + ttl_ms
 
 
 ## What "paying attention to" costs beyond the field itself — plain for most
@@ -374,34 +376,31 @@ func set_attention(on: Actor) -> void:
 	attention_id = "" if on == null else on.actor_id
 
 
-## Safe to call only on the process that owns `will_break_until_ms` — the
-## authority — since it compares that field straight against this process's
-## own `Time.get_ticks_msec()` (see the field's own comment above). A peer
-## that needs the same answer wants `is_standing_break_active(local_deadline_ms)`
-## instead, which takes the deadline as a caller-supplied local value rather
-## than reading the replicated one directly.
+## Compares `will_break_until_ms` against the run clock (D-WALL), which only the
+## authority advances — so it is exact on the authority. A peer's own presentation
+## of the break keeps a local countdown on top (`BreakMarker`, `TeachPrompt`)
+## rather than trusting its un-advanced reading of the clock alone.
 func is_will_broken() -> bool:
-	return not will_break_state.is_empty() and Time.get_ticks_msec() < will_break_until_ms
+	return not will_break_state.is_empty() and Arena.now_tick_of(self) < will_break_until_ms
 
 
-## The predicate `BreakMarker` and `TeachPrompt` both gate a standing badge on,
-## with the deadline supplied by the caller instead of read off
-## `will_break_until_ms` — see `is_will_broken()` above for why that field is
-## meaningful only on the process that wrote it. `will_break_state` is a plain
-## replicated string, safe to compare on any process, so it is still read
-## directly here.
-func is_standing_break_active(local_deadline_ms: int) -> bool:
+## `is_will_broken()` narrowed to the standing states (yield/follow) that
+## `BreakMarker` badges: the same tick comparison against the body's own
+## `will_break_until_ms`, with no deadline taken from the caller. A caller that
+## also wants its own local countdown ANDs that on itself.
+func is_standing_break_active() -> bool:
 	return (
-		Time.get_ticks_msec() < local_deadline_ms
+		Arena.now_tick_of(self) < will_break_until_ms
 		and SocialParams.is_standing_break_state(will_break_state)
 	)
 
 
 ## A break is not a death: will comes back full and the square spends the
-## duration doing whatever the verb that emptied it decided.
+## duration doing whatever the verb that emptied it decided. `duration_ms` is a
+## count of clock ticks (`SocialParams`).
 func enter_break_state(state: String, duration_ms: int) -> void:
 	will_break_state = state
-	will_break_until_ms = Time.get_ticks_msec() + duration_ms
+	will_break_until_ms = Arena.now_tick_of(self) + duration_ms
 	will = will_max
 	_on_break_entered()
 
@@ -630,6 +629,7 @@ func _update_body_visual() -> void:
 	_body.position = (
 		_body_rest_position
 		+ Vector2(0.0, HeightLayer.offset(height_layer))
+		# wall-clock: presentation
 		+ exhaustion_component.tremor_offset(Time.get_ticks_msec())
 	)
 	# Independent of the colour and position writes above, so the order among the
@@ -668,7 +668,7 @@ func _track_hp_change() -> void:
 		_hp_fill_from_percent = current
 		_hp_ghost_from_percent = current
 	_hp_anim_to_percent = current
-	_hp_anim_started_ms = Time.get_ticks_msec()
+	_hp_anim_started_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	_hp_last_seen_percent = current
 
 
@@ -686,7 +686,7 @@ func _hp_ghost_display_percent() -> float:
 func _hp_anim_percent(from_percent: float, span_ms: int) -> float:
 	if span_ms <= 0:
 		return _hp_anim_to_percent
-	var elapsed := float(Time.get_ticks_msec() - _hp_anim_started_ms)
+	var elapsed := float(Time.get_ticks_msec() - _hp_anim_started_ms)  # wall-clock: presentation
 	return lerpf(from_percent, _hp_anim_to_percent, clampf(elapsed / float(span_ms), 0.0, 1.0))
 
 

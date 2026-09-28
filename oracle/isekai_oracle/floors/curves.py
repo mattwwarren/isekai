@@ -74,11 +74,17 @@ HEAL_ON_KILL_FODDER = 1.0
 HEAL_ON_KILL_DEEP = 0.5
 HEAL_ON_KILL_BOSS = 0.25
 
-# How long a cleared floor stays cleared (D-ASCENT). A flat constant for the same
+# How long a cleared floor stays cleared, in the game's clock ticks (D-ASCENT):
+# the shipped 300 seconds at one tick per nominal millisecond (RFC 0009's
+# `BASE_INTERVAL_TICKS = 700` per 700 ms action). A flat constant for the same
 # reason as the three above: B5 owns the pressure curve that makes this shorten
 # with depth, and a function of `floor` that ignores `floor` would read as one
 # that had already been tuned.
-RESPAWN_AFTER_S_DEFAULT = 300.0
+RESPAWN_AFTER_TICKS_DEFAULT = 300_000
+
+# A tick is one nominal millisecond, so a stored document's legacy seconds carry
+# over exactly rather than being reset to the default.
+TICKS_PER_LEGACY_SECOND = 1000
 
 
 def chamber_count(floor: int) -> int:

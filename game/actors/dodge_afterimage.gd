@@ -35,7 +35,7 @@ func _ready() -> void:
 	# of its own, but the actor above that one does.
 	top_level = true
 	z_index = DRAW_LAYER
-	spawned_at_ms = Time.get_ticks_msec()
+	spawned_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	modulate.a = START_ALPHA
 	fade_tween = create_tween()
 	fade_tween.tween_property(self, "modulate:a", 0.0, fade_ms / 1000.0)

@@ -2,9 +2,10 @@ class_name GuardedBody
 extends CharacterBody2D
 
 ## The half of a body that answers "can this attack land right now": three
-## wall-clock deadlines and the block flag beside them. Deadlines rather than
-## counters, so a window is read at the moment an attack resolves instead of
-## being decremented every frame.
+## deadlines and the block flag beside them. Deadlines rather than counters, so
+## a window is read at the moment an attack resolves instead of being
+## decremented every frame. Stagger is on the run clock (D-WALL); the parry and
+## dodge windows are still on the wall clock until D-WINDOW moves them (B2).
 ##
 ## Split out from `Actor` because B2 gave that class a second, unrelated clock
 ## — the social one (observation windows, break states) — and one class holding
@@ -15,7 +16,7 @@ const COLLISION_SHAPE_NODE := "CollisionShape2D"
 
 var block_press_time_ms := -1
 var iframe_until_ms := 0
-var stagger_until_ms := 0
+var stagger_until_tick := 0
 var blocking := false
 var _dodge_collision_mask_saved := 0
 var _dodge_mask_dropped := false
@@ -29,11 +30,13 @@ func pre_move_step() -> void:
 
 
 func open_iframes(window_ms: int) -> void:
+	# wall-clock: dodge i-frames, D-WINDOW/B2 scope
 	iframe_until_ms = Time.get_ticks_msec() + window_ms
 	_drop_dodge_collision()
 
 
 func iframe_remaining_ms() -> int:
+	# wall-clock: dodge i-frames, D-WINDOW/B2 scope
 	return maxi(0, iframe_until_ms - Time.get_ticks_msec())
 
 
@@ -63,12 +66,15 @@ func half_extent() -> float:
 	return 0.0 if rect == null else rect.size.x * 0.5
 
 
+## `duration_ms` is a count of clock ticks — `parry_stagger_ms` is one action's
+## worth, `TimelineClock.BASE_INTERVAL_TICKS` — named for the column it comes from.
 func stagger(duration_ms: int) -> void:
-	stagger_until_ms = Time.get_ticks_msec() + duration_ms
+	stagger_until_tick = Arena.now_tick_of(self) + duration_ms
 
 
+## In clock ticks, despite the name it shares with the i-frame read above.
 func stagger_remaining_ms() -> int:
-	return maxi(0, stagger_until_ms - Time.get_ticks_msec())
+	return maxi(0, stagger_until_tick - Arena.now_tick_of(self))
 
 
 func is_staggered() -> bool:

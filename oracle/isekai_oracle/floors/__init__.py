@@ -35,9 +35,17 @@ from isekai_oracle.floors.persona_source import PersonaFlavor, PersonaSource, Re
 from isekai_oracle.floors.personas import generate_personas, persona_disposition
 from isekai_oracle.floors.roster import boss_identity, generate_roster
 from isekai_oracle.floors.rumors import assign_persona_rumors, generate_rumor_pool
-from isekai_oracle.floors.service import generate_floor, on_floor_entered, read_floor, seed_for_world
+from isekai_oracle.floors.service import (
+    FloorMigrationRequiredError,
+    generate_floor,
+    migrate_all_floor_documents,
+    on_floor_entered,
+    read_floor,
+    seed_for_world,
+)
 
 __all__ = [
+    "FloorMigrationRequiredError",
     "Layout",
     "PersonaFlavor",
     "PersonaSource",
@@ -66,6 +74,7 @@ __all__ = [
     "is_fodder_floor",
     "is_miniboss_floor",
     "keyed_random",
+    "migrate_all_floor_documents",
     "on_floor_entered",
     "persona_count",
     "persona_disposition",

@@ -104,10 +104,10 @@ func test_soothe_cannot_push_disposition_past_the_contract_range() -> void:
 	assert_float(_enemy.disposition).is_equal_approx(1.0, 0.001)
 
 
-func test_observe_marks_observed_by_with_a_20s_expiry_and_costs_no_will() -> void:
+func test_observe_marks_observed_by_with_a_20000_tick_expiry_and_costs_no_will() -> void:
 	_reset_target(-1.0)
 	var ttl := _EXPECTED_OBSERVED_TTL_MS
-	var at_ms := Time.get_ticks_msec()
+	var at_tick := Arena.now_tick_of(_enemy)
 	_player.verb_controller.resolve("observe", {"target": _enemy})
 
 	(
@@ -120,13 +120,14 @@ func test_observe_marks_observed_by_with_a_20s_expiry_and_costs_no_will() -> voi
 		. override_failure_message("observe is what puts the observer into `observed_by`")
 		. is_true()
 	)
+	# A deadline on the run clock (D-WALL), which one resolve does not move.
 	var expiry: int = int(_enemy.observed_by[_player.actor_id])
-	assert_int(expiry - at_ms).is_between(ttl - 1000, ttl + 1000)
+	assert_int(expiry - at_tick).is_equal(ttl)
 
 
 func test_an_expired_observation_no_longer_counts() -> void:
 	_enemy.mark_observed_by(_player.actor_id, _params().observed_by_ttl_ms)
-	_enemy.observed_by[_player.actor_id] = Time.get_ticks_msec() - 1
+	_enemy.observed_by[_player.actor_id] = Arena.now_tick_of(_enemy)
 	(
 		assert_bool(_enemy.is_observed_by(_player.actor_id))
 		. override_failure_message("the reveal is a window, not a permanent unlock")

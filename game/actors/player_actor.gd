@@ -272,7 +272,7 @@ func _count_turn_distance() -> void:
 	_turn_distance_px += step
 	while _turn_distance_px >= TURN_MOVE_STEP_PX - 0.001:
 		_turn_distance_px = maxf(0.0, _turn_distance_px - TURN_MOVE_STEP_PX)
-		arena.on_turn_consumed()
+		arena.on_turn_consumed(self)
 
 
 ## The one way a downed body answers (D-DOWNED): every surface — the panel's
@@ -671,7 +671,7 @@ func _poll_verbs(skip_social := false) -> void:
 		# the trail a round trip behind the roll it is drawing. The authoritative
 		# write lands moments later and may re-arm the trail once; that is the
 		# existing D-AUTH prediction exception, not new state to suppress it.
-		last_dodge_at_ms = Time.get_ticks_msec()
+		last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 		request_battle_action("dodge")
 	if Input.is_action_just_pressed("jump"):
 		request_battle_action("jump")

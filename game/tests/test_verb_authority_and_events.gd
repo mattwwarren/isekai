@@ -46,6 +46,18 @@ func test_an_authority_request_resolves() -> void:
 	assert_str(EventSink.events()[0]["verb"]).is_equal("dodge")
 
 
+func test_event_ids_are_retryable_within_a_run_but_change_between_runs() -> void:
+	var first: Dictionary = _player.verb_controller._event("observe", "success", null, {}, [])
+	var equivalent: PlayerActor = auto_free(TestSupport.make_player(_player.actor_id))
+	_arena.actors.add_child(equivalent, true)
+	var second: Dictionary = equivalent.verb_controller._event("observe", "success", null, {}, [])
+
+	assert_str(first["id"]).is_equal(second["id"])
+	_arena.run_state.start_run(987654)
+	var next_run: Dictionary = equivalent.verb_controller._event("observe", "success", null, {}, [])
+	assert_str(next_run["id"]).is_not_equal(first["id"])
+
+
 func test_every_verb_emits_a_contract_event() -> void:
 	for verb in ContractLoader.verbs():
 		EventSink.clear()
@@ -158,7 +170,7 @@ func test_a_mana_gated_social_press_reports_mana_and_keeps_the_fail_outcome() ->
 ## Every condition off, so each sub-case above arms exactly the one it names and
 ## the ordering `_gate_fail_reason()` walks is what decides the answer.
 func _clear_every_gate_condition() -> void:
-	_player.stagger_until_ms = 0
+	_player.stagger_until_tick = 0
 	_player.cooldowns.clear()
 	_player.mana_component.reset()
 	_enemy.global_position = Vector2(40.0, 0.0)

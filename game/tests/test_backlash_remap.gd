@@ -94,52 +94,62 @@ func test_a_body_with_no_backlash_passes_every_press_through() -> void:
 	assert_float(BacklashRemap.drift_of(aim)).is_equal_approx(0.0, 0.0001)
 
 
-## `duration_turns` is turns in turn-based play and "the equivalent seconds" in
-## real time (D-BACKLASH); `contract/schema/backlash.json` leaves the mapping to
-## the game, so the conversion is pinned here rather than left as prose.
-func test_a_real_time_deadline_converts_turns_to_seconds() -> void:
-	var params := ExhaustionParams.new()
+## D-BACKLASH: a backlash lasts a bounded number of the body's own turns — no
+## wall-clock fallback, so the deadline is a `turns_taken` target and nothing
+## else.
+func test_a_backlash_lasts_its_duration_in_the_bodys_own_turns() -> void:
+	_player.turns_taken = 3
 	var backlash := {
 		"id": "backlash:test", "op": "aim_drift", "magnitude": 0.4, "duration_turns": 2
 	}
-	var before := Time.get_ticks_msec()
-	BacklashRemap.apply(_player, backlash, _arena, params, _rng(1))
-	var expected := before + int(roundf(2 * params.real_time_seconds_per_turn * 1000.0))
-	assert_int(_player.active_backlash_until_ms).is_between(expected, expected + 200)
+	BacklashRemap.apply(_player, backlash, _rng(1))
+	assert_int(_player.active_backlash_until_turn).is_equal(5)
 
 
-func test_a_real_time_backlash_expires_on_its_wall_clock() -> void:
-	_apply("aim_drift")
-	BacklashRemap.expire_if_due(_player, _arena)
+## Acceptance: a bare fixture — no `Arena`, so no turn controller and no clock —
+## still counts a backlash out in the body's own turns, with no millisecond path.
+func test_a_backlash_in_a_bare_fixture_lasts_its_turns_on_the_test_clock() -> void:
+	var bare: PlayerActor = auto_free(TestSupport.make_player("player:bare"))
+	add_child(bare)
+	var backlash := {
+		"id": "backlash:test", "op": "aim_drift", "magnitude": 0.4, "duration_turns": 2
+	}
+	BacklashRemap.apply(bare, backlash, _rng(1))
+	var clock := TimelineClock.new()
+
+	clock.advance(bare)
+	BacklashRemap.expire_if_due(bare)
 	(
-		assert_str(_player.active_backlash_op)
-		. override_failure_message("a backlash inside its window must survive the check")
+		assert_str(bare.active_backlash_op)
+		. override_failure_message("one of two turns spent must leave the backlash standing")
 		. is_equal("aim_drift")
 	)
-	_player.active_backlash_until_ms = Time.get_ticks_msec() - 1
-	BacklashRemap.expire_if_due(_player, _arena)
-	assert_str(_player.active_backlash_op).is_empty()
-	assert_str(_player.active_backlash_id).is_empty()
-	assert_dict(_player.active_backlash_data).is_empty()
+
+	clock.advance(bare)
+	BacklashRemap.expire_if_due(bare)
+	assert_str(bare.active_backlash_op).is_empty()
+	assert_str(bare.active_backlash_id).is_empty()
+	assert_dict(bare.active_backlash_data).is_empty()
 
 
-func test_a_turn_based_backlash_expires_on_the_turn_counter() -> void:
+## The run-scoped clock and the battle's `turn_index` are not what a backlash
+## counts: only the carrying body's own turns spend it.
+func test_other_bodies_turns_do_not_spend_a_backlash() -> void:
 	_arena.turn_controller.enabled = true
-	_arena.turn_controller.turn_index = 4
 	_apply("panel_shuffle")
-	# The wall clock has not run out; only the turn counter decides here.
-	_player.active_backlash_until_ms = Time.get_ticks_msec() + 600000
-	BacklashRemap.expire_if_due(_player, _arena)
+	_arena.turn_controller.turn_index = 99
+	_arena.turn_controller.current_tick = 99_000
+	BacklashRemap.expire_if_due(_player)
 	assert_str(_player.active_backlash_op).is_equal("panel_shuffle")
-	_arena.turn_controller.turn_index = _player.active_backlash_until_turn
-	BacklashRemap.expire_if_due(_player, _arena)
+	_player.turns_taken = _player.active_backlash_until_turn
+	BacklashRemap.expire_if_due(_player)
 	assert_str(_player.active_backlash_op).is_empty()
 
 
 func test_expiry_restores_the_unshuffled_panel() -> void:
 	_apply("panel_shuffle")
-	_player.active_backlash_until_ms = Time.get_ticks_msec() - 1
-	BacklashRemap.expire_if_due(_player, _arena)
+	_player.turns_taken = _player.active_backlash_until_turn
+	BacklashRemap.expire_if_due(_player)
 	for verb: String in _player.verb_controller.verb_params.verbs():
 		assert_str(BacklashRemap.remap_verb(_player, verb)).is_equal(verb)
 
@@ -148,7 +158,7 @@ func test_expiry_restores_the_unshuffled_panel() -> void:
 func _apply(op: String) -> void:
 	for backlash: Dictionary in BacklashCatalog.canned():
 		if str(backlash.get("op", "")) == op:
-			BacklashRemap.apply(_player, backlash, _arena, ExhaustionParams.new(), _rng(11))
+			BacklashRemap.apply(_player, backlash, _rng(11))
 			return
 	fail("no canned backlash carries op %s" % op)
 

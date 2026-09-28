@@ -7,6 +7,8 @@ extends GdUnitTestSuite
 ## the one-action-per-rotation turn it replaced.
 
 const _SEED := 20260927
+const _WALL_HALF_PX := 12.0
+const _WALL_LENGTH_PX := 400.0
 
 var _arena: Arena
 var _player: PlayerActor
@@ -230,6 +232,70 @@ func test_the_tie_key_is_seeded_cached_for_the_fight_and_redrawn_after_reset() -
 	assert_int(clock.tie_key(body, run_state)).is_equal(
 		run_state.rng_for("clock:enemy:keyed").randi()
 	)
+
+
+## D-CLOCK out of a fight: a completed board step is the walker's decision, so
+## it spends that body's interval on the one run clock — the clock does not
+## stand still between fights.
+func test_an_out_of_fight_step_advances_the_clock_by_the_walkers_interval() -> void:
+	var turns := _arena.turn_controller
+	var interval := TimelineClock.interval(_player)
+	assert_bool(turns.is_combat_for(_player)).is_false()
+
+	assert_bool(turns.request_player_move_step(_player, Vector2.RIGHT)).is_true()
+	var after_first := turns.current_tick
+	assert_int(_player.next_at).is_equal(after_first + interval)
+	assert_bool(turns.request_player_move_step(_player, Vector2.RIGHT)).is_true()
+
+	(
+		assert_int(turns.current_tick)
+		. override_failure_message("a second out-of-fight step did not spend one interval")
+		. is_equal(after_first + interval)
+	)
+	assert_int(_player.next_at).is_equal(turns.current_tick + interval)
+	assert_int(_player.turns_taken).is_equal(2)
+
+
+## A step a wall refuses moves nobody, so it is no decision and spends nothing.
+func test_a_wall_blocked_out_of_fight_step_leaves_the_clock_where_it_was() -> void:
+	var turns := _arena.turn_controller
+	_add_wall(Vector2(_player.half_extent() + _WALL_HALF_PX, 0.0))
+	var tick_before := turns.current_tick
+	var next_before := _player.next_at
+
+	for _press: int in 3:
+		turns.request_player_move_step(_player, Vector2.RIGHT)
+
+	assert_float(_player.global_position.x).is_less(1.0)
+	assert_int(turns.current_tick).is_equal(tick_before)
+	assert_int(_player.next_at).is_equal(next_before)
+	assert_int(_player.turns_taken).is_equal(0)
+
+
+## `turns_taken` is each body's own count of `advance` calls: the player's
+## decision and each hostile landing are one apiece, whoever else acted.
+func test_turns_taken_counts_each_bodys_own_advances() -> void:
+	var enemy := _add_enemy(_arena, "enemy:counted", Vector2(40.0, 0.0))
+	var turns := _arena.turn_controller
+	turns.begin_battle(_player)
+
+	for _beat: int in 3:
+		_player.verb_controller.resolve("observe", {"target": enemy})
+
+	assert_int(_player.turns_taken).is_equal(3)
+	assert_int(enemy.turns_taken).is_equal(3)
+
+
+func _add_wall(at: Vector2) -> StaticBody2D:
+	var wall: StaticBody2D = auto_free(StaticBody2D.new())
+	var shape := CollisionShape2D.new()
+	var box := RectangleShape2D.new()
+	box.size = Vector2(_WALL_HALF_PX * 2.0, _WALL_LENGTH_PX)
+	shape.shape = box
+	wall.add_child(shape)
+	_arena.add_child(wall)
+	wall.global_position = at
+	return wall
 
 
 func _tie_order(run_seed: int) -> Array:

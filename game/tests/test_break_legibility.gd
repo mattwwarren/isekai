@@ -253,7 +253,8 @@ func test_a_late_attaching_peer_sees_an_already_active_standing_break() -> void:
 	var late_enemy: EnemySquare = auto_free(TestSupport.make_enemy("enemy:late"))
 	late_enemy.persona_name = "Vaine"
 	late_enemy.will_break_state = "yield"
-	late_enemy.will_break_until_ms = Time.get_ticks_msec() + 30000
+	# A tick deadline: a bare fixture's clock reads 0 (`Arena.now_tick_of`).
+	late_enemy.will_break_until_ms = 30000
 	late_enemy.last_social_verb = "persuade"
 
 	add_child(late_enemy)
@@ -264,6 +265,33 @@ func test_a_late_attaching_peer_sees_an_already_active_standing_break() -> void:
 			"a peer attaching after the break was already active must still see the standing marker"
 		)
 		. is_not_null()
+	)
+
+
+## D-WALL: the standing-break predicate takes no deadline from its caller and
+## answers from the body's own tick state alone — it ends when the clock reaches
+## `will_break_until_ms`, however much or little wall time has passed.
+func test_the_standing_break_ends_when_the_clock_reaches_its_deadline() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var body: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(arena, "enemy:clocked", Vector2(400.0, 0.0))
+	)
+	body.set_physics_process(false)
+	var turns := arena.turn_controller
+	turns.current_tick = 1000
+
+	body.enter_break_state("yield", 700)
+
+	assert_int(body.will_break_until_ms).is_equal(1700)
+	assert_bool(body.is_standing_break_active()).is_true()
+	turns.current_tick = 1699
+	assert_bool(body.is_standing_break_active()).is_true()
+	turns.current_tick = 1700
+	(
+		assert_bool(body.is_standing_break_active())
+		. override_failure_message("the break must end on the tick its deadline names")
+		. is_false()
 	)
 
 
