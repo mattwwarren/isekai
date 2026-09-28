@@ -766,13 +766,15 @@ async def _enqueue_break(session: AsyncSession, actor: str, *, motif_id: str | N
     event = _break_event(actor)
     return await service.enqueue_taught(
         session,
-        actor=event.actor,
-        event_ids=(event.id,),
-        telegraph_tier=event.ctx.telegraph_tier,
-        break_state="yield",
-        teacher_persona_id=TEACHER_PERSONA_ID,
-        teacher_text=TEACHER_TEXT,
-        motif_id=motif_id,
+        service.Teaching(
+            actor=event.actor,
+            event_ids=(event.id,),
+            telegraph_tier=event.ctx.telegraph_tier,
+            break_state="yield",
+            teacher_persona_id=TEACHER_PERSONA_ID,
+            teacher_text=TEACHER_TEXT,
+            motif_id=motif_id,
+        ),
     )
 
 

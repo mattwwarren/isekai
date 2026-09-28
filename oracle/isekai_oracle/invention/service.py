@@ -29,7 +29,6 @@ from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import BalanceVerdict
-from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.skill import Provenance, Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
@@ -228,58 +227,89 @@ async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: S
     return await _enqueue_and_schedule(session, job)
 
 
-async def enqueue_taught(
-    session: AsyncSession,
-    event: Event,
-    break_state: str,
-    teacher_persona_id: str,
-    teacher_text: str | None,
-) -> UUID | None:
-    """Queue the skill a broken persona just taught, or ``None`` if nobody has a motif to teach from.
+DOCUMENT_MOTIF_SCORE = 1.0
+"""The crossing score recorded for a motif a floor document named rather than one a tracker crossed.
+
+Nothing crossed it, so there is no tracked score to copy. ``score`` rides the
+crossing into the prompt and the job row only as a record of how the motif was
+reached; the balance check reads the tier, not this.
+"""
+
+
+@dataclasses.dataclass(frozen=True)
+class Teaching:
+    """Everything one teaching hands ``enqueue_taught``: who learned, from whom, and on what evidence.
+
+    The pieces of the teaching rather than a whole ``Event``: a bravest's death
+    is a teaching too (RFC 0008 A3), and a death frame carries no ``Event`` to
+    hand over -- so its ids and its tier are supplied, not read off one.
+    """
+
+    actor: str
+    event_ids: tuple[str, ...]
+    telegraph_tier: int
+    break_state: str
+    teacher_persona_id: str
+    """The ``taught_by`` the skill will carry: a persona id, a bravest's event id, or ``chorus:<name>``."""
+    teacher_text: str | None
+    motif_id: str | None = None
+    """A motif the floor document already names (D-BRAVEST); ``None`` means look one up among crossings."""
+
+
+async def enqueue_taught(session: AsyncSession, teaching: Teaching) -> UUID | None:
+    """Queue the skill a teacher just taught ``teaching.actor``, or ``None`` if nobody has a motif to teach from.
 
     D-MOTIF names exactly two legitimate sources for a motif id: a shipped
     document, or one mined through the same grammar. A code-literal sentinel
-    ("npc_taught_yield") is neither, so the crossing this job records is built
-    over a motif somebody has genuinely already crossed -- the teacher's own
-    highest-scoring one, and failing that the breaking player's, which is the
-    thing they just did that broke the NPC.
+    ("npc_taught_yield") is neither, so without ``motif_id`` the crossing this
+    job records is built over a motif somebody has genuinely already crossed --
+    the teacher's own highest-scoring one, and failing that the breaking
+    player's, which is the thing they just did that broke the NPC.
 
-    When neither side has crossed anything there is no honest motif to name, so
-    nothing is enqueued. Skipping is the right failure: a taught skill with an
-    invented provenance is worse than no taught skill, because nothing
-    downstream could tell it was invented.
+    ``motif_id`` is the other source: floor five's bravest carries the motif
+    its rite is invented from on its own floor document (D-BRAVEST, RFC 0008
+    A3), so a bravest's teaching -- talked down or killed -- names that one and
+    skips both tracker lookups.
+
+    When neither side has crossed anything and no document named a motif there
+    is no honest motif to name, so nothing is enqueued. Skipping is the right
+    failure: a taught skill with an invented provenance is worse than no taught
+    skill, because nothing downstream could tell it was invented.
     """
-    teacher_actor = social.actor_from_persona_id(teacher_persona_id)
-    picked = await motif_tracker_service.highest_crossed(session, teacher_actor)
-    if picked is None:
-        picked = await motif_tracker_service.highest_crossed(session, event.actor)
+    if teaching.motif_id is not None:
+        picked: tuple[str, float] | None = (teaching.motif_id, DOCUMENT_MOTIF_SCORE)
+    else:
+        teacher_actor = social.actor_from_persona_id(teaching.teacher_persona_id)
+        picked = await motif_tracker_service.highest_crossed(session, teacher_actor)
+        if picked is None:
+            picked = await motif_tracker_service.highest_crossed(session, teaching.actor)
     if picked is None:
         LOGGER.info(
             "teaching_skipped_no_motif",
             extra={
                 **get_logging_context(),
-                "actor": event.actor,
-                "teacher": teacher_persona_id,
-                "break_state": break_state,
+                "actor": teaching.actor,
+                "teacher": teaching.teacher_persona_id,
+                "break_state": teaching.break_state,
             },
         )
         return None
 
     motif_id, score = picked
     crossing = MotifCrossing(
-        actor=event.actor,
+        actor=teaching.actor,
         motif_id=motif_id,
         score=score,
-        difficulty_tier=max(MIN_BALANCE_TIER, min(event.ctx.telegraph_tier, MAX_DIFFICULTY_TIER)),
-        event_ids=(event.id,),
+        difficulty_tier=max(MIN_BALANCE_TIER, min(teaching.telegraph_tier, MAX_DIFFICULTY_TIER)),
+        event_ids=teaching.event_ids,
     )
     job = InventionJob(
-        actor=event.actor,
+        actor=teaching.actor,
         motif_id=motif_id,
         crossing_json=crossing_to_json(crossing),
         status=JobStatus.QUEUED,
-        teacher_persona_id=teacher_persona_id,
-        teacher_text=teacher_text,
+        teacher_persona_id=teaching.teacher_persona_id,
+        teacher_text=teaching.teacher_text,
     )
     return await _enqueue_and_schedule(session, job)
 
