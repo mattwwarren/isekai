@@ -18,7 +18,11 @@ const DEFAULT_FRAMES := 18000
 const DEFAULT_SEED := 1
 const DEFAULT_FLOORS := 3
 const ROOM_EPSILON_PX := 64.0
-const TRIGGER_EPSILON_PX := 36.0
+## Close enough that the body's 24px box overlaps a trigger's one-tile box
+## (they overlap under 28px apart on each axis). It has to be under a board step
+## (`PlayerActor.TURN_MOVE_STEP_PX`): nothing but the next step carries the body
+## on, so a radius a step wide can park it a whole step short of the trigger.
+const TRIGGER_EPSILON_PX := 24.0
 const AXIS_TIE_PX := 8.0
 const DODGE_LEAD_MS := 180.0
 const MOVE_LEFT_ACTION := "move_left"
@@ -50,7 +54,8 @@ const FLOOR_CLEAR_GRACE_FRAMES := 20
 ## _fight()) can leave the actor short of the target room center in either
 ## place. Bounded so a genuine navigation dead end fails loud instead of
 ## silently spending the test's full frame budget, shared by both call sites
-## via _advance_to_room_or_stall() below.
+## and by _walk_route()'s per-waypoint check (#345) via
+## _advance_to_room_or_stall() below.
 const ROOM_ARRIVAL_STALL_FRAMES := 180
 const STUCK_NAVIGATING := "stuck-navigating"
 const STUCK_RELOCATING := "stuck-relocating"
@@ -452,13 +457,14 @@ func _stairs_up() -> StairsUp:
 	return _arena.floor_state.floor_root.get_node_or_null("StairsUp") as StairsUp
 
 
+## Each waypoint is bounded like a target room (#345): a waypoint the body
+## never reaches fails loud as `stuck-navigating:<waypoint>` instead of
+## spending the run's whole frame budget in place.
 func _walk_route() -> bool:
 	if _route_index >= _route.size():
 		return true
 	var waypoint := String(_route[_route_index])
-	var center: Vector2 = _arena.floor_state.room_centers.get(waypoint, Vector2.ZERO)
-	if not _at_room(waypoint):
-		_drive_to(center)
+	if not _advance_to_room_or_stall(waypoint, STUCK_NAVIGATING):
 		return false
 	_bot_room_id = waypoint
 	if not _path.has("%d:%s" % [_arena.floor_index, waypoint]):
@@ -604,19 +610,8 @@ func _drive_to(destination: Vector2) -> void:
 	if delta.length() <= TRIGGER_EPSILON_PX:
 		_release_movement()
 		return
-	var direction := _step_direction(delta)
-	if _arena != null and _arena.turn_controller.enabled:
-		_arena.turn_controller.request_player_move_step(actor, direction)
-		return
-	_release_movement()
-	if direction.x < 0.0:
-		Input.action_press(MOVE_LEFT_ACTION)
-	elif direction.x > 0.0:
-		Input.action_press(MOVE_RIGHT_ACTION)
-	if direction.y < 0.0:
-		Input.action_press(MOVE_UP_ACTION)
-	elif direction.y > 0.0:
-		Input.action_press(MOVE_DOWN_ACTION)
+	if _arena != null:
+		_arena.turn_controller.request_player_move_step(actor, _step_direction(delta))
 
 
 func _step_direction(delta: Vector2) -> Vector2:
