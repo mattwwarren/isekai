@@ -4,7 +4,14 @@
 # This is the mechanics integration gate: the bot uses the generated room graph,
 # collision-aware movement, real combat verbs, event/level-up choices, stairs,
 # and floor loading. It does not exercise free-form conversation; that surface
-# has its own recorded-oracle API tests.
+# has its own recorded-oracle API tests. The run is turn-based, the only mode
+# the game has (D-TURN).
+#
+# Determinism is part of the gate (D-WALL): with REPLAY=1 every seed is played
+# twice under --fixed-fps and must produce the same signature both times, and
+# the first seed is also played twice with --fixed-fps omitted, so physics
+# steps on real elapsed time. Those two runs must match each other and the
+# fixed-fps signature: a run is a function of its seed, not of the wall clock.
 set -euo pipefail
 
 GAMEPLAY_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,22 +27,27 @@ GAMEPLAY_FIXED_FPS="${FIXED_FPS:-60}"
 GAMEPLAY_SEEDS="${SEEDS:-42 43}"
 GAMEPLAY_REPLAY="${REPLAY:-1}"
 
+# The second argument is the --fixed-fps value; empty omits the flag entirely.
 gameplay_run_once() {
   local gameplay_seed="$1"
+  local gameplay_fixed_fps="$2"
+  local gameplay_fps_args=()
   local gameplay_output
   local gameplay_result
   local gameplay_signature
 
-  echo "gameplay-test: seed=${gameplay_seed} floors=${GAMEPLAY_RUN_FLOORS}"
+  if [ -n "${gameplay_fixed_fps}" ]; then
+    gameplay_fps_args=(--fixed-fps "${gameplay_fixed_fps}")
+  fi
+  echo "gameplay-test: seed=${gameplay_seed} floors=${GAMEPLAY_RUN_FLOORS} fixed-fps=${gameplay_fixed_fps:-omitted}"
   if ! gameplay_output="$(
     cd "${GAMEPLAY_REPO_ROOT}" &&
     "${GAMEPLAY_GODOT}" --headless --path game \
       --max-fps "${GAMEPLAY_MAX_FPS}" \
-      --fixed-fps "${GAMEPLAY_FIXED_FPS}" \
+      "${gameplay_fps_args[@]}" \
       -- \
       --server \
       --port=0 \
-      --realtime \
       --bot=full-run \
       "--bot-frames=${GAMEPLAY_BOT_FRAMES}" \
       "--bot-seed=${GAMEPLAY_BOT_SEED}" \
@@ -108,16 +120,36 @@ PY
 
 GAMEPLAY_LAST_SIGNATURE=""
 read -r -a gameplay_seed_list <<< "${GAMEPLAY_SEEDS}"
+# One seed, not every seed, pays for the unfixed pair: it doubles that seed's
+# runs, and one seed is enough to catch a decision that reads the wall clock.
+gameplay_unfixed_seed="${gameplay_seed_list[0]}"
 for gameplay_seed in "${gameplay_seed_list[@]}"; do
-  gameplay_run_once "${gameplay_seed}"
+  gameplay_run_once "${gameplay_seed}" "${GAMEPLAY_FIXED_FPS}"
   gameplay_first_signature="${GAMEPLAY_LAST_SIGNATURE}"
   if [ "${GAMEPLAY_REPLAY}" = "1" ]; then
-    gameplay_run_once "${gameplay_seed}"
+    gameplay_run_once "${gameplay_seed}" "${GAMEPLAY_FIXED_FPS}"
     if [ "${GAMEPLAY_LAST_SIGNATURE}" != "${gameplay_first_signature}" ]; then
-      echo "gameplay-test: replay diverged for seed ${gameplay_seed}" >&2
+      echo "gameplay-test: replay diverged for seed ${gameplay_seed} at --fixed-fps ${GAMEPLAY_FIXED_FPS}" >&2
       exit 1
     fi
-    echo "gameplay-test: replay matched for seed ${gameplay_seed}"
+    echo "gameplay-test: replay matched for seed ${gameplay_seed} at --fixed-fps ${GAMEPLAY_FIXED_FPS}"
+    if [ "${gameplay_seed}" = "${gameplay_unfixed_seed}" ]; then
+      gameplay_run_once "${gameplay_seed}" ""
+      gameplay_unfixed_signature="${GAMEPLAY_LAST_SIGNATURE}"
+      gameplay_run_once "${gameplay_seed}" ""
+      if [ "${GAMEPLAY_LAST_SIGNATURE}" != "${gameplay_unfixed_signature}" ]; then
+        echo "gameplay-test: replay diverged for seed ${gameplay_seed} without --fixed-fps" >&2
+        exit 1
+      fi
+      echo "gameplay-test: replay matched for seed ${gameplay_seed} without --fixed-fps"
+      if [ "${gameplay_unfixed_signature}" != "${gameplay_first_signature}" ]; then
+        echo "gameplay-test: seed ${gameplay_seed} played differently with and without --fixed-fps" >&2
+        echo "  fixed:   ${gameplay_first_signature}" >&2
+        echo "  omitted: ${gameplay_unfixed_signature}" >&2
+        exit 1
+      fi
+      echo "gameplay-test: seed ${gameplay_seed} matched with and without --fixed-fps"
+    fi
   fi
 done
 
