@@ -164,15 +164,39 @@ func _at_drain_floor() -> bool:
 ## The only entry point a peer can reach. `call_local` so the listen server's
 ## own player takes the same path as a remote one.
 @rpc("any_peer", "call_local", "reliable")
-func request_verb(verb: String, aim: Dictionary) -> void:
+func request_verb(verb: String, aim: Dictionary, dodge_prediction_id: int = 0) -> void:
 	if not is_multiplayer_authority():
 		return
+	var sender_id := multiplayer.get_remote_sender_id()
 	var arena := Arena.containing(_actor)
 	if _actor is PlayerActor and arena != null:
 		arena.turn_controller._begin_or_join_battle(_actor as PlayerActor)
 		if not arena.turn_controller.can_player_act(_actor as PlayerActor):
+			_acknowledge_dodge(verb, dodge_prediction_id, false, sender_id)
 			return
-	resolve(verb, aim)
+	var event := resolve(verb, aim)
+	_acknowledge_dodge(
+		verb,
+		dodge_prediction_id,
+		not event.is_empty() and event.get("outcome") == "success",
+		sender_id
+	)
+
+
+func _acknowledge_dodge(verb: String, prediction_id: int, accepted: bool, sender_id: int) -> void:
+	if verb != "dodge":
+		return
+	if sender_id <= 0 or sender_id == multiplayer.get_unique_id():
+		if _actor is PlayerActor:
+			(_actor as PlayerActor).acknowledge_dodge_prediction(prediction_id, accepted)
+		return
+	_dodge_request_result.rpc_id(sender_id, prediction_id, accepted)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _dodge_request_result(prediction_id: int, accepted: bool) -> void:
+	if _actor is PlayerActor:
+		(_actor as PlayerActor).acknowledge_dodge_prediction(prediction_id, accepted)
 
 
 ## What a backlash does to a press, applied at the two entry points a press can

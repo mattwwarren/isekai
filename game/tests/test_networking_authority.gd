@@ -681,6 +681,26 @@ func test_a_costed_verb_replicates_mana_to_the_client() -> void:
 	)
 
 
+## A locally predicted dodge must be reversible even when the authority refuses
+## it before changing its server-owned `dodging` field (D-AUTH).
+func test_a_refused_remote_dodge_rolls_back_local_prediction() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
+	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
+
+	var server_actor := _net.server_arena.actor_for_peer(peer_id) as PlayerActor
+	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
+	server_actor.cooldowns["dodge"] = server_actor.turn_count + 1
+	var prediction_id := client_actor._predict_dodge()
+	assert_bool(client_actor.dodging).is_true()
+	client_actor.verb_controller.request_verb.rpc_id(1, "dodge", {}, prediction_id)
+
+	await _net.pump_until(func() -> bool: return not client_actor.dodging)
+	assert_bool(client_actor.dodging).is_false()
+
+
 ## B4 adds a second replicated pool and a replicated backlash beside the first,
 ## and a `NodePath` that points at nothing resolves to nothing rather than to an
 ## error — so a mistyped entry in the three actor scenes would fail silently, the
