@@ -7,8 +7,7 @@ extends Actor
 ## synchronizer.
 
 const RECONCILE_EPSILON := 24.0
-## One board-sized step makes movement a legible decision in the turn-based
-## playground. Realtime launches keep the existing acceleration/friction path.
+## One board-sized step makes every player move a legible decision (D-TURN).
 const TURN_MOVE_STEP_PX := 32.0
 ## Whose square this is has to be legible at a glance, so the player's fill is
 ## an identity rather than a disposition reading like every other body's.
@@ -139,7 +138,6 @@ func _physics_process(_delta: float) -> void:
 		# body and its predicted copy still until a real floor owns the position.
 		_predicted_position = position
 		return
-	var turn_based_mode := arena != null and arena.turn_controller.enabled
 	# D-SOCIAL: for the break's duration the body is the break's, not the
 	# player's, so no key and no panel reaches it. Gated on the replicated state
 	# alone — the deadline is the authority's to judge (`is_will_broken`), and
@@ -148,23 +146,17 @@ func _physics_process(_delta: float) -> void:
 		_tick_break_state()
 		_predicted_position = position
 		return
-	var turn_based_combat := turn_based_mode and arena.turn_controller.is_combat_for(self)
-	var touch_controls := _touch_controls()
-	var touch_enabled := touch_controls != null
+	# Every decision goes through the arena's turn resolver (D-TURN, D-INPUT), so
+	# a body outside one reads no input at all. Its movement component is left to
+	# whatever drives it directly, which outside an arena is only a test fixture.
+	if arena == null:
+		_predicted_position = position
+		return
+	var turn_based_combat := arena.turn_controller.is_combat_for(self)
+	var touch_enabled := _touch_controls() != null
 	if turn_based_combat:
 		arena.turn_controller._begin_or_join_battle(self)
-	if turn_based_mode:
-		_poll_turn_based(arena, turn_based_combat, touch_enabled)
-		return
-	_turn_move_held = false
-	social_aim.menu_open = social_aim.is_menu_held()
-	var direction := Vector2.ZERO if social_aim.menu_open else _movement_input()
-	movement_component.input_direction = direction
-	if not direction.is_zero_approx():
-		facing_direction = direction.normalized()
-	_update_touch_facing()
-	_poll_verbs()
-	_predicted_position = position
+	_poll_turn_based(arena, turn_based_combat, touch_enabled)
 
 
 ## The owning peer's input while the turn clock is on: nothing off this body's
@@ -553,11 +545,11 @@ func _hold_still_and_pass_broken_turn() -> void:
 	_pass_broken_turn()
 
 
-## One move toward (or, fleeing, away from) `target`. Real time walks the way a
-## square does; turn-based play takes one board step through the same request a
-## movement key makes (D-INPUT), and only on this body's own turn (D-TURN).
+## One move toward (or, fleeing, away from) `target`: one board step through
+## the same request a movement key makes (D-INPUT), and only on this body's own
+## turn (D-TURN). A body outside an arena has no turn to take and holds still.
 ##
-## Turn-based play shares `_turn_move_held` with `_poll_turn_move`'s own edge
+## The step shares `_turn_move_held` with `_poll_turn_move`'s own edge
 ## latch: a step fires once, then holds until it stops being this player's
 ## turn. Out of combat `is_player_turn` never goes false on its own, so a break
 ## there takes exactly one step and holds for the rest of the break — the
@@ -569,12 +561,8 @@ func _break_step_toward_or_away(target: Actor, flee: bool) -> void:
 		_hold_still_and_pass_broken_turn()
 		return
 	var arena := Arena.containing(self)
-	var turn_based_mode := arena != null and arena.turn_controller.enabled
-	if not turn_based_mode:
-		if flee:
-			_flee_from(target)
-		else:
-			_approach(target)
+	if arena == null:
+		_hold_still_and_pass_broken_turn()
 		return
 	movement_component.input_direction = Vector2.ZERO
 	movement_component.hard_stop()

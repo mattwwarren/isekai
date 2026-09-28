@@ -181,8 +181,6 @@ static func parse_launch_mode(
 			parsed["floor"] = int(arg.trim_prefix("--floor="))
 		elif arg == "--turn-based":
 			parsed["turn_based"] = true
-		elif arg == "--realtime":
-			parsed["turn_based"] = false
 		elif arg == "--touch":
 			parsed["touch"] = true
 		elif arg == "--skip-intro":
