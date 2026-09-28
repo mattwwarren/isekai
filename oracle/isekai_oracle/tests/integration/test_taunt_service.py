@@ -177,6 +177,36 @@ class TestScheduleTauntForDeath:
         assert await _job_count(session, owner) == 2
 
     @pytest.mark.asyncio
+    async def test_a_replayed_returned_frame_does_not_rearm_a_new_taunt(
+        self, session: AsyncSession, world: str, owner: str, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        serve_persona(taunt_service, persona_response(LINE))
+
+        first = await taunt_service.schedule_taunt_for_death(session, world, _killed_by(owner))
+        await taunt_service.drain_jobs()
+        assert first is not None
+
+        replay_key = "returned-replay-for-test"
+        await taunt_service.rearm_taunt(
+            session,
+            owner,
+            source_frame_type="returned",
+            source_frame_identity=replay_key,
+        )
+        second = await taunt_service.schedule_taunt_for_death(session, world, _killed_by(owner))
+        await taunt_service.drain_jobs()
+        assert second is not None
+
+        await taunt_service.rearm_taunt(
+            session,
+            owner,
+            source_frame_type="returned",
+            source_frame_identity=replay_key,
+        )
+
+        assert (await _reload(session, second)).rearmed_at is None
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("dying", ["npc:persona:5:0", "player:2", "enemy:husk:5:1"])
     async def test_anybody_but_the_bravest_falling_enqueues_none(
         self, session: AsyncSession, world: str, owner: str, dying: str

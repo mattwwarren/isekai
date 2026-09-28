@@ -47,7 +47,7 @@ from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.models.taunt_job import TauntJob
-from isekai_oracle.services import backfill_service, job_runner, link_service
+from isekai_oracle.services import backfill_service, credit_service, job_runner, link_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -137,6 +137,20 @@ async def rearm_taunt(
     any body that holds no unarmed taunt -- the bravest itself, a persona, a
     player who never bested anybody.
     """
+    if source_frame_type == "returned" and source_frame_identity is not None:
+        claimed = await credit_service._claim_events(session, {source_frame_identity})
+        if not claimed[source_frame_identity]:
+            await session.rollback()
+            LOGGER.info(
+                "taunt_rearm_replayed",
+                extra={
+                    **get_logging_context(),
+                    "actor": actor,
+                    "replay_key": source_frame_identity,
+                },
+            )
+            return
+
     jobs = (
         (
             await session.execute(
