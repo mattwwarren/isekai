@@ -28,7 +28,7 @@ from sqlmodel import col
 from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
-from isekai_oracle.contract.common import ATTRIBUTES, Verb
+from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
@@ -40,17 +40,27 @@ from isekai_oracle.invention import service
 from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.services import backfill_service, credit_service, link_service, offer_service, stream_service
+from isekai_oracle.services import (
+    backfill_service,
+    credit_service,
+    link_service,
+    offer_service,
+    stream_service,
+    taunt_service,
+)
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import StubClient, verdict
 from isekai_oracle.tests.helpers.logs import logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire, _seed_vitals, _vital
+from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire, _seed_vitals, _vital, persona_response
+from isekai_oracle.tests.integration.test_taunt_service import BRAVEST_ACTOR, TAUNT_FLOOR, floor_with_bravest
+from isekai_oracle.tests.integration.test_taunt_service import LINE as TAUNT_LINE
 
 
 class LinkSocket(AsgiConnection):
@@ -1801,3 +1811,168 @@ class TestVerbModifierDelivery:
             reply = await socket.receive_json()
 
         assert reply["type"] == "hello"
+
+
+def _bravest_death_frame(seq: int, killer: str, floor: int = TAUNT_FLOOR) -> dict[str, Any]:
+    payload = {"actor": BRAVEST_ACTOR, "floor": floor, "killer": killer, "t_ms": 9000}
+    return {"type": "death", "seq": seq, "payload": payload}
+
+
+def _bravest_besting_frame(seq: int, actor: str, state: SocialBreakState) -> dict[str, Any]:
+    event = make_event(
+        actor=actor,
+        target=BRAVEST_ACTOR,
+        verb=Verb.PERSUADE,
+        ctx=make_ctx(floor=TAUNT_FLOOR, social_break=state),
+    )
+    return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
+
+
+def _returned_frame(seq: int, actor: str, **optional: str) -> dict[str, Any]:
+    return {"type": "returned", "seq": seq, "payload": {"actor": actor, "deepest_floor": 7, **optional}}
+
+
+async def _taunt_jobs(session: AsyncSession, actor: str) -> list[TauntJob]:
+    session.expire_all()
+    result = await session.execute(select(TauntJob).where(col(TauntJob.actor) == actor))
+    return list(result.scalars().all())
+
+
+class TestTauntFrames:
+    """D-TAUNT over the link: both bestings schedule, death and returned re-arm, refresh pushes once."""
+
+    @pytest.fixture(autouse=True)
+    def stub_taunts(self, serve_persona: Callable[..., StubClient]) -> None:
+        """Every job these frames schedule is answered by a stub, never the recorded client's retries."""
+        serve_persona(taunt_service, persona_response(TAUNT_LINE))
+
+    async def test_a_bravest_death_on_five_schedules_a_taunt_for_its_killer(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_bravest_death_frame(1, actor))
+            assert (await socket.receive_json())["type"] == "ack"
+        await taunt_service.drain_jobs()
+
+        jobs = await _taunt_jobs(session, actor)
+        assert [(job.bravest_actor, job.floor) for job in jobs] == [(BRAVEST_ACTOR, TAUNT_FLOOR)]
+
+    async def test_a_bravest_death_on_fifteen_schedules_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_bravest_death_frame(1, actor, floor=15))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert await _taunt_jobs(session, actor) == []
+
+    async def test_talking_the_bravest_down_schedules_a_taunt_for_the_speaker(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_bravest_besting_frame(1, actor, SocialBreakState.YIELD))
+            assert (await socket.receive_json())["type"] == "ack"
+        await taunt_service.drain_jobs()
+
+        assert [job.bravest_actor for job in await _taunt_jobs(session, actor)] == [BRAVEST_ACTOR]
+
+    async def test_a_bravest_that_fled_schedules_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_bravest_besting_frame(1, actor, SocialBreakState.FLEE))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert await _taunt_jobs(session, actor) == []
+
+    async def test_a_returned_frame_rearms_acks_and_logs_the_return(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_bravest_death_frame(1, actor))
+            assert (await socket.receive_json())["type"] == "ack"
+            await taunt_service.drain_jobs()
+            with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
+                await socket.send(_returned_frame(2, actor, epoch="epoch-1"))
+                reply = await socket.receive_json()
+
+        assert reply == {"type": "ack", "seq": reply["seq"], "payload": {"seq": 2}}
+        assert [job.rearmed_at is not None for job in await _taunt_jobs(session, actor)] == [True]
+        records = [record for record in caplog.records if record.message == "link_returned_reported"]
+        assert len(records) == 1
+        assert logged_text(records[0], "actor") == actor
+        assert logged_number(records[0], "deepest_floor") == 7
+        assert logged_text(records[0], "epoch") == "epoch-1"
+
+    async def test_a_returned_frame_without_an_epoch_omits_it_from_the_log(
+        self, open_link: Callable[..., LinkSocket], actor: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
+                await socket.send(_returned_frame(1, actor))
+                assert (await socket.receive_json())["type"] == "ack"
+
+        records = [record for record in caplog.records if record.message == "link_returned_reported"]
+        assert len(records) == 1
+        assert "epoch" not in records[0].__dict__
+
+    async def test_the_owners_own_death_rearms_its_taunt(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_bravest_death_frame(1, actor))
+            assert (await socket.receive_json())["type"] == "ack"
+            await taunt_service.drain_jobs()
+            await socket.send(
+                {"type": "death", "seq": 2, "payload": {"actor": actor, "floor": 6, "killer": "x", "t_ms": 1}}
+            )
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert [job.rearmed_at is not None for job in await _taunt_jobs(session, actor)] == [True]
+
+    async def test_a_stored_taunt_is_pushed_once_and_resent_only_by_hello(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_bravest_death_frame(1, actor))
+            assert (await socket.receive_json())["type"] == "ack"
+            await taunt_service.drain_jobs()
+
+            await socket.send(_event_frame(2, actor))
+            assert (await socket.receive_json())["type"] == "ack"
+            pushed = await socket.receive_json()
+
+            await socket.send(_event_frame(3, actor, t_ms=1000))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_hello_frame(4))
+            unnamed_hello = await socket.receive_json()
+
+            await socket.send(_hello_frame(5, actors=[actor]))
+            named_hello = await socket.receive_json()
+
+        assert pushed["type"] == "refresh"
+        assert set(pushed["payload"]) == {"floor", "taunts"}
+        assert [taunt["actor"] for taunt in pushed["payload"]["taunts"]] == [actor]
+        assert pushed["payload"]["taunts"][0]["text"] == TAUNT_LINE
+        # Nothing between the second ack and the hello reply: the push was not repeated.
+        assert unnamed_hello["type"] == "hello"
+        assert "taunts" not in unnamed_hello["payload"]
+        assert named_hello["type"] == "hello"
+        assert named_hello["payload"]["taunts"] == pushed["payload"]["taunts"]
