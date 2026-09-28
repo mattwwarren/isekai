@@ -114,6 +114,26 @@ The severe end is deliberate and symmetric. A large enough gap means the
 outclassed side does not act. Against the player that is the boss they were
 warned about; for the player it is the thing that makes a built body feel built.
 
+**Open, for the operator (2026-09-27).** RFC 0009 put turn frequency on one
+clock (D-CLOCK): a body acts every `BASE_INTERVAL_TICKS / speed` ticks, so
+D-TEMPO now only has to choose each body's `speed` from the gap. How steep that
+curve is has not been stated:
+
+1. **Where "does not act" begins.** At a speed ratio of k, the faster side makes
+   k decisions for each of the slower side's. Which gap gives the ratio at which
+   the outclassed side has, in play, no answer?
+2. **Whether the faster side's decisions per beat are capped.** Cooldowns count
+   the body's own turns (D-COOLDOWN), so a faster body also gets its verbs back
+   faster: the ratio multiplies strikes as well as decisions. A body built far
+   enough past a room clears it before the room moves. That is the severe end
+   above, working as described, unless a cap or a diminishing curve is wanted.
+3. **Whether a group gets a response.** Hostiles of one archetype and speed band
+   act as one clock entry (D-GROUP). Against a much faster body, does a group
+   ever act before it is gone, and should it?
+
+The clock floors an interval at one tick (#434), which keeps the arithmetic
+finite at any speed but settles none of the three.
+
 ### Epic IV — The descent gate
 
 The stairs down state the floor below as a ratio to the player's own pool, and
