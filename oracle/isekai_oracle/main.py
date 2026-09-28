@@ -52,6 +52,7 @@ from isekai_oracle.core.logging import LoggingMiddleware
 from isekai_oracle.core.metrics import metrics_app
 from isekai_oracle.core.pagination import configure_pagination
 from isekai_oracle.db.session import PoolConfig, create_db_engine, create_session_maker
+from isekai_oracle.floors.service import FloorMigrationRequiredError
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
@@ -300,6 +301,22 @@ app.add_middleware(LoggingMiddleware)
 
 # Global Exception Handlers
 # These provide consistent error responses across the entire API
+
+
+@app.exception_handler(FloorMigrationRequiredError)
+async def floor_migration_required_exception_handler(
+    request: Request,  # noqa: ARG001 - Required by FastAPI signature
+    exc: FloorMigrationRequiredError,
+) -> JSONResponse:
+    """Tell every API boundary that an operator migration is required first."""
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "status_code": status.HTTP_503_SERVICE_UNAVAILABLE,
+            "error_code": "FLOOR_MIGRATION_REQUIRED",
+            "message": str(exc),
+        },
+    )
 
 
 @app.exception_handler(RequestValidationError)

@@ -51,9 +51,9 @@
       "type": "string",
       "minLength": 1
     },
-    "respawn_after_s": {
-      "description": "Seconds a cleared floor waits before its hostiles stand again (D-ASCENT). A floor field rather than a constant, so the pressure to keep descending can change with depth.",
-      "type": "number",
+    "respawn_after_ticks": {
+      "description": "Ticks a cleared floor waits before its hostiles stand again (D-ASCENT). A floor field rather than a constant, so the pressure to keep descending can change with depth.",
+      "type": "integer",
       "minimum": 0
     },
     "events": {
@@ -75,7 +75,7 @@
     "checkpoint",
     "heal_on_kill",
     "stairs_room",
-    "respawn_after_s"
+    "respawn_after_ticks"
   ],
   "additionalProperties": false,
   "$defs": {

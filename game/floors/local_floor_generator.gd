@@ -44,9 +44,10 @@ const HEAL_ON_KILL_FODDER := 1.0
 const HEAL_ON_KILL_DEEP := 0.5
 const HEAL_ON_KILL_BOSS := 0.25
 
-## How long a cleared floor stays cleared (D-ASCENT). Flat for now; B5 brings
-## the curve that shortens it with depth.
-const RESPAWN_AFTER_S := 300.0
+## How long a cleared floor stays cleared, in clock ticks (D-ASCENT): the shipped
+## 300 s at one tick per nominal millisecond. Flat for now; B5 brings the curve
+## that shortens it with depth.
+const RESPAWN_AFTER_TICKS := 300_000
 
 const HOSTILE_ARCHETYPES := [
 	"husk",
@@ -258,7 +259,7 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 		"checkpoint": checkpoint_room,
 		"heal_on_kill": heal_on_kill(floor),
 		"stairs_room": stairs_room,
-		"respawn_after_s": RESPAWN_AFTER_S,
+		ContractLoader.FLOOR_RESPAWN_AFTER_TICKS: RESPAWN_AFTER_TICKS,
 		"events": event_result,
 	}
 	# Off the cadence the key is absent rather than empty: a floor without a

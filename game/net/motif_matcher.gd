@@ -10,7 +10,7 @@ extends RefCounted
 ## See docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions.
 ##
 ## Every window arrives newest-last and already trimmed to the motif's
-## `window_ms`, the shape the Python documents. Matching is anchored on
+## `window_ticks`, the shape the Python documents. Matching is anchored on
 ## `window[-1]` and walks backwards, so each step binds to the most recent
 ## qualifying occurrence and one stream can never credit two overlapping hits
 ## that share a step.

@@ -63,14 +63,14 @@ func try_meditate(player: PlayerActor) -> bool:
 	var exhaustion_before := player.exhaustion_component.percent()
 	player.exhaustion_component.clear_to_depth(BASE_DEPTH + player.calm_bonus)
 	var exhaustion_after := player.exhaustion_component.percent()
-	player.last_rest_at_ms = Time.get_ticks_msec()
+	player.last_rest_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	(
 		EventSink
 		. submit_meditate(
 			{
 				"actor": player.actor_id,
 				"floor": arena.floor_index,
-				"t_ms": Time.get_ticks_msec(),
+				"t_ms": arena.now_tick(),
 				# Read around the clear rather than assumed from it, so the
 				# frame stays true whatever depth the clear goes to (RFC 0006 A3).
 				"exhaustion_cleared": exhaustion_before - exhaustion_after,

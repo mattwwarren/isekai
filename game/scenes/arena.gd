@@ -77,6 +77,19 @@ static func floor_index_of(node: Node) -> int:
 	return 0 if arena == null else arena.floor_index
 
 
+## "Now" on the run clock for a node, or 0 for any node outside an `Arena` —
+## the same bare-fixture fallback as `floor_index_of`. Every gameplay deadline
+## is stamped and read against this, never the wall clock (D-WALL).
+static func now_tick_of(node: Node) -> int:
+	var arena := containing(node)
+	return 0 if arena == null else arena.now_tick()
+
+
+## The run clock's current tick (D-CLOCK): authority-owned and never reset.
+func now_tick() -> int:
+	return turn_controller.current_tick
+
+
 func _ready() -> void:
 	floor_loader.floor_loaded.connect(build_floor)
 	floor_loader.refresh_loaded.connect(apply_refresh)
@@ -103,6 +116,7 @@ func _physics_process(_delta: float) -> void:
 		# Polled against a deadline rather than awaited on a `Timer`, the same shape
 		# `HitStop` uses: a per-frame comparison is already exact, and it is the only
 		# version a suite can test by back-dating the deadline.
+		# wall-clock: presentation — the death beat's pacing, not a decision
 		if game_over._death_armed and Time.get_ticks_msec() >= game_over.death_deadline_ms:
 			game_over.respawn_after_death()
 	# The authority decides when a body dies, but each peer owns its own drawing
@@ -118,7 +132,12 @@ func _physics_process(_delta: float) -> void:
 ## its death (D-DOWNED's default; only a player is offered the panel). Players
 ## are never swept: a downed player answers from the downed panel, and falls
 ## through only when its ceiling can no longer cover any option.
-func on_turn_consumed() -> void:
+##
+## `deciding_body` is the walker of an out-of-fight step, whose decision spends
+## its interval on the run clock here (D-CLOCK). A fight's own decisions pass
+## nothing: `TurnBasedCombat` already advanced the clock for them, and a second
+## advance would spend the turn twice.
+func on_turn_consumed(deciding_body: Actor = null) -> void:
 	if not is_multiplayer_authority():
 		return
 	turn_index += 1
@@ -129,6 +148,8 @@ func on_turn_consumed() -> void:
 		if actor.is_downed and actor.downed_at_turn < turn_index:
 			actor.is_downed = false
 			actor._on_death()
+	if deciding_body != null:
+		turn_controller.advance_out_of_fight(deciding_body)
 
 
 ## "Every hostile dead or non-hostile" (D-SOCIAL) — which is what makes the

@@ -53,8 +53,8 @@ func test_a_parry_staggers_the_attacker() -> void:
 	var stagger_ms := _player.verb_controller.verb_params.parry_stagger_ms
 	(
 		assert_int(_enemy.stagger_remaining_ms())
-		. override_failure_message("a parry should stagger the attacker for %dms" % stagger_ms)
-		. is_between(stagger_ms - 50, stagger_ms)
+		. override_failure_message("a parry should stagger the attacker for %d ticks" % stagger_ms)
+		. is_equal(stagger_ms)
 	)
 
 

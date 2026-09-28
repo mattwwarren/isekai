@@ -697,7 +697,7 @@ func _submit_turn_action(action: String) -> void:
 		return
 	if action == "dodge":
 		player.open_iframes(player.verb_controller.modified_spec("dodge").window_ms)
-		player.last_dodge_at_ms = Time.get_ticks_msec()
+		player.last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	_social_menu_open = false
 	_set_turn_feedback(String(BUTTON_LABELS.get(action, action)).to_upper())
 	player.request_battle_action(action)
@@ -753,6 +753,7 @@ func _press_turn_move(action: String) -> void:
 
 func _set_turn_feedback(text: String) -> void:
 	_turn_feedback = text
+	# wall-clock: presentation
 	_turn_feedback_until_ms = Time.get_ticks_msec() + 1400 if not text.is_empty() else 0
 
 
@@ -904,7 +905,7 @@ func _draw_turn_status(font: Font) -> void:
 		var arena := Arena.containing(player)
 		var pending := 0 if arena == null else arena.turn_controller.pending_attack_count(player)
 		status = "YOUR TURN  •  ANSWER THE TELL" if pending > 0 else "YOUR TURN  •  MOVE OR ACT"
-	if Time.get_ticks_msec() < _turn_feedback_until_ms:
+	if Time.get_ticks_msec() < _turn_feedback_until_ms:  # wall-clock: presentation
 		status += "  •  " + _turn_feedback
 	var text_size := font.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE)
 	var rect := Rect2(

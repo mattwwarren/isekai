@@ -17,6 +17,13 @@ const FOLLOW_STATE := "follow"
 
 ## Soothe buys goodwill rather than spending will, at this much per success.
 @export var soothe_disposition_gain: float = 0.15
+## The four break durations below and `observed_by_ttl_ms` are counts of clock
+## ticks (D-WALL), not wall milliseconds: `Actor` stamps and reads every one of
+## them against `Arena.now_tick_of()`. The `_ms` names and values are kept, not
+## rescaled — one tick is one nominal millisecond at speed 1.0
+## (`TimelineClock.BASE_INTERVAL_TICKS`, 700 per action) — so they read as about
+## 43 (yield), 17 (flee/extract), 21 (betray), 86 (follow) and 29 (observed)
+## actions; none lands on a whole one, and none needs to.
 @export var yield_duration_ms: int = 30000
 ## Extract runs for the same span as flee — it is the same exit, taken by a
 ## square that had something to give up on the way out.
@@ -52,8 +59,8 @@ static func is_standing_break_state(state: String) -> bool:
 
 
 ## The standing duration for a break state, looked up rather than read off
-## `Actor.will_break_until_ms` — that field is a deadline in the *writing*
-## process's own clock, meaningless compared against any other process's
+## `Actor.will_break_until_ms` — that field is a deadline on the run clock, which
+## only the authority advances, so no other process can read it as a countdown
 ## (`Actor.is_will_broken()`). `BreakMarker` and `TeachPrompt` each keep their
 ## own local deadline instead, seeded from this lookup on the state's rising
 ## edge. Scoped to yield and follow: flee, extract and betray never reach here

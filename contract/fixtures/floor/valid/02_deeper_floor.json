@@ -72,5 +72,5 @@
   "checkpoint": "room:3",
   "heal_on_kill": 1.0,
   "stairs_room": "room:5",
-  "respawn_after_s": 300
+  "respawn_after_ticks": 300000
 }

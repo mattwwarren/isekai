@@ -17,7 +17,9 @@ from pydantic import ValidationError
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from isekai_oracle.core.config import ConfigurationError
+from isekai_oracle.floors.service import FloorMigrationRequiredError
 from isekai_oracle.main import (
+    floor_migration_required_exception_handler,
     generic_exception_handler,
     lifespan,
     pydantic_validation_exception_handler,
@@ -52,6 +54,20 @@ class TestValidationExceptionHandler:
         body = bytes(response.body).decode()
         assert "VALIDATION_ERROR" in body
         assert "Request validation failed" in body
+
+
+class TestFloorMigrationRequiredExceptionHandler:
+    @pytest.mark.asyncio
+    async def test_returns_503_with_migration_message(self) -> None:
+        mock_request = MagicMock()
+        exc = FloorMigrationRequiredError("world-1", 3)
+
+        response = await floor_migration_required_exception_handler(mock_request, exc)
+
+        assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        body = bytes(response.body).decode()
+        assert "FLOOR_MIGRATION_REQUIRED" in body
+        assert "world-1" in body
 
 
 class TestPydanticValidationExceptionHandler:

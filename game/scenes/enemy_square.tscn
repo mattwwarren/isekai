@@ -118,15 +118,12 @@ properties/33/replication_mode = 1
 properties/34/path = NodePath(".:active_backlash_until_turn")
 properties/34/spawn = true
 properties/34/replication_mode = 1
-properties/35/path = NodePath(".:active_backlash_until_ms")
+properties/35/path = NodePath(".:is_downed")
 properties/35/spawn = true
 properties/35/replication_mode = 1
-properties/36/path = NodePath(".:is_downed")
+properties/36/path = NodePath(".:persona_name")
 properties/36/spawn = true
 properties/36/replication_mode = 1
-properties/37/path = NodePath(".:persona_name")
-properties/37/spawn = true
-properties/37/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")

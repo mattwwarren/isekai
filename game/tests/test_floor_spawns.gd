@@ -243,7 +243,7 @@ func test_the_local_generator_emits_the_toughness_and_heal_fields_the_contract_r
 		assert_float(float(doc["heal_on_kill"])).is_equal_approx(
 			LocalFloorGenerator.heal_on_kill(floor), 0.001
 		)
-		assert_float(float(doc["respawn_after_s"])).is_equal_approx(300.0, 0.001)
+		assert_int(int(doc["respawn_after_ticks"])).is_equal(300_000)
 
 
 ## D-FODDER: flat and untelegraphed through floor four, ramping to the first

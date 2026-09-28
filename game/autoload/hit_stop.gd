@@ -36,7 +36,7 @@ var _armed := false
 ## `Engine.time_scale`, so a per-frame deadline check is already exact, and it
 ## is the only version a suite can test by back-dating `until_ms`.
 func _process(_delta: float) -> void:
-	if _armed and Time.get_ticks_msec() >= until_ms:
+	if _armed and Time.get_ticks_msec() >= until_ms:  # wall-clock: presentation
 		_restore()
 
 
@@ -46,7 +46,7 @@ func trigger(duration_ms: int) -> void:
 	if is_headless_server():
 		return
 	last_duration_ms = duration_ms
-	until_ms = maxi(until_ms, Time.get_ticks_msec() + duration_ms)
+	until_ms = maxi(until_ms, Time.get_ticks_msec() + duration_ms)  # wall-clock: presentation
 	if _armed:
 		return
 	_armed = true

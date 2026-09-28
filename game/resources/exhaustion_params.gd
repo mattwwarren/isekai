@@ -56,8 +56,3 @@ extends Resource
 ## into a canned backlash — never both. Tune at hardening.
 @export var dark_energy_power_multiplier: float = 1.5
 @export var dark_energy_backfire_chance: float = 0.25
-
-## A backlash's `duration_turns` is turns in turn-based play and "the equivalent
-## seconds" in real time (D-BACKLASH); `contract/schema/backlash.json` leaves
-## that mapping to the game, so this is the conversion. Tune at hardening.
-@export var real_time_seconds_per_turn: float = 3.0

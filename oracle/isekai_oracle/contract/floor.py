@@ -18,6 +18,7 @@ from isekai_oracle.contract.rumor import Rumor
 PERSONA_NAME_MAX_LEN = 40
 PERSONA_TEXT_MAX_LEN = 400
 EDGE_LEN = 2
+RESPAWN_AFTER_TICKS_FIELD = "respawn_after_ticks"
 
 Edge = Annotated[list[NonEmptyStr], Field(min_length=EDGE_LEN, max_length=EDGE_LEN)]
 
@@ -142,8 +143,8 @@ class Floor(ContractModel):
     checkpoint: NonEmptyStr
     heal_on_kill: Annotated[float, Field(ge=0, le=1)]
     stairs_room: NonEmptyStr
-    respawn_after_s: Annotated[float, Field(ge=0)]
-    """Seconds a cleared floor waits before its hostiles stand again (D-ASCENT)."""
+    respawn_after_ticks: Annotated[int, Field(ge=0)]
+    """Ticks a cleared floor waits before its hostiles stand again (D-ASCENT)."""
     events: list[FloorEvent] = Field(default_factory=list)
 
     @field_validator("boss", mode="before")
