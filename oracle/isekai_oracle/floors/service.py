@@ -44,6 +44,13 @@ LEGACY_RESPAWN_AFTER_S = "respawn_after_s"
 FLOOR_MIGRATION_RESOURCE = "floor_record_migration"
 
 
+class FloorMigrationRequiredError(RuntimeError):
+    """A stored floor must be migrated before the strict contract read can serve it."""
+
+    def __init__(self, world: str, floor: int) -> None:
+        super().__init__(f"floor {floor} in world {world} requires the explicit floor migration before it can be read")
+
+
 @cache
 def default_persona_source() -> PersonaSource:
     """The only source A7 ships. Cached so the fixture is read once, not per floor."""
@@ -349,11 +356,45 @@ def _legacy_respawn_after_ticks(document: dict[str, Any]) -> int:
 
 
 async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:
-    """Return the stored document without performing migrations or writes."""
+    """Return only a migrated document; operators must migrate legacy rows first."""
     record = await _read_record(session, world, floor)
     if record is None:
         return None
+    try:
+        _, changed, _ = _fill_missing_fields(record.document, record.seed, floor)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise FloorMigrationRequiredError(world, floor) from exc
+    if changed:
+        raise FloorMigrationRequiredError(world, floor)
     return _cached(record, record.seed)
+
+
+async def migrate_all_floor_documents(
+    session: AsyncSession,
+    *,
+    dry_run: bool = False,
+    initiator: str = "operator",
+    reason: str = "RFC 0009 B3 floor document migration",
+) -> list[dict[str, Any]]:
+    """Migrate every stored floor, in stable order, for the deployment rollout.
+
+    The command intentionally snapshots the row keys first: each individual
+    migration retains the audited transaction and lock semantics of
+    ``migrate_floor_document`` while a concurrent floor insert is left for a
+    later invocation.
+    """
+    result = await session.execute(
+        select(FloorRecord.world, FloorRecord.floor).order_by(FloorRecord.world, FloorRecord.floor)
+    )
+    rows = result.all()
+    migrated: list[dict[str, Any]] = []
+    for world, floor in rows:
+        entry = await migrate_floor_document(
+            session, str(world), int(floor), dry_run=dry_run, initiator=initiator, reason=reason
+        )
+        if entry is not None:
+            migrated.append(entry)
+    return migrated
 
 
 async def migrate_floor_document(  # noqa: PLR0913

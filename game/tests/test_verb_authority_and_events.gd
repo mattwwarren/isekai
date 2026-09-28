@@ -46,13 +46,16 @@ func test_an_authority_request_resolves() -> void:
 	assert_str(EventSink.events()[0]["verb"]).is_equal("dodge")
 
 
-func test_equivalent_event_runs_have_identical_ids() -> void:
+func test_event_ids_are_retryable_within_a_run_but_change_between_runs() -> void:
 	var first: Dictionary = _player.verb_controller._event("observe", "success", null, {}, [])
 	var equivalent: PlayerActor = auto_free(TestSupport.make_player(_player.actor_id))
-	add_child(equivalent)
+	_arena.actors.add_child(equivalent, true)
 	var second: Dictionary = equivalent.verb_controller._event("observe", "success", null, {}, [])
 
 	assert_str(first["id"]).is_equal(second["id"])
+	_arena.run_state.start_run(987654)
+	var next_run: Dictionary = equivalent.verb_controller._event("observe", "success", null, {}, [])
+	assert_str(next_run["id"]).is_not_equal(first["id"])
 
 
 func test_every_verb_emits_a_contract_event() -> void:

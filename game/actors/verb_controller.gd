@@ -46,6 +46,7 @@ var verb_modifiers: Dictionary = {}
 
 var _history: Array = [null, null, null]
 var _sequence := 0
+static var _fallback_epoch := LinkBuffer.new().epoch()
 
 @onready var _actor := get_parent() as Actor
 
@@ -860,12 +861,13 @@ func _event(
 	verb: String, outcome: String, target: Actor, ctx: Dictionary, fired_skill_ids: Array
 ) -> Dictionary:
 	_sequence += 1
-	# The id is the oracle's idempotency key (D-CREDIT), unique across sessions
-	# only while its stamp is: the run clock restarts with every process, and a
-	# player's `actor_id` does not change.
+	# The id is the oracle's idempotency key (D-CREDIT). The run epoch survives
+	# reconnect retries but changes when a new run starts.
+	var arena := Arena.containing(_actor)
+	var run_epoch := _fallback_epoch if arena == null else arena.run_state.run_epoch
 	var now_tick := Arena.now_tick_of(_actor)
 	return {
-		"id": "%s|%s|%d|%d" % [_actor.actor_id, verb, now_tick, _sequence],
+		"id": "%s|%s|%s|%d|%d" % [run_epoch, _actor.actor_id, verb, now_tick, _sequence],
 		"t_ms": now_tick,
 		"actor": _actor.actor_id,
 		"verb": verb,

@@ -80,6 +80,9 @@ const UPGRADE_DEFS := [
 ]
 
 var run_seed := 0
+## Stable for this run so event ids remain retryable, but changes when a new
+## run starts so identical actor/tick/sequence tuples cannot collide.
+var run_epoch := LinkBuffer.new().epoch()
 var current_floor := 0
 var level := START_LEVEL
 var experience := 0
@@ -120,6 +123,7 @@ var _pending_player_snapshots: Dictionary = {}
 ## a server has no local body to show a modal to, but it can still host players.
 func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = false) -> void:
 	active = true
+	run_epoch = LinkBuffer.new().epoch()
 	run_seed = seed if seed != 0 else _fresh_seed()
 	current_floor = 0
 	level = START_LEVEL
@@ -624,6 +628,7 @@ func is_event_claimed(event_id: String) -> bool:
 
 func snapshot() -> Dictionary:
 	return {
+		"run_epoch": run_epoch,
 		"run_seed": run_seed,
 		"current_floor": current_floor,
 		"level": level,
@@ -651,6 +656,7 @@ func snapshot() -> Dictionary:
 func apply_snapshot(state: Dictionary) -> void:
 	if state.is_empty():
 		return
+	run_epoch = String(state.get("run_epoch", run_epoch))
 	run_seed = int(state.get("run_seed", run_seed))
 	current_floor = int(state.get("current_floor", current_floor))
 	level = maxi(START_LEVEL, int(state.get("level", level)))
