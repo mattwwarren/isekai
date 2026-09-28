@@ -50,6 +50,9 @@ var _turn_player: PlayerActor = null
 var _battle_started := false
 ## Clock-ordered, and a hostile due twice before the next decision is in it twice.
 var _pending_attacks: Array[EnemySquare] = []
+## The same beat folded into horde entries (D-GROUP) for the turn strip. Never
+## read by resolution: a member's group can neither gate nor fan out its strike.
+var _pending_groups: Array[HordeGroupAction] = []
 var _clock := TimelineClock.new()
 var _tracked_hostiles: Dictionary = {}
 ## The turn player's own due tick when its tells were prepared: the beat's floor,
@@ -191,6 +194,29 @@ func pending_attack_count(player: PlayerActor) -> int:
 	if player != _turn_player or not _battle_started:
 		return 0
 	return _pending_attacks.size()
+
+
+## The turn strip's rows (D-GROUP): each horde entry due in the prepared beat, in
+## clock order, as its archetype and member count — nothing else, so no HP, will,
+## speed or tick can reach the screen through here. A group's count is everyone
+## sharing its clock entry, in strike range or not.
+func pending_strip_entries(player: PlayerActor) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	if player != _turn_player or not _battle_started:
+		return entries
+	for group: HordeGroupAction in _pending_groups:
+		entries.append({"archetype": group.archetype, "count": group.count()})
+	return entries
+
+
+## D-PACE: the fastest speed among `player` and every standing hostile, which a
+## beat's playback is paced by. Read beside resolution, never by it.
+func fastest_speed_present(player: PlayerActor) -> float:
+	var fastest := player.speed
+	for child in _arena.actors.get_children():
+		if child is EnemySquare and _is_standing_hostile(child as EnemySquare):
+			fastest = maxf(fastest, (child as EnemySquare).speed)
+	return fastest
 
 
 ## Forces a fresh battle with exactly this player at the front of a queue of one,
@@ -686,6 +712,7 @@ func _downed_rng(player: PlayerActor) -> RandomNumberGenerator:
 ## picks a verb, since a body's interval depends only on its speed.
 func _prepare_attacks(player: PlayerActor) -> void:
 	_pending_attacks.clear()
+	_pending_groups.clear()
 	if player == null or player.is_dead or player.is_game_over:
 		return
 	var hostiles: Array[EnemySquare] = []
@@ -698,6 +725,9 @@ func _prepare_attacks(player: PlayerActor) -> void:
 			hostiles.append(enemy)
 	_beat_floor = player.next_at
 	var next_decision := player.next_at + TimelineClock.interval(player)
+	_pending_groups = _clock.due_action_grouped(
+		hostiles, _beat_floor, next_decision, _arena.run_state
+	)
 	for enemy: EnemySquare in _clock.due_action_plan(
 		hostiles, _beat_floor, next_decision, _arena.run_state
 	):
@@ -740,6 +770,7 @@ func _cancel_pending_attacks() -> void:
 		if is_instance_valid(enemy):
 			enemy.cancel_turn_attack()
 	_pending_attacks.clear()
+	_pending_groups.clear()
 
 
 func _is_standing_hostile(actor: Actor) -> bool:
