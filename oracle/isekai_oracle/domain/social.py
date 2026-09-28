@@ -1,7 +1,7 @@
 """Who taught what, read off one Event. Pure functions, no I/O (mirrors ``domain/credit.py``).
 
 Two jobs. The first is deciding whether an event is a *teaching*: a social verb
-that landed, against a persona-backed body, and broke it into a state that
+that landed, against a persona-backed body or floor five's bravest, and broke it into a state that
 leaves the square willing rather than gone. The second is the join between the
 two id spaces the two processes speak -- Godot names a body ``npc:<persona_id>``
 so a dying actor can be traced back to the persona the floor document named,
@@ -32,6 +32,8 @@ two sets with the same members that could drift apart.
 """
 
 NPC_ACTOR_PREFIX = "npc:"
+PLAYER_ACTOR_PREFIX = "player:"
+"""Mirrors ``game/floors/floor_spawner.gd``'s own: every player body is ``player:<peer_id>``."""
 PERSONA_ID_PREFIX = "persona:"
 MINIBOSS_ACTOR_PREFIX = "enemy:miniboss:"
 """Mirrors ``game/floors/floor_spawner.gd``'s own: the bravest is ``enemy:miniboss:<event_id>``."""
@@ -44,13 +46,17 @@ def detect_taught_break(event: Event) -> SocialBreakState | None:
     is snapshotted before the verb applies, so the breaking event's own will
     percentage is the pre-damage figure, and soothe reaches ``follow`` without
     spending will at all. The game stamps the state it already knows.
+
+    Two bodies can teach: a persona, and floor five's bravest (D-BRAVEST,
+    RFC 0008 A3). Which one it was is the caller's question -- the two resolve
+    their teacher through different halves of the floor document.
     """
     state = event.ctx.social_break
     if state is None or state not in BESTED_BREAK_STATES:
         return None
     if event.verb not in SOCIAL_VERBS or event.outcome is not Outcome.SUCCESS:
         return None
-    if persona_id_from_actor(event.target) is None:
+    if persona_id_from_actor(event.target) is None and miniboss_event_id_from_actor(event.target) is None:
         return None
     return state
 
