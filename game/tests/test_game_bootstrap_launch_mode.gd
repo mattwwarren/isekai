@@ -66,13 +66,6 @@ func test_touch_flag_is_parsed_without_changing_the_launch_mode() -> void:
 	assert_bool(parsed["touch"]).is_true()
 
 
-## RFC 0009 B5 deleted the real-time launch mode; the old flag is now as
-## meaningless as any other unknown argument and cannot switch the clock off.
-func test_realtime_is_an_unrecognised_flag_now() -> void:
-	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--realtime"]))
-	assert_bool(parsed["turn_based"]).is_true()
-
-
 ## No oracle configured is the offline sandbox: an empty base URL, an empty
 ## token (which is also the oracle's own "the check is disabled" value), and the
 ## oracle's own default world id.

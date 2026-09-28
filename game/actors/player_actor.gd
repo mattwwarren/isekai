@@ -168,8 +168,8 @@ func _poll_turn_based(arena: Arena, turn_based_combat: bool, touch_enabled: bool
 		return
 	# The action panel is the readable turn-based control for keyboard/mouse.
 	# Touch supplies the same main actions plus a named social palette. The
-	# real-time radial is deliberately unavailable in this mode: every movement
-	# and combat decision must be discrete while the system is settling.
+	# social radial is deliberately unavailable: every movement and combat
+	# decision must be discrete while the system is settling.
 	social_aim.menu_open = false
 	movement_component.input_direction = Vector2.ZERO
 	if not social_aim.menu_open and _poll_turn_move():

@@ -7,7 +7,8 @@ extends GdUnitTestSuite
 ## direction returns to zero, which the bot's held key never does. The fix
 ## routes bot movement through `TurnBasedCombat.request_player_move_step()`,
 ## the same turn-gated call `TouchControls._press_turn_move()` already uses.
-## Since RFC 0009 B5 deleted `--realtime`, that is the bot's only movement path.
+## Since RFC 0009 B5 deleted the real-time launch flag, that is the bot's only
+## movement path.
 
 var _arena: Arena
 var _player: PlayerActor
