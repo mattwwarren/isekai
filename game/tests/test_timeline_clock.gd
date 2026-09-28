@@ -30,9 +30,14 @@ func after_test() -> void:
 ## only, since which of two equally-due hostiles lands first is the seeded
 ## tie-break's to decide, not tree order's; each beat's hostile events are checked
 ## separately to come from both hostiles once.
+##
+## The two hostiles carry distinct archetypes so D-GROUP can never fold them into
+## one horde: this pins two individual actions, not a group of two.
 func test_uniform_speed_resolves_the_pre_clock_event_sequence() -> void:
-	_add_enemy(_arena, "enemy:left", Vector2(-40.0, 0.0))
+	var left := _add_enemy(_arena, "enemy:left", Vector2(-40.0, 0.0))
+	left.archetype = "husk"
 	var right := _add_enemy(_arena, "enemy:right", Vector2(40.0, 0.0))
+	right.archetype = "choirmaster"
 	var turns := _arena.turn_controller
 	turns.begin_battle(_player)
 	assert_int(turns.pending_attack_count(_player)).is_equal(2)
@@ -204,6 +209,56 @@ func test_a_body_behind_the_decision_acts_once_rather_than_banking_its_missed_be
 	assert_int(behind.next_at).is_equal(2800)
 
 
+## D-GROUP through the real queue: twelve bodies of one archetype and speed band
+## due at one tick are one horde entry of twelve.
+func test_due_action_grouped_collapses_twelve_same_key_bodies_into_one_entry() -> void:
+	var clock := TimelineClock.new()
+	var hostiles := _hostile_group("husk", 1.0, 12)
+
+	var groups := clock.due_action_grouped(hostiles, 0, 700, _arena.run_state)
+
+	assert_int(groups.size()).is_equal(1)
+	assert_int(groups[0].count()).is_equal(12)
+	assert_str(groups[0].archetype).is_equal("husk")
+
+
+## The grouped view sits beside the plan, never in place of it: the plan still
+## lists every body once, in tie-key order, and the group holds the same bodies
+## in the same order.
+func test_due_action_grouped_keeps_due_action_plan_unchanged() -> void:
+	var clock := TimelineClock.new()
+	var hostiles := _hostile_group("husk", 1.0, 12)
+	var expected := hostiles.duplicate()
+	expected.sort_custom(
+		func(left: EnemySquare, right: EnemySquare) -> bool:
+			var left_key := clock.tie_key(left, _arena.run_state)
+			var right_key := clock.tie_key(right, _arena.run_state)
+			if left_key != right_key:
+				return left_key < right_key
+			return left.actor_id < right.actor_id
+	)
+
+	var plan := clock.due_action_plan(hostiles, 0, 700, _arena.run_state)
+	var groups := clock.due_action_grouped(hostiles, 0, 700, _arena.run_state)
+
+	assert_array(plan).is_equal(expected)
+	assert_array(groups[0].members).is_equal(plan)
+	for hostile: EnemySquare in hostiles:
+		assert_int(hostile.next_at).is_equal(0)
+
+
+## A fast pair's two repeat slots in one beat stay two actions of two.
+func test_due_action_grouped_keeps_two_repeat_slots_of_a_fast_pair_as_two_actions() -> void:
+	var clock := TimelineClock.new()
+	var hostiles := _hostile_group("husk", 2.0, 2)
+
+	var groups := clock.due_action_grouped(hostiles, 0, 700, _arena.run_state)
+
+	assert_int(groups.size()).is_equal(2)
+	for group: HordeGroupAction in groups:
+		assert_int(group.count()).is_equal(2)
+
+
 func test_advance_reschedules_by_the_base_interval_over_speed() -> void:
 	var clock := TimelineClock.new()
 	var interval := TimelineClock.BASE_INTERVAL_TICKS
@@ -301,3 +356,12 @@ func _add_player(arena: Arena) -> PlayerActor:
 
 func _add_enemy(arena: Arena, actor_id: String, at: Vector2) -> EnemySquare:
 	return auto_free(TestSupport.add_enemy_to_arena(arena, actor_id, at))
+
+
+func _hostile_group(archetype: String, speed: float, count: int) -> Array[EnemySquare]:
+	var members := TestSupport.add_hostile_group(
+		_arena, archetype, speed, count, Vector2(40.0, 0.0)
+	)
+	for member: EnemySquare in members:
+		auto_free(member)
+	return members

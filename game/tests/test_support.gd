@@ -32,6 +32,9 @@ const CLOCK_SETTLE_FRAMES_IN_STEP := 2
 ## second of headless frames, far past any bank seen under the full suite.
 const CLOCK_SETTLE_MAX_FRAMES := 60
 
+## Bumped once per `add_hostile_group` call so every call mints fresh ids.
+static var _hostile_group_ordinal := 0
+
 
 static func make_player(actor_id: String = "player:test") -> PlayerActor:
 	var player: PlayerActor = load(PLAYER_SCENE).instantiate()
@@ -59,6 +62,26 @@ static func add_enemy_to_arena(arena: Arena, actor_id: String, at: Vector2) -> E
 	arena.actors.add_child(enemy, true)
 	enemy.global_position = at
 	return enemy
+
+
+## `count` hostiles of one archetype and speed, all at `at`, one
+## `add_enemy_to_arena` call each — the horde fixture (D-GROUP). The ordinal in
+## each id is bumped once per call, so two calls for the same archetype in one
+## test (an in-range group plus a straggler sharing its key) never collide on
+## `actor_id`. The caller wraps each member in `auto_free()`, as with
+## `add_enemy_to_arena`.
+static func add_hostile_group(
+	arena: Arena, archetype: String, speed: float, count: int, at: Vector2
+) -> Array[EnemySquare]:
+	_hostile_group_ordinal += 1
+	var members: Array[EnemySquare] = []
+	for index: int in count:
+		var actor_id := "%s:group%d:%d" % [archetype, _hostile_group_ordinal, index]
+		var member := add_enemy_to_arena(arena, actor_id, at)
+		member.archetype = archetype
+		member.speed = speed
+		members.append(member)
+	return members
 
 
 ## Telegraph to resolved attack in one call, returning the shape that landed.
