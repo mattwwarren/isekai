@@ -371,12 +371,13 @@ async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | N
 
 async def migrate_all_floor_documents(
     session: AsyncSession,
+    world: str,
     *,
     dry_run: bool = False,
     initiator: str = "operator",
     reason: str = "RFC 0009 B3 floor document migration",
 ) -> list[dict[str, Any]]:
-    """Migrate every stored floor, in stable order, for the deployment rollout.
+    """Migrate every stored floor in one explicitly selected world.
 
     The command intentionally snapshots the row keys first: each individual
     migration retains the audited transaction and lock semantics of
@@ -384,13 +385,15 @@ async def migrate_all_floor_documents(
     later invocation.
     """
     result = await session.execute(
-        select(FloorRecord.world, FloorRecord.floor).order_by(FloorRecord.world, FloorRecord.floor)
+        select(FloorRecord.world, FloorRecord.floor)
+        .where(col(FloorRecord.world) == world)
+        .order_by(FloorRecord.world, FloorRecord.floor)
     )
     rows = result.all()
     migrated: list[dict[str, Any]] = []
-    for world, floor in rows:
+    for row_world, floor in rows:
         entry = await migrate_floor_document(
-            session, str(world), int(floor), dry_run=dry_run, initiator=initiator, reason=reason
+            session, str(row_world), int(floor), dry_run=dry_run, initiator=initiator, reason=reason
         )
         if entry is not None:
             migrated.append(entry)

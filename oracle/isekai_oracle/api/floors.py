@@ -15,7 +15,7 @@ from isekai_oracle.contract.floor import Floor
 from isekai_oracle.core.auth import IsekaiTokenDep
 from isekai_oracle.core.worlds import require_known_world
 from isekai_oracle.db.session import SessionDep
-from isekai_oracle.floors.service import FloorMigrationRequiredError, on_floor_entered, read_floor
+from isekai_oracle.floors.service import on_floor_entered, read_floor
 
 router = APIRouter(prefix="/worlds/{world}/floors", tags=["floors"])
 
@@ -58,10 +58,7 @@ async def get_floor(
     """
     require_known_world(world)
 
-    try:
-        document = await read_floor(session, world, floor)
-    except FloorMigrationRequiredError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    document = await read_floor(session, world, floor)
     if document is None:
         detail = "floor not generated"
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
