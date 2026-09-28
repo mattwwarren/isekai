@@ -90,7 +90,9 @@ func test_an_attack_after_an_intervening_own_action_connects() -> void:
 
 	(
 		assert_str(event["outcome"])
-		. override_failure_message("a dodge the body has moved on from must not still be protecting")
+		. override_failure_message(
+			"a dodge the body has moved on from must not still be protecting"
+		)
 		. is_equal("success")
 	)
 	assert_bool(_player.hp < before).is_true()

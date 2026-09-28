@@ -485,7 +485,10 @@ func test_a_players_break_step_with_zero_direction_passes_instead_of_stalling() 
 ## The cooldown already stops a second hit from landing; without an edge check
 ## on it, a betraying player still spends a fresh strike request every physics
 ## frame it stays in reach, which off a real connection is a reliable RPC flood.
+## Two turns of cooldown, since a cooldown counts the body's own decisions
+## (D-COOLDOWN) and a one-turn strike is ready again on the very next one.
 func test_a_betraying_players_strike_is_edge_triggered_on_cooldown() -> void:
+	_player.verb_controller.verb_params.strike.cooldown_turns = 2
 	_enemy.global_position = _player.global_position + _ENEMY_OFFSET
 	_seed_break(_player, SocialParams.BETRAY_STATE, _enemy)
 

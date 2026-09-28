@@ -233,7 +233,9 @@ func test_turn_based_resolve_reads_the_modified_cooldown_and_cost() -> void:
 
 	(
 		assert_int(_player.verb_controller.cooldown_remaining_turns("dodge"))
-		. override_failure_message("a decision taken in turn order reads the same modified cooldown")
+		. override_failure_message(
+			"a decision taken in turn order reads the same modified cooldown"
+		)
 		. is_equal(1)
 	)
 	(

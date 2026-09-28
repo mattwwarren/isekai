@@ -31,9 +31,7 @@ func test_named_dimensions_do_not_require_the_whole_chaos_loadout() -> void:
 	DebugLoadout.apply(player, ["dodge", "speed"])
 	assert_float(player.verb_controller.verb_params.dodge.cost).is_equal(0.0)
 	assert_int(player.verb_controller.verb_params.dodge.cooldown_turns).is_equal(0)
-	assert_float(player.verb_controller.verb_params.dodge.range).is_equal(
-		DebugLoadout.MAX_REACH_PX
-	)
+	assert_float(player.verb_controller.verb_params.dodge.range).is_equal(DebugLoadout.MAX_REACH_PX)
 	assert_float(player.movement_component.movement_params.sprint_max_speed).is_equal(
 		DebugLoadout.MAX_SPEED_PX_S
 	)
