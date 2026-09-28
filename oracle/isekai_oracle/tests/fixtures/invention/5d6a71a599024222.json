@@ -1,0 +1,14 @@
+{
+  "response": "{\n  \"costs\": {\n    \"mana\": 5\n  },\n  \"decay_class\": \"slow\",\n  \"effects\": [\n    {\n      \"form\": \"chain\",\n      \"from\": \"dodge\",\n      \"to\": \"strike\",\n      \"window_ms\": 400\n    },\n    {\n      \"duration\": \"instant\",\n      \"op\": \"mul\",\n      \"target\": \"verb.strike.power\",\n      \"value\": 1.15,\n      \"when\": {\n        \"field\": \"last_verbs\",\n        \"op\": \"in\",\n        \"value\": [\n          [\n            \"dodge\",\n            \"strike\",\n            \"strike\"\n          ]\n        ]\n      }\n    },\n    {\n      \"duration\": \"instant\",\n      \"op\": \"add\",\n      \"target\": \"verb.dodge.power\",\n      \"value\": 2.0,\n      \"when\": null\n    }\n  ],\n  \"flavor\": \"A rhythmic dance of evasion and retaliation. Every step back is a coiled spring, every lunge a release of tension.\",\n  \"name\": \"Reactive Momentum\"\n}",
+  "model": "google/gemma-4-12b-qat",
+  "recorded_at": "2026-09-28T08:32:10.800716+00:00",
+  "_provenance": {
+    "source": "live LM Studio capture for #416 (re-record against the cooldown_turns clamp add bound (-1.0, 1.0)), exact response, no edits",
+    "base_url": "http://192.168.4.32:1234/v1",
+    "case": "base-dodge-2",
+    "captured_at": "2026-09-28T08:32:10.800716+00:00",
+    "temperature": 0.7,
+    "attempt": "3 of 3 against this prompt; the pipeline rejected attempts 1 and 2, and this is the first it granted",
+    "note": "captured via python -m isekai_oracle.invention.record; replaces fe2a6bdaf8e6e682.json, orphaned by the #416 clamp-bound prompt-hash change"
+  }
+}
