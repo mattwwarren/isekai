@@ -202,14 +202,25 @@ func pending_attack_count(player: PlayerActor) -> int:
 
 ## The turn strip's rows (D-GROUP): each horde entry due in the prepared beat, in
 ## clock order, as its archetype and member count — nothing else, so no HP, will,
-## speed or tick can reach the screen through here. A group's count is everyone
-## sharing its clock entry, in strike range or not.
+## speed or tick can reach the screen through here. A group's count is only the
+## members that will strike this beat — the ones that also prepared a tell into
+## `_pending_attacks`, i.e. in strike range. A member out of range still acts as
+## it does today but is not counted as incoming, and a group with no member in
+## range is not shown at all.
 func pending_strip_entries(player: PlayerActor) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	if player != _turn_player or not _battle_started:
 		return entries
+	var striking: Dictionary = {}
+	for enemy: EnemySquare in _pending_attacks:
+		striking[enemy] = true
 	for group: HordeGroupAction in _pending_groups:
-		entries.append({"archetype": group.archetype, "count": group.count()})
+		var in_range_count := 0
+		for member: EnemySquare in group.members:
+			if striking.has(member):
+				in_range_count += 1
+		if in_range_count > 0:
+			entries.append({"archetype": group.archetype, "count": in_range_count})
 	return entries
 
 
