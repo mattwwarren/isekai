@@ -17,54 +17,35 @@ extends Node
 ## from the swings it failed to cover. One roll, timed at the swing, then the
 ## strike — which is both the surviving line and the one that reads as play.
 ##
-## The decision (`choose_action`) is kept apart from the `Input` presses that
-## carry it out, the same split `EnemySquare.tick()` and
-## `PlayerSocialAim.update_aim()` use, so a headless suite can drive the bot
-## a frame at a time without a multiplayer peer or a real 900ms tell.
+## The decision (`choose_action`, `choose_move`) is kept apart from the requests
+## that carry it out, the same split `EnemySquare.tick()` and
+## `PlayerSocialAim.update_aim()` use, so a headless suite can drive the bot a
+## frame at a time without a multiplayer peer. The requests are the ones the
+## action panel and the touch D-pad make (D-INPUT), asked only on this body's
+## own turn (D-TURN): a held key is one edge to the turn clock, so it would buy
+## exactly one step (#346).
 
 ## Sixty seconds at the project's 60Hz tick. A square's cycle is about three
 ## seconds and `dodge_then_strike`'s threshold is twelve, so this leaves room
 ## for the approach and for the tells that open on somebody else.
 const DEFAULT_FRAMES := 3600
 const DEFAULT_SEED := 1
-## Every action `_press` can put down. The one shared source of truth for the
-## bot's pressable vocabulary, so a test that force-releases them (guarding
-## against the cross-suite `Input`-leak this bot's own suite once shipped)
-## cannot silently fall out of sync with a verb added here.
-const PRESSABLE_ACTIONS: Array[String] = [
-	"dodge",
-	"strike",
-	"move_left",
-	"move_right",
-	"move_up",
-	"move_down",
-]
 ## How far the bot looks for something to fight. Wider than any verb's reach and
 ## wider than the square's own 320px aggro radius, so the bot commits to closing
 ## before the square has noticed it.
 const PERCEPTION_PX := 900.0
-## How close to the swing the roll goes in. A dodge covers every blow that lands
-## before the body's next decision (D-WINDOW), so a roll started this near the
-## resolve still covers it — which is the read the game asks a player for, and
-## the reason the bot lives long enough to earn anything. It is also what keeps
-## the following strike close behind the roll: a roll at the top of the tell
-## would leave most of a second between the two.
-const DODGE_LEAD_MS := 150.0
-## A press has to survive into the next physics tick to be seen as
-## `is_action_just_pressed`, so it is held for two frames — the same spacing
-## `play_driver.gd`'s schedule uses between a press and its release.
-const HOLD_FRAMES := 2
 ## How near the two axes have to be before the seeded generator breaks the tie.
 ## Below this the bot simply closes on the wider gap, which is not a choice.
 const AXIS_TIE_PX := 8.0
-var actor: Actor = null
+var actor: PlayerActor = null
 var frame_count := DEFAULT_FRAMES
 var seed_value := DEFAULT_SEED
 
 var _rng := RandomNumberGenerator.new()
 var _frame := 0
-var _held := ""
-var _release_frame := 0
+## The last decision this bot made, so the turn after a roll is the strike that
+## answers it rather than a second roll at the next tell.
+var _last_decision := ""
 
 
 func _ready() -> void:
@@ -78,32 +59,35 @@ func _process(_delta: float) -> void:
 		get_tree().quit()
 
 
-## One frame of play: releases whatever was held, then presses at most one
-## action. Returns what it pressed, or "" — which is what makes a seeded run's
-## whole sequence assertable.
+## One frame of play: at most one decision, and only on this body's own turn.
+## Returns what it chose, or "" — which is what makes a seeded run's whole
+## sequence assertable.
 func step() -> String:
 	_frame += 1
-	_release_expired()
-	if actor == null or _held != "":
+	if actor == null:
+		return ""
+	var arena := Arena.containing(actor)
+	if arena != null and not arena.turn_controller.is_player_turn(actor):
 		return ""
 	# Read the floor's already-dispatched enemy once. Both decisions below use
 	# this snapshot so one frame does not scan every actor three times.
 	var enemy := nearest_enemy()
 	var verb := choose_action(enemy)
 	if verb != "":
-		_press(verb, HOLD_FRAMES)
+		actor.request_battle_action(verb)
+		_last_decision = verb
 		return verb
-	# One frame's worth: a movement press is re-decided every frame, and the
-	# release at the top of the next `step()` lands before any physics tick
-	# reads the action, so a sustained walk reads as held rather than as tapping.
 	var move := choose_move(enemy)
-	if move != "":
-		_press(move, 1)
+	if move != "" and arena != null:
+		arena.turn_controller.request_player_move_step(
+			actor, TurnBasedCombat.TURN_MOVE_DIRECTIONS[move]
+		)
+	_last_decision = move
 	return move
 
 
-## The verb this frame asks for, or "". Pure: reads state and decides, presses
-## nothing, so a suite can assert the read without owning the input stack. A
+## The verb this frame asks for, or "". Pure: reads state and decides, requests
+## nothing, so a suite can assert the read without owning the turn clock. A
 ## caller that already found the nearest enemy may pass it to avoid another
 ## actor scan.
 func choose_action(enemy: EnemySquare = null) -> String:
@@ -112,15 +96,25 @@ func choose_action(enemy: EnemySquare = null) -> String:
 		target = nearest_enemy()
 	if target == null:
 		return ""
-	if _swing_is_imminent(target) and _off_cooldown("dodge") and _can_afford("dodge"):
+	# A square in reach tells on every turn, so rolling at every tell would never
+	# leave a turn for the strike the roll bought.
+	var answering_a_roll := _last_decision == "dodge"
+	if (
+		not answering_a_roll
+		and _swing_is_imminent(target)
+		and _off_cooldown("dodge")
+		and _can_afford("dodge")
+	):
 		return "dodge"
 	# A strike is only taken with a roll still in the tank. Without the reserve
 	# the bot spends the bar between tells and then eats the swing on an empty
 	# one, which is a run full of refused dodges rather than dodge-heavy play.
+	# The strike that answers a roll is the exception: that roll is already paid.
+	var reserve := 0.0 if answering_a_roll else _cost("dodge")
 	if (
 		actor.edge_distance_to(target) <= _reach("strike")
 		and _off_cooldown("strike")
-		and _can_afford("strike", _cost("dodge"))
+		and _can_afford("strike", reserve)
 	):
 		return "strike"
 	return ""
@@ -165,10 +159,12 @@ func _is_not_a_live_square(peer: Actor) -> bool:
 	return not (peer is EnemySquare) or peer.hp <= 0.0
 
 
+## A tell's blow lands right after this body's next decision (D-TURN), and a
+## dodge covers every blow that lands before the decision after it (D-WINDOW),
+## so a pending attack aimed here is exactly when the roll pays — and the strike
+## the bot takes on its following turn is what makes it `dodge_then_strike`.
 func _swing_is_imminent(enemy: EnemySquare) -> bool:
-	if not enemy.is_telegraphing_at(actor):
-		return false
-	return enemy.telegraph_remaining_ms() <= DODGE_LEAD_MS
+	return enemy.is_telegraphing_at(actor) and enemy.has_pending_turn_attack()
 
 
 ## The gate's own reading, in the body's own turns (D-COOLDOWN), so the bot plays
@@ -204,16 +200,3 @@ func _horizontal(toward: Vector2) -> String:
 ## Screen space, so a square below the player is reached by pressing *down*.
 func _vertical(toward: Vector2) -> String:
 	return "move_down" if toward.y >= 0.0 else "move_up"
-
-
-func _press(action: String, hold_frames: int) -> void:
-	Input.action_press(action)
-	_held = action
-	_release_frame = _frame + hold_frames
-
-
-func _release_expired() -> void:
-	if _held == "" or _frame < _release_frame:
-		return
-	Input.action_release(_held)
-	_held = ""

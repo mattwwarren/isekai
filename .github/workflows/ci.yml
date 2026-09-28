@@ -171,9 +171,8 @@ jobs:
   loop:
     name: loop
     runs-on: ubuntu-latest
-    # Longer than the other jobs on purpose: the bot plays for a real minute,
-    # because every cooldown, telegraph and motif window in this codebase is
-    # measured in real milliseconds.
+    # Longer than the other jobs on purpose: the bot plays 3600 frames capped
+    # at --max-fps 60, a real minute of wall time.
     timeout-minutes: 15
     # Independent of `oracle` and `game`: this job is the one that would catch a
     # break neither of them can see (the two halves disagreeing at runtime), so

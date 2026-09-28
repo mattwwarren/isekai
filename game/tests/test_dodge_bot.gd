@@ -7,7 +7,8 @@ extends GdUnitTestSuite
 #
 # Driven a frame at a time through `step()` rather than by a running SceneTree,
 # the same split `EnemySquare.tick()` uses: the decision is testable without a
-# multiplayer peer, a floor, or a real 900ms tell.
+# multiplayer peer or a floor. A tell is a pending turn attack (D-TURN), set up
+# with `prepare_turn_attack` rather than wound forward in milliseconds.
 
 ## Comfortably inside strike range (64px) once both 24px bodies are accounted
 ## for, so "in range" is a fact of the fixture rather than of the arithmetic.
@@ -23,7 +24,6 @@ var _bot: DodgeBot
 
 
 func before_test() -> void:
-	_assert_no_action_is_still_held()
 	EventSink.clear()
 	_player = auto_free(TestSupport.make_player())
 	add_child(_player)
@@ -34,55 +34,38 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	for action in DodgeBot.PRESSABLE_ACTIONS:
-		Input.action_release(action)
 	EventSink.clear()
 	TestSupport.assert_input_flag_clear(self)
 
 
-## The guard for the release above: the leak this suite once shipped was silent
-## here and only surfaced as a body drifting in an unrelated suite, so the frame
-## a held action survives a test is the frame this says so.
-func _assert_no_action_is_still_held() -> void:
-	for action in DodgeBot.PRESSABLE_ACTIONS:
-		(
-			assert_bool(Input.is_action_pressed(action))
-			. override_failure_message("%s was left held by an earlier test" % action)
-			. is_false()
-		)
-
-
-func _make_bot(actor: Actor, seed_value: int = 1) -> DodgeBot:
+func _make_bot(actor: PlayerActor, seed_value: int = 1) -> DodgeBot:
 	var bot := DodgeBot.new()
 	bot.actor = actor
 	bot.seed_value = seed_value
 	# Driven a frame at a time by the tests, so it must not also drive itself on
-	# the frames gdUnit4 runs between them: every one of those would press an
-	# action the suite never asked for and never sees released.
+	# the frames gdUnit4 runs between them: every one of those would request a
+	# verb the suite never asked for.
 	bot.set_process(false)
 	add_child(bot)
 	return bot
 
 
-## Winds `enemy`'s tell forward to `remaining_ms` before the blow lands.
-func _wind_to(enemy: EnemySquare, remaining_ms: float, at: PlayerActor) -> void:
-	enemy.begin_telegraph(0, at)
-	enemy.tick((enemy.telegraph_params.ms_for_tier(0) - remaining_ms) / 1000.0)
-
-
 func test_it_rolls_when_the_swing_is_about_to_land() -> void:
-	_wind_to(_enemy, DodgeBot.DODGE_LEAD_MS - 20.0, _player)
+	assert_bool(_enemy.prepare_turn_attack(_player)).is_true()
 
 	assert_str(_bot.choose_action()).is_equal("dodge")
 
 
-## A roll at the top of the tell burns 22 mana and its i-frames are long
-## closed by the time the blade arrives — and it would leave most of a second
-## before the answering strike, which is outside `dodge_then_strike`'s window.
-func test_it_does_not_roll_at_the_top_of_the_tell() -> void:
-	_enemy.begin_telegraph(0, _player)
+## A square in reach tells on every turn, so the turn after a roll has to be
+## the strike the roll bought — a second roll would never leave room for it, and
+## `dodge_then_strike` would never form.
+func test_the_turn_after_a_roll_strikes_instead_of_rolling_again() -> void:
+	assert_bool(_enemy.prepare_turn_attack(_player)).is_true()
+	assert_str(_bot.step()).is_equal("dodge")
 
-	assert_str(_bot.choose_action()).is_not_equal("dodge")
+	_enemy.prepare_turn_attack(_player)
+
+	assert_str(_bot.choose_action()).is_equal("strike")
 
 
 ## `is_telegraphing_at` is asked about this bot's own body, not about the square:
@@ -90,7 +73,8 @@ func test_it_does_not_roll_at_the_top_of_the_tell() -> void:
 func test_it_ignores_a_tell_aimed_at_somebody_else() -> void:
 	var bystander: PlayerActor = auto_free(TestSupport.make_player("player:bystander"))
 	add_child(bystander)
-	_wind_to(_enemy, DodgeBot.DODGE_LEAD_MS - 20.0, bystander)
+	bystander.global_position = _player.global_position
+	assert_bool(_enemy.prepare_turn_attack(bystander)).is_true()
 
 	assert_str(_bot.choose_action()).is_equal("strike")
 
@@ -120,6 +104,34 @@ func test_it_closes_on_a_square_it_cannot_reach_yet() -> void:
 	_enemy.global_position = _player.global_position + Vector2(OUT_OF_REACH_PX, 0.0)
 
 	assert_str(_bot.step()).is_equal("move_right")
+
+
+## The approach is a board step through the turn resolver, every frame it is
+## this body's turn — a held key is one edge to the turn clock and would buy a
+## single step for the whole run (#346's shape, and why the loop played nothing).
+func test_the_approach_steps_the_body_on_every_turn_it_has() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.turn_controller.enabled = true
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:stepping"))
+	arena.actors.add_child(player, true)
+	player.collision_layer = 0
+	player.collision_mask = 0
+	var enemy := TestSupport.add_enemy_to_arena(
+		arena, "enemy:far", Vector2(OUT_OF_REACH_PX * 3.0, 0.0)
+	)
+	auto_free(enemy)
+	var bot: DodgeBot = auto_free(_make_bot(player))
+
+	for _frame in 3:
+		assert_str(bot.step()).is_equal("move_right")
+
+	(
+		assert_float(player.global_position.x)
+		. override_failure_message("the bot did not take a board step on each of its turns")
+		. is_equal_approx(PlayerActor.TURN_MOVE_STEP_PX * 3.0, 0.001)
+	)
+	assert_bool(Input.is_action_pressed("move_right")).is_false()
 
 
 ## A verb pressed while its cooldown runs is a verb refused: the bot reads the

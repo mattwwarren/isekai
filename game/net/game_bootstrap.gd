@@ -283,9 +283,10 @@ func _ready() -> void:
 
 
 ## The scripted player of the C6 first-loop demo. It drives a real body through
-## the real input actions, so `--server --bot=dodge` has to spawn one — a
-## headless server otherwise has no local player at all, which is exactly the
-## difference between it and the listen server.
+## the same turn requests the input surfaces make (D-INPUT), so
+## `--server --bot=dodge` has to spawn one — a headless server otherwise has no
+## local player at all, which is exactly the difference between it and the
+## listen server.
 func _start_bot(parsed: Dictionary) -> void:
 	var bot_name := String(parsed["bot"])
 	var bot_script := ""
