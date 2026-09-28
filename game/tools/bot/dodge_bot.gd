@@ -27,7 +27,6 @@ extends Node
 ## for the approach and for the tells that open on somebody else.
 const DEFAULT_FRAMES := 3600
 const DEFAULT_SEED := 1
-const PHYSICS_FPS := 60.0
 ## Every action `_press` can put down. The one shared source of truth for the
 ## bot's pressable vocabulary, so a test that force-releases them (guarding
 ## against the cross-suite `Input`-leak this bot's own suite once shipped)
@@ -44,12 +43,12 @@ const PRESSABLE_ACTIONS: Array[String] = [
 ## wider than the square's own 320px aggro radius, so the bot commits to closing
 ## before the square has noticed it.
 const PERCEPTION_PX := 900.0
-## How close to the swing the roll goes in. Dodge's i-frame window is 260ms, so
-## a roll started this near the resolve still covers the blow — which is the
-## read the game asks a player for, and the reason the bot lives long enough to
-## earn anything. It is also what puts the following strike inside
-## `dodge_then_strike`'s 500ms gap: a roll at the top of the tell would leave
-## most of a second between the two and the pattern would never match.
+## How close to the swing the roll goes in. A dodge covers every blow that lands
+## before the body's next decision (D-WINDOW), so a roll started this near the
+## resolve still covers it — which is the read the game asks a player for, and
+## the reason the bot lives long enough to earn anything. It is also what keeps
+## the following strike close behind the roll: a roll at the top of the tell
+## would leave most of a second between the two.
 const DODGE_LEAD_MS := 150.0
 ## A press has to survive into the next physics tick to be seen as
 ## `is_action_just_pressed`, so it is held for two frames — the same spacing
@@ -66,7 +65,6 @@ var _rng := RandomNumberGenerator.new()
 var _frame := 0
 var _held := ""
 var _release_frame := 0
-var _ready_frame: Dictionary[String, int] = {}
 
 
 func _ready() -> void:
@@ -94,7 +92,6 @@ func step() -> String:
 	var verb := choose_action(enemy)
 	if verb != "":
 		_press(verb, HOLD_FRAMES)
-		_ready_frame[verb] = _frame + cooldown_frames(verb)
 		return verb
 	# One frame's worth: a movement press is re-decided every frame, and the
 	# release at the top of the next `step()` lands before any physics tick
@@ -161,16 +158,6 @@ func nearest_enemy() -> EnemySquare:
 	return actor.nearest_peer_in_range(PERCEPTION_PX, _is_not_a_live_square) as EnemySquare
 
 
-## A verb's own cooldown, in frames. Read off the verb table rather than tuned
-## here, so the bot plays at the rhythm the game allows instead of hammering a
-## key the gate will refuse.
-func cooldown_frames(verb: String) -> int:
-	var spec: VerbSpec = actor.verb_controller.verb_params.get_spec(verb)
-	if spec == null:
-		return 1
-	return int(ceil(spec.cooldown_ms / 1000.0 * PHYSICS_FPS))
-
-
 ## `nearest_peer_in_range`'s `exclude`: true means skip this one. Corpses are
 ## skipped along with everything that is not a square, because a killed body
 ## stays in the arena and would otherwise read as a fight still in progress.
@@ -184,8 +171,10 @@ func _swing_is_imminent(enemy: EnemySquare) -> bool:
 	return enemy.telegraph_remaining_ms() <= DODGE_LEAD_MS
 
 
+## The gate's own reading, in the body's own turns (D-COOLDOWN), so the bot plays
+## at the rhythm the game allows instead of hammering a key the gate will refuse.
 func _off_cooldown(verb: String) -> bool:
-	return _frame >= int(_ready_frame.get(verb, 0))
+	return actor.verb_controller.cooldown_remaining_turns(verb) <= 0
 
 
 func _reach(verb: String) -> float:

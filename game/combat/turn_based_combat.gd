@@ -806,7 +806,12 @@ func _resolve_pending_attacks(player: PlayerActor) -> void:
 	# response has happened; release it before the next panel choice.
 	if player != null and player.blocking:
 		player.blocking = false
-		player.block_press_time_ms = -1
+		player.block_press_is_fresh = false
+	# The beat a dodge answered has landed. A board step is a decision too but
+	# never reaches `VerbController._resolve`, so the dodge is spent here rather
+	# than protecting through a movement-only turn (D-WINDOW).
+	if player != null:
+		player.close_iframes()
 
 
 func _end_battle() -> void:

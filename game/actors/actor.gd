@@ -179,6 +179,12 @@ var active_backlash_until_turn := 0
 ## `TimelineClock.advance`, in a fight or out of one. Authority-owned and
 ## run-scoped; a backlash counts down in it.
 var turns_taken := 0
+## How many decisions this body has resolved — one per `TurnBasedCombat.TURN_ACTIONS`
+## verb through `VerbController`, refused or not, with or without an `Arena`.
+## What a cooldown counts (D-COOLDOWN): `cooldowns` holds the value this reaches
+## when each verb is ready again. Unlike `turns_taken` it moves without a clock,
+## so a bare fixture and a real-time body gate the same way.
+var turn_count := 0
 
 ## When this body last rested at a checkpoint (#143). Only `PlayerActor` ever
 ## writes it — nothing else rests — and it is replicated for the same reason the

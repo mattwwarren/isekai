@@ -37,9 +37,9 @@ var last_verb_at_ms := 0
 ## delta}}`, absolute and additive, already clamped on the oracle. Written by
 ## `apply_verb_modifiers` and by nothing else, on the authority (D-AUTH), and
 ## replicated to every peer by the server-owned synchronizer in
-## `player_actor.tscn` — the owning peer predicts its own dodge window off this,
-## so a layer only the authority held would put that prediction a round trip
-## behind the window it is drawing.
+## `player_actor.tscn` — the owning peer reads its own reach off this (its aim
+## and where a fight begins), so a layer only the authority held would put that
+## reading a round trip behind the body it describes.
 ##
 ## Nothing clears it on death, rebirth or reset (A1). The oracle owns verb
 ## proficiency, and the next complete `verbs` object on a refresh replaces the
@@ -62,7 +62,7 @@ func _ready() -> void:
 ## layer rather than accumulating onto it: an empty object clears the layer, and
 ## a reconnect's resend cannot double-count.
 ##
-## Filtered to the fixed thirteen and to `VerbSpec`'s five columns even though
+## Filtered to the fixed thirteen and to `VerbSpec`'s four columns even though
 ## `ContractLinkChecks` already refuses anything else on the wire — this is
 ## reachable by a direct call too, and garbage stored here would replicate to
 ## every peer. Reassigned rather than edited in place, the convention
@@ -132,7 +132,7 @@ func _physics_process(delta: float) -> void:
 			# sprint's own reversion below is written: this is the drain's own
 			# floor, not a peer lifting the button.
 			_actor.blocking = false
-			_actor.block_press_time_ms = -1
+			_actor.block_press_is_fresh = false
 	if _actor.movement_component == null:
 		return
 	if _actor.movement_component.mode == MovementComponent.Mode.SPRINT:
@@ -192,7 +192,7 @@ func release_block() -> void:
 	if not is_multiplayer_authority():
 		return
 	_actor.blocking = false
-	_actor.block_press_time_ms = -1
+	_actor.block_press_is_fresh = false
 
 
 ## Sprint/sneak/crouch's release edge — same reasoning as release_block: the
@@ -218,19 +218,10 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 			if not arena.turn_controller.can_player_act(_actor as PlayerActor):
 				return {}
 	var through := _through_backlash(verb, aim)
-	return _resolve(through[0], through[1], false)
+	return _resolve(through[0], through[1])
 
 
-## Enemy responses in the turn-based playground are one decision apart rather
-## than one wall-clock cooldown apart. They still pay mana and emit the same
-## contract Event; only the old real-time cooldown gate is bypassed for this
-## internal authority call.
-func resolve_turn(verb: String, aim: Dictionary) -> Dictionary:
-	var through := _through_backlash(verb, aim)
-	return _resolve(through[0], through[1], true)
-
-
-func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionary:
+func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	# Read before `_apply()`: a decision is judged by the state it was taken in,
 	# so the blow that downs the last opponent in reach still spends the turn.
 	var arena := Arena.containing(_actor)
@@ -239,10 +230,17 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 	if spec == null:
 		push_error("verb: %s is outside the fixed thirteen" % verb)
 		return {}
+	var is_decision := TurnBasedCombat.TURN_ACTIONS.has(verb)
+	if is_decision:
+		# D-WINDOW: a dodge or a block press answers only the attacks that land
+		# before this body decides again, so deciding again ends it — whatever
+		# this decision turns out to be, refused ones included.
+		_actor.close_iframes()
+		_actor.block_press_is_fresh = false
 	var target := _target_for(verb, aim)
 	var ctx := build_ctx(target)
-	# Folded before the gate rather than after it, so a skill that widens a
-	# window or extends a reach is what the gate and the apply both read — an
+	# Folded before the gate rather than after it, so a skill that shortens a
+	# cooldown or extends a reach is what the gate and the apply both read — an
 	# effective spec that only reached `_apply` would let the gate refuse a verb
 	# the skill had already made legal.
 	var interpreted := EffectInterpreter.effective_spec(_actor, verb, spec, ctx)
@@ -250,8 +248,8 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 	var skill_mana_cost: float = interpreted["skill_mana_cost"]
 	var fired_skill_ids: Array = interpreted["fired_skill_ids"]
 	# A drifting aim cannot line the shot up, so it costs reach — folded onto the
-	# same per-resolution duplicate woozy folds `cooldown_ms` onto, and gone with
-	# it the moment this resolution ends.
+	# same per-resolution duplicate woozy folds `cooldown_turns` onto, and gone
+	# with it the moment this resolution ends.
 	BacklashRemap.apply_drift(effective, aim)
 	# The break deadline before the verb, so a break can be recognised as a
 	# *change* to it. `build_ctx` snapshots before the cost is paid, which is why
@@ -259,12 +257,12 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 	# reaches `follow` without spending any will at all. Diffing the deadline is
 	# the one reading that catches every verb, including that one.
 	var break_deadline_before := 0 if target == null else target.will_break_until_ms
-	var outcome := _gate(verb, effective, target, ignore_cooldown)
+	var outcome := _gate(verb, effective, target)
 	# D-RED: an unaffordable verb in combat is not refused, it is *rolled for*.
 	# The gate still says "fail" — it is a pure predicate and stays one — so the
 	# roll happens here, on the one refusal a roll can answer for.
 	if outcome == "fail" and _gate_fail_reason(verb, effective, target) == MANA_GATE_REASON:
-		if _roll_the_red(verb, effective, ctx):
+		if _roll_the_red(effective, ctx):
 			outcome = "success"
 	if outcome == "success":
 		outcome = _apply(verb, effective, target, aim, skill_mana_cost)
@@ -275,6 +273,11 @@ func _resolve(verb: String, aim: Dictionary, ignore_cooldown: bool) -> Dictionar
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
 	EventSink.submit(event)
 	_record(verb)
+	# D-TURN: a refused decision is still the decision spent. Counted before the
+	# turn controller runs the beat, so a hostile answering this decision reads a
+	# body that has already taken it.
+	if is_decision:
+		_actor.turn_count += 1
 	if _actor is PlayerActor and arena != null:
 		arena.turn_controller.player_action_resolved(_actor as PlayerActor, verb)
 		if (
@@ -323,7 +326,7 @@ func _stamp_mana_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
 ## then the success/failure roll, then dark energy on a success or bodily harm
 ## on a failure. A correct formula rolled in the wrong order desyncs every later
 ## draw in the same resolution even though no single number is wrong.
-func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
+func _roll_the_red(effective: VerbSpec, ctx: Dictionary) -> bool:
 	var mana := _actor.mana_component
 	var exhaustion := _actor.exhaustion_component
 	var params := exhaustion.exhaustion_params
@@ -337,7 +340,7 @@ func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
 	if pre[RedRoll.STEEPER_ODDS]:
 		odds = RedRoll.steepened(odds, params)
 	if pre[RedRoll.WOOZY]:
-		_apply_woozy(verb, effective, params)
+		_apply_woozy(effective, params)
 
 	var rolled := RedRoll.attempt(deficit, _red_rng(""), odds)
 	var success: bool = rolled["success"]
@@ -360,17 +363,12 @@ func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
 	return success
 
 
-## Woozy lengthens the actor's own wind-up: this attempt's `cooldown_ms`, which
-## is the one column that means "how long before you can act again" for every
-## verb and every body. Dodge alone also has its i-frame window *shrunk* by the
-## same multiplier, mirroring the oracle's `verb.dodge.window_ms /=
-## WOOZY_COOLDOWN_MULTIPLIER` (D-SPLIT). Parry's `window_ms` is its press window
-## and is never touched — the oracle does not model it, and widening a defensive
-## window would make a debuff into a buff.
-func _apply_woozy(verb: String, effective: VerbSpec, params: ExhaustionParams) -> void:
-	effective.cooldown_ms = roundi(effective.cooldown_ms * params.woozy_cooldown_multiplier)
-	if verb == "dodge":
-		effective.window_ms = roundi(effective.window_ms / params.woozy_cooldown_multiplier)
+## Woozy lengthens the actor's own wind-up: this attempt's `cooldown_turns`,
+## the one column that means "how long before you can act again" for every verb
+## and every body. Rounded up (D-COOLDOWN), so a fraction of a turn is a whole
+## turn more rather than nothing.
+func _apply_woozy(effective: VerbSpec, params: ExhaustionParams) -> void:
+	effective.cooldown_turns = ceili(effective.cooldown_turns * params.woozy_cooldown_multiplier)
 
 
 ## Dark energy's either/or, decided by one seeded sub-roll: the resolution either
@@ -467,21 +465,15 @@ func can_afford_parry() -> bool:
 	return _actor.mana_component.can_spend(modified_spec("parry").cost)
 
 
-func parry_window_ms() -> int:
-	return modified_spec("parry").window_ms
-
-
-## True when this actor's block was pressed recently enough to convert.
+## True when this actor's latest decision was the block it is holding (D-WINDOW):
+## a block converts the attacks that land after it, before the body decides again.
 func is_parrying() -> bool:
-	if not _actor.is_blocking() or _actor.block_press_time_ms < 0:
-		return false
-	# wall-clock: parry window, D-WINDOW/B2 scope
-	return Time.get_ticks_msec() - _actor.block_press_time_ms <= parry_window_ms()
+	return _actor.is_blocking() and _actor.block_press_is_fresh
 
 
-func cooldown_remaining_ms(verb: String) -> int:
-	# wall-clock: cooldown gate, B2/#418
-	return maxi(0, int(_actor.cooldowns.get(verb, 0)) - Time.get_ticks_msec())
+## How many more of this body's own turns must pass before `verb` is ready.
+func cooldown_remaining_turns(verb: String) -> int:
+	return maxi(0, int(_actor.cooldowns.get(verb, 0)) - _actor.turn_count)
 
 
 ## Snapshot of the state that made the verb hard or easy, taken before the cost
@@ -527,10 +519,10 @@ func _target_for(verb: String, aim: Dictionary) -> Actor:
 	return target
 
 
-func _gate(verb: String, spec: VerbSpec, target: Actor, ignore_cooldown := false) -> String:
+func _gate(verb: String, spec: VerbSpec, target: Actor) -> String:
 	if (
 		_is_staggered()
-		or (not ignore_cooldown and _on_cooldown(verb))
+		or _on_cooldown(verb)
 		or _lacks_mana(verb, spec)
 		or _out_of_range(verb, spec, target)
 	):
@@ -562,7 +554,7 @@ func _is_staggered() -> bool:
 
 
 func _on_cooldown(verb: String) -> bool:
-	return cooldown_remaining_ms(verb) > 0
+	return cooldown_remaining_turns(verb) > 0
 
 
 ## Out of combat a verb costs nothing at all (D-MANA), so the pool cannot refuse
@@ -615,8 +607,9 @@ func _apply(
 	# the verb's own rate-based cost — a skill's cost is a charge, not a rate.
 	if costed and skill_mana_cost > 0.0:
 		_actor.mana_component.spend(skill_mana_cost)
-	# wall-clock: cooldown gate, B2/#418
-	_actor.cooldowns[verb] = Time.get_ticks_msec() + spec.cooldown_ms
+	# Read before this decision's own turn is counted, so the turn it fires on is
+	# the first of its `cooldown_turns` (D-COOLDOWN).
+	_actor.cooldowns[verb] = _actor.turn_count + spec.cooldown_turns
 	if verb in SOCIAL_VERBS:
 		var was_hostile := target != null and target.disposition_kind() == Actor.DISPOSITION_HOSTILE
 		var social_outcome := _social(verb, spec, target)
@@ -633,7 +626,7 @@ func _apply(
 	var outcome := "success"
 	match verb:
 		"dodge":
-			_actor.open_iframes(spec.window_ms)
+			_actor.open_iframes()
 			_actor.last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 		"strike":
 			outcome = _swing(spec, target, str(aim.get("shape", "")))
@@ -641,8 +634,7 @@ func _apply(
 			outcome = _observe(target)
 		"block":
 			_actor.blocking = true
-			# wall-clock: parry window, D-WINDOW/B2 scope
-			_actor.block_press_time_ms = Time.get_ticks_msec()
+			_actor.block_press_is_fresh = true
 		"sprint":
 			_actor.movement_component.mode = MovementComponent.Mode.SPRINT
 		"sneak":
