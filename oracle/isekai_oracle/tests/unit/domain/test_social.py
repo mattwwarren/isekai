@@ -28,6 +28,18 @@ class TestDetectTaughtBreak:
 
         assert social.detect_taught_break(event) == state
 
+    @pytest.mark.parametrize("verb", [Verb.PERSUADE, Verb.INTIMIDATE, Verb.DECEIVE, Verb.SOOTHE])
+    @pytest.mark.parametrize("state", [SocialBreakState.YIELD, SocialBreakState.FOLLOW])
+    def test_a_teaching_break_on_the_bravest_is_detected_for_every_social_verb(
+        self, verb: Verb, state: SocialBreakState
+    ) -> None:
+        """Floor five's bravest teaches the way a persona does (D-BRAVEST, RFC 0008 A3)."""
+        event = make_event(
+            target=MINIBOSS_TARGET, verb=verb, outcome=Outcome.SUCCESS, ctx=make_ctx(social_break=state)
+        )
+
+        assert social.detect_taught_break(event) == state
+
     @pytest.mark.parametrize("state", [SocialBreakState.FLEE, SocialBreakState.BETRAY, SocialBreakState.EXTRACT])
     def test_a_break_that_teaches_nothing_is_not_a_teaching_break(self, state: SocialBreakState) -> None:
         event = _npc_event(Verb.INTIMIDATE, Outcome.SUCCESS, social_break=state)
@@ -71,6 +83,12 @@ class TestDetectTaughtBreak:
         )
 
         assert social.detect_taught_break(event) is None
+
+
+class TestPlayerActorPrefix:
+    def test_it_mirrors_the_spawners_player_id_space(self) -> None:
+        """``game/floors/floor_spawner.gd`` mints ``player:<peer_id>`` for every player body."""
+        assert social.PLAYER_ACTOR_PREFIX == "player:"
 
 
 class TestPersonaIdFromActor:

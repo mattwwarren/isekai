@@ -22,7 +22,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import MeditatePayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
@@ -35,9 +35,16 @@ from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import credit_service, link_service, mining_service
+from isekai_oracle.services import credit_service, link_service, mining_service, teaching_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory
+from isekai_oracle.tests.integration.conftest import (
+    BRAVEST_ACTOR,
+    BRAVEST_EVENT_ID,
+    BRAVEST_FLOOR,
+    GrantSkillFactory,
+    _taught_jobs,
+    floor_with_bravest,
+)
 from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
 
 CROWD = "crowd_intimidate"
@@ -607,6 +614,92 @@ class TestTeachingEnqueue:
         await invention_service.drain_jobs()
 
         assert await _teaching_jobs(session, actor) == 0
+
+
+def _bravest_break(actor: str, state: SocialBreakState, *, target: str = BRAVEST_ACTOR) -> Event:
+    return make_event(
+        actor=actor,
+        verb=Verb.PERSUADE,
+        outcome=Outcome.SUCCESS,
+        target=target,
+        ctx=make_ctx(floor=BRAVEST_FLOOR, social_break=state),
+    )
+
+
+@pytest.mark.usefixtures("parked_invention_jobs")
+class TestBravestTeachingEnqueue:
+    """D-BRAVEST (RFC 0008 A3): floor five's bravest, talked down, teaches from its own document.
+
+    Nobody here has a crossed motif on record: the motif is the one the floor
+    document names, which is the whole difference from a persona's teaching.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _engine(self) -> None:
+        link_service.configure(MotifEngine(load_shipped_motifs()))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("state", [SocialBreakState.YIELD, SocialBreakState.FOLLOW])
+    async def test_a_bested_break_on_the_bravest_enqueues_a_taught_job_from_the_document(
+        self, session: AsyncSession, actor_factory: Callable[[], str], state: SocialBreakState
+    ) -> None:
+        """``yield`` and ``follow`` are both "bested" (``BESTED_BREAK_STATES``), so both teach."""
+        document = await floor_with_bravest(session, settings.world_id)
+        bravest = document.event(BRAVEST_EVENT_ID)
+        assert bravest is not None
+        actor = actor_factory()
+
+        await link_service.ingest_events(session, [_bravest_break(actor, state)])
+
+        [job] = await _taught_jobs(session, actor)
+        assert job.motif_id == bravest.motif_id == "dodge_then_strike"
+        assert job.teacher_persona_id == BRAVEST_EVENT_ID
+        assert job.teacher_text == bravest.text
+
+    @pytest.mark.asyncio
+    async def test_a_second_yield_break_on_the_same_bravest_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        actor = actor_factory()
+        first = _bravest_break(actor, SocialBreakState.YIELD)
+        second = _bravest_break(actor, SocialBreakState.YIELD).model_copy(update={"id": f"{first.id}-again"})
+
+        await link_service.ingest_events(session, [first])
+        await link_service.ingest_events(session, [second])
+
+        assert len(await _taught_jobs(session, actor)) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_bested_break_on_a_later_miniboss_floor_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        document = await floor_with_bravest(session, settings.world_id)
+
+        async def named_bravest(*_args: object) -> FloorEvent:
+            return document.events[0]
+
+        monkeypatch.setattr(teaching_service, "_bravest", named_bravest)
+        event = _bravest_break(actor_factory(), SocialBreakState.YIELD).model_copy(
+            update={"ctx": make_ctx(floor=15, social_break=SocialBreakState.YIELD)}
+        )
+
+        await link_service.ingest_events(session, [event])
+
+        assert await _taught_jobs(session, event.actor) == []
+
+    @pytest.mark.asyncio
+    async def test_a_break_on_a_miniboss_event_id_the_floor_does_not_name_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        actor = actor_factory()
+
+        await link_service.ingest_events(
+            session, [_bravest_break(actor, SocialBreakState.YIELD, target="enemy:miniboss:event:5:9")]
+        )
+
+        assert await _taught_jobs(session, actor) == []
 
 
 class TestSkillsFiredCredit:

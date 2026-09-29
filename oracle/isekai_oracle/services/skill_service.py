@@ -294,8 +294,12 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     answers "is this actor persona-backed", and an anonymous NPC is neither
     persona-backed nor a player, so its ``None`` result cannot stand in for
     "is a player" (codex review #319 round 2). This checks the actor's id
-    space instead -- ``NPC_ACTOR_PREFIX`` covers both NPC shapes -- and treats
-    everything outside it as a player. There is no decay debt to record and
+    space instead, and names the player's positively: ``PLAYER_ACTOR_PREFIX``,
+    ``game/floors/floor_spawner.gd``'s ``player:<peer_id>``. A negative check
+    on ``NPC_ACTOR_PREFIX`` alone was not enough -- floor five's bravest dies as
+    ``enemy:miniboss:<event_id>``, outside ``npc:`` and no player either, and
+    its death is ``teaching_service.maybe_enqueue_chorus_reward``'s to answer
+    (RFC 0008 A3), not D-DEATH's. There is no decay debt to record and
     nothing to distribute for a real player death -- everything beyond
     ``kept_skill`` is simply gone, which a delete is: not a
     zero-and-mark-dormant reset, because a dropped skill does not exist for
@@ -332,11 +336,12 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     ``DeathMessage`` branch has the exact shape) rather than accepted bare,
     the same division ``apply_panel_sacrifice`` draws with its own caller.
     """
-    # Checked before the claim: an NPC death (persona-backed or anonymous)
-    # mutates nothing this function owns, so it needs no ledger row of its
-    # own. NPC_ACTOR_PREFIX, not persona_id_from_actor -- an anonymous NPC
-    # has no persona either, and "no persona" is not "player".
-    if death.actor.startswith(social.NPC_ACTOR_PREFIX):
+    # Checked before the claim: a non-player death (an NPC, persona-backed or
+    # anonymous, or the bravest) mutates nothing this function owns, so it
+    # needs no ledger row of its own. The player's own id space, not
+    # persona_id_from_actor -- an anonymous NPC has no persona either, and
+    # "no persona" is not "player".
+    if not death.actor.startswith(social.PLAYER_ACTOR_PREFIX):
         return
 
     claimed = await credit_service._claim_events(session, {replay_key})

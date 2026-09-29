@@ -18,15 +18,14 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.common import FloorEventKind, Outcome, RoomKind, SocialBreakState, Verb
+from isekai_oracle.contract.common import Outcome, RoomKind, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN, Floor, FloorEvent
+from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.db import session as db_session
 from isekai_oracle.floors import roster
 from isekai_oracle.floors import service as floor_service
-from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import JobStatus
@@ -36,11 +35,15 @@ from isekai_oracle.services import link_service, taunt_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, model_calls_for
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import death, persona_response
+from isekai_oracle.tests.integration.conftest import (
+    BRAVEST_ACTOR,
+    BRAVEST_EVENT_ID,
+    death,
+    floor_with_bravest,
+    persona_response,
+)
 
 TAUNT_FLOOR = 5
-BRAVEST_EVENT_ID = "event:5:0"
-BRAVEST_ACTOR = f"enemy:miniboss:{BRAVEST_EVENT_ID}"
 BRAVEST_NAME = "Hesk"
 LINE = f"{BRAVEST_NAME} knelt to you. I will not."
 
@@ -85,31 +88,6 @@ def _besting(
         "ctx": ctx,
     }
     return make_event(**(fields | overrides))
-
-
-async def floor_with_bravest(session: AsyncSession, world: str, name: str = BRAVEST_NAME) -> Floor:
-    """Floor five, generated, then pinned to carry exactly one named bravest in a chamber."""
-    document = await generate_floor(session, world, TAUNT_FLOOR, seed_for_world(world))
-    room = document.rooms[0].model_copy(update={"kind": RoomKind.CHAMBER})
-    bravest = FloorEvent(
-        id=BRAVEST_EVENT_ID,
-        room=room.id,
-        kind=FloorEventKind.MINIBOSS,
-        title=f"{name}, the Bravest",
-        text=f"{name} stands where the stair narrows.",
-        name=name,
-        will_max=110,
-        motif_id="dodge_then_strike",
-    )
-    staged = document.model_copy(update={"rooms": [room, *document.rooms[1:]], "events": [bravest]})
-    result = await session.execute(
-        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == TAUNT_FLOOR)
-    )
-    record: FloorRecord = result.scalars().one()
-    record.document = staged.model_dump(mode="json")
-    session.add(record)
-    await session.commit()
-    return staged
 
 
 async def _reload(session: AsyncSession, job_id: UUID) -> TauntJob:

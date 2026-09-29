@@ -17,6 +17,7 @@ from collections.abc import AsyncGenerator, Callable, MutableMapping
 from http import HTTPStatus
 from types import TracebackType
 from typing import Any, ClassVar
+from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
@@ -29,6 +30,7 @@ from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
+from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
@@ -49,6 +51,7 @@ from isekai_oracle.services import (
     credit_service,
     link_service,
     offer_service,
+    skill_service,
     stream_service,
     taunt_service,
 )
@@ -58,9 +61,19 @@ from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import StubClient, verdict
 from isekai_oracle.tests.helpers.logs import logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire, _seed_vitals, _vital, persona_response
-from isekai_oracle.tests.integration.test_taunt_service import BRAVEST_ACTOR, TAUNT_FLOOR, floor_with_bravest
+from isekai_oracle.tests.integration.conftest import (
+    BRAVEST_ACTOR,
+    BRAVEST_EVENT_ID,
+    GrantSkillFactory,
+    _fire,
+    _seed_vitals,
+    _taught_jobs,
+    _vital,
+    floor_with_bravest,
+    persona_response,
+)
 from isekai_oracle.tests.integration.test_taunt_service import LINE as TAUNT_LINE
+from isekai_oracle.tests.integration.test_taunt_service import TAUNT_FLOOR
 
 
 class LinkSocket(AsgiConnection):
@@ -675,6 +688,111 @@ class TestDeathFrame:
         records = [record for record in caplog.records if record.message == "link_death_reported"]
         assert len(records) == 1
         assert "kept_skill" not in records[0].__dict__
+
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_miniboss_death_frame_schedules_no_backfill_and_reaches_no_player_death(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, death_spies: dict[str, list[str]]
+    ) -> None:
+        """The bravest is neither a persona to replace nor a player to strip (RFC 0008 A3)."""
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, BRAVEST_ACTOR, floor=5, killer="player:reward-1"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert death_spies == {"schedule_backfill": [], "apply_player_death": []}
+
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_miniboss_death_frame_enqueues_a_chorus_taught_job(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        """D-BRAVEST's kill reward: the killer is taught from the bravest's own motif, in the Chorus's name.
+
+        D-CHORUS is amended to allow a Chorus-attributed reward on a kill
+        (operator, 2026-09-28; the ARCHITECTURE.md text lands with #397).
+        """
+        document = await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, BRAVEST_ACTOR, floor=5, killer="player:reward-1"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        [job] = await _taught_jobs(session, "player:reward-1")
+        assert job.motif_id == document.events[0].motif_id
+        assert job.teacher_persona_id == "chorus:hesk"
+        assert job.teacher_text is None
+
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_later_miniboss_death_frame_enqueues_no_chorus_reward(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, BRAVEST_ACTOR, floor=15, killer="player:reward-later"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert await _taught_jobs(session, "player:reward-later") == []
+
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_second_miniboss_death_for_the_same_bravest_enqueues_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, BRAVEST_ACTOR, floor=5, t_ms=9000, killer="player:reward-2"))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(self._death_frame(2, BRAVEST_ACTOR, floor=5, t_ms=12000, killer="player:reward-2"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert len(await _taught_jobs(session, "player:reward-2")) == 1
+
+    @pytest.mark.parametrize(
+        ("actor", "expected"),
+        [
+            ("npc:persona:2:0", {"schedule_backfill": ["npc:persona:2:0"], "apply_player_death": ["npc:persona:2:0"]}),
+            ("player:ordinary", {"schedule_backfill": ["player:ordinary"], "apply_player_death": ["player:ordinary"]}),
+        ],
+    )
+    async def test_an_ordinary_player_death_still_reaches_apply_player_death_and_schedules_a_backfill(
+        self,
+        open_link: Callable[..., LinkSocket],
+        death_spies: dict[str, list[str]],
+        actor: str,
+        expected: dict[str, list[str]],
+    ) -> None:
+        """The regression guard: only the bravest's own id space takes the new branch."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor))
+            assert (await socket.receive_json())["type"] == "ack"
+        await backfill_service.drain_jobs()
+
+        assert death_spies == expected
+
+
+@pytest.fixture
+def death_spies(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
+    """The dying actor of every call ``api/link.py`` makes to the two death handlers, which still run."""
+    calls: dict[str, list[str]] = {"schedule_backfill": [], "apply_player_death": []}
+    real_backfill = backfill_service.schedule_backfill
+    real_player_death = skill_service.apply_player_death
+
+    async def spy_backfill(session: AsyncSession, world: str, death: DeathPayload) -> UUID | None:
+        calls["schedule_backfill"].append(death.actor)
+        return await real_backfill(session, world, death)
+
+    async def spy_player_death(session: AsyncSession, death: DeathPayload, *, replay_key: str) -> None:
+        calls["apply_player_death"].append(death.actor)
+        await real_player_death(session, death, replay_key=replay_key)
+
+    monkeypatch.setattr(backfill_service, "schedule_backfill", spy_backfill)
+    monkeypatch.setattr(skill_service, "apply_player_death", spy_player_death)
+    return calls
 
 
 FIRST_MEDITATION_CALM = calm_bonus(proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION))
@@ -1879,6 +1997,41 @@ class TestTauntFrames:
 
         assert [job.bravest_actor for job in await _taunt_jobs(session, actor)] == [BRAVEST_ACTOR]
 
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_bravest_death_frame_also_still_schedules_its_taunt(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """One kill, two jobs: the boss below taunts the killer, and the Chorus rewards them (RFC 0008 A3, A4)."""
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_bravest_death_frame(1, actor))
+            assert (await socket.receive_json())["type"] == "ack"
+        await taunt_service.drain_jobs()
+
+        assert [job.bravest_actor for job in await _taunt_jobs(session, actor)] == [BRAVEST_ACTOR]
+        [taught] = await _taught_jobs(session, actor)
+        assert taught.teacher_persona_id is not None
+        assert taught.teacher_persona_id.startswith("chorus:")
+
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_yield_break_on_the_bravest_also_enqueues_a_taught_reward(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """One besting, two jobs, the same as the kill: the taunt and the bravest's own teaching."""
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_bravest_besting_frame(1, actor, SocialBreakState.YIELD))
+            assert (await socket.receive_json())["type"] == "ack"
+        await taunt_service.drain_jobs()
+
+        assert [job.bravest_actor for job in await _taunt_jobs(session, actor)] == [BRAVEST_ACTOR]
+        [taught] = await _taught_jobs(session, actor)
+        assert taught.teacher_persona_id == BRAVEST_EVENT_ID
+
     async def test_a_bravest_that_fled_schedules_nothing(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
     ) -> None:
@@ -1941,6 +2094,9 @@ class TestTauntFrames:
 
         assert [job.rearmed_at is not None for job in await _taunt_jobs(session, actor)] == [True]
 
+    # The bravest's death also enqueues the Chorus's reward (RFC 0008 A3);
+    # parked, so its grant frame cannot land between the frames this test counts.
+    @pytest.mark.usefixtures("parked_invention_jobs")
     async def test_a_stored_taunt_is_pushed_once_and_resent_only_by_hello(
         self,
         open_link: Callable[..., LinkSocket],
