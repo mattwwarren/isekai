@@ -487,6 +487,59 @@ func test_a_downed_players_downing_ordinal_replicates_to_every_peer() -> void:
 	net.teardown()
 
 
+## #432: the run clock is the authority's to advance (D-CLOCK, D-AUTH), and
+## every peer reads it back through `Arena.now_tick()` to count down a break
+## badge, a teach prompt or an observe reveal on the same deadline the authority
+## stamped. A client whose clock stayed at zero would hold every one of those
+## open forever.
+func test_the_run_clock_advanced_on_the_authority_reaches_every_peer() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var port := await net.connect_peers()
+	assert_int(port).is_greater(0)
+	if port <= 0:
+		net.teardown()
+		return
+	var server_host := net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
+	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(1) != null)
+
+	net.server_arena.turn_controller.advance_out_of_fight(server_host)
+	var advanced := net.server_arena.now_tick()
+	assert_int(advanced).is_greater(0)
+
+	await net.pump_until(func() -> bool: return net.client_arena.now_tick() == advanced)
+	(
+		assert_int(net.client_arena.now_tick())
+		. override_failure_message("a client's clock must read the tick the authority committed")
+		. is_equal(advanced)
+	)
+
+	net.teardown()
+
+
+## A peer that joins after the clock has moved gets the current tick on arrival,
+## not only on the authority's next commit — its first frame counts down the
+## same deadlines everyone else does.
+func test_a_late_joining_peer_receives_the_run_clock_already_advanced() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var joined_at := 4200
+	net.server_arena.turn_controller.current_tick = joined_at
+
+	var port := await net.connect_peers()
+	assert_int(port).is_greater(0)
+	if port <= 0:
+		net.teardown()
+		return
+
+	await net.pump_until(func() -> bool: return net.client_arena.now_tick() == joined_at)
+	(
+		assert_int(net.client_arena.now_tick())
+		. override_failure_message("a late joiner must start from the authority's clock, not zero")
+		. is_equal(joined_at)
+	)
+
+	net.teardown()
+
+
 ## Escape disengages only the escaping body: the fight the others are still in
 ## goes on, and the next queued player's turn opens without the clock restarting.
 func test_escaping_while_downed_removes_only_that_player_from_the_queue() -> void:

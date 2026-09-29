@@ -83,11 +83,11 @@ func test_the_eye_ring_expires_well_before_the_20s_reveal_line() -> void:
 	)
 
 
-## Mirrors `test_a_fresh_observe_renews_an_already_running_local_countdown` in
+## Mirrors `test_a_second_observe_extends_the_reveal_deadline` in
 ## `test_attention_line.gd`, against the ring's own fresh-mark detection. The
 ## raw deadline is poked directly rather than re-resolving the verb, because
 ## observe's own 800ms cooldown would refuse a second press inside the ring's
-## 300ms window — the same idiom that suite uses to fake a fresh mark.
+## 300ms window.
 func test_a_second_observe_mid_ring_re_arms_it() -> void:
 	_player.verb_controller.resolve("observe", {"target": _enemy})
 
@@ -95,9 +95,9 @@ func test_a_second_observe_mid_ring_re_arms_it() -> void:
 
 	var first_until: int = _telegraph().active_eye_ring().until_ms
 
-	# A distinctly different ttl from the one `_observe()` wrote, so the raw
-	# value differs even if both marks land in the same millisecond.
-	_enemy.observed_by[_player.actor_id] = Time.get_ticks_msec() + 45000
+	# A distinctly different ttl from the one observe wrote, so the raw value
+	# differs even though the bare fixture's clock has not moved.
+	_enemy.observed_by[_player.actor_id] = 45000
 
 	await _settle()
 
@@ -137,7 +137,6 @@ func _attach_attention_line() -> AttentionLine:
 	var line := AttentionLine.new()
 	line.name = "AttentionLine"
 	line.owner_actor = _player
-	line.ttl_ms = _player.verb_controller.social_params.observed_by_ttl_ms
 	_player.add_child(line)
 	return line
 

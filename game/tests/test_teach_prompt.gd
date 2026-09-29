@@ -183,6 +183,53 @@ func test_teach_prompt_hides_during_combat_even_once_an_npc_yields() -> void:
 	)
 
 
+## The prompt names a chance that ends on the run clock, the same deadline the
+## authority stamped and every peer now reads against the replicated tick. The
+## authority's own sweep would clear the state a frame later; this reads the
+## prompt before it can, so only the clock is what hides it.
+func test_teach_prompt_hides_once_the_clock_reaches_the_breaks_deadline() -> void:
+	_break_npc_into("persuade")
+	_prompt._process(0.0)
+	assert_bool(_prompt.visible).is_true()
+
+	_arena.turn_controller.current_tick = _npc.will_break_until_ms - 1
+	_prompt._process(0.0)
+	assert_bool(_prompt.visible).is_true()
+
+	_arena.turn_controller.current_tick = _npc.will_break_until_ms
+	_prompt._process(0.0)
+
+	assert_str(_npc.will_break_state).is_equal("yield")
+	(
+		assert_bool(_prompt.visible)
+		. override_failure_message("the lesson is gone once the yield's deadline passes")
+		. is_false()
+	)
+
+
+## Only a standing break teaches, and the prompt reads the body's current state
+## rather than the moment its deadline rose: the same live deadline offers a
+## lesson while the body stands and none while it is leaving.
+func test_teach_prompt_shows_only_while_the_break_is_a_standing_one() -> void:
+	_npc.will_break_until_ms = _arena.now_tick() + 1000
+	_npc.will_break_state = "extract"
+	_prompt._process(0.0)
+	(
+		assert_bool(_prompt.visible)
+		. override_failure_message("a body on its way out of the room is not teaching anybody")
+		. is_false()
+	)
+
+	_npc.will_break_state = "follow"
+	_prompt._process(0.0)
+
+	(
+		assert_bool(_prompt.visible)
+		. override_failure_message("a standing break on a live deadline offers the lesson")
+		. is_true()
+	)
+
+
 func _break_npc_into(verb: String) -> void:
 	_reset_caster()
 	_npc.disposition = -0.5

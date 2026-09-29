@@ -70,45 +70,34 @@ func test_visible_segments_includes_a_target_inside_the_window_and_omits_it_once
 	)
 	assert_vector(segment["to"]).is_equal(_watched.global_position)
 
-	# The line runs its own local countdown per peer rather than comparing the
-	# authority's raw deadline against this process's clock (see
-	# AttentionLine._is_revealed) — so what expires the reveal here is that
-	# local countdown running out, while the raw value left in `observed_by`
-	# still looks perfectly fresh.
-	_line._reveal_tracker._until_ms[_watcher.actor_id] = Time.get_ticks_msec() - 1
+	# The reveal ends on the run clock, the same deadline the authority stamped
+	# into `observed_by` and every peer reads the replicated tick against.
+	var deadline := int(_watcher.observed_by[_player.actor_id])
+	_arena.turn_controller.current_tick = deadline - 1
+	assert_array(_line.visible_segments()).has_size(1)
+	_arena.turn_controller.current_tick = deadline
 	(
 		assert_array(_line.visible_segments())
-		. override_failure_message("the reveal is a 20s window, not a permanent unlock")
+		. override_failure_message("the reveal is a window on the clock, not a permanent unlock")
 		. is_empty()
 	)
 
 
-## The mechanism's whole premise is that a fresh observe re-arms the countdown
-## rather than leaving whatever was already running to expire on its own —
-## poking `_reveal_tracker._until_ms` down to a whisker and then forcing a
-## second raw change is how the suite already fakes time passing without a
-## real observed partial expiry (see `_observe` and the expiry poke above).
-func test_a_fresh_observe_renews_an_already_running_local_countdown() -> void:
+## A second observe pushes the deadline out, so the reveal runs past where the
+## first one alone would have closed it.
+func test_a_second_observe_extends_the_reveal_deadline() -> void:
 	_build_local_scene()
 	_observe(_watcher, _watched)
-	assert_array(_line.visible_segments()).has_size(1)
+	var first_deadline := int(_watcher.observed_by[_player.actor_id])
 
-	var stale_deadline := Time.get_ticks_msec() + 50
-	_line._reveal_tracker._until_ms[_watcher.actor_id] = stale_deadline
+	_arena.turn_controller.current_tick = first_deadline - 1
+	_observe(_watcher, _watched)
+	_arena.turn_controller.current_tick = first_deadline + 1
 
-	# A second observe rewrites `observed_by`'s raw deadline — the only signal
-	# `_is_revealed` has that a fresh mark landed. A distinctly different TTL
-	# (not the same 20s `_observe` used above) guarantees the raw value differs
-	# even if both calls land in the same millisecond.
-	_watcher.observed_by[_player.actor_id] = Time.get_ticks_msec() + 45000
-
-	assert_array(_line.visible_segments()).has_size(1)
 	(
-		assert_int(int(_line._reveal_tracker._until_ms[_watcher.actor_id]))
-		. override_failure_message(
-			"a fresh observe should re-arm the countdown, not leave the stale one running"
-		)
-		. is_greater(stale_deadline)
+		assert_array(_line.visible_segments())
+		. override_failure_message("a fresh observe renews the reveal past the first deadline")
+		. has_size(1)
 	)
 
 
@@ -170,12 +159,14 @@ func _build_local_scene() -> void:
 	_watched.global_position = Vector2(120.0, 0.0)
 	_line = AttentionLine.new()
 	_line.owner_actor = _player
-	_line.ttl_ms = _player.verb_controller.social_params.observed_by_ttl_ms
 	_player.add_child(_line)
 
 
-## The state observe would have left behind, poked directly — the same
-## internal-deadline convention `test_ms_since_last_verb_measures_the_gap` uses.
+## The state observe would have left behind: a deadline on the arena's run
+## clock, `observed_by_ttl_ms` ticks past whatever it reads now, stamped the same
+## way the verb does.
 func _observe(watcher: Actor, watched: Actor) -> void:
-	watcher.observed_by[_player.actor_id] = Time.get_ticks_msec() + 20000
+	watcher.mark_observed_by(
+		_player.actor_id, _player.verb_controller.social_params.observed_by_ttl_ms
+	)
 	watcher.attention_id = watched.actor_id

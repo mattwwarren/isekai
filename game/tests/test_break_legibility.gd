@@ -196,13 +196,6 @@ func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> 
 		_enemy.feedback_params.social_color("persuade"),
 		"a yield marker reads in persuade's own colour"
 	)
-	(
-		assert_int(_telegraph().active_break_marker().duration_ms)
-		. override_failure_message(
-			"a yield marker's standing window has to match the yield duration"
-		)
-		. is_equal(_player.verb_controller.social_params.yield_duration_ms)
-	)
 
 	await _rearm()
 	_drive_follow()
@@ -217,13 +210,6 @@ func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> 
 		_telegraph().active_break_marker().color,
 		_enemy.feedback_params.social_color("soothe"),
 		"a follow marker reads in soothe's own colour"
-	)
-	(
-		assert_int(_telegraph().active_break_marker().duration_ms)
-		. override_failure_message(
-			"a follow marker's standing window has to match the follow duration"
-		)
-		. is_equal(_player.verb_controller.social_params.follow_duration_ms)
 	)
 
 
@@ -295,23 +281,55 @@ func test_the_standing_break_ends_when_the_clock_reaches_its_deadline() -> void:
 	)
 
 
+## The badge reads the body's own break on the run clock, so it frees on the
+## tick the deadline names — even before the authority's own expiry sweep has
+## cleared `will_break_state` (switched off here so only the clock can end it).
 func test_the_break_marker_is_freed_once_the_break_expires() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var body: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(arena, "enemy:clocked", Vector2(400.0, 0.0))
+	)
+	body.set_physics_process(false)
+	body.verb_controller.set_physics_process(false)
+	body.last_social_verb = "persuade"
+	var turns := arena.turn_controller
+	turns.current_tick = 1000
+	body.enter_break_state("yield", 700)
+	await _settle()
+	assert_object(body.verb_telegraph_component.active_break_marker()).is_not_null()
+
+	turns.current_tick = body.will_break_until_ms
+	await _settle()
+
+	assert_str(body.will_break_state).is_equal("yield")
+	(
+		assert_object(body.verb_telegraph_component.active_break_marker())
+		. override_failure_message("the marker belongs to the break and does not outlive it")
+		. is_null()
+	)
+
+
+## Nothing but the clock ends the badge: wall time passing while no decision
+## commits leaves a yielded body yielded. Its own `SocialParams` is cut to a
+## one-unit yield, so a wall-clock countdown seeded from it would already
+## have run out by the time the suite looks again.
+func test_the_break_marker_survives_wall_time_while_the_clock_stands_still() -> void:
+	var params := _enemy.verb_controller.social_params.duplicate() as SocialParams
+	params.yield_duration_ms = 1
+	params.follow_duration_ms = 1
+	_enemy.verb_controller.social_params = params
 	_drive_break("persuade", -0.5)
 	await _settle()
-	var marker := _telegraph().active_break_marker()
-	assert_object(marker).is_not_null()
+	assert_object(_telegraph().active_break_marker()).is_not_null()
 
-	# The marker keeps its own local deadline rather than reading
-	# `_enemy.will_break_until_ms` (see `BreakMarker.is_still_marked()`), so
-	# expiring the break means expiring the marker's own clock.
-	marker.until_ms = Time.get_ticks_msec() - 1
-
+	await get_tree().create_timer(0.05).timeout
 	await _settle()
 
 	(
 		assert_object(_telegraph().active_break_marker())
-		. override_failure_message("the marker belongs to the break and does not outlive it")
-		. is_null()
+		. override_failure_message("only the run clock ends a badge, never the wall")
+		. is_not_null()
 	)
 
 
