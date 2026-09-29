@@ -431,6 +431,87 @@ func _seed_reversing(order: Array) -> int:
 	return 0
 
 
+func test_interval_never_drops_below_one_tick() -> void:
+	for speed: float in [1399.0, 1400.0, 1401.0, 1e6, 1e300]:
+		var interval := TimelineClock.interval(_loose_enemy("floor:%s" % speed, speed, 0))
+		assert_int(interval).is_greater_equal(1)
+		if speed >= 1401.0:
+			assert_int(interval).is_equal(1)
+
+
+func test_a_tiny_positive_speed_keeps_a_positive_bounded_interval() -> void:
+	for speed: float in [1e-30, 1e-300]:
+		var interval := TimelineClock.interval(_loose_enemy("slow:%s" % speed, speed, 0))
+		assert_int(interval).is_greater_equal(1)
+		assert_int(interval).is_less_equal(TimelineClock.MAX_INTERVAL_TICKS)
+
+
+func test_a_very_fast_body_cannot_stall_the_due_action_plan() -> void:
+	var clock := TimelineClock.new()
+	var fast := _loose_enemy("fast", 1e6, 0)
+	var slow := _loose_enemy("slow", 1.0, 0)
+	var plan := clock.due_action_plan([fast, slow], 0, 700, _arena.run_state)
+
+	assert_int(plan.size()).is_less_equal(701)
+	assert_int(plan.count(slow)).is_equal(1)
+	var last := fast.next_at
+	for _step in 10:
+		clock.advance(fast)
+		assert_int(fast.next_at).is_greater(last)
+		last = fast.next_at
+
+
+func test_a_manual_scheduler_keeps_advancing_with_a_very_fast_body() -> void:
+	var clock := TimelineClock.new()
+	var fast := _loose_enemy("fast", 1e6, 0)
+	var slow := _loose_enemy("slow", 1.0, 0)
+	var slow_acted := false
+	for _step in 1000:
+		var body := fast if fast.next_at <= slow.next_at else slow
+		var before := body.next_at
+		clock.advance(body)
+		assert_int(body.next_at).is_greater(before)
+		if body == slow:
+			slow_acted = true
+	assert_bool(slow_acted).is_true()
+	assert_int(slow.next_at).is_greater(0)
+
+
+func test_a_bad_speed_is_refused_and_falls_back_to_one() -> void:
+	var body: EnemySquare = auto_free(TestSupport.make_enemy("bad"))
+	for value: float in [0.0, -1.0, INF, -INF, NAN]:
+		await (
+			assert_error(func() -> void: body.speed = value)
+			. is_push_error("actor: speed %s is not a positive finite number, using 1.0" % value)
+		)
+		assert_float(body.speed).is_equal(1.0)
+
+
+func test_a_valid_speed_assignment_is_kept() -> void:
+	var body: EnemySquare = auto_free(TestSupport.make_enemy("good"))
+	for value: float in [0.5, 2.0, 1400.0]:
+		body.speed = value
+		assert_float(body.speed).is_equal(value)
+
+
+func test_a_refused_speed_leaves_the_base_interval() -> void:
+	var body: EnemySquare = auto_free(TestSupport.make_enemy("refused"))
+	await (
+		assert_error(func() -> void: body.speed = 0.0)
+		. is_push_error("actor: speed 0.0 is not a positive finite number, using 1.0")
+	)
+	assert_int(TimelineClock.interval(body)).is_equal(TimelineClock.BASE_INTERVAL_TICKS)
+
+
+func test_beat_playback_floors_at_one_tick_for_a_very_fast_hostile() -> void:
+	var enemy := _add_enemy(_arena, "husk:1", Vector2(40.0, 0.0))
+	assert_int(_arena.turn_controller.beat_playback_duration_ms(_player)).is_equal(
+		TimelineClock.BASE_INTERVAL_TICKS
+	)
+	enemy.speed = 1e6
+	assert_int(_arena.turn_controller.beat_playback_duration_ms(_player)).is_equal(1)
+
+
 func _verbs_by(events: Array, actor_id: String) -> Array:
 	var verbs: Array = []
 	for event: Array in events:
