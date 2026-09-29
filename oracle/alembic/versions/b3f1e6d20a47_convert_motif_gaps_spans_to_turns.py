@@ -54,6 +54,8 @@ LOGGER = logging.getLogger("isekai_oracle.migrations.motif_gaps_to_turns")
 
 MS_PER_TURN = 700
 PATTERN_KEYS = (("max_gap_ms", "max_gap_turns"), ("span_ms", "span_turns"))
+MINED_MOTIF_TABLE = "mined_motif"
+ACTOR_EVENT_WINDOW_TABLE = "actor_event_window"
 ACTORS_ENV = "MOTIF_TURNS_MIGRATION_ACTORS"
 RUN_ID_ENV = "MOTIF_TURNS_MIGRATION_RUN_ID"
 BATCH_SIZE_ENV = "MOTIF_TURNS_MIGRATION_BATCH_SIZE"
@@ -147,7 +149,10 @@ def _audit(
 def _needs_motifs(connection: sa.Connection, keys: list[str]) -> bool:
     return bool(
         connection.execute(
-            sa.text("SELECT EXISTS (SELECT 1 FROM mined_motif WHERE jsonb_exists_any(document -> 'pattern', :keys))"),
+            sa.text(
+                f"SELECT EXISTS (SELECT 1 FROM {MINED_MOTIF_TABLE} "
+                "WHERE jsonb_exists_any(document -> 'pattern', :keys))"
+            ),
             {"keys": keys},
         ).scalar()
     )
@@ -157,7 +162,7 @@ def _needs_windows(connection: sa.Connection, key: str) -> bool:
     return bool(
         connection.execute(
             sa.text(
-                "SELECT EXISTS (SELECT 1 FROM actor_event_window, jsonb_array_elements(events) AS event"
+                f"SELECT EXISTS (SELECT 1 FROM {ACTOR_EVENT_WINDOW_TABLE}, jsonb_array_elements(events) AS event"
                 " WHERE jsonb_exists(event, :key))"
             ),
             {"key": key},
@@ -170,7 +175,7 @@ def _pending_actors(connection: sa.Connection, motif_keys: list[str], event_key:
         str(actor)
         for (actor,) in connection.execute(
             sa.text(
-                "SELECT DISTINCT actor FROM mined_motif "
+                f"SELECT DISTINCT actor FROM {MINED_MOTIF_TABLE} "
                 "WHERE jsonb_exists_any(document -> 'pattern', :keys)"
             ),
             {"keys": motif_keys},
@@ -180,7 +185,7 @@ def _pending_actors(connection: sa.Connection, motif_keys: list[str], event_key:
         str(actor)
         for (actor,) in connection.execute(
             sa.text(
-                "SELECT DISTINCT actor FROM actor_event_window WHERE EXISTS "
+                f"SELECT DISTINCT actor FROM {ACTOR_EVENT_WINDOW_TABLE} WHERE EXISTS "
                 "(SELECT 1 FROM jsonb_array_elements(events) AS event WHERE jsonb_exists(event, :key))"
             ),
             {"key": event_key},
@@ -245,7 +250,11 @@ def _convert_motifs(
             where += " AND id > :after"
             params["after"] = last_id
         rows = connection.execute(
-            sa.text(f"SELECT id, actor, document FROM mined_motif WHERE {where} ORDER BY id LIMIT :batch_size"), params
+            sa.text(
+                f"SELECT id, actor, document FROM {MINED_MOTIF_TABLE} "
+                f"WHERE {where} ORDER BY id LIMIT :batch_size FOR UPDATE"
+            ),
+            params,
         ).all()
         if not rows:
             break
@@ -259,7 +268,7 @@ def _convert_motifs(
                 _audit(
                     connection,
                     options=options,
-                    table_name="mined_motif",
+                    table_name=MINED_MOTIF_TABLE,
                     row_id=str(row.id),
                     actor=str(row.actor),
                     before=row.document,
@@ -267,7 +276,7 @@ def _convert_motifs(
                     reason="rename_and_round_motif_gap_or_span",
                 )
                 connection.execute(
-                    sa.text("UPDATE mined_motif SET document = CAST(:doc AS JSONB) WHERE id = :id"),
+                    sa.text(f"UPDATE {MINED_MOTIF_TABLE} SET document = CAST(:doc AS JSONB) WHERE id = :id"),
                     {"doc": json.dumps(after), "id": row.id},
                 )
         last_id = rows[-1].id
@@ -294,7 +303,10 @@ def _rename_windows(
             where += " AND actor > :after"
             params["after"] = last_actor
         rows = connection.execute(
-            sa.text(f"SELECT actor, events FROM actor_event_window WHERE {where} ORDER BY actor LIMIT :batch_size"),
+            sa.text(
+                f"SELECT actor, events FROM {ACTOR_EVENT_WINDOW_TABLE} "
+                f"WHERE {where} ORDER BY actor LIMIT :batch_size FOR UPDATE"
+            ),
             params,
         ).all()
         if not rows:
@@ -308,7 +320,7 @@ def _rename_windows(
                 _audit(
                     connection,
                     options=options,
-                    table_name="actor_event_window",
+                    table_name=ACTOR_EVENT_WINDOW_TABLE,
                     row_id=str(row.actor),
                     actor=str(row.actor),
                     before=row.events,
@@ -316,7 +328,9 @@ def _rename_windows(
                     reason="rename_event_timestamp_to_ticks",
                 )
                 connection.execute(
-                    sa.text("UPDATE actor_event_window SET events = CAST(:events AS JSONB) WHERE actor = :actor"),
+                    sa.text(
+                        f"UPDATE {ACTOR_EVENT_WINDOW_TABLE} SET events = CAST(:events AS JSONB) WHERE actor = :actor"
+                    ),
                     {"events": json.dumps(events), "actor": row.actor},
                 )
         last_actor = rows[-1].actor
@@ -340,13 +354,14 @@ def _restore_from_audit(
         {"revision": revision, "actors": list(actors)},
     ).all()
     for row in rows:
-        if row.table_name == "mined_motif":
+        if row.table_name == MINED_MOTIF_TABLE:
             current = connection.execute(
-                sa.text("SELECT document FROM mined_motif WHERE id = :id"), {"id": row.row_id}
+                sa.text(f"SELECT document FROM {MINED_MOTIF_TABLE} WHERE id = :id FOR UPDATE"), {"id": row.row_id}
             ).scalar_one_or_none()
         else:
             current = connection.execute(
-                sa.text("SELECT events FROM actor_event_window WHERE actor = :actor"), {"actor": row.row_id}
+                sa.text(f"SELECT events FROM {ACTOR_EVENT_WINDOW_TABLE} WHERE actor = :actor FOR UPDATE"),
+                {"actor": row.row_id},
             ).scalar_one_or_none()
         if current is None:
             # The row may have been deleted after the migration. Downgrade must
@@ -358,14 +373,16 @@ def _restore_from_audit(
             )
     if not dry_run:
         for row in rows:
-            if row.table_name == "mined_motif":
+            if row.table_name == MINED_MOTIF_TABLE:
                 connection.execute(
-                    sa.text("UPDATE mined_motif SET document = CAST(:doc AS JSONB) WHERE id = :id"),
+                    sa.text(f"UPDATE {MINED_MOTIF_TABLE} SET document = CAST(:doc AS JSONB) WHERE id = :id"),
                     {"doc": json.dumps(row.before_document), "id": row.row_id},
                 )
             else:
                 connection.execute(
-                    sa.text("UPDATE actor_event_window SET events = CAST(:events AS JSONB) WHERE actor = :actor"),
+                    sa.text(
+                        f"UPDATE {ACTOR_EVENT_WINDOW_TABLE} SET events = CAST(:events AS JSONB) WHERE actor = :actor"
+                    ),
                     {"events": json.dumps(row.before_document), "actor": row.row_id},
                 )
     return len(rows)
@@ -413,6 +430,10 @@ def _migrate(
         return
     motifs_converted = _convert_motifs(connection, options, renames, convert)
     windows_renamed = _rename_windows(connection, options, old_event_key, new_event_key)
+    if not dry_run and (
+        _needs_motifs(connection, [old for old, _ in renames]) or _needs_windows(connection, old_event_key)
+    ):
+        raise RuntimeError(f"{revision} detected pending rows after conversion; transaction aborted")
     LOGGER.info(
         "motif_turns_migration_summary",
         extra={

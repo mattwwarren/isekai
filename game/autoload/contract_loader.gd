@@ -362,9 +362,9 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 	):
 		ContractChecks.non_empty_string(doc, ContractVocabulary.EVENT_TARGET_FIELD, where, errors)
 	ContractChecks.string_array(doc, ContractVocabulary.EVENT_OBSERVERS_FIELD, where, errors)
-	ContractChecks.string_array(doc, ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, where, errors)
-	if doc.has(ContractVocabulary.EVENT_CTX_FIELD):
-		_validate_event_ctx(doc[ContractVocabulary.EVENT_CTX_FIELD], "%s.ctx" % where, errors)
+	if doc.has(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD):
+		ContractChecks.string_array(doc, ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, where, errors)
+	_validate_event_ctx(doc[ContractVocabulary.EVENT_CTX_FIELD], "%s.ctx" % where, errors)
 
 
 func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:

@@ -109,6 +109,16 @@ class Event(ContractModel):
     event has unknown turn position, not turn zero, and is excluded from
     turn-based motif matching until the window refills with stamped events.
     """
+
+    @field_validator("actor_turn", mode="before")
+    @classmethod
+    def _actor_turn_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; omitted is the only legacy form."""
+        if value is None:
+            msg = "actor_turn must be omitted, not null: absent means unknown history"
+            raise ValueError(msg)
+        return value
+
     actor: NonEmptyStr
     verb: Verb
     outcome: Outcome
