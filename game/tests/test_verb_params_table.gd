@@ -66,6 +66,43 @@ func test_the_table_covers_exactly_the_contract_verbs() -> void:
 	)
 
 
+## The typed-out list is the assertion with teeth: `verbs()` is rebuilt from the
+## constants, so comparing the constants to it would pass with a typo in one.
+func test_verb_constants_match_the_contract_verbs() -> void:
+	var typed: Array = [
+		VerbParams.DODGE,
+		VerbParams.STRIKE,
+		VerbParams.BLOCK,
+		VerbParams.PARRY,
+		VerbParams.SPRINT,
+		VerbParams.JUMP,
+		VerbParams.CROUCH,
+		VerbParams.SNEAK,
+		VerbParams.OBSERVE,
+		VerbParams.PERSUADE,
+		VerbParams.INTIMIDATE,
+		VerbParams.DECEIVE,
+		VerbParams.SOOTHE,
+	]
+	(
+		assert_array(typed)
+		. override_failure_message("a VerbParams id constant drifted from the contract (D-VERBS)")
+		. contains_exactly_in_any_order(ContractLoader.verbs())
+	)
+	assert_array(EXPECTED.keys()).contains_exactly_in_any_order(typed)
+
+
+## `verbs()` hands out a fresh array: `backlash_remap` and `debug_loadout` may
+## mutate what they get, and that must not reach the shared constant.
+func test_verb_ids_is_the_same_thirteen_in_the_same_order_as_verbs() -> void:
+	var params: VerbParams = load(DEFAULT_VERB_PARAMS)
+	var fresh := params.verbs()
+	assert_array(fresh).is_equal(VerbParams.VERB_IDS)
+	fresh.clear()
+	assert_int(VerbParams.VERB_IDS.size()).is_equal(13)
+	assert_int(params.verbs().size()).is_equal(13)
+
+
 func test_the_expected_table_itself_covers_the_contract_verbs() -> void:
 	assert_array(EXPECTED.keys()).contains_exactly_in_any_order(ContractLoader.verbs())
 

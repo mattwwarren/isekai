@@ -610,7 +610,7 @@ func _tick_betrayal() -> void:
 	if target == null:
 		_hold_still_and_pass_broken_turn()
 		return
-	if edge_distance_to(target) <= verb_controller.modified_spec("strike").range:
+	if edge_distance_to(target) <= verb_controller.modified_spec(VerbParams.STRIKE).range:
 		# Edge-triggered on the cooldown, read locally, so a refused
 		# swing does not also spend a reliable RPC every physics frame it stays
 		# in reach on cooldown.
@@ -746,9 +746,11 @@ func _poll_social() -> void:
 ## authority resolves the reference rather than trusting a client-supplied one.
 ## The old helper always used strike.range, which made the social verbs appear
 ## unusable anywhere beyond melee even though their table ranges are larger.
-func _aimed_target_path(verb := "strike") -> NodePath:
+func _aimed_target_path(verb := VerbParams.STRIKE) -> NodePath:
 	var spec := verb_controller.modified_spec(verb)
-	var reach := verb_controller.modified_spec("strike").range if spec == null else spec.range
+	var reach := (
+		verb_controller.modified_spec(VerbParams.STRIKE).range if spec == null else spec.range
+	)
 	var nearest := nearest_peer_in_range(reach)
 	return NodePath() if nearest == null else nearest.get_path()
 
