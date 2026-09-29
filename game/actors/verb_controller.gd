@@ -149,8 +149,8 @@ func _physics_process(delta: float) -> void:
 
 ## The one place every body's break ends on the authority, whatever kind of body
 ## it is and whether or not it is still in a fight. Here because this node's
-## authority is the server's for every body, and `is_will_broken()` is only
-## correct on the process that wrote the deadline; the cleared state then
+## authority is the server's for every body, and `is_will_broken()` is exact
+## only on the process that advances the clock; the cleared state then
 ## replicates to whichever peer is driving the body.
 func _tick_break_expiry() -> void:
 	if not _actor.will_break_state.is_empty() and not _actor.is_will_broken():
