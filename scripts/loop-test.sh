@@ -25,6 +25,14 @@ WORLD="${WORLD:-world-1}"
 # dodge motifs want ten to twelve crossings of it.
 BOT_FRAMES="${BOT_FRAMES:-3600}"
 BOT_SEED="${BOT_SEED:-1}"
+# The loop's own fixture, in the loop's own setup and never in a shipped floor
+# (#421). Played turn by turn the bot fights at one exchange per turn, so two
+# limits stop it short of `dodge_then_strike`'s threshold: a 100-point mana pool
+# with no regen (D-MANA), which `--max=survival` lifts; and a hostile that dies
+# in three exchanges, whose kill queues a level-up that halts the turn clock. The
+# floor's hostiles are seeded durable so the bot always has something left to
+# answer. Neither touches the motif's threshold, which is balance.
+HOSTILE_HP_MAX="${HOSTILE_HP_MAX:-1000}"
 HEALTH_TRIES="${HEALTH_TRIES:-60}"
 # A database of the loop's own, not the container's `app`: that one is where a
 # dev session's half-finished experiments live, and a test that shares state
@@ -58,7 +66,7 @@ fi
 export DATABASE_URL
 echo "loop: oracle database ${DATABASE_URL}"
 
-isekai_oracle_bootstrap "${WORLD}"
+isekai_oracle_bootstrap "${WORLD}" --hostile-hp-max "${HOSTILE_HP_MAX}"
 
 echo "loop: starting the oracle in recorded mode on ${ORACLE_URL}"
 isekai_oracle_start recorded
@@ -72,6 +80,7 @@ isekai_run_foreground "${GODOT}" --headless --path game --max-fps 60 -- \
   --server \
   --port=0 \
   --bot=dodge \
+  --max=survival \
   "--bot-frames=${BOT_FRAMES}" \
   "--bot-seed=${BOT_SEED}" \
   "--oracle=${ORACLE_URL}" \
