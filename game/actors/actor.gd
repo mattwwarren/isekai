@@ -62,8 +62,15 @@ var feedback_params: FeedbackParams = preload("res://resources/defaults/feedback
 	"res://resources/defaults/downed_panel_params.tres"
 )
 ## How often this body acts on the timeline clock (D-SPEED): 2.0 acts twice for
-## every action of a body at 1.0. Every body this RFC ships stays at 1.0.
-@export var speed := 1.0
+## every action of a body at 1.0. Every body this RFC ships stays at 1.0. Only a
+## positive finite value is kept: anything else is refused with a `push_error` and
+## reads as 1.0, so no body can ever get a zero or endless interval on the clock.
+@export var speed := 1.0:
+	set(value):
+		if not is_finite(value) or value <= 0.0:
+			push_error("actor: speed %s is not a positive finite number, using 1.0" % value)
+			value = 1.0
+		speed = value
 
 var actor_id := ""
 var height_layer := HeightLayer.GROUND
