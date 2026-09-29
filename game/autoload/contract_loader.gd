@@ -341,12 +341,18 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 	# `skills_fired` and `actor_turn` are optional rather than required so every
 	# Event written before #75 and #431 stays valid — the same reason
 	# `ctx.social_break` is. A missing actor turn is unknown history, not turn 0.
-	if not ContractChecks.shape(
-		doc,
-		required,
-		[ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, ContractVocabulary.EVENT_ACTOR_TURN_FIELD],
-		where,
-		errors,
+	if not (
+		ContractChecks
+		. shape(
+			doc,
+			required,
+			[
+				ContractVocabulary.EVENT_SKILLS_FIRED_FIELD,
+				ContractVocabulary.EVENT_ACTOR_TURN_FIELD
+			],
+			where,
+			errors,
+		)
 	):
 		return
 	ContractChecks.non_empty_string(doc, ContractVocabulary.EVENT_ID_FIELD, where, errors)

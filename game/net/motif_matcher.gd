@@ -158,8 +158,9 @@ static func _turn(event: Dictionary) -> int:
 
 
 static func _same_body(event: Dictionary, other: Dictionary) -> bool:
-	return str(event.get(ContractVocabulary.EVENT_ACTOR_FIELD, "")) == str(
-		other.get(ContractVocabulary.EVENT_ACTOR_FIELD, "")
+	return (
+		str(event.get(ContractVocabulary.EVENT_ACTOR_FIELD, ""))
+		== str(other.get(ContractVocabulary.EVENT_ACTOR_FIELD, ""))
 	)
 
 
@@ -218,7 +219,10 @@ static func _previous_match(
 			return -1
 		if not _matches(step, candidate):
 			continue
-		if not same_target or candidate.get(ContractVocabulary.EVENT_TARGET_FIELD) == required_target:
+		if (
+			not same_target
+			or candidate.get(ContractVocabulary.EVENT_TARGET_FIELD) == required_target
+		):
 			return index
 	return -1
 
@@ -226,13 +230,12 @@ static func _previous_match(
 ## A step's `outcome` is optional: absent or null means the step does not care
 ## which way the verb went.
 static func _matches(step: Dictionary, event: Dictionary) -> bool:
-	if str(event.get(ContractVocabulary.EVENT_VERB_FIELD, "")) != str(
-		step.get("verb", "")
-	):
+	if str(event.get(ContractVocabulary.EVENT_VERB_FIELD, "")) != str(step.get("verb", "")):
 		return false
 	var outcome: Variant = step.get("outcome")
-	return outcome == null or str(event.get(ContractVocabulary.EVENT_OUTCOME_FIELD, "")) == str(
-		outcome
+	return (
+		outcome == null
+		or str(event.get(ContractVocabulary.EVENT_OUTCOME_FIELD, "")) == str(outcome)
 	)
 
 

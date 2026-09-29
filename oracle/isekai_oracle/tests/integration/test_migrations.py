@@ -549,7 +549,7 @@ def test_motif_gaps_and_spans_convert_to_turns_and_windows_to_ticks(
 
         summary = [record for record in records if record.getMessage() == "motif_turns_migration_summary"]
         assert len(summary) == 1
-        assert logged_number(summary[0], "motifs_converted") == 4
+        assert logged_number(summary[0], "motifs_converted") == 5
         assert logged_number(summary[0], "windows_renamed") == 1
     finally:
         for head in alembic_runner.heads:

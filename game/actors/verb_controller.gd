@@ -887,7 +887,7 @@ func _event(
 	var now_tick := Arena.now_tick_of(_actor)
 	return {
 		ContractVocabulary.EVENT_ID_FIELD:
-			"%s|%s|%s|%d|%d" % [run_epoch, _actor.actor_id, verb, now_tick, _sequence],
+		"%s|%s|%s|%d|%d" % [run_epoch, _actor.actor_id, verb, now_tick, _sequence],
 		ContractVocabulary.EVENT_TICKS_FIELD: now_tick,
 		ContractVocabulary.EVENT_ACTOR_TURN_FIELD: _actor.turns_taken,
 		ContractVocabulary.EVENT_ACTOR_FIELD: _actor.actor_id,

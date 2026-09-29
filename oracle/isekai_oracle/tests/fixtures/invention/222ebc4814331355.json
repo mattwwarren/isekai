@@ -5,6 +5,13 @@
   "_provenance": {
     "captured_at": "2026-09-28T20:43:55.904801+00:00",
     "source": "prompt-file:/tmp/isekai-captures/bravest.prompt",
-    "note": "captured via python -m isekai_oracle.invention.record"
+    "note": "captured via python -m isekai_oracle.invention.record",
+    "rekeyed": {
+      "date": "2026-09-28",
+      "ticket": "#431",
+      "from": "083422530d1d5baa",
+      "reason": "the triggering motif dodge_then_strike's max_gap_ms: 500 became max_gap_turns: 1 in the rendered motif document; the prompt this reply answered differs from the current one in that field alone (the current prompt with max_gap_turns: 1 rendered back as max_gap_ms: 500 hashes to 083422530d1d5baa)",
+      "status": "re-keyed, not re-recorded: the response above is the unedited reply to the old prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
+    }
   }
 }
