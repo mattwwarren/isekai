@@ -20,7 +20,7 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.floor import Boss, FloorEvent
+from isekai_oracle.contract.floor import Boss, Floor, FloorEvent
 
 MINIBOSS_FIELDS = {"name", "will_max", "motif_id"}
 EVENT_REQUIRED_FIELDS = {"id", "room", "kind", "title", "text"}
@@ -155,3 +155,20 @@ def test_a_name_longer_than_a_personas_is_refused(
 ) -> None:
     with pytest.raises(ValidationError, match="at most 40 characters"):
         model.model_validate(document)
+
+
+class TestFloorEventLookup:
+    """``Floor.event`` is the join a bravest's actor id resolves through (D-BRAVEST, RFC 0008 A3)."""
+
+    def test_floor_event_looks_up_a_known_miniboss_by_id(self) -> None:
+        floor = Floor.model_validate(_floor_fixture("05_miniboss_bravest.json"))
+
+        event = floor.event("event:5:0")
+
+        assert event is not None
+        assert (event.name, event.will_max, event.motif_id) == ("Halbrec", 90, "dodge_burst")
+
+    def test_floor_event_returns_none_for_an_unknown_id(self) -> None:
+        floor = Floor.model_validate(_floor_fixture("05_miniboss_bravest.json"))
+
+        assert floor.event("event:5:9") is None

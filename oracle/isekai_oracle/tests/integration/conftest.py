@@ -13,8 +13,11 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlmodel import col
 
+from isekai_oracle.contract.common import FloorEventKind, RoomKind
+from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.domain.credit import use_count_from_proficiency
+from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import crossing_to_json
 from isekai_oracle.models.floor import FloorRecord
@@ -100,6 +103,15 @@ def grant_skill(session: AsyncSession) -> Callable[..., Awaitable[GrantedSkill]]
 
 
 GrantSkillFactory = Callable[..., Awaitable[GrantedSkill]]
+
+
+async def _taught_jobs(session: AsyncSession, actor: str) -> list[InventionJob]:
+    """Return teaching jobs for ``actor`` across the link integration suites."""
+    session.expire_all()
+    result = await session.execute(
+        select(InventionJob).where(col(InventionJob.actor) == actor, col(InventionJob.teacher_persona_id).is_not(None))
+    )
+    return list(result.scalars().all())
 
 
 def _legacy_floor_document(world: str, floor: int, seed: int) -> dict[str, Any]:
@@ -363,6 +375,53 @@ T_MS = 12_000
 def death(actor: str, floor: int = FLOOR) -> DeathPayload:
     """The wire payload a game sends when a body falls, which is what schedules a backfill or a taunt."""
     return DeathPayload(actor=actor, floor=floor, killer=KILLER, t_ms=T_MS)
+
+
+BRAVEST_FLOOR = 5
+BRAVEST_EVENT_ID = "event:5:0"
+BRAVEST_ACTOR = f"enemy:miniboss:{BRAVEST_EVENT_ID}"
+
+
+async def floor_with_bravest(
+    session: AsyncSession,
+    world: str,
+    name: str = "Hesk",
+    *,
+    motif_id: str = "dodge_then_strike",
+    will_max: int = 110,
+) -> Floor:
+    """Floor five, generated, then pinned to carry exactly one named bravest in a chamber.
+
+    Shared by the taunt (RFC 0008 A4) and the reward (A3) suites, which both
+    need the same bravest standing behind ``BRAVEST_ACTOR``.
+    """
+    document = await generate_floor(session, world, BRAVEST_FLOOR, seed_for_world(world))
+    room = document.rooms[0].model_copy(update={"kind": RoomKind.CHAMBER})
+    bravest = FloorEvent(
+        id=BRAVEST_EVENT_ID,
+        room=room.id,
+        kind=FloorEventKind.MINIBOSS,
+        title=f"{name}, the Bravest",
+        text=f"{name} stands where the stair narrows.",
+        name=name,
+        will_max=will_max,
+        motif_id=motif_id,
+    )
+    staged = document.model_copy(update={"rooms": [room, *document.rooms[1:]], "events": [bravest]})
+    result = await session.execute(
+        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == BRAVEST_FLOOR)
+    )
+    record: FloorRecord = result.scalars().one()
+    record.document = staged.model_dump(mode="json")
+    session.add(record)
+    await session.commit()
+    return staged
+
+
+@pytest.fixture
+def parked_invention_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave every enqueued invention job ``queued``: for tests pinning what is enqueued, not what a model says."""
+    monkeypatch.setattr(invention_service, "_schedule", lambda *_args, **_kwargs: None)
 
 
 def persona_response(text: str) -> str:
