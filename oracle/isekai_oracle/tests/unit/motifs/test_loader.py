@@ -19,7 +19,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "decay_half_life_s": 120.0,
         "pattern": {
             "steps": [{"verb": "dodge"}, {"verb": "strike"}],
-            "max_gap_ms": 500,
+            "max_gap_turns": 1,
         },
     },
     "dodge_low_hp": {
@@ -36,7 +36,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "window_ticks": 2000,
         "threshold": 10.0,
         "decay_half_life_s": 90.0,
-        "pattern": {"verb": "dodge", "count": 3, "span_ms": 2000},
+        "pattern": {"verb": "dodge", "count": 3, "span_turns": 3},
     },
     "parry_then_strike": {
         "id": "parry_then_strike",
@@ -46,7 +46,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "decay_half_life_s": 120.0,
         "pattern": {
             "steps": [{"verb": "parry"}, {"verb": "strike"}],
-            "max_gap_ms": 700,
+            "max_gap_turns": 1,
         },
     },
     "observe_then_persuade": {
@@ -58,7 +58,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "pattern": {
             "steps": [{"verb": "observe"}, {"verb": "persuade"}],
             "same_target": True,
-            "max_gap_ms": 4000,
+            "max_gap_turns": 6,
         },
     },
     "observe_then_intimidate": {
@@ -70,7 +70,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "pattern": {
             "steps": [{"verb": "observe"}, {"verb": "intimidate"}],
             "same_target": True,
-            "max_gap_ms": 4000,
+            "max_gap_turns": 6,
         },
     },
     "deceive_after_soothe": {
@@ -82,7 +82,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "pattern": {
             "steps": [{"verb": "soothe"}, {"verb": "deceive"}],
             "same_target": True,
-            "max_gap_ms": 6000,
+            "max_gap_turns": 9,
         },
     },
     "crowd_intimidate": {
@@ -116,7 +116,7 @@ SHIPPED: dict[str, dict[str, Any]] = {
         "decay_half_life_s": 200.0,
         "pattern": {
             "steps": [{"verb": "sneak"}, {"verb": "observe"}],
-            "max_gap_ms": 1500,
+            "max_gap_turns": 2,
         },
     },
 }

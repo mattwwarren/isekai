@@ -73,7 +73,7 @@ should not accumulate mining calls for standing still.
 """
 
 MAX_MINED_WINDOW_MS = 30_000
-"""The longest window (or gap, or span) a mined motif is allowed to claim.
+"""The longest window a mined motif is allowed to claim, in ticks.
 
 A shipped motif's ``window_ticks`` is chosen by a human who has to look at the
 whole engine's ``max_window_ms`` before raising it. A mined one is chosen by
@@ -84,6 +84,15 @@ motif with an absurd window would silently make every actor's persisted
 window that much longer. The cap is generous relative to the widest shipped
 window rather than tight, because it exists to catch a runaway value, not to
 second-guess a reasonable one.
+"""
+
+MAX_MINED_GAP_TURNS = 43
+"""The longest gap or span a mined motif is allowed to claim, in the body's own turns.
+
+``MAX_MINED_WINDOW_MS`` at one turn per ``BASE_INTERVAL_TICKS`` (700), rounded
+the way #431 converted the shipped motifs. Gaps and spans count turns, not
+ticks (D-WALL), so they are capped on their own scale rather than against the
+window's.
 """
 
 MINED_ID_PREFIX = "mined:"
@@ -124,7 +133,7 @@ async def maybe_schedule(session: AsyncSession, actor: str, events: Sequence[Eve
     if len(events) < MINING_MIN_EVENTS:
         return None
 
-    newest = max(event.t_ms for event in events)
+    newest = max(event.t_ticks for event in events)
     locked = await lock_or_create_rows(session, ActorMiningState, ["actor"], [{"actor": actor}])
     state = locked[(actor,)]
     if state.last_mined_t_ms is not None and newest <= state.last_mined_t_ms:
@@ -378,17 +387,17 @@ def _compile_within_cap(document: dict[str, Any]) -> CompiledMotif:
     """
     compiled = compile_motif(document)
     if _exceeds_window_cap(compiled.motif):
-        msg = f"window exceeds MAX_MINED_WINDOW_MS ({MAX_MINED_WINDOW_MS})"
+        msg = f"window over {MAX_MINED_WINDOW_MS} ticks or a gap or span over {MAX_MINED_GAP_TURNS} turns"
         raise MotifCompileError(msg)
     return compiled
 
 
 def _exceeds_window_cap(motif: AnyMotif) -> bool:
-    """Whether any millisecond-scaled field on ``motif`` is over ``MAX_MINED_WINDOW_MS``.
+    """Whether ``window_ticks`` is over ``MAX_MINED_WINDOW_MS`` or any gap or span over ``MAX_MINED_GAP_TURNS``.
 
     Walks the compiled document rather than switching on ``kind``, the way
     ``dedupe.canonical_pattern`` already does: ``window_ticks`` lives on every
-    motif, but ``max_gap_ms``/``span_ms`` live on only some pattern kinds, and
+    motif, but ``max_gap_turns``/``span_turns`` live on only some pattern kinds, and
     a per-kind branch would need a hand-edit every time the grammar grows a
     fifth one.
     """
@@ -399,7 +408,8 @@ def _exceeds_window_cap(motif: AnyMotif) -> bool:
     if not isinstance(pattern, dict):
         return False
     return any(
-        isinstance(pattern.get(key), int) and pattern[key] > MAX_MINED_WINDOW_MS for key in ("max_gap_ms", "span_ms")
+        isinstance(pattern.get(key), int) and pattern[key] > MAX_MINED_GAP_TURNS
+        for key in ("max_gap_turns", "span_turns")
     )
 
 
@@ -569,7 +579,7 @@ async def _claim_terminal(session: AsyncSession, terminal: _Terminal, *, commit:
 
 def _ordered(events: Sequence[Event]) -> list[Event]:
     """The window in the order the summary will fold it, so the row replays as the call ran."""
-    return sorted(events, key=lambda event: (event.t_ms, event.id))
+    return sorted(events, key=lambda event: (event.t_ticks, event.id))
 
 
 def _mining_job_context(job_id: UUID, actor: str, motif_id: str | None, attempts: int) -> dict[str, Any]:

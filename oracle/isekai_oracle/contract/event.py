@@ -20,6 +20,17 @@ LAST_VERBS_LEN = 3
 PCT_MIN = -100.0
 PCT_MAX = 100.0
 
+EVENT_ID_FIELD = "id"
+EVENT_TICKS_FIELD = "t_ticks"
+EVENT_ACTOR_TURN_FIELD = "actor_turn"
+EVENT_ACTOR_FIELD = "actor"
+EVENT_VERB_FIELD = "verb"
+EVENT_OUTCOME_FIELD = "outcome"
+EVENT_TARGET_FIELD = "target"
+EVENT_OBSERVERS_FIELD = "observers"
+EVENT_SKILLS_FIRED_FIELD = "skills_fired"
+EVENT_CTX_FIELD = "ctx"
+
 
 class RedRoll(ContractModel):
     """The gamble a spend into the red bought (D-RED).
@@ -88,7 +99,26 @@ class EventCtx(ContractModel):
 
 class Event(ContractModel):
     id: NonEmptyStr
-    t_ms: Annotated[int, Field(ge=0)]
+    t_ticks: Annotated[int, Field(ge=0)]
+    """When the authority resolved this verb use, on the run clock (D-CLOCK)."""
+    actor_turn: Annotated[int | None, Field(ge=0)] = None
+    """How many of its own turns the acting body had taken at resolution.
+
+    What a motif's ``max_gap_turns`` and ``span_turns`` count. Defaulted rather
+    than required, so every event written before #431 stays valid. A legacy
+    event has unknown turn position, not turn zero, and is excluded from
+    turn-based motif matching until the window refills with stamped events.
+    """
+
+    @field_validator("actor_turn", mode="before")
+    @classmethod
+    def _actor_turn_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; omitted is the only legacy form."""
+        if value is None:
+            msg = "actor_turn must be omitted, not null: absent means unknown history"
+            raise ValueError(msg)
+        return value
+
     actor: NonEmptyStr
     verb: Verb
     outcome: Outcome

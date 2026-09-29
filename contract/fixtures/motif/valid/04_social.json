@@ -7,6 +7,6 @@
   "pattern": {
     "steps": [{ "verb": "observe" }, { "verb": "persuade" }],
     "same_target": true,
-    "max_gap_ms": 3000
+    "max_gap_turns": 3000
   }
 }

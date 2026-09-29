@@ -8,4 +8,4 @@ pattern:
   steps:
     - verb: sneak
     - verb: observe
-  max_gap_ms: 1500
+  max_gap_turns: 2

@@ -34,7 +34,7 @@
   ],
   "$defs": {
     "sequence_pattern": {
-      "description": "Steps in order inside the window.",
+      "description": "Steps in order inside the window. max_gap_turns counts the acting body's own turns between consecutive steps, never the clock (D-WALL).",
       "type": "object",
       "properties": {
         "steps": {
@@ -50,9 +50,9 @@
             "additionalProperties": false
           }
         },
-        "max_gap_ms": { "type": "integer", "minimum": 0 }
+        "max_gap_turns": { "type": "integer", "minimum": 0 }
       },
-      "required": ["steps", "max_gap_ms"],
+      "required": ["steps", "max_gap_turns"],
       "additionalProperties": false
     },
     "context_pattern": {
@@ -67,14 +67,14 @@
       "additionalProperties": false
     },
     "frequency_pattern": {
-      "description": "N uses of one verb inside a span.",
+      "description": "N uses of one verb inside a span, counted in the acting body's own turns (D-WALL).",
       "type": "object",
       "properties": {
         "verb": { "$ref": "common.json#/$defs/verb" },
         "count": { "type": "integer", "minimum": 1 },
-        "span_ms": { "type": "integer", "minimum": 0 }
+        "span_turns": { "type": "integer", "minimum": 0 }
       },
-      "required": ["verb", "count", "span_ms"],
+      "required": ["verb", "count", "span_turns"],
       "additionalProperties": false
     },
     "social_pattern": {
@@ -94,9 +94,9 @@
           }
         },
         "same_target": { "type": "boolean" },
-        "max_gap_ms": { "type": "integer", "minimum": 0 }
+        "max_gap_turns": { "type": "integer", "minimum": 0 }
       },
-      "required": ["steps", "same_target", "max_gap_ms"],
+      "required": ["steps", "same_target", "max_gap_turns"],
       "additionalProperties": false
     }
   }

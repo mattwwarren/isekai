@@ -9,4 +9,4 @@ pattern:
     - verb: soothe
     - verb: deceive
   same_target: true
-  max_gap_ms: 6000
+  max_gap_turns: 9

@@ -310,6 +310,22 @@ once the clock's other open item, is settled by D-ORDER.
 Recorded directly, 2026-09-20: shipped in #196 and stated in the README;
 RFC 0004 assumes it ("the game launches turn-based"); confirmed by the operator.
 
+### D-CLOCK — Event time is run-clock ticks
+Every contract `Event` names its authority timestamp `t_ticks`, measured on the
+authority-owned run clock. It is a timestamp for ordering and window trimming,
+not wall time; legacy stored events may omit the optional `actor_turn` because
+that decision index was not recorded when they were written.
+See RFC 0009 (D-CLOCK).
+
+### D-WALL — Motif gaps count the body's own turns
+Motif sequence and social patterns use `max_gap_turns`, and frequency patterns
+use `span_turns`. Both count the acting body's own `Event.actor_turn` decisions,
+never elapsed wall-clock time or the position of an observed event in another
+body's window. Events without a recorded `actor_turn` are unknown history and
+do not participate in turn-based matching until live stamped events refill the
+window.
+See RFC 0009 (D-WALL).
+
 ### D-ORDER — The clock tracks every player in a fight
 Turn order with more than one player in a fight is resolved on the authority,
 in one queue, by the same rule that governs one: a second player is another

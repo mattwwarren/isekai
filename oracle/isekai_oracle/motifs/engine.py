@@ -3,7 +3,7 @@
 The engine holds one sliding window per ``(actor, motif)`` and evaluates on every
 ingested event, so a motif that stops hitting still gets the tick that lets its
 crossing re-arm. Motifs are held in id order and the replay stream is sorted by
-``(t_ms, id)``, which is what makes a replay reproduce itself exactly.
+``(t_ticks, id)``, which is what makes a replay reproduce itself exactly.
 
 Alongside those it keeps one superset window per actor, spanning the widest
 loaded motif's ``window_ticks``. That is the window that gets persisted (issue
@@ -46,7 +46,7 @@ class SkillFire:
     actor: str
     motif_id: str
     event_ids: tuple[str, ...]
-    t_ms: int
+    t_ticks: int
     event: Event
 
 
@@ -142,7 +142,7 @@ class MotifEngine:
                 window = self._windows.setdefault((subject, motif.id), deque())
                 _append_trimmed(window, event, motif.window_ticks)
 
-                self._tracker.tick(subject, motif, event.t_ms)
+                self._tracker.tick(subject, motif, event.t_ticks)
                 hit = compiled.evaluate(tuple(window))
                 if hit is None:
                     continue
@@ -152,11 +152,11 @@ class MotifEngine:
                         actor=subject,
                         motif_id=motif.id,
                         event_ids=tuple(matched.id for matched in hit.events),
-                        t_ms=event.t_ms,
+                        t_ticks=event.t_ticks,
                         event=event,
                     )
                 )
-                crossing = self._tracker.record_hit(subject, motif, hit, event.t_ms)
+                crossing = self._tracker.record_hit(subject, motif, hit, event.t_ticks)
                 if crossing is not None:
                     crossings.append(crossing)
 
@@ -186,10 +186,10 @@ class MotifEngine:
             self._persist_windows[actor] = deque(events)
             if not events:
                 continue
-            newest_t = events[-1].t_ms
+            newest_t = events[-1].t_ticks
             for compiled in self._motifs:
                 cutoff = newest_t - compiled.motif.window_ticks
-                self._windows[(actor, compiled.motif.id)] = deque(event for event in events if event.t_ms >= cutoff)
+                self._windows[(actor, compiled.motif.id)] = deque(event for event in events if event.t_ticks >= cutoff)
 
     def actor_windows(self, actors: Iterable[str]) -> dict[str, list[Event]]:
         """A snapshot of the named actors' persisted windows, for write-through."""
@@ -228,7 +228,7 @@ class MotifEngine:
         hit_pairs: set[tuple[str, str]] = set()
         touched_actors: set[str] = set()
         fires: list[SkillFire] = []
-        for event in sorted(events, key=lambda item: (item.t_ms, item.id)):
+        for event in sorted(events, key=lambda item: (item.t_ticks, item.id)):
             result = self.ingest(event)
             crossings.extend(result.crossings)
             hit_pairs.update(result.hits)
@@ -272,7 +272,7 @@ def _subjects(event: Event) -> list[str]:
 
 
 def _append_trimmed(window: deque[Event], event: Event, window_ms: int) -> None:
-    """Insert the event at its t_ms-ordered position, then trim from the window's true newest.
+    """Insert the event at its t_ticks-ordered position, then trim from the window's true newest.
 
     A reconnect can replay a buffered batch older than what a live batch already folded (#105),
     so appending unconditionally would leave the deque -- and every evaluator that trusts
@@ -281,11 +281,11 @@ def _append_trimmed(window: deque[Event], event: Event, window_ms: int) -> None:
     cheaply and degenerates to a plain append when the incoming event already is the newest.
     """
     index = len(window)
-    while index > 0 and window[index - 1].t_ms > event.t_ms:
+    while index > 0 and window[index - 1].t_ticks > event.t_ticks:
         index -= 1
     window.insert(index, event)
-    cutoff = window[-1].t_ms - window_ms
-    while window and window[0].t_ms < cutoff:
+    cutoff = window[-1].t_ticks - window_ms
+    while window and window[0].t_ticks < cutoff:
         window.popleft()
 
 
@@ -293,6 +293,6 @@ def replay(events: Sequence[Event], motifs: Sequence[CompiledMotif] | None = Non
     """Fold a recorded stream through a fresh engine; identical input gives identical output."""
     engine = MotifEngine(load_shipped_motifs() if motifs is None else motifs)
     crossings: list[MotifCrossing] = []
-    for event in sorted(events, key=lambda item: (item.t_ms, item.id)):
+    for event in sorted(events, key=lambda item: (item.t_ticks, item.id)):
         crossings.extend(engine.ingest(event).crossings)
     return crossings

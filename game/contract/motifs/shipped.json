@@ -19,7 +19,7 @@
     "id": "deceive_after_soothe",
     "kind": "social",
     "pattern": {
-      "max_gap_ms": 6000,
+      "max_gap_turns": 9,
       "same_target": true,
       "steps": [
         {
@@ -39,7 +39,7 @@
     "kind": "frequency",
     "pattern": {
       "count": 3,
-      "span_ms": 2000,
+      "span_turns": 3,
       "verb": "dodge"
     },
     "threshold": 10.0,
@@ -65,7 +65,7 @@
     "id": "dodge_then_strike",
     "kind": "sequence",
     "pattern": {
-      "max_gap_ms": 500,
+      "max_gap_turns": 1,
       "steps": [
         {
           "verb": "dodge"
@@ -99,7 +99,7 @@
     "id": "observe_then_intimidate",
     "kind": "social",
     "pattern": {
-      "max_gap_ms": 4000,
+      "max_gap_turns": 6,
       "same_target": true,
       "steps": [
         {
@@ -118,7 +118,7 @@
     "id": "observe_then_persuade",
     "kind": "social",
     "pattern": {
-      "max_gap_ms": 4000,
+      "max_gap_turns": 6,
       "same_target": true,
       "steps": [
         {
@@ -137,7 +137,7 @@
     "id": "parry_then_strike",
     "kind": "sequence",
     "pattern": {
-      "max_gap_ms": 700,
+      "max_gap_turns": 1,
       "steps": [
         {
           "verb": "parry"
@@ -155,7 +155,7 @@
     "id": "sneak_observe",
     "kind": "sequence",
     "pattern": {
-      "max_gap_ms": 1500,
+      "max_gap_turns": 2,
       "steps": [
         {
           "verb": "sneak"

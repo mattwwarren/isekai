@@ -9,4 +9,4 @@ pattern:
     - verb: observe
     - verb: intimidate
   same_target: true
-  max_gap_ms: 4000
+  max_gap_turns: 6

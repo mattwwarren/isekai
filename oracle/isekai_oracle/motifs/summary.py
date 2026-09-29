@@ -45,7 +45,7 @@ _CROWD_MANY = 3
 def summarise(events: Sequence[Event], *, limit_chars: int = SUMMARY_LIMIT_CHARS) -> str:
     """A bounded, deterministic description of ``events``.
 
-    Sorted by ``(t_ms, id)`` before anything is counted, so the same window
+    Sorted by ``(t_ticks, id)`` before anything is counted, so the same window
     summarises identically regardless of the order it was handed over in --
     ``ingest_batch`` and a redrive rebuilding from a row do not agree on that
     order, and both must produce the prompt whose capture is on disk.
@@ -53,7 +53,7 @@ def summarise(events: Sequence[Event], *, limit_chars: int = SUMMARY_LIMIT_CHARS
     if not events:
         return NOTHING_YET
 
-    ordered = sorted(events, key=lambda event: (event.t_ms, event.id))
+    ordered = sorted(events, key=lambda event: (event.t_ticks, event.id))
     sections = [
         _counts("verbs", Counter(event.verb.value for event in ordered)),
         _sequences(ordered),
@@ -78,7 +78,7 @@ def _sequences(ordered: Sequence[Event]) -> str:
 
     Consecutive in the stream rather than within a time window: this is a
     description of play for a model to read, not an evaluator, and the motif
-    grammar's own ``max_gap_ms`` is the model's to choose.
+    grammar's own ``max_gap_turns`` is the model's to choose.
     """
     pairs = Counter(f"{first.verb.value}→{second.verb.value}" for first, second in itertools.pairwise(ordered))
     ranked = sorted(pairs.items(), key=lambda item: (-item[1], item[0]))[:TOP_SEQUENCES]

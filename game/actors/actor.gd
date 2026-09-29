@@ -177,7 +177,8 @@ var active_backlash_data: Dictionary = {}
 var active_backlash_until_turn := 0
 ## How many actions this body has taken on the timeline clock — one per
 ## `TimelineClock.advance`, in a fight or out of one. Authority-owned and
-## run-scoped; a backlash counts down in it.
+## run-scoped; a backlash counts down in it. Stamped on every Event this body
+## resolves as `actor_turn`, which is what a motif's gap and span count.
 var turns_taken := 0
 ## How many decisions this body has resolved — one per `TurnBasedCombat.TURN_ACTIONS`
 ## verb through `VerbController`, refused or not, with or without an `Arena`.

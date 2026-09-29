@@ -31,6 +31,18 @@ class TestMotifGrammarExcerpt:
     def test_it_is_deterministic(self) -> None:
         assert motif_grammar_excerpt() == motif_grammar_excerpt()
 
+    def test_gaps_and_spans_count_the_bodys_own_turns(self) -> None:
+        """D-WALL: a mined gap or span is a number of the acting body's turns, never milliseconds."""
+        excerpt = motif_grammar_excerpt()
+
+        for kind in (MotifKind.SEQUENCE, MotifKind.SOCIAL):
+            pattern = excerpt[kind.value]["pattern"]
+            assert "max_gap_ms" not in pattern
+            assert "the body's own turns" in pattern["max_gap_turns"]
+        frequency = excerpt[MotifKind.FREQUENCY.value]["pattern"]
+        assert "span_ms" not in frequency
+        assert "the body's own turns" in frequency["span_turns"]
+
 
 class TestBuildMiningPrompt:
     def test_it_is_deterministic(self) -> None:

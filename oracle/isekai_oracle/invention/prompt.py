@@ -387,7 +387,7 @@ def motif_grammar_excerpt() -> dict[str, Any]:
             "means": "these verbs, in this order, inside the window",
             "pattern": {
                 "steps": '[{"verb": "a verb", "outcome": "an outcome, or omitted"}, ...]',
-                "max_gap_ms": "the longest gap allowed between two consecutive steps",
+                "max_gap_turns": "the longest gap allowed between two consecutive steps, in the body's own turns",
             },
         },
         MotifKind.CONTEXT.value: {
@@ -401,14 +401,18 @@ def motif_grammar_excerpt() -> dict[str, Any]:
         },
         MotifKind.FREQUENCY.value: {
             "means": "one verb, used this many times inside a span",
-            "pattern": {"verb": "a verb", "count": "a whole number, at least 1", "span_ms": "the span, in ms"},
+            "pattern": {
+                "verb": "a verb",
+                "count": "a whole number, at least 1",
+                "span_turns": "the span, in the body's own turns",
+            },
         },
         MotifKind.SOCIAL.value: {
             "means": "a sequence constrained to one target",
             "pattern": {
                 "steps": '[{"verb": "a verb"}, ...]',
                 "same_target": "true or false",
-                "max_gap_ms": "the longest gap allowed between two consecutive steps",
+                "max_gap_turns": "the longest gap allowed between two consecutive steps, in the body's own turns",
             },
         },
     }

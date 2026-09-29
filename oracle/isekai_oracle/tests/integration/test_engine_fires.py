@@ -37,12 +37,12 @@ def _motif() -> CompiledMotif:
     )
 
 
-def _matching(actor: str, t_ms: int) -> Event:
-    return make_event(actor=actor, t_ms=t_ms, ctx=make_ctx(hp_pct=10.0))
+def _matching(actor: str, t_ticks: int) -> Event:
+    return make_event(actor=actor, t_ticks=t_ticks, ctx=make_ctx(hp_pct=10.0))
 
 
-def _non_matching(actor: str, t_ms: int) -> Event:
-    return make_event(actor=actor, t_ms=t_ms, ctx=make_ctx(hp_pct=90.0))
+def _non_matching(actor: str, t_ticks: int) -> Event:
+    return make_event(actor=actor, t_ticks=t_ticks, ctx=make_ctx(hp_pct=90.0))
 
 
 class TestOnFireSink:
@@ -57,7 +57,7 @@ class TestOnFireSink:
             on_fire=collected.append,
         )
 
-        assert [fire.t_ms for fire in collected] == [0, 100]
+        assert [fire.t_ticks for fire in collected] == [0, 100]
         assert {fire.motif_id for fire in collected} == {MOTIF_ID}
 
     @pytest.mark.asyncio
@@ -92,7 +92,7 @@ class TestOnFireSink:
 
     @pytest.mark.asyncio
     async def test_fires_are_delivered_in_batch_order(self, session: AsyncSession) -> None:
-        """``ingest_batch`` sorts by ``(t_ms, id)``; the sink follows that same order."""
+        """``ingest_batch`` sorts by ``(t_ticks, id)``; the sink follows that same order."""
         engine = MotifEngine([_motif()])
         collected: list[SkillFire] = []
 
@@ -102,7 +102,7 @@ class TestOnFireSink:
             on_fire=collected.append,
         )
 
-        assert [fire.t_ms for fire in collected] == [100, 200, 300]
+        assert [fire.t_ticks for fire in collected] == [100, 200, 300]
 
 
 class TestShippedWindowTicks:
@@ -122,11 +122,14 @@ class TestShippedWindowTicks:
 
         await engine.ingest_batch(
             session,
-            [make_event(actor="player:burst", verb=Verb.DODGE, t_ms=t_ms) for t_ms in (0, 700, 1400)],
+            [
+                make_event(actor="player:burst", verb=Verb.DODGE, t_ticks=turn * 700, actor_turn=turn)
+                for turn in range(3)
+            ],
             on_fire=collected.append,
         )
 
-        assert [(fire.motif_id, fire.t_ms) for fire in collected] == [("dodge_burst", 1400)]
+        assert [(fire.motif_id, fire.t_ticks) for fire in collected] == [("dodge_burst", 1400)]
 
     @pytest.mark.asyncio
     async def test_three_dodges_spread_past_the_window_never_fire(self, session: AsyncSession) -> None:
@@ -135,7 +138,10 @@ class TestShippedWindowTicks:
 
         await engine.ingest_batch(
             session,
-            [make_event(actor="player:spread", verb=Verb.DODGE, t_ms=t_ms) for t_ms in (0, 1500, 3000)],
+            [
+                make_event(actor="player:spread", verb=Verb.DODGE, t_ticks=turn * 1500, actor_turn=turn)
+                for turn in range(3)
+            ],
             on_fire=collected.append,
         )
 

@@ -7,6 +7,6 @@
   "pattern": {
     "verb": "dodge",
     "count": 3,
-    "span_ms": 2000
+    "span_turns": 2000
   }
 }
