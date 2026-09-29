@@ -79,7 +79,9 @@ def evaluate_frequency(motif: FrequencyMotif, window: Sequence[Event]) -> Hit | 
     within = [
         event
         for event in window
-        if event.actor == newest.actor
+        if newest.actor_turn is not None
+        and event.actor_turn is not None
+        and event.actor == newest.actor
         and event.verb == pattern.verb
         and newest.actor_turn - event.actor_turn <= pattern.span_turns
     ]
@@ -99,7 +101,7 @@ def _match_backwards(
     *,
     same_target: bool,
 ) -> Hit | None:
-    if not window or not _matches(steps[-1], window[-1]):
+    if not window or window[-1].actor_turn is None or not _matches(steps[-1], window[-1]):
         return None
 
     rule = _TargetRule(required=window[-1].target, enforced=same_target)
@@ -124,10 +126,14 @@ def _previous_match(
     rule: _TargetRule,
 ) -> int | None:
     later = window[cursor]
+    if later.actor_turn is None:
+        return None
     for index in range(cursor - 1, -1, -1):
         candidate = window[index]
         if candidate.actor != later.actor:
             continue
+        if candidate.actor_turn is None:
+            return None
         if later.actor_turn - candidate.actor_turn > max_gap_turns:
             return None
         if _matches(step, candidate) and rule.allows(candidate):

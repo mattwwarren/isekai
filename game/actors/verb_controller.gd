@@ -886,16 +886,17 @@ func _event(
 	var run_epoch := _fallback_epoch if arena == null else arena.run_state.run_epoch
 	var now_tick := Arena.now_tick_of(_actor)
 	return {
-		"id": "%s|%s|%s|%d|%d" % [run_epoch, _actor.actor_id, verb, now_tick, _sequence],
-		"t_ticks": now_tick,
-		"actor_turn": _actor.turns_taken,
-		"actor": _actor.actor_id,
-		"verb": verb,
-		"outcome": outcome,
-		"target": null if target == null else target.actor_id,
-		"observers": _observers(),
-		"skills_fired": fired_skill_ids,
-		"ctx": ctx,
+		ContractVocabulary.EVENT_ID_FIELD:
+			"%s|%s|%s|%d|%d" % [run_epoch, _actor.actor_id, verb, now_tick, _sequence],
+		ContractVocabulary.EVENT_TICKS_FIELD: now_tick,
+		ContractVocabulary.EVENT_ACTOR_TURN_FIELD: _actor.turns_taken,
+		ContractVocabulary.EVENT_ACTOR_FIELD: _actor.actor_id,
+		ContractVocabulary.EVENT_VERB_FIELD: verb,
+		ContractVocabulary.EVENT_OUTCOME_FIELD: outcome,
+		ContractVocabulary.EVENT_TARGET_FIELD: null if target == null else target.actor_id,
+		ContractVocabulary.EVENT_OBSERVERS_FIELD: _observers(),
+		ContractVocabulary.EVENT_SKILLS_FIRED_FIELD: fired_skill_ids,
+		ContractVocabulary.EVENT_CTX_FIELD: ctx,
 	}
 
 

@@ -27,12 +27,35 @@ from isekai_oracle.contract.common import (
     Verb,
 )
 from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
-from isekai_oracle.contract.event import Event, EventCtx
+from isekai_oracle.contract.event import (
+    EVENT_ACTOR_FIELD,
+    EVENT_ACTOR_TURN_FIELD,
+    EVENT_CTX_FIELD,
+    EVENT_ID_FIELD,
+    EVENT_OBSERVERS_FIELD,
+    EVENT_OUTCOME_FIELD,
+    EVENT_SKILLS_FIRED_FIELD,
+    EVENT_TARGET_FIELD,
+    EVENT_TICKS_FIELD,
+    EVENT_VERB_FIELD,
+    Event,
+    EventCtx,
+)
 from isekai_oracle.contract.floor import Boss, Floor, Persona, Room, Rumor, Spawn
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, Motif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Costs, Provenance, Skill
 
 __all__ = [
+    "EVENT_ACTOR_FIELD",
+    "EVENT_ACTOR_TURN_FIELD",
+    "EVENT_CTX_FIELD",
+    "EVENT_ID_FIELD",
+    "EVENT_OBSERVERS_FIELD",
+    "EVENT_OUTCOME_FIELD",
+    "EVENT_SKILLS_FIRED_FIELD",
+    "EVENT_TARGET_FIELD",
+    "EVENT_TICKS_FIELD",
+    "EVENT_VERB_FIELD",
     "TARGET_PATHS",
     "ActorKind",
     "AimDriftBacklash",

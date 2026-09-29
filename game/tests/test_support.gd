@@ -558,15 +558,15 @@ static func make_ctx(overrides: Dictionary = {}) -> Dictionary:
 
 static func make_event(overrides: Dictionary = {}) -> Dictionary:
 	var event := {
-		"id": "test-event",
-		"t_ticks": 0,
-		"actor_turn": 0,
-		"actor": "player:test",
-		"verb": "observe",
-		"outcome": "success",
-		"target": null,
-		"observers": [],
-		"ctx": make_ctx(),
+		ContractVocabulary.EVENT_ID_FIELD: "test-event",
+		ContractVocabulary.EVENT_TICKS_FIELD: 0,
+		ContractVocabulary.EVENT_ACTOR_TURN_FIELD: 0,
+		ContractVocabulary.EVENT_ACTOR_FIELD: "player:test",
+		ContractVocabulary.EVENT_VERB_FIELD: "observe",
+		ContractVocabulary.EVENT_OUTCOME_FIELD: "success",
+		ContractVocabulary.EVENT_TARGET_FIELD: null,
+		ContractVocabulary.EVENT_OBSERVERS_FIELD: [],
+		ContractVocabulary.EVENT_CTX_FIELD: make_ctx(),
 	}
 	for key in overrides:
 		event[key] = overrides[key]

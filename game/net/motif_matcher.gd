@@ -100,16 +100,19 @@ static func _evaluate_frequency(pattern: Dictionary, window: Array) -> Array:
 	if window.is_empty():
 		return []
 	var newest: Dictionary = window[-1]
+	if not _has_turn(newest):
+		return []
 	var verb := str(pattern.get("verb", ""))
-	if str(newest.get("verb", "")) != verb:
+	if str(newest.get(ContractVocabulary.EVENT_VERB_FIELD, "")) != verb:
 		return []
 	var span_turns := int(pattern.get("span_turns", 0))
 	var count := int(pattern.get("count", 0))
 	var within: Array = []
 	for entry: Dictionary in window:
 		if (
-			_same_body(entry, newest)
-			and str(entry.get("verb", "")) == verb
+			_has_turn(entry)
+			and _same_body(entry, newest)
+			and str(entry.get(ContractVocabulary.EVENT_VERB_FIELD, "")) == verb
 			and _turn(newest) - _turn(entry) <= span_turns
 		):
 			within.append(entry)
@@ -125,7 +128,9 @@ static func _evaluate_context(pattern: Dictionary, window: Array) -> Array:
 	var newest: Dictionary = window[-1]
 	if not _matches(pattern, newest):
 		return []
-	if not evaluate_condition(pattern.get("where"), newest.get("ctx", {})):
+	if not evaluate_condition(
+		pattern.get("where"), newest.get(ContractVocabulary.EVENT_CTX_FIELD, {})
+	):
 		return []
 	return [newest]
 
@@ -139,14 +144,23 @@ static func _gap(pattern: Dictionary) -> int:
 	return int(pattern.get("max_gap_turns", 0))
 
 
-## An event written before `actor_turn` existed reads as turn 0, as the oracle's
-## defaulted field does.
+## An event written before `actor_turn` existed has unknown turn position and
+## cannot participate in a turn-based match until the window refills.
+static func _has_turn(event: Dictionary) -> bool:
+	return (
+		event.has(ContractVocabulary.EVENT_ACTOR_TURN_FIELD)
+		and event[ContractVocabulary.EVENT_ACTOR_TURN_FIELD] != null
+	)
+
+
 static func _turn(event: Dictionary) -> int:
-	return int(event.get("actor_turn", 0))
+	return int(event[ContractVocabulary.EVENT_ACTOR_TURN_FIELD])
 
 
 static func _same_body(event: Dictionary, other: Dictionary) -> bool:
-	return str(event.get("actor", "")) == str(other.get("actor", ""))
+	return str(event.get(ContractVocabulary.EVENT_ACTOR_FIELD, "")) == str(
+		other.get(ContractVocabulary.EVENT_ACTOR_FIELD, "")
+	)
 
 
 ## The backwards walk both the sequence and social kinds share. `same_target`
@@ -156,9 +170,16 @@ static func _same_body(event: Dictionary, other: Dictionary) -> bool:
 static func _match_backwards(
 	window: Array, steps: Array, max_gap_turns: int, same_target: bool
 ) -> Array:
-	if window.is_empty() or steps.is_empty() or not _matches(steps[-1], window[-1]):
+	if (
+		window.is_empty()
+		or steps.is_empty()
+		or not _has_turn(window[-1])
+		or not _matches(steps[-1], window[-1])
+	):
 		return []
-	var required_target: Variant = (window[-1] as Dictionary).get("target")
+	var required_target: Variant = (window[-1] as Dictionary).get(
+		ContractVocabulary.EVENT_TARGET_FIELD
+	)
 	var matched: Array = [window[-1]]
 	var cursor := window.size() - 1
 	for index in range(steps.size() - 2, -1, -1):
@@ -185,15 +206,19 @@ static func _previous_match(
 	required_target: Variant
 ) -> int:
 	var later: Dictionary = window[cursor]
+	if not _has_turn(later):
+		return -1
 	for index in range(cursor - 1, -1, -1):
 		var candidate: Dictionary = window[index]
 		if not _same_body(candidate, later):
 			continue
+		if not _has_turn(candidate):
+			return -1
 		if _turn(later) - _turn(candidate) > max_gap_turns:
 			return -1
 		if not _matches(step, candidate):
 			continue
-		if not same_target or candidate.get("target") == required_target:
+		if not same_target or candidate.get(ContractVocabulary.EVENT_TARGET_FIELD) == required_target:
 			return index
 	return -1
 
@@ -201,10 +226,14 @@ static func _previous_match(
 ## A step's `outcome` is optional: absent or null means the step does not care
 ## which way the verb went.
 static func _matches(step: Dictionary, event: Dictionary) -> bool:
-	if str(event.get("verb", "")) != str(step.get("verb", "")):
+	if str(event.get(ContractVocabulary.EVENT_VERB_FIELD, "")) != str(
+		step.get("verb", "")
+	):
 		return false
 	var outcome: Variant = step.get("outcome")
-	return outcome == null or str(event.get("outcome", "")) == str(outcome)
+	return outcome == null or str(event.get(ContractVocabulary.EVENT_OUTCOME_FIELD, "")) == str(
+		outcome
+	)
 
 
 ## Booleans are not numbers here, matching the Python's own `_is_number` — an

@@ -453,8 +453,8 @@ PRE_TURN_PATTERNS: dict[str, tuple[str, dict[str, Any]]] = {
 def _seed_pre_gap_turn_rows(alembic_engine: Engine, token: str) -> dict[str, str]:
     """Mined motifs and a persisted window in the shape stored before gaps counted turns.
 
-    ``outsider`` is the same sequence document under an actor the allowlist
-    does not name, so the fail-closed half is visible too.
+    ``outsider`` is the same sequence document under a second actor, pinning
+    that the allowlist must cover every pending actor before any row changes.
     """
     ids = {name: f"mined:{token}:{name}" for name in [*PRE_TURN_PATTERNS, "outsider"]}
     owners = {name: f"player:{token}" for name in PRE_TURN_PATTERNS} | {"outsider": f"outsider:{token}"}
@@ -520,7 +520,7 @@ def test_motif_gaps_and_spans_convert_to_turns_and_windows_to_ticks(
     token = uuid4().hex[:8]
     ids: dict[str, str] = {}
     try:
-        monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token}")
+        monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token},outsider:{token}")
         monkeypatch.setenv("MOTIF_TURNS_MIGRATION_RUN_ID", f"test-{token}")
         alembic_runner.migrate_down_to(MOTIF_TURNS_PREDECESSOR)
         ids = _seed_pre_gap_turn_rows(alembic_engine, token)
@@ -540,7 +540,7 @@ def test_motif_gaps_and_spans_convert_to_turns_and_windows_to_ticks(
         assert social == {"steps": [{"verb": "soothe"}, {"verb": "deceive"}], "same_target": True, "max_gap_turns": 1}
         assert frequency == {"verb": "jump", "count": 3, "span_turns": 3}
         assert same_instant["max_gap_turns"] == 0
-        assert outsider == PRE_TURN_PATTERNS["sequence"][1]
+        assert outsider == {"steps": [{"verb": "sneak"}, {"verb": "observe"}], "max_gap_turns": 6}
         assert [event["t_ticks"] for event in window] == [700, 1400]
         assert all("t_ms" not in event and "actor_turn" not in event for event in window)
         assert {key: value for key, value in window[0].items() if key != "t_ticks"} == {
@@ -561,11 +561,11 @@ def test_motif_gaps_and_spans_convert_to_turns_and_windows_to_ticks(
 def test_the_motif_turns_migration_downgrades_back_to_milliseconds(
     alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Downgrade renames back at 700 ms to the turn; the rounding the upgrade did stays lost."""
+    """Downgrade restores the exact pre-migration documents from the audit snapshots."""
     token = uuid4().hex[:8]
     ids: dict[str, str] = {}
     try:
-        monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token}")
+        monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token},outsider:{token}")
         monkeypatch.setenv("MOTIF_TURNS_MIGRATION_RUN_ID", f"test-{token}")
         alembic_runner.migrate_down_to(MOTIF_TURNS_PREDECESSOR)
         ids = _seed_pre_gap_turn_rows(alembic_engine, token)
@@ -580,9 +580,9 @@ def test_the_motif_turns_migration_downgrades_back_to_milliseconds(
             same_instant = _mined_pattern(connection, ids["same_instant"])
             window = _window_events(connection, ids["window"])
 
-        assert sequence == {"steps": [{"verb": "sneak"}, {"verb": "observe"}], "max_gap_ms": 4200}
-        assert social == {"steps": [{"verb": "soothe"}, {"verb": "deceive"}], "same_target": True, "max_gap_ms": 700}
-        assert frequency == {"verb": "jump", "count": 3, "span_ms": 2100}
+        assert sequence == {"steps": [{"verb": "sneak"}, {"verb": "observe"}], "max_gap_ms": 4000}
+        assert social == {"steps": [{"verb": "soothe"}, {"verb": "deceive"}], "same_target": True, "max_gap_ms": 500}
+        assert frequency == {"verb": "jump", "count": 3, "span_ms": 2000}
         assert same_instant["max_gap_ms"] == 0
         assert window == [_stored_event("e1", 700), _stored_event("e2", 1400)]
     finally:

@@ -11,7 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from isekai_oracle.contract.common import Outcome, TargetKind, Verb
-from isekai_oracle.contract.event import Event, EventCtx
+from isekai_oracle.contract.event import EVENT_ACTOR_TURN_FIELD, EVENT_TICKS_FIELD, Event, EventCtx
 
 CTX_DEFAULTS: dict[str, Any] = {
     "hp_pct": 80.0,
@@ -28,8 +28,8 @@ CTX_DEFAULTS: dict[str, Any] = {
 }
 
 EVENT_DEFAULTS: dict[str, Any] = {
-    "t_ticks": 0,
-    "actor_turn": 0,
+    EVENT_TICKS_FIELD: 0,
+    EVENT_ACTOR_TURN_FIELD: 0,
     "actor": "player",
     "verb": Verb.DODGE,
     "outcome": Outcome.SUCCESS,

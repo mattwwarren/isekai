@@ -12,7 +12,7 @@
       "minimum": 0
     },
     "actor_turn": {
-      "description": "How many of its own turns the acting body had taken when this verb use resolved. What a motif's max_gap_turns and span_turns count. Absent on events written before it existed, which read as 0.",
+      "description": "How many of its own turns the acting body had taken when this verb use resolved. What a motif's max_gap_turns and span_turns count. Absent on events written before it existed, which is unknown and does not participate in turn-based matching.",
       "type": "integer",
       "minimum": 0
     },

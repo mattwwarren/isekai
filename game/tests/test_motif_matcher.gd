@@ -17,10 +17,10 @@ func after_test() -> void:
 
 func _event(verb: String, actor_turn: int, overrides: Dictionary = {}) -> Dictionary:
 	var base := {
-		"id": "%s-%d" % [verb, actor_turn],
-		"verb": verb,
-		"t_ticks": actor_turn * TimelineClock.BASE_INTERVAL_TICKS,
-		"actor_turn": actor_turn,
+		ContractVocabulary.EVENT_ID_FIELD: "%s-%d" % [verb, actor_turn],
+		ContractVocabulary.EVENT_VERB_FIELD: verb,
+		ContractVocabulary.EVENT_TICKS_FIELD: actor_turn * TimelineClock.BASE_INTERVAL_TICKS,
+		ContractVocabulary.EVENT_ACTOR_TURN_FIELD: actor_turn,
 	}
 	for key in overrides:
 		base[key] = overrides[key]
