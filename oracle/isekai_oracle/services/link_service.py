@@ -333,14 +333,14 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
             credited_events.append(event)
             credited_id_counts[event.id] -= 1
     # Sorted here too, not just inside ingest_batch (engine.py:231): a reconnect can replay a
-    # buffered batch whose t_ms values are older than what a prior call already folded (#105), and
+    # buffered batch whose t_ticks values are older than what a prior call already folded (#105), and
     # ingest_batch's own sort only orders *this* batch -- it cannot fix disorder across separate
     # calls. Making the ordering contract explicit at the ingestion boundary, even though it is
     # redundant with ingest_batch's sort for a single call. Sorted into a copy, not in place --
     # the teaching and skill-fire loops below reuse credited_events and are order-sensitive
     # themselves (credit_fires' dormancy multiplier and evolution-attribution rely on this
-    # batch's original arrival order, not t_ms order).
-    crossings = await _require_engine().ingest_batch(session, sorted(credited_events, key=lambda event: event.t_ms))
+    # batch's original arrival order, not t_ticks order).
+    crossings = await _require_engine().ingest_batch(session, sorted(credited_events, key=lambda event: event.t_ticks))
     for crossing in crossings:
         await invention_service.enqueue(session, crossing)
     # A fourth step on the same events, after the crossings rather than among
@@ -406,7 +406,7 @@ async def _skill_fires_for(session: AsyncSession, events: Sequence[Event]) -> li
                     actor=event.actor,
                     motif_id=row.motif_id,
                     event_ids=(event.id,),
-                    t_ms=event.t_ms,
+                    t_ticks=event.t_ticks,
                     event=event,
                 )
             )

@@ -1,7 +1,7 @@
 {
   "_reason": "ctx.red is an explicit null; unlike social_break beside it, the schema has no null branch for red, so omission is the only way to say no red roll was taken -- absent means the pool covered the cost (D-RED)",
   "id": "5c1a9d7e-0b42-4f18-8d63-7a0e4c2b9f31",
-  "t_ms": 204880,
+  "t_ticks": 204880,
   "actor": "player:1",
   "verb": "strike",
   "outcome": "success",

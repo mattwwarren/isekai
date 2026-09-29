@@ -8,4 +8,4 @@ pattern:
   steps:
     - verb: dodge
     - verb: strike
-  max_gap_ms: 500
+  max_gap_turns: 1

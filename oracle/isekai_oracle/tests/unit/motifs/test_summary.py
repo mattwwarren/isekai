@@ -16,7 +16,7 @@ VERBS = ("dodge", "strike", "parry", "sprint", "jump", "observe")
 
 
 def _events(*verbs: str) -> list[Event]:
-    return [make_event(id=f"event:{index}", t_ms=index * 100, verb=verb) for index, verb in enumerate(verbs)]
+    return [make_event(id=f"event:{index}", t_ticks=index * 100, verb=verb) for index, verb in enumerate(verbs)]
 
 
 class TestVerbCounts:
@@ -68,7 +68,7 @@ class TestSequences:
 class TestContextDistributions:
     def test_hp_bands_are_named_and_counted(self) -> None:
         events = [
-            make_event(id=f"event:{index}", t_ms=index * 100, ctx=make_ctx(hp_pct=hp))
+            make_event(id=f"event:{index}", t_ticks=index * 100, ctx=make_ctx(hp_pct=hp))
             for index, hp in enumerate((10.0, 50.0, 90.0))
         ]
 
@@ -80,7 +80,7 @@ class TestContextDistributions:
 
     def test_enemy_bands_are_named_and_counted(self) -> None:
         events = [
-            make_event(id=f"event:{index}", t_ms=index * 100, ctx=make_ctx(enemies_in_range=count))
+            make_event(id=f"event:{index}", t_ticks=index * 100, ctx=make_ctx(enemies_in_range=count))
             for index, count in enumerate((0, 2, 5))
         ]
 
@@ -113,7 +113,7 @@ class TestDeterminismAndBound:
         events = [
             make_event(
                 id=f"event:{index:04d}",
-                t_ms=index * 10,
+                t_ticks=index * 10,
                 verb=VERBS[index % len(VERBS)],
                 ctx=make_ctx(
                     hp_pct=float(index % 100),
@@ -127,6 +127,8 @@ class TestDeterminismAndBound:
         assert len(summarise(events)) <= SUMMARY_LIMIT_CHARS
 
     def test_an_explicit_limit_is_honoured(self) -> None:
-        events = [make_event(id=f"event:{index}", t_ms=index, verb=VERBS[index % len(VERBS)]) for index in range(200)]
+        events = [
+            make_event(id=f"event:{index}", t_ticks=index, verb=VERBS[index % len(VERBS)]) for index in range(200)
+        ]
 
         assert len(summarise(events, limit_chars=80)) <= 80

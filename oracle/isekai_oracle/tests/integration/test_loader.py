@@ -26,7 +26,7 @@ VALID_DOC: dict[str, Any] = {
     "window_ticks": 2500,
     "threshold": 4,
     "decay_half_life_s": 150,
-    "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump"}], "max_gap_ms": 800},
+    "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump"}], "max_gap_turns": 1},
 }
 
 UNCOMPILABLE_DOC: dict[str, Any] = {

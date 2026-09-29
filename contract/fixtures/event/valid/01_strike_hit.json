@@ -1,6 +1,7 @@
 {
   "id": "0f6b2f4a-7c3e-4c8e-9a41-2b6d5e1f0a11",
-  "t_ms": 148320,
+  "t_ticks": 148320,
+  "actor_turn": 211,
   "actor": "player:1",
   "verb": "strike",
   "outcome": "success",

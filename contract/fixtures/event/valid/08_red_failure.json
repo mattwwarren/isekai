@@ -1,6 +1,6 @@
 {
   "id": "b87f3c02-6e5d-4a91-93c4-1f28d6e0a5b7",
-  "t_ms": 231400,
+  "t_ticks": 231400,
   "actor": "player:1",
   "verb": "parry",
   "outcome": "fail",

@@ -327,15 +327,42 @@ func test_the_verb_history_is_three_slots_most_recent_first() -> void:
 	)
 
 
+## D-WALL: the gap is read off the run clock, so it is exactly the ticks the
+## clock moved between two resolutions — never wall time, which a headless run
+## can spend in any amount between the same two decisions.
 func test_ms_since_last_verb_measures_the_gap() -> void:
 	_player.verb_controller.resolve("jump", {})
-	_player.verb_controller.last_verb_at_ms = Time.get_ticks_msec() - 250
+	_arena.turn_controller.current_tick += 3 * TimelineClock.BASE_INTERVAL_TICKS
 	var event: Dictionary = _player.verb_controller.resolve("crouch", {})
 	(
 		assert_int(event["ctx"]["ms_since_last_verb"])
-		. override_failure_message("the gap since the previous resolution, in ms")
-		. is_between(250, 2000)
+		. override_failure_message("the gap since the previous resolution, in clock ticks")
+		. is_equal(3 * TimelineClock.BASE_INTERVAL_TICKS)
 	)
+
+
+func test_ms_since_last_verb_is_zero_on_a_bodys_first_resolution() -> void:
+	_arena.turn_controller.current_tick += 5 * TimelineClock.BASE_INTERVAL_TICKS
+	var event: Dictionary = _player.verb_controller.resolve("crouch", {})
+	assert_int(event["ctx"]["ms_since_last_verb"]).is_equal(0)
+
+
+## `actor_turn` is the acting body's own turn count at resolution
+## (`Actor.turns_taken`), which is what a motif's gap and span count. In a fight
+## each decision spends one of the body's turns, so two in a row are one apart.
+func test_actor_turn_advances_by_one_across_consecutive_decisions() -> void:
+	_arena.turn_controller.enabled = true
+	_arena.turn_controller.begin_battle(_player)
+	var first: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})
+	var second: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})
+
+	assert_int(first["actor_turn"]).is_equal(_player.turns_taken - 2)
+	(
+		assert_int(second["actor_turn"] - first["actor_turn"])
+		. override_failure_message("two consecutive decisions are one of the body's turns apart")
+		. is_equal(1)
+	)
+	assert_bool(second.has("t_ms")).is_false()
 
 
 func test_sneak_and_crouch_shrink_the_perceived_range_to_that_actor() -> void:

@@ -156,7 +156,7 @@ def test_difficulty_tier_is_the_clamped_mean_telegraph_tier(case: tuple[str, tup
 def test_a_crossing_carries_the_ids_of_the_events_that_formed_the_hit() -> None:
     tracker = MotifTracker()
     motif = _motif(threshold=0.5)
-    events: tuple[Event, ...] = (make_event(t_ms=0), make_event(t_ms=100))
+    events: tuple[Event, ...] = (make_event(t_ticks=0), make_event(t_ticks=100))
 
     crossing = tracker.record_hit("player", motif, Hit(events=events), 100)
 

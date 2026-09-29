@@ -328,22 +328,49 @@ func _strip_underscore_keys(value: Variant) -> Variant:
 
 
 func _validate_event(doc: Variant, where: String, errors: Array) -> void:
-	var required := ["id", "t_ms", "actor", "verb", "outcome", "target", "observers", "ctx"]
-	# `skills_fired` is optional rather than required so every Event written
-	# before #75 stays valid — the same reason `ctx.social_break` is.
-	if not ContractChecks.shape(doc, required, ["skills_fired"], where, errors):
+	var required := [
+		ContractVocabulary.EVENT_ID_FIELD,
+		ContractVocabulary.EVENT_TICKS_FIELD,
+		ContractVocabulary.EVENT_ACTOR_FIELD,
+		ContractVocabulary.EVENT_VERB_FIELD,
+		ContractVocabulary.EVENT_OUTCOME_FIELD,
+		ContractVocabulary.EVENT_TARGET_FIELD,
+		ContractVocabulary.EVENT_OBSERVERS_FIELD,
+		ContractVocabulary.EVENT_CTX_FIELD,
+	]
+	# `skills_fired` and `actor_turn` are optional rather than required so every
+	# Event written before #75 and #431 stays valid — the same reason
+	# `ctx.social_break` is. A missing actor turn is unknown history, not turn 0.
+	if not (
+		ContractChecks
+		. shape(
+			doc,
+			required,
+			[
+				ContractVocabulary.EVENT_SKILLS_FIRED_FIELD,
+				ContractVocabulary.EVENT_ACTOR_TURN_FIELD
+			],
+			where,
+			errors,
+		)
+	):
 		return
-	ContractChecks.non_empty_string(doc, "id", where, errors)
-	ContractChecks.integer(doc, "t_ms", 0.0, where, errors)
-	ContractChecks.non_empty_string(doc, "actor", where, errors)
-	ContractChecks.enum_value(doc, "verb", _verbs, where, errors)
-	ContractChecks.enum_value(doc, "outcome", _outcomes, where, errors)
-	if doc.has("target") and doc["target"] != null:
-		ContractChecks.non_empty_string(doc, "target", where, errors)
-	ContractChecks.string_array(doc, "observers", where, errors)
-	ContractChecks.string_array(doc, "skills_fired", where, errors)
-	if doc.has("ctx"):
-		_validate_event_ctx(doc["ctx"], "%s.ctx" % where, errors)
+	ContractChecks.non_empty_string(doc, ContractVocabulary.EVENT_ID_FIELD, where, errors)
+	ContractChecks.integer(doc, ContractVocabulary.EVENT_TICKS_FIELD, 0.0, where, errors)
+	if doc.has(ContractVocabulary.EVENT_ACTOR_TURN_FIELD):
+		ContractChecks.integer(doc, ContractVocabulary.EVENT_ACTOR_TURN_FIELD, 0.0, where, errors)
+	ContractChecks.non_empty_string(doc, ContractVocabulary.EVENT_ACTOR_FIELD, where, errors)
+	ContractChecks.enum_value(doc, ContractVocabulary.EVENT_VERB_FIELD, _verbs, where, errors)
+	ContractChecks.enum_value(doc, ContractVocabulary.EVENT_OUTCOME_FIELD, _outcomes, where, errors)
+	if (
+		doc.has(ContractVocabulary.EVENT_TARGET_FIELD)
+		and doc[ContractVocabulary.EVENT_TARGET_FIELD] != null
+	):
+		ContractChecks.non_empty_string(doc, ContractVocabulary.EVENT_TARGET_FIELD, where, errors)
+	ContractChecks.string_array(doc, ContractVocabulary.EVENT_OBSERVERS_FIELD, where, errors)
+	if doc.has(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD):
+		ContractChecks.string_array(doc, ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, where, errors)
+	_validate_event_ctx(doc[ContractVocabulary.EVENT_CTX_FIELD], "%s.ctx" % where, errors)
 
 
 func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
@@ -444,12 +471,12 @@ func _validate_motif(doc: Variant, where: String, errors: Array) -> void:
 func _validate_step_pattern(
 	pattern: Variant, where: String, step_optional: Array, same_target: bool, errors: Array
 ) -> void:
-	var required := ["steps", "max_gap_ms"]
+	var required := ["steps", "max_gap_turns"]
 	if same_target:
 		required.append("same_target")
 	if not ContractChecks.shape(pattern, required, [], where, errors):
 		return
-	ContractChecks.integer(pattern, "max_gap_ms", 0.0, where, errors)
+	ContractChecks.integer(pattern, "max_gap_turns", 0.0, where, errors)
 	if same_target and pattern.has("same_target"):
 		if typeof(pattern["same_target"]) != TYPE_BOOL:
 			errors.append("%s.same_target: expected a boolean" % where)
@@ -477,11 +504,11 @@ func _validate_context_pattern(pattern: Variant, where: String, errors: Array) -
 
 
 func _validate_frequency_pattern(pattern: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(pattern, ["verb", "count", "span_ms"], [], where, errors):
+	if not ContractChecks.shape(pattern, ["verb", "count", "span_turns"], [], where, errors):
 		return
 	ContractChecks.enum_value(pattern, "verb", _verbs, where, errors)
 	ContractChecks.integer(pattern, "count", 1.0, where, errors)
-	ContractChecks.integer(pattern, "span_ms", 0.0, where, errors)
+	ContractChecks.integer(pattern, "span_turns", 0.0, where, errors)
 
 
 func _validate_optional_condition(

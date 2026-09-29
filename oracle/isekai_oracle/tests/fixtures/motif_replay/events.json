@@ -1,7 +1,8 @@
 [
   {
     "id": "a-parry-0",
-    "t_ms": 0,
+    "t_ticks": 0,
+    "actor_turn": 0,
     "actor": "player",
     "verb": "parry",
     "outcome": "success",
@@ -27,7 +28,8 @@
   },
   {
     "id": "a-strike-0",
-    "t_ms": 300,
+    "t_ticks": 300,
+    "actor_turn": 1,
     "actor": "player",
     "verb": "strike",
     "outcome": "success",
@@ -53,7 +55,8 @@
   },
   {
     "id": "a-parry-1",
-    "t_ms": 1000,
+    "t_ticks": 1000,
+    "actor_turn": 2,
     "actor": "player",
     "verb": "parry",
     "outcome": "success",
@@ -79,7 +82,8 @@
   },
   {
     "id": "a-strike-1",
-    "t_ms": 1300,
+    "t_ticks": 1300,
+    "actor_turn": 3,
     "actor": "player",
     "verb": "strike",
     "outcome": "success",
@@ -105,7 +109,8 @@
   },
   {
     "id": "a-parry-2",
-    "t_ms": 2000,
+    "t_ticks": 2000,
+    "actor_turn": 4,
     "actor": "player",
     "verb": "parry",
     "outcome": "success",
@@ -131,7 +136,8 @@
   },
   {
     "id": "a-strike-2",
-    "t_ms": 2300,
+    "t_ticks": 2300,
+    "actor_turn": 5,
     "actor": "player",
     "verb": "strike",
     "outcome": "success",
@@ -157,7 +163,8 @@
   },
   {
     "id": "a-parry-3",
-    "t_ms": 3000,
+    "t_ticks": 3000,
+    "actor_turn": 6,
     "actor": "player",
     "verb": "parry",
     "outcome": "success",
@@ -183,7 +190,8 @@
   },
   {
     "id": "a-strike-3",
-    "t_ms": 3300,
+    "t_ticks": 3300,
+    "actor_turn": 7,
     "actor": "player",
     "verb": "strike",
     "outcome": "success",
@@ -209,7 +217,8 @@
   },
   {
     "id": "a-parry-4",
-    "t_ms": 4000,
+    "t_ticks": 4000,
+    "actor_turn": 8,
     "actor": "player",
     "verb": "parry",
     "outcome": "success",
@@ -235,7 +244,8 @@
   },
   {
     "id": "a-strike-4",
-    "t_ms": 4300,
+    "t_ticks": 4300,
+    "actor_turn": 9,
     "actor": "player",
     "verb": "strike",
     "outcome": "success",
@@ -261,7 +271,8 @@
   },
   {
     "id": "a-parry-5",
-    "t_ms": 5000,
+    "t_ticks": 5000,
+    "actor_turn": 10,
     "actor": "player",
     "verb": "parry",
     "outcome": "success",
@@ -287,7 +298,8 @@
   },
   {
     "id": "a-strike-5",
-    "t_ms": 5300,
+    "t_ticks": 5300,
+    "actor_turn": 11,
     "actor": "player",
     "verb": "strike",
     "outcome": "success",
@@ -313,7 +325,8 @@
   },
   {
     "id": "a-parry-6",
-    "t_ms": 6000,
+    "t_ticks": 6000,
+    "actor_turn": 12,
     "actor": "player",
     "verb": "parry",
     "outcome": "success",
@@ -339,7 +352,8 @@
   },
   {
     "id": "a-strike-6",
-    "t_ms": 6300,
+    "t_ticks": 6300,
+    "actor_turn": 13,
     "actor": "player",
     "verb": "strike",
     "outcome": "success",
@@ -365,7 +379,8 @@
   },
   {
     "id": "a-parry-7",
-    "t_ms": 7000,
+    "t_ticks": 7000,
+    "actor_turn": 14,
     "actor": "player",
     "verb": "parry",
     "outcome": "success",
@@ -391,7 +406,8 @@
   },
   {
     "id": "a-strike-7",
-    "t_ms": 7300,
+    "t_ticks": 7300,
+    "actor_turn": 15,
     "actor": "player",
     "verb": "strike",
     "outcome": "success",
@@ -417,7 +433,8 @@
   },
   {
     "id": "a-parry-8",
-    "t_ms": 8000,
+    "t_ticks": 8000,
+    "actor_turn": 16,
     "actor": "player",
     "verb": "parry",
     "outcome": "success",
@@ -443,7 +460,8 @@
   },
   {
     "id": "a-strike-8",
-    "t_ms": 8300,
+    "t_ticks": 8300,
+    "actor_turn": 17,
     "actor": "player",
     "verb": "strike",
     "outcome": "success",
@@ -469,7 +487,8 @@
   },
   {
     "id": "b-intim-0",
-    "t_ms": 20000,
+    "t_ticks": 20000,
+    "actor_turn": 18,
     "actor": "player",
     "verb": "intimidate",
     "outcome": "success",
@@ -497,7 +516,8 @@
   },
   {
     "id": "b-intim-1",
-    "t_ms": 21000,
+    "t_ticks": 21000,
+    "actor_turn": 19,
     "actor": "player",
     "verb": "intimidate",
     "outcome": "success",
@@ -525,7 +545,8 @@
   },
   {
     "id": "b-intim-2",
-    "t_ms": 22000,
+    "t_ticks": 22000,
+    "actor_turn": 20,
     "actor": "player",
     "verb": "intimidate",
     "outcome": "success",
@@ -553,7 +574,8 @@
   },
   {
     "id": "b-intim-3",
-    "t_ms": 23000,
+    "t_ticks": 23000,
+    "actor_turn": 21,
     "actor": "player",
     "verb": "intimidate",
     "outcome": "success",
@@ -581,7 +603,8 @@
   },
   {
     "id": "b-intim-4",
-    "t_ms": 24000,
+    "t_ticks": 24000,
+    "actor_turn": 22,
     "actor": "player",
     "verb": "intimidate",
     "outcome": "success",
@@ -609,7 +632,8 @@
   },
   {
     "id": "b-intim-5",
-    "t_ms": 25000,
+    "t_ticks": 25000,
+    "actor_turn": 23,
     "actor": "player",
     "verb": "intimidate",
     "outcome": "success",
@@ -637,7 +661,8 @@
   },
   {
     "id": "b-intim-6",
-    "t_ms": 26000,
+    "t_ticks": 26000,
+    "actor_turn": 24,
     "actor": "player",
     "verb": "intimidate",
     "outcome": "success",

@@ -55,13 +55,13 @@ def _dodge_strike_motifs() -> list[CompiledMotif]:
     return [compiled for compiled in load_shipped_motifs() if compiled.motif.id == DODGE_STRIKE]
 
 
-def _crouch(actor: str, t_ms: int) -> Event:
+def _crouch(actor: str, t_ticks: int) -> Event:
     """A verb no shipped motif matches, so only the window table is touched."""
-    return make_event(actor=actor, verb=Verb.CROUCH, t_ms=t_ms)
+    return make_event(actor=actor, verb=Verb.CROUCH, t_ticks=t_ticks)
 
 
-def _intimidate(actor: str, t_ms: int) -> Event:
-    return make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=t_ms, ctx=make_ctx(enemies_in_range=3))
+def _intimidate(actor: str, t_ticks: int) -> Event:
+    return make_event(actor=actor, verb=Verb.INTIMIDATE, t_ticks=t_ticks, ctx=make_ctx(enemies_in_range=3))
 
 
 async def _window_row(session: AsyncSession, actor: str) -> ActorEventWindow | None:
@@ -371,8 +371,8 @@ class TestFullRestartAcceptance:
         """The ticket's acceptance criterion, end to end through Postgres."""
         actor = actor_factory()
         await _seed_tracker_row(session, actor, NEARLY_CROSSED)
-        dodge = make_event(actor=actor, verb=Verb.DODGE, t_ms=0)
-        strike = make_event(actor=actor, verb=Verb.STRIKE, t_ms=GAP_MS)
+        dodge = make_event(actor=actor, verb=Verb.DODGE, t_ticks=0)
+        strike = make_event(actor=actor, verb=Verb.STRIKE, t_ticks=GAP_MS)
 
         before_restart = MotifEngine(_dodge_strike_motifs())
         before_restart.seed(await motif_tracker_service.load_all(session))
@@ -395,8 +395,8 @@ class TestFullRestartAcceptance:
         """Negative control: tracker-only reload is exactly the behaviour #44 fixes."""
         actor = actor_factory()
         await _seed_tracker_row(session, actor, NEARLY_CROSSED)
-        dodge = make_event(actor=actor, verb=Verb.DODGE, t_ms=0)
-        strike = make_event(actor=actor, verb=Verb.STRIKE, t_ms=GAP_MS)
+        dodge = make_event(actor=actor, verb=Verb.DODGE, t_ticks=0)
+        strike = make_event(actor=actor, verb=Verb.STRIKE, t_ticks=GAP_MS)
 
         before_restart = MotifEngine(_dodge_strike_motifs())
         before_restart.seed(await motif_tracker_service.load_all(session))

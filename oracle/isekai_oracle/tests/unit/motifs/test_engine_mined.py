@@ -61,7 +61,7 @@ class TestAddMotifs:
     def test_existing_windows_are_not_rebuilt(self) -> None:
         engine = _engine()
         for index in range(4):
-            engine.ingest(make_event(id=f"event:{index}", t_ms=index * 100, actor="player:1", verb="dodge"))
+            engine.ingest(make_event(id=f"event:{index}", t_ticks=index * 100, actor="player:1", verb="dodge"))
         before = engine.actor_windows(["player:1"])
 
         engine.add_motifs([compile_motif(MINED_DOC)])
@@ -70,8 +70,8 @@ class TestAddMotifs:
 
     def test_existing_tracker_scores_are_untouched(self) -> None:
         engine = _engine()
-        engine.ingest(make_event(id="event:0", t_ms=0, actor="player:1", verb="dodge"))
-        engine.ingest(make_event(id="event:1", t_ms=200, actor="player:1", verb="strike"))
+        engine.ingest(make_event(id="event:0", t_ticks=0, actor="player:1", verb="dodge"))
+        engine.ingest(make_event(id="event:1", t_ticks=200, actor="player:1", verb="strike"))
         before = engine._tracker.snapshot()
 
         engine.add_motifs([compile_motif(MINED_DOC)])
@@ -99,8 +99,8 @@ class TestFiringAfterwards:
         engine = _engine()
         engine.add_motifs([compile_motif(MINED_DOC)])
 
-        engine.ingest(make_event(id="event:a", t_ms=0, actor="player:2", verb="sprint"))
-        result = engine.ingest(make_event(id="event:b", t_ms=500, actor="player:2", verb="jump", outcome="success"))
+        engine.ingest(make_event(id="event:a", t_ticks=0, actor="player:2", verb="sprint"))
+        result = engine.ingest(make_event(id="event:b", t_ticks=500, actor="player:2", verb="jump", outcome="success"))
 
         assert ("player:2", MINED_ID) in result.hits
 
@@ -110,17 +110,17 @@ class TestFiringAfterwards:
         engine.add_motifs([compiled])
         engine.add_motifs([compiled])
 
-        engine.ingest(make_event(id="event:a", t_ms=0, actor="player:4", verb="sprint"))
-        result = engine.ingest(make_event(id="event:b", t_ms=500, actor="player:4", verb="jump", outcome="success"))
+        engine.ingest(make_event(id="event:a", t_ticks=0, actor="player:4", verb="sprint"))
+        result = engine.ingest(make_event(id="event:b", t_ticks=500, actor="player:4", verb="jump", outcome="success"))
 
         assert result.hits.count(("player:4", MINED_ID)) == 1
 
     def test_it_does_not_fire_backwards_over_events_already_ingested(self) -> None:
         """Adding a motif starts tracking; it does not backfill the window with older play."""
         engine = _engine()
-        engine.ingest(make_event(id="event:a", t_ms=0, actor="player:3", verb="sprint"))
+        engine.ingest(make_event(id="event:a", t_ticks=0, actor="player:3", verb="sprint"))
 
         engine.add_motifs([compile_motif(MINED_DOC)])
-        result = engine.ingest(make_event(id="event:b", t_ms=500, actor="player:3", verb="jump", outcome="success"))
+        result = engine.ingest(make_event(id="event:b", t_ticks=500, actor="player:3", verb="jump", outcome="success"))
 
         assert ("player:3", MINED_ID) not in result.hits

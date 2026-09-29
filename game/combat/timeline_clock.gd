@@ -10,13 +10,23 @@ extends RefCounted
 ## (RFC 0009, D-COOLDOWN's conversion).
 const BASE_INTERVAL_TICKS := 700
 
+## The longest one action may take. A tiny positive speed would otherwise divide
+## into a float `roundi` cannot hold.
+const MAX_INTERVAL_TICKS := 1 << 40
+
 ## actor_id -> seeded tie key, drawn the first time a body is ordered in a fight.
 ## Keyed by id rather than by body so a freed body never leaves a stale entry.
 var _tie_keys: Dictionary = {}
 
 
+## One action's length in ticks, never below 1: a body faster than 700 would
+## otherwise round to a zero-tick interval and the due-action loop would never
+## advance. A speed that bypassed `Actor.speed`'s guard reads as the base interval.
 static func interval(body: Actor) -> int:
-	return roundi(float(BASE_INTERVAL_TICKS) / body.speed)
+	if not is_finite(body.speed) or body.speed <= 0.0:
+		return BASE_INTERVAL_TICKS
+	var ticks := minf(float(BASE_INTERVAL_TICKS) / body.speed, float(MAX_INTERVAL_TICKS))
+	return clampi(roundi(ticks), 1, MAX_INTERVAL_TICKS)
 
 
 ## Every action due in `[not_before, before_tick)`, ascending by due tick then

@@ -63,8 +63,8 @@ def _crowd_motifs() -> list[CompiledMotif]:
     return [compiled for compiled in load_shipped_motifs() if compiled.motif.id == CROWD]
 
 
-def _intimidate(actor: str, t_ms: int) -> Event:
-    return make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=t_ms, ctx=make_ctx(enemies_in_range=3))
+def _intimidate(actor: str, t_ticks: int) -> Event:
+    return make_event(actor=actor, verb=Verb.INTIMIDATE, t_ticks=t_ticks, ctx=make_ctx(enemies_in_range=3))
 
 
 def _crossing_run(actor: str) -> list[Event]:
@@ -75,7 +75,7 @@ def _crossing_run(actor: str) -> list[Event]:
 def _replay_events() -> list[Event]:
     raw: list[dict[str, Any]] = json.loads((REPLAY_FIXTURE_DIR / "events.json").read_text())
     events = [Event.model_validate(doc) for doc in raw]
-    return sorted(events, key=lambda item: (item.t_ms, item.id))
+    return sorted(events, key=lambda item: (item.t_ticks, item.id))
 
 
 async def _row(session: AsyncSession, actor: str, motif_id: str) -> MotifTrackerState | None:
@@ -186,7 +186,7 @@ class TestWriteThroughOnEveryHit:
         engine = MotifEngine(_crowd_motifs())
         events = sorted(
             [*_crossing_run(actor), *_crossing_run(other)],
-            key=lambda item: (item.t_ms, item.id),
+            key=lambda item: (item.t_ticks, item.id),
         )
 
         with caplog.at_level(logging.INFO, logger="isekai_oracle.services.motif_tracker_service"):
@@ -218,7 +218,7 @@ class TestNoWriteOnNonHitEvents:
         engine = MotifEngine(load_shipped_motifs())
         before = count_for_update_statements.count
 
-        crossings = await engine.ingest_batch(session, [make_event(actor=actor, verb=Verb.CROUCH, t_ms=0)])
+        crossings = await engine.ingest_batch(session, [make_event(actor=actor, verb=Verb.CROUCH, t_ticks=0)])
 
         assert crossings == []
         assert count_for_update_statements.count - before == 1
@@ -242,7 +242,7 @@ class TestNoWriteOnNonHitEvents:
         await engine.ingest_batch(session, [_intimidate(actor, 0)])
 
         before = count_for_update_statements.count
-        await engine.ingest_batch(session, [make_event(actor=actor, verb=Verb.CROUCH, t_ms=STEP_MS)])
+        await engine.ingest_batch(session, [make_event(actor=actor, verb=Verb.CROUCH, t_ticks=STEP_MS)])
 
         assert count_for_update_statements.count - before == 1
 
@@ -268,7 +268,7 @@ class TestLockDiscipline:
         engine = MotifEngine(_crowd_motifs())
         events = sorted(
             [*_crossing_run(actor), *_crossing_run(other)],
-            key=lambda item: (item.t_ms, item.id),
+            key=lambda item: (item.t_ticks, item.id),
         )
 
         before = count_for_update_statements.count

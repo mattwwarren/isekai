@@ -624,7 +624,7 @@ func test_a_parry_carries_an_empty_skills_fired_list() -> void:
 	assert_array(event["skills_fired"]).is_empty()
 
 
-## D-WALL: an Event's `t_ms` is stamped from the clock and the motif window is
+## D-WALL: an Event's `t_ticks` is stamped from the clock and the motif window is
 ## trimmed against that same clock, so the two compare in one unit however much
 ## wall time passes between a stamp and the trim that reads it.
 func test_event_stamps_and_the_motif_window_trim_share_the_clocks_unit() -> void:
@@ -632,7 +632,7 @@ func test_event_stamps_and_the_motif_window_trim_share_the_clocks_unit() -> void
 	var now := Arena.now_tick_of(_player)
 	for event: Dictionary in EventSink.events():
 		(
-			assert_int(int(event["t_ms"]))
+			assert_int(int(event["t_ticks"]))
 			. override_failure_message("an Event was stamped off the clock")
 			. is_equal(now)
 		)

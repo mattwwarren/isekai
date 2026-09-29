@@ -22,7 +22,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import MeditatePayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
@@ -35,9 +35,16 @@ from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import credit_service, link_service, mining_service
+from isekai_oracle.services import credit_service, link_service, mining_service, teaching_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory
+from isekai_oracle.tests.integration.conftest import (
+    BRAVEST_ACTOR,
+    BRAVEST_EVENT_ID,
+    BRAVEST_FLOOR,
+    GrantSkillFactory,
+    _taught_jobs,
+    floor_with_bravest,
+)
 from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
 
 CROWD = "crowd_intimidate"
@@ -55,12 +62,12 @@ _REORDER_MOTIF_IDS = {FREQUENCY_MOTIF, SEQUENCE_MOTIF, SOCIAL_MOTIF}
 # event *order* (a set/backward-scan test, not a position test), so neither motif's crossing
 # *count* is order-sensitive by itself -- but the buggy `_append_trimmed` still corrupts *which*
 # events compose the winning match (it appends blindly and re-derives the window's cutoff from the
-# just-folded event's own t_ms, so an out-of-order fold can splice stale events from the far side
+# just-folded event's own t_ticks, so an out-of-order fold can splice stale events from the far side
 # of the window into the match). `_frequency_run` and `_social_run` give each event a distinct,
 # escalating `telegraph_tier` specifically so a wrong match is visible: `difficulty_tier` averages
 # the matched events' tiers, so the corrupted-membership match the bug produces scores differently
 # than the correct one. Hand-verified empirically against the unfixed `_append_trimmed` (blind
-# `window.append` + cutoff from the just-folded event's own t_ms): at split=8, frequency's crossing
+# `window.append` + cutoff from the just-folded event's own t_ticks): at split=8, frequency's crossing
 # comes back `difficulty_tier=1` and social's `difficulty_tier=1`, versus `3` for both an in-order
 # stream and the fixed engine. Sequence's split is tuned differently (see `_sequence_run`'s
 # docstring) because its bug symptom is a spurious extra crossing, not a mis-scored one.
@@ -85,28 +92,30 @@ def reorder_engine() -> MotifEngine:
 
 
 def _frequency_run(actor: str) -> list[Event]:
-    """18 dodges 300ms apart: dodge_burst's span_ms==window_ms==2000 makes every event past the
-    3rd a hit, crossing threshold=10 with margin before the run ends.
+    """18 dodges on consecutive turns, 300 ticks apart: dodge_burst's span_turns=3 makes every event
+    past the 3rd a hit, crossing threshold=10 with margin before the run ends.
 
     Each dodge carries its own index as ``telegraph_tier``, so the 3 events that end up composing
     the crossing's ``difficulty_tier`` (their tiers, averaged) reveal *which* 3 events the match
-    actually used -- `evaluate_frequency`'s membership test itself is a set test keyed on t_ms
+    actually used -- `evaluate_frequency`'s membership test itself is a set test keyed on actor_turn
     distance from the newest event, not a position test, so it is symmetric under reordering by
     itself; the bug corrupts things one level up, in which events `_append_trimmed` leaves in the
     window and which one it treats as "newest" for that distance.
     """
     return [
-        make_event(actor=actor, verb=Verb.DODGE, t_ms=index * 300, ctx=make_ctx(telegraph_tier=index))
+        make_event(
+            actor=actor, verb=Verb.DODGE, t_ticks=index * 300, actor_turn=index, ctx=make_ctx(telegraph_tier=index)
+        )
         for index in range(18)
     ]
 
 
 def _sequence_run(actor: str) -> list[Event]:
-    """20 dodge-then-strike pairs, 1500ms apart with a 200ms internal gap: dodge_then_strike's
-    max_gap_ms=500 matches every pair, crossing threshold=12 with margin.
+    """20 dodge-then-strike pairs on consecutive turns, 1500 ticks apart with a 200-tick internal
+    gap: dodge_then_strike's max_gap_turns=1 matches every pair, crossing threshold=12 with margin.
 
-    The dodges alone (1500ms apart) also sit close enough together to spuriously cross
-    ``dodge_burst`` (window_ms=span_ms=2000, count=3) under the bug once the replay split below
+    The dodges alone (1500 ticks, two turns apart) also sit close enough together to spuriously
+    cross ``dodge_burst`` (window_ticks=2000, span_turns=3, count=3) under the bug once the replay split below
     reorders them -- the same window-ordering defect, visible through a second motif sharing the
     reorder_engine. Hand-verified empirically (splitting at event 28 of 40): the buggy engine
     reports both a ``dodge_then_strike`` crossing and a spurious extra ``dodge_burst`` crossing on
@@ -116,15 +125,15 @@ def _sequence_run(actor: str) -> list[Event]:
     events: list[Event] = []
     for index in range(20):
         base = index * 1500
-        events.append(make_event(actor=actor, verb=Verb.DODGE, t_ms=base))
-        events.append(make_event(actor=actor, verb=Verb.STRIKE, t_ms=base + 200))
+        events.append(make_event(actor=actor, verb=Verb.DODGE, t_ticks=base, actor_turn=2 * index))
+        events.append(make_event(actor=actor, verb=Verb.STRIKE, t_ticks=base + 200, actor_turn=2 * index + 1))
     return events
 
 
 def _social_run(actor: str) -> list[Event]:
-    """9 observe-then-intimidate pairs, 2000ms apart with a 500ms internal gap, same default
-    target: observe_then_intimidate's max_gap_ms=4000 matches every pair, crossing threshold=6
-    with margin.
+    """9 observe-then-intimidate pairs on consecutive turns, 2000 ticks apart with a 500-tick
+    internal gap, same default target: observe_then_intimidate's max_gap_turns=6 matches every
+    pair, crossing threshold=6 with margin.
 
     Each pair carries the pair's index as ``telegraph_tier`` on both steps, for the same reason as
     `_frequency_run`: `_match_backwards`'s own scan always resolves each step's immediately
@@ -135,9 +144,10 @@ def _social_run(actor: str) -> list[Event]:
     events: list[Event] = []
     for index in range(9):
         base = index * 2000
-        events.append(make_event(actor=actor, verb=Verb.OBSERVE, t_ms=base, ctx=make_ctx(telegraph_tier=index)))
+        tier = make_ctx(telegraph_tier=index)
+        events.append(make_event(actor=actor, verb=Verb.OBSERVE, t_ticks=base, actor_turn=2 * index, ctx=tier))
         events.append(
-            make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=base + 500, ctx=make_ctx(telegraph_tier=index))
+            make_event(actor=actor, verb=Verb.INTIMIDATE, t_ticks=base + 500, actor_turn=2 * index + 1, ctx=tier)
         )
     return events
 
@@ -151,7 +161,7 @@ _REORDER_RUNS: dict[str, Callable[[str], list[Event]]] = {
 
 def _crossing_run(actor: str) -> list[Event]:
     return [
-        make_event(actor=actor, verb=Verb.INTIMIDATE, t_ms=index * STEP_MS, ctx=make_ctx(enemies_in_range=3))
+        make_event(actor=actor, verb=Verb.INTIMIDATE, t_ticks=index * STEP_MS, ctx=make_ctx(enemies_in_range=3))
         for index in range(HITS_TO_CROSS)
     ]
 
@@ -391,12 +401,12 @@ class TestReplayIdempotency:
 
 class TestReorderedReplayCrossesIdentically:
     """A reconnect can deliver a buffered older batch after a newer one already folded (#105).
-    Once the window is truly t_ms-ordered, membership no longer depends on arrival order, so the
+    Once the window is truly t_ticks-ordered, membership no longer depends on arrival order, so the
     crossings produced must match an in-order stream -- for every motif kind, not just frequency.
 
     Compared by crossing count and identity (motif_id, difficulty_tier), not raw tracker state:
     MotifTracker.record_hit's decay is legitimately a function of *processing* order (`_decay`
-    treats a t_ms that arrives before the tracker's current last_hit_t as zero elapsed time, per
+    treats a t_ticks that arrives before the tracker's current last_hit_t as zero elapsed time, per
     engine.py/tracker.py), so a two-call reordered delivery and a one-call in-order delivery can
     walk different decay paths to the same crossing even after this fix -- that is an accepted
     property of the decay model, not a regression this ticket is scoped to touch.
@@ -440,7 +450,7 @@ class TestReorderedReplayCrossesIdentically:
 
         monkeypatch.setattr(invention_service, "enqueue", spy("replayed"))
         # newer half arrives first (live play), older half second (reconnect replay) -- out of
-        # t_ms order across the two calls, though each call's own batch is internally sorted
+        # t_ticks order across the two calls, though each call's own batch is internally sorted
         await link_service.ingest_events(session, newer)
         await link_service.ingest_events(session, older)
 
@@ -607,6 +617,92 @@ class TestTeachingEnqueue:
         await invention_service.drain_jobs()
 
         assert await _teaching_jobs(session, actor) == 0
+
+
+def _bravest_break(actor: str, state: SocialBreakState, *, target: str = BRAVEST_ACTOR) -> Event:
+    return make_event(
+        actor=actor,
+        verb=Verb.PERSUADE,
+        outcome=Outcome.SUCCESS,
+        target=target,
+        ctx=make_ctx(floor=BRAVEST_FLOOR, social_break=state),
+    )
+
+
+@pytest.mark.usefixtures("parked_invention_jobs")
+class TestBravestTeachingEnqueue:
+    """D-BRAVEST (RFC 0008 A3): floor five's bravest, talked down, teaches from its own document.
+
+    Nobody here has a crossed motif on record: the motif is the one the floor
+    document names, which is the whole difference from a persona's teaching.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _engine(self) -> None:
+        link_service.configure(MotifEngine(load_shipped_motifs()))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("state", [SocialBreakState.YIELD, SocialBreakState.FOLLOW])
+    async def test_a_bested_break_on_the_bravest_enqueues_a_taught_job_from_the_document(
+        self, session: AsyncSession, actor_factory: Callable[[], str], state: SocialBreakState
+    ) -> None:
+        """``yield`` and ``follow`` are both "bested" (``BESTED_BREAK_STATES``), so both teach."""
+        document = await floor_with_bravest(session, settings.world_id)
+        bravest = document.event(BRAVEST_EVENT_ID)
+        assert bravest is not None
+        actor = actor_factory()
+
+        await link_service.ingest_events(session, [_bravest_break(actor, state)])
+
+        [job] = await _taught_jobs(session, actor)
+        assert job.motif_id == bravest.motif_id == "dodge_then_strike"
+        assert job.teacher_persona_id == BRAVEST_EVENT_ID
+        assert job.teacher_text == bravest.text
+
+    @pytest.mark.asyncio
+    async def test_a_second_yield_break_on_the_same_bravest_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        actor = actor_factory()
+        first = _bravest_break(actor, SocialBreakState.YIELD)
+        second = _bravest_break(actor, SocialBreakState.YIELD).model_copy(update={"id": f"{first.id}-again"})
+
+        await link_service.ingest_events(session, [first])
+        await link_service.ingest_events(session, [second])
+
+        assert len(await _taught_jobs(session, actor)) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_bested_break_on_a_later_miniboss_floor_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        document = await floor_with_bravest(session, settings.world_id)
+
+        async def named_bravest(*_args: object) -> FloorEvent:
+            return document.events[0]
+
+        monkeypatch.setattr(teaching_service, "_bravest", named_bravest)
+        event = _bravest_break(actor_factory(), SocialBreakState.YIELD).model_copy(
+            update={"ctx": make_ctx(floor=15, social_break=SocialBreakState.YIELD)}
+        )
+
+        await link_service.ingest_events(session, [event])
+
+        assert await _taught_jobs(session, event.actor) == []
+
+    @pytest.mark.asyncio
+    async def test_a_break_on_a_miniboss_event_id_the_floor_does_not_name_enqueues_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        actor = actor_factory()
+
+        await link_service.ingest_events(
+            session, [_bravest_break(actor, SocialBreakState.YIELD, target="enemy:miniboss:event:5:9")]
+        )
+
+        assert await _taught_jobs(session, actor) == []
 
 
 class TestSkillsFiredCredit:

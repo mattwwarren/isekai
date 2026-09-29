@@ -78,9 +78,9 @@ async def write_through(session: AsyncSession, windows: dict[str, list[Event]], 
     for actor, row in locked.items():
         by_id = {doc.id: doc for doc in (Event.model_validate(existing) for existing in row.events)}
         by_id.update({incoming.id: incoming for incoming in windows[actor]})
-        merged = sorted(by_id.values(), key=lambda item: (item.t_ms, item.id))
-        cutoff = merged[-1].t_ms - max_window_ms
-        trimmed = [item for item in merged if item.t_ms >= cutoff]
+        merged = sorted(by_id.values(), key=lambda item: (item.t_ticks, item.id))
+        cutoff = merged[-1].t_ticks - max_window_ms
+        trimmed = [item for item in merged if item.t_ticks >= cutoff]
         row.events = [item.model_dump(mode="json") for item in trimmed]
 
 

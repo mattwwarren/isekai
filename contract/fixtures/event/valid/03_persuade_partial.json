@@ -1,6 +1,6 @@
 {
   "id": "b8e5d0c1-2a44-4f39-90ab-77c3e6d1f4a9",
-  "t_ms": 210740,
+  "t_ticks": 210740,
   "actor": "player:1",
   "verb": "persuade",
   "outcome": "partial",

@@ -18,7 +18,7 @@ MINED_DOC: dict[str, Any] = {
     "window_ticks": 2500,
     "threshold": 4,
     "decay_half_life_s": 150,
-    "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump", "outcome": "success"}], "max_gap_ms": 800},
+    "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump", "outcome": "success"}], "max_gap_turns": 1},
 }
 
 
@@ -30,7 +30,7 @@ def test_a_dict_from_the_model_compiles_without_touching_the_filesystem() -> Non
 
 def test_a_mined_motif_evaluates_like_a_shipped_one() -> None:
     compiled = compile_motif(MINED_DOC)
-    window = (make_event(t_ms=0, verb="sprint"), make_event(t_ms=500, verb="jump", outcome="success"))
+    window = (make_event(t_ticks=0, verb="sprint"), make_event(t_ticks=500, verb="jump", outcome="success"))
 
     assert compiled.evaluate(window) is not None
 

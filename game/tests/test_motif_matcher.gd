@@ -6,63 +6,99 @@ extends GdUnitTestSuite
 # `oracle/isekai_oracle/motifs/evaluators.py` reaches on the same window.
 #
 # Every window is passed newest-last, the shape `evaluators.py` documents, and
-# matching is anchored on `window[-1]`.
+# matching is anchored on `window[-1]`. Gaps and spans count the acting body's
+# own turns (`actor_turn`); `t_ticks` is stamped one nominal interval per turn
+# only so the events look like the ones the verb controller emits.
 
 
 func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-func _event(verb: String, t_ms: int, overrides: Dictionary = {}) -> Dictionary:
-	var base := {"id": "%s-%d" % [verb, t_ms], "verb": verb, "t_ms": t_ms}
+func _event(verb: String, actor_turn: int, overrides: Dictionary = {}) -> Dictionary:
+	var base := {
+		ContractVocabulary.EVENT_ID_FIELD: "%s-%d" % [verb, actor_turn],
+		ContractVocabulary.EVENT_VERB_FIELD: verb,
+		ContractVocabulary.EVENT_TICKS_FIELD: actor_turn * TimelineClock.BASE_INTERVAL_TICKS,
+		ContractVocabulary.EVENT_ACTOR_TURN_FIELD: actor_turn,
+	}
 	for key in overrides:
 		base[key] = overrides[key]
 	return TestSupport.make_event(base)
 
 
 func test_frequency_motif_fires_on_third_matching_verb_within_span() -> void:
-	var window := [_event("dodge", 0), _event("dodge", 400), _event("dodge", 800)]
+	var window := [_event("dodge", 0), _event("dodge", 1), _event("dodge", 2)]
 
 	var hit := MotifMatcher.evaluate(TestSupport.make_motif(), window)
 
 	(
 		assert_array(hit)
-		. override_failure_message("dodge_burst is count: 3 inside span_ms: 2000")
+		. override_failure_message("dodge_burst is count: 3 inside span_turns: 3")
 		. has_size(3)
 	)
 
 
 ## The catalog's own `dodge_burst`, not `make_motif`'s hand copy: the shipped
-## document now carries `window_ticks`, at one tick per nominal millisecond, and
-## still fires on the same three dodges.
-func test_the_shipped_dodge_burst_still_fires_after_its_window_became_ticks() -> void:
+## document carries `window_ticks` and `span_turns`, and fires on three dodges
+## on consecutive turns.
+func test_the_shipped_dodge_burst_fires_on_consecutive_turns() -> void:
 	var shipped := MotifCatalog.document_for("dodge_burst")
-	var window := [_event("dodge", 0), _event("dodge", 400), _event("dodge", 800)]
+	var window := [_event("dodge", 0), _event("dodge", 1), _event("dodge", 2)]
 
 	assert_int(int(shipped.get("window_ticks", -1))).is_equal(2000)
 	assert_bool(shipped.has("window_ms")).is_false()
+	assert_int(int(shipped["pattern"].get("span_turns", -1))).is_equal(3)
+	assert_bool(shipped["pattern"].has("span_ms")).is_false()
 	assert_array(MotifMatcher.evaluate(shipped, window)).has_size(3)
 
 
 func test_frequency_motif_does_not_fire_below_count() -> void:
-	var window := [_event("dodge", 0), _event("dodge", 400)]
+	var window := [_event("dodge", 0), _event("dodge", 1)]
 
 	assert_array(MotifMatcher.evaluate(TestSupport.make_motif(), window)).is_empty()
 
 
+func test_frequency_motif_fires_with_the_oldest_use_at_exactly_the_span() -> void:
+	var window := [_event("dodge", 0), _event("dodge", 2), _event("dodge", 3)]
+
+	assert_array(MotifMatcher.evaluate(TestSupport.make_motif(), window)).has_size(3)
+
+
 func test_frequency_motif_does_not_fire_when_the_span_excludes_the_earlier_uses() -> void:
-	# Three dodges, but the oldest two sit outside the 2000ms span measured back
-	# from the newest — the same `newest.t_ms - event.t_ms <= span_ms` filter
-	# `evaluate_frequency` applies before it counts.
-	var window := [_event("dodge", 0), _event("dodge", 400), _event("dodge", 5000)]
+	# Three dodges, but the oldest sits four turns back from the newest — past
+	# the three-turn span, by the same `newest.actor_turn - event.actor_turn <=
+	# span_turns` filter `evaluate_frequency` applies before it counts.
+	var window := [_event("dodge", 0), _event("dodge", 3), _event("dodge", 4)]
 
 	assert_array(MotifMatcher.evaluate(TestSupport.make_motif(), window)).is_empty()
 
 
 func test_frequency_motif_does_not_fire_when_the_newest_verb_is_not_the_pattern_verb() -> void:
-	var window := [_event("dodge", 0), _event("dodge", 400), _event("strike", 800)]
+	var window := [_event("dodge", 0), _event("dodge", 1), _event("strike", 2)]
 
 	assert_array(MotifMatcher.evaluate(TestSupport.make_motif(), window)).is_empty()
+
+
+## The span counts the newest event's own body: another body's dodges, which
+## the oracle folds into an observer's window (D-NPC), never make up the count.
+func test_frequency_motif_counts_only_the_newest_events_body() -> void:
+	var other := {"actor": "enemy:one"}
+	var window := [_event("dodge", 0, other), _event("dodge", 1, other), _event("dodge", 1)]
+
+	assert_array(MotifMatcher.evaluate(TestSupport.make_motif(), window)).is_empty()
+
+
+## The span is turns, not ticks: three consecutive turns of a slow body fire
+## however far apart the clock put them.
+func test_frequency_motif_span_ignores_the_clock() -> void:
+	var window := []
+	for turn in 3:
+		window.append(
+			_event("dodge", turn, {"t_ticks": turn * 4 * TimelineClock.BASE_INTERVAL_TICKS})
+		)
+
+	assert_array(MotifMatcher.evaluate(TestSupport.make_motif(), window)).has_size(3)
 
 
 ## Transcribed from `oracle/isekai_oracle/motifs/dodge_low_hp.yaml`.
@@ -70,7 +106,7 @@ func _dodge_low_hp() -> Dictionary:
 	return {
 		"id": "dodge_low_hp",
 		"kind": "context",
-		"window_ms": 1000,
+		"window_ticks": 1000,
 		"threshold": 8,
 		"decay_half_life_s": 180,
 		"pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
@@ -94,7 +130,7 @@ func test_context_motif_does_not_fire_when_the_outcome_is_wrong() -> void:
 	var motif := {
 		"id": "jump_over_sweep",
 		"kind": "context",
-		"window_ms": 1000,
+		"window_ticks": 1000,
 		"threshold": 8,
 		"decay_half_life_s": 120,
 		"pattern":
@@ -117,7 +153,7 @@ func _condition_tree_motif() -> Dictionary:
 	return {
 		"id": "motif:dodge-under-quarter-hp",
 		"kind": "context",
-		"window_ms": 10000,
+		"window_ticks": 10000,
 		"threshold": 5,
 		"decay_half_life_s": 900,
 		"pattern":
@@ -176,31 +212,37 @@ func _dodge_then_strike() -> Dictionary:
 	return {
 		"id": "dodge_then_strike",
 		"kind": "sequence",
-		"window_ms": 2000,
+		"window_ticks": 2000,
 		"threshold": 12,
 		"decay_half_life_s": 120,
-		"pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_ms": 500},
+		"pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 1},
 	}
 
 
 func test_sequence_motif_fires_on_ordered_steps_within_gap() -> void:
-	var window := [_event("dodge", 0), _event("strike", 300)]
+	var window := [_event("dodge", 0), _event("strike", 1)]
+
+	assert_array(MotifMatcher.evaluate(_dodge_then_strike(), window)).has_size(2)
+
+
+func test_sequence_motif_fires_on_the_same_turn() -> void:
+	var window := [_event("dodge", 4), _event("strike", 4)]
 
 	assert_array(MotifMatcher.evaluate(_dodge_then_strike(), window)).has_size(2)
 
 
 func test_sequence_motif_fails_when_gap_exceeded() -> void:
-	var window := [_event("dodge", 0), _event("strike", 900)]
+	var window := [_event("dodge", 0), _event("strike", 2)]
 
 	(
 		assert_array(MotifMatcher.evaluate(_dodge_then_strike(), window))
-		. override_failure_message("900ms between the steps exceeds max_gap_ms: 500")
+		. override_failure_message("two turns between the steps exceeds max_gap_turns: 1")
 		. is_empty()
 	)
 
 
 func test_sequence_motif_fails_when_the_steps_are_out_of_order() -> void:
-	var window := [_event("strike", 0), _event("dodge", 300)]
+	var window := [_event("strike", 0), _event("dodge", 1)]
 
 	assert_array(MotifMatcher.evaluate(_dodge_then_strike(), window)).is_empty()
 
@@ -208,12 +250,31 @@ func test_sequence_motif_fails_when_the_steps_are_out_of_order() -> void:
 func test_sequence_motif_binds_the_most_recent_qualifying_step() -> void:
 	# Two dodges before the strike: the match must bind the later one, the same
 	# backwards walk `_match_backwards` performs.
-	var window := [_event("dodge", 0), _event("dodge", 200), _event("strike", 400)]
+	var window := [_event("dodge", 0), _event("dodge", 1), _event("strike", 2)]
 
 	var hit := MotifMatcher.evaluate(_dodge_then_strike(), window)
 
 	assert_array(hit).has_size(2)
-	assert_int(hit[0]["t_ms"]).is_equal(200)
+	assert_int(hit[0]["actor_turn"]).is_equal(1)
+
+
+## Port parity with the oracle, whose windows fold in events a body watched
+## (D-NPC): another body's turn count shares no scale with this one, so its
+## event between two steps neither ends the walk nor joins the match.
+func test_sequence_motif_walks_only_the_closing_bodys_own_events() -> void:
+	var watched := _event("strike", 3, {"actor": "enemy:one"})
+	var window := [_event("dodge", 200), watched, _event("strike", 201)]
+
+	var hit := MotifMatcher.evaluate(_dodge_then_strike(), window)
+
+	assert_array(hit).has_size(2)
+	assert_int(hit[0]["actor_turn"]).is_equal(200)
+
+
+func test_sequence_motif_never_binds_another_bodys_step() -> void:
+	var window := [_event("dodge", 5, {"actor": "enemy:one"}), _event("strike", 5)]
+
+	assert_array(MotifMatcher.evaluate(_dodge_then_strike(), window)).is_empty()
 
 
 ## Transcribed from `oracle/isekai_oracle/motifs/observe_then_intimidate.yaml`.
@@ -221,14 +282,14 @@ func _observe_then_intimidate() -> Dictionary:
 	return {
 		"id": "observe_then_intimidate",
 		"kind": "social",
-		"window_ms": 8000,
+		"window_ticks": 8000,
 		"threshold": 6,
 		"decay_half_life_s": 240,
 		"pattern":
 		{
 			"steps": [{"verb": "observe"}, {"verb": "intimidate"}],
 			"same_target": true,
-			"max_gap_ms": 4000,
+			"max_gap_turns": 6,
 		},
 	}
 
@@ -236,7 +297,7 @@ func _observe_then_intimidate() -> Dictionary:
 func test_social_motif_fires_when_both_steps_share_a_target() -> void:
 	var window := [
 		_event("observe", 0, {"target": "enemy:one"}),
-		_event("intimidate", 1000, {"target": "enemy:one"}),
+		_event("intimidate", 2, {"target": "enemy:one"}),
 	]
 
 	assert_array(MotifMatcher.evaluate(_observe_then_intimidate(), window)).has_size(2)
@@ -245,7 +306,7 @@ func test_social_motif_fires_when_both_steps_share_a_target() -> void:
 func test_social_motif_requires_same_target() -> void:
 	var window := [
 		_event("observe", 0, {"target": "enemy:one"}),
-		_event("intimidate", 1000, {"target": "enemy:two"}),
+		_event("intimidate", 2, {"target": "enemy:two"}),
 	]
 
 	(
@@ -255,33 +316,32 @@ func test_social_motif_requires_same_target() -> void:
 	)
 
 
-## D-WALL (settled ALT-b): Events carry run-clock ticks, not wall milliseconds —
-## anywhere on a run's clock, a decision `BASE_INTERVAL_TICKS` apart at speed
-## 1.0, and two verbs with no step between them on one tick. `max_gap_ms` is read
-## as ticks unchanged, and only differences are compared, so a sequence or
-## social motif still binds inside its gap and still refuses one past it.
-func test_sequence_and_social_motifs_read_clock_tick_stamps() -> void:
+## D-WALL: the gap counts the body's own turns, never the clock. A slow body's
+## very next decision is many ticks later and still inside a one-turn gap; a
+## fast body two turns on is past it however few ticks that took.
+func test_sequence_and_social_motifs_count_turns_not_ticks() -> void:
 	var beat := TimelineClock.BASE_INTERVAL_TICKS
-	var at := 49 * beat
 	var target := {"target": "enemy:one"}
 
-	var same_tick := [_event("dodge", at), _event("strike", at)]
-	var two_beats := [_event("dodge", at), _event("strike", at + 2 * beat)]
-	var one_beat_social := [_event("observe", at, target), _event("intimidate", at + beat, target)]
-	var six_beats_social := [
-		_event("observe", at, target), _event("intimidate", at + 6 * beat, target)
+	var slow_next_turn := [
+		_event("dodge", 49, {"t_ticks": 0}), _event("strike", 50, {"t_ticks": 4 * beat})
 	]
+	var fast_two_turns := [
+		_event("dodge", 49, {"t_ticks": 0}), _event("strike", 51, {"t_ticks": beat / 2})
+	]
+	var six_turns_social := [_event("observe", 10, target), _event("intimidate", 16, target)]
+	var seven_turns_social := [_event("observe", 10, target), _event("intimidate", 17, target)]
 
-	assert_array(MotifMatcher.evaluate(_dodge_then_strike(), same_tick)).has_size(2)
+	assert_array(MotifMatcher.evaluate(_dodge_then_strike(), slow_next_turn)).has_size(2)
 	(
-		assert_array(MotifMatcher.evaluate(_dodge_then_strike(), two_beats))
-		. override_failure_message("two beats is %d ticks, past max_gap_ms: 500" % (2 * beat))
+		assert_array(MotifMatcher.evaluate(_dodge_then_strike(), fast_two_turns))
+		. override_failure_message("two turns is past max_gap_turns: 1, however few ticks")
 		. is_empty()
 	)
-	assert_array(MotifMatcher.evaluate(_observe_then_intimidate(), one_beat_social)).has_size(2)
+	assert_array(MotifMatcher.evaluate(_observe_then_intimidate(), six_turns_social)).has_size(2)
 	(
-		assert_array(MotifMatcher.evaluate(_observe_then_intimidate(), six_beats_social))
-		. override_failure_message("six beats is %d ticks, past max_gap_ms: 4000" % (6 * beat))
+		assert_array(MotifMatcher.evaluate(_observe_then_intimidate(), seven_turns_social))
+		. override_failure_message("seven turns is past max_gap_turns: 6")
 		. is_empty()
 	)
 

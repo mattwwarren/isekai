@@ -12,8 +12,9 @@ from pydantic import Field, field_validator
 
 from isekai_oracle.contract.common import Condition, ContractModel, MotifKind, NonEmptyStr, Outcome, Verb
 
-Milliseconds = Annotated[int, Field(ge=0)]
 Ticks = Annotated[int, Field(ge=0)]
+Turns = Annotated[int, Field(ge=0)]
+"""A count of the acting body's own turns (``Event.actor_turn``), never the clock (D-WALL)."""
 
 
 class SequenceStep(ContractModel):
@@ -38,7 +39,7 @@ class SequencePattern(ContractModel):
     """Steps in order inside the window."""
 
     steps: Annotated[list[SequenceStep], Field(min_length=1)]
-    max_gap_ms: Milliseconds
+    max_gap_turns: Turns
 
 
 class ContextPattern(ContractModel):
@@ -63,7 +64,7 @@ class FrequencyPattern(ContractModel):
 
     verb: Verb
     count: Annotated[int, Field(ge=1)]
-    span_ms: Milliseconds
+    span_turns: Turns
 
 
 class SocialPattern(ContractModel):
@@ -71,7 +72,7 @@ class SocialPattern(ContractModel):
 
     steps: Annotated[list[SocialStep], Field(min_length=1)]
     same_target: bool
-    max_gap_ms: Milliseconds
+    max_gap_turns: Turns
 
 
 class _MotifBase(ContractModel):
