@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -13,6 +13,11 @@
 [ext_resource type="Script" path="res://scenes/meditation.gd" id="13_ckpr1"]
 [ext_resource type="Script" path="res://floors/floor_transitions.gd" id="14_fltr1"]
 [ext_resource type="Script" path="res://floors/floor_spawner.gd" id="15_spwn1"]
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_clk01"]
+properties/0/path = NodePath(".:current_tick")
+properties/0/spawn = true
+properties/0/replication_mode = 2
 
 [node name="Arena" type="Node2D" unique_id=955626646]
 script = ExtResource("1_e05a3")
@@ -73,6 +78,15 @@ script = ExtResource("5_crpl1")
 
 [node name="TurnBasedCombat" type="Node" parent="." unique_id=1327581442]
 script = ExtResource("7_turn01")
+
+; The run clock is the authority's to advance (D-CLOCK, D-AUTH), but every peer
+; reads it: a break badge, a teach prompt and an observe reveal all end on a
+; deadline stamped on this clock, so a client's copy has to move with it. On
+; change, since the tick moves only when a decision commits; spawn, so a late
+; joiner starts from the current tick rather than zero.
+[node name="ClockSynchronizer" type="MultiplayerSynchronizer" parent="TurnBasedCombat" unique_id=1327581451]
+root_path = NodePath("..")
+replication_config = SubResource("SceneReplicationConfig_clk01")
 
 [node name="ConversationClient" type="Node" parent="." unique_id=1327581443]
 script = ExtResource("8_conv01")
