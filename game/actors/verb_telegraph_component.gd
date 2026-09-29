@@ -286,11 +286,8 @@ static func archetype_display_name(archetype: String) -> String:
 	return archetype.substr(0, 1).to_upper() + archetype.substr(1)
 
 
-## Fetches `VerbController` by path rather than through `_actor.verb_controller`
-## — that property is itself `@onready`, populated only once `_actor`'s own
-## `_ready()` runs, which is *after* every child's, this component's included
-## (see `Node._ready()`). Called from this component's own `_ready()` (the
-## late-attach case above), `_actor.verb_controller` would still read null.
+## Hands the marker only what it draws with: how long it stands is the body's
+## own break on the run clock, which `BreakMarker.is_still_marked()` reads live.
 func _spawn_break_marker() -> void:
 	var params := _actor.feedback_params
 	if _is_live(_break_marker):
@@ -299,13 +296,6 @@ func _spawn_break_marker() -> void:
 	marker.owner_actor = _actor
 	marker.radius_px = params.break_marker_radius_px
 	marker.color = params.social_color(_actor.last_social_verb)
-	var controller := _actor.get_node("VerbController") as VerbController
-	# A local deadline, not `_actor.will_break_until_ms` itself — see
-	# `BreakMarker.is_still_marked()` for why the replicated field cannot be
-	# read cross-process.
-	marker.duration_ms = SocialParams.standing_break_duration_ms(
-		_actor.will_break_state, controller.social_params
-	)
 	add_child(marker)
 	_break_marker = marker
 
