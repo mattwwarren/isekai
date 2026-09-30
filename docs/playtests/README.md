@@ -129,6 +129,7 @@ capture or explicit statement that capture is still pending.
 | Late join | `enemy:room:1:0:0` and `npc:room:0:1:0` survive the first client floor build | `test_networking_authority.gd` | Two-client floor-zero screenshot/log | Automated pass; real-device capture pending |
 | LAN reachability | Friend's client connects to host on UDP 7777 | None in the headless suite | APK hash, topology, host log, remote-client screenshot | Pending until a friend/device run |
 | First-floor playability | A hostile and a neutral body are present, so the run has an actionable opening | Floor fixture and networking suites | Short opening-floor recording | Automated roster pass; player-facing capture pending |
+| Taunt card (D-TAUNT, #395) | One card per body per run naming the boss, held behind every other modal, body frozen while it plays, never shown to scripted or bot bodies | `test_taunt_card.gd`, `test_oracle_link.gd`, `test_play_driver_capture.gd` | [2026-09-29 `--taunt-frame` capture](2026-09-29-taunt-card.md) | Automated pass; listen-server capture done; live-oracle and remote-client capture pending |
 
 The old round-3 analog-stick image is historical evidence only. If a new
 capture disagrees with this matrix, first record the build commit and package
