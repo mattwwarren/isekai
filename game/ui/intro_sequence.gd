@@ -40,6 +40,10 @@ const LINE_SPACING := 14
 const FLICKER_AMPLITUDE := 0.06
 const FLICKER_HZ := 11.0
 
+## What this instance plays. The opening's two cards unless `play_one` swapped
+## in a single line: the taunt card (D-TAUNT, RFC 0008 B2) is the world speaking
+## too, so it is this node in this register rather than a second one.
+var cards: Array = CARDS.duplicate()
 var card_index := 0
 var elapsed_s := 0.0
 
@@ -81,6 +85,14 @@ func play() -> void:
 	_apply()
 
 
+## One card, then done: the same iris, hold and flicker as the opening, on a
+## line the caller names. The first press ends it, since there is no second card
+## to move on to.
+func play_one(line: String) -> void:
+	cards = [line]
+	play()
+
+
 func is_playing() -> bool:
 	return visible and not _finished
 
@@ -98,7 +110,7 @@ func skip() -> void:
 func advance() -> bool:
 	if not is_playing():
 		return false
-	if card_index + 1 >= CARDS.size():
+	if card_index + 1 >= cards.size():
 		_finish()
 		return true
 	card_index += 1
@@ -114,7 +126,7 @@ func tick(delta: float) -> bool:
 		return false
 	elapsed_s += maxf(0.0, delta)
 	while elapsed_s >= CARD_S:
-		if card_index + 1 >= CARDS.size():
+		if card_index + 1 >= cards.size():
 			_finish()
 			return false
 		elapsed_s -= CARD_S
@@ -168,7 +180,7 @@ func _fit_viewport() -> void:
 func _apply() -> void:
 	var stage := stage_for(elapsed_s)
 	if _text != null:
-		_text.text = String(CARDS[clampi(card_index, 0, CARDS.size() - 1)])
+		_text.text = String(cards[clampi(card_index, 0, cards.size() - 1)])
 		_text.modulate.a = float(stage["ink"]) * _lamp()
 	if _iris == null:
 		return
