@@ -322,6 +322,84 @@ func test_grant_held_skill_does_nothing_when_the_flag_is_unset() -> void:
 	assert_array(SkillLedger.skills_for(player.actor_id)).is_empty()
 
 
+## D-TAUNT, RFC 0008 B2: `--taunt-frame=N` names the frame the capture shows the
+## taunt card on. Pure, so it is checked without `OS.get_cmdline_user_args()`.
+func test_taunt_frame_argument_parses_the_frame_number_and_ignores_other_arguments() -> void:
+	assert_int(PLAY_DRIVER_SCRIPT.taunt_frame_from_argument("--taunt-frame=12")).is_equal(12)
+	assert_int(PLAY_DRIVER_SCRIPT.taunt_frame_from_argument("--death-frame=12")).is_equal(-1)
+	assert_int(PLAY_DRIVER_SCRIPT.taunt_frame_from_argument("--hold-skill")).is_equal(-1)
+	assert_int(PLAY_DRIVER_SCRIPT.taunt_frame_from_argument("")).is_equal(-1)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	assert_int(driver._taunt_frame).is_equal(-1)
+
+
+## Offline only, like `--hold-skill`: a connected run's taunts are the oracle's to
+## send. And without the flag there is nothing to show.
+func test_show_taunt_card_is_a_no_op_while_the_oracle_link_is_active_and_without_the_flag() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena._floor_loaded = true
+	arena.run_state.start_run(20260929)
+	arena.run_taunt.card_suppressed = true
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	driver._taunt_frame = 12
+	var peer := TestSupport.StubPeer.new()
+	OracleLink.peer_factory = func() -> Variant: return peer
+	OracleLink.configure("http://oracle.invalid:8000", "world-1", "")
+	OracleLink.poll(1.0 / 60.0)
+
+	driver._show_taunt_card()
+
+	assert_bool(player._is_taunt_card_open()).is_false()
+	assert_bool(arena.run_taunt.card_suppressed).is_true()
+	TestSupport.reset_oracle_link()
+
+	driver._taunt_frame = -1
+	driver._show_taunt_card()
+
+	assert_bool(player._is_taunt_card_open()).is_false()
+	assert_bool(arena.run_taunt.card_suppressed).is_true()
+	assert_bool(arena.run_state.has_shown_taunt(player.actor_id)).is_false()
+
+
+## The scripted capture is a suppressed launch (`play_main.gd` sets
+## `GameBootstrap.suppress_intro`), so the flag is the capture's explicit ask for
+## the human-facing card: suppression is lifted before the one call, and the gate
+## keeps a second call from showing a second card.
+func test_show_taunt_card_clears_card_suppressed_before_its_single_show_taunt_for_call() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena._floor_loaded = true
+	arena.run_state.start_run(20260929)
+	arena.run_taunt.card_suppressed = true
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	driver._taunt_frame = 12
+
+	driver._show_taunt_card()
+
+	assert_bool(arena.run_taunt.card_suppressed).is_false()
+	var card := player.get_node_or_null("TauntLayer/TauntCard") as IntroSequence
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	assert_bool(card.is_playing()).is_true()
+	assert_str(String(card.cards[0])).contains(PLAY_DRIVER_SCRIPT._TAUNT_FIXTURE_BOSS_NAME)
+	assert_bool(arena.run_state.has_shown_taunt(player.actor_id)).is_true()
+	assert_bool(driver._taunt_shown).is_true()
+	card.skip()
+
+	driver._show_taunt_card()
+
+	assert_bool(card.is_playing()).is_false()
+	await get_tree().process_frame
+
+
 func test_spawn_horde_is_a_no_op_before_the_player_exists() -> void:
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
 	add_child(driver)
