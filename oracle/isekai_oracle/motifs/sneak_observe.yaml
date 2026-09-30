@@ -1,7 +1,6 @@
 # Scouting from cover before committing.
 id: sneak_observe
 kind: sequence
-window_ticks: 3000
 threshold: 10
 decay_half_life_s: 200
 pattern:
