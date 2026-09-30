@@ -47,6 +47,7 @@ var _pending_run_events: Dictionary = {}
 @onready var corpse_ledger: CorpseLedger = $CorpseLedger
 @onready var run_state: RunState = $RunState
 @onready var run_level_up: RunLevelUp = $RunLevelUp
+@onready var run_taunt: RunTaunt = $RunTaunt
 @onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 @onready var conversation_client: ConversationClient = $ConversationClient
 @onready var conversation_flow: ConversationFlow = $ConversationFlow

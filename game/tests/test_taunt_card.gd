@@ -526,8 +526,12 @@ func test_a_remote_line_held_behind_a_modal_on_the_remote_peer_is_kept_and_then_
 	if not remote_taunt._held.has(_client_body.actor_id):
 		return
 	assert_bool(bool((remote_taunt._held[_client_body.actor_id] as Dictionary)["gated"])).is_false()
-	assert_bool(_net.client_arena.run_state._has_shown_taunt(_client_body.actor_id)).is_false()
 	assert_bool(_net.server_arena.run_state._has_shown_taunt(_guest.actor_id)).is_true()
+	# The client's copy of the gate is whatever the last run-state sync carried,
+	# stale by design; with it gone outright, the held line must still be kept.
+	_net.client_arena.run_state._clear_taunt_shown(_client_body.actor_id)
+	remote_taunt._process(0.0)
+	assert_bool(remote_taunt._held.has(_client_body.actor_id)).is_true()
 
 	remote_screen.close()
 	remote_taunt._process(0.0)
@@ -667,7 +671,9 @@ func _open_net() -> bool:
 		return false
 	_guest = _net.server_arena.actor_for_peer(_net.client_api.get_unique_id())
 	assert_object(_guest).is_not_null()
-	_net.server_arena._floor_loaded = true
+	# The client's floor only: that is where the card is classified. A loaded
+	# floor on the authority would call itself clear, pay the run its XP and sync
+	# it mid-test, underneath `_rpc_barrier`'s marker.
 	_net.client_arena._floor_loaded = true
 	_net.server_arena.run_state.start_run(SEED)
 	return _guest != null
@@ -676,12 +682,14 @@ func _open_net() -> bool:
 ## Waits until everything the authority sent before this call has landed on the
 ## client: reliable RPCs share one ordered channel, so a run-state sync sent now
 ## arrives after them, and its marker is observable where a dropped line is not.
+## At least the marker rather than exactly it: anything the authority pays the
+## run after this call can only land on top of it.
 func _rpc_barrier() -> void:
 	var marker := _net.server_arena.run_state.experience + 37
 	_net.server_arena.run_state.experience = marker
 	_net.server_arena._sync_run_state_to(_guest)
-	await _net.pump_until(func() -> bool: return _net.client_arena.run_state.experience == marker)
-	assert_int(_net.client_arena.run_state.experience).is_equal(marker)
+	await _net.pump_until(func() -> bool: return _net.client_arena.run_state.experience >= marker)
+	assert_int(_net.client_arena.run_state.experience).is_greater_equal(marker)
 
 
 func _press(key: Key) -> void:
