@@ -19,6 +19,7 @@ const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
 ## that is not there yet. Two pixels clears the physics solver's own noise floor
 ## without waiting long enough to read as a late cut.
 const RESPAWN_CUT_EPSILON_PX := 2.0
+const TAUNT_CARD_PATH := NodePath("TauntLayer/TauntCard")
 
 ## A1's wisdom attribute, and the player's only defence against a social verb —
 ## a flat (1 - WIS/divisor) reduction on incoming will damage. A placeholder
@@ -377,7 +378,7 @@ func _origin_screen() -> OriginScreen:
 
 
 func _taunt_card() -> IntroSequence:
-	return get_node_or_null("TauntLayer/TauntCard") as IntroSequence
+	return get_node_or_null(TAUNT_CARD_PATH) as IntroSequence
 
 
 func _touch_controls() -> TouchControls:
