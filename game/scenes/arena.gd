@@ -134,10 +134,11 @@ func _physics_process(_delta: float) -> void:
 ## are never swept: a downed player answers from the downed panel, and falls
 ## through only when its ceiling can no longer cover any option.
 ##
-## `deciding_body` is the walker of an out-of-fight step, whose decision spends
-## its interval on the run clock here (D-CLOCK). A fight's own decisions pass
-## nothing: `TurnBasedCombat` already advanced the clock for them, and a second
-## advance would spend the turn twice.
+## `deciding_body` is the walker of an out-of-fight step or the player of an
+## out-of-fight verb decision, whose decision spends its interval on the run
+## clock here (D-CLOCK). A fight's own decisions pass nothing:
+## `TurnBasedCombat` already advanced the clock for them, and a second advance
+## would spend the turn twice.
 func on_turn_consumed(deciding_body: Actor = null) -> void:
 	if not is_multiplayer_authority():
 		return
