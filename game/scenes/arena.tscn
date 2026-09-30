@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://scenes/meditation.gd" id="13_ckpr1"]
 [ext_resource type="Script" path="res://floors/floor_transitions.gd" id="14_fltr1"]
 [ext_resource type="Script" path="res://floors/floor_spawner.gd" id="15_spwn1"]
+[ext_resource type="Script" path="res://run/run_taunt.gd" id="16_rtnt1"]
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_clk01"]
 properties/0/path = NodePath(".:current_tick")
@@ -72,6 +73,12 @@ script = ExtResource("6_run01")
 ; than back there.
 [node name="RunLevelUp" type="Node" parent="." unique_id=1327581447]
 script = ExtResource("12_rlvl1")
+
+; The taunt card's delivery and its hold (D-TAUNT, RFC 0008 B2), a flat sibling
+; for RunLevelUp's reason. The once-per-run gate it consumes stays on RunState,
+; which owns the run snapshot.
+[node name="RunTaunt" type="Node" parent="." unique_id=1327581452]
+script = ExtResource("16_rtnt1")
 
 [node name="CorpseLedger" type="Node" parent="." unique_id=1327581440]
 script = ExtResource("5_crpl1")

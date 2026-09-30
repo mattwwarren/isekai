@@ -35,11 +35,20 @@ const GROUND := Color(0.02, 0.02, 0.025, 1.0)
 const INK := Color(0.9, 0.88, 0.82, 1.0)
 const CARD_FONT_SIZE := 30
 const LINE_SPACING := 14
+## How much of the screen's width each side of a card stays black. A line longer
+## than what is left wraps: the opening's two cards break their own lines, but a
+## taunt is a model-written sentence of up to 400 characters, which one line at
+## this size would carry off both edges of the frame.
+const TEXT_MARGIN_FRACTION := 0.12
 ## Reel flicker: a few percent of brightness, irregular, never enough to make a
 ## line harder to read. Amplitude first, then how often the lamp is re-sampled.
 const FLICKER_AMPLITUDE := 0.06
 const FLICKER_HZ := 11.0
 
+## What this instance plays. The opening's two cards unless `play_one` swapped
+## in a single line: the taunt card (D-TAUNT, RFC 0008 B2) is the world speaking
+## too, so it is this node in this register rather than a second one.
+var cards: Array = CARDS.duplicate()
 var card_index := 0
 var elapsed_s := 0.0
 
@@ -81,6 +90,14 @@ func play() -> void:
 	_apply()
 
 
+## One card, then done: the same iris, hold and flicker as the opening, on a
+## line the caller names. The first press ends it, since there is no second card
+## to move on to.
+func play_one(line: String) -> void:
+	cards = [line]
+	play()
+
+
 func is_playing() -> bool:
 	return visible and not _finished
 
@@ -98,7 +115,7 @@ func skip() -> void:
 func advance() -> bool:
 	if not is_playing():
 		return false
-	if card_index + 1 >= CARDS.size():
+	if card_index + 1 >= cards.size():
 		_finish()
 		return true
 	card_index += 1
@@ -114,7 +131,7 @@ func tick(delta: float) -> bool:
 		return false
 	elapsed_s += maxf(0.0, delta)
 	while elapsed_s >= CARD_S:
-		if card_index + 1 >= CARDS.size():
+		if card_index + 1 >= cards.size():
 			_finish()
 			return false
 		elapsed_s -= CARD_S
@@ -161,14 +178,21 @@ func _fit_viewport() -> void:
 		_ground.size = size
 	if _iris != null:
 		_iris.size = size
-	if _text != null:
-		_text.size = size
+	_fit_text()
+
+
+func _fit_text() -> void:
+	if _text == null:
+		return
+	var margin := size.x * TEXT_MARGIN_FRACTION
+	_text.position = Vector2(margin, 0.0)
+	_text.size = Vector2(maxf(0.0, size.x - margin * 2.0), size.y)
 
 
 func _apply() -> void:
 	var stage := stage_for(elapsed_s)
 	if _text != null:
-		_text.text = String(CARDS[clampi(card_index, 0, CARDS.size() - 1)])
+		_text.text = String(cards[clampi(card_index, 0, cards.size() - 1)])
 		_text.modulate.a = float(stage["ink"]) * _lamp()
 	if _iris == null:
 		return
@@ -204,9 +228,10 @@ func _rebuild() -> void:
 
 	_text = Label.new()
 	_text.name = "Card"
-	_text.size = size
+	_fit_text()
 	_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text.add_theme_font_size_override("font_size", CARD_FONT_SIZE)
 	_text.add_theme_constant_override("line_spacing", LINE_SPACING)
 	_text.add_theme_color_override("font_color", INK)

@@ -155,6 +155,13 @@ const _DOWNED_SOURCE_SCHEDULES := {
 ## `TestSupport.make_skill`, never an `OriginCatalog` rite -- the loan's one
 ## gated path is `RunState.choose_origin` and stays untouched by this file.
 const _HELD_SKILL_FIXTURE_ID := "skill:play-driver-fixture"
+## The line `--taunt-frame=` shows (D-TAUNT, RFC 0008 B2): the boss name and text
+## of `contract/fixtures/link_message/valid/45_refresh_with_taunt.json`, the
+## oracle's recorded line, so the capture renders what a live push would carry.
+const _TAUNT_FIXTURE_BOSS_NAME := "Ossery"
+const _TAUNT_FIXTURE_TEXT := (
+	"So the bravest fell to you. Keep walking down; " + "I have a longer memory than they did."
+)
 ## `--horde=`'s bodies (D-GROUP): one archetype at one speed, so the turn strip
 ## folds them into a single row. No shipped floor stacks enough of one kind in a
 ## room to show that, so the capture brings its own.
@@ -192,6 +199,10 @@ var _held_skill_granted: bool = false
 var _horde_size: int = 0
 ## Whether `_spawn_horde()` has already spawned it.
 var _horde_spawned: bool = false
+## Frame to show the taunt card on, or -1. Opt-in, like `--death-frame=`.
+var _taunt_frame: int = -1
+## Whether `_show_taunt_card()` has already made its one call.
+var _taunt_shown: bool = false
 
 
 func _ready() -> void:
@@ -208,6 +219,16 @@ func _ready() -> void:
 			_hold_skill = true
 		elif argument.begins_with("--horde="):
 			_horde_size = argument.trim_prefix("--horde=").to_int()
+		elif taunt_frame_from_argument(argument) >= 0:
+			_taunt_frame = taunt_frame_from_argument(argument)
+
+
+## The frame `--taunt-frame=N` names, or -1 for any other argument. Pure, so the
+## parse is testable without `OS.get_cmdline_user_args()`.
+static func taunt_frame_from_argument(argument: String) -> int:
+	if not argument.begins_with("--taunt-frame="):
+		return -1
+	return argument.trim_prefix("--taunt-frame=").to_int()
 
 
 func _process(_delta: float) -> void:
@@ -239,6 +260,8 @@ func _process(_delta: float) -> void:
 				_death_resolved_at_frame = _frame
 	if _frame == _kill_enemy_frame:
 		_kill_enemy()
+	if _frame == _taunt_frame:
+		_show_taunt_card()
 	if _frame == _report_frame():
 		if _death_frame >= 0 and _death_resolved_at_frame < 0:
 			push_warning(
@@ -377,6 +400,26 @@ func _grant_held_skill() -> void:
 		return
 	if SkillLedger.apply_grant(player.actor_id, _held_skill_fixture()):
 		_held_skill_granted = true
+
+
+## `--taunt-frame=` (D-TAUNT, RFC 0008 B2): shows the fixture line on the driven
+## player's card through the same entry point a live push reaches, offline only
+## for `--hold-skill`'s reason. The capture is a suppressed launch (`play_main.gd`
+## sets `GameBootstrap.suppress_intro`), so the flag is its explicit ask for the
+## human-facing card: suppression is lifted right before the one call, and a
+## capture without the flag stays suppressed and never freezes.
+func _show_taunt_card() -> void:
+	if _taunt_frame < 0 or _taunt_shown or OracleLink.is_active():
+		return
+	var player := _driven_player()
+	if player == null:
+		return
+	var arena := Arena.containing(player)
+	if arena == null:
+		return
+	_taunt_shown = true
+	arena.run_taunt.card_suppressed = false
+	arena.run_taunt.show_taunt_for(player.actor_id, _TAUNT_FIXTURE_BOSS_NAME, _TAUNT_FIXTURE_TEXT)
 
 
 static func _option_schedule_for(name: String) -> Dictionary:

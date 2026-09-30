@@ -38,6 +38,12 @@ signal vitals_received(actor_id: String, vitals: Dictionary)
 ## owns the socket, not what is standing on a floor.
 signal verbs_received(actor_id: String, verbs: Dictionary)
 
+## The boss below has a line for one body (D-TAUNT, RFC 0008): once per taunt on
+## a `refresh` (the live push) or a `hello` (the reconnect resend of every taunt
+## still armed). Relayed unconditionally, with no dedup: whether the line should
+## show is `RunTaunt`'s question, not the socket's.
+signal taunt_received(actor_id: String, taunt: Dictionary)
+
 const BACKOFF_START_S := 0.5
 const BACKOFF_MAX_S := 8.0
 const TOKEN_HEADER := "X-Isekai-Token"
@@ -280,6 +286,7 @@ func receive_frame(frame: Variant) -> void:
 			var watermark := int(payload["last_ack"])
 			_buffer.ack(watermark)
 			_settle_round_trips(watermark)
+			_emit_taunts(payload)
 		ContractLinkChecks.TYPE_GRANT:
 			SkillLedger.apply_grant(str(payload["actor"]), payload["skill"])
 		ContractLinkChecks.TYPE_EVENT:
@@ -301,12 +308,24 @@ func receive_frame(frame: Variant) -> void:
 				vitals_received.emit(str(payload["actor"]), payload["vitals"])
 			if payload.has("verbs"):
 				verbs_received.emit(str(payload["actor"]), payload["verbs"])
+			_emit_taunts(payload)
 		ContractLinkChecks.TYPE_OFFER:
 			_emit_offer(payload)
 	# Never ack an ack: the oracle's own dispatch never replies to one either
 	# (api/link.py), and doing so here would ack-of-ack every accepted frame.
 	if frame["type"] != ContractLinkChecks.TYPE_ACK:
 		_buffer.enqueue(ContractLinkChecks.TYPE_ACK, {"seq": _buffer.last_ack()})
+
+
+## Each taunt names its own body, so neither frame that carries them has an
+## `actor` beside the list. An absent list is the ordinary case: no taunt fired.
+## The shape was already held to the contract by the validate() in
+## `receive_frame`.
+func _emit_taunts(payload: Dictionary) -> void:
+	if not payload.has("taunts"):
+		return
+	for taunt: Dictionary in payload["taunts"]:
+		taunt_received.emit(str(taunt["actor"]), taunt)
 
 
 ## An offer for an id nothing here asked for names no actor, so there is nobody

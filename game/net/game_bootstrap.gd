@@ -218,6 +218,21 @@ static func origin_joiners_armed(parsed: Dictionary, suppressed: bool) -> bool:
 	)
 
 
+## Whether this process keeps the taunt card (D-TAUNT, RFC 0008 B2) from its own
+## bodies. The three launches `origin_armed` refuses for having nobody to answer a
+## modal: a tool main's scripted capture (`suppressed`), `--skip-intro`, and a
+## bot. Pure for the reason `origin_armed` is. No mode term, unlike that one: a
+## taunt is presented on whichever process owns the body, so a remote client with
+## `--skip-intro` suppresses its own card, and a suppressing server still sends a
+## remote human's line on to that human's own unsuppressed process.
+static func taunt_card_suppressed(parsed: Dictionary, suppressed: bool) -> bool:
+	return (
+		suppressed
+		or bool(parsed.get("skip_intro", false))
+		or not String(parsed.get("bot", "")).is_empty()
+	)
+
+
 static func _parse_endpoint(endpoint: String, into: Dictionary) -> void:
 	var colon := endpoint.rfind(":")
 	if colon == -1:
@@ -260,6 +275,8 @@ func _ready() -> void:
 		origin_armed(parsed, suppress_intro),
 		origin_joiners_armed(parsed, suppress_intro)
 	)
+	# Before the remote client's early return: its own bodies' cards are its own.
+	arena.run_taunt.card_suppressed = taunt_card_suppressed(parsed, suppress_intro)
 	arena.floor_index = maxi(0, int(parsed["floor"]))
 	arena.floor_loader.configure(
 		parsed["oracle"], parsed["world"], parsed["oracle_token"], arena.run_state.run_seed
