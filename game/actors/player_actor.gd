@@ -642,7 +642,7 @@ func _tick_betrayal() -> void:
 		return
 	if edge_distance_to(target) <= verb_controller.modified_spec(VerbParams.STRIKE).range:
 		if _betray_may_request():
-			request_battle_action("strike", target)
+			request_battle_action(VerbParams.STRIKE, target)
 			if _betray_uses_beat_latch():
 				_betray_request_latched = true
 		return
@@ -662,7 +662,7 @@ func _tick_betrayal() -> void:
 func _betray_may_request() -> bool:
 	if _betray_uses_beat_latch():
 		return not _betray_request_latched
-	return verb_controller.cooldown_remaining_turns("strike") <= 0
+	return verb_controller.cooldown_remaining_turns(VerbParams.STRIKE) <= 0
 
 
 ## A disabled controller never emits a beat, so the latch would never re-arm;
