@@ -54,6 +54,14 @@ var calm_bonus := 0.0
 
 var _predicted_position := Vector2.ZERO
 var _turn_move_held := false
+## A strike request this remote peer has sent and not yet seen a beat answer.
+## Re-armed by `TurnBasedCombat.beat_playback_started`, which fires on every peer.
+var _betray_request_latched := false
+## The break as this peer last saw it replicate, so a change in either half is
+## noticed on the next local tick (`_track_break_transition`).
+var _seen_break_state := ""
+var _seen_break_until := 0
+var _beat_connected := false
 ## Open from the frame the death is noticed until the frame the respawn has
 ## actually moved the body. Local to the owning peer: the beat is a screen, and
 ## `is_dead` is the replicated state it watches.
@@ -83,6 +91,7 @@ func _ready() -> void:
 	if is_local_player():
 		camera_rig._attach_local_camera()
 		local_surfaces.attach_all()
+		_ensure_beat_connection(Arena.containing(self))
 
 
 func _process(delta: float) -> void:
@@ -96,6 +105,8 @@ func _physics_process(_delta: float) -> void:
 		_reconcile()
 		return
 	var arena := Arena.containing(self)
+	_ensure_beat_connection(arena)
+	_track_break_transition()
 	if (
 		arena != null
 		and not arena.is_multiplayer_authority()
@@ -509,10 +520,39 @@ func _poll_turn_move() -> bool:
 	return true
 
 
+## `_on_break_entered` and `_leave_break_state` run on the authority only, so a
+## remote client's own latches never see them. Its copy of the break arrives as
+## the replicated state and deadline instead; a change in either is the break
+## starting, ending, or being rewritten in place (`Actor.enter_break_state`
+## rewrites the deadline on a re-break into the same state). Polled before the
+## downed/loading gate so a held body still observes the transition.
+func _track_break_transition() -> void:
+	if will_break_state == _seen_break_state and will_break_until_ms == _seen_break_until:
+		return
+	_seen_break_state = will_break_state
+	_seen_break_until = will_break_until_ms
+	_turn_move_held = false
+	_betray_request_latched = false
+
+
+## `Arena.turn_controller` is `@onready`, so it can still be null when this
+## body's own `_ready` runs; the tick retries until it connects once.
+func _ensure_beat_connection(arena: Arena) -> void:
+	if _beat_connected or arena == null or arena.turn_controller == null:
+		return
+	arena.turn_controller.beat_playback_started.connect(_on_beat_playback_started)
+	_beat_connected = true
+
+
+func _on_beat_playback_started(_duration_ms: int, _turn_number: int) -> void:
+	_betray_request_latched = false
+
+
 ## A stale `true` from before this break started would eat the break's first
 ## turn-based step (see `_break_step_toward_or_away`'s own latch note).
 func _on_break_entered() -> void:
 	_turn_move_held = false
+	_betray_request_latched = false
 
 
 ## The base clear already dropped `attention_id`; a stale `true` left over from
@@ -520,6 +560,7 @@ func _on_break_entered() -> void:
 func _leave_break_state() -> void:
 	super()
 	_turn_move_held = false
+	_betray_request_latched = false
 
 
 ## What a broken player's body does with the break, dispatched the way
@@ -553,7 +594,8 @@ func _hold_still_and_pass_broken_turn() -> void:
 ## latch: a step fires once, then holds until it stops being this player's
 ## turn. Out of combat `is_player_turn` never goes false on its own, so a break
 ## there takes exactly one step and holds for the rest of the break — the
-## latch only clears again at `_on_break_entered`/`_leave_break_state`. In an
+## latch only clears again at `_on_break_entered`/`_leave_break_state` (the
+## authority) or `_track_break_transition` (a replicated change). In an
 ## active fight the phase change after a real step clears it before the
 ## player's next turn, so the chase continues turn over turn.
 func _break_step_toward_or_away(target: Actor, flee: bool) -> void:
@@ -599,13 +641,37 @@ func _tick_betrayal() -> void:
 		_hold_still_and_pass_broken_turn()
 		return
 	if edge_distance_to(target) <= verb_controller.modified_spec(VerbParams.STRIKE).range:
-		# Edge-triggered on the cooldown, read locally, so a refused
-		# swing does not also spend a reliable RPC every physics frame it stays
-		# in reach on cooldown.
-		if verb_controller.cooldown_remaining_turns("strike") <= 0:
+		if _betray_may_request():
 			request_battle_action("strike", target)
+			if _betray_uses_beat_latch():
+				_betray_request_latched = true
 		return
+	_betray_request_latched = false
 	_break_step_toward_or_away(target, false)
+
+
+## Keeps a refused swing from also spending a reliable RPC every physics frame it
+## stays in reach. The server is the gate either way (D-AUTH); this only saves
+## the network. Where this body reads its own cooldown it is edge-triggered on
+## that; a remote client's `cooldowns` and `turn_count` do not replicate, so it
+## reads 0 there, and its `is_player_turn` answers true whenever in combat
+## (`TurnBasedCombat.is_player_turn`), so neither can throttle. It asks once per
+## beat instead. The beat is the turn-native tick (D-TURN) with no wall-clock
+## retry; how a cooldown counts in turns is D-TURN's open question, so nothing
+## here decides it (D-COOLDOWN).
+func _betray_may_request() -> bool:
+	if _betray_uses_beat_latch():
+		return not _betray_request_latched
+	return verb_controller.cooldown_remaining_turns("strike") <= 0
+
+
+## A disabled controller never emits a beat, so the latch would never re-arm;
+## that peer (a bare fixture) keeps the local read, as do the host and offline.
+func _betray_uses_beat_latch() -> bool:
+	if not _has_active_multiplayer_peer() or multiplayer.is_server():
+		return false
+	var arena := Arena.containing(self)
+	return arena != null and arena.turn_controller.enabled
 
 
 ## A broken turn with nowhere to go is passed, not held open, or it would stall

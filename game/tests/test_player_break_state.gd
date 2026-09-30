@@ -617,7 +617,8 @@ func test_a_fled_players_turn_passes_when_its_flee_target_dies_mid_break() -> vo
 ## D-AUTH: `_leave_break_state` and `_on_break_entered` run on the authority
 ## only, so a remote client's held-key latch has to be cleared by the break
 ## arriving through replication instead.
-func test_a_remote_clients_held_turn_move_latch_clears_when_a_break_arrives_by_replication() -> void:
+func test_a_remote_clients_held_turn_move_latch_clears_when_a_break_arrives_by_replication(
+) -> void:
 	var net := TestSupport.NetLoopback.new(get_tree())
 	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
 	assert_object(client_remote).is_not_null()
@@ -656,6 +657,14 @@ func test_a_remote_clients_first_post_break_step_is_not_eaten_by_a_stale_latch()
 	net.server_arena._floor_loaded = true
 	net.client_arena._floor_loaded = true
 	client_remote.set_physics_process(false)
+	# Both arenas share one physics world, so the server's copy of the body sits
+	# on the client's and would push it back out of the step.
+	_make_bodies_intangible([server_remote])
+	client_remote.position = _REMOTE_AT
+	await net.pump_until(
+		func() -> bool:
+			return server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
+	)
 	_seed_break(server_remote, SocialParams.YIELD_STATE, null)
 	await net.pump_until(
 		func() -> bool: return client_remote.will_break_state == SocialParams.YIELD_STATE
@@ -732,16 +741,21 @@ func test_a_remote_betrayer_in_reach_sends_at_most_one_strike_request_per_beat()
 	net.client_arena.turn_controller.enabled = true
 	client_remote.set_physics_process(false)
 	server_host.set_physics_process(false)
+	_make_bodies_intangible(
+		[server_remote, server_host, net.client_arena.actor_for_peer(1), client_remote]
+	)
 	server_host.global_position = _REMOTE_AT + _ENEMY_OFFSET
 	client_remote.position = _REMOTE_AT
 	await net.pump_until(
 		func() -> bool:
 			return (
 				server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
-				and net.client_arena.actor_for_peer(1).global_position.distance_to(
-					server_host.global_position
+				and (
+					net.client_arena.actor_for_peer(1).global_position.distance_to(
+						server_host.global_position
+					)
+					< _POSITION_EPSILON
 				)
-				< _POSITION_EPSILON
 			)
 	)
 	server_remote.cooldowns["strike"] = 1000
@@ -805,7 +819,8 @@ func test_a_beat_re_arms_the_remote_betrayal_latch() -> void:
 
 ## R1: the latch is only for a controller that produces beats. A disabled one
 ## never emits `beat_playback_started`, so latching would silence the betrayer.
-func test_a_remote_betrayer_with_the_turn_controller_disabled_keeps_the_local_cooldown_read() -> void:
+func test_a_remote_betrayer_with_the_turn_controller_disabled_keeps_the_local_cooldown_read(
+) -> void:
 	var net := TestSupport.NetLoopback.new(get_tree())
 	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
 	assert_object(client_remote).is_not_null()
@@ -819,16 +834,21 @@ func test_a_remote_betrayer_with_the_turn_controller_disabled_keeps_the_local_co
 	net.client_arena._floor_loaded = true
 	client_remote.set_physics_process(false)
 	server_host.set_physics_process(false)
+	_make_bodies_intangible(
+		[server_remote, server_host, net.client_arena.actor_for_peer(1), client_remote]
+	)
 	server_host.global_position = _REMOTE_AT + _ENEMY_OFFSET
 	client_remote.position = _REMOTE_AT
 	await net.pump_until(
 		func() -> bool:
 			return (
 				server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
-				and net.client_arena.actor_for_peer(1).global_position.distance_to(
-					server_host.global_position
+				and (
+					net.client_arena.actor_for_peer(1).global_position.distance_to(
+						server_host.global_position
+					)
+					< _POSITION_EPSILON
 				)
-				< _POSITION_EPSILON
 			)
 	)
 	_seed_break(server_remote, SocialParams.BETRAY_STATE, server_host)
@@ -848,6 +868,14 @@ func test_a_remote_betrayer_with_the_turn_controller_disabled_keeps_the_local_co
 		. is_false()
 	)
 	net.teardown()
+
+
+## Both loopback arenas share one physics world, so a body's copy on the other
+## side sits on it and depenetrates it. Only positions matter to these cases.
+func _make_bodies_intangible(bodies: Array) -> void:
+	for body: PlayerActor in bodies:
+		body.collision_layer = 0
+		body.collision_mask = 0
 
 
 ## `frames` client ticks with the loopback pumped between each, so a request the
