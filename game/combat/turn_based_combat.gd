@@ -328,8 +328,8 @@ func _commit_action(body: Actor, not_before: int = 0) -> void:
 ## run clock a fight does (D-CLOCK), so a floor's refill and every break keep
 ## counting between fights — a step or a verb decision alike. Due no earlier
 ## than now, the same floor a body entering a fight gets (`_enter_clock`).
-## Called on the authority only, by `Arena.on_turn_consumed` for a step and by
-## `VerbController._resolve` for a verb decision (#443).
+## Called on the authority only, by `Arena.on_turn_consumed` for a step or a
+## verb decision (#443).
 func advance_out_of_fight(body: Actor) -> void:
 	var acted_at := _clock.advance(body, current_tick + TimelineClock.interval(body))
 	current_tick = maxi(current_tick, acted_at)

@@ -697,7 +697,11 @@ static func make_dodge_then_strike_motif() -> Dictionary:
 			"kind": "sequence",
 			"threshold": 12,
 			"decay_half_life_s": 120,
-			"pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 1},
+			"pattern":
+			{
+				"steps": [{"verb": VerbParams.DODGE}, {"verb": VerbParams.STRIKE}],
+				"max_gap_turns": 1,
+			},
 		}
 	)
 

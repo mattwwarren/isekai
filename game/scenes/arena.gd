@@ -134,10 +134,11 @@ func _physics_process(_delta: float) -> void:
 ## are never swept: a downed player answers from the downed panel, and falls
 ## through only when its ceiling can no longer cover any option.
 ##
-## `deciding_body` is the walker of an out-of-fight step, whose decision spends
-## its interval on the run clock here (D-CLOCK). A fight's own decisions pass
-## nothing: `TurnBasedCombat` already advanced the clock for them, and a second
-## advance would spend the turn twice.
+## `deciding_body` is the walker of an out-of-fight step or the player of an
+## out-of-fight verb decision, whose decision spends its interval on the run
+## clock here (D-CLOCK). A fight's own decisions pass nothing:
+## `TurnBasedCombat` already advanced the clock for them, and a second advance
+## would spend the turn twice.
 func on_turn_consumed(deciding_body: Actor = null) -> void:
 	if not is_multiplayer_authority():
 		return
@@ -150,21 +151,6 @@ func on_turn_consumed(deciding_body: Actor = null) -> void:
 			actor.is_downed = false
 			actor._on_death()
 	if deciding_body != null:
-		turn_controller.advance_out_of_fight(deciding_body)
-
-
-## D-CLOCK, #443: out of a fight a verb decision is the body's own turn, spent
-## on the run clock exactly as an out-of-fight step spends it. Without it
-## `actor_turn` never moves between verbs and a motif's `max_gap_turns` cannot
-## tell adjacent decisions from distant ones. With the turn controller off the
-## decision is still one turn and `turn_index` still counts it. With it on, the
-## body advances without `on_turn_consumed`: that also bumps `turn_index`, which
-## a cooldown-less verb could then spin at RPC frequency (see
-## `test_downed_state`).
-func on_out_of_fight_verb(deciding_body: Actor) -> void:
-	if not turn_controller.enabled:
-		on_turn_consumed(deciding_body)
-	elif is_multiplayer_authority():
 		turn_controller.advance_out_of_fight(deciding_body)
 
 
