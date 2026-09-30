@@ -207,16 +207,9 @@ func test_an_any_branch_fires_on_either_side() -> void:
 	assert_array(MotifMatcher.evaluate(motif, window)).has_size(1)
 
 
-## Transcribed from `oracle/isekai_oracle/motifs/dodge_then_strike.yaml`.
+## See `TestSupport.make_dodge_then_strike_motif`.
 func _dodge_then_strike() -> Dictionary:
-	return {
-		"id": "dodge_then_strike",
-		"kind": "sequence",
-		"window_ticks": 2000,
-		"threshold": 12,
-		"decay_half_life_s": 120,
-		"pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 1},
-	}
+	return TestSupport.make_dodge_then_strike_motif()
 
 
 func test_sequence_motif_fires_on_ordered_steps_within_gap() -> void:

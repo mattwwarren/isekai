@@ -687,6 +687,21 @@ static func make_motif(overrides: Dictionary = {}) -> Dictionary:
 	return motif
 
 
+## The shipped `dodge_then_strike` motif, transcribed from
+## `oracle/isekai_oracle/motifs/dodge_then_strike.yaml` — a dodge then a strike
+## within one of the body's own turns.
+static func make_dodge_then_strike_motif() -> Dictionary:
+	return make_motif(
+		{
+			"id": "dodge_then_strike",
+			"kind": "sequence",
+			"threshold": 12,
+			"decay_half_life_s": 120,
+			"pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 1},
+		}
+	)
+
+
 ## One stored taunt as the oracle sends it (D-TAUNT, RFC 0008 A4): the shape of
 ## each entry in `contract/fixtures/link_message/valid/41_hello_with_taunts.json`
 ## and `45_refresh_with_taunt.json`. A taunt names its own actor.
