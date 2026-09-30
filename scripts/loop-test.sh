@@ -20,7 +20,10 @@ ORACLE_URL="http://127.0.0.1:${ORACLE_PORT}"
 # Fixed rather than empty: an empty token disables the check, so a loop run with
 # one would prove the plumbing works only in the case where nothing is checked.
 ORACLE_TOKEN="${ORACLE_TOKEN:-loop-test-token}"
-WORLD="${WORLD:-world-1}"
+BASE_WORLD="${WORLD:-world-1}"
+# seed_floor stores the durable-hostile setup in this separate fixture world,
+# leaving BASE_WORLD's canonical floor untouched.
+WORLD="${BASE_WORLD}-recorded-loop-fixture"
 # 60 seconds at 60fps. A square's attack cycle is about three seconds, and the
 # dodge motifs want ten to twelve crossings of it.
 BOT_FRAMES="${BOT_FRAMES:-3600}"
@@ -66,7 +69,7 @@ fi
 export DATABASE_URL
 echo "loop: oracle database ${DATABASE_URL}"
 
-isekai_oracle_bootstrap "${WORLD}" --hostile-hp-max "${HOSTILE_HP_MAX}"
+isekai_oracle_bootstrap "${BASE_WORLD}" --hostile-hp-max "${HOSTILE_HP_MAX}"
 
 echo "loop: starting the oracle in recorded mode on ${ORACLE_URL}"
 isekai_oracle_start recorded

@@ -21,6 +21,7 @@ from isekai_oracle.floors.service import read_floor
 pytestmark = pytest.mark.asyncio
 
 DEMO_FLOOR = 0
+LOOP_FIXTURE_WORLD = seed_floor.fixture_world(settings.world_id)
 
 
 async def test_it_builds_a_floor_the_oracle_had_not_stored_yet(session: AsyncSession) -> None:
@@ -72,27 +73,28 @@ async def test_it_builds_a_non_default_floor_when_asked(session: AsyncSession) -
 
 
 async def test_it_makes_the_stored_floors_hostiles_durable_and_leaves_the_rest(session: AsyncSession) -> None:
-    """The loop's fixture (#421): hostiles get the asked-for hp_max, neutrals keep theirs."""
-    await seed_floor.seed(settings.world_id, DEMO_FLOOR)
-    before = await read_floor(session, settings.world_id, DEMO_FLOOR)
+    """The loop's fixture (#421): one hostile gets the asked-for hp_max, the rest stay unchanged."""
+    await seed_floor.seed(LOOP_FIXTURE_WORLD, DEMO_FLOOR)
+    before = await read_floor(session, LOOP_FIXTURE_WORLD, DEMO_FLOOR)
     assert before is not None
     hostiles = [s for s in before.spawns if s.actor_kind == ActorKind.HOSTILE]
+    original_hostile_hp = [s.hp_max for s in hostiles]
     neutrals = {s.room: s.hp_max for s in before.spawns if s.actor_kind != ActorKind.HOSTILE}
     assert hostiles
 
     changed = await seed_floor.make_hostiles_durable(settings.world_id, DEMO_FLOOR, 1000)
     session.expire_all()
-    after = await read_floor(session, settings.world_id, DEMO_FLOOR)
+    after = await read_floor(session, LOOP_FIXTURE_WORLD, DEMO_FLOOR)
 
     assert after is not None
-    assert changed == len(hostiles)
-    assert {s.hp_max for s in after.spawns if s.actor_kind == ActorKind.HOSTILE} == {1000}
+    assert changed == 1
+    assert [s.hp_max for s in after.spawns if s.actor_kind == ActorKind.HOSTILE] == [1000, *original_hostile_hp[1:]]
     assert {s.room: s.hp_max for s in after.spawns if s.actor_kind != ActorKind.HOSTILE} == neutrals
 
 
 async def test_making_hostiles_durable_twice_changes_nothing_the_second_time(session: AsyncSession) -> None:
     assert session is not None
-    await seed_floor.seed(settings.world_id, DEMO_FLOOR)
+    await seed_floor.seed(LOOP_FIXTURE_WORLD, DEMO_FLOOR)
 
     await seed_floor.make_hostiles_durable(settings.world_id, DEMO_FLOOR, 1000)
 
@@ -113,6 +115,6 @@ async def test_main_passes_hostile_hp_max_through(session: AsyncSession) -> None
 
     assert exit_code == 0
     session.expire_all()
-    stored = await read_floor(session, settings.world_id, DEMO_FLOOR)
+    stored = await read_floor(session, LOOP_FIXTURE_WORLD, DEMO_FLOOR)
     assert stored is not None
-    assert {s.hp_max for s in stored.spawns if s.actor_kind == ActorKind.HOSTILE} == {777}
+    assert next(s.hp_max for s in stored.spawns if s.actor_kind == ActorKind.HOSTILE) == 777

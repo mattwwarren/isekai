@@ -23,6 +23,13 @@ from isekai_oracle.db import session as db_session
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.models.floor import FloorRecord
 
+LOOP_FIXTURE_SUFFIX = "-recorded-loop-fixture"
+
+
+def fixture_world(world: str) -> str:
+    """Return the isolated world used for the recorded loop's durable-hostile fixture."""
+    return f"{world}{LOOP_FIXTURE_SUFFIX}"
+
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate a floor if the oracle has not stored one yet.")
@@ -32,7 +39,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--hostile-hp-max",
         type=int,
         default=None,
-        help="raise every hostile spawn on the stored floor to this hp_max (the recorded loop's fixture)",
+        help="raise the selected hostile spawn in a separate recorded-loop fixture world to this hp_max",
     )
     return parser.parse_args(argv)
 
@@ -45,32 +52,36 @@ async def seed(world: str, floor: int) -> str:
 
 
 async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
-    """Set every hostile spawn on the stored floor to ``hp_max``; return how many changed.
+    """Set the first hostile in the fixture world's floor to ``hp_max``; return whether it changed.
 
     The recorded loop's own fixture (#421), never the shipped floors: a dodge bot
-    that kills its only enemy in three exchanges has nothing left to fight before
+    that kills its first enemy in three exchanges has nothing left to fight before
     ``dodge_then_strike`` reaches its threshold, and a kill queues a level-up that
     halts the turn clock. Only the stored document is edited, and the write is
     idempotent, so re-running it against a database the loop already used changes
     nothing further. Persona and other neutral spawns keep their own numbers.
     """
+    target_world = fixture_world(world)
     async with db_session.async_session_maker() as session:
         result = await session.execute(
-            select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
+            select(FloorRecord).where(col(FloorRecord.world) == target_world, col(FloorRecord.floor) == floor)
         )
         record = result.scalar_one_or_none()
         if record is None:
-            message = f"no stored floor {floor} for world {world}; seed it first"
+            message = f"no stored fixture floor {floor} for world {world}; seed it first"
             raise LookupError(message)
         document = dict(record.document)
         changed = 0
         spawns = []
+        selected = False
         for stored in document.get("spawns", []):
-            if stored.get("actor_kind") == ActorKind.HOSTILE.value and stored.get("hp_max") != hp_max:
-                spawns.append({**stored, "hp_max": hp_max})
-                changed += 1
-            else:
-                spawns.append(stored)
+            if not selected and stored.get("actor_kind") == ActorKind.HOSTILE.value:
+                selected = True
+                if stored.get("hp_max") != hp_max:
+                    spawns.append({**stored, "hp_max": hp_max})
+                    changed += 1
+                    continue
+            spawns.append(stored)
         if changed:
             record.document = {**document, "spawns": spawns}
             session.add(record)
@@ -81,7 +92,8 @@ async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
 async def _run(args: argparse.Namespace) -> None:
     # One event loop for both steps: the session maker's pooled connections are
     # bound to the loop that opened them, so a second `asyncio.run` cannot reuse them.
-    print(f"demo: floor ready at {await seed(args.world, args.floor)}")
+    target_world = fixture_world(args.world) if args.hostile_hp_max is not None else args.world
+    print(f"demo: floor ready at {await seed(target_world, args.floor)}")
     if args.hostile_hp_max is not None:
         changed = await make_hostiles_durable(args.world, args.floor, args.hostile_hp_max)
         print(f"demo: {changed} hostile spawn(s) set to hp_max {args.hostile_hp_max}")
