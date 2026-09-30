@@ -70,14 +70,14 @@ func test_a_taunt_for_the_hosted_actor_opens_one_card_naming_the_boss() -> void:
 	assert_bool(card.is_playing()).is_true()
 	assert_bool(_player._is_taunt_card_open()).is_true()
 	assert_array(card.cards).is_equal(["%s\n\n%s" % [BOSS, LINE]])
-	assert_bool(_arena.run_state.has_shown_taunt(ACTOR)).is_true()
+	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_true()
 
 
 ## Consume on delivery, not receipt: an actor no body here carries has not seen
 ## the line, so a later resend must still be able to show it.
 func test_a_taunt_for_an_unhosted_actor_is_not_consumed_and_a_later_delivery_presents_it() -> void:
 	assert_bool(_arena.run_taunt.show_taunt_for(OTHER, BOSS, LINE)).is_false()
-	assert_bool(_arena.run_state.has_shown_taunt(OTHER)).is_false()
+	assert_bool(_arena.run_state._has_shown_taunt(OTHER)).is_false()
 	assert_bool(_player._is_taunt_card_open()).is_false()
 
 	var other: PlayerActor = auto_free(TestSupport.make_player(OTHER))
@@ -95,13 +95,13 @@ func test_a_taunt_for_a_disconnected_owner_stays_unconsumed_and_re_presents_on_a
 	assert_bool(_arena.run_state._peer_is_connected(99)).is_false()
 
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_false()
-	assert_bool(_arena.run_state.has_shown_taunt(ACTOR)).is_false()
+	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_false()
 	assert_bool(_player._is_taunt_card_open()).is_false()
 
 	_player.owner_peer_id = 1
 
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
-	assert_bool(_arena.run_state.has_shown_taunt(ACTOR)).is_true()
+	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_true()
 	assert_bool(_player._is_taunt_card_open()).is_true()
 
 
@@ -120,7 +120,7 @@ func test_start_run_clears_the_taunts_shown_gate_so_a_rearmed_taunt_shows_again(
 
 	_arena.run_state.start_run(SEED + 1)
 
-	assert_bool(_arena.run_state.has_shown_taunt(ACTOR)).is_false()
+	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_false()
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	assert_bool(_player._is_taunt_card_open()).is_true()
 
@@ -133,8 +133,8 @@ func test_a_death_clears_the_taunts_shown_gate_for_that_body_only() -> void:
 	_arena._floor_loaded = false
 	var other: PlayerActor = auto_free(TestSupport.make_player(OTHER))
 	_arena.actors.add_child(other, true)
-	_arena.run_state.mark_taunt_shown(ACTOR)
-	_arena.run_state.mark_taunt_shown(OTHER)
+	_arena.run_state._mark_taunt_shown(ACTOR)
+	_arena.run_state._mark_taunt_shown(OTHER)
 	var epoch := _arena.run_state.run_epoch
 
 	_player.hp_max = 1.0
@@ -148,8 +148,8 @@ func test_a_death_clears_the_taunts_shown_gate_for_that_body_only() -> void:
 		. override_failure_message("a mid-run rebirth must not restart the run")
 		. is_equal(epoch)
 	)
-	assert_bool(_arena.run_state.has_shown_taunt(ACTOR)).is_false()
-	assert_bool(_arena.run_state.has_shown_taunt(OTHER)).is_true()
+	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_false()
+	assert_bool(_arena.run_state._has_shown_taunt(OTHER)).is_true()
 	(
 		assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE))
 		. override_failure_message("the reborn body's re-armed taunt is delivered again")
@@ -162,13 +162,13 @@ func test_a_death_clears_the_taunts_shown_gate_for_that_body_only() -> void:
 func test_clear_taunt_shown_is_the_per_body_return_seam() -> void:
 	var other: PlayerActor = auto_free(TestSupport.make_player(OTHER))
 	_arena.actors.add_child(other, true)
-	_arena.run_state.mark_taunt_shown(ACTOR)
-	_arena.run_state.mark_taunt_shown(OTHER)
+	_arena.run_state._mark_taunt_shown(ACTOR)
+	_arena.run_state._mark_taunt_shown(OTHER)
 
-	_arena.run_state.clear_taunt_shown(ACTOR)
+	_arena.run_state._clear_taunt_shown(ACTOR)
 
-	assert_bool(_arena.run_state.has_shown_taunt(ACTOR)).is_false()
-	assert_bool(_arena.run_state.has_shown_taunt(OTHER)).is_true()
+	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_false()
+	assert_bool(_arena.run_state._has_shown_taunt(OTHER)).is_true()
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	assert_bool(_player._is_taunt_card_open()).is_true()
 	assert_bool(_arena.run_taunt.show_taunt_for(OTHER, BOSS, LINE)).is_false()
@@ -177,14 +177,14 @@ func test_clear_taunt_shown_is_the_per_body_return_seam() -> void:
 ## The gate rides the run snapshot like every per-actor run dictionary does, and
 ## only that: nothing on a remote peer reads it to decide a presentation.
 func test_taunts_shown_round_trips_through_snapshot_and_apply_snapshot() -> void:
-	_arena.run_state.mark_taunt_shown(ACTOR)
+	_arena.run_state._mark_taunt_shown(ACTOR)
 	var copy: RunState = auto_free(RunState.new())
 
 	copy.apply_snapshot(_arena.run_state.snapshot())
 
-	assert_bool(copy.has_shown_taunt(ACTOR)).is_true()
+	assert_bool(copy._has_shown_taunt(ACTOR)).is_true()
 	copy.start_run(SEED)
-	assert_bool(copy.has_shown_taunt(ACTOR)).is_false()
+	assert_bool(copy._has_shown_taunt(ACTOR)).is_false()
 
 
 ## Operator-settled: a taunt for a run that has just ended belongs to that run.
@@ -193,16 +193,16 @@ func test_a_taunt_for_a_dead_or_game_over_player_is_marked_shown_but_not_rendere
 	_player.is_dead = true
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	assert_bool(_player._is_taunt_card_open()).is_false()
-	assert_bool(_arena.run_state.has_shown_taunt(ACTOR)).is_true()
+	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_true()
 	_player.is_dead = false
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_false()
 	assert_bool(_player._is_taunt_card_open()).is_false()
 
-	_arena.run_state.clear_taunt_shown(ACTOR)
+	_arena.run_state._clear_taunt_shown(ACTOR)
 	_player.is_game_over = true
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	assert_bool(_player._is_taunt_card_open()).is_false()
-	assert_bool(_arena.run_state.has_shown_taunt(ACTOR)).is_true()
+	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_true()
 	_player.is_game_over = false
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_false()
 	_arena.run_taunt._process(0.0)
@@ -214,7 +214,7 @@ func test_a_taunt_is_held_while_the_player_is_downed_then_shown_once_when_they_c
 	TestSupport.down_player(self, _player, ROOMY_CEILING)
 
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
-	assert_bool(_arena.run_state.has_shown_taunt(ACTOR)).is_true()
+	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_true()
 	_arena.run_taunt._process(0.0)
 	assert_bool(_player._is_taunt_card_open()).is_false()
 
@@ -250,7 +250,7 @@ func test_a_locally_held_taunt_is_dropped_if_its_gate_is_cleared_while_held() ->
 	assert_bool(screen != null and screen.is_open()).is_true()
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 
-	_arena.run_state.clear_taunt_shown(ACTOR)
+	_arena.run_state._clear_taunt_shown(ACTOR)
 	screen.close()
 	_arena.run_taunt._process(0.0)
 
@@ -392,7 +392,7 @@ func test_a_scripted_or_bot_body_never_opens_the_card() -> void:
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	var card := _player._taunt_card()
 	assert_bool(card == null or not card.visible).is_true()
-	assert_bool(_arena.run_state.has_shown_taunt(ACTOR)).is_true()
+	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_true()
 	assert_bool(_arena.run_taunt._held.is_empty()).is_true()
 	_player.velocity = Vector2(120.0, 0.0)
 	_player._physics_process(TICK)
@@ -402,7 +402,7 @@ func test_a_scripted_or_bot_body_never_opens_the_card() -> void:
 		. is_equal(Vector2(120.0, 0.0))
 	)
 
-	_arena.run_state.clear_taunt_shown(ACTOR)
+	_arena.run_state._clear_taunt_shown(ACTOR)
 	TestSupport.down_player(self, _player, ROOMY_CEILING)
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	assert_bool(_arena.run_taunt._held.is_empty()).is_true()
@@ -410,7 +410,7 @@ func test_a_scripted_or_bot_body_never_opens_the_card() -> void:
 	_arena.run_taunt._process(0.0)
 	assert_bool(_player._is_taunt_card_open()).is_false()
 
-	_arena.run_state.clear_taunt_shown(ACTOR)
+	_arena.run_state._clear_taunt_shown(ACTOR)
 	var screen := TestSupport.open_level_up(_arena, _player)
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	assert_bool(_arena.run_taunt._held.is_empty()).is_true()
@@ -456,7 +456,7 @@ func test_a_suppressing_authority_still_rpcs_a_remote_owners_taunt() -> void:
 	_client_body._taunt_card().skip()
 
 	_net.client_arena.run_taunt.card_suppressed = true
-	_net.server_arena.run_state.clear_taunt_shown(_guest.actor_id)
+	_net.server_arena.run_state._clear_taunt_shown(_guest.actor_id)
 	assert_bool(_net.server_arena.run_taunt.show_taunt_for(_guest.actor_id, BOSS, LINE)).is_true()
 	await _rpc_barrier()
 
@@ -499,7 +499,7 @@ func test_a_remote_peers_taunt_is_delivered_by_rpc_not_opened_locally() -> void:
 		return
 
 	assert_bool(_net.server_arena.run_taunt.show_taunt_for(_guest.actor_id, BOSS, LINE)).is_true()
-	assert_bool(_net.server_arena.run_state.has_shown_taunt(_guest.actor_id)).is_true()
+	assert_bool(_net.server_arena.run_state._has_shown_taunt(_guest.actor_id)).is_true()
 	assert_object(_guest.get_node_or_null("TauntLayer")).is_null()
 	await _net.pump_until(func() -> bool: return _client_body._is_taunt_card_open())
 
@@ -526,8 +526,8 @@ func test_a_remote_line_held_behind_a_modal_on_the_remote_peer_is_kept_and_then_
 	if not remote_taunt._held.has(_client_body.actor_id):
 		return
 	assert_bool(bool((remote_taunt._held[_client_body.actor_id] as Dictionary)["gated"])).is_false()
-	assert_bool(_net.client_arena.run_state.has_shown_taunt(_client_body.actor_id)).is_false()
-	assert_bool(_net.server_arena.run_state.has_shown_taunt(_guest.actor_id)).is_true()
+	assert_bool(_net.client_arena.run_state._has_shown_taunt(_client_body.actor_id)).is_false()
+	assert_bool(_net.server_arena.run_state._has_shown_taunt(_guest.actor_id)).is_true()
 
 	remote_screen.close()
 	remote_taunt._process(0.0)
@@ -631,7 +631,7 @@ func test_a_fixture_taunt_frame_opens_the_card_and_a_hello_resend_shows_nothing(
 ## asserts the card opens on the first tick after — then clears the card and the
 ## gate so the next case starts from nothing.
 func _assert_held_then_shown(label: String, open: Callable, close: Callable) -> void:
-	_arena.run_state.clear_taunt_shown(ACTOR)
+	_arena.run_state._clear_taunt_shown(ACTOR)
 	open.call()
 	(
 		assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE))

@@ -274,7 +274,8 @@ func respawn_after_death() -> void:
 
 ## The mechanics every death shares, solo or co-op (D-DEATH, D-LOAN, D-RATCHET):
 ## the body keeps only the skill it named, or nothing; a body left holding
-## nothing is owed its origin again; and its downing count starts over.
+## nothing is owed its origin again; its downing count starts over; and its
+## taunt re-arms (D-TAUNT), as the oracle's does on this body's death frame.
 ##
 ## Whether the origin is owed is read off this body's own ledger, the rule
 ## `RunState._holds_a_skill` states for every arm. Reborn in place, the body is
@@ -292,6 +293,7 @@ func _settle_one_death(player: PlayerActor) -> void:
 	if not arena.run_state._holds_a_skill(player):
 		arena.run_state._arm_origin_for_rebirth(player)
 	arena.run_state.clear_downing_count(player.actor_id)
+	arena.run_state._clear_taunt_shown(player.actor_id)
 	player.downing_ordinal = 0
 	player._pending_death_kept_skill_id = ""
 

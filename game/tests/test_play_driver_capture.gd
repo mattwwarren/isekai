@@ -362,7 +362,7 @@ func test_show_taunt_card_is_a_no_op_while_the_oracle_link_is_active_and_without
 
 	assert_bool(player._is_taunt_card_open()).is_false()
 	assert_bool(arena.run_taunt.card_suppressed).is_true()
-	assert_bool(arena.run_state.has_shown_taunt(player.actor_id)).is_false()
+	assert_bool(arena.run_state._has_shown_taunt(player.actor_id)).is_false()
 
 
 ## The scripted capture is a suppressed launch (`play_main.gd` sets
@@ -390,7 +390,7 @@ func test_show_taunt_card_clears_card_suppressed_before_its_single_show_taunt_fo
 		return
 	assert_bool(card.is_playing()).is_true()
 	assert_str(String(card.cards[0])).contains(PLAY_DRIVER_SCRIPT._TAUNT_FIXTURE_BOSS_NAME)
-	assert_bool(arena.run_state.has_shown_taunt(player.actor_id)).is_true()
+	assert_bool(arena.run_state._has_shown_taunt(player.actor_id)).is_true()
 	assert_bool(driver._taunt_shown).is_true()
 	card.skip()
 
