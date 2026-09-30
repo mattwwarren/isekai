@@ -42,6 +42,14 @@ func test_the_cards_are_the_two_lines_the_lore_reads() -> void:
 	)
 
 
+## The taunt card (D-TAUNT, RFC 0008 B2) reuses this node through `play_one`,
+## so what a fresh instance plays must still be the lore's two lines.
+func test_a_fresh_sequence_plays_the_two_opening_cards() -> void:
+	var intro: IntroSequence = auto_free(IntroSequence.new())
+
+	assert_array(intro.cards).is_equal(IntroSequence.CARDS)
+
+
 ## The iris opens, holds, and shuts, and the ink follows it in and out. Asserted
 ## through the pure stage function so the curve is checked without a viewport.
 func test_a_card_irises_in_holds_and_irises_out() -> void:

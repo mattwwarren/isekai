@@ -781,6 +781,97 @@ func test_a_refresh_naming_an_unknown_verb_is_rejected_and_emits_nothing() -> vo
 	)
 
 
+## D-TAUNT, RFC 0008 A4: a reconnect's hello resends every taunt still armed.
+## This node relays each one, unconditionally and without dedup — whether a
+## taunt should show is `RunTaunt`'s question, not the socket's.
+func test_a_hello_carrying_taunts_emits_taunt_received_once_per_actor() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.taunt_received.connect(
+		func(actor_id: String, taunt: Dictionary) -> void: seen.append([actor_id, taunt])
+	)
+	var taunt := TestSupport.make_taunt("player:1", 5, "Ossery", "Keep walking down.")
+
+	_peer.deliver(TestSupport.make_hello_frame(17, [taunt]))
+	OracleLink.poll(TICK)
+
+	assert_array(seen).has_size(1)
+	assert_str(seen[0][0]).is_equal("player:1")
+	var relayed: Dictionary = seen[0][1]
+	assert_str(String(relayed["boss_name"])).is_equal("Ossery")
+	assert_str(String(relayed["text"])).is_equal("Keep walking down.")
+	assert_int(int(relayed["floor"])).is_equal(5)
+
+
+## The live push (`45_refresh_with_taunt.json`). `refresh_requested` still fires
+## for a taunt-only refresh — the arena re-reads its floor on every refresh, and a
+## re-read that finds nothing new is a no-op (`Arena.apply_refresh`).
+func test_a_refresh_carrying_a_taunt_emits_taunt_received() -> void:
+	_connect()
+	var seen: Array = []
+	var floors: Array = []
+	OracleLink.refresh_requested.connect(func(floor: int) -> void: floors.append(floor))
+	OracleLink.taunt_received.connect(
+		func(actor_id: String, taunt: Dictionary) -> void: seen.append([actor_id, taunt])
+	)
+	var taunt := TestSupport.make_taunt("player:1", 5, "Ossery", "Keep walking down.")
+
+	_peer.deliver(TestSupport.make_taunt_refresh_frame(18, 5, [taunt]))
+	OracleLink.poll(TICK)
+
+	assert_array(seen).has_size(1)
+	assert_str(seen[0][0]).is_equal("player:1")
+	assert_str(String((seen[0][1] as Dictionary)["boss_name"])).is_equal("Ossery")
+	assert_array(floors).is_equal([5])
+
+
+func test_a_hello_without_taunts_emits_nothing() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.taunt_received.connect(
+		func(_actor_id: String, _taunt: Dictionary) -> void: seen.append(true)
+	)
+
+	_peer.deliver(TestSupport.make_hello_frame(1))
+	OracleLink.poll(TICK)
+
+	(
+		assert_array(seen)
+		. override_failure_message("an absent taunts list means no taunt has fired")
+		. is_empty()
+	)
+
+
+func test_a_refresh_without_taunts_emits_nothing() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.taunt_received.connect(
+		func(_actor_id: String, _taunt: Dictionary) -> void: seen.append(true)
+	)
+
+	_peer.deliver({"type": "refresh", "seq": 1, "payload": {"floor": 3}})
+	OracleLink.poll(TICK)
+
+	assert_array(seen).is_empty()
+
+
+func test_a_hello_with_two_taunts_for_two_actors_emits_twice() -> void:
+	_connect()
+	var seen: Array = []
+	OracleLink.taunt_received.connect(
+		func(actor_id: String, _taunt: Dictionary) -> void: seen.append(actor_id)
+	)
+	var taunts := [
+		TestSupport.make_taunt("player:1", 5, "Ossery", "Keep walking down."),
+		TestSupport.make_taunt("player:2", 5, "Ossery", "You too, then."),
+	]
+
+	_peer.deliver(TestSupport.make_hello_frame(17, taunts))
+	OracleLink.poll(TICK)
+
+	assert_array(seen).is_equal(["player:1", "player:2"])
+
+
 func test_removing_a_hosted_actor_omits_it_from_the_next_hello() -> void:
 	OracleLink.add_hosted_actor("player:1")
 	_connect()

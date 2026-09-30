@@ -475,10 +475,15 @@ static func assert_oracle_link_idle(suite: GdUnitTestSuite) -> void:
 ## port, if the game did not bind or bound `DEFAULT_PORT` anyway.
 ##
 ## Takes the calling suite for the reason `assert_input_flag_clear` does. The node
-## is added to `root`, which the caller owns and frees.
-static func boot_game(suite: GdUnitTestSuite, root: Node, port: int = 0) -> GameBootstrap:
+## is added to `root`, which the caller owns and frees. `extra_args` rides after
+## the port, for a case about what a launch switch does to the booted game.
+static func boot_game(
+	suite: GdUnitTestSuite, root: Node, port: int = 0, extra_args := PackedStringArray()
+) -> GameBootstrap:
 	var bootstrap := GameBootstrap.new()
-	bootstrap.use_launch_args(PackedStringArray(["--port=%d" % port]))
+	var args := PackedStringArray(["--port=%d" % port])
+	args.append_array(extra_args)
+	bootstrap.use_launch_args(args)
 	root.add_child(bootstrap)
 	assert_game_listening(suite, bootstrap, port)
 	return bootstrap
@@ -680,6 +685,40 @@ static func make_motif(overrides: Dictionary = {}) -> Dictionary:
 	for key in overrides:
 		motif[key] = overrides[key]
 	return motif
+
+
+## One stored taunt as the oracle sends it (D-TAUNT, RFC 0008 A4): the shape of
+## each entry in `contract/fixtures/link_message/valid/41_hello_with_taunts.json`
+## and `45_refresh_with_taunt.json`. A taunt names its own actor.
+static func make_taunt(actor_id: String, floor: int, boss_name: String, text: String) -> Dictionary:
+	return {"actor": actor_id, "floor": floor, "boss_name": boss_name, "text": text}
+
+
+## A hello from the oracle, shaped like `01_hello.json` — or, with `taunts`, like
+## `41_hello_with_taunts.json`, the reconnect resend of every taunt still armed.
+## An empty list is the key's absence, which is what the schema means by none.
+static func make_hello_frame(seq: int, taunts: Array = []) -> Dictionary:
+	var payload := {"world": "world-1", "last_ack": 0}
+	if not taunts.is_empty():
+		payload["taunts"] = taunts
+	return {"type": "hello", "seq": seq, "payload": payload}
+
+
+## The live push of a taunt, shaped like `45_refresh_with_taunt.json`: a refresh
+## with no top-level `actor` and no growth fields, since each taunt names its own.
+static func make_taunt_refresh_frame(seq: int, floor: int, taunts: Array) -> Dictionary:
+	return {"type": "refresh", "seq": seq, "payload": {"floor": floor, "taunts": taunts}}
+
+
+## One pending level-up, presented — the same two steps
+## `RunState._record_hostile_defeat` performs once XP crosses a threshold. Called
+## on the authority's `arena`, whose run must be active. Returns `player`'s own
+## screen; a remote body has none in reach here, so it is null for one, and that
+## body's menu opens on its own peer when `RunLevelUp`'s RPC lands.
+static func open_level_up(arena: Arena, player: PlayerActor) -> LevelUpScreen:
+	arena.run_state.pending_level_ups = 1
+	arena.run_level_up._present_level_up_screens()
+	return player._level_up_screen()
 
 
 ## A WebSocketPeer stand-in with only the surface OracleLink actually uses, so a

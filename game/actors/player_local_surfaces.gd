@@ -16,7 +16,9 @@ extends Node
 ## The order `attach_all()` uses is load-bearing. CanvasLayers sharing a `layer`
 ## draw in tree order, so a surface attached later sits above the ones before
 ## it; only the game over screen (100) and the origin flow (90) state a
-## priority explicitly.
+## priority explicitly. The taunt card needs none: it waits for every other
+## modal to close before it opens, so attach order only has to put it over the
+## HUD and the default-layer surfaces.
 ##
 ## Every tree operation is rooted at `_player`, never at this node. The surfaces
 ## must be children of the *actor*: `PlayerScreens` looks each one up from
@@ -41,6 +43,7 @@ func attach_all() -> void:
 	_attach_conversation_screen()
 	_attach_teach_prompt()
 	_attach_touch_controls()
+	_attach_taunt_card()
 	_attach_game_over_screen()
 	_attach_origin_flow()
 
@@ -85,6 +88,21 @@ func _attach_death_overlay() -> void:
 	var overlay := DeathOverlay.new()
 	overlay.name = "DeathOverlay"
 	layer.add_child(overlay)
+	_player.add_child(layer)
+
+
+## The boss below's one line (D-TAUNT, RFC 0008 B2), in the opening's register:
+## the world speaking, on its own `IntroSequence` so `_is_origin_open()` keeps
+## meaning the opening alone. After every default-layer surface, touch controls
+## included, so a modal that opens while it plays sits under it and one press
+## answers the card first; before the two explicit layers, which it never shares
+## the screen with.
+func _attach_taunt_card() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "TauntLayer"
+	var card := IntroSequence.new()
+	card.name = "TauntCard"
+	layer.add_child(card)
 	_player.add_child(layer)
 
 

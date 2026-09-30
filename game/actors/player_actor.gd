@@ -19,6 +19,7 @@ const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
 ## that is not there yet. Two pixels clears the physics solver's own noise floor
 ## without waiting long enough to read as a late cut.
 const RESPAWN_CUT_EPSILON_PX := 2.0
+const TAUNT_CARD_PATH := NodePath("TauntLayer/TauntCard")
 
 ## A1's wisdom attribute, and the player's only defence against a social verb —
 ## a flat (1 - WIS/divisor) reduction on incoming will damage. A placeholder
@@ -128,6 +129,7 @@ func _physics_process(_delta: float) -> void:
 		or screens.is_conversation_screen_open()
 		or _is_level_up_screen_open()
 		or _is_origin_open()
+		or _is_taunt_card_open()
 		or (arena != null and not arena.is_floor_loaded())
 	):
 		movement_component.input_direction = Vector2.ZERO
@@ -375,6 +377,10 @@ func _origin_screen() -> OriginScreen:
 	return get_node_or_null("OriginLayer/OriginScreen") as OriginScreen
 
 
+func _taunt_card() -> IntroSequence:
+	return get_node_or_null(TAUNT_CARD_PATH) as IntroSequence
+
+
 func _touch_controls() -> TouchControls:
 	return get_node_or_null("TouchControlsLayer/TouchControls") as TouchControls
 
@@ -406,6 +412,30 @@ func _is_origin_open() -> bool:
 func _is_level_up_screen_open() -> bool:
 	var screen := _level_up_screen()
 	return screen != null and screen.is_open()
+
+
+func _is_taunt_card_open() -> bool:
+	var card := _taunt_card()
+	return card != null and card.is_playing()
+
+
+## Whether any local modal other than the taunt card is up: the ones that answer
+## `is_open()`, and the three that only ever show by turning `visible` on. The
+## taunt card waits for every one of them (D-TAUNT, RFC 0008 B2), so it is never
+## opened over another. Body state — downed, dead, the death beat — is not a
+## screen and is read beside this, not through it.
+func is_other_modal_open() -> bool:
+	if (
+		screens.is_run_event_screen_open()
+		or screens.is_conversation_screen_open()
+		or _is_level_up_screen_open()
+		or _is_origin_open()
+	):
+		return true
+	for surface: Control in [screens.build_screen(), screens.warp_menu(), screens.death_overlay()]:
+		if surface != null and surface.visible:
+			return true
+	return false
 
 
 ## The beat, as two edges rather than as a duration: the frame the death is

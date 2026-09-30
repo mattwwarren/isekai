@@ -77,6 +77,7 @@ func active_touch_surface() -> Control:
 		"GameOverLayer/GameOverScreen",
 		"OriginLayer/IntroSequence",
 		"OriginLayer/OriginScreen",
+		PlayerActor.TAUNT_CARD_PATH,
 		"ConversationLayer/ConversationScreen",
 		"LevelUpLayer/LevelUpScreen",
 		"BuildLayer/BuildScreen",

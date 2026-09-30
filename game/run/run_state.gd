@@ -112,6 +112,11 @@ var defeated_actor_ids: Dictionary = {}
 ## meditation and clears on `start_run()`, or for one body alone through
 ## `clear_downing_count` when that body is reborn in place mid-run (RFC 0007 B3).
 var downing_counts: Dictionary = {}
+## Bodies already delivered their taunt this run (D-TAUNT, RFC 0008 B2): the
+## oracle resends an armed one on every hello. Authority-written: set on delivery
+## (`RunTaunt`), erased per body when its run ends, cleared on `start_run()`. In
+## memory only, so a relaunched game may show a still-armed line once more.
+var taunts_shown: Dictionary = {}
 var active := false
 ## A run snapshot can outrun the MultiplayerSpawner's player packet by one
 ## frame. Keep it until that player's local body exists instead of silently
@@ -149,6 +154,7 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	rewarded_floors = {}
 	defeated_actor_ids = {}
 	downing_counts = {}
+	taunts_shown = {}
 	_pending_player_snapshots = {}
 	changed.emit()
 
@@ -243,6 +249,20 @@ func record_downing(actor_id: String) -> int:
 ## and everyone else's count — goes on (D-RATCHET, RFC 0007 B3).
 func clear_downing_count(actor_id: String) -> void:
 	downing_counts.erase(actor_id)
+
+
+func _mark_taunt_shown(actor_id: String) -> void:
+	taunts_shown[actor_id] = true
+
+
+func _has_shown_taunt(actor_id: String) -> bool:
+	return taunts_shown.has(actor_id)
+
+
+## One body's run ended and the oracle re-armed its taunt (D-TAUNT): on death from
+## `GameOverFlow._settle_one_death`, on return (D-RETURN) beside #396's send.
+func _clear_taunt_shown(actor_id: String) -> void:
+	taunts_shown.erase(actor_id)
 
 
 ## A hostile's death or successful social neutralisation pays the same usage
@@ -650,6 +670,7 @@ func snapshot() -> Dictionary:
 		"rewarded_floors": rewarded_floors.duplicate(true),
 		"defeated_actor_ids": defeated_actor_ids.duplicate(true),
 		"downing_counts": downing_counts.duplicate(true),
+		"taunts_shown": taunts_shown.duplicate(true),
 		"active": active,
 	}
 
@@ -694,6 +715,9 @@ func apply_snapshot(state: Dictionary) -> void:
 	var incoming_downing_counts: Variant = state.get("downing_counts", downing_counts)
 	if incoming_downing_counts is Dictionary:
 		downing_counts = (incoming_downing_counts as Dictionary).duplicate(true)
+	var incoming_taunts_shown: Variant = state.get("taunts_shown", taunts_shown)
+	if incoming_taunts_shown is Dictionary:
+		taunts_shown = (incoming_taunts_shown as Dictionary).duplicate(true)
 	active = bool(state.get("active", active))
 	changed.emit()
 	build_changed.emit()
