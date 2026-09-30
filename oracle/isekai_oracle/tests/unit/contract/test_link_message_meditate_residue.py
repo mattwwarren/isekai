@@ -18,7 +18,7 @@ from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.link_message import MeditatePayload
-from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
+from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 RESIDUE_FIELDS = ("exhaustion_cleared", "exhaustion_residue")
 PAYLOAD: dict[str, JsonValue] = {
@@ -28,14 +28,6 @@ PAYLOAD: dict[str, JsonValue] = {
     "exhaustion_cleared": 60.0,
     "exhaustion_residue": 15.0,
 }
-
-
-def _payload_of(document: JsonValue) -> dict[str, JsonValue]:
-    """The payload of a meditate frame, narrowed from ``JsonValue`` for the assertions."""
-    assert isinstance(document, dict)
-    payload = document["payload"]
-    assert isinstance(payload, dict)
-    return payload
 
 
 def test_the_schema_and_the_model_name_the_same_meditate_fields() -> None:
@@ -61,7 +53,7 @@ def test_exhaustion_cleared_and_residue_are_bounded_percents(field: str) -> None
 def test_a_meditate_frame_round_trips_its_residue_figures() -> None:
     document = link_message_fixture("valid", "32_meditate_with_residue.json")
 
-    payload = _payload_of(validate.round_trip("link_message", document))
+    payload = payload_of(validate.round_trip("link_message", document))
 
     assert payload["exhaustion_cleared"] == 60.0
     assert payload["exhaustion_residue"] == 15.0
@@ -71,7 +63,7 @@ def test_the_full_clear_meditate_frame_reports_no_residue() -> None:
     """Today's game behaviour, pinned: every meditation is a full clear, so nothing remains."""
     document = link_message_fixture("valid", "14_meditate.json")
 
-    payload = _payload_of(validate.round_trip("link_message", document))
+    payload = payload_of(validate.round_trip("link_message", document))
 
     assert payload["exhaustion_residue"] == 0.0
 

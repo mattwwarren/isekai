@@ -17,18 +17,10 @@ from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.link_message import DeathPayload
-from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
+from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
 DEATH: dict[str, JsonValue] = {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
-
-
-def _payload_of(document: JsonValue) -> dict[str, JsonValue]:
-    """The payload of a death frame, narrowed from ``JsonValue`` for the assertions."""
-    assert isinstance(document, dict)
-    payload = document["payload"]
-    assert isinstance(payload, dict)
-    return payload
 
 
 def test_the_schema_and_the_model_name_the_same_death_fields() -> None:
@@ -48,7 +40,7 @@ def test_only_the_original_four_fields_are_required() -> None:
 def test_a_death_carrying_kept_skill_round_trips_it() -> None:
     document = link_message_fixture("valid", "37_death_keeps_a_skill.json")
 
-    payload = _payload_of(validate.round_trip("link_message", document))
+    payload = payload_of(validate.round_trip("link_message", document))
 
     assert payload["kept_skill"] == "skill:answering-step"
     assert set(payload) == DEATH_REQUIRED_FIELDS | {"kept_skill"}
@@ -58,7 +50,7 @@ def test_a_death_omitting_kept_skill_dumps_without_the_key() -> None:
     """Absent must stay absent through the serializer, never become a ``null`` the game reads as a skill."""
     document = link_message_fixture("valid", "38_death_keeps_nothing.json")
 
-    payload = _payload_of(validate.round_trip("link_message", document))
+    payload = payload_of(validate.round_trip("link_message", document))
 
     assert set(payload) == DEATH_REQUIRED_FIELDS
     assert "kept_skill" not in payload
@@ -67,7 +59,7 @@ def test_a_death_omitting_kept_skill_dumps_without_the_key() -> None:
 def test_a_death_parsed_without_kept_skill_holds_none() -> None:
     document = link_message_fixture("valid", "38_death_keeps_nothing.json")
 
-    death = DeathPayload.model_validate(_payload_of(document))
+    death = DeathPayload.model_validate(payload_of(document))
 
     assert death.kept_skill is None
 

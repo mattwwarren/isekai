@@ -22,7 +22,7 @@ from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.link_message import DeathPayload, PanelResolvedPayload
-from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
+from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 EPOCH = "epoch:abc123"
 DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
@@ -37,14 +37,6 @@ PANEL: dict[str, JsonValue] = {
     "hp_max": 88.0,
     "t_ms": 424900,
 }
-
-
-def _payload_of(document: JsonValue) -> dict[str, JsonValue]:
-    """The payload of a frame, narrowed from ``JsonValue`` for the assertions."""
-    assert isinstance(document, dict)
-    payload = document["payload"]
-    assert isinstance(payload, dict)
-    return payload
 
 
 @pytest.mark.parametrize(
@@ -69,7 +61,7 @@ def test_hello_carries_no_epoch() -> None:
 
 
 def test_a_death_carrying_epoch_round_trips_it() -> None:
-    payload = _payload_of(
+    payload = payload_of(
         validate.round_trip("link_message", link_message_fixture("valid", "39_death_with_epoch.json"))
     )
 
@@ -78,7 +70,7 @@ def test_a_death_carrying_epoch_round_trips_it() -> None:
 
 
 def test_a_panel_resolved_carrying_epoch_round_trips_it() -> None:
-    payload = _payload_of(
+    payload = payload_of(
         validate.round_trip("link_message", link_message_fixture("valid", "40_panel_resolved_with_epoch.json"))
     )
 
@@ -89,7 +81,7 @@ def test_a_panel_resolved_carrying_epoch_round_trips_it() -> None:
 @pytest.mark.parametrize("name", ["05_death.json", "34_panel_paid_with_skill.json"])
 def test_a_frame_omitting_epoch_dumps_without_the_key(name: str) -> None:
     """Absent must stay absent through the serializer, never become a ``null``."""
-    payload = _payload_of(validate.round_trip("link_message", link_message_fixture("valid", name)))
+    payload = payload_of(validate.round_trip("link_message", link_message_fixture("valid", name)))
 
     assert "epoch" not in payload
 
