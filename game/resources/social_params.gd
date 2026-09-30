@@ -50,35 +50,16 @@ const FOLLOW_STATE := "follow"
 ## Which break states are a status rather than an exit: yield and follow both
 ## leave a body standing right there, available to act on, for as long as the
 ## state holds. Flee, extract and betray are bodies on their way somewhere
-## else. `BreakMarker.is_still_marked()`, `TeachPrompt._is_standing_broken()`
-## and `VerbTelegraphComponent._announce_break()` all gate on exactly this
-## question, so it lives once here rather than as three copies of the same
-## literal array.
+## else. `Actor.is_standing_break_active()` (which `BreakMarker` and
+## `TeachPrompt` read) and `VerbTelegraphComponent._announce_break()` both gate
+## on exactly this question, so it lives once here rather than as copies of
+## the same literal array.
 static func is_standing_break_state(state: String) -> bool:
 	return state in [YIELD_STATE, FOLLOW_STATE]
 
 
-## The standing duration for a break state, looked up rather than read off
-## `Actor.will_break_until_ms` — that field is a deadline on the run clock, which
-## only the authority advances, so no other process can read it as a countdown
-## (`Actor.is_will_broken()`). `BreakMarker` and `TeachPrompt` each keep their
-## own local deadline instead, seeded from this lookup on the state's rising
-## edge. Scoped to yield and follow: flee, extract and betray never reach here
-## because nothing spawns a standing badge or prompt for them.
-static func standing_break_duration_ms(state: String, params: SocialParams) -> int:
-	match state:
-		YIELD_STATE:
-			return params.yield_duration_ms
-		FOLLOW_STATE:
-			return params.follow_duration_ms
-		_:
-			return 0
-
-
-## The duration for any of the five break states, unlike
-## `standing_break_duration_ms` above, which deliberately covers only yield
-## and follow for the standing badge. Needed by a downing-cost hijack
-## (D-RATCHET, #376), which has no verb call site to read a
+## The duration for any of the five break states. Needed by a downing-cost
+## hijack (D-RATCHET, #376), which has no verb call site to read a
 ## `social_params.<state>_duration_ms` field directly the way every existing
 ## `enter_break_state` call does. Extract shares flee's duration -- it is the
 ## same exit, taken by a square that had something to give up on the way out

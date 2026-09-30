@@ -80,12 +80,11 @@ var cooldowns: Dictionary = {}
 ## runtime state, never spawn data, and it only ever moves forward.
 var next_at := 0
 ## Observer actor id -> deadline on the run clock (D-WALL: a tick, despite the
-## field's shared `_ms` sibling names) — meaningful only on the process that
-## wrote it (the authority), which is the only process that advances the clock.
-## Replicated so a remote client can see *that* an entry changed, not so it can
-## compare the raw value against its own reading of the clock. The observing
-## client's own reveal (`AttentionLine`) tracks its own local countdown instead
-## of reading this deadline directly — see `is_observed_by` below.
+## field's shared `_ms` sibling names). Stamped only on the authority, which is
+## the only process that advances the clock; the field and the clock
+## (`TurnBasedCombat.current_tick`) both replicate, so every peer reads it the
+## same way through `is_observed_by` below — the observing client's own reveal
+## (`AttentionLine`) included.
 var observed_by: Dictionary = {}
 ## "", or one of yield/flee/extract/betray/follow — which decision emptying this
 ## body's will turned into.
@@ -370,9 +369,11 @@ func edge_distance_to(other: Actor) -> float:
 	return maxf(0.0, origin_gap - half_extent() - other.half_extent())
 
 
-## Correct only when called on the process that wrote the deadline — the
-## authority reading back its own mark (e.g. deceive's observed check). A
-## cross-process reader must not call this; see `observed_by` above.
+## Whether `id`'s mark on this body is still ahead of the run clock. Exact on the
+## authority (e.g. deceive's observed check); on any other peer it reads the
+## replicated deadline against the replicated tick, which moves only when a
+## decision commits, so a reveal there can outlast its deadline until the next
+## commit, never end before it. See `observed_by` above.
 func is_observed_by(id: String) -> bool:
 	return int(observed_by.get(id, 0)) > Arena.now_tick_of(self)
 
@@ -391,17 +392,19 @@ func set_attention(on: Actor) -> void:
 
 
 ## Compares `will_break_until_ms` against the run clock (D-WALL), which only the
-## authority advances — so it is exact on the authority. A peer's own presentation
-## of the break keeps a local countdown on top (`BreakMarker`, `TeachPrompt`)
-## rather than trusting its un-advanced reading of the clock alone.
+## authority advances — so it is exact on the authority, where
+## `VerbController._tick_break_expiry` acts on it. Both the deadline and the
+## clock replicate, so any other peer reads the same answer, at most one commit
+## late.
 func is_will_broken() -> bool:
 	return not will_break_state.is_empty() and Arena.now_tick_of(self) < will_break_until_ms
 
 
 ## `is_will_broken()` narrowed to the standing states (yield/follow) that
-## `BreakMarker` badges: the same tick comparison against the body's own
-## `will_break_until_ms`, with no deadline taken from the caller. A caller that
-## also wants its own local countdown ANDs that on itself.
+## `BreakMarker` badges and `TeachPrompt` offers a lesson on: the same tick
+## comparison against the body's own `will_break_until_ms`, with no deadline
+## taken from the caller. The whole gate for both — neither keeps a countdown of
+## its own.
 func is_standing_break_active() -> bool:
 	return (
 		Arena.now_tick_of(self) < will_break_until_ms

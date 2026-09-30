@@ -720,15 +720,19 @@ class NetLoopback:
 		client_root.name = "NetClientRoot"
 		_tree.root.add_child(client_root)
 
-		server_arena = TestSupport.make_arena()
-		server_root.add_child(server_arena)
-		client_arena = TestSupport.make_arena()
-		client_root.add_child(client_arena)
-
+		# The API goes on each root before the arena enters it, for
+		# `NodeLoopback`'s reason: the arena carries a statically-placed
+		# synchronizer (the run clock's, under `TurnBasedCombat`), which
+		# registers with whichever API is live when it enters the tree.
 		server_api = SceneMultiplayer.new()
 		_tree.set_multiplayer(server_api, server_root.get_path())
 		client_api = SceneMultiplayer.new()
 		_tree.set_multiplayer(client_api, client_root.get_path())
+
+		server_arena = TestSupport.make_arena()
+		server_root.add_child(server_arena)
+		client_arena = TestSupport.make_arena()
+		client_root.add_child(client_arena)
 
 	## The bound port, so a caller can assert the OS actually handed one back.
 	## Returns -1 on failure rather than using `assert()`, which is a no-op in
@@ -827,9 +831,8 @@ class NodeLoopback:
 		# The API is installed on each root *before* the node under test enters
 		# it: a MultiplayerSynchronizer registers with whichever API is live
 		# when it enters the tree, and swapping the API afterwards leaves a
-		# statically-placed one registered with nothing. `NetLoopback` gets away
-		# with the other order only because its synchronizers arrive later, with
-		# the actors `spawn_player` spawns.
+		# statically-placed one registered with the wrong one. `NetLoopback`
+		# installs its APIs in the same order, for the arena's own.
 		server_api = SceneMultiplayer.new()
 		_tree.set_multiplayer(server_api, server_root.get_path())
 		client_api = SceneMultiplayer.new()

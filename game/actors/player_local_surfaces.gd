@@ -52,7 +52,6 @@ func _attach_attention_line() -> void:
 	var line := AttentionLine.new()
 	line.name = "AttentionLine"
 	line.owner_actor = _player
-	line.ttl_ms = _player.verb_controller.social_params.observed_by_ttl_ms
 	_player.add_child(line)
 
 

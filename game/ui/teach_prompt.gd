@@ -27,15 +27,6 @@ var touch_controls_active := false
 
 var _label: Label = null
 
-## Local countdown per npc id, via `LocalDeadlineTracker` (the same shape
-## `AttentionLine` keeps for `observed_by`): `Actor.will_break_until_ms` is
-## meaningful only on the process that wrote it (see `Actor.is_will_broken()`),
-## so this process tracks its own deadline instead of comparing that field to
-## its own clock. Keyed by npc actor id rather than held as a single field —
-## the nearest conversation target can flip between two different broken npcs
-## frame to frame.
-var _break_tracker := LocalDeadlineTracker.new()
-
 
 func _ready() -> void:
 	visible = false
@@ -71,21 +62,11 @@ func prompt_text() -> String:
 ## Yield and follow only. Flee, extract and betray are bodies leaving the room,
 ## and a prompt on one would outlive the chance it names.
 ##
-## `npc.will_break_until_ms` is read only to notice *that* a fresh break
-## landed (any change is treated as one), never compared against this
-## process's own clock — the local deadline seeded from
-## `SocialParams.standing_break_duration_ms()` is what actually gates. A zero
-## `will_break_until_ms` (an unbroken npc) forgets the tracked entry the same
-## way `will_break_state.is_empty()` used to short-circuit here.
+## Read off the body itself, on the run clock every peer shares
+## (`Actor.is_standing_break_active()`), so the prompt ends on the tick the
+## break's own deadline names.
 func _is_standing_broken(npc: NPCSquare) -> bool:
-	var duration := SocialParams.standing_break_duration_ms(
-		npc.will_break_state, npc.verb_controller.social_params
-	)
-	_break_tracker.mark(npc.actor_id, npc.will_break_until_ms, duration)
-	return (
-		_break_tracker.is_active(npc.actor_id)
-		and SocialParams.is_standing_break_state(npc.will_break_state)
-	)
+	return npc.is_standing_break_active()
 
 
 static func _display_name(npc: NPCSquare) -> String:
