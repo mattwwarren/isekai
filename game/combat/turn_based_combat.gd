@@ -35,9 +35,10 @@ const TURN_MOVE_DIRECTIONS := {
 	"move_right": Vector2.RIGHT,
 }
 
-## The launch bootstrap explicitly enables this for the player playtest build.
-## Keeping the scene default disabled preserves the older realtime fixture and
-## bot path, which deliberately exercises verb resolution without a turn clock.
+## The launch bootstrap enables this for every real launch; there is no launch
+## that runs without the turn clock. The scene default stays disabled because
+## gdUnit4 suites build bare arena fixtures without `GameBootstrap` and switch
+## the clock on only when the behaviour under test needs it.
 @export var enabled := false
 
 var phase := Phase.PLAYER

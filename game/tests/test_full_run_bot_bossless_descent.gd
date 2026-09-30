@@ -102,7 +102,7 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 					boss_spawned = true
 					break
 		if not reached_stairs and _arena.floor_index == start_floor:
-			if _player.global_position.distance_to(stairs_center) <= FullRunBot.TRIGGER_EPSILON_PX:
+			if _player.global_position.distance_to(stairs_center) <= FullRunBot.ROOM_EPSILON_PX:
 				reached_stairs = true
 		if _arena.floor_index != start_floor:
 			descended = true
@@ -194,42 +194,35 @@ func test_the_bot_re_drives_toward_the_room_center_when_it_has_drifted_off_it_af
 	_bot._route_index = 1
 	var room_center: Vector2 = _arena.floor_state.room_centers["room:1"]
 	_player.global_position = room_center + Vector2(FullRunBot.ROOM_EPSILON_PX + 40.0, 0.0)
+	var drifted_gap := _player.global_position.distance_to(room_center)
 
 	_bot._play_current_floor()
-	var pressed_after_first_call := false
-	for action in FullRunBot.MOVE_ACTIONS:
-		if Input.is_action_pressed(action):
-			pressed_after_first_call = true
 	(
-		assert_bool(pressed_after_first_call)
+		assert_float(_player.global_position.distance_to(room_center))
 		. override_failure_message(
 			"the bot did not re-drive toward room:1 after finding itself drifted off it"
 		)
-		. is_true()
+		. is_less(drifted_gap)
 	)
 
-	for _stall_frame in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES - 1:
+	for _step in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES:
+		if _bot._target_index > 0 or _bot._finished:
+			break
 		_bot._play_current_floor()
-		(
-			assert_bool(_bot._finished)
-			. override_failure_message(
-				"the bot silently spun past its stall bound without failing loud"
-			)
-			. is_false()
-		)
-
-	_bot._play_current_floor()
 	(
 		assert_bool(_bot._finished)
 		. override_failure_message(
-			"the bot never declared stuck-navigating once its stall bound elapsed"
+			(
+				"the bot finished (%s) instead of reaching room:1"
+				% String(_bot.last_result.get("reason", ""))
+			)
 		)
-		. is_true()
+		. is_false()
 	)
 	(
-		assert_str(String(_bot.last_result.get("reason", "")))
-		. override_failure_message("expected the stuck-navigating reason naming room:1")
-		. is_equal("%s:room:1" % FullRunBot.STUCK_NAVIGATING)
+		assert_int(_bot._target_index)
+		. override_failure_message("the re-driven bot never arrived at room:1 and advanced")
+		. is_equal(1)
 	)
 
 
@@ -264,6 +257,52 @@ func test_the_bot_declares_stuck_navigating_after_the_stall_bound_without_ever_r
 		assert_bool(_bot._finished)
 		. override_failure_message(
 			"the bot never declared stuck-navigating once its stall bound elapsed"
+		)
+		. is_true()
+	)
+	(
+		assert_str(String(_bot.last_result.get("reason", "")))
+		. override_failure_message("expected the stuck-navigating reason naming room:1")
+		. is_equal("%s:room:1" % FullRunBot.STUCK_NAVIGATING)
+	)
+
+
+## The `_walk_route()` variant of the stall-bound test above (#345): with
+## `_route_index < _route.size()` the stall runs through `_walk_route()`'s own
+## per-waypoint arrival check, which had no bound at all and froze a real run
+## for 1680 frames under `--fixed-fps` before recovering by chance.
+func test_the_bot_declares_stuck_navigating_when_a_route_waypoint_is_never_reached() -> void:
+	for enemy in _arena.actors.get_children():
+		if enemy is EnemySquare:
+			enemy.free()
+	_bot._arena = _arena
+	_bot._target_rooms = ["room:1"]
+	_bot._target_index = 0
+	_bot._route = ["room:1"]
+	_bot._route_index = 0
+	_arena.floor_state.room_centers["room:1"] = Vector2(-100000.0, -100000.0)
+	_player.global_position = Vector2.ZERO
+
+	for _stall_frame in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES:
+		_bot._play_current_floor()
+		(
+			assert_bool(_bot._finished)
+			. override_failure_message(
+				"the bot declared stuck-navigating before its stall bound elapsed"
+			)
+			. is_false()
+		)
+	(
+		assert_int(_bot._route_index)
+		. override_failure_message("the stall never ran through _walk_route()'s waypoint check")
+		. is_equal(0)
+	)
+
+	_bot._play_current_floor()
+	(
+		assert_bool(_bot._finished)
+		. override_failure_message(
+			"_walk_route() never declared stuck-navigating once its stall bound elapsed"
 		)
 		. is_true()
 	)
@@ -317,6 +356,7 @@ func test_the_bot_re_drives_toward_a_remaining_hostiles_room_past_the_room_list(
 	_bot._room_arrival_target = "room:2"
 	_bot._room_arrival_stall = 17
 	_player.global_position = room_center + Vector2(FullRunBot.ROOM_EPSILON_PX + 40.0, 0.0)
+	var drifted_gap := _player.global_position.distance_to(room_center)
 
 	_bot._play_past_the_room_list()
 	(
@@ -339,45 +379,37 @@ func test_the_bot_re_drives_toward_a_remaining_hostiles_room_past_the_room_list(
 		)
 		. is_equal(2)
 	)
-	var pressed_after_first_call := false
-	for action in FullRunBot.MOVE_ACTIONS:
-		if Input.is_action_pressed(action):
-			pressed_after_first_call = true
 	(
-		assert_bool(pressed_after_first_call)
+		assert_float(_player.global_position.distance_to(room_center))
 		. override_failure_message(
 			"the bot did not re-drive toward the remaining hostile's room after the first call"
 		)
-		. is_true()
+		. is_less(drifted_gap)
 	)
 
-	for _stall_frame in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES - 1:
+	for _step in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES:
+		if _bot._at_room("room:3") or _bot._finished:
+			break
 		_bot._play_past_the_room_list()
 		(
 			assert_int(_bot._target_rooms.size())
 			. override_failure_message("target_rooms grew past one new entry for the same room")
 			. is_equal(2)
 		)
-		(
-			assert_bool(_bot._finished)
-			. override_failure_message(
-				"the bot silently spun past its stall bound without failing loud"
-			)
-			. is_false()
-		)
-
-	_bot._play_past_the_room_list()
 	(
 		assert_bool(_bot._finished)
 		. override_failure_message(
-			"the bot never declared stuck-relocating once its stall bound elapsed"
+			(
+				"the bot finished (%s) instead of reaching room:3"
+				% String(_bot.last_result.get("reason", ""))
+			)
 		)
-		. is_true()
+		. is_false()
 	)
 	(
-		assert_str(String(_bot.last_result.get("reason", "")))
-		. override_failure_message("expected the stuck-relocating reason naming room:3")
-		. is_equal("%s:room:3" % FullRunBot.STUCK_RELOCATING)
+		assert_bool(_bot._at_room("room:3"))
+		. override_failure_message("the re-driven bot never reached the remaining hostile's room")
+		. is_true()
 	)
 
 

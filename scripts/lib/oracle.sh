@@ -128,8 +128,11 @@ isekai_oracle_start() {
   ORACLE_WATCH_PID=$!
 }
 
+# Any arguments after the world go to `seed_floor` unchanged: the recorded loop
+# passes its own floor fixture that way, and the live demo passes none.
 isekai_oracle_bootstrap() {
   local target_world="$1"
+  shift
   local repo_root
 
   repo_root="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -139,5 +142,5 @@ isekai_oracle_bootstrap() {
   isekai_require_repo_revision
   uv run alembic upgrade head
   ISEKAI_WORLD_ID="${target_world}" uv run python -m isekai_oracle.demo.seed_floor \
-    --world "${target_world}" --floor 0
+    --world "${target_world}" --floor 0 "$@"
 }

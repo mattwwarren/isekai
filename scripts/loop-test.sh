@@ -20,11 +20,23 @@ ORACLE_URL="http://127.0.0.1:${ORACLE_PORT}"
 # Fixed rather than empty: an empty token disables the check, so a loop run with
 # one would prove the plumbing works only in the case where nothing is checked.
 ORACLE_TOKEN="${ORACLE_TOKEN:-loop-test-token}"
-WORLD="${WORLD:-world-1}"
+BASE_WORLD="${WORLD:-world-1}"
+# seed_floor stores the durable-hostile setup in this separate fixture world,
+# leaving BASE_WORLD's canonical floor untouched. Resolve the name from the
+# same Python helper that performs the seeding; the suffix has one owner.
+WORLD=""
 # 60 seconds at 60fps. A square's attack cycle is about three seconds, and the
 # dodge motifs want ten to twelve crossings of it.
 BOT_FRAMES="${BOT_FRAMES:-3600}"
 BOT_SEED="${BOT_SEED:-1}"
+# The loop's own fixture, in the loop's own setup and never in a shipped floor
+# (#421). Played turn by turn the bot fights at one exchange per turn, so two
+# limits stop it short of `dodge_then_strike`'s threshold: a 100-point mana pool
+# with no regen (D-MANA), which `--max=survival` lifts; and a hostile that dies
+# in three exchanges, whose kill queues a level-up that halts the turn clock. The
+# floor's hostiles are seeded durable so the bot always has something left to
+# answer. Neither touches the motif's threshold, which is balance.
+HOSTILE_HP_MAX="${HOSTILE_HP_MAX:-1000}"
 HEALTH_TRIES="${HEALTH_TRIES:-60}"
 # A database of the loop's own, not the container's `app`: that one is where a
 # dev session's half-finished experiments live, and a test that shares state
@@ -58,25 +70,23 @@ fi
 export DATABASE_URL
 echo "loop: oracle database ${DATABASE_URL}"
 
-isekai_oracle_bootstrap "${WORLD}"
+isekai_oracle_bootstrap "${BASE_WORLD}" --hostile-hp-max "${HOSTILE_HP_MAX}"
+WORLD="$(cd "${REPO_ROOT}/oracle" && uv run python -m isekai_oracle.demo.seed_floor \
+  --world "${BASE_WORLD}" --print-fixture-world)"
 
 echo "loop: starting the oracle in recorded mode on ${ORACLE_URL}"
 isekai_oracle_start recorded
 
 echo "loop: driving the dodge bot for ${BOT_FRAMES} frames"
 cd "${REPO_ROOT}"
-# `--max-fps` rather than `--fixed-fps`: every cooldown, telegraph and motif
-# window in this codebase is measured in real milliseconds, so a run that
-# simulates faster than the clock would compress an hour of play into a second
-# and refuse every verb it pressed.
 # `--port=0` asks the OS for a free port: no client ever connects to this server
 # (its bot is local and the oracle is reached over HTTP), and the default 7777
 # collides with a listen server already running on this machine (#244).
 isekai_run_foreground "${GODOT}" --headless --path game --max-fps 60 -- \
   --server \
   --port=0 \
-  --realtime \
   --bot=dodge \
+  --max=survival \
   "--bot-frames=${BOT_FRAMES}" \
   "--bot-seed=${BOT_SEED}" \
   "--oracle=${ORACLE_URL}" \

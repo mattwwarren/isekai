@@ -4,8 +4,8 @@ extends GdUnitTestSuite
 # as any body's does, and for the break's duration the authority drives it
 # through the break state the verb chose, ignoring the player's input until the
 # break ends. `test_break_states.gd` covers which verb picks which state; this
-# suite covers what a *player* body then does with it, in real time, in turn-based
-# play (D-TURN), and across a real loopback (D-AUTH).
+# suite covers what a *player* body then does with it, one board step at a time
+# (D-TURN), and across a real loopback (D-AUTH).
 
 const _DT := 1.0 / 60.0
 const _MOVEMENT_ACTIONS: Array[String] = ["move_left", "move_right", "move_up", "move_down"]
@@ -81,29 +81,39 @@ func test_player_broken_by_intimidate_ignores_verb_input() -> void:
 	)
 
 
-func test_player_broken_into_follow_walks_with_the_breaker() -> void:
+## A following body takes its board step toward the body it follows (D-TURN).
+func test_player_broken_into_follow_steps_toward_the_breaker() -> void:
 	var leader := _add_enemy("enemy:leader", Vector2(0.0, 300.0))
 	_seed_break(_player, SocialParams.FOLLOW_STATE, leader)
-	var follow := _player.verb_controller.social_params.follow_distance_px
-	# One frame of full walking: the step that crosses the line lands before the
-	# next tick sees it and stops the body.
-	var slack := _player.movement_component.max_speed() * _DT
-	var closest := INF
+	var start := _player.global_position
 
-	for _frame: int in 120:
-		await get_tree().physics_frame
-		closest = minf(closest, _player.edge_distance_to(leader))
-	await get_tree().process_frame
+	_tick(_player, 1)
 
 	(
-		assert_float(_player.edge_distance_to(leader))
-		. override_failure_message("a following player did not close to its follow distance")
-		. is_less_equal(follow)
+		assert_vector(_player.global_position)
+		. override_failure_message("a following player did not step toward the body it follows")
+		. is_equal_approx(
+			start + Vector2.DOWN * PlayerActor.TURN_MOVE_STEP_PX,
+			Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
+		)
 	)
+
+
+## Inside its follow distance a following body holds rather than stepping into
+## the body it follows.
+func test_player_broken_into_follow_holds_inside_its_follow_distance() -> void:
+	var follow := _player.verb_controller.social_params.follow_distance_px
+	var leader := _add_enemy("enemy:leader", Vector2(0.0, follow * 0.5))
+	assert_float(_player.edge_distance_to(leader)).is_less_equal(follow)
+	_seed_break(_player, SocialParams.FOLLOW_STATE, leader)
+	var start := _player.global_position
+
+	_tick(_player, 5)
+
 	(
-		assert_float(closest)
+		assert_vector(_player.global_position)
 		. override_failure_message("a following player walked into the body it follows")
-		. is_greater_equal(follow - slack)
+		. is_equal_approx(start, Vector2(_POSITION_EPSILON, _POSITION_EPSILON))
 	)
 
 
@@ -120,10 +130,24 @@ func test_player_broken_into_betray_attacks_the_nearest_ally() -> void:
 		. is_equal(ally.actor_id)
 	)
 	EventSink.clear()
-	for _frame: int in 300:
-		await get_tree().physics_frame
-		if not _events_by(_player.actor_id, "strike", ally.actor_id).is_empty():
-			break
+	var start := _player.global_position
+
+	_tick(_player, 1)
+
+	(
+		assert_vector(_player.global_position)
+		. override_failure_message(
+			"a betrayed player did not step toward the ally it was turned on"
+		)
+		. is_equal_approx(
+			start + Vector2.LEFT * PlayerActor.TURN_MOVE_STEP_PX,
+			Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
+		)
+	)
+	ally.global_position = _player.global_position - _ENEMY_OFFSET
+
+	_tick(_player, 1)
+
 	(
 		assert_array(_events_by(_player.actor_id, "strike", ally.actor_id))
 		. override_failure_message("a betrayed player never struck the ally it was turned on")

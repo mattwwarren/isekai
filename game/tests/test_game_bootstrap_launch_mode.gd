@@ -66,16 +66,6 @@ func test_touch_flag_is_parsed_without_changing_the_launch_mode() -> void:
 	assert_bool(parsed["touch"]).is_true()
 
 
-func test_realtime_flag_keeps_the_original_clock_for_playtest_bots() -> void:
-	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--realtime"]))
-	assert_bool(parsed["turn_based"]).is_false()
-
-
-func test_turn_based_flag_can_restore_the_readable_battle_clock() -> void:
-	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--realtime", "--turn-based"]))
-	assert_bool(parsed["turn_based"]).is_true()
-
-
 ## No oracle configured is the offline sandbox: an empty base URL, an empty
 ## token (which is also the oracle's own "the check is disabled" value), and the
 ## oracle's own default world id.

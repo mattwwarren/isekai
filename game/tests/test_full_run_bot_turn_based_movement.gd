@@ -6,8 +6,9 @@ extends GdUnitTestSuite
 ## is edge-latched: it fires once per rising edge and blocks until the
 ## direction returns to zero, which the bot's held key never does. The fix
 ## routes bot movement through `TurnBasedCombat.request_player_move_step()`,
-## the same turn-gated call `TouchControls._press_turn_move()` already uses,
-## whenever `_arena.turn_controller.enabled`.
+## the same turn-gated call `TouchControls._press_turn_move()` already uses.
+## Since RFC 0009 B5 deleted the real-time launch flag, that is the bot's only
+## movement path.
 
 var _arena: Arena
 var _player: PlayerActor
@@ -70,24 +71,4 @@ func test_drive_to_keeps_progressing_across_repeated_bot_frames_in_turn_based_mo
 			"the bot stalled after its first step instead of progressing across frames"
 		)
 		. is_greater(FullRunBot.TRIGGER_EPSILON_PX)
-	)
-
-
-func test_drive_to_still_uses_held_input_when_realtime() -> void:
-	_arena.turn_controller.enabled = false
-	var before := _player.global_position
-
-	_bot._drive_to(Vector2(500.0, 0.0))
-
-	(
-		assert_bool(Input.is_action_pressed(FullRunBot.MOVE_RIGHT_ACTION))
-		. override_failure_message("the real-time path must still hold the movement key")
-		. is_true()
-	)
-	(
-		assert_vector(_player.global_position)
-		. override_failure_message(
-			"a unit call to _drive_to() must not itself move the body in real-time mode"
-		)
-		. is_equal(before)
 	)

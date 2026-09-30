@@ -96,7 +96,7 @@ run_game_job() {
       run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdformat --check' &&
       run_step game "Import Godot project" -- "${GODOT}" --headless --path game --import &&
       run_step game "Headless smoke script" -- "${GODOT}" --headless --path game -s smoke_test.gd &&
-      run_step game "gdUnit4" -- "${GODOT}" --headless --path game -s addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a tests &&
+      run_step game "gdUnit4" -- env GODOT="${GODOT}" "${REPO_ROOT}/scripts/game-tests.sh" &&
       run_step game "Full-run gameplay integration" -- "${REPO_ROOT}/scripts/gameplay-test.sh" &&
       run_step game "Contract fixture matrix" -- "${GODOT}" --headless --path game -s contract_matrix_dump.gd &&
       run_step game "ruff check contract/scripts" -- uv tool run ruff check contract/scripts &&
