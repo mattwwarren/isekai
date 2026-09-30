@@ -330,23 +330,8 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 				arena.on_turn_consumed()
 			elif _actor.turns_taken == turns_before:
 				# A beat that already spent this body's turn must not spend it twice.
-				_spend_out_of_fight_turn(arena)
+				arena.on_turn_consumed(_actor)
 	return event
-
-
-## D-CLOCK, #443: out of a fight a verb decision is the body's own turn, spent
-## on the run clock exactly as an out-of-fight step spends it. Without it
-## `actor_turn` never moves between verbs and a motif's `max_gap_turns` cannot
-## tell adjacent decisions from distant ones. With the turn controller off the
-## decision is still one turn and `turn_index` still counts it. With it on, the
-## body advances without `Arena.on_turn_consumed`: that also bumps `turn_index`,
-## which a cooldown-less verb could then spin at RPC frequency (see
-## `test_downed_state`).
-func _spend_out_of_fight_turn(arena: Arena) -> void:
-	if not arena.turn_controller.enabled:
-		arena.on_turn_consumed(_actor)
-	elif arena.is_multiplayer_authority():
-		arena.turn_controller.advance_out_of_fight(_actor)
 
 
 ## A refused social verb is the one refusal a player cannot see: no body moves,
