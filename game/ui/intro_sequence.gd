@@ -35,6 +35,11 @@ const GROUND := Color(0.02, 0.02, 0.025, 1.0)
 const INK := Color(0.9, 0.88, 0.82, 1.0)
 const CARD_FONT_SIZE := 30
 const LINE_SPACING := 14
+## How much of the screen's width each side of a card stays black. A line longer
+## than what is left wraps: the opening's two cards break their own lines, but a
+## taunt is a model-written sentence of up to 400 characters, which one line at
+## this size would carry off both edges of the frame.
+const TEXT_MARGIN_FRACTION := 0.12
 ## Reel flicker: a few percent of brightness, irregular, never enough to make a
 ## line harder to read. Amplitude first, then how often the lamp is re-sampled.
 const FLICKER_AMPLITUDE := 0.06
@@ -173,8 +178,15 @@ func _fit_viewport() -> void:
 		_ground.size = size
 	if _iris != null:
 		_iris.size = size
-	if _text != null:
-		_text.size = size
+	_fit_text()
+
+
+func _fit_text() -> void:
+	if _text == null:
+		return
+	var margin := size.x * TEXT_MARGIN_FRACTION
+	_text.position = Vector2(margin, 0.0)
+	_text.size = Vector2(maxf(0.0, size.x - margin * 2.0), size.y)
 
 
 func _apply() -> void:
@@ -216,9 +228,10 @@ func _rebuild() -> void:
 
 	_text = Label.new()
 	_text.name = "Card"
-	_text.size = size
+	_fit_text()
 	_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text.add_theme_font_size_override("font_size", CARD_FONT_SIZE)
 	_text.add_theme_constant_override("line_spacing", LINE_SPACING)
 	_text.add_theme_color_override("font_color", INK)

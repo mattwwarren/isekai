@@ -606,6 +606,23 @@ func test_play_one_shows_a_single_card_that_finishes_on_the_first_advance() -> v
 	assert_bool(intro.is_playing()).is_false()
 
 
+## Found by the 2026-09-29 capture: a model-written line on one unwrapped label
+## ran off both edges of the frame. It wraps inside a black margin instead.
+func test_a_long_line_wraps_inside_the_frame() -> void:
+	var intro: IntroSequence = auto_free(IntroSequence.new())
+	add_child(intro)
+
+	intro.play_one("%s\n\n%s" % [BOSS, LINE])
+
+	var label := intro.get_node_or_null("Card") as Label
+	assert_object(label).is_not_null()
+	if label == null:
+		return
+	assert_int(label.autowrap_mode).is_equal(TextServer.AUTOWRAP_WORD_SMART)
+	assert_float(label.position.x).is_greater(0.0)
+	assert_float(label.position.x + label.size.x).is_less(intro.size.x)
+
+
 ## Assumption 5, end to end: the live push through the link opens one card
 ## naming the boss, and the reconnect resend of the same still-armed taunt shows
 ## nothing — the reason the gate exists.
