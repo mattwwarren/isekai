@@ -36,7 +36,7 @@ from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import credit_service, link_service, mining_service, teaching_service
-from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.events import make_ctx, make_event, make_turn_event
 from isekai_oracle.tests.integration.conftest import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
@@ -71,7 +71,10 @@ _REORDER_MOTIF_IDS = {FREQUENCY_MOTIF, SEQUENCE_MOTIF, SOCIAL_MOTIF}
 # comes back `difficulty_tier=1` and social's `difficulty_tier=1`, versus `3` for both an in-order
 # stream and the fixed engine. Sequence's split is tuned differently (see `_sequence_run`'s
 # docstring) because its bug symptom is a spurious extra crossing, not a mis-scored one.
-_REPLAY_SPLIT = {FREQUENCY_MOTIF: 8, SEQUENCE_MOTIF: 28, SOCIAL_MOTIF: 8}
+# A slow body's burst (speed 0.5, 1400 ticks a turn) runs through the same replay: its window is
+# counted in its own turns (#442), so it crosses at all, and crosses identically when reordered.
+SLOW_FREQUENCY_RUN = "dodge_burst_at_half_speed"
+_REPLAY_SPLIT = {FREQUENCY_MOTIF: 8, SEQUENCE_MOTIF: 28, SOCIAL_MOTIF: 8, SLOW_FREQUENCY_RUN: 8}
 
 
 def _crowd_motifs() -> list[CompiledMotif]:
@@ -110,12 +113,22 @@ def _frequency_run(actor: str) -> list[Event]:
     ]
 
 
+def _slow_frequency_run(actor: str) -> list[Event]:
+    """``_frequency_run`` played by a body at speed 0.5: the same 18 dodges on consecutive turns,
+    each turn 1400 ticks apart. Under the old authored 2000-tick window only two dodges ever fit,
+    so this run never crossed at all."""
+    return [
+        make_turn_event(index, speed=0.5, actor=actor, verb=Verb.DODGE, ctx=make_ctx(telegraph_tier=index))
+        for index in range(18)
+    ]
+
+
 def _sequence_run(actor: str) -> list[Event]:
     """20 dodge-then-strike pairs on consecutive turns, 1500 ticks apart with a 200-tick internal
     gap: dodge_then_strike's max_gap_turns=1 matches every pair, crossing threshold=12 with margin.
 
     The dodges alone (1500 ticks, two turns apart) also sit close enough together to spuriously
-    cross ``dodge_burst`` (window_ticks=2000, span_turns=3, count=3) under the bug once the replay split below
+    cross ``dodge_burst`` (span_turns=3, count=3, a window of three own turns) under the bug once the replay split below
     reorders them -- the same window-ordering defect, visible through a second motif sharing the
     reorder_engine. Hand-verified empirically (splitting at event 28 of 40): the buggy engine
     reports both a ``dodge_then_strike`` crossing and a spurious extra ``dodge_burst`` crossing on
@@ -156,6 +169,7 @@ _REORDER_RUNS: dict[str, Callable[[str], list[Event]]] = {
     FREQUENCY_MOTIF: _frequency_run,
     SEQUENCE_MOTIF: _sequence_run,
     SOCIAL_MOTIF: _social_run,
+    SLOW_FREQUENCY_RUN: _slow_frequency_run,
 }
 
 
@@ -418,6 +432,7 @@ class TestReorderedReplayCrossesIdentically:
             pytest.param(FREQUENCY_MOTIF, id="frequency"),
             pytest.param(SEQUENCE_MOTIF, id="sequence"),
             pytest.param(SOCIAL_MOTIF, id="social"),
+            pytest.param(SLOW_FREQUENCY_RUN, id="frequency_at_half_speed"),
         ],
     )
     async def test_a_late_reconnect_batch_crosses_the_same_as_the_in_order_stream(

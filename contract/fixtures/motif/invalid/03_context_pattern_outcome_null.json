@@ -2,7 +2,6 @@
   "_reason": "a context pattern's outcome is an explicit null; the schema has no null branch for it, so omission is the only way to leave it unconstrained -- absent means any outcome matches (D-MOTIF)",
   "id": "motif:dodge-under-quarter-hp",
   "kind": "context",
-  "window_ticks": 10000,
   "threshold": 5,
   "decay_half_life_s": 900,
   "pattern": {

@@ -624,28 +624,102 @@ func test_a_parry_carries_an_empty_skills_fired_list() -> void:
 	assert_array(event["skills_fired"]).is_empty()
 
 
-## D-WALL: an Event's `t_ticks` is stamped from the clock and the motif window is
-## trimmed against that same clock, so the two compare in one unit however much
-## wall time passes between a stamp and the trim that reads it.
-func test_event_stamps_and_the_motif_window_trim_share_the_clocks_unit() -> void:
-	_prime_dodge_burst()
-	var now := Arena.now_tick_of(_player)
-	for event: Dictionary in EventSink.events():
-		(
-			assert_int(int(event["t_ticks"]))
-			. override_failure_message("an Event was stamped off the clock")
-			. is_equal(now)
-		)
-	var window_ticks := int(MotifCatalog.document_for("dodge_burst")["window_ticks"])
+func _submit(events: Array) -> void:
+	for event: Dictionary in events:
+		assert_bool(EventSink.submit(event)).is_true()
 
-	var inside := EffectInterpreter._window_for(_player.actor_id, window_ticks, now + window_ticks)
-	var past := EffectInterpreter._window_for(
-		_player.actor_id, window_ticks, now + window_ticks + 1
+
+func _turns_of(window: Array) -> Array:
+	var turns: Array = []
+	for event: Dictionary in window:
+		turns.append(int(event[ContractVocabulary.EVENT_ACTOR_TURN_FIELD]))
+	return turns
+
+
+## An event written before `actor_turn` existed: unknown history (D-WALL).
+func _unstamped(actor_id: String, verb: String) -> Dictionary:
+	var event := TestSupport.paced_event(1.0, 0, verb, actor_id)
+	event[ContractVocabulary.EVENT_ID_FIELD] = "%s-%s-unstamped" % [actor_id, verb]
+	event.erase(ContractVocabulary.EVENT_ACTOR_TURN_FIELD)
+	return event
+
+
+## #442: the motif window counts the acting body's own turns back from its
+## newest one, never the clock (D-WALL), so it keeps an event exactly N turns
+## back and drops the one before it.
+func test_the_motif_window_keeps_n_own_turns_and_drops_the_next() -> void:
+	var events: Array = []
+	for turn in 5:
+		events.append(TestSupport.paced_event(1.0, turn, "dodge", _player.actor_id))
+	_submit(events)
+
+	var window := EffectInterpreter._window_for(_player.actor_id, 2)
+
+	assert_array(_turns_of(window)).is_equal([2, 3, 4])
+
+
+func test_a_zero_turn_motif_window_keeps_only_the_newest_turn() -> void:
+	_submit(
+		[
+			TestSupport.paced_event(1.0, 0, "dodge", _player.actor_id),
+			TestSupport.paced_event(1.0, 1, "dodge", _player.actor_id),
+		]
 	)
 
-	assert_array(inside).has_size(3)
-	(
-		assert_array(past)
-		. override_failure_message("one tick past the window must trim every stamp out of it")
-		. is_empty()
+	assert_array(_turns_of(EffectInterpreter._window_for(_player.actor_id, 0))).is_equal([1])
+
+
+## `EventSink` is one global ring, so another body's events sit between this
+## one's. They are left out and do not end the walk: a turn count means
+## something only within one body.
+func test_the_motif_window_leaves_out_other_actors_events() -> void:
+	_submit(
+		[
+			TestSupport.paced_event(1.0, 0, "dodge", _player.actor_id),
+			TestSupport.paced_event(1.0, 40, "strike", "enemy:interp"),
+			TestSupport.paced_event(1.0, 1, "dodge", _player.actor_id),
+			TestSupport.paced_event(1.0, 41, "strike", "enemy:interp"),
+			TestSupport.paced_event(1.0, 2, "dodge", _player.actor_id),
+		]
 	)
+
+	var window := EffectInterpreter._window_for(_player.actor_id, 3)
+
+	assert_array(_turns_of(window)).is_equal([0, 1, 2])
+	for event: Dictionary in window:
+		assert_str(str(event[ContractVocabulary.EVENT_ACTOR_FIELD])).is_equal(_player.actor_id)
+
+
+## A body's event with no `actor_turn` has no place in a turn count, and nothing
+## older than it can be placed either, so it ends the walk.
+func test_an_unstamped_event_ends_the_motif_window() -> void:
+	_submit(
+		[
+			TestSupport.paced_event(1.0, 4, "dodge", _player.actor_id),
+			_unstamped(_player.actor_id, "dodge"),
+			TestSupport.paced_event(1.0, 5, "dodge", _player.actor_id),
+			TestSupport.paced_event(1.0, 6, "dodge", _player.actor_id),
+		]
+	)
+
+	var window := EffectInterpreter._window_for(_player.actor_id, 9)
+
+	assert_array(_turns_of(window)).is_equal([5, 6])
+
+
+## The #442 defect on the authority: a body at speed 0.5 takes 1400 ticks a
+## turn, so its three dodges span 2800 ticks, which the old 2000-tick window
+## trimmed to two. Counted in turns, all three are in `dodge_burst`'s window
+## and the trigger fires.
+func test_a_slow_bodys_three_dodges_all_land_in_the_motif_window() -> void:
+	var events: Array = []
+	for turn in 3:
+		events.append(TestSupport.paced_event(0.5, turn, "dodge", _player.actor_id))
+	_submit(events)
+	var motif := MotifCatalog.document_for("dodge_burst")
+
+	var window := EffectInterpreter._window_for(_player.actor_id, MotifMatcher.window_turns(motif))
+
+	assert_array(window).has_size(3)
+	assert_int(int(window[-1][ContractVocabulary.EVENT_TICKS_FIELD])).is_equal(2800)
+	assert_array(MotifMatcher.evaluate(motif, window)).has_size(3)

@@ -19,7 +19,6 @@ def _sequence(**pattern: object) -> CompiledMotif:
     doc: dict[str, Any] = {
         "id": "seq",
         "kind": "sequence",
-        "window_ticks": 5000,
         "threshold": 3,
         "decay_half_life_s": 60,
         "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 1, **pattern},
@@ -31,7 +30,6 @@ def _social(**pattern: object) -> CompiledMotif:
     doc: dict[str, Any] = {
         "id": "soc",
         "kind": "social",
-        "window_ticks": 9000,
         "threshold": 3,
         "decay_half_life_s": 60,
         "pattern": {
@@ -48,7 +46,6 @@ def _frequency(**pattern: object) -> CompiledMotif:
     doc: dict[str, Any] = {
         "id": "freq",
         "kind": "frequency",
-        "window_ticks": 5000,
         "threshold": 3,
         "decay_half_life_s": 60,
         "pattern": {"verb": "dodge", "count": 3, "span_turns": 3, **pattern},
@@ -60,7 +57,6 @@ def _context(**pattern: object) -> CompiledMotif:
     doc: dict[str, Any] = {
         "id": "ctx",
         "kind": "context",
-        "window_ticks": 1000,
         "threshold": 3,
         "decay_half_life_s": 60,
         "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}, **pattern},

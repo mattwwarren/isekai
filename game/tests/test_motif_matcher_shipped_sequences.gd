@@ -6,9 +6,12 @@ extends GdUnitTestSuite
 #
 # Gaps and spans count the acting body's own turns, so each case runs for a body
 # at speed 1.0 and at speed 0.5, where one turn is twice as many ticks
-# (`TimelineClock.interval`). `MotifMatcher.evaluate` takes the window as given:
-# trimming to `window_ticks` is `EffectInterpreter._window_for`'s job, and that
-# bound stays on the clock by design (D-WALL).
+# (`TimelineClock.interval`). The window `EffectInterpreter._window_for` trims
+# to is derived from those same turn counts (`MotifMatcher.window_turns`) and
+# counts the body's own turns too, so a pattern at its full gap or span still
+# fits at any speed (#442). The cases below call `MotifMatcher.evaluate` on the
+# window as given, and the `_through_the_window` cases submit the same play to
+# `EventSink` and read it back through `_window_for`, where the trim happens.
 
 const STEP_MOTIFS := [
 	"dodge_then_strike",
@@ -21,24 +24,31 @@ const STEP_MOTIFS := [
 const SPEEDS := [1.0, 0.5]
 
 
+const ACTOR := "player:test"
+
+
+func before_test() -> void:
+	EventSink.clear()
+
+
 func after_test() -> void:
+	EventSink.clear()
 	TestSupport.assert_input_flag_clear(self)
 
 
 func _act(speed: float, turn: int, verb: String) -> Dictionary:
-	var interval := roundi(float(TimelineClock.BASE_INTERVAL_TICKS) / speed)
-	return (
-		TestSupport
-		. make_event(
-			{
-				"id": "%s-%d" % [verb, turn],
-				"verb": verb,
-				"t_ticks": turn * interval,
-				"actor_turn": turn,
-				"target": "enemy:one",
-			}
-		)
-	)
+	return TestSupport.paced_event(speed, turn, verb, ACTOR)
+
+
+## Submits `events` to the ring and matches the motif against what
+## `_window_for` trims back out of it, the path the authority takes.
+func _fires_through_the_window(motif_id: String, events: Array) -> bool:
+	EventSink.clear()
+	for event: Dictionary in events:
+		assert_bool(EventSink.submit(event)).is_true()
+	var motif := MotifCatalog.document_for(motif_id)
+	var window := EffectInterpreter._window_for(ACTOR, MotifMatcher.window_turns(motif))
+	return not MotifMatcher.evaluate(motif, window).is_empty()
 
 
 func _fires(motif_id: String, window: Array) -> bool:
@@ -127,3 +137,40 @@ func test_dodge_burst_does_not_fire_with_the_oldest_dodge_one_turn_past_the_span
 			. override_failure_message("dodge_burst at speed %s, %d turns" % [speed, span + 1])
 			. is_false()
 		)
+
+
+## The #442 acceptance case on the authority: at speed 0.5 a turn is 1400
+## ticks, so a full-span burst spans 4200 ticks (the old authored window was
+## 2000) and deceive_after_soothe's nine-turn gap spans 12600 (the old window
+## was 12000). Both used to be trimmed away before the matcher saw them.
+func test_a_slow_bodys_dodge_burst_at_its_full_span_fires_through_the_window() -> void:
+	var span := int(MotifCatalog.document_for("dodge_burst")["pattern"]["span_turns"])
+	var events := [_act(0.5, 0, "dodge"), _act(0.5, span - 1, "dodge"), _act(0.5, span, "dodge")]
+
+	assert_bool(_fires_through_the_window("dodge_burst", events)).is_true()
+
+
+func test_every_step_motif_at_its_full_gap_fires_through_the_window_at_every_speed() -> void:
+	for motif_id: String in STEP_MOTIFS:
+		var verbs := _steps(motif_id)
+		var gap := _gap(motif_id)
+		for speed: float in SPEEDS:
+			var events := [_act(speed, 0, verbs[0]), _act(speed, gap, verbs[1])]
+			(
+				assert_bool(_fires_through_the_window(motif_id, events))
+				. override_failure_message("%s at speed %s, %d turns" % [motif_id, speed, gap])
+				. is_true()
+			)
+
+
+func test_no_step_motif_one_turn_past_its_gap_fires_through_the_window() -> void:
+	for motif_id: String in STEP_MOTIFS:
+		var verbs := _steps(motif_id)
+		var past := _gap(motif_id) + 1
+		for speed: float in SPEEDS:
+			var events := [_act(speed, 0, verbs[0]), _act(speed, past, verbs[1])]
+			(
+				assert_bool(_fires_through_the_window(motif_id, events))
+				. override_failure_message("%s at speed %s, %d turns" % [motif_id, speed, past])
+				. is_false()
+			)

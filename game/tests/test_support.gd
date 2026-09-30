@@ -615,6 +615,27 @@ static func make_event(overrides: Dictionary = {}) -> Dictionary:
 	return event
 
 
+## An event on a body's own `turn`, stamped on the clock where that turn falls
+## for a body at `speed` (`TimelineClock.interval`): a slow body's turns sit
+## further apart in ticks, so the same decisions land on different `t_ticks`
+## and on the same `actor_turn` at every speed. The game twin of the oracle's
+## `tests/helpers/events.py::make_turn_event`.
+static func paced_event(
+	speed: float, turn: int, verb: String, actor_id: String = "player:test"
+) -> Dictionary:
+	var interval := roundi(float(TimelineClock.BASE_INTERVAL_TICKS) / speed)
+	return make_event(
+		{
+			ContractVocabulary.EVENT_ID_FIELD: "%s-%s-%d" % [actor_id, verb, turn],
+			ContractVocabulary.EVENT_VERB_FIELD: verb,
+			ContractVocabulary.EVENT_TICKS_FIELD: turn * interval,
+			ContractVocabulary.EVENT_ACTOR_TURN_FIELD: turn,
+			ContractVocabulary.EVENT_ACTOR_FIELD: actor_id,
+			ContractVocabulary.EVENT_TARGET_FIELD: "enemy:one",
+		}
+	)
+
+
 ## The minimal Skill the contract accepts, so a suite only states the fields it
 ## is actually asserting on — the same shape `make_event` gives Events.
 static func make_skill(overrides: Dictionary = {}) -> Dictionary:
@@ -677,7 +698,6 @@ static func make_motif(overrides: Dictionary = {}) -> Dictionary:
 	var motif := {
 		"id": "dodge_burst",
 		"kind": "frequency",
-		"window_ticks": 2000,
 		"threshold": 10,
 		"decay_half_life_s": 90,
 		"pattern": {"verb": "dodge", "count": 3, "span_turns": 3},

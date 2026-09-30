@@ -19,7 +19,8 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.motifs.window import window_turns
+from isekai_oracle.tests.helpers.events import make_ctx, make_event, make_turn_event
 
 MOTIF_ID = "low-hp-dodge"
 
@@ -29,7 +30,6 @@ def _motif() -> CompiledMotif:
         {
             "id": MOTIF_ID,
             "kind": "context",
-            "window_ticks": 1000,
             "threshold": 1.5,
             "decay_half_life_s": 60.0,
             "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
@@ -105,43 +105,64 @@ class TestOnFireSink:
         assert [fire.t_ticks for fire in collected] == [100, 200, 300]
 
 
-class TestShippedWindowTicks:
-    """``window_ms`` became ``window_ticks`` at one tick per nominal millisecond; the shipped motifs still fire."""
+class TestShippedWindowTurns:
+    """A shipped motif's window is its own turn counts, so it fires at any speed (#442)."""
 
     @staticmethod
     def _dodge_burst() -> CompiledMotif:
         return next(compiled for compiled in load_shipped_motifs() if compiled.motif.id == "dodge_burst")
 
-    def test_dodge_burst_keeps_its_two_thousand_tick_window(self) -> None:
-        assert self._dodge_burst().motif.window_ticks == 2000
+    def test_dodge_burst_reaches_back_its_three_turn_span(self) -> None:
+        assert window_turns(self._dodge_burst().motif) == 3
 
     @pytest.mark.asyncio
-    async def test_three_dodges_inside_the_window_fire_on_the_third(self, session: AsyncSession) -> None:
+    async def test_three_dodges_on_consecutive_turns_fire_on_the_third(self, session: AsyncSession) -> None:
         engine = MotifEngine([self._dodge_burst()])
         collected: list[SkillFire] = []
 
         await engine.ingest_batch(
             session,
-            [
-                make_event(actor="player:burst", verb=Verb.DODGE, t_ticks=turn * 700, actor_turn=turn)
-                for turn in range(3)
-            ],
+            [make_turn_event(turn, actor="player:burst", verb=Verb.DODGE) for turn in range(3)],
             on_fire=collected.append,
         )
 
         assert [(fire.motif_id, fire.t_ticks) for fire in collected] == [("dodge_burst", 1400)]
 
     @pytest.mark.asyncio
-    async def test_three_dodges_spread_past_the_window_never_fire(self, session: AsyncSession) -> None:
+    async def test_a_slow_bodys_three_dodges_fire_on_the_third(self, session: AsyncSession) -> None:
+        """At speed 0.5 the dodges are 1400 ticks apart; the old 2000-tick window trimmed the first."""
         engine = MotifEngine([self._dodge_burst()])
         collected: list[SkillFire] = []
 
         await engine.ingest_batch(
             session,
-            [
-                make_event(actor="player:spread", verb=Verb.DODGE, t_ticks=turn * 1500, actor_turn=turn)
-                for turn in range(3)
-            ],
+            [make_turn_event(turn, speed=0.5, actor="player:slow", verb=Verb.DODGE) for turn in range(3)],
+            on_fire=collected.append,
+        )
+
+        assert [(fire.motif_id, fire.t_ticks) for fire in collected] == [("dodge_burst", 2800)]
+
+    @pytest.mark.asyncio
+    async def test_a_slow_bodys_dodges_across_the_full_span_fire(self, session: AsyncSession) -> None:
+        engine = MotifEngine([self._dodge_burst()])
+        collected: list[SkillFire] = []
+
+        await engine.ingest_batch(
+            session,
+            [make_turn_event(turn, speed=0.5, actor="player:span", verb=Verb.DODGE) for turn in (0, 2, 3)],
+            on_fire=collected.append,
+        )
+
+        assert [(fire.motif_id, fire.t_ticks) for fire in collected] == [("dodge_burst", 4200)]
+
+    @pytest.mark.asyncio
+    async def test_three_dodges_spread_past_the_span_never_fire(self, session: AsyncSession) -> None:
+        engine = MotifEngine([self._dodge_burst()])
+        collected: list[SkillFire] = []
+
+        await engine.ingest_batch(
+            session,
+            [make_turn_event(turn, actor="player:spread", verb=Verb.DODGE) for turn in (0, 2, 4)],
             on_fire=collected.append,
         )
 

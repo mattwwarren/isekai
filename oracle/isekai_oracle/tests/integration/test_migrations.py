@@ -39,6 +39,18 @@ MOTIF_TURNS_PREDECESSOR = "8cc7bcec5e3f"
 MOTIF_TURNS_LOGGER = "isekai_oracle.migrations.motif_gaps_to_turns"
 MOTIF_TURNS_ACTORS_ENV = "MOTIF_TURNS_MIGRATION_ACTORS"
 
+WINDOW_DROP_REVISION = "c7a5d92e1f38"
+"""The revision that drops the authored ``window_ticks`` from stored mined motifs (#442)."""
+
+WINDOW_DROP_PREDECESSOR = MOTIF_TURNS_REVISION
+"""Its ``down_revision``: the last schema whose stored motifs carry an authored window."""
+
+WINDOW_DROP_LOGGER = "isekai_oracle.migrations.motif_window_drop"
+WINDOW_DROP_ACTORS_ENV = "MOTIF_WINDOW_MIGRATION_ACTORS"
+WINDOW_DROP_RUN_ID_ENV = "MOTIF_WINDOW_MIGRATION_RUN_ID"
+WINDOW_DROP_BATCH_SIZE_ENV = "MOTIF_WINDOW_MIGRATION_BATCH_SIZE"
+WINDOW_DROP_DRY_RUN_ENV = "MOTIF_WINDOW_MIGRATION_DRY_RUN"
+
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
     for head in alembic_runner.heads:
@@ -314,6 +326,9 @@ def test_cooldowns_convert_to_turns_and_windows_are_dropped(
         monkeypatch.setenv("COOLDOWN_MIGRATION_ACTORS", f"player:{token}")
         monkeypatch.setenv("COOLDOWN_MIGRATION_RUN_ID", f"test-{token}")
         monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token}")
+        # The ``finally`` restores every head over rows that still carry a
+        # ``window_ticks``, which ``c7a5d92e1f38`` refuses without an allowlist.
+        monkeypatch.setenv(WINDOW_DROP_ACTORS_ENV, f"player:{token}")
         alembic_runner.migrate_down_to(COOLDOWN_TURNS_PREDECESSOR)
         ids = _seed_pre_turn_rows(alembic_engine, token)
 
@@ -380,6 +395,9 @@ def test_the_cooldown_migration_downgrades_without_resurrecting_anything(
         monkeypatch.setenv("COOLDOWN_MIGRATION_ACTORS", f"player:{token}")
         monkeypatch.setenv("COOLDOWN_MIGRATION_RUN_ID", f"test-{token}")
         monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token}")
+        # The ``finally`` restores every head over rows that still carry a
+        # ``window_ticks``, which ``c7a5d92e1f38`` refuses without an allowlist.
+        monkeypatch.setenv(WINDOW_DROP_ACTORS_ENV, f"player:{token}")
         alembic_runner.migrate_down_to(COOLDOWN_TURNS_PREDECESSOR)
         ids = _seed_pre_turn_rows(alembic_engine, token)
         alembic_runner.migrate_up_to(COOLDOWN_TURNS_REVISION)
@@ -522,6 +540,9 @@ def test_motif_gaps_and_spans_convert_to_turns_and_windows_to_ticks(
     try:
         monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token},outsider:{token}")
         monkeypatch.setenv("MOTIF_TURNS_MIGRATION_RUN_ID", f"test-{token}")
+        # The ``finally`` restores every head over rows that still carry a
+        # ``window_ticks``, which ``c7a5d92e1f38`` refuses without an allowlist.
+        monkeypatch.setenv(WINDOW_DROP_ACTORS_ENV, f"player:{token},outsider:{token}")
         alembic_runner.migrate_down_to(MOTIF_TURNS_PREDECESSOR)
         ids = _seed_pre_gap_turn_rows(alembic_engine, token)
 
@@ -567,6 +588,9 @@ def test_the_motif_turns_migration_downgrades_back_to_milliseconds(
     try:
         monkeypatch.setenv(MOTIF_TURNS_ACTORS_ENV, f"player:{token},outsider:{token}")
         monkeypatch.setenv("MOTIF_TURNS_MIGRATION_RUN_ID", f"test-{token}")
+        # The ``finally`` restores every head over rows that still carry a
+        # ``window_ticks``, which ``c7a5d92e1f38`` refuses without an allowlist.
+        monkeypatch.setenv(WINDOW_DROP_ACTORS_ENV, f"player:{token},outsider:{token}")
         alembic_runner.migrate_down_to(MOTIF_TURNS_PREDECESSOR)
         ids = _seed_pre_gap_turn_rows(alembic_engine, token)
         alembic_runner.migrate_up_to(MOTIF_TURNS_REVISION)
@@ -590,3 +614,256 @@ def test_the_motif_turns_migration_downgrades_back_to_milliseconds(
             alembic_runner.migrate_up_to(head)
         if ids:
             _delete_gap_turn_seeded(alembic_engine, ids)
+
+
+WINDOWED_PATTERNS: dict[str, tuple[str, dict[str, Any], int]] = {
+    "sequence": ("sequence", {"steps": [{"verb": "sneak"}, {"verb": "observe"}], "max_gap_turns": 6}, 4200),
+    "three_steps": (
+        "sequence",
+        {"steps": [{"verb": "dodge"}, {"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 2},
+        2800,
+    ),
+    "social": ("social", {"steps": [{"verb": "soothe"}, {"verb": "deceive"}], "same_target": True, "max_gap_turns": 9}, 6300),
+    "frequency": ("frequency", {"verb": "jump", "count": 3, "span_turns": 3}, 2100),
+    "context": (
+        "context",
+        {"verb": "intimidate", "where": {"field": "enemies_in_range", "op": "ge", "value": 3}},
+        700,
+    ),
+    "same_turn": ("sequence", {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 0}, 700),
+}
+"""Each stored kind, and the ``window_ticks`` the lossy downgrade derives back for it.
+
+That is the pattern's own turn reach at 700 ticks a turn, never below one
+turn's worth: a sequence or social gap times its steps less one, a frequency
+span, and a context pattern nothing.
+"""
+
+
+def _windowed_document(motif_id: str, kind: str, pattern: dict[str, Any], window_ticks: int | None) -> dict[str, Any]:
+    document: dict[str, Any] = {"id": motif_id, "kind": kind, "threshold": 4, "decay_half_life_s": 150}
+    if window_ticks is not None:
+        document["window_ticks"] = window_ticks
+    document["pattern"] = pattern
+    return document
+
+
+def _seed_windowed_rows(alembic_engine: Engine, token: str, *, outsider: bool = False) -> dict[str, str]:
+    """Mined motifs as ``b3f1e6d20a47`` left them: gaps in turns, and an authored ``window_ticks``.
+
+    ``bare`` already lacks the key, pinning that the pass skips a row with
+    nothing to strip. ``outsider`` is a pending row under a second actor, for
+    the fail-closed allowlist. The ``actor_event_window`` row is there to show
+    the pass never rewrites it.
+    """
+    names = [*WINDOWED_PATTERNS, "bare", *(["outsider"] if outsider else [])]
+    ids = {name: f"mined:{token}:{name}" for name in names}
+    with alembic_engine.begin() as connection:
+        for name in names:
+            kind, pattern, _ = WINDOWED_PATTERNS.get(name, WINDOWED_PATTERNS["sequence"])
+            window_ticks = None if name == "bare" else 8000
+            connection.execute(
+                sa.text(
+                    "INSERT INTO mined_motif (world, actor, motif_id, document, source_window, prompt_hash, status)"
+                    " VALUES ('w', :actor, :motif, CAST(:doc AS JSONB), '[]', 'hash', 'active')"
+                ),
+                {
+                    "actor": f"outsider:{token}" if name == "outsider" else f"player:{token}",
+                    "motif": ids[name],
+                    "doc": json.dumps(_windowed_document(ids[name], kind, pattern, window_ticks)),
+                },
+            )
+        ids["window"] = f"player:{token}"
+        connection.execute(
+            sa.text("INSERT INTO actor_event_window (actor, events) VALUES (:actor, CAST(:events AS JSONB))"),
+            {"actor": ids["window"], "events": json.dumps(_windowed_events())},
+        )
+    return ids
+
+
+def _windowed_events() -> list[dict[str, Any]]:
+    events = [_stored_event("e1", 0), _stored_event("e2", 700)]
+    return [{("t_ticks" if key == "t_ms" else key): value for key, value in event.items()} for event in events]
+
+
+class TestMotifWindowDrop:
+    """``c7a5d92e1f38``: a stored mined motif loses its authored ``window_ticks`` (#442).
+
+    Same arrangement as the migrations above: step back to the predecessor,
+    seed it, run exactly the revision under test, and in the ``finally`` delete
+    the seeded rows before restoring every head, so a test that leaves the
+    revision refusing does not strand the worker on the older schema.
+    """
+
+    @staticmethod
+    def _allow(monkeypatch: pytest.MonkeyPatch, token: str, *actors: str) -> None:
+        monkeypatch.setenv(WINDOW_DROP_ACTORS_ENV, ",".join(actors or (f"player:{token}",)))
+        monkeypatch.setenv(WINDOW_DROP_RUN_ID_ENV, f"test-{token}")
+
+    @staticmethod
+    def _restore(alembic_runner: MigrationContext, alembic_engine: Engine, ids: dict[str, str]) -> None:
+        if ids:
+            _delete_gap_turn_seeded(alembic_engine, ids)
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+    def test_upgrade_strips_the_window_and_nothing_else(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        ids: dict[str, str] = {}
+        try:
+            self._allow(monkeypatch, token)
+            monkeypatch.setenv(WINDOW_DROP_BATCH_SIZE_ENV, "2")
+            alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
+            ids = _seed_windowed_rows(alembic_engine, token)
+
+            with capture_logs(logging.getLogger(WINDOW_DROP_LOGGER), logging.INFO) as records:
+                alembic_runner.migrate_up_to(WINDOW_DROP_REVISION)
+
+            with alembic_engine.connect() as connection:
+                documents = {name: _mined_document(connection, ids[name]) for name in [*WINDOWED_PATTERNS, "bare"]}
+                window = _window_events(connection, ids["window"])
+
+            for name, (kind, pattern, _) in WINDOWED_PATTERNS.items():
+                assert documents[name] == _windowed_document(ids[name], kind, pattern, None), name
+            assert documents["bare"] == _windowed_document(ids["bare"], *WINDOWED_PATTERNS["sequence"][:2], None)
+            assert window == _windowed_events()
+
+            batches = [record for record in records if record.getMessage() == "motif_window_migration_batch"]
+            assert len(batches) == 3
+            assert [logged_number(batch, "converted") for batch in batches] == [2, 4, 6]
+            assert all(logged_text(batch, "migration_run_id") == f"test-{token}" for batch in batches)
+            assert all(batch.__dict__["dry_run"] is False for batch in batches)
+            assert logged_number(batches[0], "batch_size") == 2
+
+            summary = [record for record in records if record.getMessage() == "motif_window_migration_summary"]
+            assert len(summary) == 1
+            assert logged_text(summary[0], "migration_run_id") == f"test-{token}"
+            assert logged_text(summary[0], "direction") == "upgrade"
+            assert summary[0].__dict__["dry_run"] is False
+            assert logged_number(summary[0], "motifs_converted") == len(WINDOWED_PATTERNS)
+            assert logged_number(summary[0], "actors_allowlisted") == 1
+            assert logged_text(summary[0], "initiator") == "operator"
+        finally:
+            self._restore(alembic_runner, alembic_engine, ids)
+
+    def test_a_rerun_over_stripped_rows_changes_nothing(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Down and up again: the downgrade re-derives a window, the upgrade strips it to the same document."""
+        token = uuid4().hex[:8]
+        ids: dict[str, str] = {}
+        try:
+            self._allow(monkeypatch, token)
+            alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
+            ids = _seed_windowed_rows(alembic_engine, token)
+            alembic_runner.migrate_up_to(WINDOW_DROP_REVISION)
+            with alembic_engine.connect() as connection:
+                first = {name: _mined_document(connection, ids[name]) for name in WINDOWED_PATTERNS}
+
+            alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
+            alembic_runner.migrate_up_to(WINDOW_DROP_REVISION)
+
+            with alembic_engine.connect() as connection:
+                second = {name: _mined_document(connection, ids[name]) for name in WINDOWED_PATTERNS}
+            assert second == first
+        finally:
+            self._restore(alembic_runner, alembic_engine, ids)
+
+    def test_downgrade_derives_the_window_from_the_patterns_own_turns(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Lossy by design: the authored 8000 is gone, and a derived value takes its place."""
+        token = uuid4().hex[:8]
+        ids: dict[str, str] = {}
+        try:
+            self._allow(monkeypatch, token)
+            alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
+            ids = _seed_windowed_rows(alembic_engine, token)
+            alembic_runner.migrate_up_to(WINDOW_DROP_REVISION)
+
+            with capture_logs(logging.getLogger(WINDOW_DROP_LOGGER), logging.INFO) as records:
+                alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
+
+            with alembic_engine.connect() as connection:
+                documents = {name: _mined_document(connection, ids[name]) for name in WINDOWED_PATTERNS}
+                window = _window_events(connection, ids["window"])
+            for name, (kind, pattern, derived) in WINDOWED_PATTERNS.items():
+                assert documents[name] == _windowed_document(ids[name], kind, pattern, derived), name
+            assert window == _windowed_events()
+
+            summary = [record for record in records if record.getMessage() == "motif_window_migration_summary"]
+            assert len(summary) == 1
+            assert logged_text(summary[0], "direction") == "downgrade"
+            # Every stored row regains a window, the one that never had one included.
+            assert logged_number(summary[0], "motifs_converted") == len(WINDOWED_PATTERNS) + 1
+        finally:
+            self._restore(alembic_runner, alembic_engine, ids)
+
+    def test_a_pending_row_for_an_unlisted_actor_refuses_the_whole_pass(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        ids: dict[str, str] = {}
+        try:
+            self._allow(monkeypatch, token)
+            alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
+            ids = _seed_windowed_rows(alembic_engine, token, outsider=True)
+
+            with pytest.raises(RuntimeError, match=f"unlisted actors: outsider:{token}"):
+                alembic_runner.migrate_up_to(WINDOW_DROP_REVISION)
+
+            with alembic_engine.connect() as connection:
+                assert _mined_document(connection, ids["sequence"])["window_ticks"] == 8000
+                assert _mined_document(connection, ids["outsider"])["window_ticks"] == 8000
+            assert alembic_runner.current == WINDOW_DROP_PREDECESSOR
+        finally:
+            self._restore(alembic_runner, alembic_engine, ids)
+
+    def test_no_allowlist_refuses_while_any_row_is_pending(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        ids: dict[str, str] = {}
+        try:
+            monkeypatch.delenv(WINDOW_DROP_ACTORS_ENV, raising=False)
+            alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
+            ids = _seed_windowed_rows(alembic_engine, token)
+
+            with pytest.raises(RuntimeError, match=f"requires an explicit actor allowlist.*{WINDOW_DROP_ACTORS_ENV}"):
+                alembic_runner.migrate_up_to(WINDOW_DROP_REVISION)
+
+            with alembic_engine.connect() as connection:
+                assert _mined_document(connection, ids["sequence"])["window_ticks"] == 8000
+        finally:
+            self._restore(alembic_runner, alembic_engine, ids)
+
+    def test_a_dry_run_writes_nothing_and_stamps_no_revision(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        ids: dict[str, str] = {}
+        try:
+            self._allow(monkeypatch, token)
+            alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
+            ids = _seed_windowed_rows(alembic_engine, token)
+            monkeypatch.setenv(WINDOW_DROP_DRY_RUN_ENV, "true")
+
+            with (
+                capture_logs(logging.getLogger(WINDOW_DROP_LOGGER), logging.INFO) as records,
+                pytest.raises(RuntimeError, match="dry run complete; no Alembic revision was stamped"),
+            ):
+                alembic_runner.migrate_up_to(WINDOW_DROP_REVISION)
+
+            with alembic_engine.connect() as connection:
+                for name in WINDOWED_PATTERNS:
+                    assert _mined_document(connection, ids[name])["window_ticks"] == 8000, name
+            assert alembic_runner.current == WINDOW_DROP_PREDECESSOR
+            summary = [record for record in records if record.getMessage() == "motif_window_migration_summary"]
+            assert len(summary) == 1
+            assert summary[0].__dict__["dry_run"] is True
+            assert logged_number(summary[0], "motifs_converted") == len(WINDOWED_PATTERNS)
+        finally:
+            monkeypatch.delenv(WINDOW_DROP_DRY_RUN_ENV, raising=False)
+            self._restore(alembic_runner, alembic_engine, ids)

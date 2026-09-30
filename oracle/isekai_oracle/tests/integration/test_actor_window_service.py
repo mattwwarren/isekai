@@ -4,8 +4,9 @@
 nothing about the events still sitting in the engine's window. A restart
 between a dodge and its strike therefore lost the dodge, and the strike alone
 could not match backwards. This suite covers the table that closes that gap:
-one row per actor holding the events inside the largest ``window_ms`` any
-shipped motif declares.
+one row per actor holding the events inside the largest window in turns any
+loaded motif derives, each body's events counted back from that body's own
+newest turn (#442).
 
 Tests drive the service through ``MotifEngine.ingest_batch`` rather than
 calling ``write_through`` directly, because ``write_through`` no longer commits
@@ -34,7 +35,7 @@ from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import actor_window_service, motif_tracker_service
 from isekai_oracle.tests.helpers.db_barriers import StatementGate
-from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.events import make_ctx, make_event, make_turn_event
 from isekai_oracle.tests.integration.conftest import ForUpdateCounter
 
 DODGE_STRIKE = "dodge_then_strike"
@@ -45,9 +46,9 @@ DODGE_STRIKE_THRESHOLD = 12.0
 NEARLY_CROSSED = 11.5
 GAP_MS = 300
 
-# Every shipped motif's window fits inside ``deceive_after_soothe``'s 12s, so an
-# event this far past the newest one is outside all of them.
-BEYOND_EVERY_WINDOW_MS = 20_000
+# Every shipped motif's derived window fits inside ``deceive_after_soothe``'s
+# nine turns (#442), so an event one turn further back is outside all of them.
+WIDEST_WINDOW_TURNS = 9
 
 
 def _dodge_strike_motifs() -> list[CompiledMotif]:
@@ -55,9 +56,19 @@ def _dodge_strike_motifs() -> list[CompiledMotif]:
     return [compiled for compiled in load_shipped_motifs() if compiled.motif.id == DODGE_STRIKE]
 
 
-def _crouch(actor: str, t_ticks: int) -> Event:
+def _crouch(actor: str, t_ticks: int, actor_turn: int = 0, **overrides: object) -> Event:
     """A verb no shipped motif matches, so only the window table is touched."""
-    return make_event(actor=actor, verb=Verb.CROUCH, t_ticks=t_ticks)
+    return make_event(actor=actor, verb=Verb.CROUCH, t_ticks=t_ticks, actor_turn=actor_turn, **overrides)
+
+
+def _unstamped_crouch(actor: str, t_ticks: int) -> Event:
+    """A crouch written before ``actor_turn`` existed: unknown history (D-WALL)."""
+    event = _crouch(actor, t_ticks)
+    return Event.model_validate(event.model_dump(mode="json", exclude={"actor_turn"}))
+
+
+def _turn_crouch(actor: str, turn: int, **overrides: object) -> Event:
+    return make_turn_event(turn, actor=actor, verb=Verb.CROUCH, **overrides)
 
 
 def _intimidate(actor: str, t_ticks: int) -> Event:
@@ -170,13 +181,13 @@ class TestOneWritePerActorPerBatch:
 
 class TestTrimOnWrite:
     @pytest.mark.asyncio
-    async def test_events_older_than_the_largest_window_ms_are_dropped_on_write(
+    async def test_events_older_than_the_largest_window_in_turns_are_dropped_on_write(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         """The row is a bounded window, not an event log; nothing outside every motif survives."""
         actor = actor_factory()
         engine = MotifEngine(load_shipped_motifs())
-        stale, fresh = _crouch(actor, 0), _crouch(actor, BEYOND_EVERY_WINDOW_MS)
+        stale, fresh = _turn_crouch(actor, 0), _turn_crouch(actor, WIDEST_WINDOW_TURNS + 1)
 
         await engine.ingest_batch(session, [stale])
         await engine.ingest_batch(session, [fresh])
@@ -184,6 +195,75 @@ class TestTrimOnWrite:
         row = await _window_row(session, actor)
         assert row is not None
         assert [doc["id"] for doc in row.events] == [fresh.id]
+
+    @pytest.mark.asyncio
+    async def test_an_event_exactly_the_largest_window_back_is_kept_on_write(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        engine = MotifEngine(load_shipped_motifs())
+        oldest, newest = _turn_crouch(actor, 0), _turn_crouch(actor, WIDEST_WINDOW_TURNS)
+
+        await engine.ingest_batch(session, [oldest])
+        await engine.ingest_batch(session, [newest])
+
+        row = await _window_row(session, actor)
+        assert row is not None
+        assert [doc["id"] for doc in row.events] == [oldest.id, newest.id]
+
+    @pytest.mark.asyncio
+    async def test_events_far_apart_on_the_clock_but_one_turn_apart_are_both_kept(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """A slow body's turn can be any number of ticks; the window counts the turn."""
+        actor = actor_factory()
+        engine = MotifEngine(load_shipped_motifs())
+        earlier, later = _crouch(actor, 0, actor_turn=0), _crouch(actor, 1_000_000, actor_turn=1)
+
+        await engine.ingest_batch(session, [earlier])
+        await engine.ingest_batch(session, [later])
+
+        row = await _window_row(session, actor)
+        assert row is not None
+        assert [doc["id"] for doc in row.events] == [earlier.id, later.id]
+
+    @pytest.mark.asyncio
+    async def test_an_unstamped_event_is_kept_until_its_body_logs_a_stamped_one(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Unknown history no matcher can use (D-WALL): kept while it is all there is, then dropped."""
+        actor = actor_factory()
+        engine = MotifEngine(load_shipped_motifs())
+        legacy = [_unstamped_crouch(actor, 0), _unstamped_crouch(actor, 100)]
+        stamped = _crouch(actor, 200, actor_turn=0)
+
+        await engine.ingest_batch(session, legacy)
+        row = await _window_row(session, actor)
+        assert row is not None
+        assert [doc["id"] for doc in row.events] == [event.id for event in legacy]
+
+        await engine.ingest_batch(session, [stamped])
+        await session.refresh(row)
+        assert [doc["id"] for doc in row.events] == [stamped.id]
+
+    @pytest.mark.asyncio
+    async def test_a_watched_bodys_events_are_trimmed_against_that_bodys_own_turns(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """An observer's row holds another body's events (D-NPC); each body's turns count separately."""
+        watcher, actor = actor_factory(), actor_factory()
+        engine = MotifEngine(load_shipped_motifs())
+        own = _crouch(watcher, 0, actor_turn=0)
+        watched = [
+            _turn_crouch(actor, turn, t_ticks=100 + turn, observers=[watcher])
+            for turn in (0, WIDEST_WINDOW_TURNS // 2, WIDEST_WINDOW_TURNS + 1)
+        ]
+
+        await engine.ingest_batch(session, [own, *watched])
+
+        row = await _window_row(session, watcher)
+        assert row is not None
+        assert [doc["id"] for doc in row.events] == [own.id, watched[1].id, watched[2].id]
 
 
 class TestLoadAll:
@@ -205,7 +285,7 @@ class TestLoadAll:
 
     @pytest.mark.asyncio
     async def test_write_through_with_no_windows_is_a_no_op(self, session: AsyncSession) -> None:
-        await actor_window_service.write_through(session, {}, max_window_ms=0)
+        await actor_window_service.write_through(session, {}, max_window_turns=0)
 
         assert await _row_count(session) == 0
 

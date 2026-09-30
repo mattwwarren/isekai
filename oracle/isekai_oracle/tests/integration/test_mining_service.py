@@ -52,7 +52,6 @@ WORLD = "mining-world"
 NOVEL_DOC: dict[str, Any] = {
     "id": "mined:sprint_then_jump",
     "kind": "sequence",
-    "window_ticks": 2500,
     "threshold": 4,
     "decay_half_life_s": 150,
     "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump"}], "max_gap_turns": 1},
@@ -61,7 +60,6 @@ NOVEL_DOC: dict[str, Any] = {
 SHIPPED_PATTERN_DOC: dict[str, Any] = {
     "id": "mined:rolling_punish",
     "kind": "sequence",
-    "window_ticks": 2000,
     "threshold": 12,
     "decay_half_life_s": 120,
     "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 1},
@@ -464,12 +462,13 @@ class TestRejection:
         assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
 
     @pytest.mark.asyncio
-    async def test_a_window_over_the_mined_cap_is_dropped(
+    async def test_a_candidate_carrying_an_authored_window_is_dropped(
         self, session: AsyncSession, serve_motif: Callable[..., StubClient]
     ) -> None:
-        """A mined ``window_ticks`` folds into the engine-wide max for every actor -- see
-        ``MAX_MINED_WINDOW_MS``. Never reaches ``add_motifs``."""
-        serve_motif(json.dumps({**NOVEL_DOC, "window_ticks": mining_service.MAX_MINED_WINDOW_MS + 1}))
+        """A motif has no authored window any more (#442): the window is derived from the pattern's
+        own turn counts, so a model reply that still names one fails the grammar. Never reaches
+        ``add_motifs``."""
+        serve_motif(json.dumps({**NOVEL_DOC, "window_ticks": 2000}))
         owner = actor()
 
         job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
@@ -499,7 +498,6 @@ class TestRejection:
         frequency_doc = {
             "id": "mined:sprint_burst",
             "kind": "frequency",
-            "window_ticks": NOVEL_DOC["window_ticks"],
             "threshold": NOVEL_DOC["threshold"],
             "decay_half_life_s": NOVEL_DOC["decay_half_life_s"],
             "pattern": {"verb": "sprint", "count": 3, "span_turns": mining_service.MAX_MINED_GAP_TURNS + 1},

@@ -1,7 +1,6 @@
 {
   "id": "motif:dodge-under-quarter-hp",
   "kind": "context",
-  "window_ticks": 10000,
   "threshold": 5,
   "decay_half_life_s": 900,
   "pattern": {

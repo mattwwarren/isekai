@@ -12,7 +12,6 @@ from isekai_oracle.motifs import MotifCompileError, compile_motif
 SEQUENCE_DOC: dict[str, Any] = {
     "id": "dodge_then_strike",
     "kind": "sequence",
-    "window_ticks": 2000,
     "threshold": 12,
     "decay_half_life_s": 120,
     "pattern": {"steps": [{"verb": "dodge"}, {"verb": "strike", "outcome": "success"}], "max_gap_turns": 1},
@@ -21,7 +20,6 @@ SEQUENCE_DOC: dict[str, Any] = {
 CONTEXT_DOC: dict[str, Any] = {
     "id": "dodge_low_hp",
     "kind": "context",
-    "window_ticks": 1000,
     "threshold": 8,
     "decay_half_life_s": 180,
     "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
@@ -30,7 +28,6 @@ CONTEXT_DOC: dict[str, Any] = {
 FREQUENCY_DOC: dict[str, Any] = {
     "id": "dodge_burst",
     "kind": "frequency",
-    "window_ticks": 2000,
     "threshold": 10,
     "decay_half_life_s": 90,
     "pattern": {"verb": "dodge", "count": 3, "span_turns": 3},
@@ -39,7 +36,6 @@ FREQUENCY_DOC: dict[str, Any] = {
 SOCIAL_DOC: dict[str, Any] = {
     "id": "observe_then_persuade",
     "kind": "social",
-    "window_ticks": 8000,
     "threshold": 6,
     "decay_half_life_s": 240,
     "pattern": {"steps": [{"verb": "observe"}, {"verb": "persuade"}], "same_target": True, "max_gap_turns": 6},

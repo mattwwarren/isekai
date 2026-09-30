@@ -24,8 +24,14 @@ from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
 
 MINED_ID = str(MINED_DOC["id"])
 
-WIDE_DOC: dict[str, Any] = {**MINED_DOC, "id": "mined_wide", "window_ticks": 999_999}
-NARROW_DOC: dict[str, Any] = {**MINED_DOC, "id": "mined_narrow", "window_ticks": 1}
+WIDE_GAP_TURNS = 40
+"""Far past every shipped motif's derived window (the widest is nine turns)."""
+WIDE_DOC: dict[str, Any] = {
+    **MINED_DOC,
+    "id": "mined_wide",
+    "pattern": {**MINED_DOC["pattern"], "max_gap_turns": WIDE_GAP_TURNS},
+}
+NARROW_DOC: dict[str, Any] = {**MINED_DOC, "id": "mined_narrow", "pattern": {**MINED_DOC["pattern"], "max_gap_turns": 0}}
 
 
 def _engine() -> MotifEngine:
@@ -83,15 +89,16 @@ class TestAddMotifs:
 
         engine.add_motifs([compile_motif(WIDE_DOC)])
 
-        assert engine.max_window_ms == WIDE_DOC["window_ticks"]
+        # Two steps, so the derived window is one gap (#442).
+        assert engine.max_window_turns == WIDE_GAP_TURNS
 
     def test_a_narrower_motif_does_not_shrink_it(self) -> None:
         engine = _engine()
-        before = engine.max_window_ms
+        before = engine.max_window_turns
 
         engine.add_motifs([compile_motif(NARROW_DOC)])
 
-        assert engine.max_window_ms == before
+        assert engine.max_window_turns == before
 
 
 class TestFiringAfterwards:
