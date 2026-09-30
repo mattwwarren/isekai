@@ -27,6 +27,8 @@ from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 
 LOOP_FIXTURE_SUFFIX = "-recorded-loop-fixture"
+RECORDED_LOOP_FIXTURE_SPAWN_RESOURCE_TYPE = "recorded_loop_fixture_spawn"
+RECORDED_LOOP_FIXTURE_INITIATOR = "scripts/loop-test.sh"
 
 
 def fixture_world(world: str) -> str:
@@ -105,7 +107,7 @@ async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
                 ActivityLog(
                     id=uuid4(),
                     action=ActivityAction.UPDATE,
-                    resource_type="recorded_loop_fixture_spawn",
+                    resource_type=RECORDED_LOOP_FIXTURE_SPAWN_RESOURCE_TYPE,
                     resource_id=record.id,
                     details={
                         "world": record.world,
@@ -115,7 +117,7 @@ async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
                         "spawn": selected_spawn,
                         "before_hp_max": before_hp,
                         "after_hp_max": hp_max,
-                        "initiator": "scripts/loop-test.sh",
+                        "initiator": RECORDED_LOOP_FIXTURE_INITIATOR,
                         "timestamp": datetime.now(UTC).isoformat(),
                         "reason": "make the first hostile durable for the recorded loop",
                     },

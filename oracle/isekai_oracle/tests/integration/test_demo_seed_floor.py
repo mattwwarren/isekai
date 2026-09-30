@@ -17,6 +17,7 @@ from sqlmodel import col, select
 from isekai_oracle.contract.common import ActorKind
 from isekai_oracle.core.config import settings
 from isekai_oracle.demo import seed_floor
+from isekai_oracle.demo.seed_floor import RECORDED_LOOP_FIXTURE_INITIATOR, RECORDED_LOOP_FIXTURE_SPAWN_RESOURCE_TYPE
 from isekai_oracle.floors.service import read_floor
 from isekai_oracle.models.activity_log import ActivityLog
 
@@ -96,7 +97,7 @@ async def test_it_makes_the_stored_floors_hostiles_durable_and_leaves_the_rest(s
     audit = (
         await session.execute(
             select(ActivityLog).where(
-                col(ActivityLog.resource_type) == "recorded_loop_fixture_spawn",
+                col(ActivityLog.resource_type) == RECORDED_LOOP_FIXTURE_SPAWN_RESOURCE_TYPE,
             )
         )
     ).scalar_one()
@@ -108,7 +109,7 @@ async def test_it_makes_the_stored_floors_hostiles_durable_and_leaves_the_rest(s
     )
     assert audit.details["before_hp_max"] == original_hostile_hp[0]
     assert audit.details["after_hp_max"] == 1000
-    assert audit.details["initiator"] == "scripts/loop-test.sh"
+    assert audit.details["initiator"] == RECORDED_LOOP_FIXTURE_INITIATOR
     assert audit.details["reason"]
     assert audit.details["timestamp"]
 
