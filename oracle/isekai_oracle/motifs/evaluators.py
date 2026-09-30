@@ -1,7 +1,7 @@
 """Decide whether a motif's pattern matches, ending at the newest event in a window.
 
-Every evaluator takes a window already trimmed to the motif's ``window_ticks`` with
-``window[-1]`` as the event just ingested, and returns the events that formed the
+Every evaluator takes a window already trimmed to the motif's own reach in turns
+(``window.window_turns``) with ``window[-1]`` as the event just ingested, and returns the events that formed the
 match. Matching is anchored on that newest event and walks backwards, so each
 step binds to the most recent qualifying occurrence: replaying the same stream
 can never credit two overlapping hits that share a step.
