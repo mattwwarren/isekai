@@ -161,7 +161,7 @@ static func _trigger_matches(actor: Actor, skill: Dictionary) -> bool:
 ## `EventSink` is one global ring, so the filter is where per-actor windowing
 ## happens: another body's events are passed over without ending the walk. The
 ## walk goes backwards from the ring's newest entry, anchors on this actor's
-## newest event, and stops at the first of this actor's events more than
+## maximum stamped turn, and stops at the first of this actor's events more than
 ## `window_turns` older than that or with no `actor_turn` — an unknown turn
 ## position that nothing older can be placed behind. The newest event is always
 ## kept, so a context motif's zero-turn window still holds it.
@@ -169,6 +169,11 @@ static func _window_for(actor_id: String, window_turns: int) -> Array:
 	var events: Array = EventSink.events()
 	var window: Array = []
 	var anchor := -1
+	for event: Dictionary in events:
+		if str(event.get(ContractVocabulary.EVENT_ACTOR_FIELD, "")) != actor_id:
+			continue
+		if MotifMatcher._has_turn(event):
+			anchor = maxi(anchor, MotifMatcher._turn(event))
 	for index in range(events.size() - 1, -1, -1):
 		var event: Dictionary = events[index]
 		if str(event.get(ContractVocabulary.EVENT_ACTOR_FIELD, "")) != actor_id:
@@ -178,7 +183,6 @@ static func _window_for(actor_id: String, window_turns: int) -> Array:
 			window.append(event)
 			if not stamped:
 				break
-			anchor = MotifMatcher._turn(event)
 			continue
 		if not stamped or anchor - MotifMatcher._turn(event) > window_turns:
 			break

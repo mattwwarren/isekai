@@ -690,6 +690,18 @@ func test_the_motif_window_leaves_out_other_actors_events() -> void:
 		assert_str(str(event[ContractVocabulary.EVENT_ACTOR_FIELD])).is_equal(_player.actor_id)
 
 
+func test_the_motif_window_anchors_on_the_maximum_actor_turn() -> void:
+	_submit(
+		[
+			TestSupport.paced_event(1.0, 5, "dodge", _player.actor_id),
+			TestSupport.paced_event(1.0, 9, "dodge", _player.actor_id),
+			TestSupport.paced_event(1.0, 7, "dodge", _player.actor_id),
+		]
+	)
+
+	assert_array(_turns_of(EffectInterpreter._window_for(_player.actor_id, 3))).is_equal([9, 7])
+
+
 ## A body's event with no `actor_turn` has no place in a turn count, and nothing
 ## older than it can be placed either, so it ends the walk.
 func test_an_unstamped_event_ends_the_motif_window() -> void:

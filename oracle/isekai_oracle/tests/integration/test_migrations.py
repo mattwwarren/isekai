@@ -636,12 +636,7 @@ WINDOWED_PATTERNS: dict[str, tuple[str, dict[str, Any], int]] = {
     ),
     "same_turn": ("sequence", {"steps": [{"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 0}, 700),
 }
-"""Each stored kind, and the ``window_ticks`` the lossy downgrade derives back for it.
-
-That is the pattern's own turn reach at 700 ticks a turn, never below one
-turn's worth: a sequence or social gap times its steps less one, a frequency
-span, and a context pattern nothing.
-"""
+"""Each stored kind used to verify exact migration before-images."""
 
 
 def _windowed_document(motif_id: str, kind: str, pattern: dict[str, Any], window_ticks: int | None) -> dict[str, Any]:
@@ -706,6 +701,10 @@ class TestMotifWindowDrop:
 
     @staticmethod
     def _restore(alembic_runner: MigrationContext, alembic_engine: Engine, ids: dict[str, str]) -> None:
+        # c7a5d92e1f38 keeps exact before-images until its downgrade.  Roll it
+        # back before deleting the seeded rows so its audit snapshots remain
+        # valid for the test cleanup path.
+        alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
         if ids:
             _delete_gap_turn_seeded(alembic_engine, ids)
         for head in alembic_runner.heads:
@@ -755,7 +754,7 @@ class TestMotifWindowDrop:
     def test_a_rerun_over_stripped_rows_changes_nothing(
         self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Down and up again: the downgrade re-derives a window, the upgrade strips it to the same document."""
+        """Down and up again: the downgrade restores the audited document exactly."""
         token = uuid4().hex[:8]
         ids: dict[str, str] = {}
         try:
@@ -775,10 +774,10 @@ class TestMotifWindowDrop:
         finally:
             self._restore(alembic_runner, alembic_engine, ids)
 
-    def test_downgrade_derives_the_window_from_the_patterns_own_turns(
+    def test_downgrade_restores_the_exact_authored_window_from_audit(
         self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Lossy by design: the authored 8000 is gone, and a derived value takes its place."""
+        """The durable before-images restore the authored value rather than deriving a replacement."""
         token = uuid4().hex[:8]
         ids: dict[str, str] = {}
         try:
@@ -793,15 +792,16 @@ class TestMotifWindowDrop:
             with alembic_engine.connect() as connection:
                 documents = {name: _mined_document(connection, ids[name]) for name in WINDOWED_PATTERNS}
                 window = _window_events(connection, ids["window"])
-            for name, (kind, pattern, derived) in WINDOWED_PATTERNS.items():
-                assert documents[name] == _windowed_document(ids[name], kind, pattern, derived), name
+            for name, (kind, pattern, _) in WINDOWED_PATTERNS.items():
+                assert documents[name] == _windowed_document(ids[name], kind, pattern, 8000), name
+            assert "window_ticks" not in documents.get("bare", {})
             assert window == _windowed_events()
 
             summary = [record for record in records if record.getMessage() == "motif_window_migration_summary"]
             assert len(summary) == 1
             assert logged_text(summary[0], "direction") == "downgrade"
-            # Every stored row regains a window, the one that never had one included.
-            assert logged_number(summary[0], "motifs_converted") == len(WINDOWED_PATTERNS) + 1
+            # Only rows changed by the upgrade have an audit before-image.
+            assert logged_number(summary[0], "motifs_converted") == len(WINDOWED_PATTERNS)
         finally:
             self._restore(alembic_runner, alembic_engine, ids)
 
