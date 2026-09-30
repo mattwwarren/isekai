@@ -172,14 +172,18 @@ func test_soothe_enters_follow_once_disposition_crosses_the_threshold() -> void:
 	_arena.turn_controller.current_tick = _PRIMED_TICK
 
 	var attempts := 0
+	var last_attempt_tick := _PRIMED_TICK
 	while _enemy.disposition < params.follow_disposition_threshold and attempts < 40:
 		_player.mana_component.reset()
 		_player.cooldowns.clear()
+		# Each out-of-fight soothe spends the body's turn on the clock (#443),
+		# so the break begins on the tick of the attempt that crossed.
+		last_attempt_tick = _arena.turn_controller.current_tick
 		_player.verb_controller.resolve("soothe", {"target": _enemy})
 		attempts += 1
 
 	assert_str(_enemy.will_break_state).is_equal("follow")
-	_assert_break_lasts(_EXPECTED_FOLLOW_DURATION_MS)
+	_assert_break_lasts(_EXPECTED_FOLLOW_DURATION_MS, last_attempt_tick)
 	(
 		assert_float(_enemy.will)
 		. override_failure_message("soothe never spends will, so following cannot have cost any")
@@ -336,10 +340,10 @@ func _prime_break(disposition: float) -> void:
 
 ## A break's duration is a count of clock ticks from the tick it began on
 ## (D-WALL), so it is exact: nothing moves the clock inside one resolve.
-func _assert_break_lasts(duration_ms: int) -> void:
+func _assert_break_lasts(duration_ms: int, started_at: int = _PRIMED_TICK) -> void:
 	assert_bool(_enemy.is_will_broken()).is_true()
 	(
-		assert_int(_enemy.will_break_until_ms - _PRIMED_TICK)
+		assert_int(_enemy.will_break_until_ms - started_at)
 		. override_failure_message("the break should run for %d ticks" % duration_ms)
 		. is_equal(duration_ms)
 	)

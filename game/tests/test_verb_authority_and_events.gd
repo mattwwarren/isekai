@@ -331,7 +331,9 @@ func test_the_verb_history_is_three_slots_most_recent_first() -> void:
 ## clock moved between two resolutions — never wall time, which a headless run
 ## can spend in any amount between the same two decisions.
 func test_ms_since_last_verb_measures_the_gap() -> void:
-	_player.verb_controller.resolve("jump", {})
+	# Stances spend no turn, so nothing but the injected ticks moves the clock
+	# between the two resolutions (a `jump` would add its own interval, #443).
+	_player.verb_controller.resolve("sneak", {})
 	_arena.turn_controller.current_tick += 3 * TimelineClock.BASE_INTERVAL_TICKS
 	var event: Dictionary = _player.verb_controller.resolve("crouch", {})
 	(
@@ -450,14 +452,19 @@ func test_a_step_and_a_verb_are_each_one_turn_and_never_double_count() -> void:
 	_move_enemies_out_of_reach()
 	var turns := _arena.turn_controller
 	var interval := TimelineClock.interval(_player)
+	# The first step depenetrates the fixture body off its spawn, a jump longer
+	# than a board step that `_count_turn_distance` reads as a warp and skips.
+	# Take it before the baseline so every counted step below is a clean one.
+	turns.request_player_move_step(_player, Vector2.DOWN)
+	var turns_before := _player.turns_taken
 	var tick_before := turns.current_tick
 
-	assert_bool(turns.request_player_move_step(_player, Vector2.RIGHT)).is_true()
+	assert_bool(turns.request_player_move_step(_player, Vector2.DOWN)).is_true()
 	_player.verb_controller.resolve("observe", {})
-	assert_bool(turns.request_player_move_step(_player, Vector2.RIGHT)).is_true()
+	assert_bool(turns.request_player_move_step(_player, Vector2.DOWN)).is_true()
 
-	assert_int(_player.turns_taken).is_equal(3)
-	assert_int(turns.current_tick).is_equal(tick_before + 2 * interval)
+	assert_int(_player.turns_taken).is_equal(turns_before + 3)
+	assert_int(turns.current_tick).is_equal(tick_before + 3 * interval)
 
 
 func test_an_in_fight_verb_still_advances_turns_taken_exactly_once() -> void:
