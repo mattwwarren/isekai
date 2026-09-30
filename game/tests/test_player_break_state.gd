@@ -614,6 +614,253 @@ func test_a_fled_players_turn_passes_when_its_flee_target_dies_mid_break() -> vo
 	assert_bool(turns.is_player_turn(other)).is_true()
 
 
+## D-AUTH: `_leave_break_state` and `_on_break_entered` run on the authority
+## only, so a remote client's held-key latch has to be cleared by the break
+## arriving through replication instead.
+func test_a_remote_clients_held_turn_move_latch_clears_when_a_break_arrives_by_replication() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
+	assert_object(client_remote).is_not_null()
+	if client_remote == null:
+		net.teardown()
+		return
+	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
+	net.server_arena._floor_loaded = true
+	net.client_arena._floor_loaded = true
+	client_remote.set_physics_process(false)
+	client_remote._turn_move_held = true
+
+	# YIELD, not FLEE or FOLLOW: those re-set the latch in the same tick.
+	_seed_break(server_remote, SocialParams.YIELD_STATE, null)
+	await net.pump_until(
+		func() -> bool: return client_remote.will_break_state == SocialParams.YIELD_STATE
+	)
+	client_remote._physics_process(_DT)
+
+	(
+		assert_bool(client_remote._turn_move_held)
+		. override_failure_message("a break arriving by replication left the move latch held")
+		. is_false()
+	)
+	net.teardown()
+
+
+func test_a_remote_clients_first_post_break_step_is_not_eaten_by_a_stale_latch() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
+	assert_object(client_remote).is_not_null()
+	if client_remote == null:
+		net.teardown()
+		return
+	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
+	net.server_arena._floor_loaded = true
+	net.client_arena._floor_loaded = true
+	client_remote.set_physics_process(false)
+	_seed_break(server_remote, SocialParams.YIELD_STATE, null)
+	await net.pump_until(
+		func() -> bool: return client_remote.will_break_state == SocialParams.YIELD_STATE
+	)
+	client_remote._physics_process(_DT)
+	client_remote._turn_move_held = true
+	_expire_break(server_remote)
+	await net.pump_until(func() -> bool: return client_remote.will_break_state.is_empty())
+
+	Input.action_press("move_right")
+	var start := client_remote.global_position
+	client_remote._physics_process(_DT)
+
+	(
+		assert_float(client_remote.global_position.x - start.x)
+		. override_failure_message("a stale latch ate the first step after the break")
+		. is_equal_approx(PlayerActor.TURN_MOVE_STEP_PX, _POSITION_EPSILON)
+	)
+	net.teardown()
+
+
+## The authority rewrites the deadline on a re-break into the state already
+## held, so the state string alone would never show the transition.
+func test_a_re_break_into_the_same_state_resets_the_remote_latch() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
+	assert_object(client_remote).is_not_null()
+	if client_remote == null:
+		net.teardown()
+		return
+	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
+	net.server_arena._floor_loaded = true
+	net.client_arena._floor_loaded = true
+	client_remote.set_physics_process(false)
+	_seed_break(server_remote, SocialParams.YIELD_STATE, null)
+	await net.pump_until(
+		func() -> bool: return client_remote.will_break_state == SocialParams.YIELD_STATE
+	)
+	client_remote._physics_process(_DT)
+	client_remote._turn_move_held = true
+
+	server_remote.will_break_until_ms += 1000
+	await net.pump_until(
+		func() -> bool:
+			return client_remote.will_break_until_ms == server_remote.will_break_until_ms
+	)
+	client_remote._physics_process(_DT)
+
+	(
+		assert_bool(client_remote._turn_move_held)
+		. override_failure_message("a same-state re-break left the move latch held")
+		. is_false()
+	)
+	net.teardown()
+
+
+## D-AUTH keeps the server as the gate; this only saves the network. A remote
+## client cannot read its own cooldown or the turn phase, so it asks once per
+## beat (`beat_playback_started`) rather than once per physics frame. The server
+## controller stays disabled: a refused swing is itself a spent decision, and an
+## enabled one would fire a beat per refusal and measure round-trip cadence.
+func test_a_remote_betrayer_in_reach_sends_at_most_one_strike_request_per_beat() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
+	assert_object(client_remote).is_not_null()
+	if client_remote == null:
+		net.teardown()
+		return
+	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
+	var server_host := net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
+	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(1) != null)
+	net.server_arena._floor_loaded = true
+	net.client_arena._floor_loaded = true
+	net.client_arena.turn_controller.enabled = true
+	client_remote.set_physics_process(false)
+	server_host.set_physics_process(false)
+	server_host.global_position = _REMOTE_AT + _ENEMY_OFFSET
+	client_remote.position = _REMOTE_AT
+	await net.pump_until(
+		func() -> bool:
+			return (
+				server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
+				and net.client_arena.actor_for_peer(1).global_position.distance_to(
+					server_host.global_position
+				)
+				< _POSITION_EPSILON
+			)
+	)
+	server_remote.cooldowns["strike"] = 1000
+	_seed_break(server_remote, SocialParams.BETRAY_STATE, server_host)
+	await net.pump_until(
+		func() -> bool:
+			return (
+				client_remote.will_break_state == SocialParams.BETRAY_STATE
+				and client_remote.attention_id == server_host.actor_id
+			)
+	)
+	EventSink.clear()
+
+	await _tick_client_with_pumps(net, client_remote, 30)
+	var first := _events_by(server_remote.actor_id, "strike", server_host.actor_id)
+	(
+		assert_int(first.size())
+		. override_failure_message("expected exactly one strike request before the first beat")
+		. is_equal(1)
+	)
+	if not first.is_empty():
+		assert_str(String(first[0]["outcome"])).is_equal("fail")
+
+	net.server_arena.turn_controller._broadcast_beat_playback.rpc(0, 1)
+	await net.pump_until(func() -> bool: return not client_remote._betray_request_latched)
+	await _tick_client_with_pumps(net, client_remote, 30)
+
+	(
+		assert_int(_events_by(server_remote.actor_id, "strike", server_host.actor_id).size())
+		. override_failure_message("expected exactly one more strike request after the beat")
+		. is_equal(2)
+	)
+	net.teardown()
+
+
+func test_a_beat_re_arms_the_remote_betrayal_latch() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
+	assert_object(client_remote).is_not_null()
+	if client_remote == null:
+		net.teardown()
+		return
+	net.server_arena._floor_loaded = true
+	net.client_arena._floor_loaded = true
+	net.client_arena.turn_controller.enabled = true
+	client_remote.set_physics_process(false)
+	client_remote._betray_request_latched = true
+	# One tick connects the beat signal, the same way the game does.
+	client_remote._physics_process(_DT)
+	client_remote._betray_request_latched = true
+
+	net.client_arena.turn_controller.beat_playback_started.emit(0, 1)
+
+	(
+		assert_bool(client_remote._betray_request_latched)
+		. override_failure_message("a beat did not re-arm the betrayal request latch")
+		. is_false()
+	)
+	net.teardown()
+
+
+## R1: the latch is only for a controller that produces beats. A disabled one
+## never emits `beat_playback_started`, so latching would silence the betrayer.
+func test_a_remote_betrayer_with_the_turn_controller_disabled_keeps_the_local_cooldown_read() -> void:
+	var net := TestSupport.NetLoopback.new(get_tree())
+	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
+	assert_object(client_remote).is_not_null()
+	if client_remote == null:
+		net.teardown()
+		return
+	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
+	var server_host := net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
+	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(1) != null)
+	net.server_arena._floor_loaded = true
+	net.client_arena._floor_loaded = true
+	client_remote.set_physics_process(false)
+	server_host.set_physics_process(false)
+	server_host.global_position = _REMOTE_AT + _ENEMY_OFFSET
+	client_remote.position = _REMOTE_AT
+	await net.pump_until(
+		func() -> bool:
+			return (
+				server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
+				and net.client_arena.actor_for_peer(1).global_position.distance_to(
+					server_host.global_position
+				)
+				< _POSITION_EPSILON
+			)
+	)
+	_seed_break(server_remote, SocialParams.BETRAY_STATE, server_host)
+	await net.pump_until(
+		func() -> bool:
+			return (
+				client_remote.will_break_state == SocialParams.BETRAY_STATE
+				and client_remote.attention_id == server_host.actor_id
+			)
+	)
+
+	client_remote._physics_process(_DT)
+
+	(
+		assert_bool(client_remote._betray_request_latched)
+		. override_failure_message("a disabled turn controller took the beat latch")
+		. is_false()
+	)
+	net.teardown()
+
+
+## `frames` client ticks with the loopback pumped between each, so a request the
+## client sends has time to reach the server before the next tick.
+func _tick_client_with_pumps(
+	net: TestSupport.NetLoopback, client_body: PlayerActor, frames: int
+) -> void:
+	for _frame: int in frames:
+		client_body._physics_process(_DT)
+		await get_tree().process_frame
+	await net.pump_until(func() -> bool: return true)
+
+
 ## Real physics frames, for a case where a body has to actually walk:
 ## `move_and_slide` called outside one steps by the *process* delta, which a
 ## headless run keeps nowhere near the physics tick's fixed 1/60s.
