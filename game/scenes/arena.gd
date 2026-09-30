@@ -153,6 +153,21 @@ func on_turn_consumed(deciding_body: Actor = null) -> void:
 		turn_controller.advance_out_of_fight(deciding_body)
 
 
+## D-CLOCK, #443: out of a fight a verb decision is the body's own turn, spent
+## on the run clock exactly as an out-of-fight step spends it. Without it
+## `actor_turn` never moves between verbs and a motif's `max_gap_turns` cannot
+## tell adjacent decisions from distant ones. With the turn controller off the
+## decision is still one turn and `turn_index` still counts it. With it on, the
+## body advances without `on_turn_consumed`: that also bumps `turn_index`, which
+## a cooldown-less verb could then spin at RPC frequency (see
+## `test_downed_state`).
+func on_out_of_fight_verb(deciding_body: Actor) -> void:
+	if not turn_controller.enabled:
+		on_turn_consumed(deciding_body)
+	elif is_multiplayer_authority():
+		turn_controller.advance_out_of_fight(deciding_body)
+
+
 ## "Every hostile dead or non-hostile" (D-SOCIAL) — which is what makes the
 ## thirteen verbs beatable without a strike: a square talked round stops
 ## counting just as surely as one killed. Public and delta-free so a suite can
