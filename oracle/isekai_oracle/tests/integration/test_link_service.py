@@ -128,8 +128,8 @@ def _sequence_run(actor: str) -> list[Event]:
     gap: dodge_then_strike's max_gap_turns=1 matches every pair, crossing threshold=12 with margin.
 
     The dodges alone (1500 ticks, two turns apart) also sit close enough together to spuriously
-    cross ``dodge_burst`` (span_turns=3, count=3, a window of three own turns) under the bug once the replay split below
-    reorders them -- the same window-ordering defect, visible through a second motif sharing the
+    cross ``dodge_burst`` (span_turns=3, count=3, a window of three own turns) under the bug once the
+    replay split below reorders them -- the same window-ordering defect, visible through a second motif sharing the
     reorder_engine. Hand-verified empirically (splitting at event 28 of 40): the buggy engine
     reports both a ``dodge_then_strike`` crossing and a spurious extra ``dodge_burst`` crossing on
     the reordered delivery, while an in-order stream reports only the legitimate

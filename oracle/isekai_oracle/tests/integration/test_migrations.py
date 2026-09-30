@@ -623,7 +623,11 @@ WINDOWED_PATTERNS: dict[str, tuple[str, dict[str, Any], int]] = {
         {"steps": [{"verb": "dodge"}, {"verb": "dodge"}, {"verb": "strike"}], "max_gap_turns": 2},
         2800,
     ),
-    "social": ("social", {"steps": [{"verb": "soothe"}, {"verb": "deceive"}], "same_target": True, "max_gap_turns": 9}, 6300),
+    "social": (
+        "social",
+        {"steps": [{"verb": "soothe"}, {"verb": "deceive"}], "same_target": True, "max_gap_turns": 9},
+        6300,
+    ),
     "frequency": ("frequency", {"verb": "jump", "count": 3, "span_turns": 3}, 2100),
     "context": (
         "context",

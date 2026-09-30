@@ -15,7 +15,6 @@ from isekai_oracle.contract.common import MotifKind, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.motif import (
     ContextMotif,
-    ContextPattern,
     FrequencyMotif,
     FrequencyPattern,
     SequenceMotif,
@@ -77,12 +76,14 @@ def _frequency(span: int) -> FrequencyMotif:
 
 
 def _context() -> ContextMotif:
-    return ContextMotif(
-        id="ctx",
-        kind=MotifKind.CONTEXT,
-        threshold=1,
-        decay_half_life_s=60,
-        pattern=ContextPattern(verb=Verb.DODGE, where={"field": "hp_pct", "op": "lt", "value": 25}),
+    return ContextMotif.model_validate(
+        {
+            "id": "ctx",
+            "kind": MotifKind.CONTEXT,
+            "threshold": 1,
+            "decay_half_life_s": 60,
+            "pattern": {"verb": Verb.DODGE, "where": {"field": "hp_pct", "op": "lt", "value": 25}},
+        }
     )
 
 

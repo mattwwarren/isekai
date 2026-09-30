@@ -31,7 +31,11 @@ WIDE_DOC: dict[str, Any] = {
     "id": "mined_wide",
     "pattern": {**MINED_DOC["pattern"], "max_gap_turns": WIDE_GAP_TURNS},
 }
-NARROW_DOC: dict[str, Any] = {**MINED_DOC, "id": "mined_narrow", "pattern": {**MINED_DOC["pattern"], "max_gap_turns": 0}}
+NARROW_DOC: dict[str, Any] = {
+    **MINED_DOC,
+    "id": "mined_narrow",
+    "pattern": {**MINED_DOC["pattern"], "max_gap_turns": 0},
+}
 
 
 def _engine() -> MotifEngine:

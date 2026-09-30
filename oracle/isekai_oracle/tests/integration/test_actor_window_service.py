@@ -35,7 +35,7 @@ from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import actor_window_service, motif_tracker_service
 from isekai_oracle.tests.helpers.db_barriers import StatementGate
-from isekai_oracle.tests.helpers.events import make_ctx, make_event, make_turn_event
+from isekai_oracle.tests.helpers.events import interval_ticks, make_ctx, make_event
 from isekai_oracle.tests.integration.conftest import ForUpdateCounter
 
 DODGE_STRIKE = "dodge_then_strike"
@@ -68,7 +68,9 @@ def _unstamped_crouch(actor: str, t_ticks: int) -> Event:
 
 
 def _turn_crouch(actor: str, turn: int, **overrides: object) -> Event:
-    return make_turn_event(turn, actor=actor, verb=Verb.CROUCH, **overrides)
+    """A crouch on the body's own ``turn``, stamped where that turn falls at speed 1.0 unless overridden."""
+    stamp = {"actor": actor, "verb": Verb.CROUCH, "actor_turn": turn, "t_ticks": turn * interval_ticks(1.0)}
+    return make_event(**{**stamp, **overrides})
 
 
 def _intimidate(actor: str, t_ticks: int) -> Event:
