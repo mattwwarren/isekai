@@ -264,8 +264,8 @@ def onset_chance(exhaustion: float, checkpoint: float) -> float:
 
 def initial_state(arena: stats.Arena) -> RoundState:
     return RoundState(
-        player_hp=arena.stats["resource.hp.max"],
-        mana=arena.stats["resource.mana.max"],
+        player_hp=arena.stats[stats.HP_MAX],
+        mana=arena.stats[stats.MANA_MAX],
         enemy_hp=stats.ENEMY_POOL,
         enemy_will=stats.ENEMY_POOL,
         social_uses=0,
@@ -285,7 +285,7 @@ def resolve_round(
         after = replace(state, backlash_rounds=state.backlash_rounds - 1)
         return _apply_attack(after, arena, roll, verb=None, telegraphed=telegraphed)
 
-    cost = arena.stats.get(f"verb.{verb}.cost", 0.0) if verb is not None else 0.0
+    cost = arena.stats.get(stats.verb_cost_key(verb), 0.0) if verb is not None else 0.0
     woozy = False
     if verb is None or cost <= state.mana:
         after = _spend(state, arena, verb)
@@ -369,7 +369,7 @@ def _observe(state: RoundState, round_index: int, *, telegraphed: bool) -> Fight
 def _spend(state: RoundState, arena: stats.Arena, verb: Verb | None) -> RoundState:
     if verb is None:
         return state
-    return replace(state, mana=state.mana - arena.stats.get(f"verb.{verb}.cost", 0.0))
+    return replace(state, mana=state.mana - arena.stats.get(stats.verb_cost_key(verb), 0.0))
 
 
 def _pct_of_pool(value: float, ceiling: float) -> float:
@@ -388,8 +388,8 @@ def _credit_damage_exhaustion(state: RoundState, damage: float, hp_max: float) -
 def _woozy_arena(arena: stats.Arena) -> stats.Arena:
     """The same worsened cooldown/window this round's woozy onset applies to strike and dodge."""
     overridden = dict(arena.stats)
-    overridden["verb.strike.cooldown_turns"] *= WOOZY_COOLDOWN_MULTIPLIER
-    overridden["_dodge_window_ms"] /= WOOZY_COOLDOWN_MULTIPLIER
+    overridden[stats.STRIKE_COOLDOWN_TURNS] *= WOOZY_COOLDOWN_MULTIPLIER
+    overridden[stats.DODGE_WINDOW_MS] /= WOOZY_COOLDOWN_MULTIPLIER
     return replace(arena, stats=overridden)
 
 
@@ -418,7 +418,7 @@ def _attempt_red(
     Roll order: woozy onset, steeper-odds onset, the success/failure roll, then whichever of dark
     energy (success branch) or bodily harm (failure branch) the outcome calls for.
     """
-    ceiling = arena.stats["resource.mana.max"]
+    ceiling = arena.stats[stats.MANA_MAX]
     chance = red_chance(
         _deficit_pct(state.mana, ceiling),
         attribute=governing_attribute_value(verb, arena.attributes),
@@ -454,7 +454,7 @@ def _resolve_red_success(
     adjustment, if any -- its ``resource.mana.max`` is unaffected by that, so the ceiling below
     still reads correctly off it.
     """
-    ceiling = arena.stats["resource.mana.max"]
+    ceiling = arena.stats[stats.MANA_MAX]
     after = replace(state, mana=max(state.mana - cost, -ceiling))
     power_scale = 1.0
     if _rolls_onset(roll, state.exhaustion, DARK_ENERGY_ONSET):
@@ -479,13 +479,13 @@ def _apply_verb(
     state: RoundState, arena: stats.Arena, roll: Roll, *, verb: Verb | None, power_scale: float = 1.0
 ) -> RoundState:
     if verb is Verb.STRIKE:
-        if roll() >= strike_hit_chance(arena.stats["verb.strike.cooldown_turns"]):
+        if roll() >= strike_hit_chance(arena.stats[stats.STRIKE_COOLDOWN_TURNS]):
             return state
-        return replace(state, enemy_hp=state.enemy_hp - arena.stats["verb.strike.power"] * power_scale)
+        return replace(state, enemy_hp=state.enemy_hp - arena.stats[stats.STRIKE_POWER] * power_scale)
     if verb is Verb.OBSERVE:
         return replace(state, observed=True)
     if verb is Verb.PERSUADE or verb is Verb.INTIMIDATE:
-        damage = social_will_damage(verb, arena.stats[f"verb.{verb}.power"] * power_scale)
+        damage = social_will_damage(verb, arena.stats[stats.verb_power_key(verb)] * power_scale)
         return replace(state, enemy_will=state.enemy_will - damage, social_uses=state.social_uses + 1)
     return state
 
@@ -500,10 +500,10 @@ def _apply_attack(
 ) -> RoundState:
     if not telegraphed:
         return state
-    if verb is Verb.DODGE and roll() < dodge_avoid_chance(arena.stats["_dodge_window_ms"], arena.telegraph_ms):
+    if verb is Verb.DODGE and roll() < dodge_avoid_chance(arena.stats[stats.DODGE_WINDOW_MS], arena.telegraph_ms):
         return state
     damaged = replace(state, player_hp=state.player_hp - arena.enemy_power)
-    return _credit_damage_exhaustion(damaged, arena.enemy_power, arena.stats["resource.hp.max"])
+    return _credit_damage_exhaustion(damaged, arena.enemy_power, arena.stats[stats.HP_MAX])
 
 
 def _outcome(state: RoundState) -> FightOutcome | None:

@@ -22,27 +22,49 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import Final
 
-from isekai_oracle.contract.common import ATTRIBUTES, EffectOp
+from isekai_oracle.contract.common import ATTRIBUTES, EffectOp, Verb
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 
 ROUND_MS = 500
 """How much game time one simulated round stands for."""
 
+HP_MAX: Final[str] = "resource.hp.max"
+MANA_MAX: Final[str] = "resource.mana.max"
+HP_REGEN: Final[str] = "resource.hp.regen"
+STRIKE_COOLDOWN_TURNS: Final[str] = "verb.strike.cooldown_turns"
+STRIKE_POWER: Final[str] = "verb.strike.power"
+DODGE_WINDOW_MS: Final[str] = "_dodge_window_ms"
+"""The one definition of each stat key the round loop reads (bar the parameterised verb keys below).
+
+Every one but ``DODGE_WINDOW_MS`` is a key of ``PLAYER_STATS`` and so must stay in
+``contract.common.TARGET_PATHS``. ``DODGE_WINDOW_MS`` is internal and no Effect can address it.
+"""
+
+
+def verb_cost_key(verb: Verb) -> str:
+    return f"verb.{verb}.cost"
+
+
+def verb_power_key(verb: Verb) -> str:
+    return f"verb.{verb}.power"
+
+
 PLAYER_STATS: Mapping[str, float] = MappingProxyType(
     {
-        "verb.dodge.cost": 22.0,
-        "verb.strike.cost": 15.0,
-        "verb.strike.power": 12.0,
-        "verb.strike.cooldown_turns": 1.0,
-        "verb.observe.cost": 3.0,
-        "verb.persuade.cost": 18.0,
-        "verb.persuade.power": 10.0,
-        "verb.intimidate.cost": 20.0,
-        "verb.intimidate.power": 14.0,
-        "resource.mana.max": 100.0,
-        "resource.hp.max": 100.0,
-        "resource.hp.regen": 0.0,
+        verb_cost_key(Verb.DODGE): 22.0,
+        verb_cost_key(Verb.STRIKE): 15.0,
+        STRIKE_POWER: 12.0,
+        STRIKE_COOLDOWN_TURNS: 1.0,
+        verb_cost_key(Verb.OBSERVE): 3.0,
+        verb_cost_key(Verb.PERSUADE): 18.0,
+        verb_power_key(Verb.PERSUADE): 10.0,
+        verb_cost_key(Verb.INTIMIDATE): 20.0,
+        verb_power_key(Verb.INTIMIDATE): 14.0,
+        MANA_MAX: 100.0,
+        HP_MAX: 100.0,
+        HP_REGEN: 0.0,
     }
 )
 
@@ -133,7 +155,7 @@ def apply_effects(effects: Sequence[Effect] | None) -> dict[str, float]:
 def arena_for(effects: Sequence[Effect] | None, tier: int, attributes: Mapping[str, float] | None = None) -> Arena:
     resolved = apply_effects(effects)
     # Seeded after apply_effects, and not a target path, so no Effect can reach it.
-    resolved["_dodge_window_ms"] = _DODGE_WINDOW_MS
+    resolved[DODGE_WINDOW_MS] = _DODGE_WINDOW_MS
     return Arena(
         stats=resolved,
         enemy_power=enemy_power(tier),
