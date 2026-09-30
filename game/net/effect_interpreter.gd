@@ -147,31 +147,42 @@ static func _trigger_matches(actor: Actor, skill: Dictionary) -> bool:
 	var motif := MotifCatalog.document_for(str(skill.get("trigger", "")))
 	if motif.is_empty():
 		return false
-	var window := _window_for(
-		actor.actor_id, int(motif.get("window_ticks", 0)), Arena.now_tick_of(actor)
-	)
+	var window := _window_for(actor.actor_id, MotifMatcher.window_turns(motif))
 	return not MotifMatcher.evaluate(motif, window).is_empty()
 
 
-## This actor's submitted events inside `window_ticks` of `now_tick`, oldest
-## first — the shape `MotifMatcher` expects. `EventSink` is one global ring, so
-## the filter is where per-actor windowing happens. An Event's `t_ticks` is stamped
-## on the run clock (D-WALL), and so is `now_tick`, so the motif's
-## `window_ticks` compares like with like against it.
+## This actor's submitted events within `window_turns` of its own turns,
+## oldest first — the shape `MotifMatcher` expects, and the port of
+## `motifs/window.py::trim_to_turns` for one body (D-PREDICT). The window is
+## counted in the body's own turns back from its newest event, never on the
+## clock (D-WALL, #442), so a slow body's pattern fits it as well as a fast
+## one's.
 ##
-## Walks the ring backwards and breaks on the first event older than the
-## window, since entries are appended in ascending `t_ticks` order — proportional
-## to the window's size rather than always the full 256-entry ring.
-static func _window_for(actor_id: String, window_ticks: int, now_tick: int) -> Array:
-	var oldest := now_tick - window_ticks
+## `EventSink` is one global ring, so the filter is where per-actor windowing
+## happens: another body's events are passed over without ending the walk. The
+## walk goes backwards from the ring's newest entry, anchors on this actor's
+## newest event, and stops at the first of this actor's events more than
+## `window_turns` older than that or with no `actor_turn` — an unknown turn
+## position that nothing older can be placed behind. The newest event is always
+## kept, so a context motif's zero-turn window still holds it.
+static func _window_for(actor_id: String, window_turns: int) -> Array:
 	var events: Array = EventSink.events()
 	var window: Array = []
+	var anchor := -1
 	for index in range(events.size() - 1, -1, -1):
 		var event: Dictionary = events[index]
-		if int(event["t_ticks"]) < oldest:
-			break
-		if str(event.get("actor", "")) == actor_id:
+		if str(event.get(ContractVocabulary.EVENT_ACTOR_FIELD, "")) != actor_id:
+			continue
+		var stamped := MotifMatcher._has_turn(event)
+		if window.is_empty():
 			window.append(event)
+			if not stamped:
+				break
+			anchor = MotifMatcher._turn(event)
+			continue
+		if not stamped or anchor - MotifMatcher._turn(event) > window_turns:
+			break
+		window.append(event)
 	window.reverse()
 	return window
 

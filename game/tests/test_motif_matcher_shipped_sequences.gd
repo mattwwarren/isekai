@@ -23,7 +23,6 @@ const STEP_MOTIFS := [
 ]
 const SPEEDS := [1.0, 0.5]
 
-
 const ACTOR := "player:test"
 
 
