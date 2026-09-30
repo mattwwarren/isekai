@@ -876,7 +876,7 @@ func test_a_refresh_carrying_verbs_changes_the_modified_spec_on_every_peer() -> 
 	await _net.pump_until(
 		func() -> bool: return not client_actor.verb_controller.verb_modifiers.is_empty()
 	)
-	var client_spec := client_actor.verb_controller.modified_spec("dodge")
+	var client_spec := client_actor.verb_controller.modified_spec(VerbParams.DODGE)
 	(
 		assert_float(client_spec.range)
 		. override_failure_message("the offset has to reach the peer that reads its own reach")
@@ -942,4 +942,4 @@ func test_a_client_arena_ignores_a_verbs_frame() -> void:
 
 
 func _client_dodge_range(client_actor: PlayerActor) -> float:
-	return client_actor.verb_controller.modified_spec("dodge").range
+	return client_actor.verb_controller.modified_spec(VerbParams.DODGE).range

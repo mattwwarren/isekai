@@ -98,10 +98,18 @@ func test_apply_verb_modifiers_adds_each_of_the_four_columns() -> void:
 	assert_float(layered.power).is_equal_approx(3.0, 0.001)
 
 
+func test_an_unlayered_modified_spec_is_the_live_sub_resource() -> void:
+	var controller := _player.verb_controller
+
+	var spec := controller.modified_spec(VerbParams.DODGE)
+
+	assert_bool(spec == controller.verb_params.get_spec(VerbParams.DODGE)).is_true()
+
+
 func test_a_cooldown_turns_modifier_changes_the_effective_cooldown() -> void:
 	_player.verb_controller.apply_verb_modifiers({"dodge": {"cooldown_turns": 1.0}})
 
-	var layered := _player.verb_controller.modified_spec("dodge")
+	var layered := _player.verb_controller.modified_spec(VerbParams.DODGE)
 
 	assert_int(layered.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS + 1)
 
@@ -181,7 +189,7 @@ func test_a_second_frame_replaces_rather_than_accumulates() -> void:
 
 	assert_dict(controller.verb_modifiers).is_equal({"strike": {"power": 2.0}})
 	(
-		assert_float(controller.modified_spec("dodge").cost)
+		assert_float(controller.modified_spec(VerbParams.DODGE).cost)
 		. override_failure_message("a verb the new frame does not name is back at its base")
 		. is_equal_approx(BASE_DODGE_COST, 0.001)
 	)
@@ -202,7 +210,9 @@ func test_a_frame_with_an_empty_verbs_object_clears_the_layer() -> void:
 	controller.apply_verb_modifiers({})
 
 	assert_dict(controller.verb_modifiers).is_empty()
-	assert_float(controller.modified_spec("dodge").cost).is_equal_approx(BASE_DODGE_COST, 0.001)
+	assert_float(controller.modified_spec(VerbParams.DODGE).cost).is_equal_approx(
+		BASE_DODGE_COST, 0.001
+	)
 
 
 ## One extra turn of cooldown on a one-turn dodge leaves exactly one of the

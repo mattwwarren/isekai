@@ -27,7 +27,7 @@ func after_test() -> void:
 func test_every_wall_clock_read_in_the_game_says_why() -> void:
 	var offenders: Array[String] = []
 	var scripts: Array[String] = []
-	_collect(ROOT, scripts)
+	TestSupport.collect_gd_files(ROOT, SKIPPED, scripts)
 	for file_path: String in scripts:
 		var text := FileAccess.get_file_as_string(file_path)
 		for line: int in unmarked_reads(text):
@@ -51,7 +51,7 @@ func test_every_wall_clock_read_in_the_game_says_why() -> void:
 ## would pass the test above for the wrong reason.
 func test_the_sweep_actually_reads_the_games_scripts() -> void:
 	var scripts: Array[String] = []
-	_collect(ROOT, scripts)
+	TestSupport.collect_gd_files(ROOT, SKIPPED, scripts)
 	assert_int(scripts.size()).is_greater(100)
 	assert_bool(scripts.has("res://actors/verb_controller.gd")).is_true()
 
@@ -91,7 +91,7 @@ func unmarked_reads(text: String) -> Array[int]:
 	var previous_comment := ""
 	var lines := text.split("\n")
 	for index: int in lines.size():
-		var split := _split_comment(lines[index])
+		var split := TestSupport.split_comment(lines[index])
 		if _reads_wall_clock(split[0]) and not _is_marked(split[1], previous_comment):
 			found.append(index + 1)
 		previous_comment = split[1]
@@ -107,37 +107,3 @@ func _reads_wall_clock(code: String) -> bool:
 
 func _is_marked(own_comment: String, previous_comment: String) -> bool:
 	return _mark.search(own_comment) != null or _mark.search(previous_comment) != null
-
-
-## `[code, comment]`: everything before the first `#` outside a string literal,
-## and everything from it on (empty when the line has none).
-func _split_comment(line: String) -> Array[String]:
-	var quote := ""
-	var index := 0
-	while index < line.length():
-		var character := line[index]
-		if not quote.is_empty():
-			if character == "\\":
-				index += 1
-			elif character == quote:
-				quote = ""
-		elif character == '"' or character == "'":
-			quote = character
-		elif character == "#":
-			return [line.substr(0, index), line.substr(index)]
-		index += 1
-	return [line, ""]
-
-
-func _collect(path: String, found: Array[String]) -> void:
-	for skipped: String in SKIPPED:
-		if path.begins_with(skipped):
-			return
-	var dir := DirAccess.open(path)
-	if dir == null:
-		return
-	for file_name: String in dir.get_files():
-		if file_name.ends_with(".gd"):
-			found.append(path.path_join(file_name))
-	for dir_name: String in dir.get_directories():
-		_collect(path.path_join(dir_name), found)

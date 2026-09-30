@@ -3,6 +3,41 @@ extends Resource
 
 ## The thirteen fixed verbs and their costs (D-VERBS). A column a verb does not
 ## use is zero rather than absent, so `get_spec` never returns a partial shape.
+##
+## The ids below are the one definition of each verb's spelling. Pass these, not a
+## string literal, wherever a verb id is handed to `VerbController.modified_spec`
+## or `get_spec`; `test_verb_id_literals` fails a literal in gameplay code.
+
+const DODGE := "dodge"
+const STRIKE := "strike"
+const BLOCK := "block"
+const PARRY := "parry"
+const SPRINT := "sprint"
+const JUMP := "jump"
+const CROUCH := "crouch"
+const SNEAK := "sneak"
+const OBSERVE := "observe"
+const PERSUADE := "persuade"
+const INTIMIDATE := "intimidate"
+const DECEIVE := "deceive"
+const SOOTHE := "soothe"
+
+## Declaration order is the order `verbs()` reports.
+const VERB_IDS: Array[String] = [
+	DODGE,
+	STRIKE,
+	BLOCK,
+	PARRY,
+	SPRINT,
+	JUMP,
+	CROUCH,
+	SNEAK,
+	OBSERVE,
+	PERSUADE,
+	INTIMIDATE,
+	DECEIVE,
+	SOOTHE,
+]
 
 ## Block's `power` is its damage multiplier. Every cooldown is in the acting
 ## body's own turns (D-COOLDOWN): the shipped milliseconds at 700 ms to the turn,
@@ -30,24 +65,12 @@ extends Resource
 ## Null for anything outside the fixed thirteen — an unknown verb is a
 ## validation failure, never a default-shaped spec.
 func get_spec(verb: String) -> VerbSpec:
-	if not verb in verbs():
+	if not verb in VERB_IDS:
 		return null
 	return get(verb) as VerbSpec
 
 
+## A fresh array each call: callers (`backlash_remap`, `debug_loadout`) may mutate
+## what they get, and `VERB_IDS` is not theirs to change.
 func verbs() -> Array:
-	return [
-		"dodge",
-		"strike",
-		"block",
-		"parry",
-		"sprint",
-		"jump",
-		"crouch",
-		"sneak",
-		"observe",
-		"persuade",
-		"intimidate",
-		"deceive",
-		"soothe",
-	]
+	return VERB_IDS.duplicate()

@@ -6,7 +6,14 @@ extends Node
 ## fails silently is a hole in the record the oracle mines for motifs.
 
 const HISTORY_LEN := 3
-const TARGETED_VERBS := ["strike", "observe", "persuade", "intimidate", "deceive", "soothe"]
+const TARGETED_VERBS := [
+	VerbParams.STRIKE,
+	VerbParams.OBSERVE,
+	VerbParams.PERSUADE,
+	VerbParams.INTIMIDATE,
+	VerbParams.DECEIVE,
+	VerbParams.SOOTHE,
+]
 ## Verbs whose cost column is a rate, not a charge: block at 6/s and sprint at
 ## 4/s. `_physics_process` takes their cost per second for as long as the stance
 ## is held, so `_apply` must not also charge them flat on the press.
@@ -16,7 +23,7 @@ const TARGETED_VERBS := ["strike", "observe", "persuade", "intimidate", "deceive
 ## B4 retires that: D-RED gives *every* verb a roll rather than a refusal once
 ## the pool is empty, so block keeps its last-answer standing through the roll
 ## every other verb gets instead of through a list of its own.
-const DRAINED_WHILE_HELD := ["block", "sprint"]
+const DRAINED_WHILE_HELD := [VerbParams.BLOCK, VerbParams.SPRINT]
 const DEFAULT_PERCEPTION_RANGE := 320.0
 ## The gate reason a red roll answers for. The other three (`staggered`,
 ## `cooldown`, `range`) stay hard refusals — no roll buys you out of them.
@@ -24,7 +31,12 @@ const MANA_GATE_REASON := "mana"
 
 ## The four verbs that spend will rather than hp. Soothe is in the list because
 ## it is aimed and costed like the rest, not because it damages anything.
-const SOCIAL_VERBS := ["persuade", "intimidate", "deceive", "soothe"]
+const SOCIAL_VERBS := [
+	VerbParams.PERSUADE,
+	VerbParams.INTIMIDATE,
+	VerbParams.DECEIVE,
+	VerbParams.SOOTHE,
+]
 
 static var _fallback_epoch := LinkBuffer.new().epoch()
 
@@ -90,7 +102,11 @@ func apply_verb_modifiers(verbs: Dictionary) -> void:
 
 ## The verb's spec as this body actually has it: the authored columns with the
 ## proficiency layer on top. Null outside the fixed thirteen, the same answer
-## `VerbParams.get_spec` gives and for the same reason.
+## `VerbParams.get_spec` gives and for the same reason. A debug build asserts on
+## an id outside `VerbParams.VERB_IDS`: every caller is our own code passing a
+## `VerbParams` constant, so an unknown id is a typo, not input. Release strips
+## the assert and keeps the null. The check is a scan of the const list rather
+## than `verb_params.verbs()`, which would allocate on a path this hot.
 ##
 ## With no offset for the verb it hands back the live sub-resource rather than a
 ## copy. `TurnBasedCombat.reach_px` asks this six times per `_physics_process`
@@ -99,6 +115,7 @@ func apply_verb_modifiers(verbs: Dictionary) -> void:
 ## to callers; every mutator (`RunState`, `DebugLoadout`, the arena's spawn)
 ## keeps writing through `verb_params` directly.
 func modified_spec(verb: String) -> VerbSpec:
+	assert(verb in VerbParams.VERB_IDS, "modified_spec: unknown verb '%s' (D-VERBS)" % verb)
 	var spec := verb_params.get_spec(verb)
 	if spec == null or not verb_modifiers.has(verb):
 		return spec
@@ -129,7 +146,7 @@ func _physics_process(delta: float) -> void:
 	if not _in_combat():
 		return
 	if _actor.blocking:
-		_actor.mana_component.spend(modified_spec("block").cost * delta)
+		_actor.mana_component.spend(modified_spec(VerbParams.BLOCK).cost * delta)
 		if _at_drain_floor():
 			# Set inline rather than through `release_block()`, the same way
 			# sprint's own reversion below is written: this is the drain's own
@@ -139,7 +156,7 @@ func _physics_process(delta: float) -> void:
 	if _actor.movement_component == null:
 		return
 	if _actor.movement_component.mode == MovementComponent.Mode.SPRINT:
-		_actor.mana_component.spend(modified_spec("sprint").cost * delta)
+		_actor.mana_component.spend(modified_spec(VerbParams.SPRINT).cost * delta)
 		# Rolling for the press is not enough on its own: a sprint that started
 		# on a full pool would otherwise keep running for free once the pool
 		# emptied under it. Same reversion `release_stance("sprint")` performs.
@@ -488,7 +505,7 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 ## requested verb, so neither of these goes through `effective_spec` and the
 ## proficiency layer has to be applied here or not at all.
 func can_afford_parry() -> bool:
-	return _actor.mana_component.can_spend(modified_spec("parry").cost)
+	return _actor.mana_component.can_spend(modified_spec(VerbParams.PARRY).cost)
 
 
 ## True when this actor's latest decision was the block it is holding (D-WINDOW):
@@ -693,7 +710,7 @@ func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
 		return "fail"
 	var multiplier := 1.0
 	if target.is_blocking() and guard != null:
-		multiplier = guard.modified_spec("block").power
+		multiplier = guard.modified_spec(VerbParams.BLOCK).power
 	_stamp_attacker(target)
 	var damage := attack.power * multiplier
 	target.take_damage(damage, _actor.actor_id)
