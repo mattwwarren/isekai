@@ -139,24 +139,17 @@ func _physics_process(_delta: float) -> void:
 ## clock here (D-CLOCK). A fight's own decisions pass nothing:
 ## `TurnBasedCombat` already advanced the clock for them, and a second advance
 ## would spend the turn twice.
-##
-## `counts_turn_index` is false for an out-of-fight verb decision under the turn
-## controller (#443): the body still advances on the run clock, but the arena's
-## `turn_index` and the downed sweep move only as steps and battle turns do. A
-## cooldown-less verb such as `block` could otherwise spin them at RPC frequency
-## (see `test_downed_state`).
-func on_turn_consumed(deciding_body: Actor = null, counts_turn_index: bool = true) -> void:
+func on_turn_consumed(deciding_body: Actor = null) -> void:
 	if not is_multiplayer_authority():
 		return
-	if counts_turn_index:
-		turn_index += 1
-		for child in actors.get_children():
-			if child is not Actor or child is PlayerActor:
-				continue
-			var actor := child as Actor
-			if actor.is_downed and actor.downed_at_turn < turn_index:
-				actor.is_downed = false
-				actor._on_death()
+	turn_index += 1
+	for child in actors.get_children():
+		if child is not Actor or child is PlayerActor:
+			continue
+		var actor := child as Actor
+		if actor.is_downed and actor.downed_at_turn < turn_index:
+			actor.is_downed = false
+			actor._on_death()
 	if deciding_body != null:
 		turn_controller.advance_out_of_fight(deciding_body)
 

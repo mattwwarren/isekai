@@ -330,7 +330,7 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 				arena.on_turn_consumed()
 			elif _actor.turns_taken == turns_before:
 				# A beat that already spent this body's turn must not spend it twice.
-				arena.on_turn_consumed(_actor, not arena.turn_controller.enabled)
+				arena.on_turn_consumed(_actor)
 	return event
 
 
