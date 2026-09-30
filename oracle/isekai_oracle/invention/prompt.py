@@ -352,12 +352,13 @@ def build_conversation_prompt(prompt_input: ConversationPromptInput) -> str:
     return chat_prompt(system=system, user=user)
 
 
-MINED_MOTIF_FIELDS = ("id", "kind", "window_ticks", "threshold", "decay_half_life_s", "pattern")
+MINED_MOTIF_FIELDS = ("id", "kind", "threshold", "decay_half_life_s", "pattern")
 """Every top-level key of a motif document (D-MOTIF).
 
-Unlike a skill, nothing here is pipeline-owned: a motif *is* its id, kind,
-window and pattern, and there is no provenance to withhold. The tuple exists so
-the instruction below and the tests that pin it read the same list.
+Unlike a skill, nothing here is pipeline-owned: a motif *is* its id, kind and
+pattern, and there is no provenance to withhold. There is no window key: how
+far back a motif reaches is implied by its own gap or span (#442). The tuple
+exists so the instruction below and the tests that pin it read the same list.
 """
 
 NO_MOTIFS_YET = "They have no named motifs yet."
@@ -379,7 +380,6 @@ def motif_grammar_excerpt() -> dict[str, Any]:
         "outcomes": sorted(outcome.value for outcome in Outcome),
         "shared": {
             "id": "a short snake_case name for the pattern",
-            "window_ticks": "how far back the pattern may reach, in ticks",
             "threshold": "how much accumulated score names this a habit",
             "decay_half_life_s": "how fast that score fades when unplayed, in seconds",
         },
@@ -460,6 +460,7 @@ def _mining_instruction() -> str:
         f"Reply with one JSON object and nothing else -- no prose, no code fence, no explanation.\n"
         f"It carries exactly these keys: {keys}.\n"
         f'"kind" is one of the four above, and "pattern" is that kind\'s own shape.\n'
+        f"There is no window key: how far back a motif reaches is implied by its gap or span.\n"
         f'"id" must not be one of the patterns already named, and the pattern itself must not '
         f"restate one of them under a new name.\n"
         f"Every verb you name must come from the list above. Do not invent a verb."

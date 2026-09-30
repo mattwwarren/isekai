@@ -20,13 +20,14 @@ from collections.abc import Iterable
 
 from isekai_oracle.motifs.compiler import AnyMotif
 
-_SCORING_FIELDS = ("id", "threshold", "decay_half_life_s", "window_ticks")
+_SCORING_FIELDS = ("id", "threshold", "decay_half_life_s")
 """What a canonical pattern deliberately drops.
 
-The id is the thing being routed around. The other three are how hard a motif
+The id is the thing being routed around. The other two are how hard a motif
 is to earn and how fast it fades -- retuning them changes what the motif
 *costs*, never what it *matches*, so two motifs differing only there would
-score on exactly the same events.
+score on exactly the same events. A motif has no window of its own to drop
+(#442): its reach is derived from the pattern, which is what is compared.
 """
 
 
