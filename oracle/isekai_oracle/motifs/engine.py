@@ -181,9 +181,10 @@ class MotifEngine:
 
         Each actor's persisted window spans ``max_window_turns``, so every
         motif's own window is the part of it within that motif's own turns
-        (``window_turns``). The events go straight in rather than through ``ingest``: replaying them
-        would re-run every evaluator and credit hits the tracker already holds,
-        the same double-count ``MotifTracker.restore`` exists to avoid.
+        (``window_turns``), each body counted on its own. The events go
+        straight in rather than through ``ingest``: replaying them would re-run
+        every evaluator and credit hits the tracker already holds, the same
+        double-count ``MotifTracker.restore`` exists to avoid.
         """
         for actor, events in windows.items():
             self._persist_windows[actor] = deque(events)
