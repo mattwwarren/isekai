@@ -15,12 +15,15 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from datetime import UTC, datetime
+from uuid import uuid4
 
 from sqlmodel import col, select
 
 from isekai_oracle.contract.common import ActorKind
 from isekai_oracle.db import session as db_session
 from isekai_oracle.floors.service import generate_floor, seed_for_world
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 
 LOOP_FIXTURE_SUFFIX = "-recorded-loop-fixture"
@@ -40,6 +43,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         default=None,
         help="raise the selected hostile spawn in a separate recorded-loop fixture world to this hp_max",
+    )
+    parser.add_argument(
+        "--print-fixture-world",
+        action="store_true",
+        help="print the recorded-loop fixture world for --world and exit",
     )
     return parser.parse_args(argv)
 
@@ -64,7 +72,9 @@ async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
     target_world = fixture_world(world)
     async with db_session.async_session_maker() as session:
         result = await session.execute(
-            select(FloorRecord).where(col(FloorRecord.world) == target_world, col(FloorRecord.floor) == floor)
+            select(FloorRecord)
+            .where(col(FloorRecord.world) == target_world, col(FloorRecord.floor) == floor)
+            .with_for_update()
         )
         record = result.scalar_one_or_none()
         if record is None:
@@ -74,10 +84,16 @@ async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
         changed = 0
         spawns = []
         selected = False
-        for stored in document.get("spawns", []):
+        selected_index: int | None = None
+        selected_spawn: dict[str, object] | None = None
+        before_hp: int | None = None
+        for index, stored in enumerate(document.get("spawns", [])):
             if not selected and stored.get("actor_kind") == ActorKind.HOSTILE.value:
                 selected = True
                 if stored.get("hp_max") != hp_max:
+                    selected_index = index
+                    selected_spawn = dict(stored)
+                    before_hp = int(stored["hp_max"])
                     spawns.append({**stored, "hp_max": hp_max})
                     changed += 1
                     continue
@@ -85,6 +101,26 @@ async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
         if changed:
             record.document = {**document, "spawns": spawns}
             session.add(record)
+            session.add(
+                ActivityLog(
+                    id=uuid4(),
+                    action=ActivityAction.UPDATE,
+                    resource_type="recorded_loop_fixture_spawn",
+                    resource_id=record.id,
+                    details={
+                        "world": record.world,
+                        "floor": record.floor,
+                        "record_id": str(record.id),
+                        "spawn_index": selected_index,
+                        "spawn": selected_spawn,
+                        "before_hp_max": before_hp,
+                        "after_hp_max": hp_max,
+                        "initiator": "scripts/loop-test.sh",
+                        "timestamp": datetime.now(UTC).isoformat(),
+                        "reason": "make the first hostile durable for the recorded loop",
+                    },
+                )
+            )
             await session.commit()
         return changed
 
@@ -100,7 +136,11 @@ async def _run(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    asyncio.run(_run(parse_args(argv)))
+    args = parse_args(argv)
+    if args.print_fixture_world:
+        print(fixture_world(args.world))
+        return 0
+    asyncio.run(_run(args))
     return 0
 
 

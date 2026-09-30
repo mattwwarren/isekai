@@ -12,11 +12,13 @@ import asyncio
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col, select
 
 from isekai_oracle.contract.common import ActorKind
 from isekai_oracle.core.config import settings
 from isekai_oracle.demo import seed_floor
 from isekai_oracle.floors.service import read_floor
+from isekai_oracle.models.activity_log import ActivityLog
 
 pytestmark = pytest.mark.asyncio
 
@@ -90,6 +92,25 @@ async def test_it_makes_the_stored_floors_hostiles_durable_and_leaves_the_rest(s
     assert changed == 1
     assert [s.hp_max for s in after.spawns if s.actor_kind == ActorKind.HOSTILE] == [1000, *original_hostile_hp[1:]]
     assert {s.room: s.hp_max for s in after.spawns if s.actor_kind != ActorKind.HOSTILE} == neutrals
+
+    audit = (
+        await session.execute(
+            select(ActivityLog).where(
+                col(ActivityLog.resource_type) == "recorded_loop_fixture_spawn",
+            )
+        )
+    ).scalar_one()
+    assert audit.details["world"] == LOOP_FIXTURE_WORLD
+    assert audit.details["floor"] == DEMO_FLOOR
+    assert audit.details["record_id"] == str(audit.resource_id)
+    assert audit.details["spawn_index"] == next(
+        i for i, spawn in enumerate(before.spawns) if spawn.actor_kind == ActorKind.HOSTILE
+    )
+    assert audit.details["before_hp_max"] == original_hostile_hp[0]
+    assert audit.details["after_hp_max"] == 1000
+    assert audit.details["initiator"] == "scripts/loop-test.sh"
+    assert audit.details["reason"]
+    assert audit.details["timestamp"]
 
 
 async def test_making_hostiles_durable_twice_changes_nothing_the_second_time(session: AsyncSession) -> None:

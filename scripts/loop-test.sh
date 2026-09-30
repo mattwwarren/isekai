@@ -22,8 +22,9 @@ ORACLE_URL="http://127.0.0.1:${ORACLE_PORT}"
 ORACLE_TOKEN="${ORACLE_TOKEN:-loop-test-token}"
 BASE_WORLD="${WORLD:-world-1}"
 # seed_floor stores the durable-hostile setup in this separate fixture world,
-# leaving BASE_WORLD's canonical floor untouched.
-WORLD="${BASE_WORLD}-recorded-loop-fixture"
+# leaving BASE_WORLD's canonical floor untouched. Resolve the name from the
+# same Python helper that performs the seeding; the suffix has one owner.
+WORLD=""
 # 60 seconds at 60fps. A square's attack cycle is about three seconds, and the
 # dodge motifs want ten to twelve crossings of it.
 BOT_FRAMES="${BOT_FRAMES:-3600}"
@@ -70,6 +71,8 @@ export DATABASE_URL
 echo "loop: oracle database ${DATABASE_URL}"
 
 isekai_oracle_bootstrap "${BASE_WORLD}" --hostile-hp-max "${HOSTILE_HP_MAX}"
+WORLD="$(cd "${REPO_ROOT}/oracle" && uv run python -m isekai_oracle.demo.seed_floor \
+  --world "${BASE_WORLD}" --print-fixture-world)"
 
 echo "loop: starting the oracle in recorded mode on ${ORACLE_URL}"
 isekai_oracle_start recorded
