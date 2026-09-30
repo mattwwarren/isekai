@@ -11,22 +11,13 @@ from __future__ import annotations
 
 import inspect
 
-from pydantic import JsonValue
-
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.link_message import HelloPayload, RefreshPayload, Taunt
-from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
+from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 VALID_FIXTURE = "45_refresh_with_taunt.json"
 MISSING_BOSS_NAME_FIXTURE = "54_refresh_taunt_missing_boss_name.json"
 HELLO_RESEND_PHRASE = "fired for each actor this run"
-
-
-def _payload_of(document: JsonValue) -> dict[str, JsonValue]:
-    assert isinstance(document, dict)
-    payload = document["payload"]
-    assert isinstance(payload, dict)
-    return payload
 
 
 def test_the_schema_and_the_model_both_carry_refresh_taunts_shaped_like_hellos() -> None:
@@ -44,7 +35,7 @@ def test_taunts_needs_no_top_level_actor() -> None:
     defs = validate.load_schema("link_message")["$defs"]
 
     assert "taunts" not in defs["refresh"]["dependentRequired"]
-    payload = _payload_of(link_message_fixture("valid", VALID_FIXTURE))
+    payload = payload_of(link_message_fixture("valid", VALID_FIXTURE))
     assert "actor" not in payload
     assert RefreshPayload.model_validate(payload).actor is None
 
@@ -52,16 +43,16 @@ def test_taunts_needs_no_top_level_actor() -> None:
 def test_a_refresh_carrying_a_taunt_round_trips_it() -> None:
     fixture = link_message_fixture("valid", VALID_FIXTURE)
 
-    payload = _payload_of(validate.round_trip("link_message", fixture))
+    payload = payload_of(validate.round_trip("link_message", fixture))
 
-    assert payload["taunts"] == _payload_of(fixture)["taunts"]
+    assert payload["taunts"] == payload_of(fixture)["taunts"]
 
 
 def test_a_refresh_without_taunts_dumps_no_taunts_key() -> None:
     """Absent goes out absent, unlike ``hello``'s list: a floor refresh is every refresh without one."""
     dumped = validate.round_trip("link_message", link_message_fixture("valid", "06_refresh.json"))
 
-    assert "taunts" not in _payload_of(dumped)
+    assert "taunts" not in payload_of(dumped)
 
 
 def test_a_taunt_missing_its_boss_name_is_refused_on_both_sides() -> None:
@@ -73,7 +64,7 @@ def test_a_taunt_missing_its_boss_name_is_refused_on_both_sides() -> None:
 
 def test_an_explicit_null_taunts_is_refused_on_both_sides() -> None:
     fixture = link_message_fixture("valid", "06_refresh.json")
-    _payload_of(fixture)["taunts"] = None
+    payload_of(fixture)["taunts"] = None
 
     check = validate.check_document("link_message", fixture)
 

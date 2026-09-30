@@ -39,6 +39,7 @@ from isekai_oracle.tests.helpers.contract_fixtures import (
     PANEL_FIXTURE,
     downed_sequence,
     link_message_fixture,
+    payload_of,
 )
 
 DOWNED_OPTIONS = {"struggle", "aggress", "escape", "call_out", "let_go"}
@@ -53,17 +54,10 @@ SKILL_ID_REQUIRED = "'skill_id' is a required property"
 SKILL_ID_FORBIDDEN = "should not be valid under"
 
 
-def _payload_of(document: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """One frame's payload, narrowed from ``JsonValue`` for the assertions."""
-    payload = document["payload"]
-    assert isinstance(payload, dict)
-    return payload
-
-
 def _with_payload_field(kind: str, name: str, field: str, value: JsonValue) -> dict[str, JsonValue]:
     """A fixture frame with one payload field replaced, for the cases no fixture carries."""
     document = link_message_fixture(kind, name)
-    _payload_of(document)[field] = value
+    payload_of(document)[field] = value
     return document
 
 
@@ -153,8 +147,8 @@ def test_the_death_that_ends_a_downed_state_carries_its_downed_by_as_the_killer(
     downed_name: str, death_name: str
 ) -> None:
     """The one cross-frame claim the contract cannot make, so a fixture pair makes it instead."""
-    downed = _payload_of(link_message_fixture("valid", downed_name))
-    death = _payload_of(link_message_fixture("valid", death_name))
+    downed = payload_of(link_message_fixture("valid", downed_name))
+    death = payload_of(link_message_fixture("valid", death_name))
 
     assert death["killer"] == downed["downed_by"]
     assert death["actor"] == downed["actor"]
@@ -163,8 +157,8 @@ def test_the_death_that_ends_a_downed_state_carries_its_downed_by_as_the_killer(
 
 def test_a_bleed_downs_a_body_by_its_own_id() -> None:
     """A bodily-harm bleed has no other attacker, so the killer recorded is self (D-BLEED)."""
-    downed = _payload_of(link_message_fixture("valid", "24_downed_by_self.json"))
-    death = _payload_of(link_message_fixture("valid", "31_death_after_downed_by_self.json"))
+    downed = payload_of(link_message_fixture("valid", "24_downed_by_self.json"))
+    death = payload_of(link_message_fixture("valid", "31_death_after_downed_by_self.json"))
 
     assert downed["downed_by"] == downed["actor"]
     assert death["killer"] == death["actor"]
@@ -197,7 +191,7 @@ def test_a_pinned_invalid_fixture_is_refused_for_its_own_reason(
     assert fragment in (check.detail or ""), f"{name}: refused for the wrong reason ({check.detail})"
 
     with pytest.raises(ValidationError) as payload_error:
-        model.model_validate(_payload_of(document))
+        model.model_validate(payload_of(document))
     assert payload_error.value.errors()[0]["loc"] == loc
 
     with pytest.raises(ValidationError) as frame_error:
@@ -215,7 +209,7 @@ def test_an_option_the_fixtures_do_not_carry_is_refused_naming_option(option: Js
     document = _with_payload_field("valid", PANEL_FIXTURE, "option", option)
 
     with pytest.raises(ValidationError) as payload_error:
-        PanelResolvedPayload.model_validate(_payload_of(document))
+        PanelResolvedPayload.model_validate(payload_of(document))
     assert payload_error.value.errors()[0]["loc"] == ("option",)
 
     check = validate.check_document("link_message", document)
@@ -247,7 +241,7 @@ def test_a_field_outside_its_grammar_is_refused_naming_that_field(
     document = _with_payload_field("valid", name, field, value)
 
     with pytest.raises(ValidationError) as payload_error:
-        model.model_validate(_payload_of(document))
+        model.model_validate(payload_of(document))
     assert payload_error.value.errors()[0]["loc"] == (field,)
 
     check = validate.check_document("link_message", document)
@@ -267,7 +261,7 @@ PAID_WITH_FIXTURES = [
 def test_a_panel_paid_with_each_source_validates_and_round_trips(name: str, payer: str) -> None:
     """RFC 0007 S1: each payer validates on both sides and survives the oracle's own serializer unchanged."""
     document = link_message_fixture("valid", name)
-    assert _payload_of(document)["paid_with"] == payer
+    assert payload_of(document)["paid_with"] == payer
 
     check = validate.check_document("link_message", document)
     assert check.schema_valid, check.detail
@@ -279,7 +273,7 @@ def test_a_panel_paid_with_each_source_validates_and_round_trips(name: str, paye
 
 def test_a_skill_payment_names_the_skill_that_paid() -> None:
     payload = PanelResolvedPayload.model_validate(
-        _payload_of(link_message_fixture("valid", "34_panel_paid_with_skill.json"))
+        payload_of(link_message_fixture("valid", "34_panel_paid_with_skill.json"))
     )
 
     assert payload.skill_id == "skill:answering-step"
@@ -298,9 +292,9 @@ def test_a_let_go_validates_and_round_trips() -> None:
 def test_a_panel_with_no_payer_named_is_paid_from_the_ceiling() -> None:
     """Absent means hp_max, so a pre-RFC-0007 frame keeps validating and goes back out without the key."""
     document = link_message_fixture("valid", PANEL_FIXTURE)
-    assert "paid_with" not in _payload_of(document)
+    assert "paid_with" not in payload_of(document)
 
-    payload = PanelResolvedPayload.model_validate(_payload_of(document))
+    payload = PanelResolvedPayload.model_validate(payload_of(document))
     assert payload.paid_with is None
     assert validate.round_trip("link_message", document) == document
 
@@ -308,7 +302,7 @@ def test_a_panel_with_no_payer_named_is_paid_from_the_ceiling() -> None:
 def test_a_skill_id_on_a_panel_that_names_no_payer_is_refused() -> None:
     """The symmetric half of the pairing, for the implicit ceiling: no payer named means no skill paid."""
     document = link_message_fixture("valid", PANEL_FIXTURE)
-    _payload_of(document)["skill_id"] = "skill:answering-step"
+    payload_of(document)["skill_id"] = "skill:answering-step"
 
     check = validate.check_document("link_message", document)
 
@@ -322,7 +316,7 @@ def test_a_downed_frame_carries_its_downing_ordinal_through_the_round_trip(name:
     """RFC 0007 S1: the run's downing count rides the downed frame and comes back unchanged."""
     document = link_message_fixture("valid", name)
 
-    payload = DownedPayload.model_validate(_payload_of(document))
+    payload = DownedPayload.model_validate(payload_of(document))
     assert payload.downing_ordinal == ordinal
     assert validate.round_trip("link_message", document) == document
 
@@ -330,7 +324,7 @@ def test_a_downed_frame_carries_its_downing_ordinal_through_the_round_trip(name:
 def test_a_downed_frame_without_an_ordinal_still_validates_and_goes_out_without_one() -> None:
     """Absent means not yet counted: live traffic from a game without the ratchet keeps validating."""
     document = link_message_fixture("valid", DOWNED_FIXTURE)
-    del _payload_of(document)["downing_ordinal"]
+    del payload_of(document)["downing_ordinal"]
 
     check = validate.check_document("link_message", document)
     assert check.schema_valid, check.detail

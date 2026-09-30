@@ -14,18 +14,11 @@ from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.link_message import ReturnedPayload
-from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
+from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 EPOCH = "epoch:abc123"
 RETURNED_REQUIRED_FIELDS = {"actor", "deepest_floor"}
 RETURNED: dict[str, JsonValue] = {"actor": "player:1", "deepest_floor": 7}
-
-
-def _payload_of(document: JsonValue) -> dict[str, JsonValue]:
-    assert isinstance(document, dict)
-    payload = document["payload"]
-    assert isinstance(payload, dict)
-    return payload
 
 
 def test_the_schema_and_the_model_name_the_same_fields() -> None:
@@ -40,13 +33,13 @@ def test_returned_is_a_link_message_type() -> None:
 
 
 def test_a_returned_frame_without_epoch_dumps_without_the_key() -> None:
-    payload = _payload_of(validate.round_trip("link_message", link_message_fixture("valid", "42_returned.json")))
+    payload = payload_of(validate.round_trip("link_message", link_message_fixture("valid", "42_returned.json")))
 
     assert payload == RETURNED
 
 
 def test_a_returned_frame_carrying_epoch_round_trips_it() -> None:
-    payload = _payload_of(
+    payload = payload_of(
         validate.round_trip("link_message", link_message_fixture("valid", "43_returned_with_epoch.json"))
     )
 

@@ -5,7 +5,8 @@ only copy: a second contract suite wanting the same frame by name is what made
 it shared rather than private. Neither of the other fixture loaders in the tree
 belongs here -- ``tests/unit/skills/test_validator.py`` resolves skill and
 effect documents by a different signature, and ``test_fixtures.py``'s sweep
-already holds the path it is iterating.
+already holds the path it is iterating. ``payload_of`` narrows a loaded frame's
+payload for the same suites, so none of them keeps a private copy.
 """
 
 from __future__ import annotations
@@ -32,6 +33,14 @@ def link_message_fixture(kind: str, name: str) -> dict[str, JsonValue]:
     document = validate.strip_underscore_keys(json.loads(path.read_text()))
     assert isinstance(document, dict)
     return document
+
+
+def payload_of(document: JsonValue) -> dict[str, JsonValue]:
+    """The payload of one link frame, narrowed from ``JsonValue`` for the assertions."""
+    assert isinstance(document, dict)
+    payload = document["payload"]
+    assert isinstance(payload, dict)
+    return payload
 
 
 def downed_sequence(option: str) -> list[dict[str, JsonValue]]:
