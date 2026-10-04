@@ -117,7 +117,11 @@ Step 4.
   `oracle/` root (`uv run ruff format --check .`, `uv run ruff check .`), never
   scoped to `isekai_oracle/`: alembic writes migrations in its own quote
   style, and two tickets have failed CI on an unformatted migration that the
-  package-scoped check never saw. `uv run alembic heads` must print one head.
+  package-scoped check never saw. `ruff format --check .` covers
+  `alembic/versions/`; `ruff check .` deliberately skips it
+  (`[tool.ruff.lint] exclude`). After `alembic revision`, run
+  `uv run ruff format alembic/versions/<new>.py` before committing.
+  `uv run alembic heads` must print one head.
 - Contract lint/type gate: `uv tool run ruff check contract/scripts`,
   `uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts`.
 - Local model: LM Studio, OpenAI-compatible, on the home LAN. The host is on
