@@ -53,6 +53,23 @@ Headless tests prove the input mapping and packet-ordering guard. They do not
 prove that a physical phone can reach the host or that two real devices render
 the roster correctly.
 
+## Oracle
+
+Start the oracle with the plain command, from `oracle/`. Use `scripts/db-up.sh`
+to start the local Postgres and `scripts/db-url.sh` to print its URL:
+
+```bash
+cd oracle && DATABASE_URL="$(../scripts/db-url.sh)" \
+  uv run uvicorn isekai_oracle.main:app --host 127.0.0.1 --port 8000
+```
+
+`isekai_oracle.*` INFO lines (for example `link_downed_reported`) print to
+stderr as `INFO <logger>: <message>` with no wrapper. `LOG_LEVEL` sets the
+level for those loggers (default `debug`; an unrecognized value falls back to
+`info`). Older dated reports launch the oracle through a `python -c` wrapper
+that calls `logging.basicConfig`; it is no longer needed. Those reports are
+evidence and are left as written.
+
 ## Desktop smoke
 
 Preview the player-facing touch surface:
