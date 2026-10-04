@@ -20,8 +20,6 @@ class ActorProgress(SQLModel, table=True):
 
     actor: str = Field(primary_key=True)
     last_seen_floor: int = Field(default=0, nullable=False)
-    pending_decay: float = Field(default=0.0, nullable=False)
-    """Proficiency owed by a death and not yet distributed (A6). Zero means settled."""
     last_hp_pct: float | None = Field(default=None, nullable=True)
     """The actor's HP at its most recently credited event (A2). Vitality is the
     *drop* between two readings, so the first event for an actor has nothing to

@@ -313,7 +313,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     D-VITALS is unchanged by this ticket: a death still costs each vital pool
     half what it costs the skill tree (``vitals_decay_amount``), computed
     straight off the floor (``decay_debt(death.floor)``) rather than off the
-    ``pending_decay`` row A2 retires. Locked before ``skills`` because
+    ``pending_decay`` column A2 retired and #340 dropped. Locked before ``skills`` because
     ``vital_credit`` is rank 2 and ``skills`` is rank 6 in
     ``db/LOCK_ORDER.md``, and taking them the other way round is the
     disagreement a deadlock needs.
