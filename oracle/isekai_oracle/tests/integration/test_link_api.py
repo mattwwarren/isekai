@@ -709,8 +709,8 @@ class TestDeathFrame:
     ) -> None:
         """D-BRAVEST's kill reward: the killer is taught from the bravest's own motif, in the Chorus's name.
 
-        D-CHORUS is amended to allow a Chorus-attributed reward on a kill
-        (operator, 2026-09-28; the ARCHITECTURE.md text lands with #397).
+        D-CHORUS allows a Chorus-attributed reward on a kill, as its one exception
+        (operator, 2026-09-28; recorded in ARCHITECTURE.md under D-CHORUS and D-BRAVEST).
         """
         document = await floor_with_bravest(session, settings.world_id)
 
