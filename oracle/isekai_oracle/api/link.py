@@ -380,10 +380,10 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
 
     Floor five's bravest is neither a persona to replace nor a player to strip:
     its death is a reward for the killer instead (RFC 0008 A3), taught in the
-    Chorus's name -- D-CHORUS amended by the operator on 2026-09-28 to allow a
-    Chorus-attributed reward on a kill, the ARCHITECTURE.md text landing with
-    #397. The taunt is scheduled alongside that reward, not instead of it: a
-    kill both taunts and rewards (operator, 2026-09-28).
+    Chorus's name -- D-CHORUS's one exception, recorded in ARCHITECTURE.md on
+    2026-09-28 and carried by D-BRAVEST. The taunt (D-TAUNT) is scheduled
+    alongside that reward, not instead of it: a kill both taunts and rewards
+    (operator, 2026-09-28).
     """
     connection.observe_actor(message.payload.killer)
     bravest_event_id = social.miniboss_event_id_from_actor(message.payload.actor)
