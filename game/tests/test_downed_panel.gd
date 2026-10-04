@@ -401,15 +401,32 @@ func test_the_panel_opens_only_while_downed_and_greys_what_it_cannot_pay() -> vo
 
 	# D-SACRIFICE: what the ceiling cannot cover, a scar or a skill still can, so
 	# the option greys out only for the source that cannot pay it.
-	panel.source_button_for(ContractLinkChecks.PAID_WITH_SCAR).pressed.emit()
+	(
+		panel
+		. source_button_for(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SCAR))
+		. pressed
+		. emit()
+	)
 	panel._process(0.0)
 	assert_bool(panel.button_for("aggress").disabled).is_false()
 	_grant("skill:tide", 30.0)
 	panel._process(0.0)
-	panel.source_button_for("skill:tide").pressed.emit()
+	(
+		panel
+		. source_button_for(
+			DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:tide")
+		)
+		. pressed
+		. emit()
+	)
 	panel._process(0.0)
 	assert_bool(panel.button_for("aggress").disabled).is_false()
-	panel.source_button_for(ContractLinkChecks.PAID_WITH_DEFAULT).pressed.emit()
+	(
+		panel
+		. source_button_for(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
+		. pressed
+		. emit()
+	)
 	panel._process(0.0)
 	assert_bool(panel.button_for("aggress").disabled).is_true()
 
@@ -725,16 +742,21 @@ func test_the_source_picker_is_one_flat_list_on_every_surface() -> void:
 	controls.size = Vector2(1152.0, 648.0)
 	controls.player = _player
 
-	var expected: Array[String] = ["hp_max", "scar", "skill:tide", "skill:spent"]
+	var expected: Array[Dictionary] = [
+		DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT),
+		DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SCAR),
+		DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"),
+		DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:spent"),
+	]
 	assert_array(panel.source_entries()).is_equal(expected)
 	assert_array(controls._downed_source_actions()).is_equal(expected)
 
 	_grant("skill:ember", 5.0)
 	panel._process(0.0)
-	expected.append("skill:ember")
+	expected.append(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:ember"))
 	assert_array(panel.source_entries()).is_equal(expected)
 	assert_array(controls._downed_source_actions()).is_equal(expected)
-	for entry: String in expected:
+	for entry: Dictionary in expected:
 		assert_object(panel.source_button_for(entry)).is_not_null()
 
 
@@ -754,13 +776,14 @@ func test_a_chosen_skill_is_forwarded_exactly_by_every_surface() -> void:
 	controls.size = Vector2(1152.0, 648.0)
 	controls.player = _player
 
-	panel.source_button_for("skill:low").pressed.emit()
+	var low := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:low")
+	panel.source_button_for(low).pressed.emit()
 	panel.button_for("struggle").pressed.emit()
 	var key := InputEventKey.new()
 	key.pressed = true
 	key.physical_keycode = KEY_1
 	panel._unhandled_input(key)
-	_tap(controls.downed_source_button_center("skill:low"))
+	_tap(controls.downed_source_button_center(low))
 	_tap(controls.button_center("struggle"))
 
 	assert_int(_panel_frames.size()).is_equal(3)
@@ -780,18 +803,21 @@ func test_a_key_press_cycles_the_selected_source() -> void:
 	TestSupport.down_player(self, _player, _ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
-	assert_array(panel.source_entries()).is_equal(["hp_max", "scar", "skill:tide"])
+	var ceiling := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT)
+	var scar := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SCAR)
+	var tide := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:tide")
+	assert_array(panel.source_entries()).is_equal([ceiling, scar, tide])
 
 	var cycle := InputEventKey.new()
 	cycle.pressed = true
 	cycle.physical_keycode = DownedPanel.CYCLE_SOURCE_KEY
 
-	for entry: String in ["scar", "skill:tide", "hp_max"]:
+	for entry: Dictionary in [scar, tide, ceiling]:
 		panel._unhandled_input(cycle)
 		panel._process(0.0)
 		(
 			assert_bool(panel.source_button_for(entry).button_pressed)
-			. override_failure_message("cycling did not land on %s" % entry)
+			. override_failure_message("cycling did not land on %s" % str(entry))
 			. is_true()
 		)
 
@@ -809,13 +835,14 @@ func test_a_held_cycle_key_does_not_advance_the_source_twice() -> void:
 	cycle.physical_keycode = DownedPanel.CYCLE_SOURCE_KEY
 	panel._unhandled_input(cycle)
 	panel._process(0.0)
-	assert_bool(panel.source_button_for("scar").button_pressed).is_true()
+	var scar := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SCAR)
+	assert_bool(panel.source_button_for(scar).button_pressed).is_true()
 
 	cycle.echo = true
 	panel._unhandled_input(cycle)
 	panel._process(0.0)
 	(
-		assert_bool(panel.source_button_for("scar").button_pressed)
+		assert_bool(panel.source_button_for(scar).button_pressed)
 		. override_failure_message("an echoed cycle key advanced the source")
 		. is_true()
 	)
@@ -838,7 +865,13 @@ func test_an_option_key_still_resolves_and_leaves_the_source_untouched() -> void
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_str(str(_panel_frames[-1]["option"])).is_equal("struggle")
 	(
-		assert_bool(panel.source_button_for(ContractLinkChecks.PAID_WITH_DEFAULT).button_pressed)
+		assert_bool(
+			(
+				panel
+				. source_button_for(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
+				. button_pressed
+			)
+		)
 		. is_true()
 	)
 

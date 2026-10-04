@@ -175,9 +175,35 @@ func test_the_downed_source_hook_targets_a_scar_before_an_option() -> void:
 	panel._process(0.0)
 
 	var entries := panel.source_entries()
-	assert_str(driver._target_source_entry(entries, ContractLinkChecks.PAID_WITH_SCAR)).is_equal(
-		"scar"
+	assert_dict(driver._target_source_entry(entries, ContractLinkChecks.PAID_WITH_SCAR)).is_equal(
+		DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SCAR)
 	)
+
+
+## #348: a held skill named "scar" is a skill, so the hook never mistakes it for
+## the scar, whichever comes first in the list it is handed.
+func test_the_downed_source_hook_never_mistakes_a_skill_named_scar_for_the_scar() -> void:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	var ids: Array[String] = ["scar"]
+	var entries := DownedResolver.source_entries(ids)
+
+	assert_dict(driver._target_source_entry(entries, ContractLinkChecks.PAID_WITH_SCAR)).is_equal(
+		DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SCAR)
+	)
+	assert_dict(driver._target_source_entry(entries, ContractLinkChecks.PAID_WITH_SKILL)).is_equal(
+		DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "scar")
+	)
+	var without_scar: Array[Dictionary] = [
+		DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT),
+		DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "scar"),
+	]
+	(
+		assert_dict(driver._target_source_entry(without_scar, ContractLinkChecks.PAID_WITH_SCAR))
+		. is_empty()
+	)
+	var none: Array[Dictionary] = []
+	assert_dict(driver._target_source_entry(none, ContractLinkChecks.PAID_WITH_DEFAULT)).is_empty()
 
 
 func test_the_downed_source_hook_targets_a_held_skill() -> void:
@@ -194,8 +220,8 @@ func test_the_downed_source_hook_targets_a_held_skill() -> void:
 	panel._process(0.0)
 
 	var entries := panel.source_entries()
-	assert_str(driver._target_source_entry(entries, ContractLinkChecks.PAID_WITH_SKILL)).is_equal(
-		"skill:tide"
+	assert_dict(driver._target_source_entry(entries, ContractLinkChecks.PAID_WITH_SKILL)).is_equal(
+		DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:tide")
 	)
 	SkillLedger.clear()
 
