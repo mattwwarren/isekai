@@ -345,11 +345,11 @@ func test_a_skill_named_scar_pays_as_a_skill_and_the_real_scar_still_pays_as_a_s
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_str(str(_panel_frames[-1]["paid_with"])).is_equal(ContractLinkChecks.PAID_WITH_SKILL)
 	assert_str(str(_panel_frames[-1]["skill_id"])).is_equal("scar")
-	assert_float(_proficiency("scar")).is_less(40.0)
+	assert_float(float(SkillLedger.skills_for(_player.actor_id)[0]["proficiency"])).is_less(40.0)
 	assert_int(_arena.run_state.scars).is_equal(scars_before)
 	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
 
-	var proficiency_before := _proficiency("scar")
+	var proficiency_before := float(SkillLedger.skills_for(_player.actor_id)[0]["proficiency"])
 	assert_bool(_player.is_downed).is_true()
 	panel._process(0.0)
 	buttons = [
@@ -365,7 +365,9 @@ func test_a_skill_named_scar_pays_as_a_skill_and_the_real_scar_still_pays_as_a_s
 	assert_str(str(_panel_frames[-1]["paid_with"])).is_equal(ContractLinkChecks.PAID_WITH_SCAR)
 	assert_bool(_panel_frames[-1].has("skill_id")).is_false()
 	assert_int(_arena.run_state.scars).is_equal(scars_before + 1)
-	assert_float(_proficiency("scar")).is_equal_approx(proficiency_before, 0.001)
+	assert_float(float(SkillLedger.skills_for(_player.actor_id)[0]["proficiency"])).is_equal_approx(
+		proficiency_before, 0.001
+	)
 
 
 ## A skill named "hp_max" must not read as the ceiling: selecting it makes the
@@ -435,13 +437,6 @@ func test_the_cycle_key_walks_a_skill_named_scar_after_the_real_scar() -> void:
 func _grant(skill_id: String, proficiency: float) -> void:
 	var skill := TestSupport.make_skill({"id": skill_id, "proficiency": proficiency})
 	assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()
-
-
-func _proficiency(skill_id: String) -> float:
-	for skill: Dictionary in SkillLedger.skills_for(_player.actor_id):
-		if str(skill["id"]) == skill_id:
-			return float(skill["proficiency"])
-	return -1.0
 
 
 ## The number key let go sits on — its place in the contract's order (D-INPUT).
