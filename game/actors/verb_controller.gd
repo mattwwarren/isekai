@@ -322,12 +322,15 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	if is_decision:
 		_actor.turn_count += 1
 	if _actor is PlayerActor and arena != null:
+		var turns_before := _actor.turns_taken
 		arena.turn_controller.player_action_resolved(_actor as PlayerActor, verb)
-		if (
-			TurnBasedCombat.TURN_ACTIONS.has(verb)
-			and (was_in_combat or not arena.turn_controller.enabled)
-		):
-			arena.on_turn_consumed()
+		if TurnBasedCombat.TURN_ACTIONS.has(verb):
+			if was_in_combat:
+				# `TurnBasedCombat` advanced the clock for this decision already.
+				arena.on_turn_consumed()
+			elif _actor.turns_taken == turns_before:
+				# A beat that already spent this body's turn must not spend it twice.
+				arena.on_turn_consumed(_actor)
 	return event
 
 

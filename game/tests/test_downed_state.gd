@@ -115,10 +115,9 @@ func test_crouch_and_sneak_spam_never_advances_turn_index() -> void:
 
 
 ## `block` is a `TURN_ACTIONS` member with no cooldown whose mana cost D-MANA
-## waives out of combat. Out of combat under the turn clock it must advance
-## nothing; in combat, each resolution is its own turn — the per-battle clock
-## moves once for it and so does the arena's.
-func test_block_spam_advances_turn_index_only_as_battle_turns() -> void:
+## waives out of combat. Under the turn clock, each resolution is its own turn
+## both out of combat and in combat — the relevant clock moves once for it.
+func test_block_spam_advances_turn_index_outside_and_inside_combat() -> void:
 	_arena.turn_controller.enabled = true
 	var enemy := _add_enemy("enemy:far", _OUT_OF_REACH)
 	var before := _arena.turn_index
@@ -126,11 +125,7 @@ func test_block_spam_advances_turn_index_only_as_battle_turns() -> void:
 	for _press: int in 10:
 		_player.verb_controller.resolve("block", {})
 
-	(
-		assert_int(_arena.turn_index)
-		. override_failure_message("out-of-combat block advanced the arena's turn clock")
-		. is_equal(before)
-	)
+	assert_int(_arena.turn_index).is_equal(before + 10)
 
 	enemy.global_position = _IN_OBSERVE_REACH
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_true()
@@ -138,7 +133,7 @@ func test_block_spam_advances_turn_index_only_as_battle_turns() -> void:
 	var battle_turn := _arena.turn_controller.turn_index
 	_player.verb_controller.resolve("block", {})
 
-	assert_int(_arena.turn_index).is_equal(before + 2)
+	assert_int(_arena.turn_index).is_equal(before + 12)
 	(
 		assert_int(_arena.turn_controller.turn_index)
 		. override_failure_message("the arena clock ran ahead of the battle's own turns")

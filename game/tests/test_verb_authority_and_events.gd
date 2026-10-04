@@ -331,7 +331,9 @@ func test_the_verb_history_is_three_slots_most_recent_first() -> void:
 ## clock moved between two resolutions — never wall time, which a headless run
 ## can spend in any amount between the same two decisions.
 func test_ms_since_last_verb_measures_the_gap() -> void:
-	_player.verb_controller.resolve("jump", {})
+	# Stances spend no turn, so nothing but the injected ticks moves the clock
+	# between the two resolutions (a `jump` would add its own interval, #443).
+	_player.verb_controller.resolve("sneak", {})
 	_arena.turn_controller.current_tick += 3 * TimelineClock.BASE_INTERVAL_TICKS
 	var event: Dictionary = _player.verb_controller.resolve("crouch", {})
 	(
@@ -408,3 +410,100 @@ func test_movement_verbs_change_the_actors_stance() -> void:
 	assert_int(_player.movement_component.mode).is_equal(MovementComponent.Mode.SPRINT)
 	_player.verb_controller.resolve("sneak", {})
 	assert_int(_player.movement_component.mode).is_equal(MovementComponent.Mode.SNEAK)
+
+
+# #443 (D-CLOCK): a verb decision taken out of a fight spends the body's own
+# turn exactly as an out-of-fight step does, so `actor_turn` counts the body's
+# decisions and a motif's `max_gap_turns` can read them.
+
+
+func _move_enemies_out_of_reach() -> void:
+	_enemy.global_position = Vector2(5000.0, 0.0)
+	_second_enemy.global_position = Vector2(5000.0, 200.0)
+	_arena.turn_controller.enabled = true
+	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
+
+
+func test_out_of_fight_verbs_one_decision_apart_have_actor_turn_gap_of_one() -> void:
+	_move_enemies_out_of_reach()
+
+	var first: Dictionary = _player.verb_controller.resolve(VerbParams.OBSERVE, {})
+	var second: Dictionary = _player.verb_controller.resolve(VerbParams.OBSERVE, {})
+
+	assert_int(second["actor_turn"] - first["actor_turn"]).is_equal(1)
+	assert_int(_player.turns_taken).is_equal(2)
+
+
+func test_an_out_of_fight_verb_spends_the_bodys_interval_on_the_run_clock() -> void:
+	_move_enemies_out_of_reach()
+	var turns := _arena.turn_controller
+	var interval := TimelineClock.interval(_player)
+
+	_player.verb_controller.resolve(VerbParams.OBSERVE, {})
+	var after_first := turns.current_tick
+	assert_int(_player.next_at).is_equal(after_first + interval)
+	_player.verb_controller.resolve(VerbParams.OBSERVE, {})
+
+	assert_int(turns.current_tick).is_equal(after_first + interval)
+	assert_int(_player.next_at).is_equal(turns.current_tick + interval)
+
+
+func test_a_step_and_a_verb_are_each_one_turn_and_never_double_count() -> void:
+	_move_enemies_out_of_reach()
+	var turns := _arena.turn_controller
+	var interval := TimelineClock.interval(_player)
+	# The first step depenetrates the fixture body off its spawn, a jump longer
+	# than a board step that `_count_turn_distance` reads as a warp and skips.
+	# Take it before the baseline so every counted step below is a clean one.
+	turns.request_player_move_step(_player, Vector2.DOWN)
+	var turns_before := _player.turns_taken
+	var tick_before := turns.current_tick
+
+	assert_bool(turns.request_player_move_step(_player, Vector2.DOWN)).is_true()
+	_player.verb_controller.resolve(VerbParams.OBSERVE, {})
+	assert_bool(turns.request_player_move_step(_player, Vector2.DOWN)).is_true()
+
+	assert_int(_player.turns_taken).is_equal(turns_before + 3)
+	assert_int(turns.current_tick).is_equal(tick_before + 3 * interval)
+
+
+func test_an_in_fight_verb_still_advances_turns_taken_exactly_once() -> void:
+	_arena.turn_controller.enabled = true
+	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_true()
+	var before := _player.turns_taken
+
+	_player.verb_controller.resolve(VerbParams.OBSERVE, {})
+
+	assert_int(_player.turns_taken).is_equal(before + 1)
+
+
+func test_a_verb_that_is_not_a_turn_action_does_not_advance_turns_taken() -> void:
+	_move_enemies_out_of_reach()
+	assert_bool(TurnBasedCombat.TURN_ACTIONS.has(VerbParams.CROUCH)).is_false()
+
+	_player.verb_controller.resolve(VerbParams.CROUCH, {})
+
+	assert_int(_player.turns_taken).is_equal(0)
+
+
+func test_dodge_then_strike_out_of_fight_is_one_turn_apart_and_matches() -> void:
+	_move_enemies_out_of_reach()
+	var motif := TestSupport.make_dodge_then_strike_motif()
+
+	var window: Array = []
+	window.append(_player.verb_controller.resolve(VerbParams.DODGE, {}))
+	window.append(_player.verb_controller.resolve(VerbParams.STRIKE, {}))
+
+	assert_array(MotifMatcher.evaluate(motif, window)).has_size(2)
+
+
+func test_dodge_observe_strike_out_of_fight_is_two_turns_apart_and_does_not_match() -> void:
+	_move_enemies_out_of_reach()
+	var motif := TestSupport.make_dodge_then_strike_motif()
+
+	var window: Array = []
+	window.append(_player.verb_controller.resolve(VerbParams.DODGE, {}))
+	window.append(_player.verb_controller.resolve(VerbParams.OBSERVE, {}))
+	window.append(_player.verb_controller.resolve(VerbParams.STRIKE, {}))
+
+	assert_array(MotifMatcher.evaluate(motif, window)).is_empty()
