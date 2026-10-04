@@ -7,9 +7,6 @@ extends GdUnitTestSuite
 # turn a living player may spend it standing up a downed ally whose call-out
 # went unanswered (D-DOWNED, D-EMBER).
 
-## Far past any fixture's `hp_max`, so a down lands in one blow with room left
-## on the ceiling for the panel's spends.
-const _ROOMY_CEILING := 1000.0
 ## Inside strike reach of a player standing at its fight's origin.
 const _ENEMY_OFFSET := Vector2(40.0, 0.0)
 ## Well past observe's reach, so each player's hostile is its own fight and
@@ -251,7 +248,7 @@ func test_answering_with_no_open_call_out_is_a_no_op() -> void:
 	var turns := _arena.turn_controller
 	assert_bool(turns.is_player_turn(b)).is_true()
 	assert_bool(turns.is_player_turn(c)).is_false()
-	TestSupport.down_player(self, a, _ROOMY_CEILING)
+	TestSupport.down_player(self, a, TestSupport.ROOMY_CEILING)
 	assert_bool(a.awaiting_call_out).is_false()
 	var turn := turns.turn_index
 
@@ -291,7 +288,7 @@ func test_keyboard_panel_and_touch_answer_through_the_same_request() -> void:
 
 	for surface: String in ["the number key", "the panel button", "the touch button"]:
 		if not a.is_downed:
-			TestSupport.down_player(self, a, _ROOMY_CEILING)
+			TestSupport.down_player(self, a, TestSupport.ROOMY_CEILING)
 			_ask_as(a)
 			turns.request_downed_action(a.actor_id, DownedResolver.CALL_OUT)
 		_ask_as(b)
@@ -345,7 +342,7 @@ func test_a_call_out_left_open_does_not_carry_into_the_next_downing() -> void:
 	a.downed_panel_params.struggle_chance = 1.0
 	turns.request_downed_action(a.actor_id, DownedResolver.STRUGGLE)
 	assert_bool(a.is_downed).is_false()
-	TestSupport.down_player(self, a, _ROOMY_CEILING)
+	TestSupport.down_player(self, a, TestSupport.ROOMY_CEILING)
 	var turn := turns.turn_index
 	var frames_before := _panel_frames.size()
 
@@ -421,7 +418,7 @@ func test_two_players_across_a_real_loopback_agree_on_the_order_and_its_effects(
 
 	# The host goes down and calls out with no ember to pay; the open call-out
 	# reaches the remote peer, and the host drops out of the order.
-	TestSupport.down_player(self, server_host, _ROOMY_CEILING)
+	TestSupport.down_player(self, server_host, TestSupport.ROOMY_CEILING)
 	turns.request_downed_action(server_host.actor_id, DownedResolver.CALL_OUT)
 	assert_bool(server_host.awaiting_call_out).is_true()
 	await net.pump_until(
@@ -478,7 +475,7 @@ func test_a_downed_players_downing_ordinal_replicates_to_every_peer() -> void:
 		net.teardown()
 		return
 
-	TestSupport.down_player(self, server_host, _ROOMY_CEILING)
+	TestSupport.down_player(self, server_host, TestSupport.ROOMY_CEILING)
 
 	await net.pump_until(func() -> bool: return client_host.is_downed)
 	assert_int(client_host.downing_ordinal).is_equal(server_host.downing_ordinal)
@@ -550,7 +547,7 @@ func test_escaping_while_downed_removes_only_that_player_from_the_queue() -> voi
 	assert_bool(turns.is_player_turn(b)).is_false()
 	var turn := turns.turn_index
 	a.downed_panel_params.escape_chance = 1.0
-	TestSupport.down_player(self, a, _ROOMY_CEILING)
+	TestSupport.down_player(self, a, TestSupport.ROOMY_CEILING)
 
 	_ask_as(a)
 	turns.request_downed_action(a.actor_id, DownedResolver.ESCAPE)
@@ -910,7 +907,7 @@ func _called_out_ally() -> PlayerActor:
 	assert_bool(turns.is_player_turn(b)).is_true()
 	assert_bool(turns.is_player_turn(c)).is_false()
 	_arena.run_state.embers = 0
-	TestSupport.down_player(self, a, _ROOMY_CEILING)
+	TestSupport.down_player(self, a, TestSupport.ROOMY_CEILING)
 	_ask_as(a)
 	turns.request_downed_action(a.actor_id, DownedResolver.CALL_OUT)
 	assert_str(str(_panel_frames[-1]["outcome"])).is_equal(DownedResolver.FAIL)

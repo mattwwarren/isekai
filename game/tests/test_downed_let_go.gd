@@ -8,9 +8,6 @@ extends GdUnitTestSuite
 # a payer ("scar", "hp_max") must stay a skill, live here too: the panel suite is
 # at gdlint's file-length ceiling.
 
-## Ceiling a fixture starts from when it wants room for many spends.
-const _ROOMY_CEILING := 1000.0
-
 var _arena: Arena
 var _player: PlayerActor
 var _panel_frames: Array = []
@@ -81,7 +78,7 @@ func test_let_go_with_a_skill_named_reports_a_free_frame_and_dies_keeping_it() -
 ## skill, which is as legal a let go as naming one — the body keeps nothing.
 func test_let_go_with_nothing_named_dies_keeping_nothing() -> void:
 	_grant("skill:tide", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 
@@ -91,7 +88,7 @@ func test_let_go_with_nothing_named_dies_keeping_nothing() -> void:
 	assert_str(str(_panel_frames[-1]["option"])).is_equal("let_go")
 	assert_bool(_player.is_dead).is_true()
 	assert_str(_player._pending_death_kept_skill_id).is_empty()
-	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
+	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING, 0.001)
 
 
 ## A skill named on let go must be one the body holds; any proficiency counts,
@@ -99,7 +96,7 @@ func test_let_go_with_nothing_named_dies_keeping_nothing() -> void:
 ## other invalid downed request — no frame, no death.
 func test_let_go_naming_a_skill_the_body_does_not_hold_is_a_no_op() -> void:
 	SkillLedger.apply_grant("player:other", TestSupport.make_skill({"id": "skill:theirs"}))
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(
 		_player.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:theirs"
@@ -126,7 +123,7 @@ func test_let_go_naming_a_skill_the_body_does_not_hold_is_a_no_op() -> void:
 func test_the_panel_keeps_a_zero_proficiency_skill_named_on_its_row() -> void:
 	_grant("skill:tide", 30.0)
 	_grant("skill:worn", 0.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	(
@@ -178,7 +175,7 @@ func test_the_panel_keeps_a_zero_proficiency_skill_named_on_its_row() -> void:
 ## let go keeps it through the same request the panel sends.
 func test_the_touch_row_keeps_a_zero_proficiency_skill() -> void:
 	_grant("skill:worn", 0.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var controls := _touch_controls()
 	(
 		assert_array(controls._downed_source_actions())
@@ -209,7 +206,7 @@ func test_the_touch_row_keeps_a_zero_proficiency_skill() -> void:
 ## row's skill as the one kept, through the same request the panel sends.
 func test_the_touch_let_go_button_forwards_the_skill_on_the_payer_row() -> void:
 	_grant("skill:tide", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var controls := _touch_controls()
 	assert_bool(controls.visible_button_actions().has(DownedResolver.LET_GO)).is_true()
 
@@ -230,7 +227,7 @@ func test_the_touch_let_go_button_forwards_the_skill_on_the_payer_row() -> void:
 ## it, while letting go on the real scar entry keeps nothing.
 func test_let_go_keeps_a_skill_named_scar_not_nothing() -> void:
 	_grant("scar", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 
@@ -250,7 +247,7 @@ func test_let_go_keeps_a_skill_named_scar_not_nothing() -> void:
 
 func test_let_go_on_the_real_scar_entry_keeps_nothing_beside_a_skill_named_scar() -> void:
 	_grant("scar", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 
@@ -316,7 +313,7 @@ func test_a_skill_named_scar_pays_as_a_skill_and_the_real_scar_still_pays_as_a_s
 	params.ratchet_floor = 0.0
 	var skill := TestSupport.make_skill({"id": "scar", "name": "Quiet Fire", "proficiency": 40.0})
 	assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	var ceiling_entry := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT)
@@ -347,7 +344,7 @@ func test_a_skill_named_scar_pays_as_a_skill_and_the_real_scar_still_pays_as_a_s
 	assert_str(str(_panel_frames[-1]["skill_id"])).is_equal("scar")
 	assert_float(float(SkillLedger.skills_for(_player.actor_id)[0]["proficiency"])).is_less(40.0)
 	assert_int(_arena.run_state.scars).is_equal(scars_before)
-	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
+	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING, 0.001)
 
 	var proficiency_before := float(SkillLedger.skills_for(_player.actor_id)[0]["proficiency"])
 	assert_bool(_player.is_downed).is_true()
@@ -408,7 +405,7 @@ func test_a_skill_named_hp_max_pays_as_a_skill_not_the_ceiling() -> void:
 ## its own stop after the real scar, not skipped or looped back to it (#348).
 func test_the_cycle_key_walks_a_skill_named_scar_after_the_real_scar() -> void:
 	_grant("scar", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	var scar_entry := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SCAR)

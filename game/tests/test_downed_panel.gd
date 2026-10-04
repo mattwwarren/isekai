@@ -9,15 +9,13 @@ extends GdUnitTestSuite
 # the ordinary death with nothing kept (D-DEATH). Let go's own cases live in
 # `test_downed_let_go.gd`.
 
-## Far past any fixture's `hp_max`, `_ROOMY_CEILING` included, so a single call is
+## Far past any fixture's `hp_max`, `TestSupport.ROOMY_CEILING` included, so a single call is
 ## always the emptying blow.
 const _KILLING_BLOW := 1.0e6
 ## Inside strike reach of a player standing at the origin.
 const _IN_STRIKE_REACH := Vector2(30.0, 0.0)
 const _KILLER_ID := "enemy:downer"
 const _PRESS_ACTIONS: Array[String] = ["strike", "observe", "move_left"]
-## Ceiling a fixture starts from when it wants room for many spends.
-const _ROOMY_CEILING := 1000.0
 
 var _arena: Arena
 var _player: PlayerActor
@@ -79,7 +77,7 @@ func test_a_players_every_option_spends_and_emits_a_contract_valid_frame() -> vo
 	for option: String in DownedResolver.OPTIONS:
 		if option == DownedResolver.LET_GO:
 			continue
-		TestSupport.down_player(self, _player, _ROOMY_CEILING)
+		TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 		var cost := DownedResolver.cost_for(option, params)
 		var before := _panel_frames.size()
 
@@ -88,7 +86,7 @@ func test_a_players_every_option_spends_and_emits_a_contract_valid_frame() -> vo
 		(
 			assert_float(_player.hp_max)
 			. override_failure_message("%s did not spend exactly its cost off hp_max" % option)
-			. is_equal_approx(_ROOMY_CEILING - cost, 0.001)
+			. is_equal_approx(TestSupport.ROOMY_CEILING - cost, 0.001)
 		)
 		(
 			assert_int(_panel_frames.size())
@@ -111,7 +109,7 @@ func test_a_players_every_option_spends_and_emits_a_contract_valid_frame() -> vo
 ## With no ember in the run either (D-EMBER), it still spends without landing.
 func test_call_out_always_fails_and_still_spends() -> void:
 	assert_int(_arena.run_state.embers).is_equal(0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var cost := DownedResolver.cost_for("call_out", _player.downed_panel_params)
 
 	for _attempt: int in 5:
@@ -120,7 +118,7 @@ func test_call_out_always_fails_and_still_spends() -> void:
 	assert_int(_panel_frames.size()).is_equal(5)
 	for frame: Dictionary in _panel_frames:
 		assert_str(str(frame["outcome"])).is_equal("fail")
-	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING - cost * 5.0, 0.001)
+	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING - cost * 5.0, 0.001)
 	assert_bool(_player.is_downed).is_true()
 
 
@@ -149,7 +147,7 @@ func test_the_resolver_call_out_lands_only_when_an_ember_pays_and_draws_no_rando
 ## from `embers`.
 func test_call_out_with_no_ember_resolves_as_a_refusal_not_a_hang() -> void:
 	_arena.run_state.embers = 0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
 
@@ -162,7 +160,7 @@ func test_call_out_with_no_ember_resolves_as_a_refusal_not_a_hang() -> void:
 ## spent from the run's shared ledger.
 func test_call_out_with_an_ember_available_restores_the_body_and_spends_the_ember() -> void:
 	_arena.run_state.embers = 1
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
 
@@ -181,7 +179,7 @@ func test_call_out_ember_spend_reports_which_figure_paid() -> void:
 		payers.append({"actor_id": actor_id, "floor": floor, "payer": payer})
 	_arena.run_state.ember_spent.connect(reported)
 	_arena.run_state.embers = 1
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
 
@@ -200,9 +198,9 @@ func test_call_out_ember_spend_reports_which_figure_paid() -> void:
 ## this same request, since nothing else is payable at a zero ceiling either.
 func test_call_out_ember_spent_at_zero_ceiling_still_spends_but_cannot_stand_the_body() -> void:
 	var params := _player.downed_panel_params
-	params.call_out_cost = _ROOMY_CEILING
+	params.call_out_cost = TestSupport.ROOMY_CEILING
 	_arena.run_state.embers = 1
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "call_out")
 
@@ -229,12 +227,12 @@ func test_an_option_costing_more_than_the_ceiling_is_a_no_op() -> void:
 ## The closed set, as the contract's own refusal fixtures state it: a misspelling
 ## and a verb name are not options, and neither is a made-up fifth one.
 func test_a_name_outside_the_closed_set_is_a_no_op() -> void:
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	for option: String in ["strike", "Struggle", "call out", "surrender", ""]:
 		_arena.turn_controller.request_downed_action(_player.actor_id, option)
 
-	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
+	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING, 0.001)
 	assert_array(_panel_frames).is_empty()
 	assert_bool(_player.is_downed).is_true()
 
@@ -243,7 +241,7 @@ func test_a_name_outside_the_closed_set_is_a_no_op() -> void:
 ## repeat after the body stood back up is a no-op without a latch.
 func test_a_request_for_another_body_or_a_standing_one_is_a_no_op() -> void:
 	_player.downed_panel_params.struggle_chance = 1.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action("player:someone-else", "struggle")
 	assert_array(_panel_frames).is_empty()
@@ -306,7 +304,7 @@ func test_spending_down_to_nothing_affordable_dies_right_after_that_spend() -> v
 func test_struggle_success_stands_the_body_and_failure_leaves_it_down() -> void:
 	var params := _player.downed_panel_params
 	params.struggle_chance = 0.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "struggle")
 
@@ -354,7 +352,7 @@ func test_aggress_success_hits_the_body_that_downed_it() -> void:
 	)
 	var params := _player.downed_panel_params
 	params.aggress_chance = 0.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var enemy_hp := enemy.hp
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "aggress")
@@ -374,7 +372,7 @@ func test_escape_success_ends_the_battle_and_leaves_the_body_down() -> void:
 	_arena.turn_controller.begin_battle(_player)
 	assert_bool(_arena.turn_controller._battle_started).is_true()
 	_player.downed_panel_params.escape_chance = 1.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, "escape")
 
@@ -443,7 +441,7 @@ func test_keyboard_panel_and_touch_reach_the_same_resolver_with_the_same_option(
 	params.struggle_chance = 0.0
 	params.aggress_chance = 0.0
 	params.escape_chance = 0.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	var controls: TouchControls = auto_free(TouchControls.new())
@@ -503,8 +501,8 @@ func test_call_out_ember_decrement_replicates_to_every_peer() -> void:
 
 	net.server_arena.run_state.start_run(4242)
 	net.server_arena.run_state.embers = 2
-	server_body.hp_max = _ROOMY_CEILING
-	server_body.hp = _ROOMY_CEILING
+	server_body.hp_max = TestSupport.ROOMY_CEILING
+	server_body.hp = TestSupport.ROOMY_CEILING
 	server_body.take_damage(_KILLING_BLOW, _KILLER_ID)
 	assert_bool(server_body.is_downed).is_true()
 
@@ -555,7 +553,7 @@ func test_the_named_skill_pays_not_the_most_proficient_one() -> void:
 	params.struggle_chance = 0.0
 	_grant("skill:low", 4.0)
 	_grant("skill:high", 80.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(
 		_player.actor_id, "struggle", ContractLinkChecks.PAID_WITH_SKILL, "skill:low"
@@ -564,7 +562,7 @@ func test_the_named_skill_pays_not_the_most_proficient_one() -> void:
 	assert_float(_proficiency("skill:low")).is_equal_approx(0.0, 0.001)
 	assert_float(_proficiency("skill:high")).is_equal_approx(80.0, 0.001)
 	assert_str(str(_panel_frames[-1]["skill_id"])).is_equal("skill:low")
-	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
+	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING, 0.001)
 
 
 ## Acceptance 2: a scar taken on the panel is the run's scar — the counter goes
@@ -621,7 +619,7 @@ func test_an_option_no_source_can_pay_is_refused_on_the_authority() -> void:
 func test_a_skill_payment_the_body_cannot_make_is_refused() -> void:
 	_grant("skill:tide", 30.0)
 	_grant("skill:spent", 0.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	for paid: Array in [
 		[ContractLinkChecks.PAID_WITH_SKILL, "skill:other"],
@@ -635,7 +633,7 @@ func test_a_skill_payment_the_body_cannot_make_is_refused() -> void:
 
 	assert_array(_panel_frames).is_empty()
 	assert_float(_proficiency("skill:tide")).is_equal_approx(30.0, 0.001)
-	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
+	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING, 0.001)
 
 	SkillLedger.clear()
 	_arena.turn_controller.request_downed_action(
@@ -654,7 +652,7 @@ func test_connected_a_skill_payment_sends_the_frame_and_leaves_the_ledger_alone(
 	assert_bool(OracleLink.is_active()).is_true()
 	_player.downed_panel_params.struggle_chance = 0.0
 	_grant("skill:tide", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(
 		_player.actor_id, "struggle", ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
@@ -674,7 +672,7 @@ func test_offline_a_skill_payment_is_applied_to_the_local_ledger() -> void:
 	var params := _player.downed_panel_params
 	params.struggle_chance = 0.0
 	_grant("skill:tide", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(
 		_player.actor_id, "struggle", ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
@@ -692,7 +690,7 @@ func test_offline_a_skill_payment_is_applied_to_the_local_ledger() -> void:
 func test_only_a_ceiling_payment_is_recorded_for_meditation_to_restore() -> void:
 	var params := _player.downed_panel_params
 	_grant("skill:tide", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	assert_float(_player._downed_ceiling_spent).is_equal_approx(0.0, 0.001)
 
 	_arena.turn_controller.request_downed_action(
@@ -734,7 +732,7 @@ func test_a_body_a_skill_can_still_pay_for_is_not_fallen_through() -> void:
 func test_the_source_picker_is_one_flat_list_on_every_surface() -> void:
 	_grant("skill:tide", 30.0)
 	_grant("skill:spent", 0.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	var controls: TouchControls = auto_free(TouchControls.new())
@@ -768,7 +766,7 @@ func test_a_chosen_skill_is_forwarded_exactly_by_every_surface() -> void:
 	params.struggle_chance = 0.0
 	_grant("skill:low", 40.0)
 	_grant("skill:high", 90.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	var controls: TouchControls = auto_free(TouchControls.new())
@@ -791,7 +789,7 @@ func test_a_chosen_skill_is_forwarded_exactly_by_every_surface() -> void:
 		assert_str(str(frame["paid_with"])).is_equal(ContractLinkChecks.PAID_WITH_SKILL)
 		assert_str(str(frame["skill_id"])).is_equal("skill:low")
 	assert_float(_proficiency("skill:high")).is_equal_approx(90.0, 0.001)
-	assert_float(_player.hp_max).is_equal_approx(_ROOMY_CEILING, 0.001)
+	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING, 0.001)
 
 
 ## #352: a keyboard-only player has no way to reach a scar or a skill payer —
@@ -800,7 +798,7 @@ func test_a_chosen_skill_is_forwarded_exactly_by_every_surface() -> void:
 ## entry per press, in `source_entries()` order, wrapping back to the ceiling.
 func test_a_key_press_cycles_the_selected_source() -> void:
 	_grant("skill:tide", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	var ceiling := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT)
@@ -826,7 +824,7 @@ func test_a_key_press_cycles_the_selected_source() -> void:
 ## advance the source twice.
 func test_a_held_cycle_key_does_not_advance_the_source_twice() -> void:
 	_grant("skill:tide", 30.0)
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 
@@ -853,7 +851,7 @@ func test_a_held_cycle_key_does_not_advance_the_source_twice() -> void:
 func test_an_option_key_still_resolves_and_leaves_the_source_untouched() -> void:
 	_grant("skill:tide", 30.0)
 	_player.downed_panel_params.struggle_chance = 0.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 
@@ -881,7 +879,7 @@ func test_an_option_key_still_resolves_and_leaves_the_source_untouched() -> void
 ## button and not just in the resolver.
 func test_struggle_aggress_and_escapes_buttons_show_their_chance_for_the_current_downing_ordinal(
 ) -> void:
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	var params := _player.downed_panel_params
@@ -897,7 +895,7 @@ func test_struggle_aggress_and_escapes_buttons_show_their_chance_for_the_current
 ## Call out is never rolled (D-EMBER); showing a percentage next to it would
 ## read as odds nothing computes. It marks its cell "ember" instead.
 func test_call_out_shows_no_percentage() -> void:
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	var text := panel.button_for(DownedResolver.CALL_OUT).text
@@ -908,7 +906,7 @@ func test_call_out_shows_no_percentage() -> void:
 ## Let go pays nothing and has never shown a second field (#360 Decisions):
 ## regression pin that adding chance display elsewhere did not add one here.
 func test_let_go_shows_no_percentage() -> void:
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	assert_str(panel.button_for(DownedResolver.LET_GO).text).not_contains("%")
@@ -922,7 +920,7 @@ func test_every_option_buttons_minimum_size_fits_its_configured_width() -> void:
 	params.struggle_chance = 1.0
 	params.aggress_chance = 1.0
 	params.escape_chance = 1.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	for option: String in DownedResolver.OPTIONS:

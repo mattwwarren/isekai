@@ -8,10 +8,6 @@ extends GdUnitTestSuite
 # this suite covers the ordinal-scaled will cost and the roll it can trigger.
 
 const _DT := 1.0 / 60.0
-## Ceiling far past any option's cost, so a single downing never falls
-## through to the ordinary "nothing left" death instead of what is under
-## test here.
-const _ROOMY_CEILING := 1000.0
 
 var _arena: Arena
 var _player: PlayerActor
@@ -127,7 +123,7 @@ func test_duration_ms_for_covers_all_five_break_states() -> void:
 
 func test_a_downing_lowers_will_by_the_configured_amount() -> void:
 	var params := _player.downed_panel_params
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	assert_float(_player.will).is_equal_approx(
 		_player.will_max - DownedResolver.downing_will_cost_for(1, params), 0.0001
@@ -138,11 +134,11 @@ func test_a_bodys_second_downing_costs_more_will_than_its_first() -> void:
 	var params := _player.downed_panel_params
 	_player.will_max = 1000.0
 	_player.will = _player.will_max
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var first_delta := _player.will_max - _player.will
 	var will_before_second := _player.will
 
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var second_delta := will_before_second - _player.will
 
 	assert_float(second_delta).is_equal_approx(
@@ -152,7 +148,7 @@ func test_a_bodys_second_downing_costs_more_will_than_its_first() -> void:
 
 
 func test_a_downing_that_does_not_empty_will_falls_through_to_the_ordinary_panel() -> void:
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	assert_bool(_player.is_downed).is_true()
 	assert_float(_player.will).is_greater(0.0)
@@ -164,8 +160,8 @@ func test_a_will_broken_downing_still_reports_the_downed_frame() -> void:
 	params.downing_will_cost_base = _player.will_max
 	params.downing_will_cost_cap = _player.will_max
 
-	_player.hp_max = _ROOMY_CEILING
-	_player.hp = _ROOMY_CEILING
+	_player.hp_max = TestSupport.ROOMY_CEILING
+	_player.hp = TestSupport.ROOMY_CEILING
 	_player.take_damage(1.0e6, "enemy:downer")
 
 	assert_int(_downed_frames.size()).is_equal(1)
@@ -184,8 +180,8 @@ func test_a_downing_that_empties_will_and_always_hijacks_drives_the_body_instead
 	params.downing_will_cost_base = _player.will_max
 	params.downing_will_cost_cap = _player.will_max
 
-	_player.hp_max = _ROOMY_CEILING
-	_player.hp = _ROOMY_CEILING
+	_player.hp_max = TestSupport.ROOMY_CEILING
+	_player.hp = TestSupport.ROOMY_CEILING
 	_player.take_damage(1.0e6, "enemy:downer")
 
 	assert_bool(_player.is_downed).is_false()
@@ -219,8 +215,8 @@ func test_a_hijacked_body_is_an_opponent_during_and_after_the_break() -> void:
 		TestSupport.add_enemy_to_arena(_arena, "enemy:opponent", Vector2(200.0, 0.0))
 	)
 
-	_player.hp_max = _ROOMY_CEILING
-	_player.hp = _ROOMY_CEILING
+	_player.hp_max = TestSupport.ROOMY_CEILING
+	_player.hp = TestSupport.ROOMY_CEILING
 	_player.take_damage(1.0e6, "enemy:downer")
 
 	(
@@ -251,8 +247,8 @@ func test_a_downing_that_empties_will_and_always_kills_dies_with_nothing_kept() 
 	params.downing_will_cost_base = _player.will_max
 	params.downing_will_cost_cap = _player.will_max
 
-	_player.hp_max = _ROOMY_CEILING
-	_player.hp = _ROOMY_CEILING
+	_player.hp_max = TestSupport.ROOMY_CEILING
+	_player.hp = TestSupport.ROOMY_CEILING
 	_player.take_damage(1.0e6, "enemy:downer")
 
 	assert_bool(_player.is_downed).is_false()
@@ -267,7 +263,7 @@ func test_a_downing_that_empties_will_and_always_kills_dies_with_nothing_kept() 
 func test_the_panel_shows_the_death_and_hijack_break_odds() -> void:
 	var params := _player.downed_panel_params
 	params.downing_break_hijack_chance = 0.3
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 

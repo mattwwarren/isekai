@@ -21,6 +21,11 @@ const ENEMY_START_OFFSET := Vector2(256.0, 0.0)
 ## redefined it identically, so a mint-side format change is one constant to
 ## fix rather than three fixtures to notice have gone stale.
 const ROOM_ONE_HOSTILE_ID := "enemy:room:1:0:0"
+## Ceiling far past any option's cost or fixture's `hp_max`, so a single downing is
+## always the emptying blow: it never falls through to the ordinary death, and a
+## case's many spends never exhaust it. Hoisted once the eight suites that wanted it
+## had each redefined it identically.
+const ROOMY_CEILING := 1000.0
 ## `settle_engine_clock`'s bar: a frame whose delta is within this of its wall
 ## length is in step. A steady headless frame drifts by ~1.4ms under the
 ## engine's own jitter smoothing, so the bar sits just above that.

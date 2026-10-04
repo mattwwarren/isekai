@@ -8,8 +8,6 @@ extends GdUnitTestSuite
 ## deterministic event mapping the driver feeds it.
 
 const PLAY_DRIVER_SCRIPT := preload("res://tools/play/play_driver.gd")
-## Ceiling a fixture starts from when it wants room for many spends.
-const _ROOMY_CEILING := 1000.0
 
 
 func after_test() -> void:
@@ -102,7 +100,7 @@ func test_death_has_not_resolved_while_still_downed() -> void:
 	arena.actors.add_child(player, true)
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
 	add_child(driver)
-	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
 
 	assert_bool(driver._death_has_resolved()).is_false()
 
@@ -140,7 +138,7 @@ func test_death_has_resolved_once_a_landed_call_out_stands_the_body_back_up() ->
 	arena.actors.add_child(player, true)
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
 	add_child(driver)
-	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
 
 	arena.turn_controller.request_downed_action(player.actor_id, DownedResolver.CALL_OUT)
 
@@ -170,7 +168,7 @@ func test_the_downed_source_hook_targets_a_scar_before_an_option() -> void:
 	arena.actors.add_child(player, true)
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
 	add_child(driver)
-	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
 	var panel := player.screens.downed_panel()
 	panel._process(0.0)
 
@@ -215,7 +213,7 @@ func test_the_downed_source_hook_targets_a_held_skill() -> void:
 	SkillLedger.apply_grant(player.actor_id, skill)
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
 	add_child(driver)
-	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
 	var panel := player.screens.downed_panel()
 	panel._process(0.0)
 
@@ -526,7 +524,7 @@ func test_a_scripted_let_go_keeps_the_held_skill_and_the_next_run_starts_holding
 	add_child(driver)
 	driver._hold_skill = true
 	driver._grant_held_skill()
-	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
 
 	arena.turn_controller.request_downed_action(
 		player.actor_id,
@@ -551,7 +549,7 @@ func test_a_scripted_let_go_with_no_held_skill_keeps_nothing() -> void:
 	arena.actors.add_child(player, true)
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
 	add_child(driver)
-	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
 
 	arena.turn_controller.request_downed_action(player.actor_id, DownedResolver.LET_GO)
 	await TestSupport.finish_death(self, arena)
@@ -582,7 +580,7 @@ func _driver_after_a_first_standing_downing(arena: Arena, player: PlayerActor) -
 	driver._downings_started = 1
 	driver._death_frame = 5
 	driver._death_resolved_at_frame = 40
-	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
 	arena.turn_controller.request_downed_action(player.actor_id, DownedResolver.STRUGGLE)
 	return driver
 
@@ -701,7 +699,7 @@ func test_a_second_kill_while_still_downed_is_a_no_op() -> void:
 	arena.actors.add_child(player, true)
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
 	add_child(driver)
-	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
 	assert_int(arena.run_state.downing_count(player.actor_id)).is_equal(1)
 
 	driver._kill_player()
@@ -719,7 +717,7 @@ func _struggle_attempts_for_two_downings(seed: int) -> Array[int]:
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	arena.actors.add_child(player, true)
 	var attempts: Array[int] = []
-	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
 	for _downing in 2:
 		var presses := 0
 		while player.is_downed and presses < 12:
