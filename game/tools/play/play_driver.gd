@@ -113,7 +113,14 @@ const _DOWNED_OPTION_SCHEDULE := {
 ## schedule and a bot that owns downed input instead: one shared gate is
 ## simpler than two, and the cost when a bot owns input is only a few extra
 ## idle recorded frames, never a correctness difference.
+##
+## The `struggle` variant is longer than this span; that is harmless: the span
+## only starts the resolution poll and sets the fallback's base, and a landed
+## struggle that resolves early simply latches earlier.
 const _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES := 72
+## Frames between a stand and the next scripted kill under `--downings=N`
+## (#357), so the stood body is visible on video before it goes down again.
+const _REDOWN_GAP_FRAMES := 30
 ## Frame-offsets from `_death_frame` at which the schedule selects a payer
 ## before the option scheduled at the next offset (RFC 0007 B2 follow-up,
 ## #352): a scar is reachable for any body above the scar floor, so this
@@ -212,8 +219,24 @@ const _HORDE_RING_RADIUS_PX := 52.0
 var _frame: int = 0
 ## Frame to kill the local player on, or -1. Opt-in through a user argument so
 ## the ordinary capture is unchanged: a death is worth recording on its own
-## (#83), not worth appending to every future frame dump.
+## (#83), not worth appending to every future frame dump. Under `--downings=N`
+## this is the *current* downing's anchor: `--death-frame=` names the first, and
+## `_rearm_for_next_downing()` moves it forward for each later one, so every
+## offset-relative schedule above re-bases without a second timeline.
 var _death_frame: int = -1
+## `--downings=N` (#357): how many scripted downings to run, default 1. A second
+## kill cannot be a fixed frame: a kill while the body is still downed is a
+## silent no-op (`Actor.take_damage` only downs a body with hp), and when a
+## struggle stands the body depends on seeded rolls. So each later downing is
+## re-armed from the previous one's observed resolution. The capture's
+## `--quit-after` must cover the total (~224 frames for two quick downings).
+## D-RATCHET: a downing costs 20 will, then 35, then 50 and will does not
+## regenerate on a stand, so 1 and 2 are safe (100 -> 80 -> 45) but a third
+## empties will and rolls the hijack-or-death branch: `--downings=3` is no
+## longer a pure struggle-ratchet capture. Deliberately not capped here.
+var _downings_target: int = 1
+## How many scripted kills `_process()` has issued so far.
+var _downings_started: int = 0
 ## Frame to kill the nearest enemy on, or -1. Opt-in for capturing the room's
 ## non-player fade and persona last-words path.
 var _kill_enemy_frame: int = -1
@@ -247,6 +270,8 @@ func _ready() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--death-frame="):
 			_death_frame = argument.trim_prefix("--death-frame=").to_int()
+		elif argument.begins_with("--downings="):
+			_downings_target = downings_from_argument(argument)
 		elif argument.begins_with("--kill-enemy-frame="):
 			_kill_enemy_frame = argument.trim_prefix("--kill-enemy-frame=").to_int()
 		elif argument.begins_with("--bot="):
@@ -269,6 +294,16 @@ static func taunt_frame_from_argument(argument: String) -> int:
 	return argument.trim_prefix("--taunt-frame=").to_int()
 
 
+## The downing count `--downings=N` names, or 1 for any other argument or a
+## missing, zero or negative value. Pure, so the parse is testable without
+## `OS.get_cmdline_user_args()`.
+static func downings_from_argument(argument: String) -> int:
+	if not argument.begins_with("--downings="):
+		return 1
+	var count := argument.trim_prefix("--downings=").to_int()
+	return count if count > 0 else 1
+
+
 func _process(_delta: float) -> void:
 	_frame += 1
 	if _hold_skill and not _held_skill_granted:
@@ -280,6 +315,7 @@ func _process(_delta: float) -> void:
 		var name: String = action[0]
 		dispatch_action(name, bool(action[1]))
 	if _frame == _death_frame:
+		_downings_started += 1
 		_kill_player()
 	if _death_frame >= 0:
 		var since := _frame - _death_frame
@@ -296,6 +332,9 @@ func _process(_delta: float) -> void:
 		if since >= _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES and _death_resolved_at_frame < 0:
 			if _death_has_resolved():
 				_death_resolved_at_frame = _frame
+				# Before the report check below, so the `resolved + 45` tail
+				# never races a downing that is still owed.
+				_rearm_for_next_downing(_frame)
 	if _frame == _kill_enemy_frame:
 		_kill_enemy()
 	if _frame == _taunt_frame:
@@ -304,8 +343,16 @@ func _process(_delta: float) -> void:
 		if _death_frame >= 0 and _death_resolved_at_frame < 0:
 			push_warning(
 				(
-					"play: death at frame %d did not resolve within %d frames of its downed schedule ending"
-					% [_death_frame, _DEATH_RESOLUTION_MAX_WAIT_FRAMES]
+					(
+						"play: death at frame %d did not resolve within %d frames of its "
+						+ "downed schedule ending (reached %d of %d downings)"
+					)
+					% [
+						_death_frame,
+						_DEATH_RESOLUTION_MAX_WAIT_FRAMES,
+						_downings_started,
+						_downings_target
+					]
 				)
 			)
 		_report()
@@ -329,6 +376,38 @@ func _report_frame() -> int:
 	if _kill_enemy_frame >= 0:
 		return _kill_enemy_frame + _KILL_TAIL_FRAMES
 	return _REPORT_FRAME
+
+
+## `--downings=N` (#357): once a downing has resolved, moves the anchor to a
+## fresh kill `_REDOWN_GAP_FRAMES` ahead and clears the resolution latch, so
+## `_report_frame()` waits on the next downing (its own bounded D-AUTH wait)
+## instead of ending the run at `resolved + 45`. Returns whether it re-armed.
+## Refuses when no downing is owed, and, with a warning, when the body is not
+## standing: `_death_has_resolved()` is also true at game over, and a kill on a
+## downed or dead body does nothing, so the tail ends the run instead.
+func _rearm_for_next_downing(resolved_frame: int) -> bool:
+	if _downings_started >= _downings_target:
+		return false
+	var player := _driven_player()
+	if player == null:
+		push_warning(
+			(
+				"play: no PlayerActor to re-down after downing %d of %d"
+				% [_downings_started, _downings_target]
+			)
+		)
+		return false
+	if player.is_game_over or player.is_dead or player.is_downed:
+		push_warning(
+			(
+				"play: body is not standing after downing %d of %d; not re-arming"
+				% [_downings_started, _downings_target]
+			)
+		)
+		return false
+	_death_frame = resolved_frame + _REDOWN_GAP_FRAMES
+	_death_resolved_at_frame = -1
+	return true
 
 
 ## D-INPUT (#338): whether a bot already presses the downed panel for the body

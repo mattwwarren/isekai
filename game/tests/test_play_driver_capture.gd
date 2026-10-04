@@ -718,8 +718,6 @@ func _struggle_attempts_for_two_downings(seed: int) -> Array[int]:
 	arena.run_state.start_run(seed)
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	arena.actors.add_child(player, true)
-	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
-	add_child(driver)
 	var attempts: Array[int] = []
 	TestSupport.down_player(self, player, _ROOMY_CEILING)
 	for _downing in 2:
@@ -729,7 +727,9 @@ func _struggle_attempts_for_two_downings(seed: int) -> Array[int]:
 			presses += 1
 		attempts.append(presses)
 		if _downing == 0:
-			driver._kill_player()
+			# The driver's own kill, minus its tree-wide player lookup: a second
+			# arena in the same tree would hand it the first run's body.
+			player.take_damage(player.hp_max * 2.0, "play:driver")
 	return attempts
 
 
