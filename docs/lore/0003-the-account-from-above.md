@@ -109,10 +109,15 @@ six makes the account above wrong. The account changes; the world does not.
 That is the shape the operator asked for: a belief above is a thing a run can
 disprove, and disproving one is how the surface learns anything.
 
-[RFC 0008](../rfcs/0008-the-record-and-the-false-bottom.md) proposes the
-mechanics: the bravest as a named miniboss whose figure comes loose when they
-are bested, the boss below introducing themselves when they fall, and the
-tenth floor as a bottom that is not one.
+[RFC 0008](../rfcs/0008-the-record-and-the-false-bottom.md) built those
+mechanics: the bravest stand on the fives as named bodies, each holding one
+figure that comes loose when they are bested (D-BRAVEST, whose reach past floor
+five is still open); the boss below introduces themselves when floor five's
+bravest fall (D-TAUNT); and the tenth floor is a bottom that is not one
+(D-BOTTOM). A body that turns back up from it ends its run alive and keeps
+everything it holds, and the number it came back from is now told, body by
+body, and not only a line above (D-RETURN). What the surface does with that
+number is still to come: nothing stores it or reads it back into a rumor yet.
 
 ## Voices
 
