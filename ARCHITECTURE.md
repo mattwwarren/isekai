@@ -530,6 +530,41 @@ zero is the first combat floor; RFC 0004 records this as a clarification made
 at B1 and A1 hardening (#181, #180, 2026-09-15) and confirmed by the operator.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
+### D-BRAVEST — The miniboss on the fives is a named body with one figure, and besting it yields the figure
+The floor document's miniboss, which D-CADENCE places on floors that are five
+modulo ten, is the village's bravest: it is named from the shared pool, has the
+archetype `the-bravest`, a `will_max`, and a seeded `motif_id` from the shipped
+catalogue, and can be talked down (D-SOCIAL) as well as struck. One definition
+of "bested" serves this reward and D-TAUNT's taunt: it dies, or a social verb
+breaks its will into `yield` or `follow`; `flee`, `extract`, and `betray` best
+nothing. Either way the body that bested it is taught an invented rite, never
+an authored one, at proficiency zero on that motif's trigger. Talked down, the
+bravest teaches in its own name; killed, the invention runs with a Chorus
+teacher and the loan's `chorus:<name>` provenance, D-CHORUS's one exception to
+"not by the dead". The bravest die as any hostile does, since hostiles have no
+downed state, and the ember bonus is unchanged. D-CADENCE and D-LOAN are
+unchanged: nothing but the origin grants an authored skill.
+Open, 2026-10-04, awaiting the operator: the RFC says the reward is paid on
+every five; the oracle pays it only on floor five's bravest today
+(`BRAVEST_FLOOR = 5`). Open, 2026-10-04, awaiting the operator: whether it is
+paid once per body ever (what the code does, keyed on `event:{floor}:{index}`)
+or once per run (RFC 0008 A3's wording). A plan assumes neither until settled.
+See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisions).
+
+### D-TAUNT — A boss floor's boss is a pure function of the seed, and the first boss taunts when floor five's bravest fall
+A boss's name and archetype derive from `(seed, floor)` with the keyed RNG, so
+the boss on floor ten is the same whether computed from floor five or read out
+of floor ten's own document; asking a floor off D-CADENCE's boss cadence is an
+error, not an absent value. The taunt fires once per body per run, on floor
+five only, when that floor's bravest are bested by D-BRAVEST's one definition:
+one model-written line in the persona register, served offline from a recorded
+fixture, stored against the actor (the oracle has no run; the taunt re-arms
+when the body's run ends by a `death` or `returned` frame), and shown once on a
+card (D-CARD) that is skippable from its first frame, never as a rumor. No
+deeper bravest triggers one. A scripted, `--skip-intro`, or bot body is never
+shown the card. D-CADENCE is unchanged.
+See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisions).
+
 ### D-HEAL — Heal on kill is a floor field
 `heal_on_kill` lives on the floor document: 1.0 through floor four, 0.5 from
 floor five, and 0.25 on boss floors. `RunState.KILL_HEAL_FRACTION` is only the
@@ -590,6 +625,41 @@ previous floor's stairs down. Leaving a floor starts its document's
 `respawn_after_s` timer; when it fires, the roster stands again and the floor
 is no longer clear.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-BOTTOM — The first boss floor is the false bottom
+When floor ten's boss dies and the floor clears, the authority asks each living
+body, once per run, on a screen in the plain register (D-CARD), whether to go
+back up or go on, offline and online alike. A body that arrives after the clear
+is asked at its first touch of floor ten's stairs; those stairs stay shut to a
+body until it has answered, and open only to one that went on. Going on is the
+descent without end on D-CADENCE's cadence: the oracle's under `--oracle`, the
+local mirror's otherwise, and nothing cuts the mirror off at ten. No deeper
+boss asks again. A remote body's wait for the reply is bounded (D-AUTH): its
+screen re-arms with a notice after 300 of its own physics ticks and never
+resends on its own; the 300 is tuning, not contract. A bot is asked and answers
+through the real screen; a scripted or `--skip-intro` body is answered "go on"
+for it. A later version may reserve the full descent for online play; this one
+does not. D-FLOOR and D-CADENCE are unchanged.
+See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisions).
+
+### D-RETURN — A body that walks back up out of the Descent ends its run alive and keeps what it holds
+A body that answers "go back" (D-BOTTOM) walks up one floor at a time
+(D-ASCENT): every floor left has refilled, so the way up is those floors
+climbed again, and the screen says so. Reaching the hub ends that body's run
+alive: the game sends one `returned` frame naming the body and the floor it came
+back from, and the run ends once every body has returned or died, a body that
+went on keeping it alive for the rest. Everything the oracle owns for the body
+(skills, proficiency, vitals, verb modifiers) survives untouched, since only a
+player's death prunes it; everything the run owns (level, XP, embers, upgrade
+points and levels) resets with the next run exactly as after a death. A return
+is a death without the ledger prune. The surface's record is the deepest floor a
+body has returned from, per body (D-SCOPE), for the rumor pool to read. Until
+that ships, the oracle logs the `returned` frame and re-arms the body's taunt
+(D-TAUNT) but stores no record, and the rumor pool reads none. A later version
+will likely make a return a full reset with the online run as the full
+experience, and may reuse a past run's skills after a second model pass; the
+kept ledger is the seam for both and neither is built.
+See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisions).
 
 ### D-RED — Any verb can be attempted past empty
 In combat, a verb costing more than the actor's mana is an attempt in the red,
