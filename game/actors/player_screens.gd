@@ -10,6 +10,10 @@ extends Node
 ## `null` for every screen, silently, since the accessors are all null-checked
 ## by their callers.
 
+## The false bottom's question (D-BOTTOM), named once for the lookup and the
+## touch-surface list below.
+const BOTTOM_SCREEN_PATH := "BottomLayer/BottomScreen"
+
 @onready var _player := get_parent() as PlayerActor
 
 
@@ -49,6 +53,15 @@ func game_over_screen() -> GameOverScreen:
 	return _player.get_node_or_null("GameOverLayer/GameOverScreen") as GameOverScreen
 
 
+func bottom_screen() -> BottomScreen:
+	return _player.get_node_or_null(BOTTOM_SCREEN_PATH) as BottomScreen
+
+
+func is_bottom_screen_open() -> bool:
+	var screen := bottom_screen()
+	return screen != null and screen.is_open()
+
+
 func is_run_event_screen_open() -> bool:
 	var screen := run_event_screen()
 	return screen != null and screen.is_open()
@@ -79,6 +92,7 @@ func active_touch_surface() -> Control:
 		"OriginLayer/OriginScreen",
 		PlayerActor.TAUNT_CARD_PATH,
 		"ConversationLayer/ConversationScreen",
+		BOTTOM_SCREEN_PATH,
 		"LevelUpLayer/LevelUpScreen",
 		"BuildLayer/BuildScreen",
 		"RunEventLayer/RunEventScreen",

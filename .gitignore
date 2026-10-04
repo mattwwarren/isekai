@@ -27,6 +27,9 @@ mono_crash.*.json
 # gdUnit4 test-run output
 game/reports/
 
+# Export artifacts written by scripts/export-android.sh and scripts/build-desktop.sh
+builds/
+
 # Python / oracle
 __pycache__/
 *.pyc

@@ -56,5 +56,8 @@ func touch(body: Node2D) -> bool:
 	var arena := Arena.containing(self)
 	if arena == null or not arena.is_floor_cleared():
 		return false
+	# The false bottom (D-BOTTOM): on floor ten, only a body that went on.
+	if not arena.run_bottom.gate_stairs(body as PlayerActor):
+		return false
 	arena.floor_loader.load_floor(arena.floor_index + 1)
 	return true

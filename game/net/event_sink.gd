@@ -25,6 +25,10 @@ signal panel_resolved_submitted(payload: Dictionary)
 ## single fact about the world, not a verb the motif window replays.
 signal meditate_submitted(payload: Dictionary)
 
+## Fires once per accepted return (D-RETURN, RFC 0008 B3): a body that walked
+## back up and ended its run alive. Kept out of the ring for the reason a death is.
+signal returned_submitted(payload: Dictionary)
+
 const RING_SIZE := 256
 
 var _events: Array = []
@@ -97,6 +101,18 @@ func submit_meditate(payload: Dictionary) -> bool:
 		return false
 	print("meditate: %s floor %s" % [payload["actor"], str(payload.get("floor", "?"))])
 	meditate_submitted.emit(payload)
+	return true
+
+
+## A body that walked back up out of the Descent, on its way up the link
+## (D-RETURN, RFC 0008 B3). Validated here for the same reason a death is.
+func submit_returned(payload: Dictionary) -> bool:
+	var errors: Array = ContractLoader.validate(ContractLinkChecks.TYPE_RETURNED, payload)
+	if not errors.is_empty():
+		push_error("returned: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
+		return false
+	print("returned: %s deepest floor %s" % [payload["actor"], str(payload["deepest_floor"])])
+	returned_submitted.emit(payload)
 	return true
 
 

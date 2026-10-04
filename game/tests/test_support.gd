@@ -330,6 +330,23 @@ static func make_floor_doc(path: String) -> Dictionary:
 	return parsed
 
 
+## `floor`'s hostiles and any boss, fallen under `_dispatch_spawns`' ids, as `_load_local` reads it.
+static func record_roster_dead(arena: Arena, floor: int) -> void:
+	var loader := arena.floor_loader
+	var doc := make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % floor)
+	if doc.is_empty():
+		assert(loader._local_seed != 0, "configure the loader's seed: 0 falls back to the world's")
+		doc = LocalFloorGenerator.build(loader._world_id, floor, loader._local_seed)
+	if doc.has("boss"):
+		arena.floor_state.record_dead_spawn(floor, FloorSpawner.BOSS_ACTOR_ID)
+	for entry: int in doc["spawns"].size():
+		var spawn: Dictionary = doc["spawns"][entry]
+		var hostile: bool = spawn["actor_kind"] == FloorSpawner.HOSTILE_ACTOR_KIND
+		for index in int(spawn["count"]) if hostile else 0:
+			var id := arena.floor_spawner.spawn_actor_id(spawn, spawn["room"], entry, index, true)
+			arena.floor_state.record_dead_spawn(floor, id)
+
+
 ## Every `contract/fixtures/floor/valid/*.json` path, sorted so a suite that
 ## iterates them reports failures in a stable order.
 static func floor_fixture_paths() -> Array:
