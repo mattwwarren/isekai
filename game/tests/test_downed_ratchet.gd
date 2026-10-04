@@ -273,29 +273,7 @@ func test_the_downed_panels_struggle_button_shows_a_lower_chance_after_a_second_
 
 
 func _build(floor: int) -> void:
-	_arena.build_floor(_floor_doc(floor))
-
-
-func _floor_doc(floor: int) -> Dictionary:
-	return {
-		"id": "floor:test:%d" % floor,
-		"world": "test",
-		"floor": floor,
-		"seed": 1,
-		"rooms":
-		[
-			{"id": "room:0", "kind": "entry", "depth": 0, "w": 12, "h": 8},
-			{"id": "room:1", "kind": "chamber", "depth": 1, "w": 12, "h": 8},
-		],
-		"edges": [["room:0", "room:1"]],
-		"spawns": [TestSupport.make_hostile_spawn("room:1", 0, 1)],
-		"personas": [],
-		"rumors": [],
-		"checkpoint": "room:0",
-		"heal_on_kill": 1.0,
-		"stairs_room": "room:1",
-		"respawn_after_ticks": 300_000,
-	}
+	_arena.build_floor(TestSupport.make_two_room_floor_doc(floor))
 
 
 func _record_downed(payload: Dictionary) -> void:

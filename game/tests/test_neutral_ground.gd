@@ -27,7 +27,7 @@ func after_test() -> void:
 
 
 func test_floor_zero_entry_room_is_neutral_ground_before_it_is_cleared() -> void:
-	_arena.build_floor(_floor_doc(0))
+	_arena.build_floor(TestSupport.make_two_room_floor_doc(0))
 	_stand_in("room:0")
 
 	assert_bool(_arena.is_floor_cleared()).is_false()
@@ -42,7 +42,7 @@ func test_floor_zero_entry_room_is_neutral_ground_before_it_is_cleared() -> void
 ## one room: a player standing next to it is not on neutral ground just because
 ## the floor number happens to be zero.
 func test_floor_zero_outside_its_entry_room_is_not_neutral_ground_before_it_is_cleared() -> void:
-	_arena.build_floor(_floor_doc(0))
+	_arena.build_floor(TestSupport.make_two_room_floor_doc(0))
 	_stand_in("room:1")
 
 	assert_bool(_arena.is_floor_cleared()).is_false()
@@ -56,7 +56,7 @@ func test_floor_zero_outside_its_entry_room_is_not_neutral_ground_before_it_is_c
 ## Only floor zero has a hub. Every floor below it has to be earned before it
 ## stops being somewhere a fight can find you.
 func test_floor_one_is_not_neutral_ground_until_it_is_cleared() -> void:
-	_arena.build_floor(_floor_doc(1))
+	_arena.build_floor(TestSupport.make_two_room_floor_doc(1))
 	_stand_in("room:0")
 
 	(
@@ -71,7 +71,7 @@ func test_floor_one_is_not_neutral_ground_until_it_is_cleared() -> void:
 
 
 func test_a_cleared_non_hub_floor_is_neutral_ground_anywhere_on_it() -> void:
-	_arena.build_floor(_floor_doc(1))
+	_arena.build_floor(TestSupport.make_two_room_floor_doc(1))
 	_clear_the_floor()
 	_stand_in("room:1")
 
@@ -93,25 +93,3 @@ func _clear_the_floor() -> void:
 		if child is EnemySquare:
 			(child as EnemySquare).hp = 0.0
 	assert_bool(_arena.evaluate_floor_clear()).is_true()
-
-
-func _floor_doc(floor: int) -> Dictionary:
-	return {
-		"id": "floor:test:%d" % floor,
-		"world": "test",
-		"floor": floor,
-		"seed": 1,
-		"rooms":
-		[
-			{"id": "room:0", "kind": "entry", "depth": 0, "w": 12, "h": 8},
-			{"id": "room:1", "kind": "chamber", "depth": 1, "w": 12, "h": 8},
-		],
-		"edges": [["room:0", "room:1"]],
-		"spawns": [TestSupport.make_hostile_spawn("room:1", 0, 1)],
-		"personas": [],
-		"rumors": [],
-		"checkpoint": "room:0",
-		"heal_on_kill": 1.0,
-		"stairs_room": "room:1",
-		"respawn_after_ticks": 300_000,
-	}

@@ -16,10 +16,11 @@ const ARENA_SCENE := "res://scenes/arena.tscn"
 const ENEMY_START_OFFSET := Vector2(256.0, 0.0)
 ## `FloorSpawner.spawn_actor_id`'s id for the one hostile `make_hostile_spawn("room:1",
 ## 0, 1, ...)` puts in `room:1`'s first entry and first index -- the fixture
-## `test_meditation.gd`, `test_floor_respawn.gd` and `test_neutral_ground.gd`
-## all build with that exact call. Hoisted here once the three had each
-## redefined it identically, so a mint-side format change is one constant to
-## fix rather than three fixtures to notice have gone stale.
+## `make_two_room_floor_doc` (`test_meditation.gd`, `test_neutral_ground.gd`,
+## `test_downed_ratchet.gd`) and `test_floor_respawn.gd` build with that exact call.
+## Hoisted here once the three had each redefined it identically, so a mint-side
+## format change is one constant to fix rather than three fixtures to notice
+## have gone stale.
 const ROOM_ONE_HOSTILE_ID := "enemy:room:1:0:0"
 ## Ceiling far past any option's cost or fixture's `hp_max`, so a single downing is
 ## always the emptying blow: it never falls through to the ordinary death, and a
@@ -302,6 +303,33 @@ static func make_hostile_spawn(
 		"persona_id": null,
 		"hp_max": hp_max,
 		"strike_power": strike_power,
+	}
+
+
+## Floor `floor`'s two-room document: an entry room and a chamber, one hostile
+## in the chamber. The checkpoint stands in the entry room on purpose: on floor
+## zero that is the hub (D-HUB), which is the only place a meditation lands
+## before a floor has been cleared. The hostile stands a room away so it cannot
+## put the player in combat by proximity alone.
+static func make_two_room_floor_doc(floor: int) -> Dictionary:
+	return {
+		"id": "floor:test:%d" % floor,
+		"world": "test",
+		"floor": floor,
+		"seed": 1,
+		"rooms":
+		[
+			{"id": "room:0", "kind": "entry", "depth": 0, "w": 12, "h": 8},
+			{"id": "room:1", "kind": "chamber", "depth": 1, "w": 12, "h": 8},
+		],
+		"edges": [["room:0", "room:1"]],
+		"spawns": [make_hostile_spawn("room:1", 0, 1)],
+		"personas": [],
+		"rumors": [],
+		"checkpoint": "room:0",
+		"heal_on_kill": 1.0,
+		"stairs_room": "room:1",
+		"respawn_after_ticks": 300_000,
 	}
 
 
