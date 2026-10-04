@@ -10,6 +10,7 @@ against SMT and frequency noise: one attempt under budget out of a few passes.
 from __future__ import annotations
 
 import time
+import warnings
 from collections.abc import Callable
 
 import pytest
@@ -116,7 +117,9 @@ def test_a_thousand_fights_finish_inside_the_budget() -> None:
     def work() -> None:
         results.append(fight.simulate(None, "dodge_strike", tier=0, seed=1, n=1000))
 
-    spent = _cpu_seconds_per_attempt(work, BUDGET_S, ATTEMPTS)
+    spent = _cpu_seconds_per_attempt(work, 0.0, ATTEMPTS)
+    warnings.warn(f"perf-diagnostic #463 attempts={spent}", stacklevel=1)
+    spent = [min(spent)]
 
     assert spent[-1] < BUDGET_S, _overrun_message(spent, BUDGET_S)
     assert results
