@@ -48,6 +48,7 @@ var _pending_run_events: Dictionary = {}
 @onready var run_state: RunState = $RunState
 @onready var run_level_up: RunLevelUp = $RunLevelUp
 @onready var run_taunt: RunTaunt = $RunTaunt
+@onready var run_bottom: RunBottom = $RunBottom
 @onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 @onready var conversation_client: ConversationClient = $ConversationClient
 @onready var conversation_flow: ConversationFlow = $ConversationFlow
@@ -644,6 +645,9 @@ func _on_floor_clear() -> void:
 	_set_stairs_clear_marker(true)
 	for peer_id in multiplayer.get_peers():
 		_receive_floor_clear.rpc_id(int(peer_id), int(peer_id), floor_index)
+	# Before the once-per-floor reward's early return: a refilled floor ten clears
+	# again through here, and the ask's own once-per-body rule keeps it quiet.
+	run_bottom.on_floor_clear(floor_index, floor_state.floor_doc)
 	if not run_state.on_floor_clear(floor_index, floor_state.floor_doc):
 		return
 	for child in actors.get_children():
@@ -886,6 +890,9 @@ func despawn_player(peer_id: int) -> void:
 	if game_over._death_armed and game_over._dying_players.is_empty():
 		game_over._death_armed = false
 		game_over.death_deadline_ms = 0
+	# A body that went back and left before reaching the hub never arrives, so it
+	# sends no `returned` (D-RETURN); the ones that did may now be all that is left.
+	run_bottom.check_run_end()
 
 
 func actor_for_peer(peer_id: int) -> PlayerActor:

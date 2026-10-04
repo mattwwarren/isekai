@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -14,6 +14,7 @@
 [ext_resource type="Script" path="res://floors/floor_transitions.gd" id="14_fltr1"]
 [ext_resource type="Script" path="res://floors/floor_spawner.gd" id="15_spwn1"]
 [ext_resource type="Script" path="res://run/run_taunt.gd" id="16_rtnt1"]
+[ext_resource type="Script" path="res://run/run_bottom.gd" id="17_rbtm1"]
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_clk01"]
 properties/0/path = NodePath(".:current_tick")
@@ -79,6 +80,12 @@ script = ExtResource("12_rlvl1")
 ; which owns the run snapshot.
 [node name="RunTaunt" type="Node" parent="." unique_id=1327581452]
 script = ExtResource("16_rtnt1")
+
+; The false bottom and the return (D-BOTTOM, D-RETURN, RFC 0008 B3), a flat
+; sibling for RunLevelUp's reason. The per-body answers it reads and writes stay
+; on RunState, which owns the run snapshot.
+[node name="RunBottom" type="Node" parent="." unique_id=1327581453]
+script = ExtResource("17_rbtm1")
 
 [node name="CorpseLedger" type="Node" parent="." unique_id=1327581440]
 script = ExtResource("5_crpl1")
