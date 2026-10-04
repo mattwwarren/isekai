@@ -1,7 +1,6 @@
 # Calming a mark down, then lying to them.
 id: deceive_after_soothe
 kind: social
-window_ticks: 12000
 threshold: 5
 decay_half_life_s: 300
 pattern:

@@ -10,12 +10,21 @@
     "temperature": 0.7,
     "attempt": "3 of 3 against this prompt; the pipeline rejected attempts 1 and 2, and this is the first it granted",
     "note": "captured via python -m isekai_oracle.invention.record; replaces fe2a6bdaf8e6e682.json, orphaned by the #416 clamp-bound prompt-hash change",
-    "rekeyed": {
-      "date": "2026-09-28",
-      "ticket": "#431",
-      "from": "5d6a71a599024222",
-      "reason": "the triggering motif dodge_then_strike's max_gap_ms: 500 became max_gap_turns: 1 in the rendered motif document; the prompt this reply answered differs from the current one in that field alone (the current prompt with max_gap_turns: 1 rendered back as max_gap_ms: 500 hashes to 5d6a71a599024222)",
-      "status": "re-keyed, not re-recorded: the response above is the unedited live reply to the old prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
-    }
+    "rekeyed": [
+      {
+        "date": "2026-09-28",
+        "ticket": "#431",
+        "from": "5d6a71a599024222",
+        "reason": "the triggering motif dodge_then_strike's max_gap_ms: 500 became max_gap_turns: 1 in the rendered motif document; the prompt this reply answered differs from the current one in that field alone (the current prompt with max_gap_turns: 1 rendered back as max_gap_ms: 500 hashes to 5d6a71a599024222)",
+        "status": "re-keyed, not re-recorded: the response above is the unedited live reply to the old prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
+      },
+      {
+        "date": "2026-09-30",
+        "ticket": "#442",
+        "from": "2dcb55e53e8c03aa",
+        "reason": "a motif carries no authored window, so the triggering motif dodge_then_strike's window_ticks left the rendered motif document; the prompt this reply was keyed to under #431 differs from the current one in that field alone",
+        "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
+      }
+    ]
   }
 }

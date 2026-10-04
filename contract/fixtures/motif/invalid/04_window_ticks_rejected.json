@@ -1,0 +1,15 @@
+{
+  "_reason": "the motif carries a window_ticks key; a motif has no authored window any more -- each side derives it from the pattern's own turn counts (a sequence or social gap times its steps less one, a frequency span, a context pattern none) and trims each body's events by that body's own turns (D-WALL, #442), and the motif stays closed under additionalProperties, so a stored or model-written window is rejected rather than ignored",
+  "id": "motif:dodge-then-strike",
+  "kind": "sequence",
+  "window_ticks": 4000,
+  "threshold": 8,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "steps": [
+      { "verb": "dodge", "outcome": "success" },
+      { "verb": "strike" }
+    ],
+    "max_gap_turns": 900
+  }
+}

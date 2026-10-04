@@ -1,7 +1,6 @@
 {
   "id": "motif:persuade-after-observe",
   "kind": "social",
-  "window_ticks": 8000,
   "threshold": 6,
   "decay_half_life_s": 1200,
   "pattern": {

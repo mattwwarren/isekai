@@ -36,7 +36,13 @@ def test_every_shipped_motif_appears_under_its_own_id() -> None:
 
 def test_each_entry_carries_the_fields_the_authority_matches_on() -> None:
     for doc in export.build_shipped_motifs_json().values():
-        assert {"id", "kind", "window_ticks", "pattern"} <= set(doc)
+        assert {"id", "kind", "pattern"} <= set(doc)
+
+
+def test_no_entry_carries_an_authored_window() -> None:
+    """Each side derives the window from the pattern's own turn counts (#442); none is shipped."""
+    for doc in export.build_shipped_motifs_json().values():
+        assert "window_ticks" not in doc
 
 
 def test_a_not_condition_is_dumped_under_its_wire_alias() -> None:
@@ -46,7 +52,6 @@ def test_a_not_condition_is_dumped_under_its_wire_alias() -> None:
         {
             "id": "not_probe",
             "kind": "context",
-            "window_ticks": 1000,
             "threshold": 5,
             "decay_half_life_s": 90,
             "pattern": {

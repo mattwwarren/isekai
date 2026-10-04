@@ -14,7 +14,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
     "dodge_then_strike": {
         "id": "dodge_then_strike",
         "kind": "sequence",
-        "window_ticks": 2000,
         "threshold": 12.0,
         "decay_half_life_s": 120.0,
         "pattern": {
@@ -25,7 +24,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
     "dodge_low_hp": {
         "id": "dodge_low_hp",
         "kind": "context",
-        "window_ticks": 1000,
         "threshold": 8.0,
         "decay_half_life_s": 180.0,
         "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
@@ -33,7 +31,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
     "dodge_burst": {
         "id": "dodge_burst",
         "kind": "frequency",
-        "window_ticks": 2000,
         "threshold": 10.0,
         "decay_half_life_s": 90.0,
         "pattern": {"verb": "dodge", "count": 3, "span_turns": 3},
@@ -41,7 +38,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
     "parry_then_strike": {
         "id": "parry_then_strike",
         "kind": "sequence",
-        "window_ticks": 2000,
         "threshold": 8.0,
         "decay_half_life_s": 120.0,
         "pattern": {
@@ -52,7 +48,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
     "observe_then_persuade": {
         "id": "observe_then_persuade",
         "kind": "social",
-        "window_ticks": 8000,
         "threshold": 6.0,
         "decay_half_life_s": 240.0,
         "pattern": {
@@ -64,7 +59,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
     "observe_then_intimidate": {
         "id": "observe_then_intimidate",
         "kind": "social",
-        "window_ticks": 8000,
         "threshold": 6.0,
         "decay_half_life_s": 240.0,
         "pattern": {
@@ -76,7 +70,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
     "deceive_after_soothe": {
         "id": "deceive_after_soothe",
         "kind": "social",
-        "window_ticks": 12000,
         "threshold": 5.0,
         "decay_half_life_s": 300.0,
         "pattern": {
@@ -88,7 +81,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
     "crowd_intimidate": {
         "id": "crowd_intimidate",
         "kind": "context",
-        "window_ticks": 1000,
         "threshold": 6.0,
         "decay_half_life_s": 180.0,
         "pattern": {
@@ -99,7 +91,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
     "jump_over_sweep": {
         "id": "jump_over_sweep",
         "kind": "context",
-        "window_ticks": 1000,
         "threshold": 8.0,
         "decay_half_life_s": 120.0,
         "pattern": {
@@ -111,7 +102,6 @@ SHIPPED: dict[str, dict[str, Any]] = {
     "sneak_observe": {
         "id": "sneak_observe",
         "kind": "sequence",
-        "window_ticks": 3000,
         "threshold": 10.0,
         "decay_half_life_s": 200.0,
         "pattern": {

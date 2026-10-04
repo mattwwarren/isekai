@@ -5,9 +5,11 @@ ingested event, so a motif that stops hitting still gets the tick that lets its
 crossing re-arm. Motifs are held in id order and the replay stream is sorted by
 ``(t_ticks, id)``, which is what makes a replay reproduce itself exactly.
 
-Alongside those it keeps one superset window per actor, spanning the widest
-loaded motif's ``window_ticks``. That is the window that gets persisted (issue
-#44): every per-motif window is a suffix of it, so reloading one row per actor
+Every window is trimmed in the acting bodies' own turns, to how far back the
+motif's own pattern reaches (``window.window_turns``), never on the clock
+(D-WALL, #442). Alongside those it keeps one superset window per actor, spanning
+the widest loaded motif's turns. That is the window that gets persisted (issue
+#44): every per-motif window is a subset of it, so reloading one row per actor
 reconstructs them all.
 """
 
@@ -24,6 +26,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker, TrackedState
+from isekai_oracle.motifs.window import trim_to_turns, window_turns
 
 # The modules, not their names: motif_tracker_service imports motifs.tracker,
 # which initialises the motifs package, which imports this module. Binding
@@ -73,19 +76,19 @@ class MotifEngine:
     def __init__(self, motifs: Sequence[CompiledMotif]) -> None:
         self._motifs = sorted(motifs, key=lambda compiled: compiled.motif.id)
         self._windows: dict[tuple[str, str], deque[Event]] = {}
-        self._max_window_ms = max((compiled.motif.window_ticks for compiled in motifs), default=0)
+        self._max_window_turns = max((window_turns(compiled.motif) for compiled in motifs), default=0)
         self._persist_windows: dict[str, deque[Event]] = {}
         self._tracker = MotifTracker()
 
     @property
-    def max_window_ms(self) -> int:
-        """The widest loaded motif's window, which is what a persisted window has to span.
+    def max_window_turns(self) -> int:
+        """The widest loaded motif's window in turns, which is what a persisted window has to span.
 
         One superset window per actor rather than one per ``(actor, motif)``:
-        every motif's window is a suffix of this one, so reloading it can
+        every motif's window is a subset of this one, so reloading it can
         reconstruct them all (``seed_windows``).
         """
-        return self._max_window_ms
+        return self._max_window_turns
 
     def add_motifs(self, motifs: Sequence[CompiledMotif]) -> list[str]:
         """Start tracking further motifs on this engine, returning the ids actually added.
@@ -120,7 +123,7 @@ class MotifEngine:
             return []
 
         self._motifs = sorted([*self._motifs, *added], key=lambda compiled: compiled.motif.id)
-        self._max_window_ms = max(compiled.motif.window_ticks for compiled in self._motifs)
+        self._max_window_turns = max(window_turns(compiled.motif) for compiled in self._motifs)
         return [compiled.motif.id for compiled in added]
 
     def ingest(self, event: Event) -> IngestResult:
@@ -140,7 +143,7 @@ class MotifEngine:
             for compiled in self._motifs:
                 motif = compiled.motif
                 window = self._windows.setdefault((subject, motif.id), deque())
-                _append_trimmed(window, event, motif.window_ticks)
+                _append_trimmed(window, event, window_turns(motif))
 
                 self._tracker.tick(subject, motif, event.t_ticks)
                 hit = compiled.evaluate(tuple(window))
@@ -160,7 +163,7 @@ class MotifEngine:
                 if crossing is not None:
                     crossings.append(crossing)
 
-            _append_trimmed(self._persist_windows.setdefault(subject, deque()), event, self._max_window_ms)
+            _append_trimmed(self._persist_windows.setdefault(subject, deque()), event, self._max_window_turns)
         return IngestResult(crossings=crossings, hits=hits, fires=fires)
 
     def seed(self, states: dict[tuple[str, str], TrackedState]) -> None:
@@ -176,20 +179,19 @@ class MotifEngine:
     def seed_windows(self, windows: dict[str, list[Event]]) -> None:
         """Restore persisted sliding windows, as on oracle start (issue #44).
 
-        Each actor's persisted window spans ``max_window_ms``, so every motif's
-        own window is the suffix of it that motif's ``window_ticks`` covers. The
-        events go straight in rather than through ``ingest``: replaying them
-        would re-run every evaluator and credit hits the tracker already holds,
-        the same double-count ``MotifTracker.restore`` exists to avoid.
+        Each actor's persisted window spans ``max_window_turns``, so every
+        motif's own window is the part of it within that motif's own turns
+        (``window_turns``), each body counted on its own. The events go
+        straight in rather than through ``ingest``: replaying them would re-run
+        every evaluator and credit hits the tracker already holds, the same
+        double-count ``MotifTracker.restore`` exists to avoid.
         """
         for actor, events in windows.items():
             self._persist_windows[actor] = deque(events)
             if not events:
                 continue
-            newest_t = events[-1].t_ticks
             for compiled in self._motifs:
-                cutoff = newest_t - compiled.motif.window_ticks
-                self._windows[(actor, compiled.motif.id)] = deque(event for event in events if event.t_ticks >= cutoff)
+                self._windows[(actor, compiled.motif.id)] = deque(trim_to_turns(events, window_turns(compiled.motif)))
 
     def actor_windows(self, actors: Iterable[str]) -> dict[str, list[Event]]:
         """A snapshot of the named actors' persisted windows, for write-through."""
@@ -247,7 +249,7 @@ class MotifEngine:
         written_windows = self.actor_windows(touched_actors)
         if hit_pairs:
             await motif_tracker_service.write_through(session, self._tracker, sorted(hit_pairs))
-        await actor_window_service.write_through(session, written_windows, self._max_window_ms)
+        await actor_window_service.write_through(session, written_windows, self._max_window_turns)
 
         await session.commit()
         if hit_pairs:
@@ -271,22 +273,26 @@ def _subjects(event: Event) -> list[str]:
     return subjects
 
 
-def _append_trimmed(window: deque[Event], event: Event, window_ms: int) -> None:
-    """Insert the event at its t_ticks-ordered position, then trim from the window's true newest.
+def _append_trimmed(window: deque[Event], event: Event, turns: int) -> None:
+    """Insert the event at its t_ticks-ordered position, then trim each body to ``turns`` of its own.
 
     A reconnect can replay a buffered batch older than what a live batch already folded (#105),
     so appending unconditionally would leave the deque -- and every evaluator that trusts
     window[-1] as newest -- out of order. Windows are small and, in the common live-play case,
     already arrive newest-last, so a linear scan back from the right finds the insertion point
     cheaply and degenerates to a plain append when the incoming event already is the newest.
+
+    The trim counts turns, not ticks (#442): ``trim_to_turns`` anchors each body on its own
+    highest turn, so a late replayed event is measured against the body's true newest.
     """
     index = len(window)
     while index > 0 and window[index - 1].t_ticks > event.t_ticks:
         index -= 1
     window.insert(index, event)
-    cutoff = window[-1].t_ticks - window_ms
-    while window and window[0].t_ticks < cutoff:
-        window.popleft()
+    kept = trim_to_turns(window, turns)
+    if len(kept) != len(window):
+        window.clear()
+        window.extend(kept)
 
 
 def replay(events: Sequence[Event], motifs: Sequence[CompiledMotif] | None = None) -> list[MotifCrossing]:

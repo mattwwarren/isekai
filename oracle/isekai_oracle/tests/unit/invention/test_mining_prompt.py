@@ -43,6 +43,13 @@ class TestMotifGrammarExcerpt:
         assert "span_ms" not in frequency
         assert "the body's own turns" in frequency["span_turns"]
 
+    def test_a_motif_names_no_window_of_its_own(self) -> None:
+        """#442: the window is derived from the gap or span, so the model is never asked for one."""
+        excerpt = motif_grammar_excerpt()
+
+        assert "window_ticks" not in excerpt["shared"]
+        assert "window_ticks" not in MINED_MOTIF_FIELDS
+
 
 class TestBuildMiningPrompt:
     def test_it_is_deterministic(self) -> None:
@@ -67,12 +74,19 @@ class TestBuildMiningPrompt:
         for motif_id in EXISTING:
             assert motif_id in prompt
 
-    def test_the_instruction_names_exactly_the_six_top_level_keys(self) -> None:
+    def test_the_instruction_names_exactly_the_five_top_level_keys(self) -> None:
         prompt = build_mining_prompt(SUMMARY, existing_motif_ids=EXISTING)
 
         instruction = prompt.split("## Your answer\n", 1)[1]
         for field in MINED_MOTIF_FIELDS:
             assert f'"{field}"' in instruction
+
+    def test_the_instruction_says_the_window_is_implied_by_the_gap_or_span(self) -> None:
+        prompt = build_mining_prompt(SUMMARY, existing_motif_ids=EXISTING)
+
+        instruction = prompt.split("## Your answer\n", 1)[1]
+        assert "window_ticks" not in prompt
+        assert "implied by its gap or span" in instruction
 
     def test_the_instruction_forbids_prose_and_fences(self) -> None:
         prompt = build_mining_prompt(SUMMARY, existing_motif_ids=EXISTING)

@@ -67,6 +67,12 @@ class TestBuildPrompt:
 
         assert prompt == SNAPSHOT_PATH.read_text()
 
+    def test_the_rendered_motif_carries_no_authored_window(self) -> None:
+        """#442: a motif's window is derived from its own turn counts, so none is rendered."""
+        prompt = build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS))
+
+        assert "window_ticks" not in prompt
+
     def test_it_is_deterministic(self) -> None:
         prompt_input = make_prompt_input(existing_skills=EXISTING_SKILLS)
 

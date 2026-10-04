@@ -14,6 +14,10 @@ window against whatever the lock reveals is already committed, rather than
 overwriting it (issue #44 cycle-3 fix for the lost-update race that shape
 otherwise causes).
 
+The row is bounded in each body's own turns, never on the clock (D-WALL,
+#442): ``motifs.window.trim_to_turns`` is the one trim both this module and the
+engine apply. An idle body's last turns therefore stay until it acts again.
+
 Neither ``write_through`` nor this module commits: ``MotifEngine.ingest_batch``
 stages both tables in one transaction and owns the single commit, which is why
 the log line lives in ``log_persisted`` rather than inside the write.
@@ -30,6 +34,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db.locking import lock_or_create_rows
 from isekai_oracle.models.actor_event_window import ActorEventWindow
+from isekai_oracle.motifs.window import trim_to_turns
 
 LOGGER = logging.getLogger(__name__)
 
@@ -52,7 +57,7 @@ async def _lock_rows(session: AsyncSession, actors: list[str]) -> dict[str, Acto
     return {key[0]: row for key, row in locked.items()}
 
 
-async def write_through(session: AsyncSession, windows: dict[str, list[Event]], max_window_ms: int) -> None:
+async def write_through(session: AsyncSession, windows: dict[str, list[Event]], max_window_turns: int) -> None:
     """Merge each actor's persisted window with the one the engine now holds.
 
     ``_lock_rows`` locks first, so ``row.events`` reflects whatever is
@@ -63,10 +68,11 @@ async def write_through(session: AsyncSession, windows: dict[str, list[Event]], 
     Merging by event id (content-addressed, so a same-id collision is
     definitionally the same event) is what actually closes that race.
 
-    ``windows`` arrives already trimmed to the engine's own ``max_window_ms``,
-    but a merge can widen the result past either side's local view, so the
-    merged set is re-trimmed to ``max_window_ms`` before being written back:
-    the row is a bounded window, not an event log.
+    ``windows`` arrives already trimmed to the engine's own
+    ``max_window_turns``, but a merge can widen the result past either side's
+    local view, so the merged set is re-trimmed to ``max_window_turns`` of each
+    body's own turns before being written back: the row is a bounded window,
+    not an event log.
 
     Mutation only -- the caller commits, so both this table and
     ``motif_tracker_state`` land or roll back together.
@@ -79,8 +85,7 @@ async def write_through(session: AsyncSession, windows: dict[str, list[Event]], 
         by_id = {doc.id: doc for doc in (Event.model_validate(existing) for existing in row.events)}
         by_id.update({incoming.id: incoming for incoming in windows[actor]})
         merged = sorted(by_id.values(), key=lambda item: (item.t_ticks, item.id))
-        cutoff = merged[-1].t_ticks - max_window_ms
-        trimmed = [item for item in merged if item.t_ticks >= cutoff]
+        trimmed = trim_to_turns(merged, max_window_turns)
         row.events = [item.model_dump(mode="json") for item in trimmed]
 
 

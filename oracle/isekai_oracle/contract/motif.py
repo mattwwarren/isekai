@@ -12,7 +12,6 @@ from pydantic import Field, field_validator
 
 from isekai_oracle.contract.common import Condition, ContractModel, MotifKind, NonEmptyStr, Outcome, Verb
 
-Ticks = Annotated[int, Field(ge=0)]
 Turns = Annotated[int, Field(ge=0)]
 """A count of the acting body's own turns (``Event.actor_turn``), never the clock (D-WALL)."""
 
@@ -76,8 +75,10 @@ class SocialPattern(ContractModel):
 
 
 class _MotifBase(ContractModel):
+    """What every kind shares. There is no authored window: ``motifs.window.window_turns``
+    derives it from the pattern's own turn counts (D-WALL, #442)."""
+
     id: NonEmptyStr
-    window_ticks: Ticks
     threshold: float
     decay_half_life_s: Annotated[float, Field(ge=0)]
 

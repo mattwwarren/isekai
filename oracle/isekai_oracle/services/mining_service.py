@@ -72,27 +72,19 @@ model call. The gate is on the window, not on time, because an idle actor
 should not accumulate mining calls for standing still.
 """
 
-MAX_MINED_WINDOW_MS = 30_000
-"""The longest window a mined motif is allowed to claim, in ticks.
-
-A shipped motif's ``window_ticks`` is chosen by a human who has to look at the
-whole engine's ``max_window_ms`` before raising it. A mined one is chosen by
-the model, and ``MotifEngine.add_motifs`` folds an accepted candidate's
-``window_ticks`` straight into that same engine-wide maximum -- which drives the
-persisted-window trim for *every* actor, not just the one being mined. One
-motif with an absurd window would silently make every actor's persisted
-window that much longer. The cap is generous relative to the widest shipped
-window rather than tight, because it exists to catch a runaway value, not to
-second-guess a reasonable one.
-"""
-
 MAX_MINED_GAP_TURNS = 43
 """The longest gap or span a mined motif is allowed to claim, in the body's own turns.
 
-``MAX_MINED_WINDOW_MS`` at one turn per ``BASE_INTERVAL_TICKS`` (700), rounded
-the way #431 converted the shipped motifs. Gaps and spans count turns, not
-ticks (D-WALL), so they are capped on their own scale rather than against the
-window's.
+A shipped motif's gap and span are chosen by a human who can see the whole
+engine. A mined one is chosen by the model, and a motif's window is derived
+from exactly these counts (``motifs.window.window_turns``, #442), which
+``MotifEngine.add_motifs`` folds straight into the engine-wide
+``max_window_turns`` -- the persisted-window trim for *every* actor, not just
+the one being mined. One absurd gap would silently make every actor's
+persisted window that much longer. The cap is generous relative to the widest
+shipped gap (nine turns) rather than tight, because it exists to catch a
+runaway value, not to second-guess a reasonable one. It is the old 30 000-tick
+window cap at 700 ticks a turn, kept at the value #431 gave it.
 """
 
 MINED_ID_PREFIX = "mined:"
@@ -379,31 +371,28 @@ def _judge_mining(raw: str, existing: Sequence[AnyMotif]) -> _Outcome:
 def _compile_within_cap(document: dict[str, Any]) -> CompiledMotif:
     """``compile_motif``, plus the one rule the grammar itself does not express.
 
-    A window past ``MAX_MINED_WINDOW_MS`` is well-formed by every rule
+    A gap or span past ``MAX_MINED_GAP_TURNS`` is well-formed by every rule
     ``compile_motif`` checks -- it is a mining-only policy, not a grammar
     violation -- but raising the same exception the grammar raises is what
     lets ``_judge_mining`` treat both refusals as one ``except`` clause instead
     of running the compiled-but-oversized case down a return path of its own.
     """
     compiled = compile_motif(document)
-    if _exceeds_window_cap(compiled.motif):
-        msg = f"window over {MAX_MINED_WINDOW_MS} ticks or a gap or span over {MAX_MINED_GAP_TURNS} turns"
+    if _exceeds_turn_cap(compiled.motif):
+        msg = f"a gap or span over {MAX_MINED_GAP_TURNS} turns"
         raise MotifCompileError(msg)
     return compiled
 
 
-def _exceeds_window_cap(motif: AnyMotif) -> bool:
-    """Whether ``window_ticks`` is over ``MAX_MINED_WINDOW_MS`` or any gap or span over ``MAX_MINED_GAP_TURNS``.
+def _exceeds_turn_cap(motif: AnyMotif) -> bool:
+    """Whether any gap or span is over ``MAX_MINED_GAP_TURNS``.
 
     Walks the compiled document rather than switching on ``kind``, the way
-    ``dedupe.canonical_pattern`` already does: ``window_ticks`` lives on every
-    motif, but ``max_gap_turns``/``span_turns`` live on only some pattern kinds, and
-    a per-kind branch would need a hand-edit every time the grammar grows a
-    fifth one.
+    ``dedupe.canonical_pattern`` already does: ``max_gap_turns``/``span_turns``
+    live on only some pattern kinds, and a per-kind branch would need a
+    hand-edit every time the grammar grows a fifth one.
     """
     document = motif.model_dump(mode="json", by_alias=True)
-    if document.get("window_ticks", 0) > MAX_MINED_WINDOW_MS:
-        return True
     pattern = document.get("pattern")
     if not isinstance(pattern, dict):
         return False
