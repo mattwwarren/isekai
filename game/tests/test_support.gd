@@ -615,11 +615,8 @@ static func make_event(overrides: Dictionary = {}) -> Dictionary:
 	return event
 
 
-## An event on a body's own `turn`, stamped on the clock where that turn falls
-## for a body at `speed` (`TimelineClock.interval`): a slow body's turns sit
-## further apart in ticks, so the same decisions land on different `t_ticks`
-## and on the same `actor_turn` at every speed. The game twin of the oracle's
-## `tests/helpers/events.py::make_turn_event`.
+## An event on a body's own `turn`, `t_ticks` from `TimelineClock.interval` at `speed` (slower
+## bodies space turns further apart). Twin of oracle `tests/helpers/events.py::make_turn_event`.
 static func paced_event(
 	speed: float, turn: int, verb: String, actor_id: String = "player:test"
 ) -> Dictionary:
