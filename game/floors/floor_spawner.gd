@@ -18,6 +18,13 @@ extends Node
 const PLAYER_SCENE := "res://scenes/player_actor.tscn"
 const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
 const NPC_SCENE := "res://scenes/npc_square.tscn"
+## The `kind` a spawn payload carries through `arena.spawner`: what `spawn_enemy`
+## and `_spawn_npc` stamp and what `_spawn_networked_actor` matches. A local tag
+## on this file's payload, not a contract vocabulary and not `HOSTILE_ACTOR_KIND`
+## (the floor document's `actor_kind`). The value also becomes the node's name
+## prefix, so it is not free to change.
+const ENEMY_SPAWN_KIND := "enemy"
+const NPC_SPAWN_KIND := "npc"
 ## A boss telegraphs one tier slower than its floor's hollows and stands half
 ## again as wide: the fight has to read as a different kind before it swings.
 const BOSS_TIER_BONUS := 1
@@ -35,8 +42,9 @@ const MINIBOSS_ACTOR_PREFIX := "enemy:miniboss:"
 ## the boss and any miniboss included, while every non-hostile body is
 ## `npc:`-prefixed. `FloorState` references this same constant rather than
 ## redefining it, so its roster-vs-persona split cannot drift from the id this
-## mints.
-const HOSTILE_ID_PREFIX := "enemy:"
+## mints. Built from `ENEMY_SPAWN_KIND` so the id's kind segment and the payload
+## kind cannot drift.
+const HOSTILE_ID_PREFIX := ENEMY_SPAWN_KIND + ":"
 ## An entry room can carry neutral social spawns. Keep those bodies one tile off
 ## the arrival point so the player's first physics tick does not resolve an
 ## overlap and look like unsolicited movement. Beside-the-player candidates are
@@ -81,7 +89,7 @@ func spawn_actor_id(
 	var persona_id: Variant = spawn.get("persona_id")
 	if not hostile and persona_id != null and not String(persona_id).is_empty():
 		return arena._npc_actor_id(String(persona_id))
-	var kind := HOSTILE_ID_PREFIX.trim_suffix(":") if hostile else "npc"
+	var kind := ENEMY_SPAWN_KIND if hostile else NPC_SPAWN_KIND
 	return "%s:%s:%d:%d" % [kind, room_id, entry, index]
 
 
@@ -121,14 +129,14 @@ func _spawn_networked_actor(payload: Variant) -> Node:
 	var actor_id := String(spec.get("actor_id", ""))
 	var actor: Actor = null
 	match kind:
-		"enemy":
+		ENEMY_SPAWN_KIND:
 			var enemy := load(ENEMY_SCENE).instantiate() as EnemySquare
 			enemy.actor_id = actor_id
 			enemy.disposition = -1.0
 			enemy.tier = int(spec.get("tier", 0))
 			enemy.archetype = String(spec.get("archetype", ""))
 			actor = enemy
-		"npc":
+		NPC_SPAWN_KIND:
 			var npc := load(NPC_SCENE).instantiate() as NPCSquare
 			npc.actor_id = actor_id
 			var persona: Variant = spec.get("persona", {})
@@ -196,7 +204,7 @@ func spawn_enemy(
 			. spawner
 			. spawn(
 				{
-					"kind": "enemy",
+					"kind": ENEMY_SPAWN_KIND,
 					"actor_id": _resolve_actor_id("enemy:hollow", actor_id),
 					"position": at,
 					"tier": tier,
@@ -224,7 +232,7 @@ func _spawn_npc(
 			. spawner
 			. spawn(
 				{
-					"kind": "npc",
+					"kind": NPC_SPAWN_KIND,
 					"actor_id": _resolve_actor_id("npc:anonymous", actor_id),
 					"position": at,
 					"persona": persona.duplicate(true),
