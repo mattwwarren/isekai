@@ -361,32 +361,23 @@ func _select_downed_source(target_kind: String) -> void:
 ## Reads the panel's currently-selected entry back through its own public
 ## toggle state, rather than a driver-owned index that would have to stay in
 ## sync with the panel's own reset-on-hide behavior.
-static func _current_source_entry(panel: DownedPanel, entries: Array[String]) -> String:
-	for entry: String in entries:
+static func _current_source_entry(panel: DownedPanel, entries: Array[Dictionary]) -> Dictionary:
+	for entry: Dictionary in entries:
 		var button := panel.source_button_for(entry)
 		if button != null and button.button_pressed:
 			return entry
-	return entries[0] if not entries.is_empty() else ""
+	return entries[0] if not entries.is_empty() else {}
 
 
-## Pure: which of `entries` answers `target_kind`, or an empty string if none
-## does. The ceiling is always reachable; a scar or a skill is reachable only
-## when the panel actually offers one.
-static func _target_source_entry(entries: Array[String], target_kind: String) -> String:
-	match target_kind:
-		ContractLinkChecks.PAID_WITH_DEFAULT:
-			return entries[0] if not entries.is_empty() else ""
-		ContractLinkChecks.PAID_WITH_SCAR:
-			for entry: String in entries:
-				if entry == ContractLinkChecks.PAID_WITH_SCAR:
-					return entry
-			return ""
-		ContractLinkChecks.PAID_WITH_SKILL:
-			for entry: String in entries:
-				if DownedResolver.source_of_entry(entry) == ContractLinkChecks.PAID_WITH_SKILL:
-					return entry
-			return ""
-	return ""
+## Pure: which of `entries` answers `target_kind`, or an empty dictionary if
+## none does. The ceiling is always `entries[0]`; a scar or a skill is reachable
+## only when the panel actually offers one. A skill's id never stands in for a
+## payer, so one named "scar" is never the scar.
+static func _target_source_entry(entries: Array[Dictionary], target_kind: String) -> Dictionary:
+	for entry: Dictionary in entries:
+		if DownedResolver.source_of_entry(entry) == target_kind:
+			return entry
+	return {}
 
 
 ## `--hold-skill` (#366): grants the fixture once the driven player exists,
