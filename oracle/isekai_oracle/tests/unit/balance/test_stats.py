@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import pytest
 
 from isekai_oracle.balance import stats
-from isekai_oracle.contract.common import TARGET_PATHS
+from isekai_oracle.contract.common import TARGET_PATHS, Verb
 from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple
 
 
@@ -111,3 +114,94 @@ def test_arena_for_bundles_the_stat_block_with_the_tier_enemy() -> None:
     assert arena.stats["verb.strike.power"] == 20.0
     assert arena.enemy_power == 18.0
     assert arena.telegraph_ms == 650.0
+
+
+_CONTRACT_STAT_KEYS = {
+    "HP_MAX": stats.HP_MAX,
+    "MANA_MAX": stats.MANA_MAX,
+    "HP_REGEN": stats.HP_REGEN,
+    "STRIKE_COOLDOWN_TURNS": stats.STRIKE_COOLDOWN_TURNS,
+    "STRIKE_POWER": stats.STRIKE_POWER,
+}
+
+
+@pytest.mark.parametrize("name", sorted(_CONTRACT_STAT_KEYS))
+def test_each_named_stat_key_is_a_player_stat_and_a_legal_target_path(name: str) -> None:
+    key = _CONTRACT_STAT_KEYS[name]
+
+    assert key in stats.PLAYER_STATS
+    assert key in TARGET_PATHS
+
+
+def test_the_dodge_window_key_is_internal_not_a_player_stat() -> None:
+    assert stats.DODGE_WINDOW_MS == "_dodge_window_ms"
+    assert stats.DODGE_WINDOW_MS not in stats.PLAYER_STATS
+    assert stats.DODGE_WINDOW_MS not in TARGET_PATHS
+
+
+def test_the_verb_key_helpers_spell_the_parameterised_paths() -> None:
+    assert stats.verb_cost_key(Verb.STRIKE) == "verb.strike.cost"
+    assert stats.verb_power_key(Verb.PERSUADE) == "verb.persuade.power"
+
+
+_BALANCE_DIR = Path(stats.__file__).parent
+_CONSTANT_NAMES = frozenset(
+    {"HP_MAX", "MANA_MAX", "HP_REGEN", "STRIKE_COOLDOWN_TURNS", "STRIKE_POWER", "DODGE_WINDOW_MS"}
+)
+_HELPER_NAMES = frozenset({"verb_cost_key", "verb_power_key"})
+
+
+def _exempt_nodes(tree: ast.Module, is_stats: bool) -> set[int]:
+    """Ids of every node under a docstring, and (in stats.py) under the one place each key is spelled."""
+    exempt: set[int] = set()
+
+    def mark(node: ast.AST) -> None:
+        exempt.update(id(child) for child in ast.walk(node))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            mark(node)
+        if not is_stats:
+            continue
+        if isinstance(node, ast.FunctionDef) and node.name in _HELPER_NAMES:
+            mark(node)
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id in _CONSTANT_NAMES:
+            mark(node)
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id in _CONSTANT_NAMES for target in node.targets
+        ):
+            mark(node)
+    return exempt
+
+
+def _is_verb_key_fstring(node: ast.JoinedStr) -> bool:
+    parts = node.values
+    return (
+        len(parts) == 3
+        and isinstance(parts[0], ast.Constant)
+        and parts[0].value == "verb."
+        and isinstance(parts[1], ast.FormattedValue)
+        and isinstance(parts[2], ast.Constant)
+        and parts[2].value in {".cost", ".power"}
+    )
+
+
+def _raw_key_spellings(path: Path) -> list[str]:
+    tree = ast.parse(path.read_text())
+    exempt = _exempt_nodes(tree, is_stats=path.name == "stats.py")
+    forbidden = {*stats.PLAYER_STATS, "_dodge_window_ms"}
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if id(node) in exempt:
+            continue
+        if (isinstance(node, ast.Constant) and node.value in forbidden) or (
+            isinstance(node, ast.JoinedStr) and _is_verb_key_fstring(node)
+        ):
+            found.append(f"{path.name}:{node.lineno}")
+    return found
+
+
+def test_no_module_in_balance_spells_a_stat_key_outside_its_single_definition() -> None:
+    offenders = [spot for path in sorted(_BALANCE_DIR.glob("*.py")) for spot in _raw_key_spellings(path)]
+
+    assert offenders == []
