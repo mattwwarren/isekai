@@ -216,9 +216,16 @@ them naming one; provenance is the figure and the moments it came from; embers
 are one of them paying a death for you. The model is never a designer outside
 the world handing out powers. Teaching is the exception on that list: it is done
 by a *standing* — anyone below still drawing breath — whose will breaks under a
-social verb (C4), not by the dead. Every clause names a system that already
-exists.
+social verb (C4), not by the dead. One exception (D-BRAVEST, 2026-09-28): a
+bravest killed rather than talked down is taught in the Chorus's name, the
+Chorus naming once more what it watched them do. Every clause names a system
+that already exists.
 See [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md).
+Recorded directly, 2026-09-28: the operator's decision, relayed on
+[#392](https://github.com/mattwwarren/isekai/issues/392#issuecomment-5868370521)
+and carried here by the carry-in note on
+[#397](https://github.com/mattwwarren/isekai/issues/397#issuecomment-5868384236);
+shipped in #392 (PR #441).
 
 ### D-ROTE — The antagonist is the designed tree
 The Rote is one shape that wants to be the shape of everyone: this project's own
