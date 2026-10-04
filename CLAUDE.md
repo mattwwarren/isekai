@@ -119,8 +119,15 @@ Step 4.
   style, and two tickets have failed CI on an unformatted migration that the
   package-scoped check never saw. `ruff format --check .` covers
   `alembic/versions/`; `ruff check .` deliberately skips it
-  (`[tool.ruff.lint] exclude`). After `alembic revision`, run
-  `uv run ruff format alembic/versions/<new>.py` before committing.
+  (`[tool.ruff.lint] exclude`). `alembic revision` formats the new file
+  itself: a `[post_write_hooks]` entry in `oracle/alembic.ini` runs
+  `ruff format` on it, so there is no manual step on the host. The hook
+  needs ruff on the path the revision is generated from.
+  `devspace run alembic:revision` has none (the image sets
+  `UV_NO_DEV=1`): alembic writes the file, then fails with
+  `Could not find module ruff`, so format that file by hand with
+  `uv run ruff format <file>`. If ruff itself exits non-zero, alembic
+  ignores it silently, so confirm with `uv run ruff format --check .`.
   `uv run alembic heads` must print one head.
 - Contract lint/type gate: `uv tool run ruff check contract/scripts`,
   `uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts`.
