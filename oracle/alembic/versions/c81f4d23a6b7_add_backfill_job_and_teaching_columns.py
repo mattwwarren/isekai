@@ -14,14 +14,15 @@ Revises: b7e2145c9d38
 Create Date: 2026-09-07 09:15:00.000000
 
 """
+
 import sqlalchemy as sa
 import sqlmodel
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision = 'c81f4d23a6b7'
-down_revision = 'b7e2145c9d38'
+revision = "c81f4d23a6b7"
+down_revision = "b7e2145c9d38"
 branch_labels = None
 depends_on = None
 
@@ -29,53 +30,53 @@ depends_on = None
 # values live in a CHECK constraint rather than a Postgres type a second
 # migration would have to ALTER.
 JOB_STATUS = sa.Enum(
-    'queued',
-    'running',
-    'granted',
-    'rejected',
-    'failed',
-    name='backfill_job_status',
+    "queued",
+    "running",
+    "granted",
+    "rejected",
+    "failed",
+    name="backfill_job_status",
     native_enum=False,
 )
 
 
 def upgrade() -> None:
     op.create_table(
-        'backfill_job',
-        sa.Column('world', sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
-        sa.Column('floor', sa.Integer(), nullable=False),
-        sa.Column('dead_persona_id', sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
-        sa.Column('dead_actor', sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
-        sa.Column('killer', sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
-        sa.Column('t_ms', sa.BigInteger(), nullable=False),
-        sa.Column('status', JOB_STATUS, nullable=False),
-        sa.Column('attempts', sa.Integer(), nullable=False),
-        sa.Column('prompt_hash', sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
-        sa.Column('response_json', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-        sa.Column('error', sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
-        sa.Column('new_persona_id', sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
-        sa.Column('id', sa.UUID(), server_default=sa.text('gen_random_uuid()'), nullable=False),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.PrimaryKeyConstraint('id'),
+        "backfill_job",
+        sa.Column("world", sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
+        sa.Column("floor", sa.Integer(), nullable=False),
+        sa.Column("dead_persona_id", sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
+        sa.Column("dead_actor", sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
+        sa.Column("killer", sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
+        sa.Column("t_ms", sa.BigInteger(), nullable=False),
+        sa.Column("status", JOB_STATUS, nullable=False),
+        sa.Column("attempts", sa.Integer(), nullable=False),
+        sa.Column("prompt_hash", sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
+        sa.Column("response_json", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("error", sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
+        sa.Column("new_persona_id", sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
+        sa.Column("id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f('ix_backfill_job_created_at'), 'backfill_job', ['created_at'], unique=False)
-    op.create_index('ix_backfill_job_status', 'backfill_job', ['status'], unique=False)
-    op.create_index('ix_backfill_job_world', 'backfill_job', ['world'], unique=False)
+    op.create_index(op.f("ix_backfill_job_created_at"), "backfill_job", ["created_at"], unique=False)
+    op.create_index("ix_backfill_job_status", "backfill_job", ["status"], unique=False)
+    op.create_index("ix_backfill_job_world", "backfill_job", ["world"], unique=False)
     op.add_column(
-        'invention_job',
-        sa.Column('teacher_persona_id', sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
+        "invention_job",
+        sa.Column("teacher_persona_id", sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
     )
     op.add_column(
-        'invention_job',
-        sa.Column('teacher_text', sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
+        "invention_job",
+        sa.Column("teacher_text", sqlmodel.sql.sqltypes.AutoString(), nullable=True),  # type: ignore[attr-defined]
     )
 
 
 def downgrade() -> None:
-    op.drop_column('invention_job', 'teacher_text')
-    op.drop_column('invention_job', 'teacher_persona_id')
-    op.drop_index('ix_backfill_job_world', table_name='backfill_job')
-    op.drop_index('ix_backfill_job_status', table_name='backfill_job')
-    op.drop_index(op.f('ix_backfill_job_created_at'), table_name='backfill_job')
-    op.drop_table('backfill_job')
+    op.drop_column("invention_job", "teacher_text")
+    op.drop_column("invention_job", "teacher_persona_id")
+    op.drop_index("ix_backfill_job_world", table_name="backfill_job")
+    op.drop_index("ix_backfill_job_status", table_name="backfill_job")
+    op.drop_index(op.f("ix_backfill_job_created_at"), table_name="backfill_job")
+    op.drop_table("backfill_job")

@@ -31,6 +31,7 @@ Revises: 8cc7bcec5e3f
 Create Date: 2026-09-28 20:00:00.000000
 
 """
+
 import json
 import logging
 import os
@@ -43,8 +44,8 @@ from alembic import context, op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision = 'b3f1e6d20a47'
-down_revision = '8cc7bcec5e3f'
+revision = "b3f1e6d20a47"
+down_revision = "8cc7bcec5e3f"
 branch_labels = None
 depends_on = None
 
@@ -175,8 +176,7 @@ def _pending_actors(connection: sa.Connection, motif_keys: list[str], event_key:
         str(actor)
         for (actor,) in connection.execute(
             sa.text(
-                f"SELECT DISTINCT actor FROM {MINED_MOTIF_TABLE} "
-                "WHERE jsonb_exists_any(document -> 'pattern', :keys)"
+                f"SELECT DISTINCT actor FROM {MINED_MOTIF_TABLE} WHERE jsonb_exists_any(document -> 'pattern', :keys)"
             ),
             {"keys": motif_keys},
         ).all()
@@ -217,10 +217,7 @@ def _rollout_options() -> tuple[tuple[str, ...], str, int, bool, str]:
     actor_text = x_args.get("actors") or os.getenv(ACTORS_ENV, "")
     actors = tuple(actor.strip() for actor in actor_text.split(",") if actor.strip())
     if not actors:
-        raise RuntimeError(
-            f"{revision} requires an explicit actor allowlist; pass -x actors=a,b "
-            f"or set {ACTORS_ENV}"
-        )
+        raise RuntimeError(f"{revision} requires an explicit actor allowlist; pass -x actors=a,b or set {ACTORS_ENV}")
     run_id = x_args.get("run_id") or os.getenv(RUN_ID_ENV) or str(uuid4())
     batch_text = x_args.get("batch_size") or os.getenv(BATCH_SIZE_ENV, "100")
     batch_size = int(batch_text)
@@ -341,9 +338,7 @@ def _rename_windows(
     return renamed
 
 
-def _restore_from_audit(
-    connection: sa.Connection, options: tuple[tuple[str, ...], str, int, bool, str]
-) -> int:
+def _restore_from_audit(connection: sa.Connection, options: tuple[tuple[str, ...], str, int, bool, str]) -> int:
     actors, _, _, dry_run, _ = options
     rows = connection.execute(
         sa.text(
@@ -399,9 +394,7 @@ def _migrate(
     pending = _needs_motifs(connection, [old for old, _ in renames]) or _needs_windows(connection, old_event_key)
     audit_exists = sa.inspect(connection).has_table(AUDIT_TABLE)
     if direction == "downgrade" and audit_exists and not pending:
-        has_audit = bool(
-            connection.execute(sa.text(f"SELECT EXISTS (SELECT 1 FROM {AUDIT_TABLE})")).scalar()
-        )
+        has_audit = bool(connection.execute(sa.text(f"SELECT EXISTS (SELECT 1 FROM {AUDIT_TABLE})")).scalar())
         if not has_audit:
             op.drop_table(AUDIT_TABLE)
             return

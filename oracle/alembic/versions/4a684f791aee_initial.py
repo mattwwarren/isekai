@@ -22,9 +22,7 @@ def upgrade() -> None:
         "app_user",
         sa.Column("email", sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
         sa.Column("name", sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
-        sa.Column(
-            "id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False
-        ),
+        sa.Column("id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -42,9 +40,7 @@ def upgrade() -> None:
     op.create_table(
         "organization",
         sa.Column("name", sqlmodel.sql.sqltypes.AutoString(), nullable=False),  # type: ignore[attr-defined]
-        sa.Column(
-            "id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False
-        ),
+        sa.Column("id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -63,9 +59,7 @@ def upgrade() -> None:
         "membership",
         sa.Column("user_id", sa.UUID(), nullable=False),
         sa.Column("organization_id", sa.UUID(), nullable=False),
-        sa.Column(
-            "id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False
-        ),
+        sa.Column("id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -78,22 +72,14 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.ForeignKeyConstraint(
-            ["organization_id"], ["organization.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["organization_id"], ["organization.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["user_id"], ["app_user.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_app_user_created_at", "app_user", ["created_at"], unique=False)
-    op.create_index(
-        "ix_organization_created_at", "organization", ["created_at"], unique=False
-    )
-    op.create_index(
-        "ix_membership_created_at", "membership", ["created_at"], unique=False
-    )
-    op.create_index(
-        "ix_membership_organization_id", "membership", ["organization_id"], unique=False
-    )
+    op.create_index("ix_organization_created_at", "organization", ["created_at"], unique=False)
+    op.create_index("ix_membership_created_at", "membership", ["created_at"], unique=False)
+    op.create_index("ix_membership_organization_id", "membership", ["organization_id"], unique=False)
     op.create_index("ix_membership_user_id", "membership", ["user_id"], unique=False)
     op.execute(
         """
