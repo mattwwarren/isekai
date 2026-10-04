@@ -200,3 +200,26 @@ func test_playground_seed_and_deep_floor_are_parsed() -> void:
 	assert_int(parsed["run_seed"]).is_equal(4242)
 	assert_int(parsed["floor"]).is_equal(9999)
 	assert_array(parsed["max_categories"]).is_equal(["survival"])
+
+
+## The false bottom's own screen (D-BOTTOM, RFC 0008 B3) is answered for a
+## scripted body — a tool capture or `--skip-intro` — but never for a bot, which
+## reaches the real screen and answers it as a player would. Deliberately not
+## `taunt_card_suppressed`, which a bot launch also sets.
+func test_bottom_auto_answers_covers_scripted_and_skip_intro_launches_but_not_a_bot() -> void:
+	var cases := [
+		[PackedStringArray([]), false, false],
+		[PackedStringArray(["--skip-intro"]), false, true],
+		[PackedStringArray([]), true, true],
+		[PackedStringArray(["--bot=full-run"]), false, false],
+		[PackedStringArray(["--server", "--bot=dodge"]), false, false],
+		[PackedStringArray(["--connect=127.0.0.1", "--skip-intro"]), false, true],
+	]
+	for entry: Array in cases:
+		var args: PackedStringArray = entry[0]
+		var parsed := GameBootstrap.parse_launch_mode(args)
+		(
+			assert_bool(GameBootstrap.bottom_auto_answers(parsed, bool(entry[1])))
+			. override_failure_message("%s suppressed=%s" % [str(args), str(entry[1])])
+			. is_equal(bool(entry[2]))
+		)

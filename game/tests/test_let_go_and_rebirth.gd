@@ -213,6 +213,23 @@ func test_a_co_op_nothing_left_rebirth_is_offered_the_origin() -> void:
 	assert_bool(_arena.run_state._origin_pending_for(_second)).is_false()
 
 
+## A death ends that body's run (D-DEATH), and with it the false bottom's question
+## (D-BOTTOM, RFC 0008 B3): the reborn body's answer goes, so it is asked afresh,
+## while the body still standing keeps its own.
+func test_a_reborn_body_has_its_bottom_answer_erased() -> void:
+	_arena.run_state.bottom_answers[_first.actor_id] = {"state": RunBottom.ON, "floor": 10}
+	_arena.run_state.bottom_answers[_second.actor_id] = {"state": RunBottom.BACK, "floor": 10}
+	_first.hp_max = 1.0
+	_first.take_damage(_KILLING_BLOW, _KILLER_ID)
+
+	await TestSupport.finish_death(self, _arena)
+
+	assert_bool(_first.is_dead).is_false()
+	assert_bool(_arena.run_state.is_active()).is_true()
+	assert_bool(_arena.run_state.bottom_answers.has(_first.actor_id)).is_false()
+	assert_str(_arena.run_bottom.state_for(_second)).is_equal(RunBottom.BACK)
+
+
 ## `reborn` is `[host, joiner]` on the restarted run: the host kept `skill:kept`,
 ## the joiner kept nothing.
 func _assert_each_next_run_offer(reborn: Array[PlayerActor]) -> void:

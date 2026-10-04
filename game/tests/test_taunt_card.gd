@@ -295,6 +295,13 @@ func test_the_hold_rule_covers_each_other_modal() -> void:
 		func() -> void: screens.conversation_screen().open(npc, _player),
 		func() -> void: screens.conversation_screen().close()
 	)
+	# The false bottom's question (D-BOTTOM, RFC 0008 B3): open while the body is
+	# asked, closed by its answer.
+	_assert_held_then_shown(
+		"bottom screen",
+		func() -> void: _ask_bottom(screens.bottom_screen()),
+		func() -> void: screens.bottom_screen().choose(RunBottom.GO_ON)
+	)
 	_assert_held_then_shown(
 		"build screen",
 		func() -> void: screens.build_screen().visible = true,
@@ -675,6 +682,13 @@ func _assert_held_then_shown(label: String, open: Callable, close: Callable) -> 
 	var card := _player._taunt_card()
 	if card != null:
 		card.skip()
+
+
+## Asks `_player` the false bottom's question and lets its screen open on it.
+func _ask_bottom(screen: BottomScreen) -> void:
+	_arena.run_bottom.on_floor_clear(RunBottom.BOTTOM_FLOOR, {"boss": {}})
+	screen.reconcile()
+	assert_bool(screen.is_open()).override_failure_message("the bottom screen").is_true()
 
 
 ## A server and one joined client, the client's body spawned on both, both
