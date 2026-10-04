@@ -3,8 +3,19 @@
 The budget is CPU seconds on purpose (#426). The gate runs under pytest-xdist on
 a host that also runs other workers, so wall-clock time measures the scheduler,
 not the loop. The gate also runs under coverage tracing, which makes the loop
-about five times slower than uncovered, so a single attempt has thin headroom
-against SMT and frequency noise: one attempt under budget out of a few passes.
+several times slower than uncovered (about 0.5 CPU seconds uncovered on a
+workstation).
+
+The budget is sized from CI measurements under coverage on the 2-vCPU runner
+(#463), not from local runs. CPU time does not hide runner-speed variance: the
+runner comes in two flavors, about 1.5 CPU seconds per attempt when the oracle
+suite takes about 270s and about 3.2 CPU seconds (at most 3.26) when it takes
+400-440s. 2.0 seconds left no headroom for the slow flavor. The budget is twice
+the slowest attempt seen, and one attempt under budget out of a few passes.
+
+It is an order-of-magnitude tripwire, not a micro-benchmark: a real regression
+of ten times the loop's cost is over budget on every attempt, and a failure
+reports each attempt's CPU seconds so the next resize starts from data.
 """
 
 from __future__ import annotations
@@ -16,7 +27,7 @@ import pytest
 
 from isekai_oracle.balance import fight
 
-BUDGET_S = 2.0
+BUDGET_S = 7.0
 ATTEMPTS = 3
 
 
