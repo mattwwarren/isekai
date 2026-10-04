@@ -61,8 +61,10 @@ var _panel: ColorRect = null
 var _buttons: Dictionary = {}
 var _source_row: HBoxContainer = null
 var _source_group := ButtonGroup.new()
-var _source_buttons: Dictionary = {}
-var _source_entries: Array[String] = []
+## Parallel to `_source_entries`: a skill's id is not a key, since one named
+## "scar" would overwrite the real scar's button.
+var _source_buttons: Array[Button] = []
+var _source_entries: Array[Dictionary] = []
 var _selected_source := ContractLinkChecks.PAID_WITH_DEFAULT
 var _selected_skill_id := ""
 
@@ -87,7 +89,7 @@ func _process(_delta: float) -> void:
 	):
 		visible = false
 		# Every downing starts on the ceiling, the default payer.
-		_select_entry(ContractLinkChecks.PAID_WITH_DEFAULT)
+		_select_entry(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
 		return
 	visible = true
 	refresh()
@@ -101,12 +103,15 @@ func button_for(option: String) -> Button:
 	return _buttons.get(option) as Button
 
 
-func source_button_for(entry: String) -> Button:
-	return _source_buttons.get(entry) as Button
+func source_button_for(entry: Dictionary) -> Button:
+	var index := _source_entries.find(entry)
+	if index < 0:
+		return null
+	return _source_buttons[index]
 
 
-func source_entries() -> Array[String]:
-	return _source_entries.duplicate()
+func source_entries() -> Array[Dictionary]:
+	return _source_entries.duplicate(true)
 
 
 func refresh() -> void:
@@ -116,7 +121,7 @@ func refresh() -> void:
 	if entries != _source_entries:
 		_rebuild_sources(entries)
 	if not entries.has(_selected_entry()):
-		_select_entry(ContractLinkChecks.PAID_WITH_DEFAULT)
+		_select_entry(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
 	var params := player.downed_panel_params
 	var skill_available := player.can_sacrifice_skill(_selected_skill_id)
 	var scar_available := player.can_sacrifice_scar()
@@ -143,7 +148,7 @@ func refresh() -> void:
 		button.disabled = not DownedResolver.can_afford_source(
 			option, _selected_source, player.hp_max, params, skill_available, scar_available
 		)
-	for entry: String in _source_entries:
+	for entry: Dictionary in _source_entries:
 		var source_button := source_button_for(entry)
 		source_button.text = _entry_label(entry)
 		source_button.set_pressed_no_signal(entry == _selected_entry())
@@ -225,15 +230,15 @@ func _build() -> void:
 ## Rebuilt only when the list's membership changes — a skill granted, or one
 ## sacrificed to zero — so a click in flight is not lost to a per-frame rebuild.
 ## Buttons narrow to keep a long skill list inside the panel.
-func _rebuild_sources(entries: Array[String]) -> void:
+func _rebuild_sources(entries: Array[Dictionary]) -> void:
 	for child: Node in _source_row.get_children():
 		_source_row.remove_child(child)
 		child.queue_free()
 	_source_buttons.clear()
-	_source_entries = entries.duplicate()
+	_source_entries = entries.duplicate(true)
 	var room := PANEL_SIZE.x - 36.0 - float(ROW_SEPARATION_PX * (entries.size() - 1))
 	var width := minf(SOURCE_BUTTON_WIDTH_PX, room / float(entries.size()))
-	for entry: String in entries:
+	for entry: Dictionary in entries:
 		var button := Button.new()
 		button.toggle_mode = true
 		button.button_group = _source_group
@@ -241,19 +246,17 @@ func _rebuild_sources(entries: Array[String]) -> void:
 		button.custom_minimum_size = Vector2(width, SOURCE_BUTTON_HEIGHT_PX)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		button.pressed.connect(_select_entry.bind(entry))
-		_source_buttons[entry] = button
+		_source_buttons.append(button)
 		_source_row.add_child(button)
 
 
-func _select_entry(entry: String) -> void:
+func _select_entry(entry: Dictionary) -> void:
 	_selected_source = DownedResolver.source_of_entry(entry)
-	_selected_skill_id = entry if _selected_source == ContractLinkChecks.PAID_WITH_SKILL else ""
+	_selected_skill_id = DownedResolver.skill_id_of_entry(entry)
 
 
-func _selected_entry() -> String:
-	if _selected_source == ContractLinkChecks.PAID_WITH_SKILL:
-		return _selected_skill_id
-	return _selected_source
+func _selected_entry() -> Dictionary:
+	return DownedResolver.entry_for(_selected_source, _selected_skill_id)
 
 
 func _cycle_source() -> void:
@@ -301,16 +304,19 @@ func _break_odds_label(params: DownedPanelParams) -> String:
 	return "will break: %d%% death / %d%% hijack" % [100 - hijack_pct, hijack_pct]
 
 
-func _entry_label(entry: String) -> String:
-	match entry:
+func _entry_label(entry: Dictionary) -> String:
+	match DownedResolver.source_of_entry(entry):
 		ContractLinkChecks.PAID_WITH_DEFAULT:
 			return "Ceiling"
 		ContractLinkChecks.PAID_WITH_SCAR:
 			return "Scar"
+	var skill_id := DownedResolver.skill_id_of_entry(entry)
 	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
-		if String(skill.get("id", "")) == entry:
-			return "%s %d" % [String(skill.get("name", entry)), roundi(float(skill["proficiency"]))]
-	return entry
+		if String(skill.get("id", "")) == skill_id:
+			return (
+				"%s %d" % [String(skill.get("name", skill_id)), roundi(float(skill["proficiency"]))]
+			)
+	return skill_id
 
 
 static func _label_for(option: String) -> String:
