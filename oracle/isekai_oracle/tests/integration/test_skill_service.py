@@ -556,7 +556,7 @@ class TestApplyPlayerDeath:
     ) -> None:
         """D-VITALS is unchanged by RFC 0007 A2: a death still costs the body half
         what it costs the tree, now computed straight off the floor instead of
-        off the retired ``pending_decay`` row."""
+        off the ``pending_decay`` column A2 retired and #340 dropped."""
         actor = "player:death-vitals"
         await grant_skill(actor, proficiency=80.0, use_count=use_count_from_proficiency(80.0))
         await _seed_vitals(session, actor, proficiency=40.0)
