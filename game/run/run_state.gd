@@ -117,6 +117,10 @@ var downing_counts: Dictionary = {}
 ## (`RunTaunt`), erased per body when its run ends, cleared on `start_run()`. In
 ## memory only, so a relaunched game may show a still-armed line once more.
 var taunts_shown: Dictionary = {}
+## The false bottom's answer per body (D-BOTTOM, RFC 0008 B3):
+## `actor_id -> {"state", "floor"}`, written by `RunBottom` on the authority and
+## replicated here so a joining peer's screen reads the question from it.
+var bottom_answers: Dictionary = {}
 var active := false
 ## A run snapshot can outrun the MultiplayerSpawner's player packet by one
 ## frame. Keep it until that player's local body exists instead of silently
@@ -155,6 +159,7 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	defeated_actor_ids = {}
 	downing_counts = {}
 	taunts_shown = {}
+	bottom_answers = {}
 	_pending_player_snapshots = {}
 	changed.emit()
 
@@ -671,6 +676,7 @@ func snapshot() -> Dictionary:
 		"defeated_actor_ids": defeated_actor_ids.duplicate(true),
 		"downing_counts": downing_counts.duplicate(true),
 		"taunts_shown": taunts_shown.duplicate(true),
+		"bottom_answers": bottom_answers.duplicate(true),
 		"active": active,
 	}
 
@@ -692,35 +698,27 @@ func apply_snapshot(state: Dictionary) -> void:
 	origin_pending = bool(state.get("origin_pending", origin_pending))
 	origin_leaning = String(state.get("origin_leaning", origin_leaning))
 	origin_rite = String(state.get("origin_rite", origin_rite))
-	var incoming_origin_pending: Variant = state.get(
-		"origin_pending_players", origin_pending_players
+	origin_pending_players = _adopt_dictionary(
+		state, "origin_pending_players", origin_pending_players
 	)
-	if incoming_origin_pending is Dictionary:
-		origin_pending_players = (incoming_origin_pending as Dictionary).duplicate(true)
-	var incoming_origin_choices: Variant = state.get("origin_choices", origin_choices)
-	if incoming_origin_choices is Dictionary:
-		origin_choices = (incoming_origin_choices as Dictionary).duplicate(true)
-	var incoming_levels: Variant = state.get("upgrade_levels", upgrade_levels)
-	if incoming_levels is Dictionary:
-		upgrade_levels = (incoming_levels as Dictionary).duplicate(true)
-	var incoming_claims: Variant = state.get("claimed_events", claimed_events)
-	if incoming_claims is Dictionary:
-		claimed_events = (incoming_claims as Dictionary).duplicate(true)
-	var incoming_rewards: Variant = state.get("rewarded_floors", rewarded_floors)
-	if incoming_rewards is Dictionary:
-		rewarded_floors = (incoming_rewards as Dictionary).duplicate(true)
-	var incoming_defeats: Variant = state.get("defeated_actor_ids", defeated_actor_ids)
-	if incoming_defeats is Dictionary:
-		defeated_actor_ids = (incoming_defeats as Dictionary).duplicate(true)
-	var incoming_downing_counts: Variant = state.get("downing_counts", downing_counts)
-	if incoming_downing_counts is Dictionary:
-		downing_counts = (incoming_downing_counts as Dictionary).duplicate(true)
-	var incoming_taunts_shown: Variant = state.get("taunts_shown", taunts_shown)
-	if incoming_taunts_shown is Dictionary:
-		taunts_shown = (incoming_taunts_shown as Dictionary).duplicate(true)
+	origin_choices = _adopt_dictionary(state, "origin_choices", origin_choices)
+	upgrade_levels = _adopt_dictionary(state, "upgrade_levels", upgrade_levels)
+	claimed_events = _adopt_dictionary(state, "claimed_events", claimed_events)
+	rewarded_floors = _adopt_dictionary(state, "rewarded_floors", rewarded_floors)
+	defeated_actor_ids = _adopt_dictionary(state, "defeated_actor_ids", defeated_actor_ids)
+	downing_counts = _adopt_dictionary(state, "downing_counts", downing_counts)
+	taunts_shown = _adopt_dictionary(state, "taunts_shown", taunts_shown)
+	bottom_answers = _adopt_dictionary(state, "bottom_answers", bottom_answers)
 	active = bool(state.get("active", active))
 	changed.emit()
 	build_changed.emit()
+
+
+## A deep copy of `state[key]` when it is a dictionary; a key that is absent
+## copies `current`, and anything else leaves `current` as it was.
+func _adopt_dictionary(state: Dictionary, key: String, current: Dictionary) -> Dictionary:
+	var incoming: Variant = state.get(key, current)
+	return (incoming as Dictionary).duplicate(true) if incoming is Dictionary else current
 
 
 func apply_to_player(player: PlayerActor) -> void:

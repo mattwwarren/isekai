@@ -18,6 +18,8 @@ const DEATH_DELAY_MS := 1500
 const NPC_DEATH_FADE_MS := 400
 const GAME_OVER_NO_SACRIFICE := "There is nothing left to sacrifice."
 const GAME_OVER_LET_GO := "The last one standing let go."
+## A run every body ended alive, by going back up (D-RETURN, RFC 0008 B3).
+const GAME_OVER_RETURNED := "Everyone who went down has come back up."
 
 ## Wall-clock deadline for the warp home, the same convention `HitStop.until_ms`
 ## uses and public for the same reason: a suite back-dates it rather than waiting
@@ -217,8 +219,9 @@ func handle_death(actor: Actor) -> void:
 
 ## The run ends once no living player remains (D-DEATH, RFC 0007 B3). The run
 ## belongs to the arena, so all player copies receive the same end state and no
-## peer can keep advancing the shared floor. Reached only from
-## `respawn_after_death`, never because one body died while another stands.
+## peer can keep advancing the shared floor. Reached from `respawn_after_death`,
+## never because one body died while another stands, and from
+## `RunBottom.check_run_end` once every body has come back up (D-RETURN).
 func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 	var arena := _arena()
 	if not arena.is_multiplayer_authority() or player == null:
@@ -274,8 +277,9 @@ func respawn_after_death() -> void:
 
 ## The mechanics every death shares, solo or co-op (D-DEATH, D-LOAN, D-RATCHET):
 ## the body keeps only the skill it named, or nothing; a body left holding
-## nothing is owed its origin again; its downing count starts over; and its
-## taunt re-arms (D-TAUNT), as the oracle's does on this body's death frame.
+## nothing is owed its origin again; its downing count starts over; its taunt
+## re-arms (D-TAUNT), as the oracle's does on this body's death frame; and its
+## answer at the false bottom goes with the run it belonged to (D-BOTTOM).
 ##
 ## Whether the origin is owed is read off this body's own ledger, the rule
 ## `RunState._holds_a_skill` states for every arm. Reborn in place, the body is
@@ -294,18 +298,26 @@ func _settle_one_death(player: PlayerActor) -> void:
 		arena.run_state._arm_origin_for_rebirth(player)
 	arena.run_state.clear_downing_count(player.actor_id)
 	arena.run_state._clear_taunt_shown(player.actor_id)
+	arena.run_state.bottom_answers.erase(player.actor_id)
 	player.downing_ordinal = 0
 	player._pending_death_kept_skill_id = ""
 
 
-## True when no player body is left standing — every one is dead or already at
-## game over. A downed body is still living: it may yet stand up.
+## True when no player body is left standing — every one is dead, already at
+## game over, or returned (D-RETURN): a body whose run ended alive in the hub is
+## not one the party's run goes on for. A downed body is still living: it may
+## yet stand up.
 func _no_living_player_remains() -> bool:
-	for child in _arena().actors.get_children():
+	var arena := _arena()
+	for child in arena.actors.get_children():
 		if not child is PlayerActor or child.is_queued_for_deletion():
 			continue
 		var player := child as PlayerActor
-		if not player.is_dead and not player.is_game_over:
+		if (
+			not player.is_dead
+			and not player.is_game_over
+			and arena.run_bottom.state_for(player) != RunBottom.RETURNED
+		):
 			return false
 	return true
 

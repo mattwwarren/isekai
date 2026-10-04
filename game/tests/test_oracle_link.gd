@@ -986,3 +986,15 @@ func _vitals_refresh_frame(
 	if not verbs.is_empty():
 		payload["verbs"] = verbs
 	return {"type": "refresh", "seq": seq, "payload": payload}
+
+
+## A return (D-RETURN, RFC 0008 B3): dropped with no link; buffered with the epoch (#335).
+func test_a_submitted_return_is_a_no_op_offline_and_a_legal_stamped_frame_online() -> void:
+	OracleLink.configure("", WORLD, "")
+	assert_bool(EventSink.submit_returned({"actor": "player:1", "deepest_floor": 10})).is_true()
+	assert_object(OracleLink.buffer()).is_null()
+	_connect()
+	EventSink.submit_returned({"actor": "player:1", "deepest_floor": 10})
+	var envelope := _first_of_type(OracleLink.buffer().pending(), "returned")
+	assert_str(str(envelope["payload"].get("epoch", ""))).is_equal(OracleLink.buffer().epoch())
+	assert_array(ContractLoader.validate("link_message", envelope)).is_empty()

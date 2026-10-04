@@ -233,6 +233,16 @@ static func taunt_card_suppressed(parsed: Dictionary, suppressed: bool) -> bool:
 	)
 
 
+## Whether this process answers the false bottom (D-BOTTOM, RFC 0008 B3) for its
+## own bodies with "go on", rather than showing them the screen. A tool main's
+## scripted capture (`suppressed`) and `--skip-intro` have nobody at the keys. A
+## bot does not count, unlike `taunt_card_suppressed`: `FullRunBot` reaches the
+## real screen and answers it as a player would. Pure for `origin_armed`'s reason,
+## and with no mode term for the taunt card's: the answer is the owner's own.
+static func bottom_auto_answers(parsed: Dictionary, suppressed: bool) -> bool:
+	return suppressed or bool(parsed.get("skip_intro", false))
+
+
 static func _parse_endpoint(endpoint: String, into: Dictionary) -> void:
 	var colon := endpoint.rfind(":")
 	if colon == -1:
@@ -277,6 +287,7 @@ func _ready() -> void:
 	)
 	# Before the remote client's early return: its own bodies' cards are its own.
 	arena.run_taunt.card_suppressed = taunt_card_suppressed(parsed, suppress_intro)
+	arena.run_bottom.auto_answer = bottom_auto_answers(parsed, suppress_intro)
 	arena.floor_index = maxi(0, int(parsed["floor"]))
 	arena.floor_loader.configure(
 		parsed["oracle"], parsed["world"], parsed["oracle_token"], arena.run_state.run_seed

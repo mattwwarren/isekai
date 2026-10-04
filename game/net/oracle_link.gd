@@ -98,6 +98,7 @@ func _ready() -> void:
 	EventSink.downed_submitted.connect(_on_downed_submitted)
 	EventSink.panel_resolved_submitted.connect(_on_panel_resolved_submitted)
 	EventSink.meditate_submitted.connect(_on_meditate_submitted)
+	EventSink.returned_submitted.connect(_on_returned_submitted)
 
 
 ## Same argument order as `FloorLoader.configure`, and pointed at the same
@@ -480,3 +481,12 @@ func _on_meditate_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
 	_buffer.enqueue(ContractLinkChecks.TYPE_MEDITATE, payload)
+
+
+## Buffered like a death, and stamped with this process's epoch for a death's
+## reason (#335): a return ends a body's run alive (D-RETURN, RFC 0008 B3), and
+## the oracle dedups it by the same replay key.
+func _on_returned_submitted(payload: Dictionary) -> void:
+	if _buffer == null:
+		return
+	_buffer.enqueue(ContractLinkChecks.TYPE_RETURNED, _with_epoch(payload))

@@ -25,7 +25,6 @@ extends GdUnitTestSuite
 
 const _MAX_PHYSICS_TICKS := 6000
 const _START_FLOOR := 1
-const _LOCAL_FLOOR_PATH := "res://floors/local/floor_%d.json"
 
 var _arena: Arena
 var _player: PlayerActor
@@ -43,8 +42,8 @@ func before_test() -> void:
 
 	# Recorded before the first build, so floor one is clear the moment it is
 	# stood up and floor zero is clear the moment the ascent lands on it.
-	_record_roster_dead(0)
-	_record_roster_dead(_START_FLOOR)
+	TestSupport.record_roster_dead(_arena, 0)
+	TestSupport.record_roster_dead(_arena, _START_FLOOR)
 	_arena.floor_loader.load_floor(_START_FLOOR)
 	assert_int(_arena.floor_index).is_equal(_START_FLOOR)
 
@@ -106,20 +105,3 @@ func test_the_full_run_bot_ascends_once_and_descends_again() -> void:
 func _observe_floor() -> void:
 	if _floors_seen.is_empty() or _floors_seen.back() != _arena.floor_index:
 		_floors_seen.append(_arena.floor_index)
-
-
-## Every hostile body the document would stand up, recorded as already fallen —
-## the same id derivation `Arena._dispatch_spawns` uses, asked of the arena
-## rather than restated here.
-func _record_roster_dead(floor: int) -> void:
-	var doc := TestSupport.make_floor_doc(_LOCAL_FLOOR_PATH % floor)
-	assert_bool(doc.is_empty()).override_failure_message("cannot read floor %d" % floor).is_false()
-	var spawns: Array = doc["spawns"]
-	for entry in spawns.size():
-		var spawn: Dictionary = spawns[entry]
-		if String(spawn["actor_kind"]) != FloorSpawner.HOSTILE_ACTOR_KIND:
-			continue
-		var room_id := String(spawn["room"])
-		for index in int(spawn["count"]):
-			var actor_id := _arena.floor_spawner.spawn_actor_id(spawn, room_id, entry, index, true)
-			_arena.floor_state.record_dead_spawn(floor, actor_id)

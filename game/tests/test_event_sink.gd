@@ -158,3 +158,35 @@ func test_death_log_line_omits_kept_skill_when_absent() -> void:
 	var payload := {"actor": "player:1", "killer": "npc:persona:3:0"}
 	var line := EventSink.death_log_line(payload)
 	assert_str(line).not_contains("kept_skill")
+
+
+## A body that walked back up and ended its run alive (D-RETURN, RFC 0008 B3):
+## the payload `RunBottom` builds, shaped like `42_returned.json`.
+func test_a_valid_return_is_accepted_and_announced() -> void:
+	var announced: Array = []
+	var record := func(payload: Dictionary) -> void: announced.append(payload)
+	EventSink.returned_submitted.connect(record)
+
+	var payload := {"actor": "player:1", "deepest_floor": 10}
+	assert_bool(EventSink.submit_returned(payload)).is_true()
+
+	EventSink.returned_submitted.disconnect(record)
+	assert_array(announced).is_equal([payload])
+	(
+		assert_array(EventSink.events())
+		. override_failure_message("a return is a single fact, not a window the motif ring replays")
+		. is_empty()
+	)
+
+
+func test_an_off_contract_return_is_rejected_and_never_announced() -> void:
+	var announced: Array = []
+	var record := func(payload: Dictionary) -> void: announced.append(payload)
+	EventSink.returned_submitted.connect(record)
+
+	assert_bool(EventSink.submit_returned({"actor": "player:1", "deepest_floor": -1})).is_false()
+	assert_bool(EventSink.submit_returned({"actor": "", "deepest_floor": 10})).is_false()
+	assert_bool(EventSink.submit_returned({"actor": "player:1"})).is_false()
+
+	EventSink.returned_submitted.disconnect(record)
+	assert_array(announced).is_empty()
