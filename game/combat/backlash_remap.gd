@@ -11,10 +11,6 @@ extends RefCounted
 ## `active_backlash_*` fields), so this holds neither the actor nor the arena
 ## between calls and `VerbController` owns no remap logic of its own.
 
-const OP_PANEL_SHUFFLE := "panel_shuffle"
-const OP_VERB_SUBSTITUTE := "verb_substitute"
-const OP_AIM_DRIFT := "aim_drift"
-
 ## Where the shuffled verb table lives inside `active_backlash_data`, and where
 ## `remap_aim` records the drift it applied. `VerbController` folds the recorded
 ## drift onto the resolving verb's `range`, the same way woozy folds
@@ -32,7 +28,7 @@ static func apply(actor: Actor, backlash: Dictionary, rng: RandomNumberGenerator
 		return
 	var op := str(backlash.get("op", ""))
 	var data := backlash.duplicate(true)
-	if op == OP_PANEL_SHUFFLE:
+	if op == ContractBacklashChecks.OP_PANEL_SHUFFLE:
 		data[MAPPING_KEY] = shuffled_mapping(_verbs_for(actor), rng)
 	actor.active_backlash_id = str(backlash.get("id", ""))
 	actor.active_backlash_op = op
@@ -65,12 +61,12 @@ static func remap_verb(actor: Actor, verb: String) -> String:
 	if actor == null:
 		return verb
 	match actor.active_backlash_op:
-		OP_PANEL_SHUFFLE:
+		ContractBacklashChecks.OP_PANEL_SHUFFLE:
 			var mapping: Variant = actor.active_backlash_data.get(MAPPING_KEY, {})
 			if typeof(mapping) != TYPE_DICTIONARY:
 				return verb
 			return str((mapping as Dictionary).get(verb, verb))
-		OP_VERB_SUBSTITUTE:
+		ContractBacklashChecks.OP_VERB_SUBSTITUTE:
 			if verb == str(actor.active_backlash_data.get("from", "")):
 				return str(actor.active_backlash_data.get("to", verb))
 			return verb
@@ -83,7 +79,7 @@ static func remap_verb(actor: Actor, verb: String) -> String:
 ## the authority, and mutating it in place would leave the drift on a dictionary
 ## the caller still thinks it owns.
 static func remap_aim(actor: Actor, aim: Dictionary) -> Dictionary:
-	if actor == null or actor.active_backlash_op != OP_AIM_DRIFT:
+	if actor == null or actor.active_backlash_op != ContractBacklashChecks.OP_AIM_DRIFT:
 		return aim
 	var drifted := aim.duplicate()
 	drifted[DRIFT_KEY] = float(actor.active_backlash_data.get("magnitude", 0.0))

@@ -608,6 +608,35 @@ func test_link_message_types_are_defined_once() -> void:
 	assert_str(ContractLinkChecks.TYPE_MEDITATE).is_equal("meditate")
 
 
+## The backlash ops (#327) are defined once on `ContractBacklashChecks`, and the
+## list must be the schema's `backlash_op` enum — a pin against a typo in an
+## `OP_*` constant, or a reviewer re-typing a raw literal at a dispatch site.
+func test_backlash_ops_are_defined_once() -> void:
+	(
+		assert_array(ContractBacklashChecks.BACKLASH_OPS)
+		. override_failure_message(
+			(
+				"BACKLASH_OPS %s should match the schema backlash_op enum %s"
+				% [ContractBacklashChecks.BACKLASH_OPS, ContractLoader.backlash_ops()]
+			)
+		)
+		. contains_exactly_in_any_order(ContractLoader.backlash_ops())
+	)
+	(
+		assert_array(ContractBacklashChecks.BACKLASH_OPS)
+		. is_equal(
+			[
+				ContractBacklashChecks.OP_PANEL_SHUFFLE,
+				ContractBacklashChecks.OP_VERB_SUBSTITUTE,
+				ContractBacklashChecks.OP_AIM_DRIFT,
+			]
+		)
+	)
+	assert_str(ContractBacklashChecks.OP_PANEL_SHUFFLE).is_equal("panel_shuffle")
+	assert_str(ContractBacklashChecks.OP_VERB_SUBSTITUTE).is_equal("verb_substitute")
+	assert_str(ContractBacklashChecks.OP_AIM_DRIFT).is_equal("aim_drift")
+
+
 func test_verb_enum_loaded_from_schema() -> void:
 	assert_array(ContractLoader.verbs()).has_size(13)
 

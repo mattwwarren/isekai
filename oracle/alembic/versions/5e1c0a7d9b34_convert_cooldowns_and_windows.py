@@ -33,6 +33,7 @@ Revises: d91c4a70e8b2
 Create Date: 2026-09-27 22:00:00.000000
 
 """
+
 import json
 import logging
 import math
@@ -46,8 +47,8 @@ from alembic import context, op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision = '5e1c0a7d9b34'
-down_revision = 'd91c4a70e8b2'
+revision = "5e1c0a7d9b34"
+down_revision = "d91c4a70e8b2"
 branch_labels = None
 depends_on = None
 
@@ -158,10 +159,7 @@ def _quarantine_skill(connection: sa.Connection, row: Mapping[str, Any], run_id:
 def _has_rows(connection: sa.Connection) -> bool:
     return bool(
         connection.execute(
-            sa.text(
-                "SELECT EXISTS (SELECT 1 FROM skills)"
-                " OR EXISTS (SELECT 1 FROM mined_motif)"
-            )
+            sa.text("SELECT EXISTS (SELECT 1 FROM skills) OR EXISTS (SELECT 1 FROM mined_motif)")
         ).scalar()
     )
 
@@ -171,10 +169,7 @@ def _rollout_options() -> tuple[tuple[str, ...], str, int, bool]:
     actor_text = x_args.get("actors") or os.getenv(ACTORS_ENV, "")
     actors = tuple(actor.strip() for actor in actor_text.split(",") if actor.strip())
     if not actors:
-        raise RuntimeError(
-            f"{revision} requires an explicit actor allowlist; pass -x actors=a,b "
-            f"or set {ACTORS_ENV}"
-        )
+        raise RuntimeError(f"{revision} requires an explicit actor allowlist; pass -x actors=a,b or set {ACTORS_ENV}")
     run_id = x_args.get("run_id") or os.getenv(RUN_ID_ENV) or str(uuid4())
     batch_text = x_args.get("batch_size") or os.getenv(BATCH_SIZE_ENV, "100")
     batch_size = int(batch_text)
@@ -234,8 +229,7 @@ def upgrade() -> None:
     if not _has_rows(connection):
         if _dry_run_requested():
             raise RuntimeError(
-                f"{revision} dry run complete; no Alembic revision was stamped. "
-                "Rerun with dry_run=false to finalize."
+                f"{revision} dry run complete; no Alembic revision was stamped. Rerun with dry_run=false to finalize."
             )
         return
     actors, run_id, batch_size, dry_run = _rollout_options()
@@ -311,8 +305,7 @@ def upgrade() -> None:
     _rename_motif_windows(connection, actors, run_id, batch_size, dry_run, "window_ms", "window_ticks")
     if dry_run:
         raise RuntimeError(
-            f"{revision} dry run complete; no Alembic revision was stamped. "
-            "Rerun with dry_run=false to finalize."
+            f"{revision} dry run complete; no Alembic revision was stamped. Rerun with dry_run=false to finalize."
         )
 
 
@@ -321,9 +314,7 @@ def downgrade() -> None:
     connection = op.get_bind()
     if not _has_rows(connection):
         if _dry_run_requested():
-            raise RuntimeError(
-                f"{revision} downgrade dry run complete; no Alembic revision was stamped."
-            )
+            raise RuntimeError(f"{revision} downgrade dry run complete; no Alembic revision was stamped.")
         return
     actors, run_id, batch_size, dry_run = _rollout_options()
     rows = connection.execute(
@@ -335,13 +326,10 @@ def downgrade() -> None:
         if not any(_is_verb_target(effect.get("target"), COOLDOWN_TURNS) for effect in effects):
             continue
         restored = [
-            _to_ms(effect) if _is_verb_target(effect.get("target"), COOLDOWN_TURNS) else effect
-            for effect in effects
+            _to_ms(effect) if _is_verb_target(effect.get("target"), COOLDOWN_TURNS) else effect for effect in effects
         ]
         if not dry_run:
             _write_skill(connection, row.id, {**row.skill_json, "effects": restored})
     _rename_motif_windows(connection, actors, run_id, batch_size, dry_run, "window_ticks", "window_ms")
     if dry_run:
-        raise RuntimeError(
-            f"{revision} downgrade dry run complete; no Alembic revision was stamped."
-        )
+        raise RuntimeError(f"{revision} downgrade dry run complete; no Alembic revision was stamped.")

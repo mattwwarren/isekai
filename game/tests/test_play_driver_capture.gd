@@ -257,6 +257,46 @@ func test_the_default_downed_options_variant_is_the_original_schedule() -> void:
 		assert_dict(PLAY_DRIVER_SCRIPT._source_schedule_for(name)).is_equal(
 			PLAY_DRIVER_SCRIPT._DOWNED_SOURCE_SCHEDULE
 		)
+	## #357: a named variant is never the fallback -- "struggle" resolves to its own
+	## schedule, not to the default one an unknown name lands on.
+	for variant: String in ["let_go", DownedResolver.STRUGGLE]:
+		assert_dict(PLAY_DRIVER_SCRIPT._option_schedule_for(variant)).is_not_equal(
+			PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE
+		)
+
+
+## #357: the struggle variant presses only STRUGGLE, and more than once: one
+## press fails ~65% of the time at the default `struggle_chance`, which would
+## leave the body downed and block the Nth downing.
+func test_the_struggle_downed_options_variant_presses_only_struggle_more_than_once() -> void:
+	var schedule := PLAY_DRIVER_SCRIPT._option_schedule_for(DownedResolver.STRUGGLE)
+	assert_dict(schedule).is_not_equal(PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE)
+	assert_bool(schedule.is_empty()).is_false()
+	var press_offsets: Array[int] = []
+	var release_offsets: Array[int] = []
+	for offset: int in schedule.keys():
+		var entry: Array = schedule[offset]
+		assert_str(str(entry[0])).is_equal(DownedResolver.STRUGGLE)
+		if bool(entry[1]):
+			press_offsets.append(offset)
+		else:
+			release_offsets.append(offset)
+	assert_int(press_offsets.size()).is_greater_equal(2)
+	assert_int(release_offsets.size()).is_equal(press_offsets.size())
+	press_offsets.sort()
+	for index: int in press_offsets.size():
+		var release: Array = schedule.get(press_offsets[index] + 2, [])
+		assert_bool(release.size() == 2 and release[1] == false).is_true()
+		if index > 0:
+			assert_int(press_offsets[index] - press_offsets[index - 1]).is_greater_equal(3)
+
+
+## #357: the struggle variant pays from the ceiling, never a scar. An unknown
+## name falls through to the default scar-targeting schedule, so the variant needs
+## its own explicit empty entry.
+func test_the_struggle_variant_selects_no_non_ceiling_payer() -> void:
+	assert_dict(PLAY_DRIVER_SCRIPT._source_schedule_for(DownedResolver.STRUGGLE)).is_empty()
+	assert_bool(PLAY_DRIVER_SCRIPT._source_schedule_for("default").has(9)).is_true()
 
 
 ## #366: the let_go variant presses only LET_GO -- never struggle, aggress,
@@ -517,3 +557,186 @@ func test_a_scripted_let_go_with_no_held_skill_keeps_nothing() -> void:
 	await TestSupport.finish_death(self, arena)
 
 	assert_array(SkillLedger.skills_for(player.actor_id)).is_empty()
+
+
+## #357: `--downings=N` names how many scripted downings the capture runs. Pure,
+## so it is checked without `OS.get_cmdline_user_args()`; anything that is not a
+## positive count keeps the single downing every existing capture shows.
+func test_downings_argument_parses_the_count_and_ignores_other_arguments() -> void:
+	assert_int(PLAY_DRIVER_SCRIPT.downings_from_argument("--downings=2")).is_equal(2)
+	assert_int(PLAY_DRIVER_SCRIPT.downings_from_argument("--death-frame=2")).is_equal(1)
+	assert_int(PLAY_DRIVER_SCRIPT.downings_from_argument("--downings=0")).is_equal(1)
+	assert_int(PLAY_DRIVER_SCRIPT.downings_from_argument("--downings=-3")).is_equal(1)
+	assert_int(PLAY_DRIVER_SCRIPT.downings_from_argument("")).is_equal(1)
+	assert_int(PLAY_DRIVER_SCRIPT.downings_from_argument("--downings")).is_equal(1)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	assert_int(driver._downings_target).is_equal(1)
+
+
+## #357: a driver mid-way through a two-downing capture, its first downing stood
+## back up by a landed struggle. Shared by the re-arm cases below.
+func _driver_after_a_first_standing_downing(arena: Arena, player: PlayerActor) -> Node:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	driver._downings_target = 2
+	driver._downings_started = 1
+	driver._death_frame = 5
+	driver._death_resolved_at_frame = 40
+	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	arena.turn_controller.request_downed_action(player.actor_id, DownedResolver.STRUGGLE)
+	return driver
+
+
+func _arena_with_a_struggling_player() -> Array:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(1)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	player.downed_panel_params.struggle_chance = 1.0
+	return [arena, player]
+
+
+## #357: once the first downing resolved with the body standing, re-arming moves
+## the anchor forward a visible gap and clears the resolution latch, so the
+## report frame waits on the next downing instead of the finished one.
+func test_rearm_moves_the_death_frame_after_a_standing_resolution() -> void:
+	var made := _arena_with_a_struggling_player()
+	var arena: Arena = made[0]
+	var player: PlayerActor = made[1]
+	var driver := _driver_after_a_first_standing_downing(arena, player)
+	assert_bool(player.is_downed).is_false()
+
+	assert_bool(driver._rearm_for_next_downing(40)).is_true()
+
+	var new_death: int = 40 + PLAY_DRIVER_SCRIPT._REDOWN_GAP_FRAMES
+	assert_int(driver._death_frame).is_equal(new_death)
+	assert_int(driver._death_resolved_at_frame).is_equal(-1)
+	assert_int(driver._report_frame()).is_equal(
+		(
+			new_death
+			+ PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE_SPAN_FRAMES
+			+ PLAY_DRIVER_SCRIPT._DEATH_RESOLUTION_MAX_WAIT_FRAMES
+		)
+	)
+
+
+## #357: the re-armed kill lands on a standing body, so it is a second counted
+## downing (D-RATCHET), not a no-op.
+func test_rearm_then_kill_produces_a_second_counted_downing() -> void:
+	var made := _arena_with_a_struggling_player()
+	var arena: Arena = made[0]
+	var player: PlayerActor = made[1]
+	var driver := _driver_after_a_first_standing_downing(arena, player)
+	assert_int(arena.run_state.downing_count(player.actor_id)).is_equal(1)
+	assert_bool(driver._rearm_for_next_downing(40)).is_true()
+
+	driver._kill_player()
+
+	assert_bool(player.is_downed).is_true()
+	assert_int(arena.run_state.downing_count(player.actor_id)).is_equal(2)
+
+
+## #357: re-arming needs a standing body and a downing still owed. Every refusal
+## leaves the anchor where it was, so the tail ends the run as it always has.
+func test_rearm_is_refused_when_the_target_is_reached_or_the_body_is_not_standing() -> void:
+	var made := _arena_with_a_struggling_player()
+	var arena: Arena = made[0]
+	var player: PlayerActor = made[1]
+	var driver := _driver_after_a_first_standing_downing(arena, player)
+
+	driver._downings_target = 1
+	assert_bool(driver._rearm_for_next_downing(40)).is_false()
+	assert_int(driver._death_frame).is_equal(5)
+	assert_int(driver._report_frame()).is_equal(40 + PLAY_DRIVER_SCRIPT._DEATH_TAIL_MARGIN_FRAMES)
+
+	driver._downings_target = 2
+	player.take_damage(1.0e6, "enemy:downer")
+	assert_bool(player.is_downed).is_true()
+	assert_bool(driver._rearm_for_next_downing(40)).is_false()
+	assert_int(driver._death_frame).is_equal(5)
+
+	var bare: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(bare)
+	bare._downings_target = 2
+	bare._downings_started = 1
+	bare._death_frame = 5
+	player.get_parent().remove_child(player)
+	assert_bool(bare._rearm_for_next_downing(40)).is_false()
+	assert_int(bare._death_frame).is_equal(5)
+	arena.actors.add_child(player, true)
+
+
+## #357: a re-arm is also refused once the run reached game over, which
+## `_death_has_resolved()` alone would read as resolved.
+func test_rearm_is_refused_once_the_run_reached_game_over() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(1)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	driver._downings_target = 2
+	driver._downings_started = 1
+	driver._death_frame = 5
+	player.hp_max = 1.0
+	player.take_damage(1.0e6, "enemy:downer")
+	await TestSupport.finish_death(self, arena)
+	assert_bool(player.is_game_over).is_true()
+	assert_bool(driver._death_has_resolved()).is_true()
+
+	assert_bool(driver._rearm_for_next_downing(40)).is_false()
+
+	assert_int(driver._death_frame).is_equal(5)
+
+
+## #357: pins why a re-arm is gated on resolution. A second kill while the body
+## is still downed is a silent no-op: `take_damage` only downs a body with hp.
+func test_a_second_kill_while_still_downed_is_a_no_op() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(1)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	add_child(driver)
+	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	assert_int(arena.run_state.downing_count(player.actor_id)).is_equal(1)
+
+	driver._kill_player()
+
+	assert_bool(player.is_downed).is_true()
+	assert_int(arena.run_state.downing_count(player.actor_id)).is_equal(1)
+
+
+## One seeded run: down the body, struggle until it stands, twice, returning how
+## many presses each downing took. A hard cap keeps a bad seed from looping.
+func _struggle_attempts_for_two_downings(seed: int) -> Array[int]:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(seed)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var attempts: Array[int] = []
+	TestSupport.down_player(self, player, _ROOMY_CEILING)
+	for _downing in 2:
+		var presses := 0
+		while player.is_downed and presses < 12:
+			arena.turn_controller.request_downed_action(player.actor_id, DownedResolver.STRUGGLE)
+			presses += 1
+		attempts.append(presses)
+		if _downing == 0:
+			# The driver's own kill, minus its tree-wide player lookup: a second
+			# arena in the same tree would hand it the first run's body.
+			player.take_damage(player.hp_max * 2.0, "play:driver")
+	return attempts
+
+
+## #357 (D-AUTH): the same seed gives the same struggle outcomes, so a scripted
+## capture of the ratchet reproduces.
+func test_struggle_attempts_are_deterministic_per_seed() -> void:
+	var first := _struggle_attempts_for_two_downings(20261004)
+	var second := _struggle_attempts_for_two_downings(20261004)
+
+	assert_array(first).is_equal(second)

@@ -34,9 +34,12 @@ packages = ["isekai_oracle"]
 line-length = 119
 src = ["isekai_oracle"]
 show-fixes = true
-extend-exclude = ["stubs", "alembic/versions/*"]
+extend-exclude = ["stubs"]
 
 [tool.ruff.lint]
+# Migrations are alembic-generated: format-checked (see [tool.ruff.format]) but not linted.
+exclude = ["alembic/versions/*"]
+
 # Extended rule set for production-grade code quality:
 # E/F - Pyflakes errors and warnings (syntax, undefined names)
 # I - isort (import sorting)
