@@ -9,7 +9,9 @@ import sqlalchemy as sa
 from alembic.runtime.migration import MigrationContext as AlembicMigrationContext
 from pytest_alembic.runner import MigrationContext
 from sqlalchemy import Connection, Engine
+from sqlalchemy.engine.interfaces import ReflectedColumn
 
+from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
 
 # Constants for migration testing
@@ -50,6 +52,12 @@ WINDOW_DROP_ACTORS_ENV = "MOTIF_WINDOW_MIGRATION_ACTORS"
 WINDOW_DROP_RUN_ID_ENV = "MOTIF_WINDOW_MIGRATION_RUN_ID"
 WINDOW_DROP_BATCH_SIZE_ENV = "MOTIF_WINDOW_MIGRATION_BATCH_SIZE"
 WINDOW_DROP_DRY_RUN_ENV = "MOTIF_WINDOW_MIGRATION_DRY_RUN"
+
+PENDING_DECAY_DROP_REVISION = "d4e8b2a1c6f3"
+"""The revision that drops ``actor_progress.pending_decay``, unread since RFC 0007 A2 (#340)."""
+
+PENDING_DECAY_DROP_PREDECESSOR = WINDOW_DROP_REVISION
+"""Its ``down_revision``: the last schema that still carries the column."""
 
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
@@ -869,3 +877,52 @@ class TestMotifWindowDrop:
         finally:
             monkeypatch.delenv(WINDOW_DROP_DRY_RUN_ENV, raising=False)
             self._restore(alembic_runner, alembic_engine, ids)
+
+
+def _actor_progress_columns(alembic_engine: Engine) -> dict[str, ReflectedColumn]:
+    return {column["name"]: column for column in sa.inspect(alembic_engine).get_columns("actor_progress")}
+
+
+def test_pending_decay_is_absent_at_head(alembic_runner: MigrationContext, alembic_engine: Engine) -> None:
+    """Neither the schema nor the model carries the column RFC 0007 A2 stopped reading (#340)."""
+    for head in alembic_runner.heads:
+        alembic_runner.migrate_up_to(head)
+
+    assert "pending_decay" not in _actor_progress_columns(alembic_engine)
+    assert "pending_decay" not in sa.inspect(ActorProgress).columns
+
+
+def test_pending_decay_drop_downgrade_restores_a_zero_defaulted_column(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """Downgrade re-adds the column's shape, not data: ``NOT NULL`` over a populated table, filled with 0.
+
+    The seeded row is what makes the ``NOT NULL`` meaningful: re-adding the
+    column over an empty table would pass even without the server default.
+    """
+    actor = f"player:{uuid4().hex[:8]}"
+    try:
+        alembic_runner.migrate_up_to(PENDING_DECAY_DROP_REVISION)
+        with alembic_engine.begin() as connection:
+            connection.execute(
+                sa.text("INSERT INTO actor_progress (actor, last_seen_floor, updated_at) VALUES (:actor, 3, now())"),
+                {"actor": actor},
+            )
+
+        alembic_runner.migrate_down_to(PENDING_DECAY_DROP_PREDECESSOR)
+
+        column = _actor_progress_columns(alembic_engine)["pending_decay"]
+        assert column["nullable"] is False
+        assert isinstance(column["type"], sa.DOUBLE_PRECISION)
+        assert column["default"] is not None
+        assert "0" in column["default"]
+        with alembic_engine.connect() as connection:
+            restored = connection.execute(
+                sa.text("SELECT pending_decay FROM actor_progress WHERE actor = :actor"), {"actor": actor}
+            ).scalar_one()
+        assert restored == 0
+    finally:
+        with alembic_engine.begin() as connection:
+            connection.execute(sa.text("DELETE FROM actor_progress WHERE actor = :actor"), {"actor": actor})
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
