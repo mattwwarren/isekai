@@ -13,7 +13,7 @@ extends RefCounted
 ## The link envelope's thirteen types live in link_message.json, not in the shared
 ## vocabulary, because nothing but the link speaks them. Each spelling is
 ## defined exactly once here (#278) and every dispatch site elsewhere in the
-## game references the constant identifier, the way `backlash_remap.gd`'s
+## game references the constant identifier, the way `ContractBacklashChecks`'s
 ## `OP_*` consts do for the backlash-op vocabulary.
 const TYPE_HELLO := "hello"
 const TYPE_EVENT := "event"
