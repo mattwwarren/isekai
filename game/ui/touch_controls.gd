@@ -163,7 +163,7 @@ func _process(_delta: float) -> void:
 	# A skill sacrificed to zero leaves the row, and standing up empties it; either
 	# way the choice falls back to the ceiling rather than naming a stale payer.
 	if not _downed_source_actions().has(_downed_source_entry()):
-		_select_downed_source(ContractLinkChecks.PAID_WITH_DEFAULT)
+		_select_downed_source(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
 	var modal := _modal_surface()
 	if modal != null and not _modal_was_active:
 		reset_inputs()
@@ -329,7 +329,7 @@ func social_button_center(action: String) -> Vector2:
 ## unless the body is downed. Every held skill is on it, a worn one included,
 ## because let go may keep any of them (RFC 0007 B3); `_downed_option_payable`
 ## is what keeps a worn one from reading as a payer.
-func _downed_source_actions() -> Array[String]:
+func _downed_source_actions() -> Array[Dictionary]:
 	if not _is_downed():
 		return []
 	return DownedResolver.source_entries(player.keepable_skill_ids())
@@ -337,7 +337,7 @@ func _downed_source_actions() -> Array[String]:
 
 ## Laid out above the five downed options, row after row, with the same
 ## arithmetic `social_button_center` uses for its sub-menu.
-func downed_source_button_center(entry: String) -> Vector2:
+func downed_source_button_center(entry: Dictionary) -> Vector2:
 	var index := _downed_source_actions().find(entry)
 	if index < 0:
 		return Vector2(-INF, -INF)
@@ -606,34 +606,34 @@ func _social_button_at(at: Vector2) -> String:
 	return ""
 
 
-func _downed_source_button_at(at: Vector2) -> String:
-	for entry: String in _downed_source_actions():
+func _downed_source_button_at(at: Vector2) -> Dictionary:
+	for entry: Dictionary in _downed_source_actions():
 		if (
 			at.distance_to(downed_source_button_center(entry))
 			<= BUTTON_RADIUS_PX + BUTTON_HIT_MARGIN_PX
 		):
 			return entry
-	return ""
+	return {}
 
 
-func _select_downed_source(entry: String) -> void:
+func _select_downed_source(entry: Dictionary) -> void:
 	_downed_source = DownedResolver.source_of_entry(entry)
-	_downed_skill_id = entry if _downed_source == ContractLinkChecks.PAID_WITH_SKILL else ""
+	_downed_skill_id = DownedResolver.skill_id_of_entry(entry)
 
 
-func _downed_source_entry() -> String:
-	if _downed_source == ContractLinkChecks.PAID_WITH_SKILL:
-		return _downed_skill_id
-	return _downed_source
+func _downed_source_entry() -> Dictionary:
+	return DownedResolver.entry_for(_downed_source, _downed_skill_id)
 
 
-func _downed_source_label(entry: String) -> String:
-	if DOWNED_SOURCE_LABELS.has(entry):
-		return String(DOWNED_SOURCE_LABELS[entry])
+func _downed_source_label(entry: Dictionary) -> String:
+	var source := DownedResolver.source_of_entry(entry)
+	if DOWNED_SOURCE_LABELS.has(source):
+		return String(DOWNED_SOURCE_LABELS[source])
+	var skill_id := DownedResolver.skill_id_of_entry(entry)
 	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
-		if String(skill.get("id", "")) == entry:
-			return String(skill.get("name", entry)).left(DOWNED_SOURCE_LABEL_CHARS)
-	return entry.left(DOWNED_SOURCE_LABEL_CHARS)
+		if String(skill.get("id", "")) == skill_id:
+			return String(skill.get("name", skill_id)).left(DOWNED_SOURCE_LABEL_CHARS)
+	return skill_id.left(DOWNED_SOURCE_LABEL_CHARS)
 
 
 func _press_button(index: int, action: String) -> void:
@@ -812,7 +812,7 @@ func reset_inputs() -> void:
 	_turn_move_touches.clear()
 	_social_touches.clear()
 	_social_menu_open = false
-	_select_downed_source(ContractLinkChecks.PAID_WITH_DEFAULT)
+	_select_downed_source(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
 	_turn_feedback = ""
 	_turn_feedback_until_ms = 0
 	_aim_pointers.clear()
@@ -855,7 +855,7 @@ func _draw() -> void:
 			draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 			_draw_label(font, button, action)
 	var chosen := _downed_source_entry()
-	for entry: String in _downed_source_actions():
+	for entry: Dictionary in _downed_source_actions():
 		var button := downed_source_button_center(entry)
 		draw_circle(
 			button, BUTTON_RADIUS_PX, BUTTON_ACTIVE_COLOR if entry == chosen else BUTTON_COLOR

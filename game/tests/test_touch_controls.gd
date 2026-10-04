@@ -57,11 +57,21 @@ func test_a_downed_body_gets_a_flat_payer_row_above_its_options() -> void:
 	assert_array(_controls._downed_source_actions()).is_empty()
 	_player.is_downed = true
 
-	var entries: Array[String] = _controls._downed_source_actions()
-	assert_array(entries).is_equal(["hp_max", "scar", "skill:tide"])
+	var tide := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:tide")
+	var entries: Array[Dictionary] = _controls._downed_source_actions()
+	(
+		assert_array(entries)
+		. is_equal(
+			[
+				DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT),
+				DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SCAR),
+				tide,
+			]
+		)
+	)
 	var option_row_y := _controls.button_center("struggle").y
 	var seen: Array[Vector2] = []
-	for entry: String in entries:
+	for entry: Dictionary in entries:
 		var center: Vector2 = _controls.downed_source_button_center(entry)
 		assert_float(center.x).is_greater(_controls.size.x * 0.5)
 		assert_float(center.y).is_less(option_row_y)
@@ -69,7 +79,7 @@ func test_a_downed_body_gets_a_flat_payer_row_above_its_options() -> void:
 		seen.append(center)
 	assert_str(_controls._downed_source).is_equal(ContractLinkChecks.PAID_WITH_DEFAULT)
 
-	_controls._begin_touch(0, _controls.downed_source_button_center("skill:tide"))
+	_controls._begin_touch(0, _controls.downed_source_button_center(tide))
 	_controls._end_touch(0)
 	assert_str(_controls._downed_source).is_equal(ContractLinkChecks.PAID_WITH_SKILL)
 	assert_str(_controls._downed_skill_id).is_equal("skill:tide")
@@ -77,6 +87,48 @@ func test_a_downed_body_gets_a_flat_payer_row_above_its_options() -> void:
 	_controls.reset_inputs()
 	assert_str(_controls._downed_source).is_equal(ContractLinkChecks.PAID_WITH_DEFAULT)
 	assert_str(_controls._downed_skill_id).is_empty()
+	_player.is_downed = false
+
+
+## #348: skills whose ids are "scar" and "hp_max" are skills. Each gets its own
+## touch button, pays as a skill, and is labelled by its ledger name, while the
+## real scar button beside them still pays as a scar.
+func test_a_skill_named_scar_is_a_separate_touch_button_and_pays_as_a_skill() -> void:
+	SkillLedger.clear()
+	for skill_id: String in ["scar", "hp_max"]:
+		var skill := TestSupport.make_skill(
+			{"id": skill_id, "name": "Quiet Fire", "proficiency": 20}
+		)
+		assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()
+	_player.is_downed = true
+	var scar_entry := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SCAR)
+	var skill_scar := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "scar")
+
+	var entries: Array[Dictionary] = _controls._downed_source_actions()
+	assert_int(entries.size()).is_equal(4)
+	var seen: Array[Vector2] = []
+	for entry: Dictionary in entries:
+		var center: Vector2 = _controls.downed_source_button_center(entry)
+		assert_bool(seen.has(center)).is_false()
+		seen.append(center)
+
+	_controls._begin_touch(0, _controls.downed_source_button_center(skill_scar))
+	_controls._end_touch(0)
+	assert_str(_controls._downed_source).is_equal(ContractLinkChecks.PAID_WITH_SKILL)
+	assert_str(_controls._downed_skill_id).is_equal("scar")
+	assert_dict(_controls._downed_source_entry()).is_equal(skill_scar)
+	assert_str(_controls._downed_source_label(skill_scar)).is_not_equal("scar")
+	assert_str(_controls._downed_source_label(skill_scar)).is_equal(
+		"Quiet Fire".left(TouchControls.DOWNED_SOURCE_LABEL_CHARS)
+	)
+
+	_controls._begin_touch(0, _controls.downed_source_button_center(scar_entry))
+	_controls._end_touch(0)
+	assert_str(_controls._downed_source).is_equal(ContractLinkChecks.PAID_WITH_SCAR)
+	assert_str(_controls._downed_skill_id).is_empty()
+	assert_str(_controls._downed_source_label(scar_entry)).is_equal("scar")
+
+	_controls.reset_inputs()
 	_player.is_downed = false
 
 

@@ -12,8 +12,9 @@ A decision reaches this file one of two ways, and each entry names which.
   restated below: [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md),
   [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md),
   [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md),
-  [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md), and
-  [RFC 0007](docs/rfcs/0007-the-price-of-standing.md).
+  [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md),
+  [RFC 0007](docs/rfcs/0007-the-price-of-standing.md), and
+  [RFC 0009](docs/rfcs/0009-the-clock.md).
 - **Recorded directly.** A decision found during ticket hardening, implementation,
   or a playtest does not need an RFC written around it. It is recorded here with
   a `Recorded directly` line giving the date, the evidence (commit, ticket,
@@ -191,15 +192,17 @@ mechanics integration gate, never a grant gate.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
 ### D-BACKLASH — Losing control is a backlash the model invents
-A backlash lasts a bounded number of turns, or their equivalent in real time,
-and may only shuffle the turn action panel, substitute one chosen verb for
-another, or drift aim. This extends D-GEN: the model may invent into the
+A backlash lasts a bounded number of the body's own turns, and may only
+shuffle the turn action panel, substitute one chosen verb for another, or drift
+aim. This extends D-GEN: the model may invent into the
 backlash grammar as well as the Effect grammar, and anything outside either is
 a validation failure. A canned set in the contract fixtures serves offline play
 and every run until invented pools ship; after that the oracle invents a
 per-player pool off the hot path, validates it, and sends it over refresh, and
 the game picks from it with the seeded draw. No test hits a model.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+Reworded by [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions) (#422):
+a backlash counts the body's own turns only; the wall-clock fallback is removed.
 
 ## World and voice
 
@@ -297,41 +300,115 @@ and a second model as an evaluation subject, not a supported target.
 
 ### D-TURN — Combat pauses at the decision
 The player-facing game is turn-based, and there is no supported real-time
-player mode; `--realtime` stays only so regression harnesses and bots can
-exercise verb resolution without a clock. The turn clock is an authority-owned
-layer over the real-time simulation, not a second combat system: the verb
-controller still resolves every effect and emits every Event, so the contract,
-the oracle, and D-CREDIT see the same events either way. A fight begins when an
-opponent stands inside the widest targeted-verb range of the asking actor. Each
-turn, hostiles in strike range show their tell and wait; the player spends one
-decision — a panel verb or one 32px board step — that decision resolves first,
-and the waiting attacks land after it, which is what makes dodge, block, and
-parry an answer rather than a race. Hostile movement never advances on the wall
-clock while the mode is on, in or out of a fight. Read the real-time vocabulary
-elsewhere in this file through this entry: a telegraph tier is still a tell, a
-block lasts one response, and dodge, parry, and strike keep their existing
-resolution rules against the attack that lands after them. Not settled, and not to be assumed
-by a plan: explicit target selection (nearest-target for now) and how
-cooldowns count in turns. Turn order with more than one player in a fight,
-once the clock's other open item, is settled by D-ORDER.
+player mode. The turn clock is D-CLOCK, not a layer over a real-time simulation
+and not a second combat system: the verb controller still resolves every effect
+and emits every Event, so the contract, the oracle, and D-CREDIT see the same
+events. A fight begins when an opponent stands inside the widest targeted-verb
+range of the asking actor. Each turn, hostiles in strike range show their tell
+and wait; the player spends one decision — a panel verb or one 32px board step —
+that decision resolves first, and the waiting attacks land after it, which is
+what makes dodge, block, and parry an answer rather than a race. Hostile
+movement never advances on the wall clock, in or out of a fight. Read the
+real-time vocabulary elsewhere in this file through this entry: a telegraph tier
+is still a tell, a block lasts one response, and dodge, parry, and strike keep
+their existing resolution rules against the attack that lands after them. Not
+settled, and not to be assumed by a plan: explicit target selection
+(nearest-target for now). Cooldowns count the acting body's own turns
+(D-COOLDOWN). Turn order with more than one player in a fight, once the clock's
+other open item, is settled by D-ORDER.
 Recorded directly, 2026-09-20: shipped in #196 and stated in the README;
 RFC 0004 assumes it ("the game launches turn-based"); confirmed by the operator.
+Reworded by [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions) (#422):
+the turn clock is D-CLOCK rather than a layer over a real-time simulation, the
+real-time carve-out is deleted, and D-COOLDOWN closes the cooldown item.
 
-### D-CLOCK — Event time is run-clock ticks
-Every contract `Event` names its authority timestamp `t_ticks`, measured on the
-authority-owned run clock. It is a timestamp for ordering and window trimming,
-not wall time; legacy stored events may omit the optional `actor_turn` because
-that decision index was not recorded when they were written.
-See RFC 0009 (D-CLOCK).
+### D-CLOCK — One seeded clock, owned by the authority, for the whole run
+Its unit is a fixed integer tick. Every body has a `speed` and a `next_at`; a
+body that acts is rescheduled at `next_at + BASE_INTERVAL_TICKS / speed`; the
+body due soonest acts next, ties broken by a seeded order. A player decision
+resolves first and every hostile action due before that player's next decision
+lands after it, in clock order, as one beat. The clock runs in and out of a
+fight; out of a fight each decision advances it by the deciding player's
+interval. D-TURN's fight-start rule remains the barrier between the two.
+D-ORDER is unchanged: this is the one queue it already requires, and players
+are bodies with due times.
 
-### D-WALL — Motif gaps count the body's own turns
+Every contract `Event` names its authority timestamp `t_ticks`, measured on this
+clock. It is a timestamp for ordering, not wall time, and no motif window is
+measured on it (D-WALL); legacy stored events may omit the optional `actor_turn`
+because that decision index was not recorded when they were written. The field
+names landed in #431 (PR #444).
+See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions).
+
+### D-SPEED — Speed comes from the spawn, and is 1.0 for everything that ships
+A body's `speed` is set where the body is created, and every body ships at 1.0;
+no contract document carries a speed field yet. At uniform speed the clock is
+one action per body per rotation, the equivalence proven before anything was
+tuned. Deriving speed from the attribute gap is D-TEMPO's, in RFC 0005, which
+is a draft and not the contract; until it is carried here, a plan treats speed
+as spawn data.
+See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions).
+
+### D-PACE — Time is paced relative to the fastest thing on the field
+The beat between two player decisions plays at a pace normalised to the fastest
+body present, and the turn strip reads in those terms. The clock's unit never
+changes with who is present. Pacing is presentation: it never reschedules an
+action, and the resolved event sequence is identical at any pace. D-MOVE is
+unchanged: velocity and friction animate a step between decisions and never
+decide when anything happens.
+See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions).
+
+### D-GROUP — A horde acts as groups
+Hostiles of one archetype in one speed band share one clock entry and act
+together in the beat; the turn strip shows the next entries, groups as a count,
+and no internal numbers. Grouping is scheduling and legibility, never a change
+to resolution: each member in strike range prepares and resolves its own strike
+in the beat, a member out of range acts as it would alone, and the strip's count
+is the members that will strike this beat.
+See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions). The grouping
+rule is recorded on #420, 2026-09-27 and 2026-09-28; see
+[the playtest report](docs/playtests/2026-09-28-reading-a-horde.md).
+
+### D-COOLDOWN — A cooldown counts the acting body's own turns
+The contract unit is `cooldown_turns`, an integer, converted once from the
+shipped `cooldown_ms` at 700 ms to the turn, rounded up (dodge 350 → 1, strike
+420 → 1, persuade 1400 → 2); a nonzero delta converts to at least one turn in
+its direction. This closes D-TURN's open item on how cooldowns count in turns.
+D-SIM and D-LLM are unchanged: the balance model counts the same turns, and any
+recorded prompt that renders the Effect target list re-records against the new
+target names.
+See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions).
+
+### D-WINDOW — Response windows are gone
+`window_ms` is removed as a `VerbSpec` field and as an Effect target. A dodge,
+block or parry answers the attacks that land after it in the same beat, as
+D-TURN already has it, and a block converts every attack that lands before the
+blocking body's own next decision into a parry. Stored skill effects that target
+a window are removed by migration; a skill left with no effect is removed from
+the ledger and kept in quarantine (`skill_migration_quarantine`), and each
+removal is logged.
+See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions).
+
+### D-WALL — No gameplay decision reads the wall clock
+Cooldowns, breaks, stagger, backlash, floor refill and deadlines count clock
+ticks or the body's own turns, and so do motif gaps and spans (below).
+Presentation may read wall time and says so where it does. A wait on a
+downstream round-trip is bounded on the wall clock, because the run clock does
+not advance while a player waits on it; it keeps the maximum wait and per-leg
+fallback D-AUTH requires, and says so where it reads the clock. A run is a pure
+function of its seed, and the replay harness gates it in CI.
+
 Motif sequence and social patterns use `max_gap_turns`, and frequency patterns
 use `span_turns`. Both count the acting body's own `Event.actor_turn` decisions,
 never elapsed wall-clock time or the position of an observed event in another
 body's window. Events without a recorded `actor_turn` are unknown history and
 do not participate in turn-based matching until live stamped events refill the
-window.
-See RFC 0009 (D-WALL).
+window. A motif carries no evaluation window. Each side derives it from the
+pattern's own turn counts (a sequence or social pattern's gap times its steps
+less one, a frequency pattern's span, a context pattern none) and trims a body's
+events by that body's own turns. Nothing in a motif is measured in ticks.
+See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions); the motif rule
+landed in #431 (PR #444) and #442 (PR #458).
 
 ### D-ORDER — The clock tracks every player in a fight
 Turn order with more than one player in a fight is resolved on the authority,
@@ -629,9 +706,12 @@ See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
 ### D-ASCENT — Stairs go up, and a left floor refills
 Every floor past the first has stairs up in its entry room, landing at the
 previous floor's stairs down. Leaving a floor starts its document's
-`respawn_after_s` timer; when it fires, the roster stands again and the floor
-is no longer clear.
+`respawn_after_ticks` count on the run clock (D-CLOCK); when it elapses, the
+roster stands again and the floor is no longer clear.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+Reworded by [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions) (#422):
+a left floor refills after a number of clock ticks (`respawn_after_ticks`), not
+seconds; the rule is otherwise unchanged.
 
 ### D-BOTTOM — The first boss floor is the false bottom
 When floor ten's boss dies and the floor clears, the authority asks each living

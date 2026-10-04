@@ -196,6 +196,15 @@ Every `D-*` below is a **proposal**. None is the contract until a pull request
 touching `ARCHITECTURE.md` carries it and the operator merges that pull request.
 Rewords of standing entries are marked as such.
 
+Carried into ARCHITECTURE.md by #422. Where the shipped contract differs from a
+proposal below, ARCHITECTURE.md states what shipped: D-WALL records that a motif
+carries no evaluation window (#442) rather than `window_ticks` (item 6 below is
+superseded) and bounds downstream round-trips on the wall clock under D-AUTH
+(#419); D-COOLDOWN's example is strike 420 → 1; D-WINDOW states the
+block-to-parry rule and says a skill left with no effect is kept in quarantine;
+and D-GROUP carries the operator's #420 decisions on what a group resolves and
+what the strip counts.
+
 - **D-CLOCK — One seeded clock, owned by the authority, for the whole run.** Its unit is a fixed integer tick. Every body has a `speed` and a `next_at`; a body that acts is rescheduled at `next_at + BASE_INTERVAL_TICKS / speed`; the body due soonest acts next, ties broken by a seeded order. A player decision resolves first and every hostile action due before that player's next decision lands after it, in clock order, as one beat. The clock runs in and out of a fight; out of a fight each decision advances it by the deciding player's interval. D-TURN's fight-start rule remains the barrier between the two.
 - **D-SPEED — Speed comes from the spawn, and is 1.0 for everything this RFC ships.** The clock is proven equivalent to today's one-action-per-rotation turn at uniform speed before anything is tuned. Deriving speed from the attribute gap is D-TEMPO's (RFC 0005, draft) and is not built here.
 - **D-PACE — Time is paced relative to the fastest thing on the field.** The beat between two player decisions plays at a pace normalised to the fastest body present, and the turn strip reads in those terms. The clock's unit never changes with who is present.

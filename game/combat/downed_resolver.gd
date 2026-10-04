@@ -52,21 +52,35 @@ static func is_source(source: String) -> bool:
 ## The source picker's one flat list (D-SACRIFICE): the ceiling, a scar, then
 ## each skill id given, in the order given — every skill the body holds, since
 ## the same row names what a let go keeps. Whether a named skill can pay is
-## `can_afford_source`'s `skill_available`, not membership here. An entry that is
-## not one of the first two names a skill.
-static func source_entries(skill_ids: Array[String]) -> Array[String]:
-	var entries: Array[String] = [
-		ContractLinkChecks.PAID_WITH_DEFAULT, ContractLinkChecks.PAID_WITH_SCAR
+## `can_afford_source`'s `skill_available`, not membership here. Each entry is an
+## `entry_for` pair, so a skill whose id happens to read "scar" stays a skill.
+static func source_entries(skill_ids: Array[String]) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = [
+		entry_for(ContractLinkChecks.PAID_WITH_DEFAULT),
+		entry_for(ContractLinkChecks.PAID_WITH_SCAR)
 	]
-	entries.append_array(skill_ids)
+	for skill_id: String in skill_ids:
+		entries.append(entry_for(ContractLinkChecks.PAID_WITH_SKILL, skill_id))
 	return entries
 
 
+## One `source_entries` entry: the payer (`common.json#/$defs/paid_with`) and,
+## for a skill, its bare id — empty for the ceiling and a scar. Both keys are
+## always present, so two entries compare equal exactly when they name the same
+## payer, and nothing about an id can pass for a payer.
+static func entry_for(source: String, skill_id := "") -> Dictionary:
+	return {"source": source, "skill_id": skill_id}
+
+
 ## Which payer a `source_entries` entry is.
-static func source_of_entry(entry: String) -> String:
-	if entry == ContractLinkChecks.PAID_WITH_DEFAULT or entry == ContractLinkChecks.PAID_WITH_SCAR:
-		return entry
-	return ContractLinkChecks.PAID_WITH_SKILL
+static func source_of_entry(entry: Dictionary) -> String:
+	return String(entry.get("source", ""))
+
+
+## The bare skill id a `source_entries` entry names, or empty when it is not a
+## skill.
+static func skill_id_of_entry(entry: Dictionary) -> String:
+	return String(entry.get("skill_id", ""))
 
 
 ## What `option` takes off the ceiling. Callers check `is_option` first; an

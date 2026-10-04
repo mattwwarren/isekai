@@ -3,8 +3,19 @@
 The budget is CPU seconds on purpose (#426). The gate runs under pytest-xdist on
 a host that also runs other workers, so wall-clock time measures the scheduler,
 not the loop. The gate also runs under coverage tracing, which makes the loop
-about five times slower than uncovered, so a single attempt has thin headroom
-against SMT and frequency noise: one attempt under budget out of a few passes.
+several times slower than uncovered (about 0.5 CPU seconds uncovered on a
+workstation).
+
+The budget is sized from CI measurements under coverage on the 2-vCPU runner
+(#463), not from local runs. CPU time does not hide runner-speed variance: the
+runner comes in two flavors, about 1.5 CPU seconds per attempt when the oracle
+suite takes about 270s and about 3.2 CPU seconds (at most 3.26) when it takes
+400-440s. 2.0 seconds left no headroom for the slow flavor. The budget is twice
+the slowest attempt seen, and one attempt under budget out of a few passes.
+
+It is an order-of-magnitude tripwire, not a micro-benchmark: a real regression
+of ten times the loop's cost is over budget on every attempt, and a failure
+reports each attempt's CPU seconds so the next resize starts from data.
 """
 
 from __future__ import annotations
@@ -16,18 +27,32 @@ import pytest
 
 from isekai_oracle.balance import fight
 
-BUDGET_S = 2.0
+BUDGET_S = 7.0
 ATTEMPTS = 3
 
 
-def _fits_budget(work: Callable[[], object], budget_s: float, attempts: int) -> bool:
-    """True as soon as one run of ``work`` takes under ``budget_s`` CPU seconds."""
+def _cpu_seconds_per_attempt(work: Callable[[], object], budget_s: float, attempts: int) -> list[float]:
+    """CPU seconds of each run of ``work``, stopping at the first under ``budget_s``.
+
+    The run fits the budget exactly when the last entry is under ``budget_s``.
+    """
+    if attempts < 1:
+        msg = f"attempts must be at least 1, got {attempts}"
+        raise ValueError(msg)
+    spent: list[float] = []
     for _ in range(attempts):
         started = time.process_time()
         work()
-        if time.process_time() - started < budget_s:
-            return True
-    return False
+        spent.append(time.process_time() - started)
+        if spent[-1] < budget_s:
+            break
+    return spent
+
+
+def _overrun_message(spent: list[float], budget_s: float) -> str:
+    """The failure message: every attempt's CPU seconds, so a failure is sizeable."""
+    seconds = ", ".join(f"{s:.2f}" for s in spent)
+    return f"{len(spent)} attempts over {budget_s:.1f}s CPU budget: {seconds}"
 
 
 def _burn_cpu(seconds: float) -> None:
@@ -37,11 +62,16 @@ def _burn_cpu(seconds: float) -> None:
 
 
 def test_cpu_clock_ignores_time_spent_waiting() -> None:
-    assert _fits_budget(lambda: time.sleep(0.3), budget_s=0.1, attempts=1)
+    spent = _cpu_seconds_per_attempt(lambda: time.sleep(0.3), budget_s=0.1, attempts=1)
+
+    assert len(spent) == 1
+    assert spent[-1] < 0.1
 
 
 def test_cpu_clock_counts_time_spent_computing() -> None:
-    assert not _fits_budget(lambda: _burn_cpu(0.05), budget_s=0.02, attempts=1)
+    spent = _cpu_seconds_per_attempt(lambda: _burn_cpu(0.05), budget_s=0.02, attempts=1)
+
+    assert spent[-1] >= 0.02
 
 
 def test_a_noisy_attempt_is_forgiven_but_a_sustained_overrun_is_not() -> None:
@@ -53,7 +83,10 @@ def test_a_noisy_attempt_is_forgiven_but_a_sustained_overrun_is_not() -> None:
         if calls == 1:
             _burn_cpu(0.05)
 
-    assert _fits_budget(noisy_once, budget_s=0.02, attempts=3)
+    spent = _cpu_seconds_per_attempt(noisy_once, budget_s=0.02, attempts=3)
+
+    assert len(spent) == 2
+    assert spent[-1] < 0.02
 
     calls = 0
 
@@ -62,8 +95,29 @@ def test_a_noisy_attempt_is_forgiven_but_a_sustained_overrun_is_not() -> None:
         calls += 1
         _burn_cpu(0.05)
 
-    assert not _fits_budget(always_slow, budget_s=0.02, attempts=3)
+    spent = _cpu_seconds_per_attempt(always_slow, budget_s=0.02, attempts=3)
+
+    assert len(spent) == 3
+    assert all(s >= 0.02 for s in spent)
     assert calls == 3
+
+
+def test_every_attempt_is_reported_when_none_fits() -> None:
+    spent = _cpu_seconds_per_attempt(lambda: _burn_cpu(0.05), budget_s=0.02, attempts=2)
+
+    assert len(spent) == 2
+    assert all(isinstance(s, float) for s in spent)
+
+
+def test_zero_attempts_is_rejected() -> None:
+    with pytest.raises(ValueError, match="attempts"):
+        _cpu_seconds_per_attempt(lambda: None, budget_s=1.0, attempts=0)
+
+
+def test_the_budget_message_names_every_attempt() -> None:
+    message = _overrun_message([7.51, 7.4, 7.62], 7.0)
+
+    assert message == "3 attempts over 7.0s CPU budget: 7.51, 7.40, 7.62"
 
 
 @pytest.mark.slow
@@ -73,6 +127,8 @@ def test_a_thousand_fights_finish_inside_the_budget() -> None:
     def work() -> None:
         results.append(fight.simulate(None, "dodge_strike", tier=0, seed=1, n=1000))
 
-    assert _fits_budget(work, BUDGET_S, ATTEMPTS)
+    spent = _cpu_seconds_per_attempt(work, BUDGET_S, ATTEMPTS)
+
+    assert spent[-1] < BUDGET_S, _overrun_message(spent, BUDGET_S)
     assert results
     assert all(r.trials == 1000 for r in results)
