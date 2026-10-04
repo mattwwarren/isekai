@@ -382,11 +382,11 @@ func _level_up_screen() -> LevelUpScreen:
 
 
 func _intro_sequence() -> IntroSequence:
-	return get_node_or_null("OriginLayer/IntroSequence") as IntroSequence
+	return get_node_or_null(PlayerLocalSurfaces.ORIGIN_INTRO_PATH) as IntroSequence
 
 
 func _origin_screen() -> OriginScreen:
-	return get_node_or_null("OriginLayer/OriginScreen") as OriginScreen
+	return get_node_or_null(PlayerLocalSurfaces.ORIGIN_SCREEN_PATH) as OriginScreen
 
 
 func _taunt_card() -> IntroSequence:

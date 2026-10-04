@@ -264,7 +264,7 @@ func test_a_solo_let_go_ends_the_run_and_keeps_only_the_named_skill() -> void:
 		. override_failure_message("the next run offers the First Loan beside the kept skill")
 		. is_false()
 	)
-	assert_object(next.get_node_or_null("OriginLayer")).is_null()
+	assert_object(next.get_node_or_null(PlayerLocalSurfaces.ORIGIN_LAYER)).is_null()
 
 
 ## Solo, a body with nothing left dies without a panel and ends the run; the next
@@ -284,7 +284,7 @@ func test_a_solo_nothing_left_death_ends_the_run_and_rearms_the_origin() -> void
 	assert_array(SkillLedger.skills_for(player.actor_id)).is_empty()
 	var next: PlayerActor = TestSupport.relaunch_run(self, [player])[0]
 	assert_bool(Arena.containing(next).run_state._origin_pending_for(next)).is_true()
-	assert_object(next.get_node_or_null("OriginLayer")).is_not_null()
+	assert_object(next.get_node_or_null(PlayerLocalSurfaces.ORIGIN_LAYER)).is_not_null()
 
 
 func _grant(player: PlayerActor, skill_id: String, proficiency: float) -> void:
