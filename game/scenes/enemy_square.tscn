@@ -12,6 +12,10 @@
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_eyq0y"]
 size = Vector2(24, 24)
 
+; hp_max and will_max are the server-written maxima (the floor document's boss,
+; miniboss and per-spawn toughness land after the spawn returns), so they ride
+; the always-mode sync like hp and will; a remote client would otherwise read
+; Actor's default 100 for both.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_4l6qd"]
 properties/0/path = NodePath(".:position")
 properties/0/spawn = true
@@ -124,6 +128,12 @@ properties/35/replication_mode = 1
 properties/36/path = NodePath(".:persona_name")
 properties/36/spawn = true
 properties/36/replication_mode = 1
+properties/37/path = NodePath(".:hp_max")
+properties/37/spawn = true
+properties/37/replication_mode = 1
+properties/38/path = NodePath(".:will_max")
+properties/38/spawn = true
+properties/38/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")
