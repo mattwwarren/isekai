@@ -4,6 +4,7 @@ These are unit tests that do not require database access.
 """
 
 import logging
+import sys
 from collections.abc import Generator
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -18,6 +19,7 @@ from isekai_oracle.core.logging import (
     _org_id_var,
     _request_id_var,
     _user_id_var,
+    configure_logging,
     get_logger,
     get_logging_context,
     get_org_id,
@@ -437,3 +439,96 @@ class TestGetLogger:
         logger = get_logger("test")
 
         assert isinstance(logger, logging.Logger)
+
+
+@pytest.fixture
+def bare_root_logger() -> Generator[logging.Logger]:
+    """Give the test a root logger with no handlers, then restore all of it."""
+    root = logging.getLogger()
+    app_logger = logging.getLogger("isekai_oracle")
+    saved_handlers = root.handlers[:]
+    saved_root_level = root.level
+    saved_app_level = app_logger.level
+    root.handlers = []
+    yield root
+    for handler in root.handlers:
+        if handler not in saved_handlers:
+            root.removeHandler(handler)
+    root.handlers = saved_handlers
+    root.setLevel(saved_root_level)
+    app_logger.setLevel(saved_app_level)
+
+
+class TestConfigureLogging:
+    """Tests for configure_logging, which makes app logs visible on a plain launch."""
+
+    def test_adds_single_stderr_handler_and_sets_app_level(self, bare_root_logger: logging.Logger) -> None:
+        root_level_before = bare_root_logger.level
+
+        configure_logging("info")
+
+        assert len(bare_root_logger.handlers) == 1
+        handler = bare_root_logger.handlers[0]
+        assert isinstance(handler, logging.StreamHandler)
+        assert handler.stream is sys.stderr
+        assert logging.getLogger("isekai_oracle").level == logging.INFO
+        assert bare_root_logger.level == root_level_before
+
+    def test_record_reaches_handler(
+        self, bare_root_logger: logging.Logger, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # Configure inside the test so the handler binds the capsys-patched stderr.
+        configure_logging("info")
+
+        logging.getLogger("isekai_oracle.api.link").info("link_downed_reported")
+        logging.getLogger("isekai_oracle.api.link").debug("debug_sibling")
+
+        err = capsys.readouterr().err
+        assert "INFO isekai_oracle.api.link: link_downed_reported" in err
+        assert "debug_sibling" not in err
+
+    def test_idempotent(self, bare_root_logger: logging.Logger) -> None:
+        configure_logging("info")
+        configure_logging("info")
+
+        assert len(bare_root_logger.handlers) == 1
+
+    def test_noop_when_root_already_configured(self, bare_root_logger: logging.Logger) -> None:
+        existing = logging.NullHandler()
+        bare_root_logger.addHandler(existing)
+        app_logger = logging.getLogger("isekai_oracle")
+        app_level_before = app_logger.level
+
+        configure_logging("debug")
+
+        assert bare_root_logger.handlers == [existing]
+        assert app_logger.level == app_level_before
+
+    def test_unknown_level_falls_back_to_info(self, bare_root_logger: logging.Logger) -> None:
+        configure_logging("loud")
+
+        assert logging.getLogger("isekai_oracle").level == logging.INFO
+
+    @pytest.mark.parametrize(
+        ("level", "expected"),
+        [
+            ("WARNING", logging.WARNING),
+            ("warning", logging.WARNING),
+            (logging.ERROR, logging.ERROR),
+        ],
+    )
+    def test_level_accepts_int_and_case_insensitive_name(
+        self, bare_root_logger: logging.Logger, level: str | int, expected: int
+    ) -> None:
+        configure_logging(level)
+
+        assert logging.getLogger("isekai_oracle").level == expected
+
+    def test_does_not_touch_uvicorn_loggers(self, bare_root_logger: logging.Logger) -> None:
+        names = ("uvicorn", "uvicorn.error", "uvicorn.access")
+        before = {name: (logging.getLogger(name).handlers[:], logging.getLogger(name).propagate) for name in names}
+
+        configure_logging("info")
+
+        after = {name: (logging.getLogger(name).handlers[:], logging.getLogger(name).propagate) for name in names}
+        assert after == before
