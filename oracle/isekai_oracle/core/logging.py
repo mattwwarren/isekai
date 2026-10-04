@@ -7,6 +7,10 @@ user_id, org_id, and request_id in all log entries.
 
 Usage:
 
+    # At import time in main.py: make app logs visible on a plain launch
+    from isekai_oracle.core.logging import configure_logging
+    configure_logging(settings.log_level)
+
     # In middleware (automatically configured in main.py)
     from isekai_oracle.core.logging import LoggingMiddleware
     app.add_middleware(LoggingMiddleware)
@@ -235,6 +239,44 @@ class LoggingMiddleware(BaseHTTPMiddleware):
         response.headers[settings.request_id_header] = request_id
 
         return response
+
+
+def _resolve_level(level: str | int | None) -> int:
+    """Map a level name or number to a logging level, falling back to INFO."""
+    if isinstance(level, int):
+        return level
+    if level is None:
+        return logging.INFO
+    return logging.getLevelNamesMapping().get(level.strip().upper(), logging.INFO)
+
+
+def configure_logging(level: str | int | None = None) -> None:
+    """Make ``isekai_oracle.*`` log records visible under a plain launch.
+
+    A bare ``uvicorn isekai_oracle.main:app`` configures only the ``uvicorn``
+    loggers and leaves the root logger without a handler, so the app's INFO
+    records would be dropped. This installs one stderr handler on the root
+    logger and sets ``level`` on the ``isekai_oracle`` logger only. The root
+    level is left alone so third-party DEBUG noise stays hidden; records still
+    reach the root handler by propagation.
+
+    It does nothing when the root logger already has a handler: something else
+    owns logging (``--log-config`` with ``core/logging.yaml``, a ``basicConfig``
+    wrapper, alembic, pytest). That guard also makes repeat calls idempotent.
+    The ``uvicorn*`` loggers are never touched; uvicorn's own records do not
+    propagate to root, so they are not duplicated.
+
+    Args:
+        level: Level name (case-insensitive) or number for ``isekai_oracle``.
+            None or an unrecognized name falls back to INFO.
+    """
+    root = logging.getLogger()
+    if root.handlers:
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    root.addHandler(handler)
+    logging.getLogger("isekai_oracle").setLevel(_resolve_level(level))
 
 
 def get_logger(name: str) -> logging.Logger:
