@@ -9,9 +9,8 @@ is the one floor read that turns a teacher's id into the voice doing the teachin
 Two teachers share the path. A persona teaches from its own crossed motifs and
 its own text. Floor five's bravest (D-BRAVEST) teaches from the motif its floor
 document names, once per player: talked down, it teaches in its own name; killed,
-the Chorus teaches in its stead -- D-CHORUS amended by the operator on
-2026-09-28 to allow a Chorus-attributed reward on a kill, the ARCHITECTURE.md
-text landing with #397.
+the Chorus teaches in its stead -- D-CHORUS's one exception, recorded in
+ARCHITECTURE.md on 2026-09-28 and carried by D-BRAVEST.
 """
 
 from __future__ import annotations
