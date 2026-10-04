@@ -65,7 +65,8 @@ func test_a_remote_client_reads_a_named_miniboss_will_max_and_hp_max() -> void:
 	# The document's `events` stay: they are what places the miniboss.
 	var floor_doc := _fixture_floor_doc("05_miniboss_bravest.json")
 	assert_bool(floor_doc.is_empty()).is_false()
-	var miniboss_id := FloorSpawner.miniboss_actor_id("event:5:0")
+	var event: Dictionary = floor_doc["events"][0]
+	var miniboss_id := FloorSpawner.miniboss_actor_id(String(event["id"]))
 	_net.server_arena.build_floor(floor_doc)
 
 	var server_miniboss := _net.server_arena.actor_for_id(miniboss_id)
@@ -73,7 +74,7 @@ func test_a_remote_client_reads_a_named_miniboss_will_max_and_hp_max() -> void:
 	if server_miniboss == null:
 		return
 	var expected_hp_max := server_miniboss.hp_max
-	var expected_will_max := float(floor_doc["events"][0]["will_max"])
+	var expected_will_max := float(event["will_max"])
 	assert_float(expected_hp_max).is_not_equal(ACTOR_DEFAULT_POOL)
 	assert_float(expected_will_max).is_not_equal(ACTOR_DEFAULT_POOL)
 	var client_miniboss := await _client_actor_when(
@@ -98,7 +99,7 @@ func test_a_remote_client_reads_an_ordinary_hostiles_hp_max() -> void:
 	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
 	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
 	floor_doc["events"] = []
-	var hostile_id := "enemy:room:1:0:0"
+	var hostile_id := TestSupport.ROOM_ONE_HOSTILE_ID
 	var expected_hp_max := float(floor_doc["spawns"][0]["hp_max"])
 	assert_float(expected_hp_max).is_not_equal(ACTOR_DEFAULT_POOL)
 	_net.server_arena.build_floor(floor_doc)
