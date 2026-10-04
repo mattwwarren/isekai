@@ -177,7 +177,7 @@ const _DOWNED_OPTION_SCHEDULE_STRUGGLE := {
 const _DOWNED_OPTION_SCHEDULES := {
 	"default": _DOWNED_OPTION_SCHEDULE,
 	"let_go": _DOWNED_OPTION_SCHEDULE_LET_GO,
-	"struggle": _DOWNED_OPTION_SCHEDULE_STRUGGLE,
+	DownedResolver.STRUGGLE: _DOWNED_OPTION_SCHEDULE_STRUGGLE,
 }
 ## The let_go variant's source-schedule counterpart (#352's hook, reused
 ## rather than a new payer surface): targets a skill entry one frame before
@@ -194,7 +194,7 @@ const _DOWNED_SOURCE_SCHEDULE_LET_GO := {
 const _DOWNED_SOURCE_SCHEDULES := {
 	"default": _DOWNED_SOURCE_SCHEDULE,
 	"let_go": _DOWNED_SOURCE_SCHEDULE_LET_GO,
-	"struggle": {},
+	DownedResolver.STRUGGLE: {},
 }
 ## The fixture skill `--hold-skill` grants (D-LOAN, D-SEED): shaped like
 ## `TestSupport.make_skill`, never an `OriginCatalog` rite -- the loan's one
@@ -235,7 +235,7 @@ var _death_frame: int = -1
 ## empties will and rolls the hijack-or-death branch: `--downings=3` is no
 ## longer a pure struggle-ratchet capture. Deliberately not capped here.
 var _downings_target: int = 1
-## How many scripted kills `_process()` has issued so far.
+## How many scripted kills `_process()` has successfully issued so far.
 var _downings_started: int = 0
 ## Frame to kill the nearest enemy on, or -1. Opt-in for capturing the room's
 ## non-player fade and persona last-words path.
@@ -250,6 +250,9 @@ var _bot_name: String = ""
 ## waiting. Latched rather than re-read every frame so `_report_frame()` can
 ## answer from a stable value once observed.
 var _death_resolved_at_frame: int = -1
+## Whether the current `_death_frame` produced an actual downing. Resolution
+## polling is gated on this so a failed scripted kill cannot re-arm the run.
+var _death_kill_succeeded: bool = false
 ## The `--downed-options=` value, or empty for the default schedule (#366).
 var _downed_options: String = ""
 ## Whether `--hold-skill` was passed (#366).
@@ -315,8 +318,9 @@ func _process(_delta: float) -> void:
 		var name: String = action[0]
 		dispatch_action(name, bool(action[1]))
 	if _frame == _death_frame:
-		_downings_started += 1
-		_kill_player()
+		_death_kill_succeeded = _kill_player()
+		if _death_kill_succeeded:
+			_downings_started += 1
 	if _death_frame >= 0:
 		var since := _frame - _death_frame
 		if not _downed_input_owned_by_bot():
@@ -329,7 +333,11 @@ func _process(_delta: float) -> void:
 				if panel != null and panel.is_open():
 					var action: Array = option_schedule[since]
 					dispatch_action(action[0], bool(action[1]))
-		if since >= _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES and _death_resolved_at_frame < 0:
+		if (
+			_death_kill_succeeded
+			and since >= _DOWNED_OPTION_SCHEDULE_SPAN_FRAMES
+			and _death_resolved_at_frame < 0
+		):
 			if _death_has_resolved():
 				_death_resolved_at_frame = _frame
 				# Before the report check below, so the `resolved + 45` tail
@@ -407,6 +415,7 @@ func _rearm_for_next_downing(resolved_frame: int) -> bool:
 		return false
 	_death_frame = resolved_frame + _REDOWN_GAP_FRAMES
 	_death_resolved_at_frame = -1
+	_death_kill_succeeded = false
 	return true
 
 
@@ -648,14 +657,17 @@ static func _key_event(key: int, pressed: bool) -> InputEventKey:
 ## does (`verb_controller.gd`'s `take_damage` / `credit_damage` pairing), so a
 ## scripted `--death-frame=` capture now also shows the exhaustion tell (#300,
 ## B5) instead of skipping it by calling `take_damage` alone.
-func _kill_player() -> void:
+func _kill_player() -> bool:
 	var player := _driven_player()
 	if player == null:
 		push_warning("play: no PlayerActor to kill at frame %d" % _frame)
-		return
+		return false
+	if player.is_downed or player.is_dead or player.is_game_over:
+		return false
 	var amount := player.hp_max * 2.0
 	player.take_damage(amount, "play:driver")
 	player.exhaustion_component.credit_damage(amount, player.hp_max)
+	return player.is_downed
 
 
 ## The same real chain against the first hollow on the floor: HP feedback,

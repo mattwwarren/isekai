@@ -259,7 +259,7 @@ func test_the_default_downed_options_variant_is_the_original_schedule() -> void:
 		)
 	## #357: a named variant is never the fallback -- "struggle" resolves to its own
 	## schedule, not to the default one an unknown name lands on.
-	for variant: String in ["let_go", "struggle"]:
+	for variant: String in ["let_go", DownedResolver.STRUGGLE]:
 		assert_dict(PLAY_DRIVER_SCRIPT._option_schedule_for(variant)).is_not_equal(
 			PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE
 		)
@@ -269,7 +269,7 @@ func test_the_default_downed_options_variant_is_the_original_schedule() -> void:
 ## press fails ~65% of the time at the default `struggle_chance`, which would
 ## leave the body downed and block the Nth downing.
 func test_the_struggle_downed_options_variant_presses_only_struggle_more_than_once() -> void:
-	var schedule := PLAY_DRIVER_SCRIPT._option_schedule_for("struggle")
+	var schedule := PLAY_DRIVER_SCRIPT._option_schedule_for(DownedResolver.STRUGGLE)
 	assert_dict(schedule).is_not_equal(PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE)
 	assert_bool(schedule.is_empty()).is_false()
 	var press_offsets: Array[int] = []
@@ -295,7 +295,7 @@ func test_the_struggle_downed_options_variant_presses_only_struggle_more_than_on
 ## name falls through to the default scar-targeting schedule, so the variant needs
 ## its own explicit empty entry.
 func test_the_struggle_variant_selects_no_non_ceiling_payer() -> void:
-	assert_dict(PLAY_DRIVER_SCRIPT._source_schedule_for("struggle")).is_empty()
+	assert_dict(PLAY_DRIVER_SCRIPT._source_schedule_for(DownedResolver.STRUGGLE)).is_empty()
 	assert_bool(PLAY_DRIVER_SCRIPT._source_schedule_for("default").has(9)).is_true()
 
 
