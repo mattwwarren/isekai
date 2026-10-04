@@ -36,7 +36,7 @@ func after_test() -> void:
 
 
 func _act(speed: float, turn: int, verb: String) -> Dictionary:
-	return TestSupport.paced_event(speed, turn, verb, ACTOR)
+	return PacedEvent.make(speed, turn, verb, ACTOR)
 
 
 ## Submits `events` to the ring and matches the motif against what

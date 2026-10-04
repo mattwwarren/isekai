@@ -638,7 +638,7 @@ func _turns_of(window: Array) -> Array:
 
 ## An event written before `actor_turn` existed: unknown history (D-WALL).
 func _unstamped(actor_id: String, verb: String) -> Dictionary:
-	var event := TestSupport.paced_event(1.0, 0, verb, actor_id)
+	var event := PacedEvent.make(1.0, 0, verb, actor_id)
 	event[ContractVocabulary.EVENT_ID_FIELD] = "%s-%s-unstamped" % [actor_id, verb]
 	event.erase(ContractVocabulary.EVENT_ACTOR_TURN_FIELD)
 	return event
@@ -650,7 +650,7 @@ func _unstamped(actor_id: String, verb: String) -> Dictionary:
 func test_the_motif_window_keeps_n_own_turns_and_drops_the_next() -> void:
 	var events: Array = []
 	for turn in 5:
-		events.append(TestSupport.paced_event(1.0, turn, "dodge", _player.actor_id))
+		events.append(PacedEvent.make(1.0, turn, "dodge", _player.actor_id))
 	_submit(events)
 
 	var window := EffectInterpreter._window_for(_player.actor_id, 2)
@@ -661,8 +661,8 @@ func test_the_motif_window_keeps_n_own_turns_and_drops_the_next() -> void:
 func test_a_zero_turn_motif_window_keeps_only_the_newest_turn() -> void:
 	_submit(
 		[
-			TestSupport.paced_event(1.0, 0, "dodge", _player.actor_id),
-			TestSupport.paced_event(1.0, 1, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 0, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 1, "dodge", _player.actor_id),
 		]
 	)
 
@@ -675,11 +675,11 @@ func test_a_zero_turn_motif_window_keeps_only_the_newest_turn() -> void:
 func test_the_motif_window_leaves_out_other_actors_events() -> void:
 	_submit(
 		[
-			TestSupport.paced_event(1.0, 0, "dodge", _player.actor_id),
-			TestSupport.paced_event(1.0, 40, "strike", "enemy:interp"),
-			TestSupport.paced_event(1.0, 1, "dodge", _player.actor_id),
-			TestSupport.paced_event(1.0, 41, "strike", "enemy:interp"),
-			TestSupport.paced_event(1.0, 2, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 0, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 40, "strike", "enemy:interp"),
+			PacedEvent.make(1.0, 1, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 41, "strike", "enemy:interp"),
+			PacedEvent.make(1.0, 2, "dodge", _player.actor_id),
 		]
 	)
 
@@ -693,9 +693,9 @@ func test_the_motif_window_leaves_out_other_actors_events() -> void:
 func test_the_motif_window_anchors_on_the_maximum_actor_turn() -> void:
 	_submit(
 		[
-			TestSupport.paced_event(1.0, 5, "dodge", _player.actor_id),
-			TestSupport.paced_event(1.0, 9, "dodge", _player.actor_id),
-			TestSupport.paced_event(1.0, 7, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 5, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 9, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 7, "dodge", _player.actor_id),
 		]
 	)
 
@@ -707,10 +707,10 @@ func test_the_motif_window_anchors_on_the_maximum_actor_turn() -> void:
 func test_a_middle_unstamped_event_ends_the_motif_window() -> void:
 	_submit(
 		[
-			TestSupport.paced_event(1.0, 4, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 4, "dodge", _player.actor_id),
 			_unstamped(_player.actor_id, "dodge"),
-			TestSupport.paced_event(1.0, 5, "dodge", _player.actor_id),
-			TestSupport.paced_event(1.0, 6, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 5, "dodge", _player.actor_id),
+			PacedEvent.make(1.0, 6, "dodge", _player.actor_id),
 		]
 	)
 
@@ -728,7 +728,7 @@ func test_a_middle_unstamped_event_ends_the_motif_window() -> void:
 func test_a_slow_bodys_three_dodges_all_land_in_the_motif_window() -> void:
 	var events: Array = []
 	for turn in 3:
-		events.append(TestSupport.paced_event(0.5, turn, "dodge", _player.actor_id))
+		events.append(PacedEvent.make(0.5, turn, "dodge", _player.actor_id))
 	_submit(events)
 	var motif := MotifCatalog.document_for("dodge_burst")
 

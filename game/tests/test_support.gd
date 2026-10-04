@@ -632,24 +632,6 @@ static func make_event(overrides: Dictionary = {}) -> Dictionary:
 	return event
 
 
-## An event on a body's own `turn`, `t_ticks` from `TimelineClock.interval` at `speed` (slower
-## bodies space turns further apart). Twin of oracle `tests/helpers/events.py::make_turn_event`.
-static func paced_event(
-	speed: float, turn: int, verb: String, actor_id: String = "player:test"
-) -> Dictionary:
-	var interval := roundi(float(TimelineClock.BASE_INTERVAL_TICKS) / speed)
-	return make_event(
-		{
-			ContractVocabulary.EVENT_ID_FIELD: "%s-%s-%d" % [actor_id, verb, turn],
-			ContractVocabulary.EVENT_VERB_FIELD: verb,
-			ContractVocabulary.EVENT_TICKS_FIELD: turn * interval,
-			ContractVocabulary.EVENT_ACTOR_TURN_FIELD: turn,
-			ContractVocabulary.EVENT_ACTOR_FIELD: actor_id,
-			ContractVocabulary.EVENT_TARGET_FIELD: "enemy:one",
-		}
-	)
-
-
 ## The minimal Skill the contract accepts, so a suite only states the fields it
 ## is actually asserting on — the same shape `make_event` gives Events.
 static func make_skill(overrides: Dictionary = {}) -> Dictionary:
