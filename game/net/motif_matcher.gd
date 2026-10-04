@@ -9,8 +9,9 @@ extends RefCounted
 ## replayed up the link. Where the two disagree the oracle is right.
 ## See docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions.
 ##
-## Every window arrives newest-last and already trimmed to the motif's
-## `window_ticks`, the shape the Python documents. Matching is anchored on
+## Every window arrives newest-last and already trimmed to the motif's own
+## reach in the body's turns (`window_turns`, #442), the shape the Python
+## documents. Matching is anchored on
 ## `window[-1]` and walks backwards, so each step binds to the most recent
 ## qualifying occurrence and one stream can never credit two overlapping hits
 ## that share a step.
@@ -119,6 +120,26 @@ static func _evaluate_frequency(pattern: Dictionary, window: Array) -> Array:
 	if within.size() < count:
 		return []
 	return within.slice(within.size() - count)
+
+
+## How many of a body's own turns back from its newest event `motif` can
+## reach — the port of `motifs/window.py::window_turns` (D-PREDICT). A motif
+## carries no authored window (#442): a sequence or social pattern spends at
+## most `max_gap_turns` between each consecutive pair of steps, so it reaches
+## its gap times its steps less one; a frequency pattern reaches its span; a
+## context pattern reads only the newest event, so it reaches nothing. An
+## unknown kind reaches nothing either, the same "no" `evaluate` gives it.
+static func window_turns(motif: Dictionary) -> int:
+	var pattern: Variant = motif.get("pattern", {})
+	if typeof(pattern) != TYPE_DICTIONARY:
+		return 0
+	match str(motif.get("kind", "")):
+		"sequence", "social":
+			return _gap(pattern) * maxi(_steps(pattern).size() - 1, 0)
+		"frequency":
+			return int((pattern as Dictionary).get("span_turns", 0))
+		_:
+			return 0
 
 
 ## A single verb use under a condition, read off the newest event's own ctx.

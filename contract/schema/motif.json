@@ -2,17 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/motif.json",
   "title": "Motif",
-  "description": "A predicate over a sliding event window. Shipped motifs and model-mined motifs use the same grammar (D-MOTIF).",
+  "description": "A predicate over a sliding event window. Shipped motifs and model-mined motifs use the same grammar (D-MOTIF). A motif carries no window of its own: each side derives it from the pattern's own turn counts (a sequence or social gap times its steps less one, a frequency span, a context pattern none) and trims each body's events by that body's own turns (D-WALL).",
   "type": "object",
   "properties": {
     "id": { "type": "string", "minLength": 1 },
     "kind": { "$ref": "common.json#/$defs/motif_kind" },
-    "window_ticks": { "type": "integer", "minimum": 0 },
     "threshold": { "type": "number" },
     "decay_half_life_s": { "type": "number", "minimum": 0 },
     "pattern": { "type": "object" }
   },
-  "required": ["id", "kind", "window_ticks", "threshold", "decay_half_life_s", "pattern"],
+  "required": ["id", "kind", "threshold", "decay_half_life_s", "pattern"],
   "additionalProperties": false,
   "allOf": [
     {

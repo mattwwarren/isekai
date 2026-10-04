@@ -17,22 +17,20 @@ from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
-from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.events import make_ctx, make_event, make_turn_event
 
 MOTIF_ID = "low-hp-dodge"
-MOTIF_WINDOW_MS = 1000
 THRESHOLD = 1.5
 
 SEQUENCE_ID = "dodge-then-strike"
-SEQUENCE_WINDOW_MS = 2000
 SEQUENCE_GAP_TURNS = 1
+"""A two-step sequence, so its derived window is exactly this one gap (#442)."""
 
 
 def _motif() -> CompiledMotif:
     doc: dict[str, Any] = {
         "id": MOTIF_ID,
         "kind": "context",
-        "window_ticks": MOTIF_WINDOW_MS,
         "threshold": THRESHOLD,
         "decay_half_life_s": 60.0,
         "pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
@@ -45,7 +43,6 @@ def _sequence_motif() -> CompiledMotif:
     doc: dict[str, Any] = {
         "id": SEQUENCE_ID,
         "kind": "sequence",
-        "window_ticks": SEQUENCE_WINDOW_MS,
         "threshold": THRESHOLD,
         "decay_half_life_s": 120.0,
         "pattern": {
@@ -127,25 +124,47 @@ def test_seed_is_scoped_to_the_pair_it_names() -> None:
     assert result.crossings == []
 
 
-def test_max_window_ms_is_the_largest_across_loaded_motifs() -> None:
-    """The persisted per-actor window is a superset of every motif's own window."""
+def _window_turns_held(engine: MotifEngine, actor: str, motif_id: str) -> list[int | None]:
+    return [event.actor_turn for event in engine._windows[(actor, motif_id)]]
+
+
+def test_max_window_turns_is_the_largest_across_loaded_motifs() -> None:
+    """The persisted per-actor window is a superset of every motif's own window.
+
+    The context motif reaches back no turns, the two-step sequence one gap.
+    """
     engine = MotifEngine([_motif(), _sequence_motif()])
 
-    assert engine.max_window_ms == SEQUENCE_WINDOW_MS
+    assert engine.max_window_turns == SEQUENCE_GAP_TURNS
 
 
-def test_seed_windows_repopulates_each_motifs_window_trimmed_to_its_own_window_ms() -> None:
-    """One persisted list per actor, but each motif gets only the slice its own window covers."""
+def test_seed_windows_repopulates_each_motifs_window_trimmed_to_its_own_window_turns() -> None:
+    """One persisted list per actor, but each motif gets only the turns its own window covers.
+
+    At speed 0.5 the events sit 1400 ticks apart; the slice is counted in turns.
+    """
     engine = MotifEngine([_motif(), _sequence_motif()])
-    persisted = [_matching_event(t_ticks=0), _matching_event(t_ticks=1500), _matching_event(t_ticks=2000)]
+    persisted = [make_turn_event(turn, speed=0.5, ctx=make_ctx(hp_pct=10.0)) for turn in range(3)]
 
     engine.seed_windows({"player": persisted})
 
     # No public per-motif-window getter exists; the engine only exposes windows
     # through ingest()'s hit/crossing results, which cannot show the trimmed
     # contents directly.
-    assert _window_times(engine, "player", MOTIF_ID) == [1500, 2000]
-    assert _window_times(engine, "player", SEQUENCE_ID) == [0, 1500, 2000]
+    assert _window_turns_held(engine, "player", MOTIF_ID) == [2]
+    assert _window_turns_held(engine, "player", SEQUENCE_ID) == [1, 2]
+
+
+def test_the_persisted_window_keeps_the_widest_motifs_turns_at_any_speed() -> None:
+    """A slow body's persisted window spans the same turns as a fast one's, however many ticks that is."""
+    engine = MotifEngine([_motif(), _sequence_motif()])
+
+    for turn in range(4):
+        engine.ingest(make_turn_event(turn, speed=0.5, verb=Verb.DODGE))
+
+    persisted = engine.actor_windows(["player"])["player"]
+    assert [event.actor_turn for event in persisted] == [2, 3]
+    assert [event.t_ticks for event in persisted] == [2800, 4200]
 
 
 def test_seed_windows_does_not_touch_the_tracker() -> None:
@@ -341,11 +360,11 @@ class TestOutOfOrderWindowInsertion:
         assert _window_times(engine, "player", MOTIF_ID) == [100, 200]
 
     def test_ingest_recomputes_the_cutoff_from_the_windows_true_newest_element(self) -> None:
-        """MOTIF_WINDOW_MS=1000: the late t_ticks=100 event is >1000 ticks behind the true newest
-        (t_ticks=2000) and must be trimmed, even though it is the event that just folded."""
+        """The context motif reaches back no turns: the late turn-0 event is five turns behind the
+        true newest (turn 5) and must be trimmed, even though it is the event that just folded."""
         engine = MotifEngine([_motif()])
 
-        engine.ingest(_matching_event(t_ticks=2000))
-        engine.ingest(_matching_event(t_ticks=100))
+        engine.ingest(_matching_event(t_ticks=2000, actor_turn=5))
+        engine.ingest(_matching_event(t_ticks=100, actor_turn=0))
 
         assert _window_times(engine, "player", MOTIF_ID) == [2000]

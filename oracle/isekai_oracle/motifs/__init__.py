@@ -6,6 +6,7 @@ from isekai_oracle.motifs.engine import MotifEngine, replay
 from isekai_oracle.motifs.evaluators import Hit
 from isekai_oracle.motifs.loader import MOTIFS_PACKAGE, load_shipped_motifs, load_yaml_motif
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker, difficulty_tier
+from isekai_oracle.motifs.window import window_turns
 
 __all__ = [
     "MOTIFS_PACKAGE",
@@ -22,4 +23,5 @@ __all__ = [
     "load_shipped_motifs",
     "load_yaml_motif",
     "replay",
+    "window_turns",
 ]

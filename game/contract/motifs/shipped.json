@@ -11,8 +11,7 @@
         "value": 3
       }
     },
-    "threshold": 6.0,
-    "window_ticks": 1000
+    "threshold": 6.0
   },
   "deceive_after_soothe": {
     "decay_half_life_s": 300.0,
@@ -30,8 +29,7 @@
         }
       ]
     },
-    "threshold": 5.0,
-    "window_ticks": 12000
+    "threshold": 5.0
   },
   "dodge_burst": {
     "decay_half_life_s": 90.0,
@@ -42,8 +40,7 @@
       "span_turns": 3,
       "verb": "dodge"
     },
-    "threshold": 10.0,
-    "window_ticks": 2000
+    "threshold": 10.0
   },
   "dodge_low_hp": {
     "decay_half_life_s": 180.0,
@@ -57,8 +54,7 @@
         "value": 25
       }
     },
-    "threshold": 8.0,
-    "window_ticks": 1000
+    "threshold": 8.0
   },
   "dodge_then_strike": {
     "decay_half_life_s": 120.0,
@@ -75,8 +71,7 @@
         }
       ]
     },
-    "threshold": 12.0,
-    "window_ticks": 2000
+    "threshold": 12.0
   },
   "jump_over_sweep": {
     "decay_half_life_s": 120.0,
@@ -91,8 +86,7 @@
         "value": 1
       }
     },
-    "threshold": 8.0,
-    "window_ticks": 1000
+    "threshold": 8.0
   },
   "observe_then_intimidate": {
     "decay_half_life_s": 240.0,
@@ -110,8 +104,7 @@
         }
       ]
     },
-    "threshold": 6.0,
-    "window_ticks": 8000
+    "threshold": 6.0
   },
   "observe_then_persuade": {
     "decay_half_life_s": 240.0,
@@ -129,8 +122,7 @@
         }
       ]
     },
-    "threshold": 6.0,
-    "window_ticks": 8000
+    "threshold": 6.0
   },
   "parry_then_strike": {
     "decay_half_life_s": 120.0,
@@ -147,8 +139,7 @@
         }
       ]
     },
-    "threshold": 8.0,
-    "window_ticks": 2000
+    "threshold": 8.0
   },
   "sneak_observe": {
     "decay_half_life_s": 200.0,
@@ -165,7 +156,6 @@
         }
       ]
     },
-    "threshold": 10.0,
-    "window_ticks": 3000
+    "threshold": 10.0
   }
 }

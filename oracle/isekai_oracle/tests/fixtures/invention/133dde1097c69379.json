@@ -1,0 +1,4 @@
+{
+  "_provenance": "placeholder authored 2026-09-07 for C3's mining prompt; not a model capture; replace via #40; re-keyed 2026-09-27 for #415, the motif's window key renamed to window_ticks; re-keyed 2026-09-28 for #431, the mining prompt's motif grammar now names max_gap_turns and span_turns in the body's own turns, and this reply's max_gap_ms: 800 became max_gap_turns: 1 (max(1, round(ms / 700))); re-keyed 2026-09-30 from fe1160f49943fcd8 for #442, a motif carries no authored window, so the mining prompt no longer names window_ticks (its field list and grammar say the window is implied by the gap or span) and this reply's window_ticks: 2000 was dropped",
+  "response": "{\n  \"id\": \"strike_then_parry\",\n  \"kind\": \"sequence\",\n  \"threshold\": 6,\n  \"decay_half_life_s\": 120,\n  \"pattern\": {\n    \"steps\": [\n      {\n        \"verb\": \"strike\"\n      },\n      {\n        \"verb\": \"parry\"\n      }\n    ],\n    \"max_gap_turns\": 1\n  }\n}"
+}

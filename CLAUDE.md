@@ -82,10 +82,10 @@ Step 4.
   Without `--ignoreHeadlessMode` the runner never exits under `--headless`; a
   session that backgrounds it and waits for a notification hangs forever. Run
   it in the foreground with a timeout, never in the background.
-  With no arguments it runs every tracked suite (`git ls-files`, minus
-  `test_support.gd`) in that listed order, the same list and order in CI and
-  locally, and exits 2 if that list is empty rather than passing on zero
-  suites (#232). gdUnit4 stops a suite at its first failing case; add `-c`
+  With no arguments it runs every tracked suite (`git ls-files`, minus the
+  non-suite helpers `test_support.gd` and `paced_event.gd`) in that listed
+  order, the same list and order in CI and locally, and exits 2 if that list is
+  empty rather than passing on zero suites (#232). gdUnit4 stops a suite at its first failing case; add `-c`
   with `-a` selections to see every failing case in a suite.
   `scripts/game-tests.sh --reverse` runs the same suites in the opposite order and
   takes no other arguments — use it to reproduce an order-dependent leak

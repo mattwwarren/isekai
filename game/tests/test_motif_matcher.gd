@@ -40,17 +40,64 @@ func test_frequency_motif_fires_on_third_matching_verb_within_span() -> void:
 
 
 ## The catalog's own `dodge_burst`, not `make_motif`'s hand copy: the shipped
-## document carries `window_ticks` and `span_turns`, and fires on three dodges
-## on consecutive turns.
+## document carries `span_turns` and no authored window, reaches back its
+## three-turn span (#442), and fires on three dodges on consecutive turns.
 func test_the_shipped_dodge_burst_fires_on_consecutive_turns() -> void:
 	var shipped := MotifCatalog.document_for("dodge_burst")
 	var window := [_event("dodge", 0), _event("dodge", 1), _event("dodge", 2)]
 
-	assert_int(int(shipped.get("window_ticks", -1))).is_equal(2000)
+	assert_int(MotifMatcher.window_turns(shipped)).is_equal(3)
+	assert_bool(shipped.has("window_ticks")).is_false()
 	assert_bool(shipped.has("window_ms")).is_false()
 	assert_int(int(shipped["pattern"].get("span_turns", -1))).is_equal(3)
 	assert_bool(shipped["pattern"].has("span_ms")).is_false()
 	assert_array(MotifMatcher.evaluate(shipped, window)).has_size(3)
+
+
+## Every shipped motif's window in the body's own turns, as the operator
+## confirmed it (#442 R2). The oracle pins the same table in
+## `test_window.py` (D-PREDICT): a sequence or social pattern reaches back its
+## gap times its steps less one, a frequency pattern its span, a context
+## pattern nothing.
+func test_every_shipped_motifs_window_is_the_pinned_value() -> void:
+	var pinned := {
+		"crowd_intimidate": 0,
+		"dodge_low_hp": 0,
+		"jump_over_sweep": 0,
+		"dodge_then_strike": 1,
+		"parry_then_strike": 1,
+		"sneak_observe": 2,
+		"dodge_burst": 3,
+		"observe_then_intimidate": 6,
+		"observe_then_persuade": 6,
+		"deceive_after_soothe": 9,
+	}
+	for motif_id: String in pinned:
+		(
+			assert_int(MotifMatcher.window_turns(MotifCatalog.document_for(motif_id)))
+			. override_failure_message("%s window in turns" % motif_id)
+			. is_equal(int(pinned[motif_id]))
+		)
+
+
+func test_a_three_step_sequence_reaches_back_two_gaps() -> void:
+	var motif := {
+		"id": "three_step",
+		"kind": "sequence",
+		"threshold": 1,
+		"decay_half_life_s": 60,
+		"pattern":
+		{
+			"steps": [{"verb": "dodge"}, {"verb": "dodge"}, {"verb": "strike"}],
+			"max_gap_turns": 4,
+		},
+	}
+
+	assert_int(MotifMatcher.window_turns(motif)).is_equal(8)
+
+
+func test_an_unknown_kind_reaches_back_nothing() -> void:
+	assert_int(MotifMatcher.window_turns({"kind": "nonsense", "pattern": {}})).is_equal(0)
 
 
 func test_frequency_motif_does_not_fire_below_count() -> void:
@@ -106,7 +153,6 @@ func _dodge_low_hp() -> Dictionary:
 	return {
 		"id": "dodge_low_hp",
 		"kind": "context",
-		"window_ticks": 1000,
 		"threshold": 8,
 		"decay_half_life_s": 180,
 		"pattern": {"verb": "dodge", "where": {"field": "hp_pct", "op": "lt", "value": 25}},
@@ -130,7 +176,6 @@ func test_context_motif_does_not_fire_when_the_outcome_is_wrong() -> void:
 	var motif := {
 		"id": "jump_over_sweep",
 		"kind": "context",
-		"window_ticks": 1000,
 		"threshold": 8,
 		"decay_half_life_s": 120,
 		"pattern":
@@ -153,7 +198,6 @@ func _condition_tree_motif() -> Dictionary:
 	return {
 		"id": "motif:dodge-under-quarter-hp",
 		"kind": "context",
-		"window_ticks": 10000,
 		"threshold": 5,
 		"decay_half_life_s": 900,
 		"pattern":
@@ -275,7 +319,6 @@ func _observe_then_intimidate() -> Dictionary:
 	return {
 		"id": "observe_then_intimidate",
 		"kind": "social",
-		"window_ticks": 8000,
 		"threshold": 6,
 		"decay_half_life_s": 240,
 		"pattern":

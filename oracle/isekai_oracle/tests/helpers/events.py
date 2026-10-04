@@ -38,6 +38,10 @@ EVENT_DEFAULTS: dict[str, Any] = {
 }
 
 
+BASE_INTERVAL_TICKS = 700
+"""One turn's worth of ticks at speed 1.0: ``TimelineClock.BASE_INTERVAL_TICKS``."""
+
+
 def make_ctx(**overrides: object) -> EventCtx:
     return EventCtx.model_validate(CTX_DEFAULTS | overrides)
 
@@ -45,3 +49,19 @@ def make_ctx(**overrides: object) -> EventCtx:
 def make_event(**overrides: object) -> Event:
     payload: dict[str, Any] = {**EVENT_DEFAULTS, "id": uuid4().hex, "ctx": make_ctx(), **overrides}
     return Event.model_validate(payload)
+
+
+def interval_ticks(speed: float) -> int:
+    """How many ticks one of a body's turns spans at ``speed`` (``TimelineClock.interval``)."""
+    return round(BASE_INTERVAL_TICKS / speed)
+
+
+def make_turn_event(turn: int, *, speed: float = 1.0, **overrides: object) -> Event:
+    """An event on the body's own ``turn``, stamped on the clock where that turn falls at ``speed``.
+
+    A slow body's turns are further apart on the clock, so the same decisions
+    land on different ``t_ticks`` at different speeds and on the same
+    ``actor_turn`` at every speed -- the pairing every turn-counted window test
+    needs, since ``EVENT_DEFAULTS`` puts every event on turn 0.
+    """
+    return make_event(**{EVENT_ACTOR_TURN_FIELD: turn, EVENT_TICKS_FIELD: turn * interval_ticks(speed), **overrides})

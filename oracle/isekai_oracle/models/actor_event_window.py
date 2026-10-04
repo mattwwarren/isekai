@@ -6,8 +6,9 @@ between a dodge and its strike therefore lost the dodge for good, because a
 sequence evaluator matches backwards through a window that came back empty.
 
 One row per actor, not one per ``(actor, motif_id)``: the row holds the superset
-window sized to the largest ``window_ms`` any loaded motif declares, and the
-engine slices it per motif on reload. Full event documents rather than ids --
+window sized to the largest window, in each body's own turns, any loaded motif
+derives (``motifs.window.window_turns``, #442), and the engine slices it per
+motif on reload. Full event documents rather than ids --
 ``ingested_event`` stores only ``event_id``, and an evaluator needs the verb,
 outcome, target and ctx to re-match a pattern.
 

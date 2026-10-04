@@ -1,7 +1,6 @@
 {
   "id": "motif:three-dodges-in-two-seconds",
   "kind": "frequency",
-  "window_ticks": 2000,
   "threshold": 4,
   "decay_half_life_s": 300,
   "pattern": {

@@ -694,7 +694,6 @@ static func make_motif(overrides: Dictionary = {}) -> Dictionary:
 	var motif := {
 		"id": "dodge_burst",
 		"kind": "frequency",
-		"window_ticks": 2000,
 		"threshold": 10,
 		"decay_half_life_s": 90,
 		"pattern": {"verb": "dodge", "count": 3, "span_turns": 3},
