@@ -270,6 +270,8 @@ def downgrade() -> None:
         raise RuntimeError(f"{revision} downgrade cannot restore without its audit table")
     has_audit = bool(connection.execute(sa.text(f"SELECT EXISTS (SELECT 1 FROM {AUDIT_TABLE})")).scalar())
     if not has_audit:
+        if _dry_run_requested():
+            raise RuntimeError(f"{revision} downgrade dry run complete; no Alembic revision was stamped.")
         op.drop_table(AUDIT_TABLE)
         return
     options = _rollout_options()

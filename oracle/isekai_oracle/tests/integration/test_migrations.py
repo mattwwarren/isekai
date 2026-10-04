@@ -50,6 +50,7 @@ WINDOW_DROP_ACTORS_ENV = "MOTIF_WINDOW_MIGRATION_ACTORS"
 WINDOW_DROP_RUN_ID_ENV = "MOTIF_WINDOW_MIGRATION_RUN_ID"
 WINDOW_DROP_BATCH_SIZE_ENV = "MOTIF_WINDOW_MIGRATION_BATCH_SIZE"
 WINDOW_DROP_DRY_RUN_ENV = "MOTIF_WINDOW_MIGRATION_DRY_RUN"
+WINDOW_DROP_AUDIT_TABLE = "motif_window_migration_audit"
 
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
@@ -871,3 +872,25 @@ class TestMotifWindowDrop:
         finally:
             monkeypatch.delenv(WINDOW_DROP_DRY_RUN_ENV, raising=False)
             self._restore(alembic_runner, alembic_engine, ids)
+
+    def test_a_downgrade_dry_run_with_an_empty_audit_table_keeps_the_table(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No pending rows means an empty audit table; a dry run must still not drop it."""
+        token = uuid4().hex[:8]
+        try:
+            self._allow(monkeypatch, token)
+            alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
+            alembic_runner.migrate_up_to(WINDOW_DROP_REVISION)
+            with alembic_engine.connect() as connection:
+                assert connection.execute(sa.text(f"SELECT COUNT(*) FROM {WINDOW_DROP_AUDIT_TABLE}")).scalar() == 0
+            monkeypatch.setenv(WINDOW_DROP_DRY_RUN_ENV, "true")
+
+            with pytest.raises(RuntimeError, match="downgrade dry run complete; no Alembic revision was stamped"):
+                alembic_runner.migrate_down_to(WINDOW_DROP_PREDECESSOR)
+
+            assert sa.inspect(alembic_engine).has_table(WINDOW_DROP_AUDIT_TABLE)
+            assert alembic_runner.current == WINDOW_DROP_REVISION
+        finally:
+            monkeypatch.delenv(WINDOW_DROP_DRY_RUN_ENV, raising=False)
+            self._restore(alembic_runner, alembic_engine, {})
