@@ -299,6 +299,28 @@ func test_auto_answer_takes_go_on_for_a_body_this_process_owns() -> void:
 	assert_bool(_stairs().touch(_player)).is_true()
 
 
+## The launch sets the switch `GameBootstrap.bottom_auto_answers` names. Freed in
+## the frame it booted, so the bot a `--bot` launch starts never ticks.
+func test_a_booted_launch_sets_auto_answer_from_its_arguments() -> void:
+	var cases := [
+		[PackedStringArray(["--skip-intro"]), true],
+		[PackedStringArray(["--bot=dodge"]), false],
+		[PackedStringArray([]), false],
+	]
+	for entry: Array in cases:
+		var net := TestSupport.NetLoopback.new(get_tree())
+		var bootstrap := TestSupport.boot_game(self, net.server_root, 0, entry[0])
+		(
+			assert_bool(bootstrap.arena.run_bottom.auto_answer)
+			. override_failure_message("booted with %s" % str(entry[0]))
+			. is_equal(bool(entry[1]))
+		)
+		# Freed before the loopback, for `test_game_bootstrap_listen.gd`'s reason:
+		# the booted game spawned a replicated body.
+		bootstrap.free()
+		net.teardown()
+
+
 func test_a_remote_answer_is_taken_and_closes_the_owners_screen() -> void:
 	if not await _open_net():
 		return
