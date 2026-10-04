@@ -368,7 +368,7 @@ func test_a_lost_remote_answer_re_arms_after_the_stated_tick_bound() -> void:
 	screen._physics_process(TICK)
 	assert_bool(screen.button_for(RunBottom.GO_BACK).disabled).is_false()
 	assert_bool(screen.is_open()).is_true()
-	assert_str(screen.status_text()).is_not_empty()
+	assert_str(screen.status_text()).is_equal(BottomScreen.NO_REPLY_TEXT)
 	assert_int(sent.size()).is_equal(1)
 
 	assert_bool(screen.choose(RunBottom.GO_BACK)).is_true()

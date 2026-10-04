@@ -40,6 +40,7 @@ func attach_all() -> void:
 	_attach_battle_action_menu()
 	_attach_turn_strip()
 	_attach_downed_panel()
+	_attach_bottom_screen()
 	_attach_conversation_screen()
 	_attach_teach_prompt()
 	_attach_touch_controls()
@@ -293,6 +294,21 @@ func _attach_downed_panel() -> void:
 	panel.name = "DownedPanel"
 	panel.player = _player
 	layer.add_child(panel)
+	_player.add_child(layer)
+
+
+## The false bottom's question (D-BOTTOM, RFC 0008 B3), on its own CanvasLayer for
+## the reason every other local surface is. It waits out every other modal before
+## it opens, so attach order only has to keep it under the taunt card, which
+## waits for it in turn.
+func _attach_bottom_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "BottomLayer"
+	var screen := BottomScreen.new()
+	screen.name = "BottomScreen"
+	screen.arena = Arena.containing(_player)
+	screen.player = _player
+	layer.add_child(screen)
 	_player.add_child(layer)
 
 
