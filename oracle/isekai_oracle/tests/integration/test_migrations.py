@@ -59,6 +59,8 @@ PENDING_DECAY_DROP_REVISION = "d4e8b2a1c6f3"
 PENDING_DECAY_DROP_PREDECESSOR = WINDOW_DROP_REVISION
 """Its ``down_revision``: the last schema that still carries the column."""
 
+PENDING_DECAY_COLUMN = "pending_decay"
+
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
     for head in alembic_runner.heads:
@@ -888,8 +890,8 @@ def test_pending_decay_is_absent_at_head(alembic_runner: MigrationContext, alemb
     for head in alembic_runner.heads:
         alembic_runner.migrate_up_to(head)
 
-    assert "pending_decay" not in _actor_progress_columns(alembic_engine)
-    assert "pending_decay" not in sa.inspect(ActorProgress).columns
+    assert PENDING_DECAY_COLUMN not in _actor_progress_columns(alembic_engine)
+    assert PENDING_DECAY_COLUMN not in sa.inspect(ActorProgress).columns
 
 
 def test_pending_decay_drop_downgrade_restores_a_zero_defaulted_column(
@@ -911,14 +913,14 @@ def test_pending_decay_drop_downgrade_restores_a_zero_defaulted_column(
 
         alembic_runner.migrate_down_to(PENDING_DECAY_DROP_PREDECESSOR)
 
-        column = _actor_progress_columns(alembic_engine)["pending_decay"]
+        column = _actor_progress_columns(alembic_engine)[PENDING_DECAY_COLUMN]
         assert column["nullable"] is False
         assert isinstance(column["type"], sa.DOUBLE_PRECISION)
         assert column["default"] is not None
         assert "0" in column["default"]
         with alembic_engine.connect() as connection:
             restored = connection.execute(
-                sa.text("SELECT pending_decay FROM actor_progress WHERE actor = :actor"), {"actor": actor}
+                sa.text(f"SELECT {PENDING_DECAY_COLUMN} FROM actor_progress WHERE actor = :actor"), {"actor": actor}
             ).scalar_one()
         assert restored == 0
     finally:
