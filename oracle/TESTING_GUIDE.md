@@ -373,25 +373,36 @@ suite runs under pytest-xdist on a shared host, and the coverage gate makes
 loops several times slower, so a single wall-clock measurement mostly measures
 the scheduler (#426). A real regression is over budget on every attempt.
 
+Size a budget from CI measurements under coverage, not from local runs: the
+same loop took about 0.5 CPU seconds uncovered locally but 1.5 to 3.3 CPU
+seconds per attempt on the CI runner, which comes in a fast and a slow flavor
+(#463). Return every attempt's CPU seconds so a failure shows the numbers to
+resize from.
+
 ```python
 import time
 from collections.abc import Callable
 
 
-def _fits_budget(work: Callable[[], object], budget_s: float, attempts: int) -> bool:
-    """True as soon as one run of ``work`` takes under ``budget_s`` CPU seconds."""
+def _cpu_seconds_per_attempt(work: Callable[[], object], budget_s: float, attempts: int) -> list[float]:
+    """CPU seconds of each run of ``work``, stopping at the first under ``budget_s``."""
+    if attempts < 1:
+        raise ValueError(f"attempts must be at least 1, got {attempts}")
+    spent: list[float] = []
     for _ in range(attempts):
         started = time.process_time()
         work()
-        if time.process_time() - started < budget_s:
-            return True
-    return False
+        spent.append(time.process_time() - started)
+        if spent[-1] < budget_s:
+            break
+    return spent
 
 
 @pytest.mark.slow
 def test_simulation_finishes_inside_the_budget() -> None:
-    """A thousand simulated fights should use under 2 CPU seconds."""
-    assert _fits_budget(lambda: fight.simulate(None, "dodge_strike", tier=0, seed=1, n=1000), 2.0, 3)
+    """A thousand simulated fights should use under 7 CPU seconds (2x the slowest CI attempt)."""
+    spent = _cpu_seconds_per_attempt(lambda: fight.simulate(None, "dodge_strike", tier=0, seed=1, n=1000), 7.0, 3)
+    assert spent[-1] < 7.0, ", ".join(f"{s:.2f}" for s in spent)
 ```
 
 See `isekai_oracle/tests/unit/balance/test_performance.py` for the full example,
