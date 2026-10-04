@@ -184,7 +184,10 @@ static func _window_for(actor_id: String, window_turns: int) -> Array:
 			if not stamped:
 				break
 			continue
-		if not stamped or anchor - MotifMatcher._turn(event) > window_turns:
+		if not stamped:
+			window.append(event)
+			break
+		if anchor - MotifMatcher._turn(event) > window_turns:
 			break
 		window.append(event)
 	window.reverse()

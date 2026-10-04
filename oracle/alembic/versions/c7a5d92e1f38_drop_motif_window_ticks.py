@@ -30,6 +30,7 @@ Create Date: 2026-09-30 12:00:00.000000
 import json
 import logging
 import os
+from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
@@ -106,12 +107,18 @@ def _rollout_options() -> RolloutOptions:
     return actors, run_id, batch_size, _dry_run_requested(), initiator
 
 
-def _convert_motifs(connection: sa.Connection, options: RolloutOptions) -> int:
+def _convert_motifs_batched(
+    connection: sa.Connection,
+    options: RolloutOptions,
+    *,
+    predicate: str,
+    transform: Callable[[dict[str, Any]], dict[str, Any]],
+) -> int:
     actors, run_id, batch_size, dry_run, _ = options
     converted = 0
     last_id: Any = None
     while True:
-        where = f"actor = ANY(:actors) AND {PENDING}"
+        where = f"actor = ANY(:actors) AND {predicate}"
         params: dict[str, Any] = {"actors": list(actors), "batch_size": batch_size}
         if last_id is not None:
             where += " AND id > :after"
@@ -128,7 +135,7 @@ def _convert_motifs(connection: sa.Connection, options: RolloutOptions) -> int:
         for row in rows:
             converted += 1
             if not dry_run:
-                after = {key: value for key, value in row.document.items() if key != WINDOW_KEY}
+                after = transform(dict(row.document))
                 connection.execute(
                     sa.text(f"UPDATE {MINED_MOTIF_TABLE} SET document = CAST(:doc AS JSONB) WHERE id = :id"),
                     {"doc": json.dumps(after), "id": row.id},
@@ -139,6 +146,19 @@ def _convert_motifs(connection: sa.Connection, options: RolloutOptions) -> int:
             extra={"migration_run_id": run_id, "batch_size": len(rows), "converted": converted, "dry_run": dry_run},
         )
     return converted
+
+
+def _drop_window(document: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in document.items() if key != WINDOW_KEY}
+
+
+def _convert_motifs(connection: sa.Connection, options: RolloutOptions) -> int:
+    return _convert_motifs_batched(
+        connection,
+        options,
+        predicate=PENDING,
+        transform=_drop_window,
+    )
 
 
 def _derived_window_ticks(document: dict[str, Any]) -> int:
@@ -153,6 +173,12 @@ def _derived_window_ticks(document: dict[str, Any]) -> int:
     return max(BASE_INTERVAL_TICKS, turns * BASE_INTERVAL_TICKS)
 
 
+def _restore_window(document: dict[str, Any]) -> dict[str, Any]:
+    restored = dict(document)
+    restored[WINDOW_KEY] = _derived_window_ticks(restored)
+    return restored
+
+
 def _all_actors(connection: sa.Connection) -> set[str]:
     return {
         str(actor) for (actor,) in connection.execute(sa.text(f"SELECT DISTINCT actor FROM {MINED_MOTIF_TABLE}")).all()
@@ -160,38 +186,12 @@ def _all_actors(connection: sa.Connection) -> set[str]:
 
 
 def _convert_motifs_down(connection: sa.Connection, options: RolloutOptions) -> int:
-    actors, run_id, batch_size, dry_run, _ = options
-    converted = 0
-    last_id: Any = None
-    while True:
-        where = "actor = ANY(:actors)"
-        params: dict[str, Any] = {"actors": list(actors), "batch_size": batch_size}
-        if last_id is not None:
-            where += " AND id > :after"
-            params["after"] = last_id
-        rows = connection.execute(
-            sa.text(
-                f"SELECT id, document FROM {MINED_MOTIF_TABLE} WHERE {where} ORDER BY id LIMIT :batch_size FOR UPDATE"
-            ),
-            params,
-        ).all()
-        if not rows:
-            break
-        for row in rows:
-            converted += 1
-            if not dry_run:
-                after = dict(row.document)
-                after[WINDOW_KEY] = _derived_window_ticks(after)
-                connection.execute(
-                    sa.text(f"UPDATE {MINED_MOTIF_TABLE} SET document = CAST(:doc AS JSONB) WHERE id = :id"),
-                    {"doc": json.dumps(after), "id": row.id},
-                )
-        last_id = rows[-1].id
-        LOGGER.info(
-            "motif_window_migration_batch",
-            extra={"migration_run_id": run_id, "batch_size": len(rows), "converted": converted, "dry_run": dry_run},
-        )
-    return converted
+    return _convert_motifs_batched(
+        connection,
+        options,
+        predicate="TRUE",
+        transform=_restore_window,
+    )
 
 
 def _assert_allowlist_covers_all(connection: sa.Connection, actors: tuple[str, ...]) -> None:
