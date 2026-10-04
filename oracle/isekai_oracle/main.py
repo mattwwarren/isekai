@@ -48,7 +48,7 @@ from isekai_oracle.api.admin import router as admin_internal_router
 from isekai_oracle.api.admin import webhooks_router as admin_webhooks_router
 from isekai_oracle.api.routes import router as api_router
 from isekai_oracle.core.config import ConfigurationError, settings
-from isekai_oracle.core.logging import LoggingMiddleware
+from isekai_oracle.core.logging import LoggingMiddleware, configure_logging
 from isekai_oracle.core.metrics import metrics_app
 from isekai_oracle.core.pagination import configure_pagination
 from isekai_oracle.db.session import PoolConfig, create_db_engine, create_session_maker
@@ -208,6 +208,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     await app.state.engine.dispose()
     logger.info("Shutdown complete: all database connections closed")
 
+
+# Import time, not lifespan: a plain `uvicorn isekai_oracle.main:app` (including
+# --reload and --workers) imports this module in every process after uvicorn
+# configures its own loggers, and leaves the root logger without a handler.
+configure_logging(settings.log_level)
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
 app.include_router(api_router)
