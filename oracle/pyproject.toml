@@ -140,7 +140,7 @@ exclude_lines = [
 addopts = "--tb=short -n auto --cov=isekai_oracle --cov-report=term-missing --cov-fail-under=90"
 asyncio_mode = "auto"
 testpaths = ["isekai_oracle/tests"]
-markers = ["slow: exercises real wall-clock timing"]
+markers = ["slow: runs a thousand-fight Monte Carlo loop (CPU-bound, real simulation)"]
 tmp_path_retention_policy = "failed"
 tmp_path_retention_count = 1
 
