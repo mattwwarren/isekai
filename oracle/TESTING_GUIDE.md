@@ -367,29 +367,35 @@ async def test_cascade_deletes_memberships(client: AsyncClient) -> None:
 
 ## Performance Testing Patterns
 
-While not included in basic test suite, here's how to add performance tests:
+Budget a CPU-bound loop in CPU time (`time.process_time()`), not wall-clock
+time, and allow a few attempts so one noisy run does not fail the suite. The
+suite runs under pytest-xdist on a shared host, and the coverage gate makes
+loops several times slower, so a single wall-clock measurement mostly measures
+the scheduler (#426). A real regression is over budget on every attempt.
 
 ```python
 import time
+from collections.abc import Callable
 
 
-@pytest.mark.asyncio
-async def test_list_users_performance(client: AsyncClient) -> None:
-    """List users should complete in <100ms with 100 items."""
-    # Create 100 users
-    for i in range(100):
-        await client.post("/users", json={"name": f"User {i}", "email": f"user{i}@example.com"})
+def _fits_budget(work: Callable[[], object], budget_s: float, attempts: int) -> bool:
+    """True as soon as one run of ``work`` takes under ``budget_s`` CPU seconds."""
+    for _ in range(attempts):
+        started = time.process_time()
+        work()
+        if time.process_time() - started < budget_s:
+            return True
+    return False
 
-    # Time the list operation
-    start = time.time()
-    response = await client.get("/users?size=100")
-    elapsed = time.time() - start
 
-    # Should be fast
-    assert elapsed < 0.1  # 100ms
-    assert response.status_code == HTTPStatus.OK
-    assert response.json()["total"] == 100
+@pytest.mark.slow
+def test_simulation_finishes_inside_the_budget() -> None:
+    """A thousand simulated fights should use under 2 CPU seconds."""
+    assert _fits_budget(lambda: fight.simulate(None, "dodge_strike", tier=0, seed=1, n=1000), 2.0, 3)
 ```
+
+See `isekai_oracle/tests/unit/balance/test_performance.py` for the full example,
+including self-tests of the helper.
 
 ## CI/CD Integration
 
