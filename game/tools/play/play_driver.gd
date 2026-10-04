@@ -94,7 +94,8 @@ const _DEATH_RESOLUTION_MAX_WAIT_FRAMES := 600
 ## `DownedResolver.OPTIONS` contract order: `struggle_chance` defaults to
 ## 0.35 (`downed_panel_params.gd:27`) and a landed STRUGGLE ends the downed
 ## state (`downed_resolver.gd:83`), which would close the panel and skip
-## every later scheduled press ~35% of the time.
+## every later scheduled press ~35% of the time. The `struggle` variant below
+## needs no such ordering: it has no later non-struggle press to skip.
 const _DOWNED_OPTION_SCHEDULE := {
 	10: [DownedResolver.AGGRESS, true],
 	12: [DownedResolver.AGGRESS, false],
@@ -131,12 +132,45 @@ const _DOWNED_OPTION_SCHEDULE_LET_GO := {
 	10: [DownedResolver.LET_GO, true],
 	12: [DownedResolver.LET_GO, false],
 }
+## Named variant (#357): presses STRUGGLE alone, over and over, so a scripted
+## capture can show the stand the default schedule never reaches (its call out
+## lands first and closes the panel before STRUGGLE's offset). Eight
+## press/release pairs, 20 frames apart: at the defaults (`struggle_chance`
+## 0.35, `struggle_cost` 10, a 100 ceiling) about ten attempts are affordable,
+## and one press fails ~65% of the time, which would leave the body downed and
+## block the next downing. `dispatch_action` only presses while the panel is
+## open, so every press after a landed struggle is a no-op. Per downing there
+## are three outcomes: "stood" (the next downing can be re-armed), "stuck
+## downed" (all eight failed: ~3% per seed for downing 1, ~6% for downing 2,
+## where D-RATCHET lowers `struggle_chance` to 0.30 and the ceiling is already
+## lower; the bounded D-AUTH fallback ends the run with a warning) and "game
+## over" (the ceiling became unaffordable: no re-arm, a warning). Deterministic
+## per seed (D-AUTH): the rolls come from the authority's own rng.
+const _DOWNED_OPTION_SCHEDULE_STRUGGLE := {
+	10: [DownedResolver.STRUGGLE, true],
+	12: [DownedResolver.STRUGGLE, false],
+	30: [DownedResolver.STRUGGLE, true],
+	32: [DownedResolver.STRUGGLE, false],
+	50: [DownedResolver.STRUGGLE, true],
+	52: [DownedResolver.STRUGGLE, false],
+	70: [DownedResolver.STRUGGLE, true],
+	72: [DownedResolver.STRUGGLE, false],
+	90: [DownedResolver.STRUGGLE, true],
+	92: [DownedResolver.STRUGGLE, false],
+	110: [DownedResolver.STRUGGLE, true],
+	112: [DownedResolver.STRUGGLE, false],
+	130: [DownedResolver.STRUGGLE, true],
+	132: [DownedResolver.STRUGGLE, false],
+	150: [DownedResolver.STRUGGLE, true],
+	152: [DownedResolver.STRUGGLE, false],
+}
 ## Selected by `--downed-options=` (default: unset, meaning `"default"`).
 ## `"default"` is `_DOWNED_OPTION_SCHEDULE` itself, not a copy, so an unset
 ## flag presses exactly what every existing capture always has.
 const _DOWNED_OPTION_SCHEDULES := {
 	"default": _DOWNED_OPTION_SCHEDULE,
 	"let_go": _DOWNED_OPTION_SCHEDULE_LET_GO,
+	"struggle": _DOWNED_OPTION_SCHEDULE_STRUGGLE,
 }
 ## The let_go variant's source-schedule counterpart (#352's hook, reused
 ## rather than a new payer surface): targets a skill entry one frame before
@@ -147,9 +181,13 @@ const _DOWNED_OPTION_SCHEDULES := {
 const _DOWNED_SOURCE_SCHEDULE_LET_GO := {
 	9: ContractLinkChecks.PAID_WITH_SKILL,
 }
+## The struggle variant selects no payer: an explicit empty entry, because an
+## unknown name falls through to the default scar-targeting schedule, which
+## would pay struggle with a scar instead of draining the ceiling.
 const _DOWNED_SOURCE_SCHEDULES := {
 	"default": _DOWNED_SOURCE_SCHEDULE,
 	"let_go": _DOWNED_SOURCE_SCHEDULE_LET_GO,
+	"struggle": {},
 }
 ## The fixture skill `--hold-skill` grants (D-LOAN, D-SEED): shaped like
 ## `TestSupport.make_skill`, never an `OriginCatalog` rite -- the loan's one
