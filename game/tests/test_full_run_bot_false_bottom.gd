@@ -17,6 +17,11 @@ extends GdUnitTestSuite
 ## ticks (#307).
 
 const _MAX_PHYSICS_TICKS := 9000
+## The layout this suite walks. Seed 1's floor ten (and floor eleven) leave the
+## bot `stuck-navigating` between two rooms with no false bottom involved — floor
+## eleven asks nobody — so the walk is a bot-navigation limit of its own, not this
+## suite's subject. Seed 2's floor ten is one the bot walks end to end.
+const _LOCAL_SEED := 2
 
 var _arena: Arena
 var _player: PlayerActor
@@ -28,7 +33,7 @@ func before_test() -> void:
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_arena.run_state.start_run(1)
-	_arena.floor_loader.configure("", "world-1", "", 1)
+	_arena.floor_loader.configure("", "world-1", "", _LOCAL_SEED)
 	TestSupport.record_roster_dead(_arena, RunBottom.BOTTOM_FLOOR)
 	_arena.floor_loader.load_floor(RunBottom.BOTTOM_FLOOR)
 	assert_int(_arena.floor_index).is_equal(RunBottom.BOTTOM_FLOOR)
@@ -80,15 +85,20 @@ func test_an_auto_answered_body_passes_floor_ten_without_a_screen() -> void:
 
 
 ## Ticks until the bot finishes or the budget runs out. True if the bottom screen
-## was ever open along the way.
+## was ever open along the way — watched on its own visibility edge, since the
+## screen opens and the bot answers it inside one frame.
 func _run_until_finished() -> bool:
-	var screen_seen := false
+	var screen := _player.screens.bottom_screen()
+	assert_object(screen).is_not_null()
+	var seen := [false]
+	var watch := func() -> void: seen[0] = seen[0] or screen.visible
+	screen.visibility_changed.connect(watch)
 	for _tick in _MAX_PHYSICS_TICKS:
 		await TestSupport.advance_one_physics_frame(self)
-		screen_seen = screen_seen or _player.screens.is_bottom_screen_open()
 		if _bot._finished:
 			break
-	return screen_seen
+	screen.visibility_changed.disconnect(watch)
+	return bool(seen[0])
 
 
 func _assert_went_on() -> void:

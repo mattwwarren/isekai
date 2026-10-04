@@ -197,7 +197,7 @@ func _play_frame() -> void:
 	if _handle_level_up():
 		_release_movement()
 		return
-	if _handle_event_screen():
+	if _handle_event_screen() or _handle_bottom():
 		_release_movement()
 		return
 	if _floors_cleared >= floors_to_clear:
@@ -578,6 +578,22 @@ func _handle_event_screen() -> bool:
 		_events_completed += 1
 		_event_choices.append(choice_id)
 		return true
+	return true
+
+
+## The false bottom (D-BOTTOM, RFC 0008 B3) asks this body once, on floor ten.
+## The bot always goes on — it is a descent policy — and answers through the real
+## screen a player would, so the integration run covers it. A body with no
+## screen (a custom scene without the local UI) answers the authority directly.
+## True while the question is open, so the bot stands still until it is answered.
+func _handle_bottom() -> bool:
+	if _arena.run_bottom.state_for(actor) != RunBottom.ASKED:
+		return false
+	var screen := actor.screens.bottom_screen()
+	if screen == null:
+		_arena.run_bottom.answer(actor, RunBottom.GO_ON)
+	elif screen.is_open():
+		screen.choose(RunBottom.GO_ON)
 	return true
 
 
