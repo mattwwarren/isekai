@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 from sqlmodel import col, select
@@ -44,7 +45,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--hostile-hp-max",
         type=int,
         default=None,
-        help="raise the selected hostile spawn in a separate recorded-loop fixture world to this hp_max",
+        help="raise every hostile spawn in a separate recorded-loop fixture world to this hp_max",
     )
     parser.add_argument(
         "--print-fixture-world",
@@ -62,14 +63,16 @@ async def seed(world: str, floor: int) -> str:
 
 
 async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
-    """Set the first hostile in the fixture world's floor to ``hp_max``; return whether it changed.
+    """Set every hostile in the fixture world's floor to ``hp_max``; return how many spawns changed.
 
     The recorded loop's own fixture (#421), never the shipped floors: a dodge bot
     that kills its first enemy in three exchanges has nothing left to fight before
     ``dodge_then_strike`` reaches its threshold, and a kill queues a level-up that
-    halts the turn clock. Only the stored document is edited, and the write is
-    idempotent, so re-running it against a database the loop already used changes
-    nothing further. Persona and other neutral spawns keep their own numbers.
+    halts the turn clock. The bot fights ``nearest_enemy()``, which depends on the
+    layout, so no single hostile can be named in advance; every one is hardened.
+    Only the stored document is edited, and the write is idempotent, so re-running
+    it against a database the loop already used changes nothing further. Persona
+    and other neutral spawns keep their own numbers.
     """
     target_world = fixture_world(world)
     async with db_session.async_session_maker() as session:
@@ -83,23 +86,15 @@ async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
             message = f"no stored fixture floor {floor} for world {world}; seed it first"
             raise LookupError(message)
         document = dict(record.document)
-        changed = 0
-        spawns = []
-        selected = False
-        selected_index: int | None = None
-        selected_spawn: dict[str, object] | None = None
-        before_hp: int | None = None
+        spawns: list[dict[str, Any]] = []
+        changes: list[dict[str, Any]] = []
         for index, stored in enumerate(document.get("spawns", [])):
-            if not selected and stored.get("actor_kind") == ActorKind.HOSTILE.value:
-                selected = True
-                if stored.get("hp_max") != hp_max:
-                    selected_index = index
-                    selected_spawn = dict(stored)
-                    before_hp = int(stored["hp_max"])
-                    spawns.append({**stored, "hp_max": hp_max})
-                    changed += 1
-                    continue
-            spawns.append(stored)
+            if stored.get("actor_kind") == ActorKind.HOSTILE.value and stored.get("hp_max") != hp_max:
+                changes.append({"spawn_index": index, "spawn": dict(stored), "before_hp_max": int(stored["hp_max"])})
+                spawns.append({**stored, "hp_max": hp_max})
+            else:
+                spawns.append(stored)
+        changed = len(changes)
         if changed:
             record.document = {**document, "spawns": spawns}
             session.add(record)
@@ -113,13 +108,11 @@ async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
                         "world": record.world,
                         "floor": record.floor,
                         "record_id": str(record.id),
-                        "spawn_index": selected_index,
-                        "spawn": selected_spawn,
-                        "before_hp_max": before_hp,
+                        "changes": changes,
                         "after_hp_max": hp_max,
                         "initiator": RECORDED_LOOP_FIXTURE_INITIATOR,
                         "timestamp": datetime.now(UTC).isoformat(),
-                        "reason": "make the first hostile durable for the recorded loop",
+                        "reason": "make every hostile durable for the recorded loop",
                     },
                 )
             )
