@@ -167,7 +167,7 @@ def test_the_newest_event_is_kept_even_without_a_turn() -> None:
 
     kept = trim_to_turns([stamped, newest], 0)
 
-    assert kept == [stamped, newest]
+    assert kept == [newest]
 
 
 def test_each_body_is_trimmed_against_its_own_newest_turn() -> None:
@@ -202,16 +202,23 @@ def _unstamped(**overrides: object) -> Event:
 
 
 def test_an_unstamped_event_is_kept_while_its_body_has_logged_no_stamped_one() -> None:
-    window = [_unstamped(t_ticks=0), _unstamped(t_ticks=10)]
+    window = [_unstamped(t_ticks=10)]
 
     assert trim_to_turns(window, 0) == window
 
 
-def test_an_unstamped_event_is_dropped_once_its_body_logs_a_stamped_one() -> None:
+def test_an_unstamped_event_stops_the_walk_once_its_body_logs_a_stamped_one() -> None:
     legacy = _unstamped(t_ticks=0)
     stamped = make_turn_event(0, t_ticks=10)
 
-    assert trim_to_turns([legacy, stamped], 9) == [stamped]
+    assert trim_to_turns([legacy, stamped], 9) == [legacy, stamped]
+
+
+def test_a_middle_unstamped_event_stops_the_backwards_walk() -> None:
+    middle = _unstamped(t_ticks=10)
+    window = [make_turn_event(4, t_ticks=0), middle, make_turn_event(5, t_ticks=20), make_turn_event(6, t_ticks=30)]
+
+    assert _turns(trim_to_turns(window, 9)) == [None, 5, 6]
 
 
 def test_another_bodys_stamped_event_does_not_evict_this_bodys_unstamped_one() -> None:

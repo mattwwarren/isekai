@@ -47,13 +47,12 @@ def window_turns(motif: SequenceMotif | ContextMotif | FrequencyMotif | SocialMo
 
 
 def trim_to_turns(events: Sequence[Event], turns: int) -> list[Event]:
-    """The events that sit within ``turns`` of their own body's highest stamped turn, in order.
+    """The events that sit within ``turns`` of their body's newest event, in order.
 
     An event with no ``actor_turn`` is unknown history (D-WALL): no matcher can
-    place it, so it is kept only while its body has logged no stamped event in
-    the window, and dropped once it has. The newest event -- the last one -- is
-    always kept, so a context motif's zero-turn window still holds the event it
-    reads.
+    place it, so the backwards walk stops there. The newest event for each body
+    is always kept, so a context motif's zero-turn window still holds the event
+    it reads. Events from other bodies do not end the walk.
     """
     if not events:
         return []
@@ -61,13 +60,18 @@ def trim_to_turns(events: Sequence[Event], turns: int) -> list[Event]:
     for event in events:
         if event.actor_turn is not None:
             newest_turn[event.actor] = max(newest_turn.get(event.actor, event.actor_turn), event.actor_turn)
-    newest = events[-1]
-    return [event for event in events if event is newest or _within(event, newest_turn.get(event.actor), turns)]
 
-
-def _within(event: Event, anchor: int | None, turns: int) -> bool:
-    if anchor is None:
-        return True
-    if event.actor_turn is None:
-        return False
-    return anchor - event.actor_turn <= turns
+    kept: set[int] = set()
+    actors = {event.actor for event in events}
+    for actor in actors:
+        actor_indices = [index for index, event in enumerate(events) if event.actor == actor]
+        anchor = newest_turn.get(actor)
+        for index in reversed(actor_indices):
+            event = events[index]
+            kept.add(index)
+            if event.actor_turn is None or anchor is None:
+                break
+            if anchor - event.actor_turn > turns:
+                kept.remove(index)
+                break
+    return [event for index, event in enumerate(events) if index in kept]

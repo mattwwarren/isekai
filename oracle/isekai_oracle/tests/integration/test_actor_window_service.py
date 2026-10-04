@@ -233,7 +233,7 @@ class TestTrimOnWrite:
     async def test_an_unstamped_event_is_kept_until_its_body_logs_a_stamped_one(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        """Unknown history no matcher can use (D-WALL): kept while it is all there is, then dropped."""
+        """Unknown history no matcher can use (D-WALL) ends the backwards walk."""
         actor = actor_factory()
         engine = MotifEngine(load_shipped_motifs())
         legacy = [_unstamped_crouch(actor, 0), _unstamped_crouch(actor, 100)]
@@ -242,11 +242,11 @@ class TestTrimOnWrite:
         await engine.ingest_batch(session, legacy)
         row = await _window_row(session, actor)
         assert row is not None
-        assert [doc["id"] for doc in row.events] == [event.id for event in legacy]
+        assert [doc["id"] for doc in row.events] == [legacy[-1].id]
 
         await engine.ingest_batch(session, [stamped])
         await session.refresh(row)
-        assert [doc["id"] for doc in row.events] == [stamped.id]
+        assert [doc["id"] for doc in row.events] == [legacy[-1].id, stamped.id]
 
     @pytest.mark.asyncio
     async def test_a_watched_bodys_events_are_trimmed_against_that_bodys_own_turns(

@@ -704,7 +704,7 @@ func test_the_motif_window_anchors_on_the_maximum_actor_turn() -> void:
 
 ## A body's event with no `actor_turn` has no place in a turn count, and nothing
 ## older than it can be placed either, so it ends the walk.
-func test_an_unstamped_event_ends_the_motif_window() -> void:
+func test_a_middle_unstamped_event_ends_the_motif_window() -> void:
 	_submit(
 		[
 			TestSupport.paced_event(1.0, 4, "dodge", _player.actor_id),
@@ -716,7 +716,9 @@ func test_an_unstamped_event_ends_the_motif_window() -> void:
 
 	var window := EffectInterpreter._window_for(_player.actor_id, 9)
 
-	assert_array(_turns_of(window)).is_equal([5, 6])
+	assert_array(window).has_size(3)
+	assert_bool(window[0].has(ContractVocabulary.EVENT_ACTOR_TURN_FIELD)).is_false()
+	assert_array(_turns_of([window[1], window[2]])).is_equal([5, 6])
 
 
 ## The #442 defect on the authority: a body at speed 0.5 takes 1400 ticks a
