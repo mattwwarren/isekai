@@ -24,9 +24,7 @@ def upgrade() -> None:
     3. Ensure all other members have 'member' role
     """
     # Create enum type (for PostgreSQL)
-    membership_role_enum = sa.Enum(
-        "owner", "admin", "member", name="membership_role", native_enum=False
-    )
+    membership_role_enum = sa.Enum("owner", "admin", "member", name="membership_role", native_enum=False)
     membership_role_enum.create(op.get_bind(), checkfirst=True)
 
     # Add role column with default value
@@ -72,7 +70,5 @@ def downgrade() -> None:
     op.drop_column("membership", "role")
 
     # Drop enum type (for PostgreSQL)
-    membership_role_enum = sa.Enum(
-        "owner", "admin", "member", name="membership_role", native_enum=False
-    )
+    membership_role_enum = sa.Enum("owner", "admin", "member", name="membership_role", native_enum=False)
     membership_role_enum.drop(op.get_bind(), checkfirst=True)
