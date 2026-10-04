@@ -392,6 +392,73 @@ func test_a_rebirth_reopens_the_loan_without_the_cards() -> void:
 	assert_array(screen.choices()).is_equal(OriginCatalog.leanings())
 
 
+## The retry runs every physics frame for the local player, so the layer it
+## attaches the first time must be the only one it ever attaches (#243). Counted
+## by type under every `CanvasLayer` child rather than by name: Godot renames a
+## duplicate sibling, so a second layer would not collide on its name.
+func test_the_origin_layer_is_attached_only_once() -> void:
+	assert_int(_origin_screen_count(_player)).is_equal(1)
+
+	_player.local_surfaces.ensure_origin_flow()
+	_player.local_surfaces._attach_origin_flow()
+
+	assert_int(_origin_screen_count(_player)).is_equal(1)
+
+
+## Once the loan is answered the run is no longer owed one, so the retry that
+## reopens the screen on a rebirth must leave a settled screen shut.
+func test_the_retry_does_not_reopen_an_answered_loan() -> void:
+	var screen := _open_loan()
+	assert_bool(screen.choose(String(OriginCatalog.leanings()[0]["id"]))).is_true()
+	assert_bool(screen.choose(String(OriginCatalog.rites()[0]["id"]))).is_true()
+	assert_bool(screen.is_open()).is_false()
+	assert_bool(_arena.run_state.origin_pending).is_false()
+
+	_player.local_surfaces.ensure_origin_flow()
+
+	assert_bool(screen.is_open()).is_false()
+
+
+## While the opening cards play the loan is still owed, but the question must not
+## open over them: the reopen waits for the cards to hand off.
+func test_the_retry_does_not_open_the_loan_over_the_playing_cards() -> void:
+	var screen := _player._origin_screen()
+	assert_bool(_player._intro_sequence().is_playing()).is_true()
+	assert_bool(screen.is_open()).is_false()
+	assert_bool(_arena.run_state.origin_pending).is_true()
+
+	_player.local_surfaces.ensure_origin_flow()
+
+	assert_bool(screen.is_open()).is_false()
+	assert_bool(_player._intro_sequence().is_playing()).is_true()
+
+
+## A body this peer does not hold the controller for is never asked the loan,
+## even with its per-body entry pending and this peer the arena's authority.
+## `owner_peer_id` is what `is_local_player()` reads once a peer is connected
+## (the suite runs with one), and the per-body entry keeps the pending clause
+## true for a body owned elsewhere. `PlayerActor._ready` only attaches the
+## local stack `if is_local_player()`, so the absence of the layer straight
+## after `_ready` proves nothing about the guard; the retry is what has to
+## refuse, and it is asserted after it has run.
+func test_a_pending_body_that_is_not_local_gets_no_origin_flow() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(20260913, true)
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:not-local"))
+	player.owner_peer_id = multiplayer.get_unique_id() + 1
+	arena.actors.add_child(player, true)
+	arena.run_state.origin_pending_players[player.actor_id] = true
+	assert_bool(arena.run_state._origin_pending_for(player)).is_true()
+	assert_bool(arena.is_multiplayer_authority()).is_true()
+	assert_bool(player.is_local_player()).is_false()
+	assert_int(_origin_screen_count(player)).is_equal(0)
+
+	player.local_surfaces.ensure_origin_flow()
+
+	assert_int(_origin_screen_count(player)).is_equal(0)
+
+
 func test_a_loan_line_survives_a_half_it_cannot_resolve() -> void:
 	assert_str(OriginCatalog.summary_line("", "")).is_equal("No loan taken")
 	assert_str(OriginCatalog.summary_line("leaning:swift", "skill:loan:gone")).is_equal(
@@ -405,3 +472,15 @@ func _open_loan() -> OriginScreen:
 	intro.advance()
 	intro.advance()
 	return _player._origin_screen()
+
+
+## How many `OriginScreen`s sit under the player's `CanvasLayer` children,
+## whatever those layers are called.
+func _origin_screen_count(player: PlayerActor) -> int:
+	var count := 0
+	for child in player.get_children():
+		if child is CanvasLayer:
+			for grandchild in child.get_children():
+				if grandchild is OriginScreen:
+					count += 1
+	return count
