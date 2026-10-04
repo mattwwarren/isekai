@@ -8,6 +8,14 @@ extends RefCounted
 ## Stateless: the op enum and verb list are loader state, so they arrive
 ## as arguments rather than being reached back for.
 
+## The backlash-op vocabulary mirrors `backlash_op` in common.json. Each spelling
+## is defined exactly once here (#327) and every dispatch site elsewhere in the
+## game references the constant identifier, the way `ContractLinkChecks.TYPE_*`
+## does for the link envelope.
+const OP_PANEL_SHUFFLE := "panel_shuffle"
+const OP_VERB_SUBSTITUTE := "verb_substitute"
+const OP_AIM_DRIFT := "aim_drift"
+const BACKLASH_OPS := [OP_PANEL_SHUFFLE, OP_VERB_SUBSTITUTE, OP_AIM_DRIFT]
 const MAX_BACKLASH_DURATION_TURNS := 5
 
 
@@ -22,11 +30,11 @@ static func _validate_backlash(
 		return
 	ContractChecks.enum_value(doc, "op", known_ops, where, errors)
 	match doc["op"]:
-		"panel_shuffle":
+		OP_PANEL_SHUFFLE:
 			_validate_panel_shuffle_backlash(doc, where, errors)
-		"verb_substitute":
+		OP_VERB_SUBSTITUTE:
 			_validate_verb_substitute_backlash(doc, where, errors, known_verbs)
-		"aim_drift":
+		OP_AIM_DRIFT:
 			_validate_aim_drift_backlash(doc, where, errors)
 
 
