@@ -25,6 +25,13 @@ extends Node
 ## there, and a lookup rooted here would resolve against this component's own
 ## empty child list.
 
+## The origin flow's layer, and the two lookups under it. This class creates the
+## layer, so it owns the name; `PlayerScreens`, `PlayerActor` and the tests read
+## the paths from here rather than spelling them again.
+const ORIGIN_LAYER := "OriginLayer"
+const ORIGIN_INTRO_PATH := ORIGIN_LAYER + "/IntroSequence"
+const ORIGIN_SCREEN_PATH := ORIGIN_LAYER + "/OriginScreen"
+
 @onready var _player := get_parent() as PlayerActor
 
 
@@ -131,16 +138,10 @@ func _attach_game_over_screen() -> void:
 ## intro is added after the screen so the cards draw over it while they play.
 func _attach_origin_flow() -> void:
 	var arena := Arena.containing(_player)
-	if (
-		arena == null
-		or not _player.is_local_player()
-		or (not arena.is_multiplayer_authority() and not _has_remote_origin_transport())
-		or not arena.run_state._origin_pending_for(_player)
-		or _player.get_node_or_null("OriginLayer") != null
-	):
+	if not _origin_flow_eligible(arena) or _player.get_node_or_null(ORIGIN_LAYER) != null:
 		return
 	var layer := CanvasLayer.new()
-	layer.name = "OriginLayer"
+	layer.name = ORIGIN_LAYER
 	layer.layer = 90
 	var screen := OriginScreen.new()
 	screen.name = "OriginScreen"
@@ -164,14 +165,9 @@ func _attach_origin_flow() -> void:
 ## to the question — the opening cards belong to the run's first moment only.
 func ensure_origin_flow() -> void:
 	var arena := Arena.containing(_player)
-	if (
-		arena == null
-		or not _player.is_local_player()
-		or (not arena.is_multiplayer_authority() and not _has_remote_origin_transport())
-		or not arena.run_state._origin_pending_for(_player)
-	):
+	if not _origin_flow_eligible(arena):
 		return
-	if _player.get_node_or_null("OriginLayer") == null:
+	if _player.get_node_or_null(ORIGIN_LAYER) == null:
 		_attach_origin_flow()
 		return
 	var intro := _player._intro_sequence()
@@ -185,6 +181,21 @@ func ensure_origin_flow() -> void:
 	):
 		return
 	screen.open(_player)
+
+
+## Whether this body is owed the origin flow at all: there is an arena, the body
+## is the local one, this peer may answer for the run (the authority, or a client
+## on a connected ENet transport), and the loan is still pending. Shared by the
+## first attach and the per-frame retry. It stops short of the "layer already
+## exists" check on purpose: `ensure_origin_flow` must still pass this when the
+## layer is there, to reopen the screen on a rebirth.
+func _origin_flow_eligible(arena: Arena) -> bool:
+	return (
+		arena != null
+		and _player.is_local_player()
+		and (arena.is_multiplayer_authority() or _has_remote_origin_transport())
+		and arena.run_state._origin_pending_for(_player)
+	)
 
 
 func _has_remote_origin_transport() -> bool:
@@ -210,7 +221,7 @@ func _on_intro_finished() -> void:
 func watch_origin_abandoned() -> void:
 	if not _player.is_dead and not _player.is_game_over:
 		return
-	var layer := _player.get_node_or_null("OriginLayer")
+	var layer := _player.get_node_or_null(ORIGIN_LAYER)
 	if layer == null:
 		return
 	var intro := _player._intro_sequence()

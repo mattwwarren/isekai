@@ -88,8 +88,8 @@ func active_touch_surface() -> Control:
 		return null
 	for path in [
 		"GameOverLayer/GameOverScreen",
-		"OriginLayer/IntroSequence",
-		"OriginLayer/OriginScreen",
+		PlayerLocalSurfaces.ORIGIN_INTRO_PATH,
+		PlayerLocalSurfaces.ORIGIN_SCREEN_PATH,
 		PlayerActor.TAUNT_CARD_PATH,
 		"ConversationLayer/ConversationScreen",
 		BOTTOM_SCREEN_PATH,

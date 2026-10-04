@@ -241,7 +241,7 @@ func _assert_each_next_run_offer(reborn: Array[PlayerActor]) -> void:
 		. override_failure_message("the host kept a skill but is offered its origin on top of it")
 		. is_false()
 	)
-	assert_object(host.get_node_or_null("OriginLayer")).is_null()
+	assert_object(host.get_node_or_null(PlayerLocalSurfaces.ORIGIN_LAYER)).is_null()
 	# The run-wide readout the snapshot carries to every peer agrees.
 	assert_bool(next_run.origin_pending).is_false()
 	var held := SkillLedger.skills_for(host.actor_id)
