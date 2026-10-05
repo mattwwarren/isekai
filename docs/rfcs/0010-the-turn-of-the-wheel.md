@@ -1,7 +1,7 @@
 # RFC 0010 — The turn of the wheel
 
 **Date:** 2026-09-25
-**Status:** draft — awaiting the operator
+**Status:** settled on review 2026-10-05 — awaiting `/sprint-buildout`
 **Project:** isekai (異世界)
 **Milestone:** _(filled by `/sprint-buildout`)_
 **Issues:** _(filled by `/sprint-buildout`)_
@@ -38,6 +38,13 @@ discipline D-GEN gives skills: a fixed set of world moves, clamped, validated,
 and applied by the pipeline. This RFC ships two moves and the validator; the
 model never edits the world outside them. Nothing new is drawn (D-SCOPE). The
 tale is told with the pieces on the board.
+
+**The remembering stair is the full version, and offline ends at ten.** D-BOTTOM
+said a later version might reserve the full descent for online play. This is
+that version. Offline, when floor ten's boss falls, the world says on a card
+that the depths know no bounds, and the bottom screen offers only the way back
+up: the endless descent, generated and remembered, is the oracle's. A return
+is still a return (D-RETURN), so nothing new ends a run.
 
 ## Motivation
 
@@ -175,6 +182,31 @@ below carries. The first four are the ones that would have failed silently.
     persona carries a `lineage` naming a persona who died in the last
     rotation (the seam #240 recorded). Every other candidate move is listed
     and refused until a later RFC.
+12. **Persona ids repeat across rotations.** Found on review, 2026-10-05,
+    against `ff1528b`. A persona's id is `persona:{floor}:{index}`
+    (minted at generation, `floors/personas.py:152`, and by backfill,
+    `:68`), the same in every rotation, and oracle state
+    is keyed on it: conversation turns on `(world, actor, persona_id)`
+    (`models/conversation_turn.py:55`), backfill jobs on `dead_persona_id`,
+    and an NPC's own progress, window, and skills on its actor id
+    `npc:<persona_id>` (D-NPC). Without a change, the next rotation's new
+    persona on floor three would inherit the last rotation's conversation
+    with a stranger and the dead one's skills. The floor id, by contrast, is
+    minted (`floors/document.py:40`) and never read back. S1 and A1 give a
+    persona id the rotation from rotation one on —
+    `persona:r{rotation}:{floor}:{index}` — and leave rotation zero's ids,
+    the floor id, and every event id as they are. Ids are parsed by prefix
+    only (`domain/social.py:91`), so nothing that reads one changes. Event
+    ids keep no rotation on purpose: the bravest's claim
+    (`teaching_service.py:179`) is keyed on one, and the bravest's reward is
+    once per body however many times the wheel turns (D-BRAVEST, as #483
+    settles it).
+13. **The offline mirror is unbounded.** D-BOTTOM says nothing cuts the
+    mirror off at ten, and `run_bottom.gd` offers `go_back` and `go_on`
+    whether or not an oracle is configured. B4 ends the offline descent at
+    ten. Offline means no `--oracle`, so a listen server with no oracle is
+    offline too, and B3's local record therefore never holds a floor deeper
+    than ten.
 
 What already works and needs no ticket: backfill (the first turn of the wheel,
 per body per floor); the one-ahead generation job and its retry bound;
@@ -198,7 +230,7 @@ The tickets below are shaped by what it took to land RFC 0006, 0007, and
   merged 2026-09-23 to 09-24, and drew thirteen follow-up PRs. 0004's
   eighteen still have two open (#193, #194), 0006's thirteen have one (#256).
   The open ones are the tickets with no game-visible surface. This RFC has
-  twelve tickets, and every A ticket has a B or a playtest capture that reads
+  thirteen tickets, and every A ticket has a B or a playtest capture that reads
   its output.
 - **An audit against a SHA is what stopped the silent failures.** 0008 was
   the first RFC with a *what the engine does today* section; its first three
@@ -207,8 +239,10 @@ The tickets below are shaped by what it took to land RFC 0006, 0007, and
   has been awaiting the operator since 2026-09-20; it reverses D-ATTR and
   re-times D-TURN. RFC 0007 and 0008 each add mechanics on existing seams and
   reword at most a clause, and each went to buildout within a day. This RFC adds
-  five decisions and rewords one clause of D-SCOPE. It rewords nothing of
-  RFC 0008: the per-body record D-RETURN proposes stays the body's, and the
+  five decisions, rewords one clause each of D-SCOPE and D-BOTTOM (the
+  offline descent, settled on review 2026-10-05), closes one open clause in
+  D-BRAVEST, and corrects a parenthetical in D-TAUNT that D-RUN makes false. Of RFC 0008's record it rewords
+  nothing: the per-body record D-RETURN proposes stays the body's, and the
   account this RFC adds reads the run instead.
 - **Settle-on-review items answered on the ticket thread became contract**
   (#325's comment became D-RATCHET's second paragraph, recorded directly).
@@ -272,7 +306,17 @@ Three of the floor's own parts read the record at generation:
   name. The name is shown wherever the floor index is shown today.
 
 The first rotation of a fresh world is rotation zero: no record, no names, the
-floors exactly as they are generated today.
+floors exactly as they are generated today. A stair is the oracle's one world
+(`settings.world_id`, one per instance), so a rotation belongs to the server's
+database and every party that plays on it walks the same rotation; a party
+system with progression of its own on one server is a later RFC's.
+
+Offline, the stair ends at ten. When floor ten's boss dies on a run with no
+oracle, each living body is first shown one card in the world's voice (D-CARD:
+the depths know no bounds), then the bottom screen with only the way back up,
+saying in the plain register that the full descent is played online. The
+climb home is D-RETURN unchanged. The mirror generates nothing past ten. A run
+under `--oracle` is asked as D-BOTTOM asks today.
 
 ### Epic III — The account rewritten
 
@@ -335,7 +379,7 @@ a recorded fixture exercises the grammar without a turn.
 | Wave | Track A (oracle) | Track B (game) | Seams / docs |
 |------|------------------|----------------|--------------|
 | 0 (seams, blocking) | S2 — the run and the record · S3 — a live persona source (standalone) | | S1 — contract: the run, the rotation, the name, the account, the grammar |
-| 1 | A1 — the wheel turns · A2 — the rumor pool reads the record | B1 — name the run, close the run, fetch the rotation | |
+| 1 | A1 — the wheel turns · A2 — the rumor pool reads the record | B1 — name the run, close the run, fetch the rotation · B4 — the offline mirror ends at ten | |
 | 2 | A3 — the floor's name and the record in the prompts · A4 — the account · A5 — the rotation grammar | B3 — the offline mirror remembers | |
 | 3 | | B2 — the account screen and the named floor | |
 | 4 | | | C1 — docs: carry these decisions into ARCHITECTURE.md |
@@ -347,11 +391,14 @@ touching `ARCHITECTURE.md` carries it and the operator merges that pull request.
 Rewords of standing entries are marked as such.
 
 - **D-RUN — The oracle knows a run.** A run is a row on the oracle keyed by the id the game mints at `start_run` from its link epoch and run seed; `hello` names it and `run_ended` closes it with a reason (`death` or `returned`), the deepest floor, and the bodies. A run is closed at most once, and a `hello` naming a new run for an actor whose run is still open closes the old one as abandoned, so a dead game process never wedges the wheel. The row keeps the record (D-MEMORY) folded at ingest; nothing else on the oracle is keyed by run.
-- **D-WHEEL — The world turns when a run ends in a wipe.** Closing a run with reason `death` — every body dead, none returned — raises the world's rotation ordinal by one and turns its seed by keyed RNG of `(world seed, rotation)`; a run closed by `returned` or as abandoned turns nothing, and neither does a server reset. A management command turns or resets a world for testing. No stored floor document is ever edited by a turn; the next rotation's floors are generated on demand, one ahead (D-FLOOR unchanged), each carrying its `rotation`, from that rotation's seed and the previous run's record. A floor read during a turn waits a bounded time and then serves the previous rotation with a logged line (D-AUTH). Rotation zero has no record and is generated exactly as today. Backfill (D-NPC) is unchanged and is the same principle applied within a rotation.
+- **D-WHEEL — The world turns when a run ends in a wipe.** Closing a run with reason `death` — every body dead, none returned — raises the world's rotation ordinal by one and turns its seed by keyed RNG of `(world seed, rotation)`; a run closed by `returned` or as abandoned turns nothing, and neither does a server reset. A management command turns or resets a world for testing. A world is the oracle instance's one world, so a rotation is the server's. From rotation one on a persona's id carries its rotation (`persona:r{rotation}:{floor}:{index}`), so nothing the oracle keys on a persona crosses a turn; rotation zero's ids, the floor id, and event ids are unchanged. No stored floor document is ever edited by a turn; the next rotation's floors are generated on demand, one ahead (D-FLOOR unchanged), each carrying its `rotation`, from that rotation's seed and the previous run's record. A floor read during a turn waits a bounded time and then serves the previous rotation with a logged line (D-AUTH). Rotation zero has no record and is generated exactly as today. Backfill (D-NPC) is unchanged and is the same principle applied within a rotation.
 - **D-MEMORY — A turn reads a bounded record, never a transcript, and never a build.** The record is counts and named facts folded at ingest and cut at a character limit, rendered as one sorted, deterministic prompt section appended after `world_flavor` (D-LORE: extends, never replaces). It names Rites and personas; it carries no effect, proficiency, or skill document, and it is never shown to the invention prompt. Rumors read it as templates; persona text, floor names, the account, and the rotation grammar read it through model calls that ride the backfill job's shape and are served offline from recorded fixtures (D-LLM).
 - **D-ACCOUNT — The account above is written by the world and shown on a screen.** At each turn one model call writes one paragraph in the surface's voice from the record and the previous paragraph, stored on the world row against its rotation, served on `hello`, and shown in the hub on a screen in the plain register as something people say. It is never a card (D-CARD unchanged) and gates nothing (D-LORE unchanged). It reads the run record, so every run on the stair moves it; RFC 0008's per-body record is untouched and is what a body's own rumors read.
 - **D-GROW — The world grows only inside the rotation grammar.** A turn may ask the model what the stair should grow, and the answer is validated against `contract/schema/rotation.json` with the discipline D-GEN gives effects: enumerated ops, clamped parameters, a per-rotation budget, and a whole-reply refusal for anything outside it. Two ops ship — `roster_mix` and `add_standing` with a `lineage` — and every other candidate is listed as refused. The generator applies validated moves when it builds the rotation's floors; nothing is applied to a stored floor. This extends D-GEN and D-BACKLASH and mints no verb.
 - **D-SCOPE — Out of scope for v0.1.0.** *Rewords one clause of the standing D-SCOPE.* "Shared world between players" stays excluded and RFC 0002 stays reserved for it. Added: the memory of a run travels to the next run on the same stair through the record (D-MEMORY), whoever plays it, and that is the first thing to travel; a rumor `about: player` is now minted, naming what the last run did and never who. What a living descender may hand another — a Rite, a loan stamped with a real player's name — is still RFC 0002's.
+- **D-BOTTOM — The first boss floor is the false bottom.** *Rewords the standing D-BOTTOM's offline clause.* Online, unchanged: when floor ten's boss dies each living body is asked once per run whether to go back up or go on, and going on is the oracle's endless descent. Offline (no `--oracle`), the descent ends at ten: the body is shown one card in the world's voice (D-CARD), then the bottom screen with only "go back", saying in the plain register that the full descent is online, and the local mirror generates no floor past ten. Offline, a scripted or `--skip-intro` body is answered "go back" for it, and a bot answers "go back" through the real screen and stops; online, both are answered as today ("go on" for a scripted or `--skip-intro` body). "Nothing cuts the mirror off at ten", "the local mirror's otherwise" (going on now means only the oracle's descent), "a scripted or `--skip-intro` body is answered 'go on' for it" (now online only), and "a later version may reserve the full descent for online play; this one does not" are replaced. The climb home and the run's end are D-RETURN's, unchanged; no new end reason exists.
+- **D-BRAVEST — The miniboss on the fives.** *Closes one open clause.* The `also open` clause on the online reveal, and the sentence that D-BOTTOM's "later version" line stands as written, are deleted: D-BOTTOM's reword above settles both. The open clauses on skill slots and the claim's re-arm are RFC 0011's.
+- **D-TAUNT — A boss floor's boss is a pure function of the seed.** *Corrects one parenthetical.* "The oracle has no run" stops being true under D-RUN; the taunt still re-arms when a body's run ends by a `death` or `returned` frame, and stays stored against the actor. Nothing else changes.
 - **D-NPC — NPCs run the player's engine.** Unchanged. A killed NPC is still backfilled with a persona derived from what happened on that floor; D-WHEEL applies the same rule to generation across rotations.
 - **D-FLOOR — Oracle generates one floor ahead.** Unchanged. A rotation's floors are still generated one ahead; a turn only decides which rotation they belong to.
 - **D-LORE — Lore is imitable, never obeyable.** Unchanged. The record and the account extend `world_flavor` in their own sections and gate nothing.
@@ -383,28 +430,56 @@ Readings of the operator's 2026-09-25 message, with the operator's answers of
    The schema, validator, fixtures, and the generator's application of a
    stored move ship; the live ask sits behind a setting that defaults off.
 
-Open after the code audit, for the operator before buildout:
+### Settled on review — 2026-10-05
 
-5. **A turn is per stair, and every run on the stair feeds it.** On a
-   listen server the party is one run; on a shared oracle the next run is
-   whoever connects next, which is why D-SCOPE gains a clause. If the record
-   should stay per body until RFC 0002, A2's `about: player` rumor and A4's
-   account read only the connecting bodies' own runs. (S2, A2, A4)
+Items 5 to 9 were open after the code audit. The operator answered them on
+2026-10-05 in the design session that also settled the offline descent; items
+10 and 11 are new from that session. Each item was put to the operator as named
+options with a recommendation, and the operator chose. Items 8 and 11 are the
+recommendations the operator accepted, not the operator's own wording; item 10
+quotes the operator. Each names the ticket that changes if the
+reading is wrong.
+
+5. **A turn is per stair, and every run on the stair feeds it.** Settled. A
+   stair is the oracle instance's one world, which is to say the server's
+   database. On a listen server the party is one run; on a shared oracle the
+   next run is whoever connects next, which is why D-SCOPE gains a clause.
+   Per body was refused: rotation and floors are keyed by world, so a per-body
+   record would name floors other bodies walk. A party system with
+   independent progression on one server (the operator's model is Diablo II's)
+   is a later RFC's. (S2, A2, A4)
 6. **"Regenerate or expand" is regenerate now and expand inside a grammar.**
-   New rooms, realms, villages, and stairs are all reserved ground (Lore
+   Settled. New rooms, realms, villages, and stairs are all reserved ground (Lore
    0003). D-GROW's two ops are the expansion this RFC ships; the refused list
    is the door. (A5)
-7. **A model's mistakes become lore.** A floor name or an account paragraph
+7. **A model's mistakes become lore.** Settled. A floor name or an account paragraph
    that is wrong about the run is kept, as a Rite's name is kept; the record
    is the truth and the text is what people say. Nothing validates the prose
    against the record beyond length and the reserved words. (A3, A4)
-8. **The floor id stays `floor:{world}:{floor}`** and the document gains
-   `rotation`. If the id should carry the rotation, S1 changes the format and
-   B1 follows. (S1, B1)
-9. **Offline, the tale is the rumors.** The mirror keeps a small local
-   record and feeds the same templates; it writes no account and names no
-   floor, because it has no model and the recorded fixtures are one world's
-   captures. (B3)
+8. **The floor id stays `floor:{world}:{floor}`; persona ids carry the
+   rotation.** Settled, and the question moved. Nothing reads a floor
+   document back by its id. Persona ids are what would cross a turn (finding
+   12), so from rotation one they are `persona:r{rotation}:{floor}:{index}`;
+   rotation zero and every event id are unchanged, so every fixture holds and
+   the bravest's claim stays once per body across turns. (S1, A1)
+9. **Offline, the tale is the rumors.** Settled. The mirror keeps a small
+   local record and feeds the same templates; it writes no account and names
+   no floor, because it has no model and the recorded fixtures are one
+   world's captures. Under item 10 the record never goes deeper than ten.
+   (B3)
+10. **Offline ends at ten, and the reveal is at the bottom.** Settled. The
+    operator's words: when you beat the boss, *play online with your friends
+    and your favorite AI to get the full version*. When floor ten's boss
+    falls on a run with no oracle, a card in the world's voice, then the
+    bottom screen with "go back" only and the plain-register line that the
+    full descent is online. The run ends `returned` by D-RETURN's climb; a
+    third end reason (`cleared`, ending the run on the spot) was refused as a
+    new end path for no gain, and a soft reveal that left the offline descent
+    endless was refused because the operator wants the procedural depths to
+    be online only. Floor five's taunt (D-TAUNT) stays the lure. (B4, C1)
+11. **Run rows are kept.** Settled. A run row is one record cut at a character
+    limit, so it grows linearly and small in runs; no retention rule is added,
+    and #210 stays about `VitalCredit`. (S2)
 
 ## Tickets
 
@@ -414,11 +489,12 @@ Open after the code audit, for the operator before buildout:
 - **Wave:** 0
 - **Sprint:** 0
 - **Depends on:** none
-- **Context:** D-RUN needs the game to name and close a run, D-WHEEL needs a floor to carry its rotation, D-MEMORY needs a floor name and a lineage on a persona, D-ACCOUNT needs the account on `hello`, and D-GROW needs a grammar. Add `run` to `hello`; a `run_ended` link message (`run`, `reason` in `death`/`returned`, `deepest_floor`, `actors`, `epoch`); `rotation` (integer, default 0) and optional `name` (max 40) to the floor document; optional `lineage` and `source` (`recorded`/`model`) to a persona; an `account` object (`rotation`, `text` max 600) on `hello`; and `contract/schema/rotation.json` with ops `roster_mix` (`floor`, `shift` clamped to ±0.25) and `add_standing` (`floor`, `lineage`), `additionalProperties: false`, a refused-ops list in its description, and fixtures valid and invalid. Every new field has a fixture present and absent; the floor id format is unchanged (settle item 8); `run_ended` keeps every reason because a run must close however it ends, and only `death` turns the wheel (D-WHEEL).
+- **Context:** D-RUN needs the game to name and close a run, D-WHEEL needs a floor to carry its rotation, D-MEMORY needs a floor name and a lineage on a persona, D-ACCOUNT needs the account on `hello`, and D-GROW needs a grammar. Add `run` to `hello`; a `run_ended` link message (`run`, `reason` in `death`/`returned`, `deepest_floor`, `actors`, `epoch`); `rotation` (integer, default 0) and optional `name` (max 40) to the floor document; optional `lineage` and `source` (`recorded`/`model`) to a persona; an `account` object (`rotation`, `text` max 600) on `hello`; and `contract/schema/rotation.json` with ops `roster_mix` (`floor`, `shift` clamped to ±0.25) and `add_standing` (`floor`, `lineage`), `additionalProperties: false`, a refused-ops list in its description, and fixtures valid and invalid. Every new field has a fixture present and absent; the floor id format is unchanged, and a persona id from rotation one on is `persona:r{rotation}:{floor}:{index}` with rotation zero's `persona:{floor}:{index}` unchanged, stated in the floor schema's persona `id` description (settle item 8, finding 12); `run_ended` keeps every reason because a run must close however it ends, and only `death` turns the wheel (D-WHEEL).
 - **Scope:** D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, D-GROW
 - **Acceptance:**
   - A `hello` with and without `run` and `account`, and a `run_ended` for each reason, validate and round-trip on both sides in CI; a `run_ended` with an unknown reason is rejected.
   - A floor document with `rotation` and `name`, and one with neither, both validate; a name over forty characters is rejected; a persona with `lineage` and `source` round-trips.
+  - A rotation-one floor fixture whose persona ids are `persona:r1:{floor}:{index}` validates and round-trips on both sides, and every existing rotation-zero fixture is unchanged.
   - `rotation.json` accepts a reply with one `roster_mix` and one `add_standing` inside clamp, rejects a shift outside ±0.25, rejects an op not in the enum, and rejects any extra property; the description lists the refused ops.
   - The drift test between the schema and both implementations passes and `game/contract/` is re-synced.
 
@@ -435,6 +511,7 @@ Open after the code audit, for the operator before buildout:
   - Events, deaths, taught breaks, grants, and a bravest's fall ingested on a bound connection appear in that run's record with the counts and names the frames carried, and the same frames replayed change nothing.
   - `run_ended` closes the run with its reason and deepest floor exactly once; a second `run_ended` for the same run is acknowledged and changes nothing; the closing is logged.
   - The rendered record section is byte-identical for the same row regardless of ingest order, is cut at its limit, and contains no effect, proficiency, or skill document.
+  - The `run` table's revision is one head and upgrades an empty and a populated database without an allowlist; `uv run ruff format --check .` passes from `oracle/`.
 
 ### S3 — Oracle: a live persona source
 
@@ -456,7 +533,7 @@ Open after the code audit, for the operator before buildout:
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S2
-- **Context:** Floors are keyed on `(world, floor)` and the world seed is fixed, so a connected world serves the same floors every run. Add a `world_record` row (world, rotation, turning flag, account); key `floor_record` on `(world, rotation, floor)` and derive the rotation's seed by keyed RNG of `(seed_for_world, rotation)`; on a run closing with reason `death`, raise the rotation by one inside the turn and clear the flag when the turn's own work (A4's account job enqueued) is committed; a run closing by `returned` or as abandoned turns nothing. Add a management command (`python -m isekai_oracle.floors.turn <world> [--reset]`) that turns the wheel or resets a world to rotation zero without a run, for testing. `read_floor` and `generate_floor` serve the world's current rotation, stamp `rotation` on the document, and, while the turning flag is set, wait a bounded time before serving the previous rotation with a logged line (D-AUTH). No stored document is edited by a turn. Rotation zero generates exactly as today, byte for byte, so every existing floor fixture still holds.
+- **Context:** Floors are keyed on `(world, floor)` and the world seed is fixed, so a connected world serves the same floors every run. Add a `world_record` row (world, rotation, turning flag, account); key `floor_record` on `(world, rotation, floor)` and derive the rotation's seed by keyed RNG of `(seed_for_world, rotation)`; on a run closing with reason `death`, raise the rotation by one inside the turn and clear the flag when the turn's own work (A4's account job enqueued) is committed; a run closing by `returned` or as abandoned turns nothing. Add a management command (`python -m isekai_oracle.floors.turn <world> [--reset]`) that turns the wheel or resets a world to rotation zero without a run, for testing. `read_floor` and `generate_floor` serve the world's current rotation, stamp `rotation` on the document, and, while the turning flag is set, wait a bounded time before serving the previous rotation with a logged line (D-AUTH). No stored document is edited by a turn. From rotation one, mint persona ids as `persona:r{rotation}:{floor}:{index}` everywhere a persona id is minted (generation, `floors/personas.py:152`; backfill's `next_persona_id`, `:57`), so conversation turns, backfill jobs, and an NPC actor's progress never cross a turn (finding 12); event ids keep no rotation. The rotation in a minted id is always the rotation of the floor document being generated or backfilled, never the world's current rotation, so a backfill against a document served from the previous rotation mints that rotation's id. A backfill job carries no rotation column: it reads its rotation from the dead persona's id (no `r` segment is rotation zero) and resolves that rotation's document, so a job queued by a wiping run's last deaths completes against the floor it was queued for. Rotation zero generates exactly as today, byte for byte, so every existing floor fixture still holds.
 - **Scope:** D-WHEEL
 - **Acceptance:**
   - A world's rotation-zero floor N is byte-identical to the floor N generated before this ticket for the same world and seed.
@@ -464,6 +541,9 @@ Open after the code audit, for the operator before buildout:
   - Closing a run with reason `returned`, or by a `hello` that abandons it, raises the rotation by none; the management command turns it by one and `--reset` returns it to zero, each logged.
   - A floor read during a turn returns within the stated bound; on timeout it serves the previous rotation's document and logs it.
   - Two runs closing concurrently on one world raise the rotation by exactly two, and a `run_ended` replay raises it by none.
+  - A rotation-one floor's persona ids carry `r1`, a backfill on it mints an `r1` id, and a conversation with a rotation-one persona on floor N reads no turn from rotation zero's persona of the same floor and index; event ids are identical across rotations.
+  - A backfill job queued on rotation zero that runs after the turn completes against rotation zero's document and mints a rotation-zero id, and the rotation-one document is untouched.
+  - The revision is one head (`uv run alembic heads`); upgrading a populated database lands every existing `floor_record` row at rotation zero through the column default with no data pass and no allowlist; a world with no `world_record` row reads as rotation zero and gets its row lazily; `uv run ruff format --check .` passes from `oracle/`.
 
 ### A2 — Oracle: the rumor pool reads the record
 
@@ -554,25 +634,45 @@ Open after the code audit, for the operator before buildout:
 - **Epic:** II
 - **Wave:** 2
 - **Sprint:** 2
-- **Depends on:** A2
+- **Depends on:** A2, B4
 - **Context:** `start_run` already draws a fresh seed per offline run, so the local generator turns without memory. Keep a small local record in `user://` — rotation count, deepest floor, deaths per floor with the killer's kind, kept skill names — written when `end_run` fires with no oracle configured, and feed it to `LocalFloorGenerator` so its rumor pool mints the same `about: player` templates A2 ships, keyed by the same salts, and its floors carry the local rotation. No account, no floor name, no model: the local record never leaves the machine and is cleared by a launch flag for tests.
 - **Scope:** D-WHEEL, D-MEMORY
 - **Acceptance:**
   - An offline run that ends on floor three and is followed by a second launch produces a floor zero whose rumor pool names the depth and, where a persona died, the death, and whose `rotation` is one.
   - With the clear flag, the second launch generates rotation zero exactly as today, so every existing offline fixture and bot run holds.
   - A run under `--oracle` writes no local record.
+  - The local record's deepest floor never exceeds ten, the offline cap B4 sets.
   - gdUnit4 covers the record's round-trip and the pool; the full-run bot passes both launches.
+
+### B4 — Game: the offline mirror ends at ten
+
+- **Epic:** II
+- **Wave:** 1
+- **Sprint:** 1
+- **Depends on:** none
+- **Context:** D-BOTTOM lets the offline mirror descend forever, and `run_bottom.gd` offers `go_back` and `go_on` whether or not an oracle is configured (finding 13). With no `--oracle`, when floor ten's boss falls and the floor clears, show each living body one skippable card in the world's voice (D-CARD, shipped text, no model) saying the depths know no bounds, then the bottom screen with `go_back` only and one plain-register line saying the full descent is played online; floor ten's stairs down stay shut offline, and `FloorLoader._load_local` refuses a floor past ten by lowering its range check from `LOCAL_GENERATED_FLOOR_MAX` (9999, `game/floors/floor_loader.gd:31`, checked at `:200`) to ten. Offline is the loader's existing predicate, an empty `_oracle_base_url` (`floor_loader.gd:98`); `RunBottom` reads the same predicate rather than minting a second one. Migrate every suite that relies on endless offline descent to a stubbed-oracle arena or to the cap: `test_run_bottom.gd` (`test_a_body_that_went_on_descends_and_floor_eleven_loads_offline` and its other `GO_ON` uses), `test_run_return.gd`'s offline `GO_ON` answers, `test_taunt_card.gd`'s, and `test_floor_loader.gd`'s `LOCAL_GENERATED_FLOOR_MAX + 1` cases. The climb home and the run's end are D-RETURN's, unchanged, so the run ends `returned` and no new end reason is added. Offline, `auto_answer` (scripted capture, `--skip-intro`) answers `go_back`, and the full-run bot answers `go_back` through the real screen and stops; under `--oracle` the ask is exactly today's. Card text is checked against Lore 0002 and D-CARD before it ships; the online line names no product, only that the full descent is online.
+- **Scope:** D-BOTTOM, D-RETURN, D-CARD
+- **Acceptance:**
+  - An offline run that clears floor ten shows the card once per body, skippable by any input from its first frame, then a bottom screen offering only `go_back`; the input-handled flag is clear after each.
+  - Offline, floor ten's stairs down never open, and asking `FloorLoader` for floor eleven or deeper offline is an error, not a floor.
+  - No suite relies on an offline descent past ten: every test that answered `GO_ON` offline or loaded floor eleven offline is migrated, and `scripts/game-tests.sh` passes with the same suite list.
+  - A body that answers `go_back` offline climbs and ends its run `returned` exactly as D-RETURN's online path does today.
+  - Under `--oracle`, the floor-ten ask still offers `go_on` and `go_back` and shows no card; a scripted or `--skip-intro` body there is still answered `go_on`.
+  - The full-run bot run offline with `--run-floors` above ten stops at floor ten with `go_back` and reports it; gdUnit4 covers the card, both screens, and the generator's refusal.
 
 ### C1 — Docs: carry these decisions into ARCHITECTURE.md
 
 - **Epic:** none
 - **Wave:** 4
 - **Sprint:** 4
-- **Depends on:** A5, B2, B3, S3
-- **Context:** Add D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, and D-GROW to ARCHITECTURE.md as one-paragraph principles under the concerns they belong to; reword D-SCOPE's shared-world clause as stated above; cite D-NPC, D-FLOOR, D-LORE, and D-GEN as unchanged, and RFC 0008's D-RETURN as untouched. Update Lore 0003's "The world writing itself back" and Lore 0001's "Reserved ground" to say the mechanism exists and point here. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
-- **Scope:** D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, D-GROW, D-SCOPE
+- **Depends on:** A5, B2, B3, B4, S3
+- **Context:** Write against D-BRAVEST as #483 left it (merged in #489), and keep one ARCHITECTURE.md pull request open at a time, since two conflict on rebase. Add D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, and D-GROW to ARCHITECTURE.md as one-paragraph principles under the concerns they belong to; reword D-SCOPE's shared-world clause and D-BOTTOM's offline clause as stated above, and correct D-TAUNT's "the oracle has no run" parenthetical; in D-BRAVEST, delete the `also open` clause on the online reveal and the sentence saying D-BOTTOM's "later version" line stands as written, since D-BOTTOM's reword now carries both, and leave D-BRAVEST's two other open clauses (skill slots, the claim's re-arm) to RFC 0011; cite D-NPC, D-FLOOR, D-LORE, and D-GEN as unchanged, and RFC 0008's D-RETURN as untouched. Update Lore 0003's "The world writing itself back" and Lore 0001's "Reserved ground" to say the mechanism exists and point here. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
+- **Scope:** D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, D-GROW, D-SCOPE, D-BOTTOM, D-TAUNT, D-BRAVEST
 - **Acceptance:**
-  - Each new `D-*` appears in ARCHITECTURE.md with a link to this RFC's resolved decisions, and the D-SCOPE reword states what it replaces.
+  - Each new `D-*` appears in ARCHITECTURE.md with a link to this RFC's resolved decisions, and the D-SCOPE and D-BOTTOM rewords each state what they replace.
+  - D-BOTTOM no longer says the local mirror goes on past ten, and its scripted and `--skip-intro` answer is "go on" online and "go back" offline.
+  - D-TAUNT's parenthetical no longer says the oracle has no run, and the rest of D-TAUNT is not edited.
+  - D-BRAVEST no longer carries an open clause on the online reveal or says D-BOTTOM's "later version" line stands; its open clauses on skill slots and the claim's re-arm are unchanged.
   - D-NPC, D-FLOOR, D-LORE, and D-GEN are cited as unchanged and their text is not edited.
   - No `confirmed by the operator` line is written by an agent.
 
@@ -606,6 +706,59 @@ Open after the code audit, for the operator before buildout:
 - `docs/lore/0003-the-account-from-above.md` — the account this RFC has the world rewrite, and the reserved ground it builds on.
 - `docs/rfcs/0008-the-record-and-the-false-bottom.md` — D-RETURN's per-body record, which this RFC leaves as it is, and finding 4, *there is no run on the oracle*.
 - Issue #240 — the lineage seam `add_standing` builds narrowly.
+- `oracle/isekai_oracle/floors/personas.py:152` and `:68` — `persona:{floor}:{index}`, minted at generation and by backfill, the id that repeats across rotations (finding 12).
+- `oracle/isekai_oracle/models/conversation_turn.py:55` — conversation turns indexed on `(world, actor, persona_id)`, the state a repeated persona id would carry across a turn.
+- `oracle/isekai_oracle/domain/social.py:91` — `persona_id_from_actor`, prefix-only parsing, which is why a rotation segment breaks no reader.
+- `oracle/isekai_oracle/floors/document.py:40` — the floor id, minted and never read back.
+- `oracle/isekai_oracle/services/teaching_service.py:179` — the bravest's claim key on the event id, which keeps no rotation on purpose.
+- `oracle/isekai_oracle/core/config.py:43` — `world_id`, one world per oracle instance: the stair is the server.
+- `game/run/run_bottom.gd:26` — `GO_BACK` and `GO_ON`, offered offline today; B4 removes `go_on` offline.
+- `game/run/run_bottom.gd:36` — `auto_answer`, which answers `go_on` for scripted and `--skip-intro` bodies and answers `go_back` offline after B4.
+- `game/tools/bot/full_run_bot.gd:589` — `_handle_bottom`, the bot's `go_on` answer B4 changes offline.
+- `scripts/gameplay-test.sh:21` — CI's bot runs one floor, so no CI run reaches the offline cap.
+- Issue #283 — the calm-credit bound that survives a reconnect; S2's run id unblocks keying it per run. Not in this RFC.
+- Issue #210 — retention for `VitalCredit` rows; run rows need none (settle item 11).
+- Issue #472 — `chain_effect.window_ms`; a contract change both sides round-trip, never sequenced alongside S1.
+- Issue #483 (merged in #489) — settled D-BRAVEST (floor five only, once per body, a body ending at a nothing-left death) and left the open clause on the online reveal that C1 closes.
+
+## Handoff Brief
+
+**Authored:** 2026-10-05 at 6fe91da
+**Exit:** 1 sprint block
+
+### Decisions
+
+- **D-1 — The online reveal lives here; the slot economy is RFC 0011's.** The offline cap and the full-version card are the other side of the line RFC 0010 draws: the remembering, endless stair is the online one. Skill slots, skill points, per-body progression, and the body ordinal go to RFC 0011. Rationale: the slot cap touches six grant paths and would hold this RFC hostage. Reverses at: never for this RFC.
+- **D-2 — Offline ends at ten by D-RETURN's path.** Card, then `go_back` only; the run ends `returned`; no new end reason (settle item 10, B4). Rationale: the smallest change that makes the cap real, reusing RFC 0008's return. Reverses at: B4 plan review if the climb home proves unplayable offline.
+- **D-3 — A stair is the oracle instance's one world.** The record and the rotation are the server's; per-body records refused (settle item 5). Reverses at: a party-system RFC.
+- **D-4 — Persona ids carry the rotation from rotation one; floor and event ids do not.** Finding 12, settle item 8, S1 and A1. Reverses at: S1 plan review, only if a reader is found that parses past the `persona:` prefix.
+- **D-5 — Run rows are kept with no retention rule.** Settle item 11. Reverses at: S2 plan review if the record's bound proves unbounded.
+
+### Rejected approaches
+
+- **Fold slots and the reveal into this RFC** — grows it toward eighteen tickets and rewords every grant path; RFC 0005 shows such drafts stall.
+- **A third end reason, `cleared`** — a new end path in `game_over_flow.gd` and a contract value nobody offline sends.
+- **A soft reveal (card only, offline stays endless)** — contradicts the operator's "procedurally generate the world, only if you're online".
+- **A per-body record until RFC 0002** — floors are keyed by world, so other bodies would walk floors named by your run.
+- **A rotation column on every persona-keyed table** — three or more migrations on populated tables for what an id segment does with none.
+- **Every id carries the rotation** — re-pays the bravest each turn, reversing once per body.
+
+### Evidence
+
+- See `## References`; the findings are numbered 12 and 13 in *What the engine does today*.
+
+### Do not re-adjudicate
+
+- **Cut from scope:** going back up already pays no run XP (`run_state.gd:229`, keyed `floor:actor_id`, never cleared on refill), no second floor reward (`:187`), and no second firepit (`:624`); the operator's "sharp falloff on ascent" needs no ticket. Proficiency still credits on ascent, which is RFC 0011's question.
+- **Deferred:** per-player XP, skill slots and their currency, the body ordinal for the bravest's re-arm → RFC 0011, next `/ideate` session. A party system with independent progression → a later RFC.
+- **Deferred:** CLAUDE.md and README.md:8 say "no skill points"; RFC 0011 reconciles that, not this RFC.
+- **Exit choice:** Exit 1, because the RFC already carries milestone, epic, and ticket structure in the cw format.
+
+### Orchestrator brief
+
+- **Drives:** `/sprint-buildout` on this RFC, then `/orchestrate-sprint` on the filed block.
+- **Gates:** sprint-buildout's Approve/Abort; one ARCHITECTURE.md pull request open at a time (#483 merged in #489); #472 is never dispatched alongside S1; every PR touching ARCHITECTURE.md is the operator's to merge.
+- **Terminal state:** thirteen tickets merged, C1 merged by the operator, and a playtest capture of the account screen, a named floor, and the offline card under `docs/playtests/`.
 
 ## Issues
 
