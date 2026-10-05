@@ -54,8 +54,6 @@ var _since_correction: Dictionary = {}
 ## actor_id -> true when the last audit was a free rebase, so the next one opens
 ## the warp window.
 var _was_free: Dictionary = {}
-## actor_id -> audit ticks while a no-battle move RPC waits for its sample.
-var _pending_moves: Dictionary = {}
 
 
 func anchor_of(id: String, fallback: Vector2) -> Vector2:
@@ -64,39 +62,6 @@ func anchor_of(id: String, fallback: Vector2) -> Vector2:
 
 func is_held(id: String) -> bool:
 	return _held.has(id)
-
-
-func defer_move(id: String) -> void:
-	_pending_moves[id] = 0
-
-
-func has_pending_move(id: String) -> bool:
-	return _pending_moves.has(id)
-
-
-func clear_pending_move(id: String) -> void:
-	_pending_moves.erase(id)
-
-
-func pending_move_ready(id: String, at: Vector2) -> bool:
-	return at.distance_to(anchor_of(id, at)) > EPSILON_PX or int(_pending_moves[id]) >= 1
-
-
-func age_pending_move(id: String) -> void:
-	_pending_moves[id] += 1
-
-
-func take_pending_move(id: String, at: Vector2, result: Dictionary) -> bool:
-	if not _pending_moves.has(id):
-		return false
-	if str(result.get(KEY_KIND, "")) == KIND_REVERT:
-		clear_pending_move(id)
-		return false
-	if not pending_move_ready(id, at):
-		age_pending_move(id)
-		return false
-	clear_pending_move(id)
-	return true
 
 
 ## One authority physics tick: credit, warp windows and correction cooldowns
@@ -117,7 +82,6 @@ func rebase(id: String, at: Vector2, open_window := false) -> void:
 	_held.erase(id)
 	_credit_ticks.erase(id)
 	_was_free.erase(id)
-	_pending_moves.erase(id)
 	if open_window:
 		_warp_window[id] = WITNESS_WINDOW_TICKS
 
@@ -187,7 +151,6 @@ func forget_missing(ids: Array) -> void:
 		_warp_window,
 		_since_correction,
 		_was_free,
-		_pending_moves,
 	]:
 		for id: String in state.keys():
 			if not ids.has(id):

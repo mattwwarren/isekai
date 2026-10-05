@@ -110,7 +110,7 @@ func test_a_legal_step_that_arrives_before_its_rpc_is_kept_for_one_turn() -> voi
 	assert_int(turns.turn_index).is_equal(3)
 
 
-func test_an_rpc_first_step_past_the_leash_is_reverted_without_spending_a_turn() -> void:
+func test_an_rpc_first_step_past_the_leash_is_reverted_after_the_rpc_spends_the_turn() -> void:
 	var fight := await _fight()
 	if fight.is_empty():
 		return
@@ -122,8 +122,8 @@ func test_an_rpc_first_step_past_the_leash_is_reverted_without_spending_a_turn()
 	await _settled_at(fight, _REMOTE_AT)
 
 	_assert_at(fight, _REMOTE_AT)
-	assert_int(turns.turn_index).is_equal(2)
-	assert_object(turns._turn_player).is_same(fight["server_remote"])
+	assert_int(turns.turn_index).is_equal(3)
+	assert_object(turns._turn_player).is_same(fight["server_host"])
 
 
 ## The ticket's "never notifies": out of a fight the server measures the walk.
