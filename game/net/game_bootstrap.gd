@@ -585,6 +585,9 @@ func _close_client_peer() -> void:
 	var stale_player: PlayerActor = null
 	if arena != null and _client_peer_id > 0:
 		stale_player = arena.actor_for_peer(_client_peer_id)
+		# A reconnect gets a new peer id, so a snapshot held for the old one can
+		# never apply.
+		arena.run_state._forget_pending_snapshot_for(_client_peer_id)
 	# Detach SceneMultiplayer before freeing the old replicated body. Any late
 	# despawn from the previous connection must not be matched against the new
 	# connection's replication table, and freeing after detachment cannot produce
