@@ -93,15 +93,16 @@ var embers := 0
 var upgrade_points := 0
 var rebirths := 0
 var scars := 0
-## The First Loan (docs/lore/0001-the-one-truth.md). `origin_pending` remains the
-## compatibility/readout field for the authority's local body. Joining players
-## use the per-body map below: their starting skill is their own choice, while
-## the authority still owns the answer.
-var origin_pending := false
+## The First Loan (docs/lore/0001-the-one-truth.md). Who is owed it lives only in
+## the per-body map below (`actor_id -> true`, D-BODY): every body's starting
+## skill is its own choice, while the authority still owns the answer.
 var origin_leaning := ""
 var origin_rite := ""
 var origin_pending_players: Dictionary = {}
 var origin_choices: Dictionary = {}
+## Start-of-run offer gates for the authority's own body and for joiners: launch
+## config read when a body is armed, never state, and never replicated.
+var origin_local_enabled := false
 var origin_joiners_enabled := false
 var upgrade_levels: Dictionary = {}
 var claimed_events: Dictionary = {}
@@ -124,7 +125,8 @@ var bottom_answers: Dictionary = {}
 var active := false
 ## A run snapshot can outrun the MultiplayerSpawner's player packet by one
 ## frame. Keep it until that player's local body exists instead of silently
-## dropping the only state that arms its starting-skill prompt.
+## dropping the only state that arms its starting-skill prompt. Keyed by peer id;
+## dropped when that peer goes (`_forget_pending_snapshot_for`).
 var _pending_player_snapshots: Dictionary = {}
 
 
@@ -147,7 +149,7 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	upgrade_points = 1
 	rebirths = 0
 	scars = 0
-	origin_pending = with_origin and OriginCatalog.is_offerable()
+	origin_local_enabled = with_origin and OriginCatalog.is_offerable()
 	origin_leaning = ""
 	origin_rite = ""
 	origin_pending_players = {}
@@ -392,14 +394,6 @@ func event_choices(event: Dictionary) -> Array:
 	return choices
 
 
-## Joining peers get their own loan. The leaning still spends the shared run's
-## ordinary upgrade vocabulary, while the borrowed rite is keyed to the player
-## actor. This preserves the party's shared progression counters without making
-## one player's authored skill appear in another player's ledger.
-func _configure_origin_for_joiners(enabled: bool) -> void:
-	origin_joiners_enabled = enabled and OriginCatalog.is_offerable()
-
-
 func _arm_origin_for(player: PlayerActor) -> bool:
 	var arena := _arena()
 	if (
@@ -410,24 +404,14 @@ func _arm_origin_for(player: PlayerActor) -> bool:
 		or not OriginCatalog.is_offerable()
 	):
 		return false
-	if _origin_pending_for(player):
+	if _origin_pending_for(player) or _holds_a_skill(player):
 		return false
 	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
-	var is_local := player.owner_peer_id == local_peer_id
-	if _holds_a_skill(player):
-		# The local body's loan is the run-wide readout: settle it to what this
-		# body is owed, so the snapshot sent after this spawn does not still
-		# promise a loan nobody will be asked for.
-		if is_local and origin_pending:
-			origin_pending = false
-			changed.emit()
+	var gate := (
+		origin_local_enabled if player.owner_peer_id == local_peer_id else origin_joiners_enabled
+	)
+	if not gate:
 		return false
-	if is_local:
-		if not origin_pending:
-			return false
-	else:
-		if not origin_joiners_enabled:
-			return false
 	origin_pending_players[player.actor_id] = true
 	return true
 
@@ -460,17 +444,10 @@ func _holds_a_skill(player: PlayerActor) -> bool:
 	return not SkillLedger.skills_for(player.actor_id).is_empty()
 
 
-## The per-body entry, when the authority armed one, is the answer. The run-wide
-## `origin_pending` fallback speaks only for the local body, and only while it
-## holds nothing: the body is asked from its `_ready`, before `_arm_origin_for`
-## has settled that readout for it.
+## The per-body entry the authority armed is the only record of who is owed the
+## loan (D-BODY); a body with no entry is not owed one.
 func _origin_pending_for(player: PlayerActor) -> bool:
-	if player == null:
-		return false
-	if origin_pending_players.has(player.actor_id):
-		return bool(origin_pending_players[player.actor_id])
-	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
-	return origin_pending and player.owner_peer_id == local_peer_id and not _holds_a_skill(player)
+	return player != null and bool(origin_pending_players.get(player.actor_id, false))
 
 
 func _forget_origin_for(player: PlayerActor) -> void:
@@ -509,9 +486,6 @@ func choose_origin(player: PlayerActor, leaning_id: String, rite_id: String) -> 
 		return false
 	_apply_upgrade(upgrade_id, player)
 	origin_pending_players.erase(player.actor_id)
-	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
-	if player.owner_peer_id == local_peer_id:
-		origin_pending = false
 	if origin_leaning.is_empty():
 		origin_leaning = leaning_id
 		origin_rite = rite_id
@@ -579,34 +553,21 @@ func _receive_origin_result(
 		screen.resolve_choice(accepted, message)
 
 
-## Gives up a loan that can no longer be taken, so the run stops being owed one.
-## Without this a body that goes down while the question is open leaves
-## `origin_pending` true forever, and every later answer to it is refused —
-## which is a decision nobody can make rather than a decision nobody made.
-func forgo_origin() -> bool:
-	var arena := _arena()
-	if arena == null or not arena.is_multiplayer_authority() or not origin_pending:
-		return false
-	origin_pending = false
-	print("origin: forgone; the run begins with nothing lent")
-	arena._sync_run_state_to_all_players()
-	changed.emit()
-	build_changed.emit()
-	return true
-
-
+## Gives up one body's loan once it can no longer be taken, so the body stops
+## being owed one. Without this a body that goes down while the question is open
+## stays pending forever, and every later answer to it is refused -- a decision
+## nobody can make rather than a decision nobody made.
 func _forgo_origin_for(player: PlayerActor) -> bool:
-	if player == null:
+	if player == null or not origin_pending_players.has(player.actor_id):
 		return false
-	if origin_pending_players.has(player.actor_id):
-		origin_pending_players.erase(player.actor_id)
-		var arena := _arena()
-		if arena != null and arena.is_multiplayer_authority():
-			arena._sync_run_state_to_all_players()
-			changed.emit()
-			build_changed.emit()
-		return true
-	return forgo_origin()
+	origin_pending_players.erase(player.actor_id)
+	var arena := _arena()
+	if arena != null and arena.is_multiplayer_authority():
+		print("origin: %s forgone; the body begins with nothing lent" % player.actor_id)
+		arena._sync_run_state_to_all_players()
+		changed.emit()
+		build_changed.emit()
+	return true
 
 
 ## The `UPGRADE_DEFS` entry carrying `upgrade_id`, or an empty dictionary. The
@@ -665,7 +626,6 @@ func snapshot() -> Dictionary:
 		"upgrade_points": upgrade_points,
 		"rebirths": rebirths,
 		"scars": scars,
-		"origin_pending": origin_pending,
 		"origin_leaning": origin_leaning,
 		"origin_rite": origin_rite,
 		"origin_pending_players": origin_pending_players.duplicate(true),
@@ -695,7 +655,6 @@ func apply_snapshot(state: Dictionary) -> void:
 	upgrade_points = int(state.get("upgrade_points", upgrade_points))
 	rebirths = int(state.get("rebirths", rebirths))
 	scars = int(state.get("scars", scars))
-	origin_pending = bool(state.get("origin_pending", origin_pending))
 	origin_leaning = String(state.get("origin_leaning", origin_leaning))
 	origin_rite = String(state.get("origin_rite", origin_rite))
 	origin_pending_players = _adopt_dictionary(
@@ -870,6 +829,12 @@ func _apply_run_snapshot(
 	apply_to_player(player)
 	arena.run_level_up._reconcile_level_up_screen(player)
 	return player
+
+
+## Drops the snapshot held for a peer that is gone: its body never arrived, and a
+## reconnect comes back under a new peer id, so the entry could never apply.
+func _forget_pending_snapshot_for(peer_id: int) -> void:
+	_pending_player_snapshots.erase(peer_id)
 
 
 func _apply_pending_snapshot_for(player: PlayerActor) -> void:

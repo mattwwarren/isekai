@@ -234,7 +234,12 @@ func test_the_loan_travels_in_the_run_snapshot() -> void:
 func test_the_pending_loan_travels_per_body_in_the_snapshot() -> void:
 	var snapshot := _arena.run_state.snapshot()
 
-	assert_bool(snapshot.has("origin_pending")).is_false()
+	# The per-body map is the only key that carries a pending bit; there is no
+	# run-wide twin beside it.
+	var pending_keys := snapshot.keys().filter(
+		func(key: Variant) -> bool: return String(key).begins_with("origin_pend")
+	)
+	assert_array(pending_keys).is_equal(["origin_pending_players"])
 	var entries: Dictionary = snapshot["origin_pending_players"]
 	assert_bool(bool(entries.get(_player.actor_id, false))).is_true()
 
