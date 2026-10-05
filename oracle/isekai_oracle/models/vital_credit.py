@@ -10,7 +10,7 @@ a contract the game validates against.
 ``verb_proficiency``'s reason: players and NPCs share one namespace and neither
 has a row to reference. Crediting is symmetric across actor kinds (D-MANA), so
 a hostile earns these rows exactly as a player does; how long an ephemeral
-hostile's rows are kept is a retention question, filed as #210.
+hostile's rows are kept is ``services/retention_service.py``'s rule (#210).
 """
 
 from __future__ import annotations

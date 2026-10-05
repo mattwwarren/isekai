@@ -46,7 +46,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF
-- `services/` — membership, motif tracker, organization, user, credit, link services
+- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -115,6 +115,29 @@ Use SQLAlchemy's `values_callable` with `member.value` when defining an enum
 column, and keep hand-written migrations on the same lowercase values. The
 Alembic autogenerator compares the resulting `VARCHAR` shape but does not catch
 this value-level mismatch.
+
+## Management commands
+
+`uv run python -m isekai_oracle.services.retention_cli prune --older-than 30`
+reports, and deletes nothing, the `vital_credit` and `actor_progress` rows of
+`enemy:` and `npc:` actors untouched for N days (default 30, tunable); an actor
+counts as untouched only when its `vital_credit`, `actor_progress`,
+`verb_proficiency` and `actor_event_window` rows are all older than N days
+(liveness is judged across those four tables; only the first two are ever
+deleted). The dry run prints every stale actor id (first 200, `--list-all` for
+the rest) with its newest timestamp and the table it came from; add `--apply`
+to delete, and keep that output (use `--list-all` with `--apply`): it is the
+record of whose rows were deleted. Run the dry run first, and do not run
+`--apply` within N days of deploying #210: rows written before it carry an
+insert-time idle signal in `vital_credit` and `verb_proficiency` (their
+`updated_at` only advances from that deploy onward). Run `--apply` with no live
+game session: an ingest racing the prune can hit `NoResultFound` in
+`lock_or_create_rows` (`db/locking.py:51-56`) and be retried by the link's
+at-least-once replay (the cost is a retried batch, not data loss). `player:`
+rows and ids of any other shape (including `actor:<instance_id>`) are never
+deleted. A5 (#191), A6 (#193) and RFC 0010 must not regress this rule: a new
+per-actor table or id shape needs its own clause here, and a delete is always
+by positive id-prefix membership plus idleness, never by exclusion.
 
 ## Local dev note
 
