@@ -13,8 +13,6 @@ extends GdUnitTestSuite
 ## cases back-date the wall-clock stamps `RunLevelUp` writes rather than moving
 ## the timeline clock.
 
-const ORACLE_URL := "http://oracle.invalid:8000"
-const WORLD := "world-1"
 const TICK := 1.0 / 60.0
 const LISTENING_PHRASE := "oracle is naming what you have been doing"
 
@@ -46,14 +44,14 @@ func after_test() -> void:
 
 
 func test_prefetch_fires_at_75_percent_xp() -> void:
-	_connect()
-	var player := _add_player("player:prefetch")
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:prefetch")
 
 	_arena.run_state.add_experience(50)
 	OracleLink.poll(TICK)
 
 	(
-		assert_array(_sent_of_type("offer_request"))
+		assert_array(TestSupport.sent_of_type(_peer, "offer_request"))
 		. override_failure_message("half a level is not close enough to spend a request on")
 		. is_empty()
 	)
@@ -61,7 +59,7 @@ func test_prefetch_fires_at_75_percent_xp() -> void:
 	_arena.run_state.add_experience(25)
 	OracleLink.poll(TICK)
 
-	var requests := _sent_of_type("offer_request")
+	var requests := TestSupport.sent_of_type(_peer, "offer_request")
 	assert_array(requests).has_size(1)
 	var payload: Dictionary = requests[0]["payload"]
 	assert_str(String(payload["actor"])).is_equal(player.actor_id)
@@ -74,10 +72,10 @@ func test_prefetch_fires_at_75_percent_xp() -> void:
 
 
 func test_offer_present_at_level_up_shows_candidates() -> void:
-	_connect()
-	var player := _add_player("player:candidates")
-	_open_level_up(player)
-	var offer_id := _live_offer_id(player.actor_id)
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:candidates")
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var simple := TestSupport.make_skill({"id": "skill:simple", "name": "Tide Step"})
 	var chained := (
 		TestSupport
@@ -90,7 +88,7 @@ func test_offer_present_at_level_up_shows_candidates() -> void:
 		)
 	)
 
-	_deliver_offer({"offer_id": offer_id, "candidates": [simple, chained]})
+	TestSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [simple, chained]})
 
 	(
 		assert_bool(OracleLink._offer_actors.has(offer_id))
@@ -114,10 +112,10 @@ func test_offer_present_at_level_up_shows_candidates() -> void:
 
 
 func test_offer_absent_shows_listening_then_falls_back_after_deadline() -> void:
-	_connect()
-	var player := _add_player("player:listening")
-	_open_level_up(player)
-	var offer_id := _live_offer_id(player.actor_id)
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:listening")
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var screen := _screen(player)
 
 	assert_bool(screen.is_open()).is_true()
@@ -133,20 +131,20 @@ func test_offer_absent_shows_listening_then_falls_back_after_deadline() -> void:
 
 	assert_array(screen._buttons.keys()).contains(_canned_ids())
 	(
-		assert_str(_live_offer_id(player.actor_id))
+		assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id))
 		. override_failure_message("A4: a listening deadline must not release the offer slot")
 		. is_equal(offer_id)
 	)
 
 
 func test_offer_exhausted_falls_back_immediately() -> void:
-	_connect()
-	var player := _add_player("player:exhausted")
-	_open_level_up(player)
-	var offer_id := _live_offer_id(player.actor_id)
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:exhausted")
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var canned_ids := _canned_ids()
 
-	_deliver_offer({"offer_id": offer_id, "candidates": [], "exhausted": true})
+	TestSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [], "exhausted": true})
 
 	var screen := _screen(player)
 	(
@@ -155,27 +153,27 @@ func test_offer_exhausted_falls_back_immediately() -> void:
 		. contains(canned_ids)
 	)
 	(
-		assert_str(_live_offer_id(player.actor_id))
+		assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id))
 		. override_failure_message("nothing was invented, so nothing is worth holding the slot for")
 		. is_empty()
 	)
 
 
 func test_choice_sends_offer_choice_and_closes_on_grant() -> void:
-	_connect()
-	var player := _add_player("player:pick")
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:pick")
 	player.hp = 1.0
 	player.mana_component.current = 0.0
-	_open_level_up(player)
-	var offer_id := _live_offer_id(player.actor_id)
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var candidate := TestSupport.make_skill({"id": "skill:taken"})
-	_deliver_offer({"offer_id": offer_id, "candidates": [candidate]})
+	TestSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [candidate]})
 	var screen := _screen(player)
 
 	assert_bool(screen.choose("skill:taken")).is_true()
 	OracleLink.poll(TICK)
 
-	var choices := _sent_of_type("offer_choice")
+	var choices := TestSupport.sent_of_type(_peer, "offer_choice")
 	assert_array(choices).has_size(1)
 	assert_str(String(choices[0]["payload"]["offer_id"])).is_equal(offer_id)
 	assert_str(String(choices[0]["payload"]["skill_id"])).is_equal("skill:taken")
@@ -198,12 +196,12 @@ func test_choice_sends_offer_choice_and_closes_on_grant() -> void:
 
 
 func test_offline_shows_canned_upgrades() -> void:
-	var player := _add_player("player:offline")
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:offline")
 	player.hp = 5.0
 	player.mana_component.current = 0.0
 	var canned_ids := _canned_ids()
 
-	_open_level_up(player)
+	TestSupport.open_level_up_on_link(self, _arena, player)
 
 	assert_bool(OracleLink.is_active()).is_false()
 	var screen := _screen(player)
@@ -226,7 +224,7 @@ func test_offline_shows_canned_upgrades() -> void:
 ## D-WINDOW left Quickstep nothing to widen, so it shortens what dodge and parry
 ## make the body wait instead: one turn off each cooldown per level.
 func test_quickstep_takes_a_turn_off_dodge_and_parry_cooldowns() -> void:
-	var player := _add_player("player:quickstep")
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:quickstep")
 	var params := player.verb_controller.verb_params
 	assert_int(params.dodge.cooldown_turns).is_equal(1)
 	assert_int(params.parry.cooldown_turns).is_equal(1)
@@ -240,7 +238,7 @@ func test_quickstep_takes_a_turn_off_dodge_and_parry_cooldowns() -> void:
 
 ## A cooldown cannot run below zero turns, however many levels are stacked.
 func test_quickstep_floors_the_cooldowns_at_zero() -> void:
-	var player := _add_player("player:quickstep-floor")
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:quickstep-floor")
 	var params := player.verb_controller.verb_params
 
 	_arena.run_state.upgrade_levels["quickstep"] = RunState.MAX_UPGRADE_LEVEL
@@ -251,14 +249,20 @@ func test_quickstep_floors_the_cooldowns_at_zero() -> void:
 
 
 func test_level_up_heals_to_max() -> void:
-	_connect()
-	var player := _add_player("player:heal")
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:heal")
 	player.hp = 5.0
 	player.will = 10.0
 	player.mana_component.current = 0.0
-	_open_level_up(player)
+	TestSupport.open_level_up_on_link(self, _arena, player)
 	var candidate := TestSupport.make_skill({"id": "skill:heal"})
-	_deliver_offer({"offer_id": _live_offer_id(player.actor_id), "candidates": [candidate]})
+	TestSupport.deliver_offer(
+		_peer,
+		{
+			"offer_id": TestSupport.live_offer_id(_arena.run_level_up, player.actor_id),
+			"candidates": [candidate]
+		}
+	)
 
 	_screen(player).choose("skill:heal")
 	SkillLedger.apply_grant(player.actor_id, candidate)
@@ -275,17 +279,19 @@ func test_level_up_heals_to_max() -> void:
 
 
 func test_late_offer_is_cached_and_presented_at_next_level_up() -> void:
-	_connect()
-	var player := _add_player("player:late")
-	_open_level_up(player)
-	var offer_id := _live_offer_id(player.actor_id)
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:late")
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var screen := _screen(player)
 	_back_date_listening(player.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
 	var canned_ids := _canned_ids()
 	assert_array(screen._buttons.keys()).contains(canned_ids)
 
-	_deliver_offer({"offer_id": offer_id, "candidates": [TestSupport.make_skill({"id": "s:late"})]})
+	TestSupport.deliver_offer(
+		_peer, {"offer_id": offer_id, "candidates": [TestSupport.make_skill({"id": "s:late"})]}
+	)
 
 	(
 		assert_array(screen._buttons.keys())
@@ -296,32 +302,32 @@ func test_late_offer_is_cached_and_presented_at_next_level_up() -> void:
 
 	assert_bool(screen.choose(canned_ids[0])).is_true()
 	OracleLink.poll(TICK)
-	var requests_before := _sent_of_type("offer_request").size()
+	var requests_before := TestSupport.sent_of_type(_peer, "offer_request").size()
 
-	_open_level_up(player)
+	TestSupport.open_level_up_on_link(self, _arena, player)
 	OracleLink.poll(TICK)
 
 	assert_array(screen._buttons.keys()).contains(["s:late"])
 	(
-		assert_int(_sent_of_type("offer_request").size())
+		assert_int(TestSupport.sent_of_type(_peer, "offer_request").size())
 		. override_failure_message("a cached answer has already been paid for")
 		. is_equal(requests_before)
 	)
 
 
 func test_offer_abandoned_after_ttl_frees_the_slot() -> void:
-	_connect()
-	var player := _add_player("player:ttl")
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:ttl")
 	_arena.run_state.add_experience(75)
 	OracleLink.poll(TICK)
-	assert_str(_live_offer_id(player.actor_id)).is_not_empty()
+	assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)).is_not_empty()
 
 	var state: Dictionary = _arena.run_level_up._offer_state[player.actor_id]
 	state["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.OFFER_TTL_MS
 	await TestSupport.advance_one_physics_frame(self)
 
 	(
-		assert_str(_live_offer_id(player.actor_id))
+		assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id))
 		. override_failure_message("an answer that never came must not hold the slot forever")
 		. is_empty()
 	)
@@ -329,7 +335,7 @@ func test_offer_abandoned_after_ttl_frees_the_slot() -> void:
 	_arena.run_level_up._maybe_prefetch_offer(player.actor_id, 1)
 	OracleLink.poll(TICK)
 
-	assert_array(_sent_of_type("offer_request")).has_size(2)
+	assert_array(TestSupport.sent_of_type(_peer, "offer_request")).has_size(2)
 
 
 func test_two_players_level_up_independently_with_own_offers() -> void:
@@ -348,7 +354,7 @@ func test_two_players_level_up_independently_with_own_offers() -> void:
 	if host == null or guest == null:
 		net.teardown()
 		return
-	_connect()
+	TestSupport.connect_oracle_link()
 	net.server_arena.run_state.start_run(4242)
 	var run_level_up: RunLevelUp = net.server_arena.run_level_up
 
@@ -356,7 +362,7 @@ func test_two_players_level_up_independently_with_own_offers() -> void:
 	OracleLink.poll(TICK)
 
 	var requested_actors: Array = []
-	for frame: Dictionary in _sent_of_type("offer_request"):
+	for frame: Dictionary in TestSupport.sent_of_type(_peer, "offer_request"):
 		requested_actors.append(String(frame["payload"]["actor"]))
 	(
 		assert_array(requested_actors)
@@ -366,17 +372,21 @@ func test_two_players_level_up_independently_with_own_offers() -> void:
 
 	net.server_arena.run_state.pending_level_ups = 1
 	run_level_up._present_level_up_screens()
-	var guest_offer_id := _live_offer_id_on(run_level_up, guest.actor_id)
-	var host_offer_id := _live_offer_id_on(run_level_up, host.actor_id)
+	var guest_offer_id := TestSupport.live_offer_id(run_level_up, guest.actor_id)
+	var host_offer_id := TestSupport.live_offer_id(run_level_up, host.actor_id)
 	assert_str(guest_offer_id).is_not_empty()
 	assert_str(host_offer_id).is_not_empty()
 	assert_str(guest_offer_id).is_not_equal(host_offer_id)
 
-	_deliver_offer(
-		{
-			"offer_id": guest_offer_id,
-			"candidates": [TestSupport.make_skill({"id": "skill:guest-only"})],
-		}
+	(
+		TestSupport
+		. deliver_offer(
+			_peer,
+			{
+				"offer_id": guest_offer_id,
+				"candidates": [TestSupport.make_skill({"id": "skill:guest-only"})],
+			}
+		)
 	)
 	var guest_screen := (client_body as PlayerActor)._level_up_screen()
 	await net.pump_until(func() -> bool: return guest_screen._buttons.has("skill:guest-only"))
@@ -389,7 +399,7 @@ func test_two_players_level_up_independently_with_own_offers() -> void:
 		. is_false()
 	)
 	(
-		assert_str(_live_offer_id_on(run_level_up, host.actor_id))
+		assert_str(TestSupport.live_offer_id(run_level_up, host.actor_id))
 		. override_failure_message("resolving one actor's offer must not touch the other's slot")
 		. is_equal(host_offer_id)
 	)
@@ -398,13 +408,19 @@ func test_two_players_level_up_independently_with_own_offers() -> void:
 
 
 func test_offer_grant_timeout_falls_back_to_canned() -> void:
-	_connect()
-	var player := _add_player("player:grant-timeout")
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:grant-timeout")
 	player.hp = 5.0
 	player.mana_component.current = 0.0
-	_open_level_up(player)
+	TestSupport.open_level_up_on_link(self, _arena, player)
 	var candidate := TestSupport.make_skill({"id": "skill:never-granted"})
-	_deliver_offer({"offer_id": _live_offer_id(player.actor_id), "candidates": [candidate]})
+	TestSupport.deliver_offer(
+		_peer,
+		{
+			"offer_id": TestSupport.live_offer_id(_arena.run_level_up, player.actor_id),
+			"candidates": [candidate]
+		}
+	)
 	var screen := _screen(player)
 	assert_bool(screen.choose("skill:never-granted")).is_true()
 
@@ -446,12 +462,12 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 ## (A4) that legitimately fired into the freed slot has to survive it, and
 ## `OracleLink` must not lose that prefetch's own bookkeeping either.
 func test_offer_grant_timeout_preserves_unrelated_prefetch() -> void:
-	_connect()
-	var player := _add_player("player:grant-timeout-prefetch")
-	_open_level_up(player)
-	var offer_id := _live_offer_id(player.actor_id)
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:grant-timeout-prefetch")
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var candidate := TestSupport.make_skill({"id": "skill:never-granted"})
-	_deliver_offer({"offer_id": offer_id, "candidates": [candidate]})
+	TestSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [candidate]})
 	var screen := _screen(player)
 	assert_bool(screen.choose("skill:never-granted")).is_true()
 
@@ -493,13 +509,19 @@ func test_offer_grant_timeout_preserves_unrelated_prefetch() -> void:
 ## completion path a timely grant takes, so `run_state` never drifts from what
 ## the ledger actually holds (#142 cycle 5).
 func test_late_grant_after_timeout_is_reconciled() -> void:
-	_connect()
-	var player := _add_player("player:late-grant")
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:late-grant")
 	player.hp = 5.0
 	player.mana_component.current = 0.0
-	_open_level_up(player)
+	TestSupport.open_level_up_on_link(self, _arena, player)
 	var candidate := TestSupport.make_skill({"id": "skill:late-grant"})
-	_deliver_offer({"offer_id": _live_offer_id(player.actor_id), "candidates": [candidate]})
+	TestSupport.deliver_offer(
+		_peer,
+		{
+			"offer_id": TestSupport.live_offer_id(_arena.run_level_up, player.actor_id),
+			"candidates": [candidate]
+		}
+	)
 	var screen := _screen(player)
 	assert_bool(screen.choose("skill:late-grant")).is_true()
 
@@ -541,56 +563,8 @@ func test_late_grant_after_timeout_is_reconciled() -> void:
 	)
 
 
-func _connect() -> void:
-	OracleLink.configure(ORACLE_URL, WORLD, "")
-	OracleLink.poll(TICK)
-
-
-func _add_player(actor_id: String) -> PlayerActor:
-	var player: PlayerActor = auto_free(TestSupport.make_player(actor_id))
-	_arena.actors.add_child(player, true)
-	return player
-
-
-## One pending level-up, presented — the same two steps `_record_hostile_defeat`
-## performs once XP has crossed a threshold.
-func _open_level_up(player: PlayerActor) -> void:
-	_arena.run_state.pending_level_ups = 1
-	_arena.run_level_up._present_level_up_screens()
-	OracleLink.poll(TICK)
-	assert_bool(_screen(player) != null).is_true()
-
-
 func _screen(player: PlayerActor) -> LevelUpScreen:
 	return player._level_up_screen()
-
-
-func _deliver_offer(overrides: Dictionary) -> void:
-	_peer.deliver(
-		{
-			"type": "offer",
-			"seq": _peer.sent.size() + 1,
-			"payload": TestSupport.make_offer_frame(overrides)
-		}
-	)
-	OracleLink.poll(TICK)
-
-
-func _sent_of_type(type_name: String) -> Array:
-	var frames: Array = []
-	for frame: Dictionary in _peer.sent:
-		if String(frame["type"]) == type_name:
-			frames.append(frame)
-	return frames
-
-
-func _live_offer_id(actor_id: String) -> String:
-	return _live_offer_id_on(_arena.run_level_up, actor_id)
-
-
-func _live_offer_id_on(run_level_up: RunLevelUp, actor_id: String) -> String:
-	var state: Dictionary = run_level_up._offer_state.get(actor_id, {})
-	return String(state.get("offer_id", ""))
 
 
 func _back_date_listening(actor_id: String) -> void:
