@@ -4,10 +4,11 @@ Ship the current branch as a PR. Invoked by `/prep-pr` Step 8, or directly.
 
 This repo is monorepo-lite: `oracle/` (FastAPI, uv), `game/` (Godot 4.7),
 `contract/` (JSON Schema + fixtures), `viewer/` (not started). The merge
-gate's authority (Step 4) is `scripts/ci-local.sh`, which runs four jobs —
+gate (Step 4) is the PR's GitHub Actions checks, per `CLAUDE.md`'s "Merge
+gate" section. `scripts/ci-local.sh` reproduces four of those jobs locally —
 `oracle`, `viewer`, `scripts`, `game` — kept in step-label parity with
 `.github/workflows/ci.yml` by `scripts/lib/ci_step_parity.py`. A PR that
-touches only `docs/` still gets a clean run, since none of those jobs
+touches only `docs/` still gets green checks, since none of those jobs
 exercise doc content, so a green run is not evidence that doc changes
 themselves were reviewed for accuracy.
 
