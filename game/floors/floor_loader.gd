@@ -37,6 +37,18 @@ const LOCAL_GENERATED_FLOOR_MAX := 9999
 const ORACLE_LOAD_RETRY_COUNT := 5
 const ORACLE_LOAD_RETRY_DELAY_S := 1.0
 
+## The longest one oracle request may wait for an answer (D-AUTH, D-JOIN). The
+## floor route is a database read, so five seconds matches the oracle's own
+## outbound `http_client` bound. A timed-out request completes with
+## `RESULT_TIMEOUT` and takes the retry path above, so the stated maximum wait
+## for a floor is 5 attempts x 5 s + 4 gaps x 1 s = about 29 s, after which the
+## arena shows its `FloorError` label. Tuning, not contract.
+## wall-clock: round-trip (D-AUTH)
+const ORACLE_LOAD_TIMEOUT_S := 5.0
+
+## Applied to every request this node makes. Public only so a test can shorten it.
+var request_timeout_s := ORACLE_LOAD_TIMEOUT_S
+
 var _oracle_base_url := ""
 var _world_id := ""
 var _oracle_token := ""
@@ -110,6 +122,8 @@ func _request_floor(floor: int) -> void:
 	if floor != _pending_floor:
 		return
 	_load_attempt += 1
+	# wall-clock: round-trip (D-AUTH)
+	_http.timeout = request_timeout_s
 	var error := _http.request(
 		floor_url(_oracle_base_url, _world_id, floor), OracleHttp.build_headers(_oracle_token)
 	)
@@ -139,6 +153,7 @@ func load_refresh(floor: int) -> void:
 	elif _pending_refresh_floor >= 0:
 		_refresh_http.cancel_request()
 	_pending_refresh_floor = floor
+	_refresh_http.timeout = request_timeout_s
 	var error := _refresh_http.request(
 		floor_url(_oracle_base_url, _world_id, floor), OracleHttp.build_headers(_oracle_token)
 	)
@@ -177,6 +192,7 @@ func notify_entered(floor: int) -> void:
 		return
 	var entered := HTTPRequest.new()
 	entered.name = "EnteredRequest"
+	entered.timeout = request_timeout_s
 	add_child(entered)
 	entered.request_completed.connect(
 		func(_result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
@@ -220,6 +236,16 @@ func _on_request_completed(
 ) -> void:
 	_in_flight = false
 	var floor := _pending_floor
+	if result == HTTPRequest.RESULT_TIMEOUT:
+		_retry_or_fail(
+			floor,
+			(
+				"the oracle did not answer for floor %d within %d seconds"
+				% [floor, int(request_timeout_s)]
+			),
+			true
+		)
+		return
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_retry_or_fail(floor, "oracle unreachable for floor %d (%d)" % [floor, result], true)
 		return

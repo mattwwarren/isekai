@@ -362,40 +362,17 @@ func test_a_call_out_left_open_does_not_carry_into_the_next_downing() -> void:
 ## from the network rather than from a locally-assumed peer id.
 func test_two_players_across_a_real_loopback_agree_on_the_order_and_its_effects() -> void:
 	var net := TestSupport.NetLoopback.new(get_tree())
-	var spawned := await net.spawn_client_owned_player()
-	var client_remote := spawned as PlayerActor
-	assert_object(client_remote).is_not_null()
-	if client_remote == null:
-		net.teardown()
-		return
-	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
-	var server_host := net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
-	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(1) != null)
-	var client_host := net.client_arena.actor_for_peer(1)
-	assert_object(server_remote).is_not_null()
-	assert_object(client_host).is_not_null()
-	if server_remote == null or client_host == null:
-		net.teardown()
-		return
-
-	var turns := net.server_arena.turn_controller
-	turns.enabled = true
-	net.server_arena.run_state.embers = 0
-	server_host.global_position = Vector2.ZERO
 	# The remote body's position is its own client's to predict (D-AUTH).
-	client_remote.position = _REMOTE_AT
-	await net.pump_until(
-		func() -> bool:
-			return server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
-	)
-	for at: Vector2 in [Vector2.ZERO, _REMOTE_AT]:
-		var enemy := TestSupport.add_enemy_to_arena(
-			net.server_arena, "enemy:at-%d" % int(at.x), at + _ENEMY_OFFSET
-		)
-		enemy.set_physics_process(false)
-
-	turns._begin_or_join_battle(server_host)
-	turns._begin_or_join_battle(server_remote)
+	var fight := await net.spawn_two_body_fight()
+	assert_bool(fight.is_empty()).is_false()
+	if fight.is_empty():
+		net.teardown()
+		return
+	var client_remote: PlayerActor = fight["client_remote"]
+	var server_remote: PlayerActor = fight["server_remote"]
+	var server_host: PlayerActor = fight["server_host"]
+	var client_host := net.client_arena.actor_for_peer(1)
+	var turns := net.server_arena.turn_controller
 	assert_bool(turns.is_player_turn(server_host)).is_true()
 	assert_bool(turns.is_player_turn(server_remote)).is_false()
 	assert_int(turns.turn_index).is_equal(1)
@@ -614,40 +591,15 @@ func test_a_disconnecting_player_is_removed_from_the_queue_and_the_battle_contin
 ## queue the host is still in.
 func test_two_players_disconnect_across_a_real_loopback_removes_only_the_leaving_player() -> void:
 	var net := TestSupport.NetLoopback.new(get_tree())
-	var spawned := await net.spawn_client_owned_player()
-	var client_remote := spawned as PlayerActor
-	assert_object(client_remote).is_not_null()
-	if client_remote == null:
+	var fight := await net.spawn_two_body_fight()
+	assert_bool(fight.is_empty()).is_false()
+	if fight.is_empty():
 		net.teardown()
 		return
-	var server_remote := net.server_arena.actor_for_peer(client_remote.owner_peer_id)
-	var server_host := net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
-	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(1) != null)
-	var client_host := net.client_arena.actor_for_peer(1)
-	assert_object(server_remote).is_not_null()
-	assert_object(client_host).is_not_null()
-	if server_remote == null or client_host == null:
-		net.teardown()
-		return
-
+	var client_remote: PlayerActor = fight["client_remote"]
+	var server_remote: PlayerActor = fight["server_remote"]
+	var server_host: PlayerActor = fight["server_host"]
 	var turns := net.server_arena.turn_controller
-	turns.enabled = true
-	net.server_arena.run_state.embers = 0
-	server_host.global_position = Vector2.ZERO
-	# The remote body's position is its own client's to predict (D-AUTH).
-	client_remote.position = _REMOTE_AT
-	await net.pump_until(
-		func() -> bool:
-			return server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
-	)
-	for at: Vector2 in [Vector2.ZERO, _REMOTE_AT]:
-		var enemy := TestSupport.add_enemy_to_arena(
-			net.server_arena, "enemy:at-%d" % int(at.x), at + _ENEMY_OFFSET
-		)
-		enemy.set_physics_process(false)
-
-	turns._begin_or_join_battle(server_host)
-	turns._begin_or_join_battle(server_remote)
 	assert_bool(turns.is_player_turn(server_host)).is_true()
 	assert_bool(turns.is_player_turn(server_remote)).is_false()
 	assert_int(turns.turn_index).is_equal(1)
