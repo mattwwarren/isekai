@@ -738,3 +738,110 @@ func test_struggle_attempts_are_deterministic_per_seed() -> void:
 	var second := _struggle_attempts_for_two_downings(20261004)
 
 	assert_array(first).is_equal(second)
+
+
+## #337: `--bot-meditate-floor=N` names the floor whose meditation the capture
+## waits for. Pure, so it is checked without `OS.get_cmdline_user_args()`; anything
+## that is not a non-negative integer leaves the capture's tail alone.
+func test_meditate_floor_argument_parses_the_floor_and_ignores_other_arguments() -> void:
+	assert_int(PLAY_DRIVER_SCRIPT.meditate_floor_from_argument("--bot-meditate-floor=2")).is_equal(
+		2
+	)
+	assert_int(PLAY_DRIVER_SCRIPT.meditate_floor_from_argument("--run-floors=2")).is_equal(-1)
+	(
+		assert_int(PLAY_DRIVER_SCRIPT.meditate_floor_from_argument("--bot-meditate-floor=abc"))
+		. is_equal(-1)
+	)
+	assert_int(PLAY_DRIVER_SCRIPT.meditate_floor_from_argument("--bot-meditate-floor=")).is_equal(
+		-1
+	)
+	assert_int(PLAY_DRIVER_SCRIPT.meditate_floor_from_argument("--bot-meditate-floor=-3")).is_equal(
+		-1
+	)
+	assert_int(PLAY_DRIVER_SCRIPT.meditate_floor_from_argument("")).is_equal(-1)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	assert_int(driver._meditate_floor).is_equal(-1)
+
+
+## #337: a capture that waits on a meditation but never sees one falls back to the
+## bot's own frame budget (D-AUTH), so the driver never truncates the walk mid-way.
+func test_report_frame_waits_out_the_bots_budget_when_no_meditation_is_observed() -> void:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	driver._meditate_floor = 0
+
+	assert_int(driver._report_frame()).is_equal(PLAY_DRIVER_SCRIPT._MEDITATE_MAX_WAIT_FRAMES)
+	assert_int(PLAY_DRIVER_SCRIPT._MEDITATE_MAX_WAIT_FRAMES).is_equal(FullRunBot.DEFAULT_FRAMES)
+
+
+## #337: once the meditation is observed the capture follows it with the same tail
+## a death resolution gets, and the meditate branch outranks the death one: the
+## death's own resolution lands long before the bot reaches the checkpoint.
+func test_report_frame_follows_the_observed_meditation_and_outranks_the_death_branch() -> void:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	driver._meditate_floor = 0
+	driver._death_frame = 5
+	driver._death_resolved_at_frame = 40
+
+	assert_int(driver._report_frame()).is_equal(PLAY_DRIVER_SCRIPT._MEDITATE_MAX_WAIT_FRAMES)
+
+	driver._meditated_at_frame = 900
+
+	assert_int(driver._report_frame()).is_equal(900 + PLAY_DRIVER_SCRIPT._DEATH_TAIL_MARGIN_FRAMES)
+
+
+## #337: only the floor the capture named latches it, and only once.
+func test_the_meditation_latch_takes_only_the_named_floor_once() -> void:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	driver._meditate_floor = 1
+	driver._frame = 10
+
+	driver._on_meditate_submitted({"actor": "player:1", "floor": 0})
+
+	assert_int(driver._meditated_at_frame).is_equal(-1)
+
+	driver._on_meditate_submitted({"actor": "player:1", "floor": 1})
+	driver._frame = 99
+	driver._on_meditate_submitted({"actor": "player:1", "floor": 1})
+
+	assert_int(driver._meditated_at_frame).is_equal(10)
+
+
+## #337 regression: with the flag unset the death, kill and fixed-frame results are
+## exactly what they were.
+func test_report_frame_is_unchanged_when_no_meditation_is_awaited() -> void:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+
+	assert_int(driver._report_frame()).is_equal(PLAY_DRIVER_SCRIPT._REPORT_FRAME)
+
+	driver._kill_enemy_frame = 50
+
+	assert_int(driver._report_frame()).is_equal(50 + PLAY_DRIVER_SCRIPT._KILL_TAIL_FRAMES)
+
+	driver._death_frame = 5
+
+	assert_int(driver._report_frame()).is_equal(
+		(
+			5
+			+ PLAY_DRIVER_SCRIPT._DOWNED_OPTION_SCHEDULE_SPAN_FRAMES
+			+ PLAY_DRIVER_SCRIPT._DEATH_RESOLUTION_MAX_WAIT_FRAMES
+		)
+	)
+
+	driver._death_resolved_at_frame = 40
+
+	assert_int(driver._report_frame()).is_equal(40 + PLAY_DRIVER_SCRIPT._DEATH_TAIL_MARGIN_FRAMES)
+
+
+## #337: a mis-flagged capture must not sit out the bot's whole 18000-frame budget
+## waiting on a bot that is not there, so only a full-run bot's launch keeps the
+## flag. Every other bot name, and none, drops it.
+func test_the_meditate_flag_is_kept_only_for_a_bot_that_walks_to_the_checkpoint() -> void:
+	for kept_name: String in [GameBootstrap.FULL_RUN_BOT, GameBootstrap.STRONGARM_BOT]:
+		assert_int(PLAY_DRIVER_SCRIPT.meditate_floor_for_bot(2, kept_name)).is_equal(2)
+
+	for dropped_name: String in ["", GameBootstrap.DODGE_BOT, "nonsense"]:
+		assert_int(PLAY_DRIVER_SCRIPT.meditate_floor_for_bot(2, dropped_name)).is_equal(-1)
+
+	assert_int(PLAY_DRIVER_SCRIPT.meditate_floor_for_bot(-1, GameBootstrap.FULL_RUN_BOT)).is_equal(
+		-1
+	)
