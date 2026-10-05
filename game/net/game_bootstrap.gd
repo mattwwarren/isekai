@@ -30,6 +30,17 @@ const DEFAULT_CONNECT_HOST_SETTING := "isekai/default_connect_host"
 const DEFAULT_CONNECT_PORT_SETTING := "isekai/default_connect_port"
 const CLIENT_CONNECT_TIMEOUT_S := 8.0
 const CLIENT_SPAWN_TIMEOUT_S := 8.0
+## The most a connected client waits for the host to spawn its player (D-AUTH,
+## D-JOIN); `CLIENT_SPAWN_TIMEOUT_S` above is only where the notice appears. The
+## fallback is to drop the connection and reconnect through
+## `_schedule_client_reconnect`: a fresh connect arrives on a new peer id and so
+## fires the host's `_on_peer_connected`, which spawns the body again. This is
+## shorter than the 29 s worst-case host floor load
+## (`FloorLoader.ORACLE_LOAD_TIMEOUT_S`), so a client may drop and reconnect once
+## or twice while the host is still retrying that load; harmless, the client has
+## no body yet. Tuning, not contract.
+## wall-clock: round-trip (D-AUTH)
+const CLIENT_SPAWN_GIVE_UP_S := 20.0
 ## ENet already retransmits reliable packets. These bounds keep a temporary
 ## Wi-Fi gap from looking like a dead host while still eventually surfacing a
 ## real outage to the player.
@@ -388,6 +399,12 @@ func _service_client_progress(delta: float) -> void:
 		return
 	_client_elapsed_s += maxf(0.0, delta)
 	if _client_connected:
+		# wall-clock: round-trip (D-AUTH)
+		if _client_elapsed_s >= CLIENT_SPAWN_GIVE_UP_S:
+			_schedule_client_reconnect(
+				"The host did not spawn your player.\nDropping the connection to try again."
+			)
+			return
 		if _client_elapsed_s >= CLIENT_SPAWN_TIMEOUT_S and not _client_timeout_shown:
 			_client_timeout_shown = true
 			_show_client_status(
@@ -419,6 +436,16 @@ func _start_server(port: int) -> void:
 	if error != OK:
 		listen_error = error
 		push_error("net: cannot listen on %d (%d)" % [port, error])
+		# A player who launched the game by double-click has no log to read.
+		_show_client_status(
+			(
+				(
+					"Cannot host on port %d (%s).\n"
+					+ "Another game may already be using it. Close it, or start with --port=<number>."
+				)
+				% [port, error_string(error)]
+			)
+		)
 		return
 	listen_port = peer.host.get_local_port()
 	multiplayer.multiplayer_peer = peer
