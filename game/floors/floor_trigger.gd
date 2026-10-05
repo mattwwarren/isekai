@@ -4,6 +4,10 @@ extends Area2D
 const STAIR_MARKER_WIDTH := 96.0
 const STAIR_MARKER_HEIGHT := 64.0
 const STAIR_STEP_COUNT := 5
+const STAIR_MARKER_NAME := "StairMarker"
+const PLATE_NAME := "Plate"
+const TITLE_NAME := "Title"
+const SUBTITLE_NAME := "Subtitle"
 
 ## The scaffolding `Checkpoint` and `Stairs` share: one tile of trigger, built in
 ## code, and a body-entered hop onto the next frame. Neither is authored as a
@@ -42,7 +46,7 @@ func _ready() -> void:
 func _build_stair_marker(
 	title: String, subtitle: String, accent: Color, narrows_downward: bool
 ) -> void:
-	_build_marker_backplate("StairMarker", accent)
+	_build_marker_backplate(STAIR_MARKER_NAME, accent)
 
 	for index in STAIR_STEP_COUNT:
 		var progress := float(index) / float(STAIR_STEP_COUNT - 1)
@@ -72,7 +76,7 @@ func _build_marker_backplate(frame_name: String, accent: Color) -> void:
 	add_child(frame)
 
 	var plate := ColorRect.new()
-	plate.name = "Plate"
+	plate.name = PLATE_NAME
 	plate.position = Vector2(-STAIR_MARKER_WIDTH * 0.5, -STAIR_MARKER_HEIGHT * 0.5)
 	plate.size = Vector2(STAIR_MARKER_WIDTH, STAIR_MARKER_HEIGHT)
 	plate.color = Color(0.035, 0.045, 0.07, 0.97)
@@ -84,7 +88,7 @@ func _build_marker_backplate(frame_name: String, accent: Color) -> void:
 ## subtitle hanging below it. Added last so the copy paints over the glyph.
 func _build_marker_labels(title: String, subtitle: String, accent: Color) -> void:
 	var title_label := Label.new()
-	title_label.name = "Title"
+	title_label.name = TITLE_NAME
 	title_label.position = Vector2(-110.0, -57.0)
 	title_label.size = Vector2(220.0, 20.0)
 	title_label.text = title
@@ -95,7 +99,7 @@ func _build_marker_labels(title: String, subtitle: String, accent: Color) -> voi
 	add_child(title_label)
 
 	var subtitle_label := Label.new()
-	subtitle_label.name = "Subtitle"
+	subtitle_label.name = SUBTITLE_NAME
 	subtitle_label.position = Vector2(-130.0, 34.0)
 	subtitle_label.size = Vector2(260.0, 18.0)
 	subtitle_label.text = subtitle

@@ -34,8 +34,8 @@ func test_the_checkpoint_has_a_marker_after_the_floor_loads() -> void:
 	if checkpoint == null:
 		return
 	_assert_has_marker(checkpoint)
-	var title := checkpoint.get_node_or_null("Title") as Label
-	var subtitle := checkpoint.get_node_or_null("Subtitle") as Label
+	var title := checkpoint.get_node_or_null(FloorTrigger.TITLE_NAME) as Label
+	var subtitle := checkpoint.get_node_or_null(FloorTrigger.SUBTITLE_NAME) as Label
 	assert_object(title).is_not_null()
 	assert_object(subtitle).is_not_null()
 	if title == null or subtitle == null:
@@ -45,7 +45,7 @@ func test_the_checkpoint_has_a_marker_after_the_floor_loads() -> void:
 	assert_str(subtitle.text).is_equal(Checkpoint.SUBTITLE_TEXT)
 	assert_str(subtitle.text).is_equal("MEDITATE HERE")
 	(
-		assert_object(checkpoint.get_node_or_null("StairMarker"))
+		assert_object(checkpoint.get_node_or_null(FloorTrigger.STAIR_MARKER_NAME))
 		. override_failure_message("the checkpoint was drawn as stairs")
 		. is_null()
 	)
@@ -67,8 +67,8 @@ func test_the_checkpoint_accent_differs_from_both_stairs_accents() -> void:
 	assert_object(frame).is_not_null()
 	if frame == null:
 		return
-	var down_color := (stairs.get_node("StairMarker") as ColorRect).color
-	var up_color := (stairs_up.get_node("StairMarker") as ColorRect).color
+	var down_color := (stairs.get_node(FloorTrigger.STAIR_MARKER_NAME) as ColorRect).color
+	var up_color := (stairs_up.get_node(FloorTrigger.STAIR_MARKER_NAME) as ColorRect).color
 	(
 		assert_bool(frame.color.is_equal_approx(down_color))
 		. override_failure_message("the checkpoint shares the stairs-down accent")
@@ -146,18 +146,31 @@ func test_the_stairs_marker_is_unchanged_by_the_scaffold_split() -> void:
 	if stairs == null:
 		return
 	var expected: Array[String] = [
-		"StairMarker", "Plate", "Step0", "Step1", "Step2", "Step3", "Step4", "Title", "Subtitle"
+		FloorTrigger.STAIR_MARKER_NAME,
+		FloorTrigger.PLATE_NAME,
+		"Step0",
+		"Step1",
+		"Step2",
+		"Step3",
+		"Step4",
+		FloorTrigger.TITLE_NAME,
+		FloorTrigger.SUBTITLE_NAME
 	]
 	var drawn: Array[String] = []
 	for child in stairs.get_children():
 		if child is Control:
 			drawn.append(String(child.name))
 	assert_array(drawn).is_equal(expected)
-	assert_str((stairs.get_node("Title") as Label).text).is_equal("STAIRS DOWN")
+	assert_str((stairs.get_node(FloorTrigger.TITLE_NAME) as Label).text).is_equal("STAIRS DOWN")
 
 
 func _assert_has_marker(checkpoint: Checkpoint) -> void:
-	var names: Array[String] = [Checkpoint.MARKER_NAME, "Plate", "Title", "Subtitle"]
+	var names: Array[String] = [
+		Checkpoint.MARKER_NAME,
+		FloorTrigger.PLATE_NAME,
+		FloorTrigger.TITLE_NAME,
+		FloorTrigger.SUBTITLE_NAME
+	]
 	names.append_array(GLYPH_NAMES)
 	for node_name in names:
 		(

@@ -222,14 +222,20 @@ func test_floor_clear_state_reaches_a_remote_stairs_marker() -> void:
 	await _net.pump_until(
 		func() -> bool:
 			var stairs := _net.client_arena.find_child("Stairs", true, false) as Stairs
-			var subtitle := stairs.get_node_or_null("Subtitle") as Label if stairs != null else null
+			var subtitle := (
+				stairs.get_node_or_null(FloorTrigger.SUBTITLE_NAME) as Label
+				if stairs != null
+				else null
+			)
 			return subtitle != null and subtitle.text == "STEP HERE TO DESCEND"
 	)
 	var client_stairs := _net.client_arena.find_child("Stairs", true, false) as Stairs
 	assert_object(client_stairs).is_not_null()
 	if client_stairs == null:
 		return
-	assert_str((client_stairs.get_node("Subtitle") as Label).text).is_equal("STEP HERE TO DESCEND")
+	assert_str((client_stairs.get_node(FloorTrigger.SUBTITLE_NAME) as Label).text).is_equal(
+		"STEP HERE TO DESCEND"
+	)
 
 
 ## The checkpoint marker is built in `_ready`, and a client builds the same
@@ -251,7 +257,7 @@ func test_a_remote_peer_builds_the_checkpoint_marker() -> void:
 	if client_checkpoint == null:
 		return
 	assert_object(client_checkpoint.get_node_or_null(Checkpoint.MARKER_NAME)).is_not_null()
-	var title := client_checkpoint.get_node_or_null("Title") as Label
+	var title := client_checkpoint.get_node_or_null(FloorTrigger.TITLE_NAME) as Label
 	assert_object(title).is_not_null()
 	if title == null:
 		return
