@@ -37,6 +37,12 @@ const CLOCK_SETTLE_FRAMES_IN_STEP := 2
 ## A banked stall is paid out within two or three frames; sixty is most of a
 ## second of headless frames, far past any bank seen under the full suite.
 const CLOCK_SETTLE_MAX_FRAMES := 60
+## The stub link's address: never dialled, the suite's peer factory is stubbed.
+const ORACLE_URL := "http://oracle.invalid:8000"
+## The world id a stub link is configured with.
+const ORACLE_WORLD := "world-1"
+## One 60Hz frame, the step `OracleLink.poll` is driven with in the link helpers.
+const LINK_TICK := 1.0 / 60.0
 
 ## Bumped once per `add_hostile_group` call so every call mints fresh ids.
 static var _hostile_group_ordinal := 0
@@ -766,7 +772,7 @@ static func make_taunt(actor_id: String, floor: int, boss_name: String, text: St
 ## `41_hello_with_taunts.json`, the reconnect resend of every taunt still armed.
 ## An empty list is the key's absence, which is what the schema means by none.
 static func make_hello_frame(seq: int, taunts: Array = []) -> Dictionary:
-	var payload := {"world": "world-1", "last_ack": 0}
+	var payload := {"world": ORACLE_WORLD, "last_ack": 0}
 	if not taunts.is_empty():
 		payload["taunts"] = taunts
 	return {"type": "hello", "seq": seq, "payload": payload}
@@ -787,6 +793,66 @@ static func open_level_up(arena: Arena, player: PlayerActor) -> LevelUpScreen:
 	arena.run_state.pending_level_ups = 1
 	arena.run_level_up._present_level_up_screens()
 	return player._level_up_screen()
+
+
+## Points `OracleLink` at the stub address and polls once, so it is configured and
+## the suite's stubbed peer is connected. The suite's teardown resets it.
+static func connect_oracle_link() -> void:
+	OracleLink.configure(ORACLE_URL, ORACLE_WORLD, "")
+	OracleLink.poll(LINK_TICK)
+
+
+## Adds a player body under `arena`, freed with `suite`. Takes the suite for the
+## reason `relaunch_run` does: `auto_free()` is an instance method on it.
+static func add_player_to_arena(
+	suite: GdUnitTestSuite, arena: Arena, actor_id: String
+) -> PlayerActor:
+	var player: PlayerActor = suite.auto_free(make_player(actor_id))
+	arena.actors.add_child(player, true)
+	return player
+
+
+## `open_level_up`, then one `OracleLink` poll, then asserts `player`'s screen
+## exists. For a suite whose link is live and so must see the offer request go out.
+static func open_level_up_on_link(
+	suite: GdUnitTestSuite, arena: Arena, player: PlayerActor
+) -> LevelUpScreen:
+	open_level_up(arena, player)
+	OracleLink.poll(LINK_TICK)
+	var screen := player._level_up_screen()
+	suite.assert_bool(screen != null).is_true()
+	return screen
+
+
+## Feeds `peer` an `offer` frame built from `overrides` (see `make_offer_frame`),
+## numbered after what it has been sent, and polls so the link reads it.
+static func deliver_offer(peer: StubPeer, overrides: Dictionary) -> void:
+	(
+		peer
+		. deliver(
+			{
+				"type": ContractLinkChecks.TYPE_OFFER,
+				"seq": peer.sent.size() + 1,
+				"payload": make_offer_frame(overrides),
+			}
+		)
+	)
+	OracleLink.poll(LINK_TICK)
+
+
+## The frames `peer` was sent whose `type` is `type_name`, in send order.
+static func sent_of_type(peer: StubPeer, type_name: String) -> Array:
+	var frames: Array = []
+	for frame: Dictionary in peer.sent:
+		if String(frame["type"]) == type_name:
+			frames.append(frame)
+	return frames
+
+
+## The offer id `run_level_up` holds for `actor_id`, or empty when it holds none.
+static func live_offer_id(run_level_up: RunLevelUp, actor_id: String) -> String:
+	var state: Dictionary = run_level_up._offer_state.get(actor_id, {})
+	return String(state.get("offer_id", ""))
 
 
 ## A WebSocketPeer stand-in with only the surface OracleLink actually uses, so a
