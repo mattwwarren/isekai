@@ -232,6 +232,32 @@ func test_floor_clear_state_reaches_a_remote_stairs_marker() -> void:
 	assert_str((client_stairs.get_node("Subtitle") as Label).text).is_equal("STEP HERE TO DESCEND")
 
 
+## The checkpoint marker is built in `_ready`, and a client builds the same
+## floor from the authority's document, so the landmark is on every peer with no
+## replication of its own.
+func test_a_remote_peer_builds_the_checkpoint_marker() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var peer_id := _net.client_api.get_unique_id()
+	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
+	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	floor_doc["spawns"] = []
+	floor_doc["events"] = []
+	_net.server_arena.build_floor(floor_doc)
+
+	await _net.pump_until(func() -> bool: return _net.client_arena.is_floor_loaded())
+	var client_checkpoint := TestSupport.find_checkpoint(_net.client_arena)
+	assert_object(client_checkpoint).is_not_null()
+	if client_checkpoint == null:
+		return
+	assert_object(client_checkpoint.get_node_or_null(Checkpoint.MARKER_NAME)).is_not_null()
+	var title := client_checkpoint.get_node_or_null("Title") as Label
+	assert_object(title).is_not_null()
+	if title == null:
+		return
+	assert_str(title.text).is_equal(Checkpoint.TITLE_TEXT)
+
+
 func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
