@@ -43,6 +43,8 @@ const ORACLE_URL := "http://oracle.invalid:8000"
 const ORACLE_WORLD := "world-1"
 ## One 60Hz frame, the step `OracleLink.poll` is driven with in the link helpers.
 const LINK_TICK := 1.0 / 60.0
+## How close a replicated or reverted position must land to count as arrived.
+const POSITION_EPSILON := 0.5
 
 ## Bumped once per `add_hostile_group` call so every call mints fresh ids.
 static var _hostile_group_ordinal := 0
@@ -938,6 +940,51 @@ class NetLoopback:
 		server_arena.floor_spawner.spawn_player(peer_id)
 		await pump_until(func() -> bool: return client_arena.actor_for_peer(peer_id) != null)
 		return client_arena.actor_for_peer(peer_id)
+
+	## The host at the origin and one client-owned remote body 2000 px off, on a
+	## built server floor with the turn clock on, each beside its own hostile (the
+	## remote's only when `remote_hostile`) and both joined, so the host holds turn
+	## 1. The floor comes first so the remote step audit is live. `{}` when the
+	## peers never connected; the caller asserts and tears down.
+	func spawn_two_body_fight(remote_hostile := true) -> Dictionary:
+		var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+		doc["spawns"] = []
+		doc["events"] = []
+		server_arena.build_floor(doc)
+		var client_remote := await spawn_client_owned_player() as PlayerActor
+		if client_remote == null:
+			return {}
+		var server_remote := server_arena.actor_for_peer(client_remote.owner_peer_id)
+		var server_host := server_arena.floor_spawner.spawn_player(1) as PlayerActor
+		await pump_until(func() -> bool: return client_arena.actor_for_peer(1) != null)
+		var turns := server_arena.turn_controller
+		turns.enabled = true
+		server_arena.run_state.embers = 0
+		server_host.global_position = Vector2.ZERO
+		var remote_at := Vector2(2000.0, 0.0)
+		client_remote.position = remote_at
+		await pump_until(
+			func() -> bool:
+				return (
+					server_remote.global_position.distance_to(remote_at)
+					< TestSupport.POSITION_EPSILON
+				)
+		)
+		# The audit takes the jump as a warp before any hostile is near it.
+		await TestSupport.advance_one_physics_frame(server_arena)
+		var fights := [Vector2.ZERO, remote_at] if remote_hostile else [Vector2.ZERO]
+		for at: Vector2 in fights:
+			var enemy := TestSupport.add_enemy_to_arena(
+				server_arena, "enemy:at-%d" % int(at.x), at + Vector2(40.0, 0.0)
+			)
+			enemy.process_mode = Node.PROCESS_MODE_DISABLED
+		turns._begin_or_join_battle(server_host)
+		turns._begin_or_join_battle(server_remote)
+		return {
+			"client_remote": client_remote,
+			"server_remote": server_remote,
+			"server_host": server_host
+		}
 
 	## Order matters: the replicated actors have to leave the tree while their
 	## multiplayer API is still attached, or the interface tries to build despawn
