@@ -403,6 +403,9 @@ Rewords of standing entries are marked as such.
 - **D-FLOOR — Oracle generates one floor ahead.** Unchanged. A rotation's floors are still generated one ahead; a turn only decides which rotation they belong to.
 - **D-LORE — Lore is imitable, never obeyable.** Unchanged. The record and the account extend `world_flavor` in their own sections and gate nothing.
 - **D-GEN — Fully generative above a fixed verb set.** Unchanged. D-GROW is a third grammar under it, not a widening of it.
+- **D-LLM — One model, recorded in tests.** Unchanged. Every model call this RFC adds (the floor name, the account, the rotation grammar, the persona source) rides the authority-owned client and audit path, and no test hits a model: each is served from a recorded fixture.
+- **D-CARD — The world speaks on the card; the game speaks on the screen.** Unchanged. The account is a screen, never a card; the one card this RFC adds is the offline cap's intertitle at floor ten (D-BOTTOM above).
+- **D-RETURN — A body that walks back up out of the Descent ends its run alive and keeps what it holds.** Unchanged. The offline "go back" at floor ten takes this path and ends the run `returned`; no new end reason exists.
 
 ### Settled on review — 2026-09-26
 
