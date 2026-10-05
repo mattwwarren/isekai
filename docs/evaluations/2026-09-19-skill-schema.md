@@ -106,14 +106,19 @@ changes do not claim to solve them or remove the forms from the contract.
 All request prompts, schemas, options, responses, hashes, usage and verdicts are in
 [the capture directory](2026-09-19-skill-schema/):
 
-- `*-schema-initial.jsonl`: first schema revision.
-- `*-schema-final.jsonl`: the intermediate field-enum revision (the filenames
-  predate discovery of the operand-type problem).
-- `*-schema-typed.jsonl`: the actual final revision summarized above.
-- `cases.json`, `cases-final.json`, `cases-typed.json`: exact corresponding inputs.
+- `*-schema-typed.jsonl`: the actual final revision summarized above, the source
+  of the 12/12 engine and 7/12 balance figures.
+- `cases-typed.json`: the exact corresponding inputs.
 
-In the first two batches, `direct_schema_valid` means the broad Pydantic engine
-shape, not the generation schema. The additional `generation_schema_valid` field
+The first two revisions' captures and inputs (`cases.json`, `cases-final.json`,
+`*-schema-initial.jsonl`, and `*-schema-final.jsonl`, which held the intermediate
+field-enum revision) were removed in #496 as superseded. They remain in git
+history at commit `a5b2fa0`. The iteration counts for revisions 1 and 2 under
+"Iterations and variety" summarize those removed captures, so only the typed-final
+figures are reproducible from this tree.
+
+In the first two (removed) batches, `direct_schema_valid` means the broad
+Pydantic engine shape, not the generation schema. The additional `generation_schema_valid` field
 records the requested schema result. Historical `conditions_valid` checks only
 field names; it does not validate operands or prove reachability. Do not use it as
 a gameplay success score. Final `model_seconds` excludes the offline validation
@@ -124,11 +129,13 @@ The manual harness is deliberately outside pytest. From the repository root:
 ```bash
 PYTHONPATH=oracle oracle/.venv/bin/python docs/evaluations/2026-09-19-skill-schema/prepare.py
 PYTHONPATH=oracle oracle/.venv/bin/python docs/evaluations/2026-09-19-skill-schema/evaluate.py \
-  new-gemma-run http://192.168.4.24:1234/v1 google/gemma-4-12b-qat
+  new-gemma-run http://192.168.4.24:1234/v1 google/gemma-4-12b-qat cases-current.json
 ```
 
-This prepares `cases-current.json` from the current implementation and writes a
-new capture label; the runner refuses to overwrite an existing capture. Each run
+`prepare.py` writes `cases-current.json` from the current implementation, and
+`evaluate.py` takes the cases file as a required fourth argument
+(`cases-typed.json` replays the exact final-revision inputs). The runner writes a
+new capture label and refuses to overwrite an existing capture. Each run
 makes six live requests. Automated tests use recorded responses only.
 
 Final offline verification: **4,323 tests passed**, **96.79% coverage**; Ruff,
