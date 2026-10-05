@@ -150,7 +150,7 @@ func test_the_stairs_marker_is_unchanged_by_the_scaffold_split() -> void:
 	]
 	var drawn: Array[String] = []
 	for child in stairs.get_children():
-		if child is CanvasItem:
+		if child is Control:
 			drawn.append(String(child.name))
 	assert_array(drawn).is_equal(expected)
 	assert_str((stairs.get_node("Title") as Label).text).is_equal("STAIRS DOWN")
