@@ -38,6 +38,7 @@ import sys
 import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -54,13 +55,14 @@ from isekai_oracle.invention.service import balance_tiers
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.skills.validator import validate
 from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_simple, make_skill
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, make_prompt_input
+from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, WORLD_FLAVOR, make_prompt_input
 
 ROOT = Path(__file__).resolve().parent
 CAPTURE = ROOT / "capture.jsonl"
 PROGRESS = ROOT / "progress.log"
 
 MODEL = "qwen3.8-27b@q3_k_xl"
+SNEAK_OBSERVE = "sneak_observe"
 HOST_PLACEHOLDER = "<lm-studio-host>"
 TIMEOUT_S = 900.0
 CHECK_TIMEOUT_S = 10.0
@@ -69,6 +71,13 @@ RERUN_MAX_TOKENS = 1024
 DIFFICULTY_TIER = 1
 REPEATS = 3
 CONSECUTIVE_TIMEOUT_LIMIT = 2
+
+
+class Phase(StrEnum):
+    CAPTURE = "capture"
+    PROBE = "probe"
+    RERUN = "rerun-1024"
+
 
 IN_SCOPE_CELLS = ("A", "B", "C")
 WIDENING_HEADING = "## Evaluation widening (harness only)"
@@ -210,7 +219,7 @@ def _five_kept() -> tuple[Skill, list[Skill]]:
         name="Answering Lean",
         flavor="Every swing you slip leaves a door open; you learned to walk through it before it shuts.",
         lineage=["skill:ancestor-eval"],
-        trigger="dodge_then_strike",
+        trigger=DODGE_THEN_STRIKE,
     )
     others = [
         make_skill(
@@ -243,18 +252,18 @@ def _five_kept() -> tuple[Skill, list[Skill]]:
 
 def build_cases() -> list[Case]:
     """The twelve calls, round-robin by repeat so cells share the same stretch of server load."""
-    base_a = build_prompt(make_prompt_input(motif_id="dodge_then_strike", world_flavor=WORLD_FLAVOR))
+    base_a = build_prompt(make_prompt_input(motif_id=DODGE_THEN_STRIKE, world_flavor=WORLD_FLAVOR))
     parent, kept = _five_kept()
     base_b = build_prompt(
-        make_prompt_input(motif_id="dodge_then_strike", existing_skills=kept, parent=parent, world_flavor=WORLD_FLAVOR)
+        make_prompt_input(motif_id=DODGE_THEN_STRIKE, existing_skills=kept, parent=parent, world_flavor=WORLD_FLAVOR)
     )
     lineage_b = (*parent.lineage, parent.id)
-    base_sneak = build_prompt(make_prompt_input(motif_id="sneak_observe", world_flavor=WORLD_FLAVOR))
+    base_sneak = build_prompt(make_prompt_input(motif_id=SNEAK_OBSERVE, world_flavor=WORLD_FLAVOR))
     cells: list[tuple[str, str, str, tuple[str, ...], str | None]] = [
-        ("A", "dodge_then_strike", base_a, (), None),
-        ("B", "dodge_then_strike", base_b, lineage_b, None),
-        ("C", "sneak_observe", widen(base_sneak, WIDENING["C"]), (), WIDENING["C"]),
-        ("D", "sneak_observe", widen(base_sneak, WIDENING["D"]), (), WIDENING["D"]),
+        ("A", DODGE_THEN_STRIKE, base_a, (), None),
+        ("B", DODGE_THEN_STRIKE, base_b, lineage_b, None),
+        ("C", SNEAK_OBSERVE, widen(base_sneak, WIDENING["C"]), (), WIDENING["C"]),
+        ("D", SNEAK_OBSERVE, widen(base_sneak, WIDENING["D"]), (), WIDENING["D"]),
     ]
     return [
         Case(f"{cell}-{repeat}", cell, motif_id, prompt, lineage, widening)
@@ -351,7 +360,7 @@ def is_truncated(row: Mapping[str, Any]) -> bool:
     return row.get("finish_reason") == "length" or at_cap
 
 
-async def call(case: Case, *, base_url: str, max_tokens: int, phase: str, usage: Usage) -> dict[str, Any]:
+async def call(case: Case, *, base_url: str, max_tokens: int, phase: Phase, usage: Usage) -> dict[str, Any]:
     """One live request and every verdict on what came back."""
     options = {**SKILL_MODEL_OPTIONS, "max_tokens": max_tokens}
     client = LiveModelClient(base_url=base_url, model=MODEL, timeout_s=TIMEOUT_S, request_options=options)
@@ -449,7 +458,7 @@ class Session:
     max_calls: int | None
 
 
-async def run_all(session: Session, todo: Sequence[tuple[Case, int, str]]) -> int:
+async def run_all(session: Session, todo: Sequence[tuple[Case, int, Phase]]) -> int:
     """Sequential calls; stops after two consecutive timeouts or ``--max-calls``."""
     consecutive = _trailing_timeouts(read_rows())
     made = 0
@@ -478,25 +487,27 @@ def _trailing_timeouts(rows: Sequence[Mapping[str, Any]]) -> int:
     return count
 
 
-def capture_todo(cases: Sequence[Case]) -> list[tuple[Case, int, str]]:
-    done = {row["case"] for row in read_rows() if row.get("phase") == "capture"}
-    return [(case, BASE_CAP, "capture") for case in cases if case.name not in done]
+def capture_todo(cases: Sequence[Case]) -> list[tuple[Case, int, Phase]]:
+    done = {row["case"] for row in read_rows() if row.get("phase") == Phase.CAPTURE}
+    return [(case, BASE_CAP, Phase.CAPTURE) for case in cases if case.name not in done]
 
 
-def rerun_todo(cases: Sequence[Case]) -> list[tuple[Case, int, str]]:
+def rerun_todo(cases: Sequence[Case]) -> list[tuple[Case, int, Phase]]:
     rows = read_rows()
     truncated = {
-        row["case"] for row in rows if row.get("phase") == "capture" and row.get("in_scope") and row.get("truncated")
+        row["case"]
+        for row in rows
+        if row.get("phase") == Phase.CAPTURE and row.get("in_scope") and row.get("truncated")
     }
-    done = {row["case"] for row in rows if row.get("phase") == "rerun-1024"}
-    return [(case, RERUN_MAX_TOKENS, "rerun-1024") for case in cases if case.name in truncated - done]
+    done = {row["case"] for row in rows if row.get("phase") == Phase.RERUN}
+    return [(case, RERUN_MAX_TOKENS, Phase.RERUN) for case in cases if case.name in truncated - done]
 
 
 def decide(rows: Sequence[Mapping[str, Any]]) -> dict[str, object]:
     """The pre-registered rule, applied mechanically. Repetition loops are a manual H3 check."""
-    capture = [row for row in rows if row.get("phase") == "capture"]
+    capture = [row for row in rows if row.get("phase") == Phase.CAPTURE]
     in_scope = [row for row in capture if row.get("in_scope") and row.get("transport_completed")]
-    reruns = {row["case"]: row for row in rows if row.get("phase") == "rerun-1024"}
+    reruns = {row["case"]: row for row in rows if row.get("phase") == Phase.RERUN}
     truncated = [row for row in in_scope if row.get("truncated")]
     t = len(truncated)
     m = max((int(row["completion_tokens"]) for row in in_scope if row.get("completion_tokens") is not None), default=0)
@@ -571,7 +582,9 @@ async def check_models(base_url: str) -> int:
 
 async def probe(session: Session, case: Case) -> int:
     """The deferred-premise check; prints, never writes ``capture.jsonl``."""
-    row = await call(case, base_url=session.base_url, max_tokens=PROBE_MAX_TOKENS, phase="probe", usage=session.usage)
+    row = await call(
+        case, base_url=session.base_url, max_tokens=PROBE_MAX_TOKENS, phase=Phase.PROBE, usage=session.usage
+    )
     completion = row.get("completion_tokens")
     raised_with_partial = row.get("error_type") == "ModelOutputError" and isinstance(row.get("partial_response"), str)
     report = {
@@ -627,6 +640,23 @@ def _attach_usage() -> Usage:
     return usage
 
 
+async def preflight(session: Session, cases: Sequence[Case]) -> int:
+    """Require the model check and deferred-premise probe before live work."""
+    check_status = await check_models(session.base_url)
+    if check_status != 0:
+        return check_status
+    probe_case = next(case for case in cases if case.cell == "A")
+    return await probe(session, probe_case)
+
+
+async def gated_run(session: Session, cases: Sequence[Case], todo: Sequence[tuple[Case, int, Phase]]) -> int:
+    """Run live capture only after the model check and deferred-premise probe pass."""
+    preflight_status = await preflight(session, cases)
+    if preflight_status != 0:
+        return preflight_status
+    return await run_all(session, todo)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     cases = build_cases()
@@ -646,9 +676,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(check_models(base_url))
     session = Session(base_url=base_url, scrub=Scrubber(base_url), usage=_attach_usage(), max_calls=args.max_calls)
     if args.probe:
-        return asyncio.run(probe(session, cases[0]))
+        return asyncio.run(preflight(session, cases))
     todo = capture_todo(cases) if args.run else rerun_todo(cases)
-    return asyncio.run(run_all(session, todo))
+    return asyncio.run(gated_run(session, cases, todo))
 
 
 if __name__ == "__main__":
