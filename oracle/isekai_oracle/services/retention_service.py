@@ -264,34 +264,17 @@ async def _list_stale(session: AsyncSession, stale: _StaleSet, limit: int | None
     )
 
 
-async def _target_row_counts(
-    session: AsyncSession, stale: _StaleSet, actors: tuple[StaleActor, ...]
-) -> dict[str, tuple[int, int]]:
-    """Count the two rows affected for each actor before the delete transaction begins."""
-    progress_rows = await session.execute(
-        select(col(ActorProgress.actor), func.count())
-        .where(col(ActorProgress.actor).in_(stale.actors()))
-        .group_by(col(ActorProgress.actor))
-    )
-    vital_rows = await session.execute(
-        select(col(VitalCredit.actor), func.count())
-        .where(col(VitalCredit.actor).in_(stale.actors()))
-        .group_by(col(VitalCredit.actor))
-    )
-    progress = {actor: int(count) for actor, count in progress_rows}
-    vitals = {actor: int(count) for actor, count in vital_rows}
-    return {actor.actor: (progress.get(actor.actor, 0), vitals.get(actor.actor, 0)) for actor in actors}
-
-
 async def _write_audit(
     session: AsyncSession,
     actors: tuple[StaleActor, ...],
     cutoff: datetime,
     row_counts: dict[str, tuple[int, int]],
 ) -> None:
-    """Append and flush one durable audit row per actor before any irreversible delete."""
+    """Append and flush one durable audit row per actor whose rows were deleted."""
     operator_identity = get_logging_context().get("user_id") or "operator"
     for stale in actors:
+        if stale.actor not in row_counts:
+            continue
         session.add(
             ActivityLog(
                 action=ActivityAction.DELETE,
@@ -307,12 +290,12 @@ async def _write_audit(
                 },
             )
         )
-    # A failed flush raises before the first lock or delete, so the prune fails closed.
+    # The audit rows are in the same transaction as the deletes and commit with them.
     await session.flush()  # type: ignore[attr-defined]
 
 
-async def _lock_and_delete(session: AsyncSession, stale: _StaleSet) -> tuple[int, int]:
-    """Lock then delete ``actor_progress``, then ``vital_credit``, per ``db/LOCK_ORDER.md``; no commit."""
+async def _lock_and_delete(session: AsyncSession, stale: _StaleSet) -> tuple[int, int, dict[str, tuple[int, int]]]:
+    """Lock then delete both target tables, returning counts by actor; no commit."""
     progress_actor = col(ActorProgress.actor)
     await session.execute(
         select(progress_actor)
@@ -321,7 +304,10 @@ async def _lock_and_delete(session: AsyncSession, stale: _StaleSet) -> tuple[int
         .with_for_update(of=ActorProgress)
     )
     progress = await session.execute(
-        delete(ActorProgress).where(progress_actor.in_(stale.actors())).execution_options(synchronize_session=False)
+        delete(ActorProgress)
+        .where(progress_actor.in_(stale.actors()))
+        .returning(progress_actor)
+        .execution_options(synchronize_session=False)
     )
 
     vital_actor, vital_kind = col(VitalCredit.actor), col(VitalCredit.kind)
@@ -332,9 +318,21 @@ async def _lock_and_delete(session: AsyncSession, stale: _StaleSet) -> tuple[int
         .with_for_update(of=VitalCredit)
     )
     vitals = await session.execute(
-        delete(VitalCredit).where(vital_actor.in_(stale.actors())).execution_options(synchronize_session=False)
+        delete(VitalCredit)
+        .where(vital_actor.in_(stale.actors()))
+        .returning(vital_actor)
+        .execution_options(synchronize_session=False)
     )
-    return cast("CursorResult[Any]", progress).rowcount, cast("CursorResult[Any]", vitals).rowcount
+    row_counts: dict[str, tuple[int, int]] = {}
+    progress_actors = cast("CursorResult[Any]", progress).scalars().all()
+    for actor in progress_actors:
+        progress_count, vital_count = row_counts.get(actor, (0, 0))
+        row_counts[actor] = (progress_count + 1, vital_count)
+    vital_actors = cast("CursorResult[Any]", vitals).scalars().all()
+    for actor in vital_actors:
+        progress_count, vital_count = row_counts.get(actor, (0, 0))
+        row_counts[actor] = (progress_count, vital_count + 1)
+    return len(progress_actors), len(vital_actors), row_counts
 
 
 def _report(
@@ -451,8 +449,8 @@ async def prune_stale_actors(
     if options.before_delete is not None:
         options.before_delete(pending)
 
-    await _write_audit(session, everyone, cutoff, await _target_row_counts(session, stale, everyone))
-    deleted_progress, deleted_vitals = await _lock_and_delete(session, stale)
+    deleted_progress, deleted_vitals, deleted_by_actor = await _lock_and_delete(session, stale)
+    await _write_audit(session, everyone, cutoff, deleted_by_actor)
     await session.commit()
 
     report = replace(pending, deleted_actor_progress=deleted_progress, deleted_vital_credit=deleted_vitals)
