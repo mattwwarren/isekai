@@ -68,9 +68,6 @@ var _tracked_hostiles: Dictionary = {}
 var _beat_floor := 0
 ## The server's accepted position for every remote body (D-AUTH, #497).
 var _step_audit := RemoteStepAudit.new()
-## A move ask that arrived before its owning peer's position sample. It is
-## settled on the next audit tick, so an over-leash sample cannot spend it.
-var _pending_remote_moves: Dictionary = {}
 
 
 func _ready() -> void:
@@ -464,10 +461,7 @@ func player_action_resolved(player: PlayerActor, verb: String) -> void:
 	phase_changed.emit(phase, turn_index)
 
 
-## Movement has no contract Event today, but it is still a decision in this
-## experiment and therefore gives nearby enemies their response. Remote players
-## predict the step locally and ask for the turn advance; the server pairs the
-## ask with the displacement it measured itself (`request_player_move`).
+## Remote players predict the step locally; the server measures and pairs it.
 func player_move_resolved(player: PlayerActor) -> void:
 	if not is_multiplayer_authority():
 		if player != null and player._has_active_multiplayer_peer():
@@ -476,11 +470,7 @@ func player_move_resolved(player: PlayerActor) -> void:
 	_finish_player_move(player)
 
 
-## A touch D-pad and the keyboard both spend the same one-step movement
-## decision. Keeping the step here means the touch surface does not need to
-## fake an InputMap edge, which a phone can press and release between physics
-## ticks. The body move remains predicted for remote players just like the old
-## keyboard path.
+## The touch D-pad and keyboard share the same predicted one-step movement.
 func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
 	_begin_or_join_battle(player)
 	if (
@@ -512,35 +502,30 @@ func request_player_move(actor_id: String) -> void:
 	if player == null or player.actor_id != actor_id:
 		return
 	if _is_audited(player):
-		if not _pair_remote_move(player):
-			return
-		if _pending_remote_moves.has(player.actor_id):
+		if not _pair_remote_move(player) or _step_audit.has_pending_move(player.actor_id):
 			return
 	_begin_or_join_battle(player)
 	_finish_player_move(player)
 
 
-## A remote body's move RPC is paired with the displacement the server measured,
-## whichever arrived first. The legality and credit reads come before anything
-## enqueues the body. False refuses the ask; an illegal step is already reverted.
 func _pair_remote_move(player: PlayerActor, defer_unseen := true) -> bool:
-	# The RPC is itself the pairing decision, so the audit must not also pair a
-	# no-battle opener here and charge it twice (R15).
 	var id := player.actor_id
-	var anchor_before := _step_audit.anchor_of(id, player.global_position)
-	var had_sample := player.global_position.distance_to(anchor_before) > RemoteStepAudit.EPSILON_PX
+	var had_sample := (
+		player.global_position.distance_to(_step_audit.anchor_of(id, player.global_position))
+		> RemoteStepAudit.EPSILON_PX
+	)
 	var audit_result := _audit_remote_step(player, false)
 	if str(audit_result.get(RemoteStepAudit.KEY_KIND, "")) == RemoteStepAudit.KIND_REVERT:
 		return false
 	var join := _may_join_now(player)
 	if not _may_decide_now(player) and not join:
 		return false
-	if defer_unseen and not had_sample:
-		_pending_remote_moves[id] = 0
-		return true
 	var anchor := _step_audit.anchor_of(player.actor_id, player.global_position)
 	var fighting_at_anchor := player.is_targetable() and _opponent_within_reach(player, anchor)
-	var credit_ok := fighting_at_anchor or (join and had_sample)
+	if defer_unseen and not had_sample:
+		_step_audit.defer_move(id)
+		return true
+	var credit_ok := fighting_at_anchor or join
 	_step_audit.settle_decision(player.actor_id, player.global_position, credit_ok)
 	return true
 
@@ -843,18 +828,13 @@ func _resolve_pending_attacks(player: PlayerActor) -> void:
 		player.close_iframes()
 
 
-## A body that may spend a decision at all: alive, standing, in the run, and no
-## level-up holding every body still.
 func _body_may_act(player: PlayerActor) -> bool:
 	if player == null or player.is_dead or player.is_downed or player.is_game_over:
 		return false
 	return not _level_up_paused()
 
 
-## Whether `player` may decide now, read without `is_combat_for` at a position the
-## server has not accepted: `_finish_player_move`'s gate, plus opening a fight
-## when none is running. `_may_join_now` is the step by which a body not yet in a
-## running fight joins it (D-ORDER); a join spends no turn.
+## Decision and join gates without reading combat at an unaccepted position.
 func _may_decide_now(player: PlayerActor) -> bool:
 	if not _body_may_act(player):
 		return false
@@ -869,8 +849,6 @@ func _battle_running() -> bool:
 	return _battle_started and not _turn_queue.is_empty()
 
 
-## Every audit entry point's gate (#497): only the authority judges, only with
-## the clock on and a peer connected, and only a body owned by another peer.
 func _is_audited(player: PlayerActor) -> bool:
 	if player == null or _arena == null or not enabled or not is_multiplayer_authority():
 		return false
@@ -887,39 +865,14 @@ func _audit_remote_players() -> void:
 			var player := child as PlayerActor
 			present.append(player.actor_id)
 			var result := _audit_remote_step(player)
-			if _pending_remote_moves.has(player.actor_id):
-				if str(result.get(RemoteStepAudit.KEY_KIND, "")) == RemoteStepAudit.KIND_REVERT:
-					_pending_remote_moves.erase(player.actor_id)
-				elif (
-					(
-						player.global_position.distance_to(
-							_step_audit.anchor_of(player.actor_id, player.global_position)
-						)
-						> RemoteStepAudit.EPSILON_PX
-					)
-					or (
-						int(_pending_remote_moves[player.actor_id])
-						>= RemoteStepAudit.WITNESS_WINDOW_TICKS
-					)
-				):
-					_pending_remote_moves[player.actor_id] = 0
-					if not _pair_remote_move(player, false):
-						_pending_remote_moves.erase(player.actor_id)
-						continue
-					_pending_remote_moves.erase(player.actor_id)
-					_begin_or_join_battle(player)
-					_finish_player_move(player)
-				else:
-					_pending_remote_moves[player.actor_id] += 1
+			if _step_audit.take_pending_move(player.actor_id, player.global_position, result):
+				if not _pair_remote_move(player, false):
+					continue
+				_begin_or_join_battle(player)
+				_finish_player_move(player)
 	_step_audit.forget_missing(present)
-	for actor_id: String in _pending_remote_moves.keys():
-		if not present.has(actor_id):
-			_pending_remote_moves.erase(actor_id)
 
 
-## Judges a remote body's displacement from its anchor: a walk is charged, an
-## illegal step reverted, and a step into reach with no battle running paired as
-## the opener's decision by `request_player_move`'s own calls (R15).
 func _audit_remote_step(player: PlayerActor, pair_opener := true) -> Dictionary:
 	if not _is_audited(player):
 		return {}
@@ -947,7 +900,7 @@ func _audit_remote_step(player: PlayerActor, pair_opener := true) -> Dictionary:
 				and not bool(ctx[RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR])
 				and bool(ctx[RemoteStepAudit.CTX_ENDS_IN_COMBAT])
 			):
-				_pending_remote_moves.erase(id)
+				_step_audit.clear_pending_move(id)
 				_step_audit.settle_decision(id, at, false)
 				_begin_or_join_battle(player)
 				_finish_player_move(player)
@@ -968,8 +921,6 @@ func _audit_context(player: PlayerActor) -> Dictionary:
 	}
 
 
-## The server copy goes back at once, and every tick the owner still sends the
-## step; the owner itself is corrected at most once per cooldown.
 func _revert_remote_step(player: PlayerActor, result: Dictionary, reason: String) -> void:
 	var to: Vector2 = result[RemoteStepAudit.KEY_TO]
 	player.global_position = to
@@ -981,8 +932,6 @@ func _revert_remote_step(player: PlayerActor, result: Dictionary, reason: String
 		_correct_remote_position.rpc_id(player.owner_peer_id, player.actor_id, to)
 
 
-## The owning peer's own body, put back where the authority accepted it (the
-## `VerbController._dodge_request_result` shape).
 @rpc("authority", "call_remote", "reliable")
 func _correct_remote_position(actor_id: String, to: Vector2) -> void:
 	if is_multiplayer_authority() or _arena == null:
@@ -992,22 +941,19 @@ func _correct_remote_position(actor_id: String, to: Vector2) -> void:
 		player._apply_position_correction(to)
 
 
-## R6: any decision that spends a remote body's turn other than its move RPC
-## first settles a held step, which it reverts, refusing the decision. A legal
-## client's step is paired by its move RPC before any later ask arrives.
 func _admit_non_move_decision(player: PlayerActor) -> bool:
 	if not _is_audited(player):
 		return true
-	if _pending_remote_moves.has(player.actor_id):
+	if _step_audit.has_pending_move(player.actor_id):
 		var pending_result := _audit_remote_step(player, false)
-		if _pending_remote_moves.has(player.actor_id):
+		if _step_audit.has_pending_move(player.actor_id):
 			if str(pending_result.get(RemoteStepAudit.KEY_KIND, "")) == RemoteStepAudit.KIND_REVERT:
-				_pending_remote_moves.erase(player.actor_id)
+				_step_audit.clear_pending_move(player.actor_id)
 				return false
 			if not _pair_remote_move(player, false):
-				_pending_remote_moves.erase(player.actor_id)
+				_step_audit.clear_pending_move(player.actor_id)
 				return false
-			_pending_remote_moves.erase(player.actor_id)
+			_step_audit.clear_pending_move(player.actor_id)
 			var turn_before := turn_index
 			_begin_or_join_battle(player)
 			_finish_player_move(player)
@@ -1021,8 +967,6 @@ func _admit_non_move_decision(player: PlayerActor) -> bool:
 	return false
 
 
-## `Arena.build_floor` placed every body; each remote one is rebased to where the
-## server put it, so a frozen body's stale sample reverts to the new placement.
 func _rebase_remote_bodies() -> void:
 	if _arena == null:
 		return
