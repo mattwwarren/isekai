@@ -1,7 +1,7 @@
 # RFC 0011 — What the dead let you carry
 
 **Date:** 2026-10-05
-**Status:** settled in design 2026-10-05 — awaiting `/sprint-buildout`
+**Status:** settled in design 2026-10-05 — settle item 6 awaits the operator's confirmation, then `/sprint-buildout`
 **Project:** isekai (異世界)
 **Milestone:** _(filled by `/sprint-buildout`)_
 **Issues:** _(filled by `/sprint-buildout`)_
@@ -42,7 +42,7 @@ proficiency, a body keeps one, as today. Slots are part of the full version.
   body does across runs changes that.
 - **A run never caps what it grants, and should not start.** Six paths grant
   a skill: invention, evolution (which keeps the parent and adds a child,
-  `invention/service.py:208`), teaching, the level-up offer, the bravest, and
+  `invention/service.py:192`), teaching, the level-up offer, the bravest, and
   the loan. None of them has a hold limit. A cap on what a body may hold at
   once would make every one of them learn "full", including inventions that
   land mid-fight. A cap on what fires would be a designed loadout. Both were
@@ -50,7 +50,7 @@ proficiency, a body keeps one, as today. Slots are part of the full version.
   limit already exists.
 - **Every other progression is party-pooled.** Run XP, upgrade points, and
   embers live on one `RunState` synced to every peer
-  (`game/run/run_state.gd:291`). A slot is a body's, so its price has to be a
+  (`game/run/run_state.gd:655`, `snapshot()`). A slot is a body's, so its price has to be a
   body's. Proficiency is the one per-actor quantity the game has
   (D-CREDIT, oracle-owned).
 - **"Once per body" has no body to key on.** The bravest's claim is
@@ -101,9 +101,9 @@ an ordinal, the body's slots, and when it started and ended. It is created
 lazily at ordinal zero with one slot the first time the oracle needs it, so
 every existing actor is on body zero without a data pass. A death whose kept
 list is empty ends the body: the row closes, the next opens at ordinal plus
-one with one slot, and the closing is logged. Every other death, every
-return, and every wipe that turns the wheel (RFC 0010) leave the body as it
-is.
+one with one slot, and the closing is logged. Only a death that keeps nothing
+ends a body, wipe or not: a death that keeps a skill, a return, and a wheel
+turn itself (RFC 0010) leave the body as it is.
 
 The bravest's claim is keyed on the body. At ordinal zero the key is today's,
 byte for byte. From ordinal one on, it carries the ordinal. A body that has
@@ -159,14 +159,19 @@ Every `D-*` below is a **proposal**. None is the contract until a pull request
 touching `ARCHITECTURE.md` carries it and the operator merges that pull
 request. Rewords of standing entries are marked as such.
 
-- **D-KEEP — A body keeps through death as many skills as it has slots.** A body starts with one slot. Once the body has bested floor five's bravest (D-BRAVEST), its let-go panel may buy one more, paid in proficiency out of the skills it is not keeping, at a price that rises per slot up to a soft maximum, both tuning. A bought slot belongs to the body until the body ends, and later deaths keep that many without paying again. No kept skill loses proficiency to a purchase. A body ends at a death that keeps nothing, and its slots end with it. Offline nothing owns proficiency, so a body keeps one. A bot or scripted body never buys. Grants within a run are unchanged: nothing caps what a body holds or what fires.
+- **D-KEEP — A body keeps through death as many skills as it has slots.** A body starts with one slot. Once the body has bested floor five's bravest (D-BRAVEST), its let-go panel may buy one more, paid in proficiency out of the skills it is not keeping, at a price that rises per slot up to a soft maximum, both tuning. A bought slot belongs to the body until the body ends, and later deaths keep that many without paying again. No kept skill loses proficiency to a purchase. A body ends at a death that keeps nothing, by any door (a let-go naming none, the can't-pay fallthrough, or D-RATCHET's death roll), and its slots end with it. Offline nothing owns proficiency, so a body keeps one. A bot or scripted body never buys. Grants within a run are unchanged: nothing caps what a body holds or what fires.
 - **D-DEATH — Death is what a downed body chooses, or can no longer pay.** *Rewords one clause.* Letting go names up to as many skills as the body has slots (D-KEEP), not one, each at the proficiency it held. The nothing-left door now also ends the body (D-KEEP). Everything else is unchanged.
 - **D-BRAVEST — The miniboss on the fives.** *Rewords the claim and closes its two remaining open clauses (slots, the re-arm); RFC 0010 closes the third.* The reward is paid once per body, keyed on the oracle's body ordinal; a body ends at a death that keeps nothing. Besting floor five's bravest also unlocks buying slots for that body (D-KEEP), in proficiency rather than any new currency.
-- **D-SACRIFICE, D-CREDIT, D-BODY, D-LOAN, D-RETURN, D-EMBER, D-SCOPE.** Unchanged. Proficiency gains a third sink beside evolution and the downed panel. The loan stays per body. A return still prunes nothing. Embers stay call-out only. Nothing here is an item.
+- **D-DOWNED, D-SACRIFICE, D-CREDIT, D-BODY, D-LOAN, D-RETURN, D-EMBER, D-SCOPE.** Unchanged. Let go still costs nothing (D-DOWNED): a bare let-go is free, and the slot purchase is an optional extra on it, paid only from skills the death prunes anyway. Everything a body held beyond what it keeps is still lost (D-DEATH). Proficiency gains a third sink beside evolution and the downed panel. The loan stays per body. A return still prunes nothing. Embers stay call-out only. Nothing here is an item.
 
 ### Settled in design — 2026-10-05
 
-The operator's answers in the design session that also settled RFC 0010:
+The operator's answers in the design session that also settled RFC 0010. Each
+item was put to the operator as named options with a recommendation, and the
+operator chose; the mechanisms in items 2 and 3 are the recommendations the
+operator accepted, and the operator's own words are quoted where given. This
+RFC decides the currency D-BRAVEST still lists as undecided, and its C1 closes
+that clause.
 
 1. **A slot is one more skill kept through death.** Settled. A hold cap and an
    equip cap were refused (Rejected approaches). (A2, B1)
@@ -180,6 +185,20 @@ The operator's answers in the design session that also settled RFC 0010:
    easy. E1 measures first. (E1)
 5. **A body ends at a nothing-left death.** Settled on #483 and carried here as
    the ordinal. (A1)
+
+Read from the contract on review, for the operator to confirm before buildout:
+
+6. **Every death that keeps nothing ends the body, by any door, and bought
+   slots go with it.** D-RATCHET already says its death roll "keeps nothing and
+   is reborn from its origin, with the same reach as D-DEATH's nothing-left
+   door", and the can't-pay fallthrough and a let-go naming no skill keep
+   nothing too; the game sends all three as an empty kept list
+   (`game/scenes/game_over_flow.gd:93`, `_die_with_nothing_kept`). So a body
+   with three bought slots that loses the ratchet's roll loses all three. The
+   alternative, a body surviving a keep-nothing death it did not choose, would
+   need a field on the death frame saying which door it was and a reword of
+   D-RATCHET's reach. If the operator wants that, S1 gains the field and A1
+   keys the ending on it. (S1, A1)
 
 ## Tickets
 
@@ -203,11 +222,12 @@ The operator's answers in the design session that also settled RFC 0010:
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** Nothing on the oracle says which body an actor is on, so the bravest's claim (`teaching_service.py:179`) is per actor forever. Add a `body` table (actor, ordinal, slots defaulting to one, started and ended timestamps), with a row created lazily at ordinal zero the first time an actor's body is read, so no data pass touches existing rows. A death whose `kept_skills` is empty closes the current body and opens ordinal plus one with one slot, logging `body_ended`. Re-key the bravest's claim on the body: at ordinal zero keep today's key byte for byte so every existing claim holds, and from ordinal one add the ordinal. Expose whether the current body has bested floor five's bravest, for A2's unlock.
+- **Context:** Nothing on the oracle says which body an actor is on, so the bravest's claim (`teaching_service.py:179`) is per actor forever. Add a `body` table (actor, ordinal, slots defaulting to one, started and ended timestamps), with a row created lazily at ordinal zero the first time an actor's body is read, so no data pass touches existing rows. A death whose `kept_skills` is empty closes the current body and opens ordinal plus one with one slot, logging `body_ended` with the death's door; that is every door that keeps nothing (a let-go naming no skill, D-SACRIFICE's can't-pay fallthrough, and D-RATCHET's death roll, all of which the game sends through `_die_with_nothing_kept` or an empty let-go), because D-DEATH and D-RATCHET already say each is reborn from its origin, and a body's bought slots end with it (settle item 6). Re-key the bravest's claim on the body: at ordinal zero keep today's key byte for byte so every existing claim holds, and from ordinal one add the ordinal. Expose whether the current body has bested floor five's bravest, for A2's unlock.
 - **Scope:** D-KEEP, D-BRAVEST
 - **Acceptance:**
   - An actor with no row reads as body zero with one slot, and the first read creates exactly one row.
   - A death keeping one skill leaves the body as it was; a death keeping nothing ends it and opens ordinal one with one slot, logged once; replaying the same death frame changes nothing.
+  - A body holding skills and three slots that dies by a D-RATCHET death roll, by the can't-pay fallthrough, or by a let-go naming no skill ends with all three slots gone, and the next body has one slot.
   - A claim written before this ticket is still recognized on body zero; a bravest bested on body zero pays nothing again on body zero and pays once on body one.
   - A return and an RFC 0010 wheel turn leave the body unchanged.
   - The new revision is one head (`uv run alembic heads`) and upgrades an empty and a populated database without an allowlist.
@@ -218,7 +238,7 @@ The operator's answers in the design session that also settled RFC 0010:
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** A1
-- **Context:** `apply_player_death` keeps at most one skill (`skill_service.py:361`). Keep every skill in `kept_skills` up to the body's slots. When `bought_slot` is set and the list is one longer, buy the slot only if the body has bested floor five's bravest, holds fewer than `SLOT_MAX` (five), and the summed proficiency of the skills not kept covers `slot_price(slots)` (a base that roughly doubles per slot, tuned so the first two or three slots are cheap). On success, raise the body's slots by one and keep every named skill at the proficiency it held, in the transaction that prunes the rest. On failure, refuse the purchase whole with a distinct code (`slot_locked`, `slot_unaffordable`, `slot_at_max`), log it, and keep the first named skills up to the slots the body already had. Carry `slots` (`held`, `unlocked`, `next_price`) on every refresh that names the actor and after every death, so the panel never waits (D-AUTH). Price constants live in one place, named for E1.
+- **Context:** `apply_player_death` keeps at most one skill (`skill_service.py:361`). Keep every skill in `kept_skills` up to the body's slots. When `bought_slot` is set and the list is one longer, buy the slot only if the body has bested floor five's bravest, holds fewer than `SLOT_MAX` (five), and the summed proficiency of the skills not kept covers `slot_price(slots)` (a base that roughly doubles per slot, tuned so the first two or three slots are cheap). On success, raise the body's slots by one and keep every named skill at the proficiency it held, in the transaction that prunes the rest. On failure, refuse the purchase whole with a distinct code (`slot_locked`, `slot_unaffordable`, `slot_at_max`), log it, and keep the first named skills up to the slots the body already had. Carry `slots` (`held`, `unlocked`, `next_price`) on every refresh that names the actor and after every death, so the panel never waits (D-AUTH). Price constants live in one place, named for E1. Every single-kept-skill consumer widens to the list: the death path broadcasts one `grant` per kept skill after the `reset` (the comment at `skill_service.py:374` says the grant is what restores the node the reset zeroed, so a second kept skill without its own grant vanishes from the viewer), the `player_death_skills_dropped` log carries the kept ids as a list, and `api/link.py`'s handling of a death's kept skill reads the list.
 - **Scope:** D-KEEP, D-DEATH
 - **Acceptance:**
   - A body with two slots that dies naming two skills keeps both at the proficiency they held and prunes the rest.
@@ -226,17 +246,18 @@ The operator's answers in the design session that also settled RFC 0010:
   - A locked body, an unaffordable buy, and a body at five slots are each refused with its own code and logged; each keeps only the first named skills up to its existing slots.
   - A replayed death frame buys nothing twice and changes nothing.
   - A refresh naming the actor carries `slots` matching the body row, and `next_price` equals the price constant for the next slot.
+  - A death keeping two skills broadcasts two `grant` frames after the `reset`, and the viewer shows both.
 
 ### B1 — Game: the let-go panel keeps more than one
 
 - **Epic:** II
 - **Wave:** 2
 - **Sprint:** 2
-- **Depends on:** S1
-- **Context:** The downed panel's let-go row names one skill (`game/ui/downed_panel.gd`, `turn_based_combat.gd:648`). Let it name up to `slots.held` skills, read from the last refresh. When `slots.unlocked` is set, held is under five, and the summed proficiency of the unnamed skills covers `slots.next_price`, offer keeping one more, saying in the plain register what the dead take for it; taking it sends `kept_skills` one longer than `held` with `bought_slot`. The panel reads only state the body already holds and never waits on the oracle (D-AUTH). With no `slots` object (offline, or an oracle before A2) it names one skill exactly as today. Panel text is checked against D-CARD and Lore 0002.
+- **Depends on:** S1, B2
+- **Context:** The downed panel's let-go row names one skill (`game/ui/downed_panel.gd`, `turn_based_combat.gd:648`). Let it name up to `slots.held` skills, read from the body's `slots` state that B2 stores. Widen every single-id keep on the game side to a list so the local ledger matches the frame: `SkillLedger.keep_only` (`game/net/skill_ledger.gd:105`), `_pending_death_kept_skill_id` (`game/actors/actor.gd:233`), `_let_go`, and `can_keep_skill`. When `slots.unlocked` is set, held is under five, and the summed proficiency of the unnamed skills covers `slots.next_price`, offer keeping one more, saying in the plain register what the dead take for it; taking it sends `kept_skills` one longer than `held` with `bought_slot`. The panel reads only state the body already holds and never waits on the oracle (D-AUTH). With no `slots` object (offline, or an oracle before A2) it names one skill exactly as today. Panel text is checked against D-CARD and Lore 0002.
 - **Scope:** D-KEEP, D-DEATH, D-AUTH
 - **Acceptance:**
-  - With `held` two, let-go names up to two skills and the death frame carries them in order.
+  - With `held` two, let-go names up to two skills and the death frame carries them in order, and the game's own ledger keeps exactly those two.
   - With buying unlocked and affordable, the panel offers one more; taking it sends `bought_slot` and one skill more than `held`. With it locked, unaffordable, or at five, the offer is absent.
   - With no `slots` object, the panel and the death frame are identical to today's.
   - The input-handled flag is clear after each choice; gdUnit4 covers each case.
@@ -247,7 +268,7 @@ The operator's answers in the design session that also settled RFC 0010:
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** Nothing shows a body how many skills it carries through death. Show `slots.held` on the build screen (`game/ui/build_screen.gd`) and, when `slots.unlocked` is set, the next price, in the plain register, hidden when no `slots` object has arrived. The full-run bot and every scripted or `--skip-intro` body keep one skill at let-go and never buy (D-ASK). A joining peer shows its own body's slots, never another's (D-BODY).
+- **Context:** Nothing shows a body how many skills it carries through death. This ticket owns the game-side `slots` state: parse it off each refresh that names the body, store it on the body where the run snapshot can carry it to a joining peer, and default it to one held, locked, when absent; B1 reads it from here. Show `slots.held` on the build screen (`game/ui/build_screen.gd`) and, when `slots.unlocked` is set, the next price, in the plain register, hidden when no `slots` object has arrived. The full-run bot and every scripted or `--skip-intro` body keep one skill at let-go and never buy (D-ASK). A joining peer shows its own body's slots, never another's (D-BODY).
 - **Scope:** D-KEEP, D-ASK, D-BODY
 - **Acceptance:**
   - The build screen shows held slots and, once unlocked, the next price, and shows neither with no `slots` object.
@@ -274,7 +295,7 @@ The operator's answers in the design session that also settled RFC 0010:
 - **Wave:** 3
 - **Sprint:** 3
 - **Depends on:** A1, A2, B1, B2
-- **Context:** Add D-KEEP to ARCHITECTURE.md under Game mechanics & economy; reword D-DEATH's let-go clause and D-BRAVEST's claim as stated above, deleting D-BRAVEST's two remaining open clauses (buying skill slots with skill points, and the claim's re-arm not being built) in favour of D-KEEP's terms and A1's ordinal; cite D-SACRIFICE, D-CREDIT, D-BODY, D-LOAN, D-RETURN, D-EMBER, and D-SCOPE as unchanged. Land only after RFC 0010's C1 has merged, one ARCHITECTURE.md pull request at a time. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
+- **Context:** Add D-KEEP to ARCHITECTURE.md under Game mechanics & economy; reword D-DEATH's let-go clause and D-BRAVEST's claim as stated above, deleting D-BRAVEST's two remaining open clauses (buying skill slots with skill points, and the claim's re-arm not being built) in favour of D-KEEP's terms and A1's ordinal; cite D-DOWNED, D-SACRIFICE, D-CREDIT, D-BODY, D-LOAN, D-RETURN, D-EMBER, and D-SCOPE as unchanged, with D-DOWNED's "let go costs nothing" read as a bare let-go staying free. Land only after RFC 0010's C1 has merged, one ARCHITECTURE.md pull request at a time. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
 - **Scope:** D-KEEP, D-DEATH, D-BRAVEST
 - **Acceptance:**
   - D-KEEP appears with a link to this RFC's resolved decisions, and the D-DEATH and D-BRAVEST rewords each state what they replace.
@@ -291,12 +312,12 @@ The operator's answers in the design session that also settled RFC 0010:
 - `oracle/isekai_oracle/domain/skill_progress.py:94` — `effect_scale_for_proficiency`, linear, which is why the price comes from skills not kept.
 - `oracle/isekai_oracle/domain/skill_progress.py:110` — `fire_credit`, difficulty-weighted and not depth-weighted, which E1 measures.
 - `oracle/isekai_oracle/domain/credit.py:180` — `difficulty_weight`, the context model behind every credit.
-- `oracle/isekai_oracle/invention/service.py:208` — evolution stamps `evolved_at` and keeps the parent, one of six grant paths this RFC leaves uncapped.
+- `oracle/isekai_oracle/invention/service.py:192` — `enqueue_evolution`, which stamps `evolved_at` and keeps the parent, one of six grant paths this RFC leaves uncapped.
 - `game/combat/turn_based_combat.gd:648` — `_let_go`, which records the one kept skill B1 widens.
 - `game/combat/downed_resolver.gd:23` — `LET_GO`, the panel option.
 - `game/ui/downed_panel.gd` — the let-go row B1 changes.
 - `game/ui/build_screen.gd` — where B2 shows slots.
-- `game/run/run_state.gd:291` — the run state synced to every peer, the reason run XP, upgrade points, and embers cannot price a per-body slot.
+- `game/run/run_state.gd:655` — `snapshot()`, the one run state synced to every peer, the reason run XP, upgrade points, and embers cannot price a per-body slot.
 - `game/run/run_state.gd:229` — `record_defeat`, keyed `floor:actor_id` and never cleared on refill, so ascent pays no run XP.
 - `contract/fixtures/link_message/valid/37_death_keeps_a_skill.json`, `valid/38_death_keeps_nothing.json`, `invalid/37_death_kept_skill_empty_string.json`, `invalid/38_death_kept_skill_null.json` — the four fixtures that carry `kept_skill`, which S1 migrates.
 - `docs/evaluations/README.md` — the rubric E1 reports against.
