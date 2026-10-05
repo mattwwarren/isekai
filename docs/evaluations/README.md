@@ -51,6 +51,10 @@ The current reports apply this distinction:
 - [skill schema evaluation](2026-09-19-skill-schema.md) records that 12/12
   skills passed schema/engine validation but only 7/12 passed balance, and
   explains why that still does not prove usefulness or reachability.
+- [completion-budget evaluation](2026-10-05-completion-budget.md) sizes the
+  skill cap from finish reasons and token usage alone, and records that its 5
+  balance passes all had a win-rate delta of 0.0, so they do not show the
+  widened effects were balanced, useful or reachable.
 
 Future transcript reviews should use the same rubric before recommending a
 prompt, model, or gameplay change.
