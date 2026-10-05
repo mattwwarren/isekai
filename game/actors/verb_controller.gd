@@ -190,6 +190,16 @@ func request_verb(verb: String, aim: Dictionary, dodge_prediction_id: int = 0) -
 	var sender_id := multiplayer.get_remote_sender_id()
 	var arena := Arena.containing(_actor)
 	if _actor is PlayerActor and arena != null:
+		# A held step is settled before a turn-spending verb resolves (#497, R6),
+		# keyed on the verb a backlash will actually resolve, not the one pressed.
+		BacklashRemap.expire_if_due(_actor)
+		var spends_turn := TurnBasedCombat.TURN_ACTIONS.has(BacklashRemap.remap_verb(_actor, verb))
+		if (
+			spends_turn
+			and not arena.turn_controller._admit_non_move_decision(_actor as PlayerActor)
+		):
+			_acknowledge_dodge(verb, dodge_prediction_id, false, sender_id)
+			return
 		arena.turn_controller._begin_or_join_battle(_actor as PlayerActor)
 		if not arena.turn_controller.can_player_act(_actor as PlayerActor):
 			_acknowledge_dodge(verb, dodge_prediction_id, false, sender_id)
