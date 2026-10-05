@@ -628,12 +628,37 @@ teacher and the loan's `chorus:<name>` provenance, D-CHORUS's one exception to
 "not by the dead". The bravest die as any hostile does, since hostiles have no
 downed state, and the ember bonus is unchanged. D-CADENCE and D-LOAN are
 unchanged: nothing but the origin grants an authored skill.
-Open, 2026-10-04, awaiting the operator: the RFC says the reward is paid on
-every five; the oracle pays it only on floor five's bravest today
-(`BRAVEST_FLOOR = 5`). Open, 2026-10-04, awaiting the operator: whether it is
-paid once per body ever (what the code does, keyed on `event:{floor}:{index}`)
-or once per run (RFC 0008 A3's wording). A plan assumes neither until settled.
+The reward is floor five's bravest only: the oracle pays it there and nowhere
+else (`BRAVEST_FLOOR = 5`). Later fives still have a bravest (D-CADENCE) that is
+named and can be bested, and D-TAUNT's rule that no deeper bravest triggers a
+taunt is unchanged, but besting a deeper bravest teaches nothing. The reward is
+paid once per body ever (per world, body, and bravest), so a body that goes
+back up and re-bests floor five's bravest is paid nothing. A body ends at a
+death that keeps nothing (D-DEATH's nothing-left door), after which the player
+is reborn from its origin (D-LOAN). A body that keeps any skill through a
+death, a full wipe of the party, or a return (D-RETURN) is the same body and
+is not paid again.
+Open, 2026-10-05, awaiting an RFC: floor five's bravest is also intended as a
+gate that unlocks buying skill slots with skill points at rising cost, where
+"skill points" and "buying skill slots" are a new currency, still undecided, and
+not the existing upgrade points (D-LOAN, D-RETURN); no skill slot or skill point
+exists yet; also open: the intended reveal that the descent below floor ten is
+the full version, played online, belongs at the floor-ten boss's death
+(D-BOTTOM's screen), not at floor five, where D-TAUNT's taunt is only the lure;
+also open: the claim re-arming at a nothing-left death is not built, and today's
+code pays once per actor. D-BOTTOM's line "A later version may reserve the full
+descent for online play; this one does not" stands as written.
 See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisions).
+Recorded directly, 2026-10-05: the operator's decision, relayed on
+[#471](https://github.com/mattwwarren/isekai/issues/471#issuecomment-5986226943) and
+[#471](https://github.com/mattwwarren/isekai/issues/471#issuecomment-5986277528),
+and, for the definition of a body, on
+[#483](https://github.com/mattwwarren/isekai/issues/483#issuecomment-5986634843),
+and carried here by [#483](https://github.com/mattwwarren/isekai/issues/483);
+evidence is `BRAVEST_FLOOR = 5` and the claim key in `teaching_service.py`. It
+supersedes RFC 0008 A3's same-run limit ("A second best of the same bravest in
+the same run enqueues nothing") and its reach to every five, which the See line
+above still cites.
 
 ### D-TAUNT — A boss floor's boss is a pure function of the seed, and the first boss taunts when floor five's bravest fall
 A boss's name and archetype derive from `(seed, floor)` with the keyed RNG, so
