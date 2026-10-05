@@ -772,6 +772,18 @@ func acknowledge_dodge_prediction(prediction_id: int, accepted: bool) -> void:
 	close_iframes()
 
 
+## The authority refused a step this peer predicted (D-AUTH, #497): the body goes
+## back where the server accepted it, with no held key or walked remainder left
+## over from the step that was undone.
+func _apply_position_correction(to: Vector2) -> void:
+	global_position = to
+	velocity = Vector2.ZERO
+	_predicted_position = position
+	_turn_distance_from = global_position
+	_turn_distance_px = 0.0
+	_turn_move_held = false
+
+
 func _poll_verbs(skip_social := false) -> void:
 	if Input.is_action_just_pressed("talk") and open_conversation():
 		return

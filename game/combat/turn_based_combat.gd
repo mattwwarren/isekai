@@ -66,6 +66,8 @@ var _tracked_hostiles: Dictionary = {}
 ## The turn player's own due tick when its tells were prepared: the beat's floor,
 ## before which no hostile is due (`TimelineClock.due_action_plan`).
 var _beat_floor := 0
+## The server's accepted position for every remote body (D-AUTH, #497).
+var _step_audit := RemoteStepAudit.new()
 
 
 func _ready() -> void:
@@ -75,6 +77,9 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
+	# Ahead of the sweep below, so no queued body is judged at a step the audit
+	# is about to revert, and with no battle started, since a walk is judged too.
+	_audit_remote_players()
 	if not _battle_started:
 		return
 	# Any queued player who is gone or out of a fight drops out alone; the fight
@@ -125,10 +130,20 @@ func is_combat_for(actor: Actor) -> bool:
 		return false
 	if not actor.is_targetable():
 		return false
+	return _opponent_within_reach(actor, actor.global_position)
+
+
+## `is_combat_for`'s reach test as if `actor` stood at `at`: the gap is
+## `Actor.edge_distance_to`'s, with `at` in place of the body's own position.
+func _opponent_within_reach(actor: Actor, at: Vector2) -> bool:
+	if _arena == null or actor == null:
+		return false
 	var reach := reach_px(actor)
 	for child in _arena.actors.get_children():
 		if child is Actor and actor.is_opponent_of(child as Actor):
-			if actor.edge_distance_to(child as Actor) <= reach:
+			var other := child as Actor
+			var gap := at.distance_to(other.global_position) - actor.half_extent()
+			if maxf(0.0, gap - other.half_extent()) <= reach:
 				return true
 	return false
 
@@ -164,9 +179,10 @@ func is_player_turn(player: PlayerActor) -> bool:
 		return false
 	if not enabled or not is_combat_for(player):
 		return true
-	# The server owns the phase. A remote client can render and click its local
-	# panel, but it must wait for the authoritative verb/move result rather than
-	# inventing a second turn clock in its replicated copy.
+	# The server owns the phase, which a client does not replicate, so this is a
+	# UI hint there: the client may ask, and the server re-judges both the ask and
+	# the step its body predicted (`_audit_remote_step`), rubber-banding an
+	# off-turn one.
 	if not is_multiplayer_authority():
 		return true
 	if _turn_player != player:
@@ -189,6 +205,7 @@ func can_player_act(player: PlayerActor) -> bool:
 		return false
 	if not enabled or not is_combat_for(player):
 		return true
+	# A UI hint on a client, never trusted: see `is_player_turn`.
 	if not is_multiplayer_authority():
 		return true
 	return is_player_turn(player)
@@ -265,14 +282,12 @@ func begin_battle(player: PlayerActor) -> void:
 ## a verb request, a movement step, or the per-frame combat gate for the
 ## local player's own body. `is_player_turn` and `can_player_act` are pure
 ## reads and never call this themselves.
+##
+## A remote body's displacement is judged first, ahead of the frozen-body return,
+## so the fight is never joined at a step the server has not accepted.
 func _begin_or_join_battle(player: PlayerActor) -> void:
-	if (
-		player == null
-		or player.is_dead
-		or player.is_downed
-		or player.is_game_over
-		or _level_up_paused()
-	):
+	_audit_remote_step(player)
+	if not _body_may_act(player):
 		return
 	if not is_multiplayer_authority() or not enabled or not is_combat_for(player):
 		return
@@ -448,7 +463,8 @@ func player_action_resolved(player: PlayerActor, verb: String) -> void:
 
 ## Movement has no contract Event today, but it is still a decision in this
 ## experiment and therefore gives nearby enemies their response. Remote players
-## predict the step locally and send only this authority-owned turn advance.
+## predict the step locally and ask for the turn advance; the server pairs the
+## ask with the displacement it measured itself (`request_player_move`).
 func player_move_resolved(player: PlayerActor) -> void:
 	if not is_multiplayer_authority():
 		if player != null and player._has_active_multiplayer_peer():
@@ -475,37 +491,11 @@ func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
 	var moved := player.movement_component.turn_step(direction, PlayerActor.TURN_MOVE_STEP_PX)
 	# A combat move is a decision even when a wall rejects the step. Outside
 	# combat, MovementComponent.post_move_step owns the normal turn-distance
-	# accounting and a blocked step costs nothing.
+	# accounting and a blocked step costs nothing; for a remote body the server
+	# measures that walk itself (`_audit_remote_step`).
 	if is_combat_for(player):
 		player_move_resolved(player)
-	elif moved and not is_multiplayer_authority() and player._has_active_multiplayer_peer():
-		# The player body is client-owned, so its position is already predicted
-		# locally and replicated through PredictedStateSynchronizer. The shared
-		# arena clock is server-owned; notify it separately without moving the
-		# body a second time on the server.
-		notify_remote_move_step.rpc_id(1, player.actor_id)
 	return moved
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func notify_remote_move_step(actor_id: String) -> void:
-	if not is_multiplayer_authority():
-		return
-	var sender_id := multiplayer.get_remote_sender_id()
-	if sender_id <= 0:
-		return
-	var player := _arena.actor_for_peer(sender_id) as PlayerActor
-	if (
-		player == null
-		or player.actor_id != actor_id
-		or player.is_dead
-		or player.is_downed
-		or player.is_game_over
-		or _level_up_paused()
-		or is_combat_for(player)
-	):
-		return
-	_arena.on_turn_consumed(player)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -518,8 +508,26 @@ func request_player_move(actor_id: String) -> void:
 	var player := _arena.actor_for_peer(sender_id) as PlayerActor
 	if player == null or player.actor_id != actor_id:
 		return
+	if _is_audited(player) and not _pair_remote_move(player):
+		return
 	_begin_or_join_battle(player)
 	_finish_player_move(player)
+
+
+## A remote body's move RPC is paired with the displacement the server measured,
+## whichever arrived first. The legality and credit reads come before anything
+## enqueues the body. False refuses the ask; an illegal step is already reverted.
+func _pair_remote_move(player: PlayerActor) -> bool:
+	# The RPC is itself the pairing decision, so the audit must not also pair a
+	# no-battle opener here and charge it twice (R15).
+	_audit_remote_step(player, false)
+	var join := _may_join_now(player)
+	if not _may_decide_now(player) and not join:
+		return false
+	var anchor := _step_audit.anchor_of(player.actor_id, player.global_position)
+	var credit_ok := (player.is_targetable() and _opponent_within_reach(player, anchor)) or join
+	_step_audit.settle_decision(player.actor_id, player.global_position, credit_ok)
+	return true
 
 
 ## A broken player's turn with nowhere for the break to take it (D-SOCIAL): the
@@ -545,6 +553,8 @@ func request_pass_player_turn(actor_id: String) -> void:
 		sender_id = multiplayer.get_unique_id()
 	var player := _arena.actor_for_peer(sender_id) as PlayerActor
 	if player == null or player.actor_id != actor_id:
+		return
+	if not _admit_non_move_decision(player):
 		return
 	_begin_or_join_battle(player)
 	_finish_player_move(player)
@@ -674,6 +684,8 @@ func request_answer_call_out(responder_id: String, target_id: String) -> void:
 		sender_id = multiplayer.get_unique_id()
 	var responder := _arena.actor_for_peer(sender_id) as PlayerActor
 	if responder == null or responder.actor_id != responder_id:
+		return
+	if not _admit_non_move_decision(responder):
 		return
 	if (
 		not _battle_started
@@ -814,6 +826,150 @@ func _resolve_pending_attacks(player: PlayerActor) -> void:
 	# than protecting through a movement-only turn (D-WINDOW).
 	if player != null:
 		player.close_iframes()
+
+
+## A body that may spend a decision at all: alive, standing, in the run, and no
+## level-up holding every body still.
+func _body_may_act(player: PlayerActor) -> bool:
+	if player == null or player.is_dead or player.is_downed or player.is_game_over:
+		return false
+	return not _level_up_paused()
+
+
+## Whether `player` may decide now, read without `is_combat_for` at a position the
+## server has not accepted: `_finish_player_move`'s gate, plus opening a fight
+## when none is running. `_may_join_now` is the step by which a body not yet in a
+## running fight joins it (D-ORDER); a join spends no turn.
+func _may_decide_now(player: PlayerActor) -> bool:
+	if not _body_may_act(player):
+		return false
+	return not _battle_running() or (player == _turn_player and phase == Phase.PLAYER)
+
+
+func _may_join_now(player: PlayerActor) -> bool:
+	return _body_may_act(player) and _battle_running() and not _turn_queue.has(player)
+
+
+func _battle_running() -> bool:
+	return _battle_started and not _turn_queue.is_empty()
+
+
+## Every audit entry point's gate (#497): only the authority judges, only with
+## the clock on and a peer connected, and only a body owned by another peer.
+func _is_audited(player: PlayerActor) -> bool:
+	if player == null or _arena == null or not enabled or not is_multiplayer_authority():
+		return false
+	return multiplayer.has_multiplayer_peer() and not player.is_multiplayer_authority()
+
+
+func _audit_remote_players() -> void:
+	if not enabled or _arena == null or not multiplayer.has_multiplayer_peer():
+		return
+	_step_audit.tick()
+	var present: Array[String] = []
+	for child in _arena.actors.get_children():
+		if child is PlayerActor and _is_audited(child as PlayerActor):
+			present.append((child as PlayerActor).actor_id)
+			_audit_remote_step(child as PlayerActor)
+	_step_audit.forget_missing(present)
+
+
+## Judges a remote body's displacement from its anchor: a walk is charged, an
+## illegal step reverted, and a step into reach with no battle running paired as
+## the opener's decision by `request_player_move`'s own calls (R15).
+func _audit_remote_step(player: PlayerActor, pair_opener := true) -> void:
+	if not _is_audited(player):
+		return
+	var id := player.actor_id
+	var at := player.global_position
+	var ctx := _audit_context(player)
+	var from := _step_audit.anchor_of(id, at)
+	var result := _step_audit.judge(id, at, ctx)
+	match str(result[RemoteStepAudit.KEY_KIND]):
+		RemoteStepAudit.KIND_WALK:
+			for _step: int in int(result[RemoteStepAudit.KEY_STEPS]):
+				_arena.on_turn_consumed(player)
+		RemoteStepAudit.KIND_REVERT:
+			var reason := "off_turn"
+			if bool(ctx[RemoteStepAudit.CTX_FROZEN]):
+				reason = "frozen"
+			elif at.distance_to(from) > RemoteStepAudit.LEASH_PX:
+				reason = "over_leash"
+			_revert_remote_step(player, result, reason)
+		_:
+			if (
+				pair_opener
+				and _step_audit.is_held(id)
+				and not _battle_running()
+				and not bool(ctx[RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR])
+				and bool(ctx[RemoteStepAudit.CTX_ENDS_IN_COMBAT])
+			):
+				_step_audit.settle_decision(id, at, false)
+				_begin_or_join_battle(player)
+				_finish_player_move(player)
+
+
+func _audit_context(player: PlayerActor) -> Dictionary:
+	var free_rebase := player.is_dead or player.is_game_over or not _arena.is_floor_loaded()
+	var anchor := _step_audit.anchor_of(player.actor_id, player.global_position)
+	return {
+		RemoteStepAudit.CTX_FREE_REBASE: free_rebase,
+		RemoteStepAudit.CTX_FROZEN: not free_rebase and (player.is_downed or _level_up_paused()),
+		RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR:
+		player.is_targetable() and _opponent_within_reach(player, anchor),
+		RemoteStepAudit.CTX_ENDS_IN_COMBAT: is_combat_for(player),
+		RemoteStepAudit.CTX_MAY_DECIDE: _may_decide_now(player),
+		RemoteStepAudit.CTX_MAY_JOIN: _may_join_now(player),
+	}
+
+
+## The server copy goes back at once, and every tick the owner still sends the
+## step; the owner itself is corrected at most once per cooldown.
+func _revert_remote_step(player: PlayerActor, result: Dictionary, reason: String) -> void:
+	var to: Vector2 = result[RemoteStepAudit.KEY_TO]
+	player.global_position = to
+	player.velocity = Vector2.ZERO
+	if not bool(result[RemoteStepAudit.KEY_NOTIFY]):
+		return
+	push_warning("step audit: reverted %s (%s)" % [player.actor_id, reason])
+	if _arena.run_state._peer_is_connected(player.owner_peer_id):
+		_correct_remote_position.rpc_id(player.owner_peer_id, player.actor_id, to)
+
+
+## The owning peer's own body, put back where the authority accepted it (the
+## `VerbController._dodge_request_result` shape).
+@rpc("authority", "call_remote", "reliable")
+func _correct_remote_position(actor_id: String, to: Vector2) -> void:
+	if is_multiplayer_authority() or _arena == null:
+		return
+	var player := _arena.actor_for_id(actor_id) as PlayerActor
+	if player != null and player.is_multiplayer_authority():
+		player._apply_position_correction(to)
+
+
+## R6: any decision that spends a remote body's turn other than its move RPC
+## first settles a held step, which it reverts, refusing the decision. A legal
+## client's step is paired by its move RPC before any later ask arrives.
+func _admit_non_move_decision(player: PlayerActor) -> bool:
+	if not _is_audited(player):
+		return true
+	_audit_remote_step(player)
+	var result := _step_audit.settle_non_move(player.actor_id, player.global_position)
+	if str(result[RemoteStepAudit.KEY_KIND]) != RemoteStepAudit.KIND_REVERT:
+		return true
+	_revert_remote_step(player, result, "held_before_decision")
+	return false
+
+
+## `Arena.build_floor` placed every body; each remote one is rebased to where the
+## server put it, so a frozen body's stale sample reverts to the new placement.
+func _rebase_remote_bodies() -> void:
+	if _arena == null:
+		return
+	for child in _arena.actors.get_children():
+		if child is PlayerActor and _is_audited(child as PlayerActor):
+			var player := child as PlayerActor
+			_step_audit.rebase(player.actor_id, player.global_position, true)
 
 
 func _end_battle() -> void:
