@@ -163,6 +163,9 @@ request. Rewords of standing entries are marked as such.
 - **D-DEATH — Death is what a downed body chooses, or can no longer pay.** *Rewords one clause.* Letting go names up to as many skills as the body has slots (D-KEEP), not one, each at the proficiency it held. The nothing-left door now also ends the body (D-KEEP). Everything else is unchanged.
 - **D-BRAVEST — The miniboss on the fives.** *Rewords the claim and closes its two remaining open clauses (slots, the re-arm); RFC 0010 closes the third.* The reward is paid once per body, keyed on the oracle's body ordinal; a body ends at a death that keeps nothing. Besting floor five's bravest also unlocks buying slots for that body (D-KEEP), in proficiency rather than any new currency.
 - **D-DOWNED, D-SACRIFICE, D-CREDIT, D-BODY, D-LOAN, D-RETURN, D-EMBER, D-SCOPE.** Unchanged. Let go still costs nothing (D-DOWNED): a bare let-go is free, and the slot purchase is an optional extra on it, paid only from skills the death prunes anyway. Everything a body held beyond what it keeps is still lost (D-DEATH). Proficiency gains a third sink beside evolution and the downed panel. The loan stays per body. A return still prunes nothing. Embers stay call-out only. Nothing here is an item.
+- **D-AUTH — Server-authoritative from the first commit.** Unchanged. The let-go panel reads only the `slots` state the body already holds and never waits on the oracle; the oracle's answer to a purchase is authoritative, and a refused purchase keeps the first named skills up to the slots the body already had.
+- **D-ASK — Only a body with somebody to answer is asked.** Unchanged. The full-run bot and every scripted or `--skip-intro` body are never offered a slot: they keep one skill at let-go and never set `bought_slot`.
+- **D-BODY — The loan is per body, not inherited.** Unchanged. Slots are per body as well: a joining peer shows its own body's slots, never another's.
 
 ### Settled in design — 2026-10-05
 
