@@ -191,7 +191,10 @@ func _judge_walk(id: String, at: Vector2, ctx: Dictionary) -> Dictionary:
 func _judge_step(id: String, at: Vector2, ctx: Dictionary) -> Dictionary:
 	var distance := at.distance_to(_anchors[id])
 	var legal := _credit_ticks.has(id) or bool(ctx[CTX_MAY_DECIDE]) or bool(ctx[CTX_MAY_JOIN])
-	if distance > LEASH_PX or not legal:
+	if distance > LEASH_PX:
+		_credit_ticks.erase(id)
+		return _revert(id)
+	if not legal:
 		return _revert(id)
 	if _credit_ticks.has(id):
 		_credit_ticks.erase(id)

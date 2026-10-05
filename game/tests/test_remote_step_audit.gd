@@ -166,10 +166,12 @@ func test_a_step_past_the_leash_is_reverted_whether_or_not_it_was_legal() -> voi
 	var over := _AT + Vector2(40.0, 0.0)
 	assert_float(over.distance_to(_AT)).is_greater(RemoteStepAudit.LEASH_PX)
 	_audit.judge(_ID, _AT, _in_fight())
+	_audit.settle_decision(_ID, _AT, true)
 	_assert_kind(
 		_audit.judge(_ID, over, _in_fight({RemoteStepAudit.CTX_MAY_DECIDE: true})),
 		RemoteStepAudit.KIND_REVERT
 	)
+	assert_bool(_audit._credit_ticks.has(_ID)).is_false()
 
 	_audit.judge(_OTHER_ID, _AT, _in_fight())
 	_assert_kind(_audit.judge(_OTHER_ID, over, _in_fight()), RemoteStepAudit.KIND_REVERT)
