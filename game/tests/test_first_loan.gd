@@ -20,7 +20,8 @@ func before_test() -> void:
 	_arena.actors.add_child(_player, true)
 	# `FloorSpawner.spawn_player` arms the body in the call that spawns it, and the
 	# body's first physics tick attaches the opening layer.
-	TestSupport.arm_origin_and_attach(_arena, _player)
+	_arena.run_state._arm_origin_for(_player)
+	_player.local_surfaces.ensure_origin_flow()
 
 
 ## Both surfaces rebuild their panel in place and hand the old one to
