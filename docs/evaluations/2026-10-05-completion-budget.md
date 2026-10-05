@@ -316,3 +316,8 @@ PYTHONPATH=oracle oracle/.venv/bin/python $C --decide
 already captured, so a fresh measurement starts from an empty directory or a new
 capture file. No test, CI job or gate runs this script (D-LLM); the oracle tests
 pin the new cap on a recorded reply from this capture.
+
+Final offline verification after the cap change: **5,087 oracle tests passed**,
+**96.80% coverage**; Ruff, format checking and strict mypy passed, as did Ruff
+and strict mypy run directly on `capture.py`. `scripts/ci-local.sh` passed all
+four jobs (oracle, viewer, scripts, game; 1,399 gdUnit4 cases).
