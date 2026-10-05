@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -51,7 +52,16 @@ from isekai_oracle.services import credit_service
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
 from isekai_oracle.skills import clamps
 from isekai_oracle.tests.helpers import StatementGate, capture_logs, logged_events, make_ctx, make_event
-from isekai_oracle.tests.integration.conftest import ForUpdateCounter, _capture_statements, _floor_records, _progress
+from isekai_oracle.tests.integration.conftest import (
+    ForUpdateCounter,
+    _capture_statements,
+    _floor_records,
+    _progress,
+    _seed_actor_progress,
+    _seed_verb,
+    _seed_vitals,
+    _stamps,
+)
 
 GATE_TIMEOUT_SECONDS = 10.0
 LEDGER_STATEMENT_MARKER = "ingested_event"
@@ -690,6 +700,22 @@ class TestIngestAdvancesActorProgress:
 
         assert await _floor_records(session, 7) == 1
 
+    @pytest.mark.asyncio
+    async def test_a_credited_event_advances_progress_updated_at(self, session: AsyncSession) -> None:
+        """The retention command's idle signal (#210): a changed snapshot is an UPDATE, so ``onupdate`` restamps it.
+
+        The snapshot moves from ``None`` to 80 at an unchanged depth, so the
+        only thing that can move the stamp is the snapshot write itself.
+        """
+        actor = "enemy:room:0:0"
+        seeded = datetime.now(UTC) - timedelta(days=60)
+        await _seed_actor_progress(session, actor, updated_at=seeded)
+
+        await ingest(session, [make_event(actor=actor, ctx=make_ctx(hp_pct=80.0, floor=0))])
+
+        [stamp] = (await _stamps(session, actor))["actor_progress"]
+        assert stamp > seeded
+
 
 class TestIngestFloorGenerationFailure:
     @pytest.mark.asyncio
@@ -821,6 +847,21 @@ class TestNpcActorParity:
         assert int(result.scalar_one()) == 1
 
 
+class TestIngestRestampsVerbProficiency:
+    """The ``verb_proficiency`` upsert restamps ``updated_at``: the retention command reads it as liveness (#210)."""
+
+    @pytest.mark.asyncio
+    async def test_ingest_advances_an_existing_verb_row_updated_at(self, session: AsyncSession) -> None:
+        actor = "npc:persona:1:0"
+        old = datetime.now(UTC) - timedelta(days=60)
+        await _seed_verb(session, actor, Verb.DODGE, updated_at=old)
+
+        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, ctx=make_ctx(floor=0))])
+
+        [stamp] = (await _stamps(session, actor))["verb_proficiency"]
+        assert stamp > old
+
+
 class TestTopVerbsByUseCount:
     """The offer's fallback axis when the motif tracker is empty (#141).
 
@@ -882,6 +923,24 @@ def _vital_counter_value(kind: VitalKind) -> float:
 
 class TestIngestCreditsVitality:
     """A2: vitality is damage taken and *survived*, read off the actor's own hp snapshots."""
+
+    @pytest.mark.asyncio
+    async def test_crediting_an_existing_vital_row_advances_updated_at(self, session: AsyncSession) -> None:
+        """The upsert restamps the row it credits, so the retention command can read it as liveness (#210)."""
+        actor = "enemy:room:0:0"
+        old = datetime.now(UTC) - timedelta(days=60)
+        await _seed_vitals(session, actor, 10.0, kinds=(VitalKind.VITALITY,), updated_at=old)
+
+        await ingest(
+            session,
+            [
+                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+            ],
+        )
+
+        [stamp] = (await _stamps(session, actor))["vital_credit"]
+        assert stamp > old
 
     @pytest.mark.asyncio
     async def test_a_first_event_only_records_the_snapshot(
@@ -1309,6 +1368,20 @@ class TestCreditMeditation:
         await credit_service.credit_meditation(session, _meditation(actor, floor=1))
 
         assert _vital_counter_value(VitalKind.CALM) == pytest.approx(before + 1)
+
+    @pytest.mark.asyncio
+    async def test_a_further_meditation_advances_the_calm_rows_updated_at(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """Calm shares the vital upsert, so a meditation restamps the row as well as crediting it (#210)."""
+        actor = actor_factory()
+        old = datetime.now(UTC) - timedelta(days=60)
+        await _seed_vitals(session, actor, 10.0, kinds=(VitalKind.CALM,), updated_at=old)
+
+        await credit_service.credit_meditation(session, _meditation(actor, floor=1))
+
+        [stamp] = (await _stamps(session, actor))["vital_credit"]
+        assert stamp > old
 
 
 class TestCreditMeditationConcurrency:

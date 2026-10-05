@@ -283,6 +283,25 @@ async def _seed_window(session: AsyncSession, actor: str, updated_at: datetime) 
     await session.commit()
 
 
+async def _stamps(session: AsyncSession, actor: str) -> dict[str, list[datetime]]:
+    """Every ``updated_at`` the four liveness tables hold for ``actor``, keyed by table name.
+
+    Column selects, not entity loads, so the identity map cannot hand back a
+    stamp the write under test already moved in the database.
+    """
+    columns = (
+        ("actor_progress", col(ActorProgress.updated_at), col(ActorProgress.actor)),
+        ("vital_credit", col(VitalCredit.updated_at), col(VitalCredit.actor)),
+        ("verb_proficiency", col(VerbProficiency.updated_at), col(VerbProficiency.actor)),
+        ("actor_event_window", col(ActorEventWindow.updated_at), col(ActorEventWindow.actor)),
+    )
+    stamps: dict[str, list[datetime]] = {}
+    for table, stamp, owner in columns:
+        result = await session.execute(select(stamp).where(owner == actor))
+        stamps[table] = list(result.scalars().all())
+    return stamps
+
+
 async def _floor_records(session: AsyncSession, floor: int) -> int:
     result = await session.execute(
         select(func.count())
