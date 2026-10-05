@@ -282,8 +282,8 @@ D-SCHEMA's "(512 tokens for a skill)" now reads "(768 tokens for a skill)", and
 the entry ends:
 
 > Reworded by [the 2026-10-05 completion-budget evaluation](docs/evaluations/2026-10-05-completion-budget.md)
-> (#495): the skill completion cap is 768 tokens, not 512, because a
-> five-kept-skills evolution prompt truncated at 512 in 1 of 9 in-scope calls
+> (#495): the skill completion cap is 768 tokens (1.5 x 512), not 512, because
+> a five-kept-skills evolution prompt truncated at 512 in 1 of 9 in-scope calls
 > and its 1024-token re-run finished at 390 tokens.
 
 The "no retry" sentence is unchanged and still true: a truncated reply is not
