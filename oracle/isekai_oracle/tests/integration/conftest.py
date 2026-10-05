@@ -1,8 +1,10 @@
 """Shared fixtures for integration tests."""
 
 import json
-from collections.abc import Awaitable, Callable, Generator, Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Generator, Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
 from types import ModuleType
 from typing import Any, cast
 from uuid import uuid4
@@ -13,19 +15,23 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.common import FloorEventKind, RoomKind
+from isekai_oracle.contract.common import FloorEventKind, RoomKind, Verb
 from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.core.config import settings
 from isekai_oracle.domain.credit import use_count_from_proficiency
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import crossing_to_json
+from isekai_oracle.models.actor_event_window import ActorEventWindow
+from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.user import User
+from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.tests.helpers.effects import make_skill
@@ -215,13 +221,20 @@ async def _vital(session: AsyncSession, actor: str, kind: VitalKind) -> VitalCre
 
 
 async def _seed_vitals(
-    session: AsyncSession, actor: str, proficiency: float, kinds: Iterable[VitalKind] = tuple(VitalKind)
+    session: AsyncSession,
+    actor: str,
+    proficiency: float,
+    kinds: Iterable[VitalKind] = tuple(VitalKind),
+    updated_at: datetime | None = None,
 ) -> None:
     """Every kind in ``kinds`` at one proficiency, so a per-kind drop is readable as a per-kind drop.
 
     Defaults to all of them, which is what a test asserting the decay reaches
     the whole body wants; a caller naming one kind is isolating that kind.
+    ``updated_at`` backdates the rows for a retention test (#210); left
+    ``None``, the column is omitted and the server default stamps it.
     """
+    stamp: dict[str, datetime] = {} if updated_at is None else {"updated_at": updated_at}
     for kind in kinds:
         session.add(
             VitalCredit(
@@ -229,9 +242,60 @@ async def _seed_vitals(
                 kind=kind,
                 use_count=use_count_from_proficiency(proficiency),
                 proficiency=proficiency,
+                **stamp,
             )
         )
     await session.commit()
+
+
+async def _seed_actor_progress(
+    session: AsyncSession,
+    actor: str,
+    updated_at: datetime,
+    *,
+    last_hp_pct: float | None = None,
+    last_target_will_pct: float | None = None,
+) -> None:
+    """One ``actor_progress`` row with a pinned ``updated_at``, the idle signal the retention command reads."""
+    session.add(
+        ActorProgress(
+            actor=actor,
+            last_hp_pct=last_hp_pct,
+            last_target_will_pct=last_target_will_pct,
+            updated_at=updated_at,
+        )
+    )
+    await session.commit()
+
+
+async def _seed_verb(
+    session: AsyncSession, actor: str, verb: Verb, use_count: float = 0.0, updated_at: datetime | None = None
+) -> None:
+    """One ``verb_proficiency`` row; ``updated_at`` follows ``_seed_vitals``'s rule (``None`` omits it)."""
+    stamp: dict[str, datetime] = {} if updated_at is None else {"updated_at": updated_at}
+    session.add(VerbProficiency(actor=actor, verb=verb, use_count=use_count, **stamp))
+    await session.commit()
+
+
+async def _seed_window(session: AsyncSession, actor: str, updated_at: datetime) -> None:
+    """One empty ``actor_event_window`` row with a pinned ``updated_at``, read as liveness only."""
+    session.add(ActorEventWindow(actor=actor, events=[], updated_at=updated_at))
+    await session.commit()
+
+
+async def _floor_records(session: AsyncSession, floor: int) -> int:
+    result = await session.execute(
+        select(func.count())
+        .select_from(FloorRecord)
+        .where(col(FloorRecord.world) == settings.world_id, col(FloorRecord.floor) == floor)
+    )
+    return int(result.scalar_one())
+
+
+async def _progress(session: AsyncSession, actor: str) -> ActorProgress | None:
+    result = await session.execute(select(ActorProgress).where(col(ActorProgress.actor) == actor))
+    row: ActorProgress | None = result.scalar_one_or_none()
+    return row
 
 
 @dataclass(slots=True)
@@ -266,6 +330,42 @@ def _for_update_counter(engine: AsyncEngine, table: str | None) -> Generator[For
     event.listen(engine.sync_engine, "before_cursor_execute", _on_execute)
     yield counter
     event.remove(engine.sync_engine, "before_cursor_execute", _on_execute)
+
+
+@dataclass(slots=True)
+class _StatementLog:
+    """Every statement issued on the test engine while the capture was live."""
+
+    statements: list[str] = field(default_factory=list)
+
+    def matching(self, marker: str) -> list[str]:
+        return [statement for statement in self.statements if marker in statement]
+
+
+@contextmanager
+def _capture_statements(engine: AsyncEngine) -> Iterator[_StatementLog]:
+    """Record statement text, where ``count_for_update_statements`` records only lock counts.
+
+    An N+1 in the ledger claim is an ordinary ``INSERT``, so counting
+    ``FOR UPDATE`` alone cannot see it.
+    """
+    log = _StatementLog()
+
+    def _on_execute(
+        _conn: Connection,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        log.statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _on_execute)
+    try:
+        yield log
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", _on_execute)
 
 
 @pytest.fixture
