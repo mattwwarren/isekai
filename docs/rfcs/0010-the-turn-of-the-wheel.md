@@ -765,4 +765,7 @@ reading is wrong.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: Epics #522 (I), #523 (II), #524 (III), #525 (IV). Tickets S1 #526,
+S2 #527, S3 #528, A1 #529, A2 #530, A3 #531, A4 #532, A5 #533, B1 #534, B2 #535,
+B3 #536, B4 #537, C1 #538. Pulled in: #283 (a sibling of S2, not in any
+ticket's scope). Milestone: https://github.com/mattwwarren/isekai/milestone/8
