@@ -23,7 +23,7 @@ func _ready() -> void:
 ## decision (and not from a client's local actor list), so a remote player does
 ## not mistake an incomplete replica for a live hostile.
 func set_floor_clear(cleared: bool) -> void:
-	var subtitle := get_node_or_null("Subtitle") as Label
+	var subtitle := get_node_or_null(SUBTITLE_NAME) as Label
 	if subtitle == null:
 		return
 	subtitle.text = "STEP HERE TO DESCEND" if cleared else "CLEAR FLOOR FIRST"

@@ -509,7 +509,7 @@ func _host_run_state(host: PlayerActor) -> Dictionary:
 		"will": host.will,
 		"downing_count": run_state.downing_count(host.actor_id),
 		"skills": SkillLedger.skills_for(host.actor_id).duplicate(true),
-		"origin_pending": run_state._origin_pending_for(host),
+		"owed_loan": run_state._origin_pending_for(host),
 		"is_downed": host.is_downed,
 		"is_dead": host.is_dead,
 		"is_game_over": host.is_game_over,
