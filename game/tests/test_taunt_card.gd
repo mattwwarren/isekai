@@ -328,6 +328,7 @@ func test_the_hold_rule_covers_each_other_modal() -> void:
 
 	# The origin flow, both of its surfaces: the opening cards, then the loan.
 	_arena.run_state.start_run(SEED, true)
+	_arena.run_state._arm_origin_for(_player)
 	_player.local_surfaces.ensure_origin_flow()
 	var intro := _player._intro_sequence()
 	assert_bool(intro != null and intro.is_playing()).is_true()

@@ -879,6 +879,7 @@ func despawn_player(peer_id: int) -> void:
 	var player := actor_for_peer(peer_id)
 	conversation_flow._cancel_conversations_for_peer(peer_id)
 	_cancel_run_event_for_peer(peer_id)
+	run_state._forget_pending_snapshot_for(peer_id)
 	if player != null:
 		# Drop only this player's queue slot (D-ORDER) before queue_free
 		# invalidates its typed active player reference -- especially important

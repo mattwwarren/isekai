@@ -245,6 +245,7 @@ static func relaunch_run(
 		next.owner_peer_id = body.owner_peer_id
 		arena.actors.add_child(next, true)
 		arena.run_state._arm_origin_for(next)
+		next.local_surfaces.ensure_origin_flow()
 		reborn.append(next)
 	return reborn
 
