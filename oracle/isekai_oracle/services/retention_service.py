@@ -48,6 +48,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import Any, cast
 
 from sqlalchemy import (
@@ -72,6 +73,7 @@ from sqlmodel import col
 
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.social import ENEMY_ACTOR_PREFIX, NPC_ACTOR_PREFIX
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.actor_event_window import ActorEventWindow
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.verb_proficiency import VerbProficiency
@@ -86,6 +88,17 @@ DEFAULT_LIST_LIMIT = 200
 PRUNABLE_ACTOR_PREFIXES = (ENEMY_ACTOR_PREFIX, NPC_ACTOR_PREFIX)
 NO_PREFIX = "(none)"
 """The ``skipped_by_prefix`` key for an id with no colon at all."""
+RETENTION_AUDIT_RESOURCE_TYPE = "actor_credit_retention"
+
+
+class LivenessSource(StrEnum):
+    """The per-actor tables that can supply a retention liveness timestamp."""
+
+    ACTOR_PROGRESS = "actor_progress"
+    VITAL_CREDIT = "vital_credit"
+    VERB_PROFICIENCY = "verb_proficiency"
+    ACTOR_EVENT_WINDOW = "actor_event_window"
+
 
 # Inline SQL literals, not bind parameters: the prefix expression appears in
 # both SELECT and GROUP BY, and two distinct ``$n`` placeholders would not
@@ -101,7 +114,7 @@ class StaleActor:
 
     actor: str
     last_touched: datetime
-    source: str
+    source: LivenessSource
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,17 +187,17 @@ def _stale_set(cutoff: datetime) -> _StaleSet:
     actors are stale.
     """
     sources = (
-        ("actor_progress", col(ActorProgress.actor), col(ActorProgress.updated_at)),
-        ("vital_credit", col(VitalCredit.actor), col(VitalCredit.updated_at)),
-        ("verb_proficiency", col(VerbProficiency.actor), col(VerbProficiency.updated_at)),
-        ("actor_event_window", col(ActorEventWindow.actor), col(ActorEventWindow.updated_at)),
+        (LivenessSource.ACTOR_PROGRESS, col(ActorProgress.actor), col(ActorProgress.updated_at)),
+        (LivenessSource.VITAL_CREDIT, col(VitalCredit.actor), col(VitalCredit.updated_at)),
+        (LivenessSource.VERB_PROFICIENCY, col(VerbProficiency.actor), col(VerbProficiency.updated_at)),
+        (LivenessSource.ACTOR_EVENT_WINDOW, col(ActorEventWindow.actor), col(ActorEventWindow.updated_at)),
     )
     liveness = union_all(
         *(
             select(
                 actor.label("actor"),
                 touched.label("touched"),
-                literal_column(f"'{source}'", String).label("source"),
+                literal_column(f"'{source.value}'", String).label("source"),
                 literal_column(str(prio), Integer).label("prio"),
             )
             for prio, (source, actor, touched) in enumerate(sources, start=1)
@@ -246,7 +259,56 @@ async def _list_stale(session: AsyncSession, stale: _StaleSet, limit: int | None
     if limit is not None:
         statement = statement.limit(limit)
     rows = await session.execute(statement)
-    return tuple(StaleActor(actor=actor, last_touched=touched, source=source) for actor, touched, source in rows)
+    return tuple(
+        StaleActor(actor=actor, last_touched=touched, source=LivenessSource(source)) for actor, touched, source in rows
+    )
+
+
+async def _target_row_counts(
+    session: AsyncSession, stale: _StaleSet, actors: tuple[StaleActor, ...]
+) -> dict[str, tuple[int, int]]:
+    """Count the two rows affected for each actor before the delete transaction begins."""
+    progress_rows = await session.execute(
+        select(col(ActorProgress.actor), func.count())
+        .where(col(ActorProgress.actor).in_(stale.actors()))
+        .group_by(col(ActorProgress.actor))
+    )
+    vital_rows = await session.execute(
+        select(col(VitalCredit.actor), func.count())
+        .where(col(VitalCredit.actor).in_(stale.actors()))
+        .group_by(col(VitalCredit.actor))
+    )
+    progress = {actor: int(count) for actor, count in progress_rows}
+    vitals = {actor: int(count) for actor, count in vital_rows}
+    return {actor.actor: (progress.get(actor.actor, 0), vitals.get(actor.actor, 0)) for actor in actors}
+
+
+async def _write_audit(
+    session: AsyncSession,
+    actors: tuple[StaleActor, ...],
+    cutoff: datetime,
+    row_counts: dict[str, tuple[int, int]],
+) -> None:
+    """Append and flush one durable audit row per actor before any irreversible delete."""
+    operator_identity = get_logging_context().get("user_id") or "operator"
+    for stale in actors:
+        session.add(
+            ActivityLog(
+                action=ActivityAction.DELETE,
+                resource_type=RETENTION_AUDIT_RESOURCE_TYPE,
+                details={
+                    "operator_identity": operator_identity,
+                    "actor": stale.actor,
+                    "cutoff": cutoff.isoformat(),
+                    "last_touched": stale.last_touched.isoformat(),
+                    "source": stale.source.value,
+                    "actor_progress_rows": row_counts[stale.actor][0],
+                    "vital_credit_rows": row_counts[stale.actor][1],
+                },
+            )
+        )
+    # A failed flush raises before the first lock or delete, so the prune fails closed.
+    await session.flush()  # type: ignore[attr-defined]
 
 
 async def _lock_and_delete(session: AsyncSession, stale: _StaleSet) -> tuple[int, int]:
@@ -318,12 +380,12 @@ def _log_applied(report: PruneReport, deleted_actors: tuple[StaleActor, ...]) ->
             "actor_credit_pruned_actor actor=%s last_touched=%s source=%s",
             stale.actor,
             stale.last_touched.isoformat(),
-            stale.source,
+            stale.source.value,
             extra={
                 **get_logging_context(),
                 "actor": stale.actor,
                 "last_touched": stale.last_touched.isoformat(),
-                "source": stale.source,
+                "source": stale.source.value,
             },
         )
     LOGGER.info(
@@ -389,6 +451,7 @@ async def prune_stale_actors(
     if options.before_delete is not None:
         options.before_delete(pending)
 
+    await _write_audit(session, everyone, cutoff, await _target_row_counts(session, stale, everyone))
     deleted_progress, deleted_vitals = await _lock_and_delete(session, stale)
     await session.commit()
 

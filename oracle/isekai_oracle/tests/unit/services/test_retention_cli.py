@@ -13,7 +13,7 @@ import pytest
 from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.services import retention_cli
 from isekai_oracle.services.retention_cli import _format_applied, _format_report, _parse_args, _resolve_older_than
-from isekai_oracle.services.retention_service import PRUNABLE_ACTOR_PREFIXES, PruneReport, StaleActor
+from isekai_oracle.services.retention_service import PRUNABLE_ACTOR_PREFIXES, LivenessSource, PruneReport, StaleActor
 
 CUTOFF = datetime(2026, 9, 5, 12, tzinfo=UTC)
 
@@ -42,9 +42,9 @@ def _report(
         stale_actors
         if stale_actors is not None
         else (
-            StaleActor("enemy:room:0:0", datetime(2026, 8, 1, 9, 30, tzinfo=UTC), "actor_progress"),
-            StaleActor("enemy:room:0:1", datetime(2026, 7, 30, tzinfo=UTC), "vital_credit"),
-            StaleActor("npc:persona:1:0", datetime(2026, 8, 2, 10, tzinfo=UTC), "actor_event_window"),
+            StaleActor("enemy:room:0:0", datetime(2026, 8, 1, 9, 30, tzinfo=UTC), LivenessSource.ACTOR_PROGRESS),
+            StaleActor("enemy:room:0:1", datetime(2026, 7, 30, tzinfo=UTC), LivenessSource.VITAL_CREDIT),
+            StaleActor("npc:persona:1:0", datetime(2026, 8, 2, 10, tzinfo=UTC), LivenessSource.ACTOR_EVENT_WINDOW),
         )
     )
     return PruneReport(
@@ -180,7 +180,7 @@ class TestFormatReport:
 
     def test_a_truncated_listing_says_how_much_is_missing(self) -> None:
         listed = tuple(
-            StaleActor(f"enemy:bulk:{index:04d}", datetime(2026, 8, 1, tzinfo=UTC), "actor_progress")
+            StaleActor(f"enemy:bulk:{index:04d}", datetime(2026, 8, 1, tzinfo=UTC), LivenessSource.ACTOR_PROGRESS)
             for index in range(200)
         )
 

@@ -313,8 +313,8 @@ class TestAuditListing:
         report = await _prune(session, dry_run=True)
 
         assert report.stale_actors == (
-            StaleActor("enemy:room:0:0", NOW - timedelta(days=32), "verb_proficiency"),
-            StaleActor("enemy:room:0:1", tie, "actor_progress"),
+            StaleActor("enemy:room:0:0", NOW - timedelta(days=32), retention_service.LivenessSource.VERB_PROFICIENCY),
+            StaleActor("enemy:room:0:1", tie, retention_service.LivenessSource.ACTOR_PROGRESS),
         )
 
     @pytest.mark.asyncio

@@ -24,6 +24,7 @@ from isekai_oracle.services.retention_service import (
     MAX_OLDER_THAN_DAYS,
     MIN_OLDER_THAN_DAYS,
     PRUNABLE_ACTOR_PREFIXES,
+    LivenessSource,
     PruneOptions,
     PruneReport,
     prune_stale_actors,
@@ -35,10 +36,14 @@ LOGGER = logging.getLogger("isekai_oracle.services.retention_cli")
 
 DESCRIPTION = "Operator maintenance for per-actor credit rows (#210)."
 PRUNE_HELP = (
-    "report, or with --apply delete, vital_credit and actor_progress rows of enemy: and npc: actors idle for N days"
+    "report, or with --apply delete, "
+    f"{LivenessSource.VITAL_CREDIT.value} and {LivenessSource.ACTOR_PROGRESS.value} rows of enemy: and npc: "
+    "actors idle for N days"
 )
 OLDER_THAN_HELP = (
-    "days an actor must be untouched in vital_credit, actor_progress, verb_proficiency and actor_event_window "
+    "days an actor must be untouched in "
+    f"{LivenessSource.VITAL_CREDIT.value}, {LivenessSource.ACTOR_PROGRESS.value}, "
+    f"{LivenessSource.VERB_PROFICIENCY.value} and {LivenessSource.ACTOR_EVENT_WINDOW.value} "
     f"before its rows count as stale, integer {MIN_OLDER_THAN_DAYS} to {MAX_OLDER_THAN_DAYS} "
     f"(default: {DEFAULT_OLDER_THAN_DAYS})"
 )
@@ -52,8 +57,9 @@ DRY_RUN_HELP = (
     "(cannot be combined with --apply)"
 )
 LISTING_HEADER = (
-    "  stale actor ids (id, newest timestamp across vital_credit, actor_progress, verb_proficiency and "
-    "actor_event_window, table it came from):"
+    "  stale actor ids (id, newest timestamp across "
+    f"{LivenessSource.VITAL_CREDIT.value}, {LivenessSource.ACTOR_PROGRESS.value}, "
+    f"{LivenessSource.VERB_PROFICIENCY.value} and {LivenessSource.ACTOR_EVENT_WINDOW.value}, table it came from):"
 )
 SKIPPED_HEADER = "  skipped, idle but not enemy:/npc: (never deleted):"
 COLUMN_GAP = 2
@@ -98,6 +104,11 @@ def _aligned(rows: list[tuple[str, str]]) -> list[str]:
     return [f"    {key:<{width}}{value}" for key, value in rows]
 
 
+def _source_text(source: LivenessSource | str) -> str:
+    """Render the typed liveness source while keeping hand-built report tests convenient."""
+    return source.value if isinstance(source, LivenessSource) else source
+
+
 def _format_report(report: PruneReport, source: str) -> str:
     """The summary and listing block, printed before an apply deletes and after a dry run."""
     header = (
@@ -110,9 +121,9 @@ def _format_report(report: PruneReport, source: str) -> str:
         f"  older than:  {report.older_than_days} days ({source})",
         f"  cutoff:      {report.cutoff.isoformat()}",
         f"  stale actors ({', '.join(PRUNABLE_ACTOR_PREFIXES)}): {report.actors}",
-        "  actor_progress rows matched, by prefix:",
+        f"  {LivenessSource.ACTOR_PROGRESS.value} rows matched, by prefix:",
         *_aligned([(prefix, str(report.actor_progress_by_prefix[prefix])) for prefix in PRUNABLE_ACTOR_PREFIXES]),
-        "  vital_credit rows matched, by prefix and kind:",
+        f"  {LivenessSource.VITAL_CREDIT.value} rows matched, by prefix and kind:",
         *_aligned(
             [
                 (
@@ -132,7 +143,10 @@ def _format_report(report: PruneReport, source: str) -> str:
         lines.append(LISTING_HEADER)
         lines.extend(
             _aligned(
-                [(stale.actor, f"{stale.last_touched.isoformat()}  {stale.source}") for stale in report.stale_actors]
+                [
+                    (stale.actor, f"{stale.last_touched.isoformat()}  {_source_text(stale.source)}")
+                    for stale in report.stale_actors
+                ]
             )
         )
     else:
@@ -149,8 +163,8 @@ def _format_applied(report: PruneReport) -> str:
     return "\n".join(
         [
             "retention prune: APPLIED",
-            f"  deleted actor_progress rows: {report.deleted_actor_progress}",
-            f"  deleted vital_credit rows:   {report.deleted_vital_credit}",
+            f"  deleted {LivenessSource.ACTOR_PROGRESS.value} rows: {report.deleted_actor_progress}",
+            f"  deleted {LivenessSource.VITAL_CREDIT.value} rows:   {report.deleted_vital_credit}",
         ]
     )
 
