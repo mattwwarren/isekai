@@ -86,6 +86,13 @@ const _KILL_TAIL_FRAMES := (
 ## path also `push_warning`s, so a capture hitting it is never the silent
 ## normal case.
 const _DEATH_RESOLUTION_MAX_WAIT_FRAMES := 600
+## The bounded fallback (D-AUTH) for `--bot-meditate-floor=` (#337): the bot's own
+## frame budget, so the driver never truncates a capture while the bot is still
+## walking to the checkpoint. Nothing here walks; a bot-side failure (it finishes
+## with `quit_on_finish`) ends the tree first and reaches the log as the bot's own
+## `FULL_RUN_RESULT`, not as this driver's warning. Only binds when no meditation
+## is ever observed, and that path `push_warning`s.
+const _MEDITATE_MAX_WAIT_FRAMES := FullRunBot.DEFAULT_FRAMES
 ## Frame-offsets from `_death_frame`, once opted in: press then release each
 ## downed-panel option so a scripted capture can drive aggress, escape and
 ## call out the same way it already drives the battle panel -- no existing
@@ -267,9 +274,17 @@ var _horde_spawned: bool = false
 var _taunt_frame: int = -1
 ## Whether `_show_taunt_card()` has already made its one call.
 var _taunt_shown: bool = false
+## The floor whose meditation `--bot-meditate-floor=` (#337) has this capture wait
+## for, or -1 for the ordinary tail. Opt-in, and only ever set for a bot that
+## walks to the checkpoint: without it a spend capture quits ~45 frames after the
+## stand, long before the bot gets there.
+var _meditate_floor: int = -1
+## The frame the awaited meditation was first observed on, or -1 while waiting.
+var _meditated_at_frame: int = -1
 
 
 func _ready() -> void:
+	var requested_meditate_floor := -1
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--death-frame="):
 			_death_frame = argument.trim_prefix("--death-frame=").to_int()
@@ -285,8 +300,48 @@ func _ready() -> void:
 			_hold_skill = true
 		elif argument.begins_with("--horde="):
 			_horde_size = argument.trim_prefix("--horde=").to_int()
+		elif argument.begins_with("--bot-meditate-floor="):
+			requested_meditate_floor = meditate_floor_from_argument(argument)
 		elif taunt_frame_from_argument(argument) >= 0:
 			_taunt_frame = taunt_frame_from_argument(argument)
+	# After the loop: `--bot=` may come on either side of the flag.
+	_meditate_floor = meditate_floor_for_bot(requested_meditate_floor, _bot_name)
+	if requested_meditate_floor >= 0 and _meditate_floor < 0:
+		push_warning(
+			(
+				"play: --bot-meditate-floor=%d ignored: it needs --bot=full-run (got '%s')"
+				% [requested_meditate_floor, _bot_name]
+			)
+		)
+	if _meditate_floor >= 0:
+		EventSink.meditate_submitted.connect(_on_meditate_submitted)
+
+
+## `EventSink` is an autoload and outlives this node.
+func _exit_tree() -> void:
+	if EventSink.meditate_submitted.is_connected(_on_meditate_submitted):
+		EventSink.meditate_submitted.disconnect(_on_meditate_submitted)
+
+
+## The floor `--bot-meditate-floor=N` names, or -1 for any other argument, a
+## malformed or empty value, or a negative one. Pure, so the parse is testable
+## without `OS.get_cmdline_user_args()`.
+static func meditate_floor_from_argument(argument: String) -> int:
+	if not argument.begins_with("--bot-meditate-floor="):
+		return -1
+	var value := argument.trim_prefix("--bot-meditate-floor=")
+	return value.to_int() if value.is_valid_int() and value.to_int() >= 0 else -1
+
+
+## Whether the capture keeps `requested`: only a bot that walks to the checkpoint
+## ever meditates, so any other launch would sit out the whole wait for nothing.
+## Pure, for the same reason as the parse above.
+static func meditate_floor_for_bot(requested: int, bot_name: String) -> int:
+	return requested if _is_full_run_bot(bot_name) else -1
+
+
+static func _is_full_run_bot(bot_name: String) -> bool:
+	return bot_name == GameBootstrap.FULL_RUN_BOT or bot_name == GameBootstrap.STRONGARM_BOT
 
 
 ## The frame `--taunt-frame=N` names, or -1 for any other argument. Pure, so the
@@ -363,11 +418,25 @@ func _process(_delta: float) -> void:
 					]
 				)
 			)
+		if _meditate_floor >= 0 and _meditated_at_frame < 0:
+			push_warning(
+				(
+					"play: no meditation on floor %d within %d frames of the capture"
+					% [_meditate_floor, _MEDITATE_MAX_WAIT_FRAMES]
+				)
+			)
 		_report()
 		get_tree().quit()
 
 
 func _report_frame() -> int:
+	# First: the death's own resolution lands long before the bot reaches the
+	# checkpoint, and ending the capture there is the truncation this flag exists to
+	# avoid. Same tail as a resolution gets, measured from the observed meditation.
+	if _meditate_floor >= 0:
+		if _meditated_at_frame >= 0:
+			return _meditated_at_frame + _DEATH_TAIL_MARGIN_FRAMES
+		return _MEDITATE_MAX_WAIT_FRAMES
 	if _death_frame >= 0:
 		# Once resolution is actually observed, follow it directly (#338):
 		# the tail is the same room-either-side margin the fixed formula used,
@@ -427,7 +496,15 @@ func _rearm_for_next_downing(resolved_frame: int) -> bool:
 ## arbitration between them (the nondeterminism #338 fixes). `dodge_bot.gd`
 ## never touches downed input, so it is not included here.
 func _downed_input_owned_by_bot() -> bool:
-	return _bot_name == GameBootstrap.FULL_RUN_BOT or _bot_name == GameBootstrap.STRONGARM_BOT
+	return _is_full_run_bot(_bot_name)
+
+
+## `--bot-meditate-floor=` (#337): latches the first meditation on the awaited
+## floor, so `_report_frame()` can follow it. Only connected when the flag is live.
+func _on_meditate_submitted(payload: Dictionary) -> void:
+	if int(payload.get("floor", -1)) != _meditate_floor or _meditated_at_frame >= 0:
+		return
+	_meditated_at_frame = _frame
 
 
 ## Whether the scripted death this run is watching has reached one of its two

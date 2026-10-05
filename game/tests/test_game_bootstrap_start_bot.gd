@@ -78,6 +78,31 @@ func test_start_bot_spawns_the_full_run_bot_with_its_floor_bound() -> void:
 	bootstrap.free()
 
 
+## #337: `--bot-meditate-floor=` reaches the bot `_start_bot` builds.
+func test_start_bot_wires_the_meditate_floor_into_the_full_run_bot() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var bootstrap := TestSupport.boot_game(self, _net.server_root)
+	bootstrap.arena = _net.server_arena
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--bot=full-run", "--bot-meditate-floor=3"])
+	)
+
+	bootstrap._start_bot(parsed)
+
+	var bot := bootstrap.get_node_or_null("FullRunBot") as FullRunBot
+	(
+		assert_object(bot)
+		. override_failure_message("--bot=full-run did not add a FullRunBot child")
+		. is_not_null()
+	)
+	if bot == null:
+		bootstrap.free()
+		return
+	assert_int(bot.meditate_on_floor).is_equal(3)
+	bootstrap.free()
+
+
 ## The prefix hazard `--bot-frames=`/`--bot-seed=` are guarded against on the
 ## parse side; this is the wiring side's own guard, for a name the build does
 ## not recognise at all.

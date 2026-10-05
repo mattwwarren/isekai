@@ -101,6 +101,36 @@ The host must be reachable on the same LAN or through an already-working
 WireGuard route. Public-internet play needs an explicit route or port forward;
 the game does not provide relay or NAT traversal.
 
+### Scripted meditation capture
+
+Meditation (D-MEDITATE) restores the ceiling the downed panel spent, but only at
+the checkpoint after the floor clears, so a fixed frame schedule cannot reach it.
+`--bot-meditate-floor=N` (full-run bot only) sends the bot to floor N's
+checkpoint once that floor is clear, and the capture driver then waits for the
+meditation instead of quitting ~45 frames after the stand:
+
+```bash
+godot --rendering-method gl_compatibility --path game res://tools/play/play_main.tscn \
+  --write-movie <absolute-dir>/f.png --fixed-fps 30 \
+  -- --bot=full-run --run-floors=1 --bot-meditate-floor=0 --death-frame=5 --seed=1 --skip-intro
+ls <absolute-dir>/f*.png | wc -l
+```
+
+- `--write-movie`'s path must be absolute and the `ls` count must be non-zero;
+  never combine `--headless` with `--write-movie`.
+- Expected stdout, in order: `panel_resolved: ... struggle ...`, then
+  `meditate: player:1 floor 0`, then a `FULL_RUN_RESULT` line. Its `status` says
+  whether the bot finished or failed loud (`no-checkpoint:<floor>`,
+  `meditation-not-fired:<room>`).
+- The capture ends at whichever comes first: the driver's report 45 frames after
+  the meditation, or the bot finishing its run. A bot-side failure surfaces
+  through its `FULL_RUN_RESULT` line, not through the driver's warnings.
+- Without `--bot=full-run` the driver ignores the flag and warns.
+
+Not yet run live: this recipe is covered by the suites, not by a recorded
+capture. Capturing the restore half of B1 and B4's ratchet is a separate
+playtest ticket.
+
 ## Android LAN package
 
 The repository keeps `default_connect_host.android` empty so a personal address

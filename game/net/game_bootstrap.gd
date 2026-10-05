@@ -118,6 +118,9 @@ var _client_status: Label = null
 ## starts at a selected floor and `--seed=` makes an offline run reproducible.
 ## `--bot=full-run` (also `--bot=strongarm`) drives a bounded descent through
 ## the actual floor graph; `--run-floors=` controls how many floors it clears.
+## `--bot-meditate-floor=N` (full-run only, default -1 = off) sends it to that
+## floor's checkpoint once the floor is clear, so a scripted run meditates and
+## restores what the downed panel spent (D-MEDITATE).
 ##
 ## `--skip-intro` drops the opening cards and the First Loan, for a launch that
 ## wants the mechanics playground and not the run's first decision. A joining
@@ -147,6 +150,7 @@ static func parse_launch_mode(
 		"bot_frames_explicit": false,
 		"bot_seed": DEFAULT_BOT_SEED,
 		"run_floors": DEFAULT_RUN_FLOORS,
+		"bot_meditate_floor": -1,
 		"run_seed": DEFAULT_RUN_SEED,
 		"max_categories": [],
 		"floor": 0,
@@ -180,6 +184,8 @@ static func parse_launch_mode(
 			parsed["bot_seed"] = int(arg.trim_prefix("--bot-seed="))
 		elif arg.begins_with("--run-floors="):
 			parsed["run_floors"] = maxi(1, int(arg.trim_prefix("--run-floors=")))
+		elif arg.begins_with("--bot-meditate-floor="):
+			parsed["bot_meditate_floor"] = maxi(-1, int(arg.trim_prefix("--bot-meditate-floor=")))
 		elif arg.begins_with("--bot="):
 			parsed["bot"] = arg.trim_prefix("--bot=")
 		elif arg.begins_with("--seed="):
@@ -354,6 +360,7 @@ func _start_bot(parsed: Dictionary) -> void:
 	bot.seed_value = int(parsed["bot_seed"])
 	if bot is FullRunBot:
 		(bot as FullRunBot).floors_to_clear = int(parsed["run_floors"])
+		(bot as FullRunBot).meditate_on_floor = int(parsed["bot_meditate_floor"])
 	add_child(bot)
 
 

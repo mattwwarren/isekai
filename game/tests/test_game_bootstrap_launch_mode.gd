@@ -159,6 +159,26 @@ func test_run_floor_count_is_clamped_to_one() -> void:
 	assert_int(parsed["run_floors"]).is_equal(1)
 
 
+## The meditation walk (#337) is opt-in: with no flag the bot's floor is -1, which
+## leaves its descent policy alone.
+func test_bot_meditate_floor_defaults_to_off() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--bot=full-run"]))
+	assert_int(parsed["bot_meditate_floor"]).is_equal(-1)
+
+
+func test_bot_meditate_floor_is_parsed_without_changing_the_bot_name() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--bot=full-run", "--bot-meditate-floor=2"])
+	)
+	assert_int(parsed["bot_meditate_floor"]).is_equal(2)
+	assert_str(parsed["bot"]).is_equal(GameBootstrap.FULL_RUN_BOT)
+
+
+func test_a_negative_bot_meditate_floor_is_clamped_to_off() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--bot-meditate-floor=-5"]))
+	assert_int(parsed["bot_meditate_floor"]).is_equal(-1)
+
+
 ## `--bot-frames=` and `--bot-seed=` both begin with `--bot`, the same prefix
 ## hazard `--oracle-token=` has against `--oracle=`.
 func test_bot_frames_and_seed_are_not_swallowed_by_the_bot_name_prefix() -> void:
