@@ -100,7 +100,8 @@ async def _prune(session: AsyncSession, *, dry_run: bool, options: PruneOptions 
 
 async def _seed_bulk(session: AsyncSession, stamp: datetime) -> list[str]:
     actors = [f"enemy:bulk:{index:03d}" for index in range(BULK_ACTORS)]
-    session.add_all([ActorProgress(actor=actor, updated_at=stamp) for actor in actors])
+    for actor in actors:
+        session.add(ActorProgress(actor=actor, updated_at=stamp))
     await session.commit()
     return actors
 
