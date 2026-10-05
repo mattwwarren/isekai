@@ -30,7 +30,7 @@ from isekai_oracle.invention.messages import chat_prompt
 from isekai_oracle.invention.prompt import build_mining_prompt, build_prompt
 from isekai_oracle.invention.schema import skill_output_schema
 from isekai_oracle.tests.helpers.invention import make_prompt_input
-from isekai_oracle.tests.helpers.model_post import ScriptedPost
+from isekai_oracle.tests.helpers.model_post import ScriptedPost, load_completion_budget_fixture
 
 PROMPT = "invent one skill for a player who dodges into the swing"
 
@@ -289,7 +289,7 @@ class TestLiveModelClient:
         assert "response_format" not in post.payloads[0]
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("override_budget", [None, 768])
+    @pytest.mark.parametrize("override_budget", [None, 1024])
     async def test_skill_schema_and_budget_reach_the_server(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -348,6 +348,33 @@ class TestLiveModelClient:
         with pytest.raises(ModelOutputError, match="skill schema") as error:
             await client.complete(build_prompt(make_prompt_input()))
         assert error.value.response == response
+
+
+class TestSkillCompletionBudget:
+    """The skill cap, sized by the 2026-10-05 completion-budget evaluation (#495).
+
+    One of nine in-scope live calls truncated at 512; the pre-registered rule
+    turned that into 768. ``long_reply`` is the longest reply in that capture
+    that finished ``stop``.
+    """
+
+    def test_the_skill_cap_is_the_measured_768(self) -> None:
+        assert SKILL_MODEL_OPTIONS["max_tokens"] == 768
+
+    @pytest.mark.asyncio
+    async def test_the_longest_recorded_reply_fits_under_the_cap(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        body = load_completion_budget_fixture("long_reply")
+        post = ScriptedPost(body).install(monkeypatch)
+        # What offer_service passes, so the production-shaped path is the one pinned.
+        client = LiveModelClient(
+            base_url="http://example.test/v1", model="test", request_options=dict(SKILL_MODEL_OPTIONS)
+        )
+
+        reply = await client.complete(build_prompt(make_prompt_input(motif_id="sneak_observe")))
+
+        assert reply == body["choices"][0]["message"]["content"]
+        assert len(post.payloads) == 1
+        assert post.payloads[0]["max_tokens"] >= body["usage"]["completion_tokens"]
 
 
 class TestNonThinkingModelOptions:

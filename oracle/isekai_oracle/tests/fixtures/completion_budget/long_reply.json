@@ -1,0 +1,19 @@
+{
+  "_provenance": "Live capture, docs/evaluations/2026-10-05-completion-budget/capture.jsonl, case C-3 (phase capture, cell C widened-4, prompt hash 9289d7c4ce929a42, response hash d251708995ed71d7, recorded 2026-10-05T18:55:58Z), qwen3.8-27b@q3_k_xl at <lm-studio-host>, max_tokens 512. The longest reply in the capture that finished stop. Body trimmed to the fields LiveModelClient reads: choices[0].message.content, choices[0].finish_reason and usage, each verbatim.",
+  "choices": [
+    {
+      "message": {
+        "content": "{\n  \"costs\": {\n    \"mana\": 4\n  },\n  \"decay_class\": \"normal\",\n  \"effects\": [\n    {\n      \"duration\": \"instant\",\n      \"op\": \"add\",\n      \"target\": \"verb.observe.power\",\n      \"value\": 2.5,\n      \"when\": null\n    },\n    {\n      \"duration\": \"instant\",\n      \"op\": \"add\",\n      \"target\": \"verb.sneak.cost\",\n      \"value\": -1.5,\n      \"when\": {\n        \"field\": \"last_verbs\",\n        \"op\": \"in\",\n        \"value\": [\n          [\n            \"sneak\",\n            \"observe\",\n            \"strike\"\n          ],\n          [\n            \"sneak\",\n            \"observe\",\n            \"dodge\"\n          ],\n          [\n            \"sneak\",\n            \"observe\",\n            \"block\"\n          ]\n        ]\n      }\n    },\n    {\n      \"duration\": \"instant\",\n      \"op\": \"mul\",\n      \"target\": \"verb.observe.range\",\n      \"value\": 1.15,\n      \"when\": {\n        \"field\": \"target_will_pct\",\n        \"op\": \"lt\",\n        \"value\": 40\n      }\n    },\n    {\n      \"duration\": \"instant\",\n      \"op\": \"add\",\n      \"target\": \"attr.dex\",\n      \"value\": 1,\n      \"when\": {\n        \"all\": [\n          {\n            \"field\": \"distance\",\n            \"op\": \"lt\",\n            \"value\": 32\n          },\n          {\n            \"field\": \"ms_since_last_verb\",\n            \"op\": \"lt\",\n            \"value\": 1500\n          }\n        ]\n      }\n    }\n  ],\n  \"flavor\": \"You learned to slip a step behind the lamplight and let your eyes finish the sentence. The floor tells you where the shadow goes; you just have to be there when it blinks.\",\n  \"name\": \"Lampshadow Step\"\n}"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 2272,
+    "completion_tokens": 497,
+    "total_tokens": 2769,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  }
+}
