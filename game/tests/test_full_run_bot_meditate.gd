@@ -66,12 +66,7 @@ func after_test() -> void:
 
 func test_bot_meditates_at_the_checkpoint_after_the_floor_clears_then_takes_the_stairs() -> void:
 	_stand_on_floor(true)
-	_player.downed_panel_params.struggle_chance = 1.0
-	TestSupport.down_player(self, _player, _CEILING)
-	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.STRUGGLE)
-	assert_bool(_player.is_downed).is_false()
-	assert_float(_player.hp_max).is_less(_CEILING)
-	_player.hp = _HURT_HP
+	_spend_a_struggle()
 	_start_bot(_FLOOR, 5)
 
 	await _run_until(func() -> bool: return _arena.floor_index != _FLOOR)
@@ -108,12 +103,7 @@ func test_bot_meditates_at_the_checkpoint_after_the_floor_clears_then_takes_the_
 ## `floors_to_clear` one) is never reached.
 func test_meditation_still_precedes_the_stairs_when_it_is_the_last_floor_to_clear() -> void:
 	_stand_on_floor(true)
-	_player.downed_panel_params.struggle_chance = 1.0
-	TestSupport.down_player(self, _player, _CEILING)
-	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.STRUGGLE)
-	assert_bool(_player.is_downed).is_false()
-	assert_float(_player.hp_max).is_less(_CEILING)
-	_player.hp = _HURT_HP
+	_spend_a_struggle()
 	_start_bot(_FLOOR, 1)
 
 	await _run_until(func() -> bool: return false)
@@ -160,12 +150,7 @@ func test_a_body_already_standing_on_the_checkpoint_steps_off_and_back() -> void
 
 func test_default_never_meditates() -> void:
 	_stand_on_floor(true)
-	_player.downed_panel_params.struggle_chance = 1.0
-	TestSupport.down_player(self, _player, _CEILING)
-	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.STRUGGLE)
-	assert_bool(_player.is_downed).is_false()
-	assert_float(_player.hp_max).is_less(_CEILING)
-	_player.hp = _HURT_HP
+	_spend_a_struggle()
 	_start_bot(-1, 5)
 
 	await _run_until(func() -> bool: return _arena.floor_index != _FLOOR)
@@ -247,6 +232,17 @@ func _remove_the_personas() -> void:
 		if child is NPCSquare:
 			_arena.actors.remove_child(child)
 			child.free()
+
+
+## One struggle that is sure to land, so the downed panel spends `struggle_cost`
+## off `hp_max` and the refill is observable after meditation.
+func _spend_a_struggle() -> void:
+	_player.downed_panel_params.struggle_chance = 1.0
+	TestSupport.down_player(self, _player, _CEILING)
+	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.STRUGGLE)
+	assert_bool(_player.is_downed).is_false()
+	assert_float(_player.hp_max).is_less(_CEILING)
+	_player.hp = _HURT_HP
 
 
 func _start_bot(meditate_floor: int, floors_to_clear: int) -> void:
