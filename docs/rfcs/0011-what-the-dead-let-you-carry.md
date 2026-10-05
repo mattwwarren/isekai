@@ -373,4 +373,7 @@ Read from the contract on review, for the operator to confirm before buildout:
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: Epics #542 (I), #543 (II). Tickets S1 #544, A1 #545, A2 #546, B1 #547,
+B2 #548, E1 #549, C1 #550. Pulled in: #486 (a sibling of C1, not in any ticket's
+scope). Blocked by RFC 0010: S1 #544 on #526, C1 #550 on #538. Milestone:
+https://github.com/mattwwarren/isekai/milestone/9
