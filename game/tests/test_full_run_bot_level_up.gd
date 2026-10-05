@@ -9,8 +9,6 @@ extends GdUnitTestSuite
 ## `TestSupport.StubPeer`, exactly as `test_level_up_offers.gd` does: no test
 ## here opens a real socket or reaches a model (D-LLM).
 
-const ORACLE_URL := "http://oracle.invalid:8000"
-const WORLD := "world-1"
 const TICK := 1.0 / 60.0
 
 var _arena: Arena
@@ -40,10 +38,10 @@ func after_test() -> void:
 
 
 func test_handle_level_up_waits_during_listening() -> void:
-	_connect()
-	var player := _add_player("player:listening")
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:listening")
 	var bot := _add_bot(player)
-	_open_level_up(player)
+	TestSupport.open_level_up_on_link(self, _arena, player)
 
 	var handled := bot._handle_level_up()
 
@@ -53,7 +51,7 @@ func test_handle_level_up_waits_during_listening() -> void:
 		. is_true()
 	)
 	(
-		assert_array(_sent_of_type("offer_choice"))
+		assert_array(TestSupport.sent_of_type(_peer, "offer_choice"))
 		. override_failure_message("a LISTENING screen has no buttons; the bot must not guess one")
 		. is_empty()
 	)
@@ -62,9 +60,9 @@ func test_handle_level_up_waits_during_listening() -> void:
 
 
 func test_handle_level_up_still_uses_the_canned_pool_offline() -> void:
-	var player := _add_player("player:offline")
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:offline")
 	var bot := _add_bot(player)
-	_open_level_up(player)
+	TestSupport.open_level_up_on_link(self, _arena, player)
 
 	assert_bool(OracleLink.is_active()).is_false()
 	var handled := bot._handle_level_up()
@@ -81,19 +79,19 @@ func test_handle_level_up_still_uses_the_canned_pool_offline() -> void:
 
 
 func test_handle_level_up_accepts_the_oracles_offered_candidate() -> void:
-	_connect()
-	var player := _add_player("player:accept")
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:accept")
 	var bot := _add_bot(player)
-	_open_level_up(player)
-	var offer_id := _live_offer_id(player.actor_id)
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var candidate := TestSupport.make_skill({"id": "skill:taken"})
-	_deliver_offer({"offer_id": offer_id, "candidates": [candidate]})
+	TestSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [candidate]})
 
 	var handled := bot._handle_level_up()
 	OracleLink.poll(TICK)
 
 	assert_bool(handled).is_true()
-	var choices := _sent_of_type("offer_choice")
+	var choices := TestSupport.sent_of_type(_peer, "offer_choice")
 	(
 		assert_int(choices.size())
 		. override_failure_message(
@@ -118,17 +116,6 @@ func test_handle_level_up_accepts_the_oracles_offered_candidate() -> void:
 	assert_array(bot._upgrades).contains(["skill:taken"])
 
 
-func _connect() -> void:
-	OracleLink.configure(ORACLE_URL, WORLD, "")
-	OracleLink.poll(TICK)
-
-
-func _add_player(actor_id: String) -> PlayerActor:
-	var player: PlayerActor = auto_free(TestSupport.make_player(actor_id))
-	_arena.actors.add_child(player, true)
-	return player
-
-
 ## `bot._arena` is set directly rather than left for `_prepare_frame()` to
 ## discover, the same reach-into-private-state precedent the rest of this
 ## suite's helpers already follow -- no frame advances between this and the
@@ -141,36 +128,3 @@ func _add_bot(player: PlayerActor) -> FullRunBot:
 	add_child(bot)
 	bot._arena = _arena
 	return bot
-
-
-## One pending level-up, presented -- the same two steps
-## `_record_hostile_defeat` performs once XP has crossed a threshold.
-func _open_level_up(player: PlayerActor) -> void:
-	_arena.run_state.pending_level_ups = 1
-	_arena.run_level_up._present_level_up_screens()
-	OracleLink.poll(TICK)
-	assert_bool(player._level_up_screen() != null).is_true()
-
-
-func _deliver_offer(overrides: Dictionary) -> void:
-	_peer.deliver(
-		{
-			"type": "offer",
-			"seq": _peer.sent.size() + 1,
-			"payload": TestSupport.make_offer_frame(overrides)
-		}
-	)
-	OracleLink.poll(TICK)
-
-
-func _sent_of_type(type_name: String) -> Array:
-	var frames: Array = []
-	for frame: Dictionary in _peer.sent:
-		if String(frame["type"]) == type_name:
-			frames.append(frame)
-	return frames
-
-
-func _live_offer_id(actor_id: String) -> String:
-	var state: Dictionary = _arena.run_level_up._offer_state.get(actor_id, {})
-	return String(state.get("offer_id", ""))
