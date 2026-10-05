@@ -40,9 +40,9 @@ func test_a_booted_game_listens_on_an_os_chosen_port() -> void:
 
 ## The run log for this test carries the engine's "Couldn't create an ENet host."
 ## and `net: cannot listen on <port>` errors, by design: they are the failure this
-## test provokes. gdUnit4 does not fail a test on `push_error`, so the message is
-## the only thing that makes a game that cannot bind loud, and this is what proves
-## it names the port.
+## test provokes. gdUnit4 does not fail a test on `push_error`, so the assertion
+## message is what makes a game that cannot bind loud in a test, and this is what
+## proves it names the port. The player-facing side is the on-screen test below.
 func test_a_bind_failure_names_the_port() -> void:
 	_blocker = ENetMultiplayerPeer.new()
 	assert_int(_blocker.create_server(0)).is_equal(OK)
@@ -60,3 +60,26 @@ func test_a_bind_failure_names_the_port() -> void:
 		. is_failed()
 		. contains_message("port %d" % port)
 	)
+
+
+## The failure is also on screen, in plain words that name the port and the way
+## out (#498): a player who double-clicked the game sees no log, and a game that
+## could not bind otherwise looks like it is running. Same blocker setup as
+## above; `_show_client_status` never touches `arena` or `multiplayer`, so a bare
+## node can build the overlay.
+func test_a_bind_failure_shows_a_plain_message_naming_the_port_on_screen() -> void:
+	_blocker = ENetMultiplayerPeer.new()
+	assert_int(_blocker.create_server(0)).is_equal(OK)
+	var port := _blocker.host.get_local_port()
+	var bootstrap: GameBootstrap = auto_free(GameBootstrap.new())
+
+	bootstrap._start_server(port)
+
+	var label := bootstrap.get_node_or_null("ClientConnectionStatus/Message") as Label
+	assert_bool(label != null).override_failure_message("no on-screen bind failure").is_true()
+	if label != null:
+		assert_str(label.text).contains("Cannot host")
+		assert_str(label.text).contains("port %d" % port)
+		assert_str(label.text).contains("--port=")
+		var layer := bootstrap.get_node("ClientConnectionStatus") as CanvasLayer
+		assert_bool(layer.visible).is_true()
