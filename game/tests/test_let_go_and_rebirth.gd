@@ -5,7 +5,6 @@ extends GdUnitTestSuite
 # the shared run ends — once — only when no living player remains, whether the
 # last body let go or had nothing left.
 
-const _ROOMY_CEILING := 1000.0
 const _KILLER_ID := "enemy:downer"
 const _KILLING_BLOW := 1.0e6
 ## A remote body's owner. Offline every request resolves to peer 1's body, so a
@@ -45,7 +44,7 @@ func after_test() -> void:
 ## body that downed it — the captured `37_death_keeps_a_skill` shape.
 func test_a_let_go_death_frame_reports_the_kept_skill() -> void:
 	_grant(_first, "skill:tide", 30.0)
-	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+	TestSupport.down_player(self, _first, TestSupport.ROOMY_CEILING, _KILLER_ID)
 
 	_arena.turn_controller.request_downed_action(
 		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
@@ -76,7 +75,7 @@ func test_a_nothing_left_death_frame_omits_the_kept_skill() -> void:
 
 ## A let go with nothing named also keeps nothing.
 func test_a_let_go_naming_nothing_omits_the_kept_skill() -> void:
-	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+	TestSupport.down_player(self, _first, TestSupport.ROOMY_CEILING, _KILLER_ID)
 
 	_arena.turn_controller.request_downed_action(_first.actor_id, DownedResolver.LET_GO)
 
@@ -89,7 +88,7 @@ func test_a_let_go_naming_nothing_omits_the_kept_skill() -> void:
 ## why for everyone; a second `end_game` would have overwritten it with the other
 ## reason, so the shared reason is what shows it fired once.
 func test_the_run_ends_once_when_the_last_two_bodies_die_in_one_beat() -> void:
-	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+	TestSupport.down_player(self, _first, TestSupport.ROOMY_CEILING, _KILLER_ID)
 	_arena.turn_controller.request_downed_action(_first.actor_id, DownedResolver.LET_GO)
 	_second.hp_max = 1.0
 	_second.take_damage(_KILLING_BLOW, _KILLER_ID)
@@ -115,7 +114,7 @@ func test_the_run_ends_once_when_nothing_left_falls_before_the_let_go() -> void:
 	_first.owner_peer_id = _JOINER_PEER
 	_first.hp_max = 1.0
 	_first.take_damage(_KILLING_BLOW, _KILLER_ID)
-	TestSupport.down_player(self, _second, _ROOMY_CEILING, _KILLER_ID)
+	TestSupport.down_player(self, _second, TestSupport.ROOMY_CEILING, _KILLER_ID)
 	_arena.turn_controller.request_downed_action(_second.actor_id, DownedResolver.LET_GO)
 
 	await TestSupport.finish_death(self, _arena)
@@ -136,7 +135,7 @@ func test_a_terminal_beat_offers_each_body_its_own_next_origin_kept_first() -> v
 	_grant(_first, "skill:kept", 30.0)
 	_grant(_first, "skill:lost", 20.0)
 	_grant(_second, "skill:spent", 0.0)
-	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+	TestSupport.down_player(self, _first, TestSupport.ROOMY_CEILING, _KILLER_ID)
 	_arena.turn_controller.request_downed_action(
 		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:kept"
 	)
@@ -158,7 +157,7 @@ func test_a_terminal_beat_offers_each_body_its_own_next_origin_kept_last() -> vo
 	_grant(_second, "skill:spent", 0.0)
 	_second.hp_max = 1.0
 	_second.take_damage(_KILLING_BLOW, _KILLER_ID)
-	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+	TestSupport.down_player(self, _first, TestSupport.ROOMY_CEILING, _KILLER_ID)
 	_arena.turn_controller.request_downed_action(
 		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:kept"
 	)
@@ -176,7 +175,7 @@ func test_one_death_while_another_stands_is_reborn_in_place() -> void:
 	_grant(_first, "skill:tide", 30.0)
 	_grant(_first, "skill:lost", 20.0)
 	_grant(_second, "skill:theirs", 15.0)
-	TestSupport.down_player(self, _first, _ROOMY_CEILING, _KILLER_ID)
+	TestSupport.down_player(self, _first, TestSupport.ROOMY_CEILING, _KILLER_ID)
 	assert_int(_arena.run_state.downing_count(_first.actor_id)).is_equal(1)
 	_arena.turn_controller.request_downed_action(
 		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"

@@ -8,7 +8,7 @@ extends GdUnitTestSuite
 ## singleton itself lives at one path, and replication resolves by path.
 const SKILL_LEDGER_SCRIPT := "res://net/skill_ledger.gd"
 
-var _net: TestSupport.NodeLoopback
+var _net: NodeLoopback
 
 
 func before_test() -> void:
@@ -178,7 +178,7 @@ func test_keep_only_with_no_skill_named_empties_that_actor() -> void:
 
 
 func test_a_grant_replicates_to_a_second_peer() -> void:
-	_net = TestSupport.NodeLoopback.new(
+	_net = NodeLoopback.new(
 		get_tree(), func() -> Node: return load(SKILL_LEDGER_SCRIPT).new(), "SkillLedger"
 	)
 	var port := await _net.connect_peers()

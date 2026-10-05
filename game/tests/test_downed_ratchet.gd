@@ -6,10 +6,6 @@ extends GdUnitTestSuite
 # and call out keep their own chances (or no chance, for call out) regardless
 # of how many times the body has gone down.
 
-## Ceiling far past any option's cost, so a single downing is always the
-## emptying blow and repeated downings never fall through to death instead.
-const _ROOMY_CEILING := 1000.0
-
 var _arena: Arena
 var _player: PlayerActor
 var _downed_frames: Array = []
@@ -101,7 +97,7 @@ func test_downing_counts_are_independent_per_actor() -> void:
 func test_meditation_does_not_clear_the_downing_count() -> void:
 	_build(0)
 	_player.downed_panel_params.struggle_chance = 1.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.STRUGGLE)
 	assert_bool(_player.is_downed).is_false()
 	assert_int(_arena.run_state.downing_count(_player.actor_id)).is_equal(1)
@@ -157,7 +153,7 @@ func test_a_rebirth_arms_the_origin_again_after_the_loan_was_taken() -> void:
 
 
 func test_the_downed_frame_carries_the_downing_ordinal() -> void:
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	assert_int(_downed_frames.size()).is_equal(1)
 	var first: Dictionary = _downed_frames[0]
@@ -166,7 +162,7 @@ func test_the_downed_frame_carries_the_downing_ordinal() -> void:
 	var wrapped_first := {"type": "downed", "seq": 1, "payload": first}
 	assert_array(ContractLoader.validate("link_message", wrapped_first)).is_empty()
 
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	assert_int(_downed_frames.size()).is_equal(2)
 	var second: Dictionary = _downed_frames[1]
@@ -191,13 +187,13 @@ func test_a_bodys_second_downing_struggles_out_at_a_lower_chance_than_its_first(
 	params.ratchet_engage_at = 2
 	params.ratchet_step = 1.0
 	params.ratchet_floor = 0.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	assert_float(DownedResolver.struggle_chance_for(1, params)).is_equal_approx(1.0, 0.0001)
 	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.STRUGGLE)
 	assert_bool(_player.is_downed).is_false()
 
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var second_chance := DownedResolver.struggle_chance_for(
 		_arena.run_state.downing_count(_player.actor_id), params
 	)
@@ -226,7 +222,7 @@ func test_ratchet_engage_past_current_downing_leaves_struggle_unaffected_end_to_
 	params.ratchet_engage_at = 5
 	params.ratchet_step = 1.0
 	params.ratchet_floor = 0.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.STRUGGLE)
 	(
@@ -235,7 +231,7 @@ func test_ratchet_engage_past_current_downing_leaves_struggle_unaffected_end_to_
 		. is_false()
 	)
 
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	assert_int(_arena.run_state.downing_count(_player.actor_id)).is_equal(2)
 
 	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.STRUGGLE)
@@ -256,7 +252,7 @@ func test_the_downed_panels_struggle_button_shows_a_lower_chance_after_a_second_
 	params.ratchet_engage_at = 2
 	params.ratchet_step = 0.3
 	params.ratchet_floor = 0.0
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
 	var first_expected := (
@@ -264,7 +260,7 @@ func test_the_downed_panels_struggle_button_shows_a_lower_chance_after_a_second_
 	)
 	assert_str(panel.button_for(DownedResolver.STRUGGLE).text).contains(first_expected)
 
-	TestSupport.down_player(self, _player, _ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	panel._process(0.0)
 	var second_expected := (
 		"%d%%" % roundi(DownedResolver.chance_for(DownedResolver.STRUGGLE, params, 2) * 100.0)
@@ -277,29 +273,7 @@ func test_the_downed_panels_struggle_button_shows_a_lower_chance_after_a_second_
 
 
 func _build(floor: int) -> void:
-	_arena.build_floor(_floor_doc(floor))
-
-
-func _floor_doc(floor: int) -> Dictionary:
-	return {
-		"id": "floor:test:%d" % floor,
-		"world": "test",
-		"floor": floor,
-		"seed": 1,
-		"rooms":
-		[
-			{"id": "room:0", "kind": "entry", "depth": 0, "w": 12, "h": 8},
-			{"id": "room:1", "kind": "chamber", "depth": 1, "w": 12, "h": 8},
-		],
-		"edges": [["room:0", "room:1"]],
-		"spawns": [TestSupport.make_hostile_spawn("room:1", 0, 1)],
-		"personas": [],
-		"rumors": [],
-		"checkpoint": "room:0",
-		"heal_on_kill": 1.0,
-		"stairs_room": "room:1",
-		"respawn_after_ticks": 300_000,
-	}
+	_arena.build_floor(TestSupport.make_two_room_floor_doc(floor))
 
 
 func _record_downed(payload: Dictionary) -> void:

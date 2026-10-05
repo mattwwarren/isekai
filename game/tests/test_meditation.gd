@@ -415,11 +415,11 @@ func _record_meditate(payload: Dictionary) -> void:
 
 
 ## Rebuilds the arena onto `floor`, leaving the player standing in its entry
-## room -- which is where the checkpoint of every document below stands too, so
-## the hub half of `Arena.is_neutral_ground` is reachable through the one
-## trigger meditation actually has.
+## room -- which is where the checkpoint of `TestSupport.make_two_room_floor_doc`
+## stands too, so the hub half of `Arena.is_neutral_ground` is reachable through
+## the one trigger meditation actually has.
 func _build(floor: int) -> void:
-	_arena.build_floor(_floor_doc(floor))
+	_arena.build_floor(TestSupport.make_two_room_floor_doc(floor))
 	_checkpoint = TestSupport.find_checkpoint(_arena)
 	assert_object(_checkpoint).is_not_null()
 
@@ -474,29 +474,3 @@ func _controls_under(node: Node) -> int:
 			found += 1
 		found += _controls_under(child)
 	return found
-
-
-## The checkpoint stands in the entry room on purpose: on floor zero that is the
-## hub (D-HUB), which is the only place a meditation lands before a floor has
-## been cleared. The hostile stands a room away so it cannot put the player in
-## combat by proximity alone.
-func _floor_doc(floor: int) -> Dictionary:
-	return {
-		"id": "floor:test:%d" % floor,
-		"world": "test",
-		"floor": floor,
-		"seed": 1,
-		"rooms":
-		[
-			{"id": "room:0", "kind": "entry", "depth": 0, "w": 12, "h": 8},
-			{"id": "room:1", "kind": "chamber", "depth": 1, "w": 12, "h": 8},
-		],
-		"edges": [["room:0", "room:1"]],
-		"spawns": [TestSupport.make_hostile_spawn("room:1", 0, 1)],
-		"personas": [],
-		"rumors": [],
-		"checkpoint": "room:0",
-		"heal_on_kill": 1.0,
-		"stairs_room": "room:1",
-		"respawn_after_ticks": 300_000,
-	}

@@ -16,11 +16,17 @@ const ARENA_SCENE := "res://scenes/arena.tscn"
 const ENEMY_START_OFFSET := Vector2(256.0, 0.0)
 ## `FloorSpawner.spawn_actor_id`'s id for the one hostile `make_hostile_spawn("room:1",
 ## 0, 1, ...)` puts in `room:1`'s first entry and first index -- the fixture
-## `test_meditation.gd`, `test_floor_respawn.gd` and `test_neutral_ground.gd`
-## all build with that exact call. Hoisted here once the three had each
-## redefined it identically, so a mint-side format change is one constant to
-## fix rather than three fixtures to notice have gone stale.
+## `make_two_room_floor_doc` (`test_meditation.gd`, `test_neutral_ground.gd`,
+## `test_downed_ratchet.gd`) and `test_floor_respawn.gd` build with that exact call.
+## Hoisted here once the three had each redefined it identically, so a mint-side
+## format change is one constant to fix rather than three fixtures to notice
+## have gone stale.
 const ROOM_ONE_HOSTILE_ID := "enemy:room:1:0:0"
+## Ceiling far past any option's cost or fixture's `hp_max`, so a single downing is
+## always the emptying blow: it never falls through to the ordinary death, and a
+## case's many spends never exhaust it. Hoisted once the eight suites that wanted it
+## had each redefined it identically.
+const ROOMY_CEILING := 1000.0
 ## `settle_engine_clock`'s bar: a frame whose delta is within this of its wall
 ## length is in step. A steady headless frame drifts by ~1.4ms under the
 ## engine's own jitter smoothing, so the bar sits just above that.
@@ -297,6 +303,33 @@ static func make_hostile_spawn(
 		"persona_id": null,
 		"hp_max": hp_max,
 		"strike_power": strike_power,
+	}
+
+
+## Floor `floor`'s two-room document: an entry room and a chamber, one hostile
+## in the chamber. The checkpoint stands in the entry room on purpose: on floor
+## zero that is the hub (D-HUB), which is the only place a meditation lands
+## before a floor has been cleared. The hostile stands a room away so it cannot
+## put the player in combat by proximity alone.
+static func make_two_room_floor_doc(floor: int) -> Dictionary:
+	return {
+		"id": "floor:test:%d" % floor,
+		"world": "test",
+		"floor": floor,
+		"seed": 1,
+		"rooms":
+		[
+			{"id": "room:0", "kind": "entry", "depth": 0, "w": 12, "h": 8},
+			{"id": "room:1", "kind": "chamber", "depth": 1, "w": 12, "h": 8},
+		],
+		"edges": [["room:0", "room:1"]],
+		"spawns": [make_hostile_spawn("room:1", 0, 1)],
+		"personas": [],
+		"rumors": [],
+		"checkpoint": "room:0",
+		"heal_on_kill": 1.0,
+		"stairs_room": "room:1",
+		"respawn_after_ticks": 300_000,
 	}
 
 
@@ -807,67 +840,22 @@ class StubPeer:
 ## To boot the game itself under test, add it to `server_root` through
 ## `TestSupport.boot_game`, which does the same for `GameBootstrap`'s own bind.
 class NetLoopback:
-	extends RefCounted
+	extends NodeLoopback
 
-	const MAX_POLL_FRAMES := 600
-
-	var server_root: Node
-	var client_root: Node
-	var server_peer: ENetMultiplayerPeer
-	var client_peer: ENetMultiplayerPeer
-	var server_api: SceneMultiplayer
-	var client_api: SceneMultiplayer
 	var server_arena: Arena
 	var client_arena: Arena
 
-	var _tree: SceneTree
-
 	func _init(tree: SceneTree) -> void:
-		_tree = tree
-		server_root = Node.new()
-		server_root.name = "NetServerRoot"
-		_tree.root.add_child(server_root)
-		client_root = Node.new()
-		client_root.name = "NetClientRoot"
-		_tree.root.add_child(client_root)
+		super(tree, Callable(), "", "Net", "NetLoopback")
 
-		# The API goes on each root before the arena enters it, for
-		# `NodeLoopback`'s reason: the arena carries a statically-placed
+		# The shared base puts the API on each root before the arena enters it;
+		# the arena carries a statically-placed
 		# synchronizer (the run clock's, under `TurnBasedCombat`), which
 		# registers with whichever API is live when it enters the tree.
-		server_api = SceneMultiplayer.new()
-		_tree.set_multiplayer(server_api, server_root.get_path())
-		client_api = SceneMultiplayer.new()
-		_tree.set_multiplayer(client_api, client_root.get_path())
-
 		server_arena = TestSupport.make_arena()
 		server_root.add_child(server_arena)
 		client_arena = TestSupport.make_arena()
 		client_root.add_child(client_arena)
-
-	## The bound port, so a caller can assert the OS actually handed one back.
-	## Returns -1 on failure rather than using `assert()`, which is a no-op in
-	## non-debug builds and would otherwise abort here with no reportable test
-	## failure — the caller is responsible for asserting the returned value.
-	func connect_peers() -> int:
-		server_peer = ENetMultiplayerPeer.new()
-		if server_peer.create_server(0, 4) != OK:
-			push_error("NetLoopback: server failed to bind")
-			return -1
-		var port := server_peer.host.get_local_port()
-		server_api.multiplayer_peer = server_peer
-
-		client_peer = ENetMultiplayerPeer.new()
-		if client_peer.create_client("127.0.0.1", port) != OK:
-			push_error("NetLoopback: client failed to connect")
-			return -1
-		client_api.multiplayer_peer = client_peer
-
-		await pump_until(
-			func() -> bool:
-				return client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
-		)
-		return port
 
 	## The client's own copy of its own body, once the spawn has replicated.
 	## Shared rather than kept private to one suite: every test of a node that
@@ -885,115 +873,10 @@ class NetLoopback:
 		await pump_until(func() -> bool: return client_arena.actor_for_peer(peer_id) != null)
 		return client_arena.actor_for_peer(peer_id)
 
-	func pump_until(predicate: Callable) -> void:
-		for _frame in MAX_POLL_FRAMES:
-			if predicate.call():
-				return
-			await _tree.process_frame
-
 	## Order matters: the replicated actors have to leave the tree while their
 	## multiplayer API is still attached, or the interface tries to build despawn
 	## packets for nodes that are already gone.
 	func teardown() -> void:
 		server_arena.free()
 		client_arena.free()
-		server_api.multiplayer_peer = null
-		client_api.multiplayer_peer = null
-		if server_peer != null:
-			server_peer.close()
-		if client_peer != null:
-			client_peer.close()
-		_tree.set_multiplayer(null, server_root.get_path())
-		_tree.set_multiplayer(null, client_root.get_path())
-		server_root.free()
-		client_root.free()
-
-
-## `NetLoopback` with the Arena taken out of it: `factory` builds one copy of
-## the node under test per side, and both are added under the same `node_name`
-## so the two share one path — which is the only thing replication resolves by.
-## Kept beside `NetLoopback` rather than replacing it: that one carries the
-## arena spawn/despawn helpers three suites depend on.
-class NodeLoopback:
-	extends RefCounted
-
-	const MAX_POLL_FRAMES := 600
-
-	var server_root: Node
-	var client_root: Node
-	var server_node: Node
-	var client_node: Node
-	var server_peer: ENetMultiplayerPeer
-	var client_peer: ENetMultiplayerPeer
-	var server_api: SceneMultiplayer
-	var client_api: SceneMultiplayer
-
-	var _tree: SceneTree
-
-	func _init(tree: SceneTree, factory: Callable, node_name: String) -> void:
-		_tree = tree
-		server_root = Node.new()
-		server_root.name = "NodeServerRoot"
-		_tree.root.add_child(server_root)
-		client_root = Node.new()
-		client_root.name = "NodeClientRoot"
-		_tree.root.add_child(client_root)
-
-		# The API is installed on each root *before* the node under test enters
-		# it: a MultiplayerSynchronizer registers with whichever API is live
-		# when it enters the tree, and swapping the API afterwards leaves a
-		# statically-placed one registered with the wrong one. `NetLoopback`
-		# installs its APIs in the same order, for the arena's own.
-		server_api = SceneMultiplayer.new()
-		_tree.set_multiplayer(server_api, server_root.get_path())
-		client_api = SceneMultiplayer.new()
-		_tree.set_multiplayer(client_api, client_root.get_path())
-
-		server_node = factory.call()
-		server_node.name = node_name
-		server_root.add_child(server_node)
-		client_node = factory.call()
-		client_node.name = node_name
-		client_root.add_child(client_node)
-
-	## The bound port, or -1 on failure — the caller asserts, for the same
-	## reason `NetLoopback.connect_peers` leaves that to it.
-	func connect_peers() -> int:
-		server_peer = ENetMultiplayerPeer.new()
-		if server_peer.create_server(0, 4) != OK:
-			push_error("NodeLoopback: server failed to bind")
-			return -1
-		var port := server_peer.host.get_local_port()
-		server_api.multiplayer_peer = server_peer
-
-		client_peer = ENetMultiplayerPeer.new()
-		if client_peer.create_client("127.0.0.1", port) != OK:
-			push_error("NodeLoopback: client failed to connect")
-			return -1
-		client_api.multiplayer_peer = client_peer
-
-		await pump_until(
-			func() -> bool:
-				return client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
-		)
-		return port
-
-	func pump_until(predicate: Callable) -> void:
-		for _frame in MAX_POLL_FRAMES:
-			if predicate.call():
-				return
-			await _tree.process_frame
-
-	func teardown() -> void:
-		server_node.free()
-		client_node.free()
-		server_api.multiplayer_peer = null
-		client_api.multiplayer_peer = null
-		if server_peer != null:
-			server_peer.close()
-		if client_peer != null:
-			client_peer.close()
-		_tree.set_multiplayer(null, server_root.get_path())
-		_tree.set_multiplayer(null, client_root.get_path())
-		server_root.free()
-		client_root.free()
+		super()

@@ -19,8 +19,6 @@ const ORACLE_URL := "http://oracle.invalid:8000"
 const WORLD := "world-1"
 const TICK := 1.0 / 60.0
 const SEED := 20260929
-## A ceiling roomy enough that one blow downs the body rather than killing it.
-const ROOMY_CEILING := 1000.0
 
 var _arena: Arena
 var _player: PlayerActor
@@ -211,7 +209,7 @@ func test_a_taunt_for_a_dead_or_game_over_player_is_marked_shown_but_not_rendere
 
 ## Downed is not dead: the line waits, and shows once the body can act.
 func test_a_taunt_is_held_while_the_player_is_downed_then_shown_once_when_they_can_act() -> void:
-	TestSupport.down_player(self, _player, ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_true()
@@ -230,7 +228,7 @@ func test_a_taunt_is_held_while_the_player_is_downed_then_shown_once_when_they_c
 
 
 func test_a_held_taunt_is_dropped_if_the_player_dies_before_it_can_show() -> void:
-	TestSupport.down_player(self, _player, ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 
 	_player.is_dead = true
@@ -410,7 +408,7 @@ func test_a_scripted_or_bot_body_never_opens_the_card() -> void:
 	)
 
 	_arena.run_state._clear_taunt_shown(ACTOR)
-	TestSupport.down_player(self, _player, ROOMY_CEILING)
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	assert_bool(_arena.run_taunt._held.is_empty()).is_true()
 	_player.is_downed = false
