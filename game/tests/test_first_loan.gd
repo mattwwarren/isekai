@@ -18,6 +18,9 @@ func before_test() -> void:
 	_arena.run_state.start_run(20260913, true)
 	_player = auto_free(TestSupport.make_player("player:loan"))
 	_arena.actors.add_child(_player, true)
+	# `FloorSpawner.spawn_player` arms the body in the call that spawns it, and the
+	# body's first physics tick attaches the opening layer.
+	TestSupport.arm_origin_and_attach(_arena, _player)
 
 
 ## Both surfaces rebuild their panel in place and hand the old one to
@@ -94,7 +97,7 @@ func test_a_press_advances_one_card_and_the_last_one_finishes() -> void:
 
 
 func test_an_armed_run_opens_the_cards_and_freezes_the_body() -> void:
-	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_true()
 	var intro := _player._intro_sequence()
 	assert_object(intro).is_not_null()
 	assert_bool(intro.is_playing()).is_true()
@@ -125,13 +128,13 @@ func test_the_loan_is_one_decision_in_two_halves() -> void:
 	assert_bool(screen.choose(String(leaning["id"]))).is_true()
 	# Half an answer changes nothing: the body is still unlent and the run is
 	# still owed a loan.
-	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_true()
 	assert_array(SkillLedger.skills_for(_player.actor_id)).is_empty()
 	assert_array(screen.choices()).is_equal(OriginCatalog.rites())
 
 	assert_bool(screen.choose(String(rite["id"]))).is_true()
 	assert_bool(screen.is_open()).is_false()
-	assert_bool(_arena.run_state.origin_pending).is_false()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_false()
 	assert_str(_arena.run_state.origin_leaning).is_equal(String(leaning["id"]))
 	assert_str(_arena.run_state.origin_rite).is_equal(String(rite["id"]))
 
@@ -175,7 +178,7 @@ func test_an_unknown_half_is_refused_and_leaves_the_run_owed() -> void:
 	)
 	assert_bool(unknown_leaning).is_false()
 	assert_bool(unknown_rite).is_false()
-	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_true()
 	assert_array(SkillLedger.skills).is_empty()
 
 
@@ -220,9 +223,85 @@ func test_the_loan_travels_in_the_run_snapshot() -> void:
 
 	var mirror: RunState = auto_free(RunState.new())
 	mirror.apply_snapshot(snapshot)
-	assert_bool(mirror.origin_pending).is_false()
+	assert_bool(mirror.origin_pending_players.has(_player.actor_id)).is_false()
 	assert_str(mirror.origin_leaning).is_equal("leaning:swift")
 	assert_str(mirror.origin_rite).is_equal("skill:loan:borrowed-step")
+
+
+## The pending bit is per body (D-BODY) and has no run-wide twin: the snapshot
+## carries the host's own entry the way it carries a joiner's, so a peer reads the
+## same answer the authority does. The host body is armed in `before_test`.
+func test_the_pending_loan_travels_per_body_in_the_snapshot() -> void:
+	var snapshot := _arena.run_state.snapshot()
+
+	assert_bool(snapshot.has("origin_pending")).is_false()
+	var entries: Dictionary = snapshot["origin_pending_players"]
+	assert_bool(bool(entries.get(_player.actor_id, false))).is_true()
+
+	var mirror: RunState = auto_free(RunState.new())
+	mirror.apply_snapshot(snapshot)
+	assert_bool(mirror._origin_pending_for(_player)).is_true()
+
+
+## The launch gates decide who is armed at spawn: the local gate for the body this
+## peer owns, the joiner gate for every other body.
+func test_an_unarmed_local_gate_leaves_the_body_not_pending() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	arena.run_state.start_run(20260913, false)
+	var player := TestSupport.add_player_to_arena(self, arena, "player:unarmed")
+
+	assert_bool(arena.run_state._arm_origin_for(player)).is_false()
+	assert_bool(arena.run_state._origin_pending_for(player)).is_false()
+
+
+func test_a_remote_body_is_armed_only_when_joiners_are_allowed() -> void:
+	var closed: Arena = auto_free(TestSupport.make_arena())
+	add_child(closed)
+	closed.run_state.start_run(20260913, true, false)
+	var shut_out := TestSupport.add_player_to_arena(self, closed, "player:shut-out")
+	shut_out.owner_peer_id = multiplayer.get_unique_id() + 1
+	assert_bool(closed.run_state._arm_origin_for(shut_out)).is_false()
+	assert_bool(closed.run_state._origin_pending_for(shut_out)).is_false()
+
+	var open: Arena = auto_free(TestSupport.make_arena())
+	add_child(open)
+	open.run_state.start_run(20260913, false, true)
+	var joiner := TestSupport.add_player_to_arena(self, open, "player:joiner")
+	joiner.owner_peer_id = multiplayer.get_unique_id() + 1
+	assert_bool(open.run_state._arm_origin_for(joiner)).is_true()
+	assert_bool(open.run_state._origin_pending_for(joiner)).is_true()
+
+
+## Forgoing one body's loan is that body's alone: a body with nothing owed has
+## nothing to give up, and a body that does give it up leaves the others owed.
+func test_forgoing_one_loan_leaves_every_other_body_alone() -> void:
+	var idle := TestSupport.add_player_to_arena(self, _arena, "player:idle")
+	var other := TestSupport.add_player_to_arena(self, _arena, "player:other")
+	_arena.run_state.origin_pending_players[other.actor_id] = true
+
+	assert_bool(_arena.run_state._forgo_origin_for(idle)).is_false()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_true()
+
+	assert_bool(_arena.run_state._forgo_origin_for(_player)).is_true()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_false()
+	assert_bool(_arena.run_state._origin_pending_for(other)).is_true()
+	assert_bool(_arena.run_state._forgo_origin_for(null)).is_false()
+
+
+## A run snapshot held for a peer whose body never arrived is unreachable once that
+## peer is gone, so the authority's disconnect path drops it with no body to find.
+func test_a_disconnect_drops_a_snapshot_held_for_a_body_that_never_arrived() -> void:
+	_arena.run_state._pending_player_snapshots[7] = {"x": 1}
+	_arena.run_state._pending_player_snapshots[8] = {"x": 2}
+
+	_arena.despawn_player(7)
+
+	assert_bool(_arena.run_state._pending_player_snapshots.has(7)).is_false()
+	assert_bool(_arena.run_state._pending_player_snapshots.has(8)).is_true()
+
+	_arena.run_state.start_run(20260913, true)
+	assert_bool(_arena.run_state._pending_player_snapshots.is_empty()).is_true()
 
 
 ## Every scripted launch has nobody to answer the question, and an unanswered
@@ -258,7 +337,7 @@ func test_an_unarmed_run_never_shows_the_opening() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:no-loan"))
 	arena.actors.add_child(player, true)
 
-	assert_bool(arena.run_state.origin_pending).is_false()
+	assert_bool(arena.run_state._origin_pending_for(player)).is_false()
 	assert_object(player._intro_sequence()).is_null()
 	assert_bool(player._is_origin_open()).is_false()
 
@@ -268,7 +347,7 @@ func test_an_unarmed_run_never_shows_the_opening() -> void:
 ## legal answer -- and on a `--floor=3` launch there are hostiles on the floor
 ## before the first card has finished.
 func test_a_run_that_has_not_begun_is_not_in_the_fight() -> void:
-	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_true()
 	assert_bool(_player.is_targetable()).is_false()
 
 	var screen := _open_loan()
@@ -299,14 +378,14 @@ func test_an_auto_repeat_echo_does_not_spend_the_loan() -> void:
 	press.pressed = true
 	press.physical_keycode = KEY_1
 	screen._unhandled_input(press)
-	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_true()
 
 	var echo := InputEventKey.new()
 	echo.pressed = true
 	echo.echo = true
 	echo.physical_keycode = KEY_1
 	screen._unhandled_input(echo)
-	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_true()
 	assert_bool(screen.is_open()).is_true()
 
 
@@ -334,7 +413,7 @@ func test_a_body_that_goes_down_forgoes_the_loan() -> void:
 	_player.is_dead = true
 	_player._physics_process(1.0 / 60.0)
 
-	assert_bool(_arena.run_state.origin_pending).is_false()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_false()
 	assert_bool(_player._is_origin_open()).is_false()
 	assert_str(_arena.run_state.origin_leaning).is_empty()
 	assert_array(SkillLedger.skills).is_empty()
@@ -350,7 +429,11 @@ func test_a_body_that_is_not_the_authority_is_never_asked() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:remote"))
 	arena.actors.add_child(player, true)
 
-	assert_bool(arena.run_state.origin_pending).is_true()
+	# Not the authority, so the arm is refused; the entry is seeded anyway so the
+	# refusal below rests on the authority check and not on the map's absence.
+	assert_bool(arena.run_state._arm_origin_for(player)).is_false()
+	arena.run_state.origin_pending_players[player.actor_id] = true
+	player.local_surfaces.ensure_origin_flow()
 	assert_object(player._intro_sequence()).is_null()
 	assert_bool(player._is_origin_open()).is_false()
 
@@ -412,7 +495,7 @@ func test_the_retry_does_not_reopen_an_answered_loan() -> void:
 	assert_bool(screen.choose(String(OriginCatalog.leanings()[0]["id"]))).is_true()
 	assert_bool(screen.choose(String(OriginCatalog.rites()[0]["id"]))).is_true()
 	assert_bool(screen.is_open()).is_false()
-	assert_bool(_arena.run_state.origin_pending).is_false()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_false()
 
 	_player.local_surfaces.ensure_origin_flow()
 
@@ -425,7 +508,7 @@ func test_the_retry_does_not_open_the_loan_over_the_playing_cards() -> void:
 	var screen := _player._origin_screen()
 	assert_bool(_player._intro_sequence().is_playing()).is_true()
 	assert_bool(screen.is_open()).is_false()
-	assert_bool(_arena.run_state.origin_pending).is_true()
+	assert_bool(_arena.run_state._origin_pending_for(_player)).is_true()
 
 	_player.local_surfaces.ensure_origin_flow()
 

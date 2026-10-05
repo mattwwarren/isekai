@@ -242,9 +242,19 @@ static func relaunch_run(
 		var next: PlayerActor = suite.auto_free(make_player(body.actor_id))
 		next.owner_peer_id = body.owner_peer_id
 		arena.actors.add_child(next, true)
-		arena.run_state._arm_origin_for(next)
+		arm_origin_and_attach(arena, next)
 		reborn.append(next)
 	return reborn
+
+
+## Arms `player`'s First Loan the way `FloorSpawner.spawn_player` does, then runs
+## the retry the body's first physics tick makes (`ensure_origin_flow`), so the
+## opening layer is attached the way it is in a running game. Returns whether the
+## authority armed the body.
+static func arm_origin_and_attach(arena: Arena, player: PlayerActor) -> bool:
+	var armed := arena.run_state._arm_origin_for(player)
+	player.local_surfaces.ensure_origin_flow()
+	return armed
 
 
 static func make_npc(actor_id: String = "npc:test") -> NPCSquare:
