@@ -9,17 +9,19 @@ results, balance tiers, token usage and latency for every request.
 
 Each model received six sequential requests with the production skill prompt:
 
-| Case | Prompt hash in final run | Purpose |
+| Case | Prompt hash in typed run | Purpose |
 | --- | --- | --- |
-| `base-dodge-1`, `base-dodge-2` | `b95b703b19cf5d22` | Required `dodge_then_strike` base prompt repeated for diversity |
-| `offer-sneak-1`, `offer-sneak-2` | `42cc7cf3de4af137` | Holdout `sneak_observe` level-up style prompt repeated |
-| `evolution-jump` | `196a162c589b7669` | Holdout `jump_over_sweep` evolution with a parent skill |
-| `teaching-observe-persuade` | `751a71f17e3b763e` | Required `observe_then_persuade` teaching prompt and lamplighter text |
+| `base-dodge-1`, `base-dodge-2` | `e09ca3c730a7130d` | Required `dodge_then_strike` base prompt repeated for diversity |
+| `offer-sneak-1`, `offer-sneak-2` | `9428b68d7088c639` | Holdout `sneak_observe` level-up style prompt repeated |
+| `evolution-jump` | `583718fee6ba041f` | Holdout `jump_over_sweep` evolution with a parent skill |
+| `teaching-observe-persuade` | `943e91d01ceaaafa` | Required `observe_then_persuade` teaching prompt and lamplighter text |
 
 Every request used `{"max_tokens": 512, "reasoning_effort": "none"}`. The
-final run uses the condition field enum revision. Its prompts are in
-[`cases-final.json`](cases-final.json). The earlier run is preserved in
-[`cases.json`](cases.json), with the pre-enum hashes. Model availability was
+prompt hashes above are the typed run's; its prompts are in
+[`cases-typed.json`](cases-typed.json). The initial and condition field enum runs
+used earlier prompt revisions; their inputs (`cases.json`, `cases-final.json`) and
+captures (`*-schema-initial.jsonl`, `*-schema-final.jsonl`) were removed in #496
+and remain in git history at commit `a5b2fa0`. Model availability was
 checked with `GET /v1/models` immediately before inference: Qwen advertised
 `qwen3.8-27b@q3_k_xl` at `192.168.4.32:1234`; Gemma advertised
 `google/gemma-4-12b-qat` at `192.168.4.24:1234`.
@@ -32,7 +34,10 @@ also describes schema-constrained generation and warns that incomplete
 generations may violate the schema. Both hosts accepted the schema envelope;
 no request needed a retry or reached the 512-token limit.
 
-## Final run results
+## Condition field enum run results
+
+These figures come from the removed `*-schema-final.jsonl` captures (the field-enum
+revision, intermediate between the initial and typed runs), retained at `a5b2fa0`.
 
 `response_schema_valid` is validation against the exact schema captured in the
 request. `direct_schema_valid` is the engine's `Skill.model_validate` check.
@@ -90,7 +95,9 @@ typed Qwen base cases and both evolution cases remained balance-dominant.
 
 ## Initial run and condition revision
 
-The initial captures used the same six cases before the condition field enum:
+The initial captures used the same six cases before the condition field enum. The
+figures below come from the removed `*-schema-initial.jsonl` captures, retained at
+`a5b2fa0`:
 
 | Model | Prompt hashes | Captured schema | Engine validator | Both balance tiers | Known condition fields |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -142,11 +149,9 @@ optimization loop was run; the final comparison therefore uses the authorized
 
 | Artifact | SHA-256 |
 | --- | --- |
-| [`cases-final.json`](cases-final.json) | `2ee4efcf5c9105ae9678270327d90adacdc8cad2ada872d8b3626a273d6a04c4` |
-| [`qwen-schema-final.jsonl`](qwen-schema-final.jsonl) | `825752850bdb1f0ee9feed1600a1391ed7b25b580682fefb359670dce8ca1d79` |
-| [`gemma-schema-final.jsonl`](gemma-schema-final.jsonl) | `a3f7157ec086e70cf7b8203a68f4f96b9e82adba888d2a7f3e0b90e00d0556ef` |
-| [`cases.json`](cases.json) | `59fdaee39f631e8051ab3234b9f2563e4fe47b4d9cf8209f80770d73dca4f2c4` |
-| [`qwen-schema-initial.jsonl`](qwen-schema-initial.jsonl) | `029f98b21f5b4fd3e89c60ae9e77c1ccf7adf16eeb2ee223435210e1f28c27e8` |
-| [`gemma-schema-initial.jsonl`](gemma-schema-initial.jsonl) | `24e66c4c4ba759eb563dc86d68281d1ef93073222d5011e0eb667013143a71be` |
-| [`qwen-schema-typed.jsonl`](qwen-schema-typed.jsonl) | `8c7ee16da3405d6bca22ef504d4b744ecd01a4c7fc8ccc309bf2b86e8af271e3` |
-| [`gemma-schema-typed.jsonl`](gemma-schema-typed.jsonl) | `9d363a7450a3683054dcae531247be5804ecb5cefbe22edc0aa3c79248d4e83c` |
+| [`cases-typed.json`](cases-typed.json) | `0bdf2e7f8c2cd8f7b2e0eac06309aab5f58dd040876e305cde8207f154c64fdd` |
+| [`qwen-schema-typed.jsonl`](qwen-schema-typed.jsonl) | `91e4714909a376bdbeb8ec5d23645935cf998e42e260f9732ee7fc0a09fc14fa` |
+| [`gemma-schema-typed.jsonl`](gemma-schema-typed.jsonl) | `6608b1c1f45681f77f6683ac560b9a6372b0d284771b23868aecb89e5569e04f` |
+
+The removed `cases.json`, `cases-final.json` and the initial and final `.jsonl`
+captures are recoverable at `a5b2fa0`.

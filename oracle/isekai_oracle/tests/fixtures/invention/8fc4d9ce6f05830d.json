@@ -20,6 +20,13 @@
         "from": "222ebc4814331355",
         "reason": "a motif carries no authored window, so the triggering motif dodge_then_strike's window_ticks left the rendered motif document; the prompt this reply was keyed to under #431 differs from the current one in that field alone",
         "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
+      },
+      {
+        "date": "2026-10-05",
+        "ticket": "#493",
+        "from": "34bde60ab51c25f7",
+        "reason": "the invention prompt now JSON-encodes world_flavor, teacher_text and existing-skill name/flavor as string values, and the system prompt's boundary sentence changed to say so; the prompt this reply was keyed to under #442 differs from the current one in those regions alone",
+        "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       }
     ]
   }
