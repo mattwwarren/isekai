@@ -147,7 +147,7 @@ class TestEvolutionSection:
     """A6 evolves an existing skill, so the prompt gains a parent -- but only then."""
 
     def test_no_parent_is_byte_identical_to_the_pinned_snapshot(self) -> None:
-        """The recorded captures are keyed by prompt hash; a grant prompt must not move."""
+        """The recorded captures are keyed by prompt hash; a grant prompt is pinned to the snapshot."""
         prompt = build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS))
 
         assert prompt == SNAPSHOT_PATH.read_text()
@@ -189,7 +189,7 @@ class TestTeachingSection:
     """
 
     def test_no_teacher_is_byte_identical_to_the_pinned_snapshot(self) -> None:
-        """Every existing capture is keyed by this prompt's hash; the section must not appear."""
+        """Every existing capture is keyed by this prompt's hash; the prompt is pinned to the snapshot."""
         prompt = build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS))
 
         assert prompt == SNAPSHOT_PATH.read_text()
