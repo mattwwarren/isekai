@@ -772,7 +772,7 @@ static func make_taunt(actor_id: String, floor: int, boss_name: String, text: St
 ## `41_hello_with_taunts.json`, the reconnect resend of every taunt still armed.
 ## An empty list is the key's absence, which is what the schema means by none.
 static func make_hello_frame(seq: int, taunts: Array = []) -> Dictionary:
-	var payload := {"world": "world-1", "last_ack": 0}
+	var payload := {"world": ORACLE_WORLD, "last_ack": 0}
 	if not taunts.is_empty():
 		payload["taunts"] = taunts
 	return {"type": "hello", "seq": seq, "payload": payload}
@@ -827,8 +827,15 @@ static func open_level_up_on_link(
 ## Feeds `peer` an `offer` frame built from `overrides` (see `make_offer_frame`),
 ## numbered after what it has been sent, and polls so the link reads it.
 static func deliver_offer(peer: StubPeer, overrides: Dictionary) -> void:
-	peer.deliver(
-		{"type": "offer", "seq": peer.sent.size() + 1, "payload": make_offer_frame(overrides)}
+	(
+		peer
+		. deliver(
+			{
+				"type": ContractLinkChecks.TYPE_OFFER,
+				"seq": peer.sent.size() + 1,
+				"payload": make_offer_frame(overrides),
+			}
+		)
 	)
 	OracleLink.poll(LINK_TICK)
 

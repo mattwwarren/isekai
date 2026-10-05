@@ -51,7 +51,7 @@ func test_handle_level_up_waits_during_listening() -> void:
 		. is_true()
 	)
 	(
-		assert_array(TestSupport.sent_of_type(_peer, "offer_choice"))
+		assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE))
 		. override_failure_message("a LISTENING screen has no buttons; the bot must not guess one")
 		. is_empty()
 	)
@@ -91,7 +91,7 @@ func test_handle_level_up_accepts_the_oracles_offered_candidate() -> void:
 	OracleLink.poll(TICK)
 
 	assert_bool(handled).is_true()
-	var choices := TestSupport.sent_of_type(_peer, "offer_choice")
+	var choices := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)
 	(
 		assert_int(choices.size())
 		. override_failure_message(

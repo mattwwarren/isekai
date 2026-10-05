@@ -51,7 +51,7 @@ func test_prefetch_fires_at_75_percent_xp() -> void:
 	OracleLink.poll(TICK)
 
 	(
-		assert_array(TestSupport.sent_of_type(_peer, "offer_request"))
+		assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST))
 		. override_failure_message("half a level is not close enough to spend a request on")
 		. is_empty()
 	)
@@ -59,7 +59,7 @@ func test_prefetch_fires_at_75_percent_xp() -> void:
 	_arena.run_state.add_experience(25)
 	OracleLink.poll(TICK)
 
-	var requests := TestSupport.sent_of_type(_peer, "offer_request")
+	var requests := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST)
 	assert_array(requests).has_size(1)
 	var payload: Dictionary = requests[0]["payload"]
 	assert_str(String(payload["actor"])).is_equal(player.actor_id)
@@ -173,7 +173,7 @@ func test_choice_sends_offer_choice_and_closes_on_grant() -> void:
 	assert_bool(screen.choose("skill:taken")).is_true()
 	OracleLink.poll(TICK)
 
-	var choices := TestSupport.sent_of_type(_peer, "offer_choice")
+	var choices := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)
 	assert_array(choices).has_size(1)
 	assert_str(String(choices[0]["payload"]["offer_id"])).is_equal(offer_id)
 	assert_str(String(choices[0]["payload"]["skill_id"])).is_equal("skill:taken")
@@ -302,14 +302,16 @@ func test_late_offer_is_cached_and_presented_at_next_level_up() -> void:
 
 	assert_bool(screen.choose(canned_ids[0])).is_true()
 	OracleLink.poll(TICK)
-	var requests_before := TestSupport.sent_of_type(_peer, "offer_request").size()
+	var requests_before := (
+		TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST).size()
+	)
 
 	TestSupport.open_level_up_on_link(self, _arena, player)
 	OracleLink.poll(TICK)
 
 	assert_array(screen._buttons.keys()).contains(["s:late"])
 	(
-		assert_int(TestSupport.sent_of_type(_peer, "offer_request").size())
+		assert_int(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST).size())
 		. override_failure_message("a cached answer has already been paid for")
 		. is_equal(requests_before)
 	)
@@ -335,7 +337,7 @@ func test_offer_abandoned_after_ttl_frees_the_slot() -> void:
 	_arena.run_level_up._maybe_prefetch_offer(player.actor_id, 1)
 	OracleLink.poll(TICK)
 
-	assert_array(TestSupport.sent_of_type(_peer, "offer_request")).has_size(2)
+	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST)).has_size(2)
 
 
 func test_two_players_level_up_independently_with_own_offers() -> void:
@@ -362,7 +364,7 @@ func test_two_players_level_up_independently_with_own_offers() -> void:
 	OracleLink.poll(TICK)
 
 	var requested_actors: Array = []
-	for frame: Dictionary in TestSupport.sent_of_type(_peer, "offer_request"):
+	for frame: Dictionary in TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST):
 		requested_actors.append(String(frame["payload"]["actor"]))
 	(
 		assert_array(requested_actors)
