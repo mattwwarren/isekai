@@ -60,6 +60,7 @@ const ROOM_ARRIVAL_STALL_FRAMES := 180
 const STUCK_NAVIGATING := "stuck-navigating"
 const STUCK_RELOCATING := "stuck-relocating"
 const STUCK_MEDITATING := "meditation-not-fired"
+const STUCK_NO_CHECKPOINT := "no-checkpoint"
 
 ## How many of the bot's own frames the arena gets to answer once the body stands
 ## on the checkpoint's centre before the walk is declared a failure (#337).
@@ -510,7 +511,7 @@ func _walk_to_checkpoint() -> void:
 	var trigger := _checkpoint_trigger()
 	var room := String(_arena.floor_state.floor_doc.get("checkpoint", ""))
 	if trigger == null or room.is_empty() or not _arena.floor_state.room_centers.has(room):
-		_finish(false, "no-checkpoint:%d" % _arena.floor_index)
+		_finish(false, "%s:%d" % [STUCK_NO_CHECKPOINT, _arena.floor_index])
 		return
 	if not _meditate_stepped_off:
 		if trigger.overlaps_body(actor):
@@ -541,7 +542,7 @@ func _walk_to_checkpoint() -> void:
 func _step_off_checkpoint(checkpoint_room: String) -> void:
 	var neighbour := _checkpoint_neighbour(checkpoint_room)
 	if neighbour.is_empty():
-		_finish(false, "no-checkpoint:%d" % _arena.floor_index)
+		_finish(false, "%s:%d" % [STUCK_NO_CHECKPOINT, _arena.floor_index])
 		return
 	_advance_to_room_or_stall(neighbour, STUCK_NAVIGATING)
 

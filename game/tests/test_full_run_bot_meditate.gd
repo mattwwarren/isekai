@@ -166,7 +166,9 @@ func test_a_floor_with_no_checkpoint_trigger_fails_loud() -> void:
 
 	assert_bool(_bot._finished).is_true()
 	assert_str(String(_bot.last_result.get("status", ""))).is_equal("failed")
-	assert_str(String(_bot.last_result.get("reason", ""))).is_equal("no-checkpoint:%d" % _FLOOR)
+	assert_str(String(_bot.last_result.get("reason", ""))).is_equal(
+		"%s:%d" % [FullRunBot.STUCK_NO_CHECKPOINT, _FLOOR]
+	)
 	assert_array(_meditations).is_empty()
 
 
