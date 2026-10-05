@@ -68,6 +68,9 @@ var _tracked_hostiles: Dictionary = {}
 var _beat_floor := 0
 ## The server's accepted position for every remote body (D-AUTH, #497).
 var _step_audit := RemoteStepAudit.new()
+## A move ask that arrived before its owning peer's position sample. It is
+## settled on the next audit tick, so an over-leash sample cannot spend it.
+var _pending_remote_moves: Dictionary = {}
 
 
 func _ready() -> void:
@@ -508,8 +511,11 @@ func request_player_move(actor_id: String) -> void:
 	var player := _arena.actor_for_peer(sender_id) as PlayerActor
 	if player == null or player.actor_id != actor_id:
 		return
-	if _is_audited(player) and not _pair_remote_move(player):
-		return
+	if _is_audited(player):
+		if not _pair_remote_move(player):
+			return
+		if _pending_remote_moves.has(player.actor_id):
+			return
 	_begin_or_join_battle(player)
 	_finish_player_move(player)
 
@@ -517,17 +523,24 @@ func request_player_move(actor_id: String) -> void:
 ## A remote body's move RPC is paired with the displacement the server measured,
 ## whichever arrived first. The legality and credit reads come before anything
 ## enqueues the body. False refuses the ask; an illegal step is already reverted.
-func _pair_remote_move(player: PlayerActor) -> bool:
+func _pair_remote_move(player: PlayerActor, defer_unseen := true) -> bool:
 	# The RPC is itself the pairing decision, so the audit must not also pair a
 	# no-battle opener here and charge it twice (R15).
+	var id := player.actor_id
+	var anchor_before := _step_audit.anchor_of(id, player.global_position)
+	var had_sample := player.global_position.distance_to(anchor_before) > RemoteStepAudit.EPSILON_PX
 	var audit_result := _audit_remote_step(player, false)
 	if str(audit_result.get(RemoteStepAudit.KEY_KIND, "")) == RemoteStepAudit.KIND_REVERT:
 		return false
 	var join := _may_join_now(player)
 	if not _may_decide_now(player) and not join:
 		return false
+	if defer_unseen and not had_sample:
+		_pending_remote_moves[id] = 0
+		return true
 	var anchor := _step_audit.anchor_of(player.actor_id, player.global_position)
-	var credit_ok := (player.is_targetable() and _opponent_within_reach(player, anchor)) or join
+	var fighting_at_anchor := player.is_targetable() and _opponent_within_reach(player, anchor)
+	var credit_ok := fighting_at_anchor or (join and had_sample)
 	_step_audit.settle_decision(player.actor_id, player.global_position, credit_ok)
 	return true
 
@@ -871,9 +884,37 @@ func _audit_remote_players() -> void:
 	var present: Array[String] = []
 	for child in _arena.actors.get_children():
 		if child is PlayerActor and _is_audited(child as PlayerActor):
-			present.append((child as PlayerActor).actor_id)
-			_audit_remote_step(child as PlayerActor)
+			var player := child as PlayerActor
+			present.append(player.actor_id)
+			var result := _audit_remote_step(player)
+			if _pending_remote_moves.has(player.actor_id):
+				if str(result.get(RemoteStepAudit.KEY_KIND, "")) == RemoteStepAudit.KIND_REVERT:
+					_pending_remote_moves.erase(player.actor_id)
+				elif (
+					(
+						player.global_position.distance_to(
+							_step_audit.anchor_of(player.actor_id, player.global_position)
+						)
+						> RemoteStepAudit.EPSILON_PX
+					)
+					or (
+						int(_pending_remote_moves[player.actor_id])
+						>= RemoteStepAudit.WITNESS_WINDOW_TICKS
+					)
+				):
+					_pending_remote_moves[player.actor_id] = 0
+					if not _pair_remote_move(player, false):
+						_pending_remote_moves.erase(player.actor_id)
+						continue
+					_pending_remote_moves.erase(player.actor_id)
+					_begin_or_join_battle(player)
+					_finish_player_move(player)
+				else:
+					_pending_remote_moves[player.actor_id] += 1
 	_step_audit.forget_missing(present)
+	for actor_id: String in _pending_remote_moves.keys():
+		if not present.has(actor_id):
+			_pending_remote_moves.erase(actor_id)
 
 
 ## Judges a remote body's displacement from its anchor: a walk is charged, an
@@ -906,6 +947,7 @@ func _audit_remote_step(player: PlayerActor, pair_opener := true) -> Dictionary:
 				and not bool(ctx[RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR])
 				and bool(ctx[RemoteStepAudit.CTX_ENDS_IN_COMBAT])
 			):
+				_pending_remote_moves.erase(id)
 				_step_audit.settle_decision(id, at, false)
 				_begin_or_join_battle(player)
 				_finish_player_move(player)
@@ -956,6 +998,21 @@ func _correct_remote_position(actor_id: String, to: Vector2) -> void:
 func _admit_non_move_decision(player: PlayerActor) -> bool:
 	if not _is_audited(player):
 		return true
+	if _pending_remote_moves.has(player.actor_id):
+		var pending_result := _audit_remote_step(player, false)
+		if _pending_remote_moves.has(player.actor_id):
+			if str(pending_result.get(RemoteStepAudit.KEY_KIND, "")) == RemoteStepAudit.KIND_REVERT:
+				_pending_remote_moves.erase(player.actor_id)
+				return false
+			if not _pair_remote_move(player, false):
+				_pending_remote_moves.erase(player.actor_id)
+				return false
+			_pending_remote_moves.erase(player.actor_id)
+			var turn_before := turn_index
+			_begin_or_join_battle(player)
+			_finish_player_move(player)
+			if turn_index != turn_before:
+				return false
 	_audit_remote_step(player)
 	var result := _step_audit.settle_non_move(player.actor_id, player.global_position)
 	if str(result[RemoteStepAudit.KEY_KIND]) != RemoteStepAudit.KIND_REVERT:

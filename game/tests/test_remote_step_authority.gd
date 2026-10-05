@@ -110,15 +110,15 @@ func test_a_legal_step_that_arrives_before_its_rpc_is_kept_for_one_turn() -> voi
 	assert_int(turns.turn_index).is_equal(3)
 
 
-func test_a_step_past_the_leash_on_the_bodys_own_turn_is_reverted() -> void:
+func test_an_rpc_first_step_past_the_leash_is_reverted_without_spending_a_turn() -> void:
 	var fight := await _fight()
 	if fight.is_empty():
 		return
 	var turns := _net.server_arena.turn_controller
 	_open_the_remotes_turn(fight)
 
-	await _displace(fight, _STEP * 2.0)
 	_request_move(fight["server_remote"])
+	(fight["client_remote"] as PlayerActor).position = _REMOTE_AT + _STEP * 2.0
 	await _settled_at(fight, _REMOTE_AT)
 
 	_assert_at(fight, _REMOTE_AT)
