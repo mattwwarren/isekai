@@ -53,6 +53,15 @@ only the work's output budget and whether it needs reasoning.
 
 SKILL_MODEL_OPTIONS: dict[str, object] = {"max_tokens": 512, "reasoning_effort": "none"}
 
+MINING_MODEL_OPTIONS: dict[str, object] = {**NON_THINKING_MODEL_OPTIONS, "max_tokens": 512}
+"""Mining's non-thinking profile: a motif document is a few hundred tokens at most.
+
+A reasoning model otherwise burns its budget thinking and the call times out.
+The cap is ``SKILL_MODEL_OPTIONS``'s, because a motif's ``steps`` list is
+unbounded and the shared 256 could truncate a multi-step motif. The mining
+prompt is a bare string, so no ``response_format`` is sent.
+"""
+
 BACKFILL_MODEL_OPTIONS: dict[str, object] = {
     **NON_THINKING_MODEL_OPTIONS,
     "response_format": {
