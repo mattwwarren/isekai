@@ -520,7 +520,9 @@ func request_player_move(actor_id: String) -> void:
 func _pair_remote_move(player: PlayerActor) -> bool:
 	# The RPC is itself the pairing decision, so the audit must not also pair a
 	# no-battle opener here and charge it twice (R15).
-	_audit_remote_step(player, false)
+	var audit_result := _audit_remote_step(player, false)
+	if str(audit_result.get(RemoteStepAudit.KEY_KIND, "")) == RemoteStepAudit.KIND_REVERT:
+		return false
 	var join := _may_join_now(player)
 	if not _may_decide_now(player) and not join:
 		return false
@@ -877,9 +879,9 @@ func _audit_remote_players() -> void:
 ## Judges a remote body's displacement from its anchor: a walk is charged, an
 ## illegal step reverted, and a step into reach with no battle running paired as
 ## the opener's decision by `request_player_move`'s own calls (R15).
-func _audit_remote_step(player: PlayerActor, pair_opener := true) -> void:
+func _audit_remote_step(player: PlayerActor, pair_opener := true) -> Dictionary:
 	if not _is_audited(player):
-		return
+		return {}
 	var id := player.actor_id
 	var at := player.global_position
 	var ctx := _audit_context(player)
@@ -907,6 +909,7 @@ func _audit_remote_step(player: PlayerActor, pair_opener := true) -> void:
 				_step_audit.settle_decision(id, at, false)
 				_begin_or_join_battle(player)
 				_finish_player_move(player)
+	return result
 
 
 func _audit_context(player: PlayerActor) -> Dictionary:

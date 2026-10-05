@@ -118,6 +118,7 @@ func test_a_step_past_the_leash_on_the_bodys_own_turn_is_reverted() -> void:
 	_open_the_remotes_turn(fight)
 
 	await _displace(fight, _STEP * 2.0)
+	_request_move(fight["server_remote"])
 	await _settled_at(fight, _REMOTE_AT)
 
 	_assert_at(fight, _REMOTE_AT)
@@ -243,7 +244,9 @@ func test_a_held_step_is_reverted_before_a_verb_resolves() -> void:
 	var hp := hostile.hp
 	var taken := server_remote.turns_taken
 
-	(fight["client_remote"] as PlayerActor).verb_controller.request_verb.rpc_id(1, "strike", {})
+	(fight["client_remote"] as PlayerActor).verb_controller.request_verb.rpc_id(
+		1, VerbParams.STRIKE, {}
+	)
 	await _settled_at(fight, _REMOTE_AT)
 
 	_assert_refused_at_the_anchor(fight, 2, taken)
@@ -351,7 +354,7 @@ func test_a_paired_step_followed_at_once_by_a_verb_is_kept() -> void:
 
 	client_remote.position = _REMOTE_AT + _STEP
 	_request_move(server_remote)
-	client_remote.verb_controller.request_verb.rpc_id(1, "strike", {})
+	client_remote.verb_controller.request_verb.rpc_id(1, VerbParams.STRIKE, {})
 	await _net.pump_until(func() -> bool: return turns.turn_index == 3)
 	await _advance_physics_frames(5)
 
@@ -372,22 +375,22 @@ func test_a_backlashed_verb_is_gated_by_what_it_resolves_as() -> void:
 	var server_remote: PlayerActor = fight["server_remote"]
 	var hostile := _net.server_arena.actor_for_id("enemy:at-2000")
 	_open_the_remotes_turn(fight)
-	_substitute(server_remote, "sprint", "strike")
+	_substitute(server_remote, VerbParams.SPRINT, VerbParams.STRIKE)
 	await _hold_step(fight)
 	var events := EventSink.events().size()
 	var hp := hostile.hp
 	var taken := server_remote.turns_taken
 
-	client_remote.verb_controller.request_verb.rpc_id(1, "sprint", {})
+	client_remote.verb_controller.request_verb.rpc_id(1, VerbParams.SPRINT, {})
 	await _settled_at(fight, _REMOTE_AT)
 
 	_assert_refused_at_the_anchor(fight, 2, taken)
 	assert_int(EventSink.events().size()).is_equal(events)
 	assert_float(hostile.hp).is_equal(hp)
 
-	_substitute(server_remote, "strike", "sprint")
+	_substitute(server_remote, VerbParams.STRIKE, VerbParams.SPRINT)
 	await _hold_step(fight)
-	client_remote.verb_controller.request_verb.rpc_id(1, "strike", {})
+	client_remote.verb_controller.request_verb.rpc_id(1, VerbParams.STRIKE, {})
 	await _advance_physics_frames(3)
 
 	assert_bool(turns._step_audit.is_held(server_remote.actor_id)).is_true()
@@ -409,7 +412,9 @@ func test_a_step_into_reach_is_reverted_before_a_verb_resolves() -> void:
 	var events := EventSink.events().size()
 	var taken := server_remote.turns_taken
 
-	(fight["client_remote"] as PlayerActor).verb_controller.request_verb.rpc_id(1, "strike", {})
+	(fight["client_remote"] as PlayerActor).verb_controller.request_verb.rpc_id(
+		1, VerbParams.STRIKE, {}
+	)
 	await _settled_at(fight, _REMOTE_AT)
 
 	_assert_refused_at_the_anchor(fight, 1, taken)
@@ -434,7 +439,9 @@ func test_a_step_into_reach_with_no_battle_opens_the_fight_before_a_verb() -> vo
 	await _advance_physics_frames(1)
 	_assert_paired_as_opener(fight, taken)
 
-	(fight["client_remote"] as PlayerActor).verb_controller.request_verb.rpc_id(1, "strike", {})
+	(fight["client_remote"] as PlayerActor).verb_controller.request_verb.rpc_id(
+		1, VerbParams.STRIKE, {}
+	)
 	await _net.pump_until(func() -> bool: return turns.turn_index == 3)
 	assert_int(turns.turn_index).is_equal(3)
 	assert_int(server_remote.turns_taken).is_equal(taken + 2)
@@ -501,7 +508,9 @@ func test_a_step_into_a_running_fight_then_its_rpc_is_paired() -> void:
 	await _hold_step(fight)
 	_request_move(server_remote)
 	await _net.pump_until(func() -> bool: return turns._turn_queue.has(server_remote))
-	(fight["client_remote"] as PlayerActor).verb_controller.request_verb.rpc_id(1, "strike", {})
+	(fight["client_remote"] as PlayerActor).verb_controller.request_verb.rpc_id(
+		1, VerbParams.STRIKE, {}
+	)
 	await _advance_physics_frames(3)
 
 	_assert_joined_off_turn(fight)
@@ -522,7 +531,9 @@ func test_a_step_into_a_running_fight_after_its_rpc_is_kept() -> void:
 	await _displace(fight, _STEP)
 	await _advance_physics_frames(1)
 	assert_bool(turns._step_audit.is_held(server_remote.actor_id)).is_false()
-	(fight["client_remote"] as PlayerActor).verb_controller.request_verb.rpc_id(1, "strike", {})
+	(fight["client_remote"] as PlayerActor).verb_controller.request_verb.rpc_id(
+		1, VerbParams.STRIKE, {}
+	)
 	await _net.pump_until(func() -> bool: return turns._turn_queue.has(server_remote))
 	await _advance_physics_frames(3)
 
