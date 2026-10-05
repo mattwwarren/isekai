@@ -51,7 +51,8 @@ by the deployed server. Keep sampling defaults model-neutral; callers choose
 only the work's output budget and whether it needs reasoning.
 """
 
-SKILL_MODEL_OPTIONS: dict[str, object] = {"max_tokens": 512, "reasoning_effort": "none"}
+SKILL_MODEL_OPTIONS: dict[str, object] = {"max_tokens": 768, "reasoning_effort": "none"}
+"""768 per docs/evaluations/2026-10-05-completion-budget.md: 1.5x the 512 a widened prompt truncated at (#495)."""
 
 MINING_MODEL_OPTIONS: dict[str, object] = {**NON_THINKING_MODEL_OPTIONS, "max_tokens": 512}
 """Mining's non-thinking profile: a motif document is a few hundred tokens at most.
