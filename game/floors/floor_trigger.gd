@@ -12,6 +12,13 @@ const STAIR_STEP_COUNT := 5
 ## they are torn down with the floor rather than accumulating one stale set per
 ## descent.
 ##
+## Each trigger the player has to find also draws a landmark the same way: an
+## accent frame and dark plate (`_build_marker_backplate`), a glyph of its own,
+## then a title and subtitle (`_build_marker_labels`). The stairs' glyph is
+## `_build_stair_marker`'s stepped bars; the checkpoint draws its own.
+## `_ready` builds none of it — a subclass that has no landmark, like `Body` or
+## `RunEventTrigger`, simply never calls a builder.
+##
 ## What a touch *means* is the subclass's, and only that: what it decides, what
 ## authority it needs, and what it writes.
 
@@ -35,8 +42,29 @@ func _ready() -> void:
 func _build_stair_marker(
 	title: String, subtitle: String, accent: Color, narrows_downward: bool
 ) -> void:
+	_build_marker_backplate("StairMarker", accent)
+
+	for index in STAIR_STEP_COUNT:
+		var progress := float(index) / float(STAIR_STEP_COUNT - 1)
+		var width := lerpf(72.0, 40.0, progress if narrows_downward else 1.0 - progress)
+		var step := ColorRect.new()
+		step.name = "Step%d" % index
+		step.position = Vector2(-width * 0.5, -22.0 + index * 10.0)
+		step.size = Vector2(width, 6.0)
+		step.color = accent
+		step.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(step)
+
+	_build_marker_labels(title, subtitle, accent)
+
+
+## The landmark's first half, shared by every trigger that draws one: an accent
+## frame named `frame_name` and the dark plate inside it. A subclass draws its own
+## glyph on the plate between this and `_build_marker_labels`, because draw order
+## is child order.
+func _build_marker_backplate(frame_name: String, accent: Color) -> void:
 	var frame := ColorRect.new()
-	frame.name = "StairMarker"
+	frame.name = frame_name
 	frame.position = Vector2(-STAIR_MARKER_WIDTH * 0.5 - 3.0, -STAIR_MARKER_HEIGHT * 0.5 - 3.0)
 	frame.size = Vector2(STAIR_MARKER_WIDTH + 6.0, STAIR_MARKER_HEIGHT + 6.0)
 	frame.color = Color(accent.r, accent.g, accent.b, 0.9)
@@ -51,17 +79,10 @@ func _build_stair_marker(
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(plate)
 
-	for index in STAIR_STEP_COUNT:
-		var progress := float(index) / float(STAIR_STEP_COUNT - 1)
-		var width := lerpf(72.0, 40.0, progress if narrows_downward else 1.0 - progress)
-		var step := ColorRect.new()
-		step.name = "Step%d" % index
-		step.position = Vector2(-width * 0.5, -22.0 + index * 10.0)
-		step.size = Vector2(width, 6.0)
-		step.color = accent
-		step.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(step)
 
+## The landmark's second half: the white title above the plate and the accent
+## subtitle hanging below it. Added last so the copy paints over the glyph.
+func _build_marker_labels(title: String, subtitle: String, accent: Color) -> void:
 	var title_label := Label.new()
 	title_label.name = "Title"
 	title_label.position = Vector2(-110.0, -57.0)
