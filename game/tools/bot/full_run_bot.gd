@@ -456,12 +456,7 @@ func _walk_to_stairs() -> void:
 	if _stairs_room_id.is_empty():
 		_finish(false, "floor-clear-without-stairs-room")
 		return
-	if _route.is_empty() or String(_route.back()) != _stairs_room_id:
-		_set_route_to(_stairs_room_id)
-		if _route.is_empty():
-			_finish(false, "no-stairs-route:%s" % _stairs_room_id)
-			return
-	if not _walk_route():
+	if not _walk_to_room(_stairs_room_id, "no-stairs-route"):
 		return
 	var stairs_center: Vector2 = _arena.floor_state.room_centers.get(_stairs_room_id, Vector2.ZERO)
 	if actor.global_position.distance_to(stairs_center) > TRIGGER_EPSILON_PX:
@@ -519,12 +514,7 @@ func _walk_to_checkpoint() -> void:
 			return
 		_meditate_stepped_off = true
 		_replan_from_current_position()
-	if _route.is_empty() or String(_route.back()) != room:
-		_set_route_to(room)
-		if _route.is_empty():
-			_finish(false, "no-checkpoint-route:%s" % room)
-			return
-	if not _walk_route():
+	if not _walk_to_room(room, "no-checkpoint-route"):
 		return
 	var center: Vector2 = _arena.floor_state.room_centers.get(room, Vector2.ZERO)
 	if actor.global_position.distance_to(center) > TRIGGER_EPSILON_PX:
@@ -535,6 +525,18 @@ func _walk_to_checkpoint() -> void:
 	_meditate_arrival_frames += 1
 	if _meditate_arrival_frames > MEDITATION_GRACE_FRAMES:
 		_finish(false, "%s:%s" % [STUCK_MEDITATING, room])
+
+
+## Route to a room and advance along its waypoints. Callers own the trigger-
+## specific arrival behavior and failure prefix; this keeps the shared stairs
+## and checkpoint walk from drifting apart.
+func _walk_to_room(target_room: String, no_route_reason: String) -> bool:
+	if _route.is_empty() or String(_route.back()) != target_room:
+		_set_route_to(target_room)
+		if _route.is_empty():
+			_finish(false, "%s:%s" % [no_route_reason, target_room])
+			return false
+	return _walk_route()
 
 
 ## A body already on the checkpoint when the floor clears gets no touch from it
