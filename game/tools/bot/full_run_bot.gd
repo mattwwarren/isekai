@@ -59,6 +59,14 @@ const FLOOR_CLEAR_GRACE_FRAMES := 20
 const ROOM_ARRIVAL_STALL_FRAMES := 180
 const STUCK_NAVIGATING := "stuck-navigating"
 const STUCK_RELOCATING := "stuck-relocating"
+const STUCK_MEDITATING := "meditation-not-fired"
+
+## How many of the bot's own frames the arena gets to answer once the body stands
+## on the checkpoint's centre before the walk is declared a failure (#337).
+## `Checkpoint.touch` is a deferred call off a physics `body_entered` edge and the
+## refusal is silent, so "nothing happened" is only knowable after a margin. Sized
+## like `FLOOR_CLEAR_GRACE_FRAMES`, for the same process-vs-physics-tick reason.
+const MEDITATION_GRACE_FRAMES := 20
 
 const MOVE_ACTIONS: Array[String] = [
 	MOVE_LEFT_ACTION,
@@ -81,6 +89,12 @@ var quit_on_finish := true
 ## to the stairs down and the run continues where it left off. -1 leaves the
 ## one-way descent policy alone, which is what every existing caller wants.
 var ascend_on_floor := -1
+## Opt-in D-MEDITATE detour (#337): once this floor is clear, walk to its
+## checkpoint and let the real overlap meditate, so a scripted run reaches the
+## restore half of what the downed panel spends. It runs before the stairs, and
+## before `ascend_on_floor` on the same floor. -1 leaves the descent policy alone,
+## which is what every existing caller wants.
+var meditate_on_floor := -1
 ## The last report `_finish()` built. The JSON line is `scripts/gameplay-test.sh`'s
 ## seam; this is the one a suite inside the same process can read.
 var last_result: Dictionary = {}
@@ -115,11 +129,27 @@ var _room_arrival_stall := 0
 ## room (in either call site) never silently counts toward a different
 ## room's bound after a retarget (#370 shared-helper reset semantics).
 var _room_arrival_target := ""
+## Latched by `EventSink.meditate_submitted` for this body on `meditate_on_floor`,
+## not by the wall-clock `last_rest_at_ms` (D-WALL).
+var _meditated := false
+var _meditate_arrival_frames := 0
+## Whether the body has stood clear of the checkpoint since the floor cleared.
+## `Checkpoint` records a touch only on a `body_entered` edge (unlike `Stairs`, it
+## does not re-poll the overlap), so a body already on it has to leave and re-enter.
+var _meditate_stepped_off := false
 
 
 func _ready() -> void:
 	_rng.seed = seed_value
 	floors_to_clear = maxi(1, floors_to_clear)
+	if not EventSink.meditate_submitted.is_connected(_on_meditate_submitted):
+		EventSink.meditate_submitted.connect(_on_meditate_submitted)
+
+
+## `EventSink` is an autoload and outlives this node.
+func _exit_tree() -> void:
+	if EventSink.meditate_submitted.is_connected(_on_meditate_submitted):
+		EventSink.meditate_submitted.disconnect(_on_meditate_submitted)
 
 
 func _process(_delta: float) -> void:
@@ -194,11 +224,20 @@ func _play_frame() -> void:
 	if _was_dead:
 		_was_dead = false
 		_replan_from_current_position()
-	if _handle_level_up():
+	if _handle_level_up() or _handle_event_screen() or _handle_bottom():
 		_release_movement()
 		return
-	if _handle_event_screen() or _handle_bottom():
-		_release_movement()
+	# Ahead of the `floors_to_clear` block, not inside the clear one below it: a
+	# meditate floor that is also the last floor to clear bumps `_floors_cleared`
+	# on its clear frame, so the block under this one would win and the checkpoint
+	# would never be visited.
+	if (
+		meditate_on_floor >= 0
+		and not _meditated
+		and _arena.is_floor_cleared()
+		and _arena.floor_index == meditate_on_floor
+	):
+		_walk_to_checkpoint()
 		return
 	if _floors_cleared >= floors_to_clear:
 		# A clear is not the end of the playable path: make the bot actually
@@ -309,6 +348,8 @@ func _begin_floor() -> void:
 	_route_index = 0
 	_bot_room_id = _entry_room_id()
 	_floor_clear_grace = 0
+	_meditate_arrival_frames = 0
+	_meditate_stepped_off = false
 	_path.append("floor:%d" % _arena.floor_index)
 	print(
 		(
@@ -455,6 +496,86 @@ func _stairs_up() -> StairsUp:
 	if _arena.floor_state.floor_root == null:
 		return null
 	return _arena.floor_state.floor_root.get_node_or_null("StairsUp") as StairsUp
+
+
+## The D-MEDITATE walk (#337), shaped like `_walk_to_stairs`: route to the
+## checkpoint's room and drive to its centre, where the real `body_entered` edge
+## makes the authority attempt the meditation. The bot only issues the inputs a
+## player would (D-INPUT); it never touches the checkpoint or the body's vitals
+## (D-AUTH). Bounded both ways: a floor without a checkpoint fails as
+## `no-checkpoint:<floor>`, and a body that stands on the centre while nothing
+## happens fails as `meditation-not-fired:<room>`, because a refused touch is
+## silent and a capture that skipped its meditation must not look successful.
+func _walk_to_checkpoint() -> void:
+	var trigger := _checkpoint_trigger()
+	var room := String(_arena.floor_state.floor_doc.get("checkpoint", ""))
+	if trigger == null or room.is_empty() or not _arena.floor_state.room_centers.has(room):
+		_finish(false, "no-checkpoint:%d" % _arena.floor_index)
+		return
+	if not _meditate_stepped_off:
+		if trigger.overlaps_body(actor):
+			_step_off_checkpoint(room)
+			return
+		_meditate_stepped_off = true
+		_replan_from_current_position()
+	if _route.is_empty() or String(_route.back()) != room:
+		_set_route_to(room)
+		if _route.is_empty():
+			_finish(false, "no-checkpoint-route:%s" % room)
+			return
+	if not _walk_route():
+		return
+	var center: Vector2 = _arena.floor_state.room_centers.get(room, Vector2.ZERO)
+	if actor.global_position.distance_to(center) > TRIGGER_EPSILON_PX:
+		_meditate_arrival_frames = 0
+		_drive_to(center)
+		return
+	_release_movement()
+	_meditate_arrival_frames += 1
+	if _meditate_arrival_frames > MEDITATION_GRACE_FRAMES:
+		_finish(false, "%s:%s" % [STUCK_MEDITATING, room])
+
+
+## A body already on the checkpoint when the floor clears gets no touch from it
+## (`Checkpoint` has no overlap poll), so walk to a room beside it and come back.
+func _step_off_checkpoint(checkpoint_room: String) -> void:
+	var neighbour := _checkpoint_neighbour(checkpoint_room)
+	if neighbour.is_empty():
+		_finish(false, "no-checkpoint:%d" % _arena.floor_index)
+		return
+	_advance_to_room_or_stall(neighbour, STUCK_NAVIGATING)
+
+
+## The room one hop from the checkpoint toward the entry, else any room that
+## shares an edge with it.
+func _checkpoint_neighbour(checkpoint_room: String) -> String:
+	var floor_doc := _arena.floor_state.floor_doc
+	var route := room_route(
+		floor_doc, _arena.floor_state.room_centers, checkpoint_room, _entry_room_id()
+	)
+	if route.size() >= 2:
+		return route[1]
+	for edge: Array in floor_doc.get("edges", []):
+		if edge.size() < 2:
+			continue
+		if String(edge[0]) == checkpoint_room:
+			return String(edge[1])
+		if String(edge[1]) == checkpoint_room:
+			return String(edge[0])
+	return ""
+
+
+func _checkpoint_trigger() -> Checkpoint:
+	if _arena.floor_state.floor_root == null:
+		return null
+	return _arena.floor_state.floor_root.get_node_or_null("Checkpoint") as Checkpoint
+
+
+func _on_meditate_submitted(payload: Dictionary) -> void:
+	if actor == null or String(payload.get("actor", "")) != actor.actor_id:
+		return
+	if int(payload.get("floor", -1)) == meditate_on_floor:
+		_meditated = true
 
 
 ## Each waypoint is bounded like a target room (#345): a waypoint the body
