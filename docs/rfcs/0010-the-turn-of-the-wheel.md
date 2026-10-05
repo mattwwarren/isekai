@@ -396,6 +396,7 @@ Rewords of standing entries are marked as such.
 - **D-GROW — The world grows only inside the rotation grammar.** A turn may ask the model what the stair should grow, and the answer is validated against `contract/schema/rotation.json` with the discipline D-GEN gives effects: enumerated ops, clamped parameters, a per-rotation budget, and a whole-reply refusal for anything outside it. Two ops ship — `roster_mix` and `add_standing` with a `lineage` — and every other candidate is listed as refused. The generator applies validated moves when it builds the rotation's floors; nothing is applied to a stored floor. This extends D-GEN and D-BACKLASH and mints no verb.
 - **D-SCOPE — Out of scope for v0.1.0.** *Rewords one clause of the standing D-SCOPE.* "Shared world between players" stays excluded and RFC 0002 stays reserved for it. Added: the memory of a run travels to the next run on the same stair through the record (D-MEMORY), whoever plays it, and that is the first thing to travel; a rumor `about: player` is now minted, naming what the last run did and never who. What a living descender may hand another — a Rite, a loan stamped with a real player's name — is still RFC 0002's.
 - **D-BOTTOM — The first boss floor is the false bottom.** *Rewords the standing D-BOTTOM's offline clause.* Online, unchanged: when floor ten's boss dies each living body is asked once per run whether to go back up or go on, and going on is the oracle's endless descent. Offline (no `--oracle`), the descent ends at ten: the body is shown one card in the world's voice (D-CARD), then the bottom screen with only "go back", saying in the plain register that the full descent is online, and the local mirror generates no floor past ten. "Nothing cuts the mirror off at ten" and "a later version may reserve the full descent for online play; this one does not" are replaced. The climb home and the run's end are D-RETURN's, unchanged; no new end reason exists.
+- **D-BRAVEST — The miniboss on the fives.** *Closes one open clause.* The `also open` clause on the online reveal, and the sentence that D-BOTTOM's "later version" line stands as written, are deleted: D-BOTTOM's reword above settles both. The open clauses on skill slots and the claim's re-arm are RFC 0011's.
 - **D-TAUNT — A boss floor's boss is a pure function of the seed.** *Corrects one parenthetical.* "The oracle has no run" stops being true under D-RUN; the taunt still re-arms when a body's run ends by a `death` or `returned` frame, and stays stored against the actor. Nothing else changes.
 - **D-NPC — NPCs run the player's engine.** Unchanged. A killed NPC is still backfilled with a persona derived from what happened on that floor; D-WHEEL applies the same rule to generation across rotations.
 - **D-FLOOR — Oracle generates one floor ahead.** Unchanged. A rotation's floors are still generated one ahead; a turn only decides which rotation they belong to.
@@ -657,11 +658,12 @@ reading is wrong.
 - **Wave:** 4
 - **Sprint:** 4
 - **Depends on:** A5, B2, B3, B4, S3
-- **Context:** Land this only after #483 merges, since two open pull requests touching ARCHITECTURE.md conflict on rebase. Add D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, and D-GROW to ARCHITECTURE.md as one-paragraph principles under the concerns they belong to; reword D-SCOPE's shared-world clause and D-BOTTOM's offline clause as stated above, and correct D-TAUNT's "the oracle has no run" parenthetical; cite D-NPC, D-FLOOR, D-LORE, and D-GEN as unchanged, and RFC 0008's D-RETURN as untouched. Update Lore 0003's "The world writing itself back" and Lore 0001's "Reserved ground" to say the mechanism exists and point here. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
-- **Scope:** D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, D-GROW, D-SCOPE, D-BOTTOM, D-TAUNT
+- **Context:** Write against D-BRAVEST as #483 left it (merged in #489), and keep one ARCHITECTURE.md pull request open at a time, since two conflict on rebase. Add D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, and D-GROW to ARCHITECTURE.md as one-paragraph principles under the concerns they belong to; reword D-SCOPE's shared-world clause and D-BOTTOM's offline clause as stated above, and correct D-TAUNT's "the oracle has no run" parenthetical; in D-BRAVEST, delete the `also open` clause on the online reveal and the sentence saying D-BOTTOM's "later version" line stands as written, since D-BOTTOM's reword now carries both, and leave D-BRAVEST's two other open clauses (skill slots, the claim's re-arm) to RFC 0011; cite D-NPC, D-FLOOR, D-LORE, and D-GEN as unchanged, and RFC 0008's D-RETURN as untouched. Update Lore 0003's "The world writing itself back" and Lore 0001's "Reserved ground" to say the mechanism exists and point here. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
+- **Scope:** D-RUN, D-WHEEL, D-MEMORY, D-ACCOUNT, D-GROW, D-SCOPE, D-BOTTOM, D-TAUNT, D-BRAVEST
 - **Acceptance:**
   - Each new `D-*` appears in ARCHITECTURE.md with a link to this RFC's resolved decisions, and the D-SCOPE and D-BOTTOM rewords each state what they replace.
   - D-TAUNT's parenthetical no longer says the oracle has no run, and the rest of D-TAUNT is not edited.
+  - D-BRAVEST no longer carries an open clause on the online reveal or says D-BOTTOM's "later version" line stands; its open clauses on skill slots and the claim's re-arm are unchanged.
   - D-NPC, D-FLOOR, D-LORE, and D-GEN are cited as unchanged and their text is not edited.
   - No `confirmed by the operator` line is written by an agent.
 
@@ -708,7 +710,7 @@ reading is wrong.
 - Issue #283 — the calm-credit bound that survives a reconnect; S2's run id unblocks keying it per run. Not in this RFC.
 - Issue #210 — retention for `VitalCredit` rows; run rows need none (settle item 11).
 - Issue #472 — `chain_effect.window_ms`; a contract change both sides round-trip, never sequenced alongside S1.
-- Issue #483 — settles D-BRAVEST (floor five only, once per body, a body ending at a nothing-left death); C1 lands after it.
+- Issue #483 (merged in #489) — settled D-BRAVEST (floor five only, once per body, a body ending at a nothing-left death) and left the open clause on the online reveal that C1 closes.
 
 ## Handoff Brief
 
@@ -746,7 +748,7 @@ reading is wrong.
 ### Orchestrator brief
 
 - **Drives:** `/sprint-buildout` on this RFC, then `/orchestrate-sprint` on the filed block.
-- **Gates:** sprint-buildout's Approve/Abort; C1 waits for #483's merge; #472 is never dispatched alongside S1; every PR touching ARCHITECTURE.md is the operator's to merge.
+- **Gates:** sprint-buildout's Approve/Abort; one ARCHITECTURE.md pull request open at a time (#483 merged in #489); #472 is never dispatched alongside S1; every PR touching ARCHITECTURE.md is the operator's to merge.
 - **Terminal state:** thirteen tickets merged, C1 merged by the operator, and a playtest capture of the account screen, a named floor, and the offline card under `docs/playtests/`.
 
 ## Issues

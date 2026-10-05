@@ -161,7 +161,7 @@ request. Rewords of standing entries are marked as such.
 
 - **D-KEEP — A body keeps through death as many skills as it has slots.** A body starts with one slot. Once the body has bested floor five's bravest (D-BRAVEST), its let-go panel may buy one more, paid in proficiency out of the skills it is not keeping, at a price that rises per slot up to a soft maximum, both tuning. A bought slot belongs to the body until the body ends, and later deaths keep that many without paying again. No kept skill loses proficiency to a purchase. A body ends at a death that keeps nothing, and its slots end with it. Offline nothing owns proficiency, so a body keeps one. A bot or scripted body never buys. Grants within a run are unchanged: nothing caps what a body holds or what fires.
 - **D-DEATH — Death is what a downed body chooses, or can no longer pay.** *Rewords one clause.* Letting go names up to as many skills as the body has slots (D-KEEP), not one, each at the proficiency it held. The nothing-left door now also ends the body (D-KEEP). Everything else is unchanged.
-- **D-BRAVEST — The miniboss on the fives.** *Rewords the claim and closes #483's open line on slots.* The reward is paid once per body, keyed on the oracle's body ordinal; a body ends at a death that keeps nothing. Besting floor five's bravest also unlocks buying slots for that body (D-KEEP), in proficiency rather than any new currency.
+- **D-BRAVEST — The miniboss on the fives.** *Rewords the claim and closes its two remaining open clauses (slots, the re-arm); RFC 0010 closes the third.* The reward is paid once per body, keyed on the oracle's body ordinal; a body ends at a death that keeps nothing. Besting floor five's bravest also unlocks buying slots for that body (D-KEEP), in proficiency rather than any new currency.
 - **D-SACRIFICE, D-CREDIT, D-BODY, D-LOAN, D-RETURN, D-EMBER, D-SCOPE.** Unchanged. Proficiency gains a third sink beside evolution and the downed panel. The loan stays per body. A return still prunes nothing. Embers stay call-out only. Nothing here is an item.
 
 ### Settled in design — 2026-10-05
@@ -274,11 +274,11 @@ The operator's answers in the design session that also settled RFC 0010:
 - **Wave:** 3
 - **Sprint:** 3
 - **Depends on:** A1, A2, B1, B2
-- **Context:** Add D-KEEP to ARCHITECTURE.md under Game mechanics & economy; reword D-DEATH's let-go clause and D-BRAVEST's claim as stated above, replacing #483's `Open` sentence on skill slots and skill points with D-KEEP's terms; cite D-SACRIFICE, D-CREDIT, D-BODY, D-LOAN, D-RETURN, D-EMBER, and D-SCOPE as unchanged. Land only after RFC 0010's C1 has merged, one ARCHITECTURE.md pull request at a time. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
+- **Context:** Add D-KEEP to ARCHITECTURE.md under Game mechanics & economy; reword D-DEATH's let-go clause and D-BRAVEST's claim as stated above, deleting D-BRAVEST's two remaining open clauses (buying skill slots with skill points, and the claim's re-arm not being built) in favour of D-KEEP's terms and A1's ordinal; cite D-SACRIFICE, D-CREDIT, D-BODY, D-LOAN, D-RETURN, D-EMBER, and D-SCOPE as unchanged. Land only after RFC 0010's C1 has merged, one ARCHITECTURE.md pull request at a time. The operator approves and merges this pull request; no agent merges a change to ARCHITECTURE.md.
 - **Scope:** D-KEEP, D-DEATH, D-BRAVEST
 - **Acceptance:**
   - D-KEEP appears with a link to this RFC's resolved decisions, and the D-DEATH and D-BRAVEST rewords each state what they replace.
-  - No `Open` sentence about skill slots or skill points remains in D-BRAVEST.
+  - No open clause about skill slots, skill points, or the claim's re-arm remains in D-BRAVEST, and no `Open` label is left on it.
   - The entries cited as unchanged are not edited, and no `confirmed by the operator` line is written by an agent.
 
 ## References
