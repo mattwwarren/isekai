@@ -40,6 +40,7 @@ const EMBER_PAYER := "chorus"
 const SCAR_HP_CUT := 8.0
 const SCAR_FLOOR_HP := 20.0
 const RUN_EPOCH_KEY := "run_epoch"
+const ORIGIN_PENDING_PLAYERS_KEY := "origin_pending_players"
 
 const UPGRADE_DEFS := [
 	{
@@ -628,7 +629,7 @@ func snapshot() -> Dictionary:
 		"scars": scars,
 		"origin_leaning": origin_leaning,
 		"origin_rite": origin_rite,
-		"origin_pending_players": origin_pending_players.duplicate(true),
+		ORIGIN_PENDING_PLAYERS_KEY: origin_pending_players.duplicate(true),
 		"origin_choices": origin_choices.duplicate(true),
 		"upgrade_levels": upgrade_levels.duplicate(true),
 		"claimed_events": claimed_events.duplicate(true),
@@ -658,7 +659,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	origin_leaning = String(state.get("origin_leaning", origin_leaning))
 	origin_rite = String(state.get("origin_rite", origin_rite))
 	origin_pending_players = _adopt_dictionary(
-		state, "origin_pending_players", origin_pending_players
+		state, ORIGIN_PENDING_PLAYERS_KEY, origin_pending_players
 	)
 	origin_choices = _adopt_dictionary(state, "origin_choices", origin_choices)
 	upgrade_levels = _adopt_dictionary(state, "upgrade_levels", upgrade_levels)

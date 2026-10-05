@@ -239,8 +239,8 @@ func test_the_pending_loan_travels_per_body_in_the_snapshot() -> void:
 	var pending_keys := snapshot.keys().filter(
 		func(key: Variant) -> bool: return String(key).begins_with("origin_pend")
 	)
-	assert_array(pending_keys).is_equal(["origin_pending_players"])
-	var entries: Dictionary = snapshot["origin_pending_players"]
+	assert_array(pending_keys).is_equal([RunState.ORIGIN_PENDING_PLAYERS_KEY])
+	var entries: Dictionary = snapshot[RunState.ORIGIN_PENDING_PLAYERS_KEY]
 	assert_bool(bool(entries.get(_player.actor_id, false))).is_true()
 
 	var mirror: RunState = auto_free(RunState.new())
