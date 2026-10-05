@@ -1,9 +1,9 @@
+import argparse
 import asyncio
 import dataclasses
 import hashlib
 import json
 import logging
-import sys
 import time
 import jsonschema
 from collections.abc import Mapping
@@ -74,8 +74,20 @@ def _json_safe(value: Any) -> Any:
 
 
 async def main() -> None:
-    label, host, model = sys.argv[1:4]
-    cases_path = ROOT / (sys.argv[4] if len(sys.argv) > 4 else "cases-current.json")
+    parser = argparse.ArgumentParser(
+        description="Replay a cases file against a live model and write a capture.",
+        epilog=(
+            "cases resolves against this directory, e.g. cases-current.json "
+            "(written by prepare.py) or cases-typed.json (the final-revision inputs)."
+        ),
+    )
+    parser.add_argument("label", help="capture name; writes <label>.jsonl here")
+    parser.add_argument("host", help="OpenAI-compatible base URL")
+    parser.add_argument("model", help="model id")
+    parser.add_argument("cases", help="cases file, relative to this directory")
+    args = parser.parse_args()
+    label, host, model = args.label, args.host, args.model
+    cases_path = ROOT / args.cases
     out = ROOT / f"{label}.jsonl"
     if out.exists():
         raise SystemExit(f"refusing to append to existing capture: {out}")
