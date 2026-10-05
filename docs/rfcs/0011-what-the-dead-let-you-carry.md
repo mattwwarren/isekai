@@ -192,8 +192,11 @@ Read from the contract on review, for the operator to confirm before buildout:
    slots go with it.** D-RATCHET already says its death roll "keeps nothing and
    is reborn from its origin, with the same reach as D-DEATH's nothing-left
    door", and the can't-pay fallthrough and a let-go naming no skill keep
-   nothing too; the game sends all three as an empty kept list
-   (`game/scenes/game_over_flow.gd:93`, `_die_with_nothing_kept`). So a body
+   nothing too. The game sends the can't-pay fallthrough
+   (`game/scenes/game_over_flow.gd:93`) and the ratchet roll (`:136`) through
+   `_die_with_nothing_kept` (`:102`), and a let-go naming none through
+   `_let_go` (`game/combat/turn_based_combat.gd:648`), all with nothing kept.
+   So a body
    with three bought slots that loses the ratchet's roll loses all three. The
    alternative, a body surviving a keep-nothing death it did not choose, would
    need a field on the death frame saying which door it was and a reword of
@@ -222,7 +225,7 @@ Read from the contract on review, for the operator to confirm before buildout:
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** Nothing on the oracle says which body an actor is on, so the bravest's claim (`teaching_service.py:179`) is per actor forever. Add a `body` table (actor, ordinal, slots defaulting to one, started and ended timestamps), with a row created lazily at ordinal zero the first time an actor's body is read, so no data pass touches existing rows. A death whose `kept_skills` is empty closes the current body and opens ordinal plus one with one slot, logging `body_ended` with the death's door; that is every door that keeps nothing (a let-go naming no skill, D-SACRIFICE's can't-pay fallthrough, and D-RATCHET's death roll, all of which the game sends through `_die_with_nothing_kept` or an empty let-go), because D-DEATH and D-RATCHET already say each is reborn from its origin, and a body's bought slots end with it (settle item 6). Re-key the bravest's claim on the body: at ordinal zero keep today's key byte for byte so every existing claim holds, and from ordinal one add the ordinal. Expose whether the current body has bested floor five's bravest, for A2's unlock.
+- **Context:** Nothing on the oracle says which body an actor is on, so the bravest's claim (`teaching_service.py:179`) is per actor forever. Add a `body` table (actor, ordinal, slots defaulting to one, started and ended timestamps), with a row created lazily at ordinal zero the first time an actor's body is read, so no data pass touches existing rows. A death whose `kept_skills` is empty closes the current body and opens ordinal plus one with one slot, logging `body_ended` with the death's door; that is every door that keeps nothing (a let-go naming no skill, D-DEATH's can't-pay fallthrough, and D-RATCHET's death roll, all of which the game sends through `_die_with_nothing_kept` or an empty let-go), because D-DEATH and D-RATCHET already say each is reborn from its origin, and a body's bought slots end with it (settle item 6). Re-key the bravest's claim on the body: at ordinal zero keep today's key byte for byte so every existing claim holds, and from ordinal one add the ordinal. Expose whether the current body has bested floor five's bravest, for A2's unlock.
 - **Scope:** D-KEEP, D-BRAVEST
 - **Acceptance:**
   - An actor with no row reads as body zero with one slot, and the first read creates exactly one row.
