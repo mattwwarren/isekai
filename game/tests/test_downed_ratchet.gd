@@ -135,6 +135,7 @@ func test_clearing_one_downing_count_leaves_the_others_alone() -> void:
 ## keeps does not apply to a rebirth.
 func test_a_rebirth_arms_the_origin_again_after_the_loan_was_taken() -> void:
 	_arena.run_state.start_run(4242, true)
+	assert_bool(_arena.run_state._arm_origin_for(_player)).is_true()
 	(
 		assert_bool(
 			_arena.run_state.choose_origin(_player, "leaning:swift", "skill:loan:borrowed-step")

@@ -241,8 +241,8 @@ func _assert_each_next_run_offer(reborn: Array[PlayerActor]) -> void:
 		. is_false()
 	)
 	assert_object(host.get_node_or_null(PlayerLocalSurfaces.ORIGIN_LAYER)).is_null()
-	# The run-wide readout the snapshot carries to every peer agrees.
-	assert_bool(next_run.origin_pending).is_false()
+	# The per-body entry the snapshot carries to every peer agrees.
+	assert_bool(next_run.origin_pending_players.has(host.actor_id)).is_false()
 	var held := SkillLedger.skills_for(host.actor_id)
 	assert_array(held).has_size(1)
 	assert_str(String(held[0]["id"])).is_equal("skill:kept")

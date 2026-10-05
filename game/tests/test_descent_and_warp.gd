@@ -36,13 +36,13 @@ func test_stairs_down_have_a_directional_landmark() -> void:
 	assert_object(stairs).is_not_null()
 	if stairs == null:
 		return
-	assert_object(stairs.get_node_or_null("StairMarker")).is_not_null()
-	var title := stairs.get_node_or_null("Title") as Label
+	assert_object(stairs.get_node_or_null(FloorTrigger.STAIR_MARKER_NAME)).is_not_null()
+	var title := stairs.get_node_or_null(FloorTrigger.TITLE_NAME) as Label
 	assert_object(title).is_not_null()
 	if title == null:
 		return
 	assert_str(title.text).is_equal("STAIRS DOWN")
-	var subtitle := stairs.get_node_or_null("Subtitle") as Label
+	var subtitle := stairs.get_node_or_null(FloorTrigger.SUBTITLE_NAME) as Label
 	assert_object(subtitle).is_not_null()
 	if subtitle == null:
 		return
@@ -84,7 +84,9 @@ func test_the_stairs_are_inert_until_the_floor_is_clear() -> void:
 func test_touching_the_stairs_on_a_cleared_floor_descends_one_floor() -> void:
 	_clear_the_floor()
 	assert_bool(_arena.is_floor_cleared()).is_true()
-	assert_str((_stairs().get_node("Subtitle") as Label).text).is_equal("STEP HERE TO DESCEND")
+	assert_str((_stairs().get_node(FloorTrigger.SUBTITLE_NAME) as Label).text).is_equal(
+		"STEP HERE TO DESCEND"
+	)
 	assert_bool(_stairs().touch(_player)).is_true()
 	assert_int(_arena.floor_index).is_equal(1)
 	assert_str(_arena.last_floor_error()).is_empty()
@@ -213,7 +215,7 @@ func test_stairs_up_do_not_exist_on_floor_zero() -> void:
 	assert_object(stairs_up).is_not_null()
 	if stairs_up == null:
 		return
-	var title := stairs_up.get_node_or_null("Title") as Label
+	var title := stairs_up.get_node_or_null(FloorTrigger.TITLE_NAME) as Label
 	assert_object(title).is_not_null()
 	if title == null:
 		return
