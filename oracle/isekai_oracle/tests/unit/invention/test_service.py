@@ -14,13 +14,14 @@ from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import service
 from isekai_oracle.invention.client import (
+    MINING_MODEL_OPTIONS,
     NON_THINKING_MODEL_OPTIONS,
     LiveModelClient,
     ModelOutputError,
     RecordedModelClient,
 )
 from isekai_oracle.models.model_call import ModelCallKind
-from isekai_oracle.services import backfill_service
+from isekai_oracle.services import backfill_service, mining_service
 from isekai_oracle.tests.helpers.invention import StubClient, _record_sleeps, make_crossing, verdict
 
 
@@ -208,3 +209,17 @@ def test_backfill_uses_non_thinking_and_json_schema(monkeypatch: pytest.MonkeyPa
     assert isinstance(client, LiveModelClient)
     assert client.request_options["reasoning_effort"] == "none"
     assert client.request_options["response_format"]["type"] == "json_schema"
+
+
+def test_mining_uses_the_mining_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "oracle_model_mode", "live")
+    monkeypatch.setattr(settings, "oracle_model_base_url", "http://example.test/v1")
+    client = mining_service.default_model_client()
+    assert isinstance(client, LiveModelClient)
+    assert client.request_options["reasoning_effort"] == "none"
+    assert client.request_options["max_tokens"] == MINING_MODEL_OPTIONS["max_tokens"]
+
+
+def test_mining_in_recorded_mode_never_builds_a_live_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
+    assert isinstance(mining_service.default_model_client(), RecordedModelClient)

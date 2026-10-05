@@ -47,7 +47,7 @@ from isekai_oracle.core.metrics import mined_motifs_total
 from isekai_oracle.db import session as db_session
 from isekai_oracle.db.locking import lock_or_create_rows
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.client import ModelClient
+from isekai_oracle.invention.client import MINING_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
 from isekai_oracle.invention.parse import strip_wrapper
 from isekai_oracle.invention.prompt import build_mining_prompt
@@ -100,13 +100,19 @@ _BACKGROUND_JOBS: set[asyncio.Task[None]] = set()
 
 
 def default_model_client() -> ModelClient:
-    """The same client the invention pipeline uses, resolved the same way.
+    """The client the invention pipeline uses, resolved the same way, on mining's own profile.
+
+    ``MINING_MODEL_OPTIONS`` turns reasoning off and caps the output: a motif
+    document is a few hundred tokens, and a reasoning model that spends the
+    call thinking only times out. A capped overrun is a ``ModelOutputError``,
+    which is not retried, so the job fails once instead of three times over.
 
     A module-level indirection rather than a direct call so a test can replace
     it here without also replacing invention's, which would make one suite's
-    stub answer the other suite's prompts.
+    stub answer the other suite's prompts. It stays zero-argument because those
+    tests replace it with ``lambda: client``.
     """
-    return invention_service.default_model_client()
+    return invention_service.default_model_client(request_options=MINING_MODEL_OPTIONS)
 
 
 async def maybe_schedule(session: AsyncSession, actor: str, events: Sequence[Event]) -> UUID | None:
