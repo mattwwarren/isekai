@@ -37,6 +37,8 @@ PLAYER_ACTOR_PREFIX = "player:"
 PERSONA_ID_PREFIX = "persona:"
 MINIBOSS_ACTOR_PREFIX = "enemy:miniboss:"
 """Mirrors ``game/floors/floor_spawner.gd``'s own: the bravest is ``enemy:miniboss:<event_id>``."""
+ENEMY_ACTOR_PREFIX = "enemy:"
+"""Mirrors ``game/floors/floor_spawner.gd``'s own: hostile bodies are ``enemy:<...>``."""
 
 
 def detect_taught_break(event: Event) -> SocialBreakState | None:

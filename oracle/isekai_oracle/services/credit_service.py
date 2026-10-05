@@ -24,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import SQLModel, col
@@ -418,6 +418,10 @@ async def _upsert_and_expire[ModelT: SQLModel, KeyT](
     ``ActorProgress`` instances a caller still holds, and a later same-session
     touch of one of those would need a lazy refresh an ``AsyncSession`` cannot
     service synchronously.
+
+    The conflict branch restamps ``updated_at``: ``TimestampedTable`` has no
+    ``onupdate``, and that timestamp is the idle signal the retention command
+    (``services/retention_service.py``, #210) reads for both tables.
     """
     if not running:
         return
@@ -435,7 +439,11 @@ async def _upsert_and_expire[ModelT: SQLModel, KeyT](
     await session.execute(
         upsert.on_conflict_do_update(
             index_elements=["actor", key_field],
-            set_={"use_count": upsert.excluded.use_count, "proficiency": upsert.excluded.proficiency},
+            set_={
+                "use_count": upsert.excluded.use_count,
+                "proficiency": upsert.excluded.proficiency,
+                "updated_at": func.now(),
+            },
         )
     )
     for row in locked_rows.values():
