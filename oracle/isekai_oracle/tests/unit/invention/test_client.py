@@ -18,6 +18,7 @@ import pytest
 from isekai_oracle.core.config import Settings
 from isekai_oracle.invention.client import (
     BACKFILL_MODEL_OPTIONS,
+    MINING_MODEL_OPTIONS,
     NON_THINKING_MODEL_OPTIONS,
     FixtureMissingError,
     LiveModelClient,
@@ -25,7 +26,7 @@ from isekai_oracle.invention.client import (
     RecordedModelClient,
 )
 from isekai_oracle.invention.messages import chat_prompt
-from isekai_oracle.invention.prompt import build_prompt
+from isekai_oracle.invention.prompt import build_mining_prompt, build_prompt
 from isekai_oracle.invention.schema import skill_output_schema
 from isekai_oracle.tests.helpers.invention import make_prompt_input
 
@@ -347,6 +348,57 @@ class TestNonThinkingModelOptions:
         client.request_options["max_tokens"] = 1
 
         assert NON_THINKING_MODEL_OPTIONS["max_tokens"] != 1
+
+
+class TestMiningModelOptions:
+    """A motif document is a few hundred tokens; a reasoning model must not spend the call thinking."""
+
+    def test_it_turns_thinking_off(self) -> None:
+        assert MINING_MODEL_OPTIONS["reasoning_effort"] == "none"
+
+    def test_it_caps_the_output_budget(self) -> None:
+        """A later edit cannot silently remove the cap or open it up past a motif's size."""
+        max_tokens = MINING_MODEL_OPTIONS["max_tokens"]
+
+        assert isinstance(max_tokens, int)
+        assert 0 < max_tokens <= 1024
+
+    def test_it_asks_for_no_response_schema(self) -> None:
+        assert "response_format" not in MINING_MODEL_OPTIONS
+
+    @pytest.mark.asyncio
+    async def test_the_bare_mining_prompt_reaches_the_wire_with_the_profile(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured: dict[str, Any] = {}
+
+        async def fake_post(_self: httpx.AsyncClient, url: str, **kwargs: object) -> httpx.Response:
+            captured["json"] = kwargs["json"]
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": "{}"}}]},
+                request=httpx.Request("POST", url),
+            )
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        client = LiveModelClient(
+            base_url="http://192.0.2.10:1234/v1", model="qwen3.8-27b", request_options=MINING_MODEL_OPTIONS
+        )
+        prompt = build_mining_prompt("the player dodges then strikes", existing_motif_ids=["rolling_punish"])
+
+        assert await client.complete(prompt) == "{}"
+        assert captured["json"]["messages"] == [{"role": "user", "content": prompt}]
+        assert captured["json"]["max_tokens"] == MINING_MODEL_OPTIONS["max_tokens"]
+        assert captured["json"]["reasoning_effort"] == "none"
+        assert "response_format" not in captured["json"]
+
+    def test_the_client_copies_it_rather_than_holding_the_shared_dict(self) -> None:
+        client = LiveModelClient(base_url="http://example.test/v1", model="test", request_options=MINING_MODEL_OPTIONS)
+        original = MINING_MODEL_OPTIONS["max_tokens"]
+
+        client.request_options["max_tokens"] = 1
+
+        assert MINING_MODEL_OPTIONS["max_tokens"] == original
 
 
 def test_nested_options_are_not_shared_between_clients() -> None:

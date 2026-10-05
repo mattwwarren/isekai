@@ -27,6 +27,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.client import ModelOutputError
 from isekai_oracle.models.actor_mining_state import ActorMiningState
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
@@ -640,6 +641,23 @@ class TestTransportExhaustion:
         assert job.status == MiningJobStatus.FAILED
         assert client.calls == invention_service.MAX_ATTEMPTS
         assert job.attempts == invention_service.MAX_ATTEMPTS
+
+    @pytest.mark.asyncio
+    async def test_a_capped_reply_fails_fast_without_a_retry(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient], no_backoff: None
+    ) -> None:
+        """The token cap relies on this: a reasoning model that burns its budget is not asked again."""
+        assert no_backoff is None
+        client = serve_motif(ModelOutputError("model response exhausted its output token budget"))
+        owner = actor()
+
+        job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        job = await _reload(session, job_id)
+        assert job.status == MiningJobStatus.FAILED
+        assert client.calls == 1
+        assert job.attempts == 1
 
     @pytest.mark.asyncio
     async def test_the_transport_error_lands_on_the_row(
