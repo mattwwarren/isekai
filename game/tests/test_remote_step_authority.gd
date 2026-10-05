@@ -269,7 +269,7 @@ func test_a_held_step_is_reverted_before_a_pass_resolves() -> void:
 
 	_assert_refused_at_the_anchor(fight, 2, taken)
 	assert_array(_net.server_arena.turn_controller._turn_queue).contains_exactly(
-		[fight["server_host"], server_remote]
+		[server_remote, fight["server_host"]]
 	)
 
 
@@ -689,10 +689,12 @@ func _assert_relocated_once_to_the_placement(fight: Dictionary) -> void:
 	var placed := server_remote.global_position
 	assert_float(placed.distance_to(stale)).is_greater(TestSupport.POSITION_EPSILON)
 	assert_vector(_anchor(server_remote)).is_equal_approx(placed, _NEAR)
+	await _net.pump_until(func() -> bool: return _net.client_arena.is_floor_loaded())
+	# A tick after the build: the host's own body walks off its placement once.
+	await TestSupport.advance_one_physics_frame(self)
 	var tick := turns.current_tick
 	var taken := server_remote.turns_taken
 	var turn := turns.turn_index
-	await _net.pump_until(func() -> bool: return _net.client_arena.is_floor_loaded())
 	client_remote.position = stale
 
 	await _settled_at(fight, placed)
@@ -709,6 +711,10 @@ func _assert_relocated_once_to_the_placement(fight: Dictionary) -> void:
 func _fight(remote_hostile := true) -> Dictionary:
 	var fight := await _net.spawn_two_body_fight(remote_hostile)
 	assert_bool(fight.is_empty()).override_failure_message("loopback never connected").is_false()
+	if not fight.is_empty():
+		# One shared physics space: the host must not be pushed off the client's
+		# copy of it and walk, charging the run clock the cases here assert on.
+		(fight["server_host"] as PlayerActor).collision_mask = 0
 	return fight
 
 
@@ -755,7 +761,7 @@ func _add_hostile_beside_reach(fight: Dictionary) -> EnemySquare:
 	var hostile := TestSupport.add_enemy_to_arena(
 		_net.server_arena, "enemy:beside-reach", Vector2.ZERO
 	)
-	hostile.set_physics_process(false)
+	hostile.process_mode = Node.PROCESS_MODE_DISABLED
 	var gap := (
 		TurnBasedCombat.reach_px(server_remote)
 		+ server_remote.half_extent()

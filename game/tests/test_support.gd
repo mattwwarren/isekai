@@ -970,12 +970,14 @@ class NetLoopback:
 					< TestSupport.POSITION_EPSILON
 				)
 		)
+		# The audit takes the jump as a warp before any hostile is near it.
+		await TestSupport.advance_one_physics_frame(server_arena)
 		var fights := [Vector2.ZERO, remote_at] if remote_hostile else [Vector2.ZERO]
 		for at: Vector2 in fights:
 			var enemy := TestSupport.add_enemy_to_arena(
 				server_arena, "enemy:at-%d" % int(at.x), at + Vector2(40.0, 0.0)
 			)
-			enemy.set_physics_process(false)
+			enemy.process_mode = Node.PROCESS_MODE_DISABLED
 		turns._begin_or_join_battle(server_host)
 		turns._begin_or_join_battle(server_remote)
 		return {
