@@ -20,6 +20,7 @@ from isekai_oracle.invention.client import (
     BACKFILL_MODEL_OPTIONS,
     MINING_MODEL_OPTIONS,
     NON_THINKING_MODEL_OPTIONS,
+    SKILL_MODEL_OPTIONS,
     FixtureMissingError,
     LiveModelClient,
     ModelOutputError,
@@ -29,6 +30,7 @@ from isekai_oracle.invention.messages import chat_prompt
 from isekai_oracle.invention.prompt import build_mining_prompt, build_prompt
 from isekai_oracle.invention.schema import skill_output_schema
 from isekai_oracle.tests.helpers.invention import make_prompt_input
+from isekai_oracle.tests.helpers.model_post import ScriptedPost
 
 PROMPT = "invent one skill for a player who dodges into the swing"
 
@@ -260,6 +262,33 @@ class TestLiveModelClient:
             await LiveModelClient(base_url="http://example.test/v1", model="test").complete(PROMPT)
 
     @pytest.mark.asyncio
+    async def test_a_truncated_answer_carries_its_partial_reply(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """D-SCHEMA keeps a truncated reply raw as provenance; the client is where it is attached."""
+        ScriptedPost({"choices": [{"message": {"content": '{"name": "Half'}, "finish_reason": "length"}]}).install(
+            monkeypatch
+        )
+
+        with pytest.raises(ModelOutputError, match="token budget") as error:
+            await LiveModelClient(base_url="http://example.test/v1", model="test").complete(PROMPT)
+
+        assert error.value.response == '{"name": "Half'
+
+    @pytest.mark.asyncio
+    async def test_a_prompt_without_a_skill_schema_sends_no_budget_of_its_own(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only a skill prompt is seeded with the skill cap; a bare prompt's budget is the caller's."""
+        post = ScriptedPost({"choices": [{"message": {"content": "line"}, "finish_reason": "stop"}]}).install(
+            monkeypatch
+        )
+
+        assert await LiveModelClient(base_url="http://example.test/v1", model="test").complete(PROMPT) == "line"
+
+        assert len(post.payloads) == 1
+        assert "max_tokens" not in post.payloads[0]
+        assert "response_format" not in post.payloads[0]
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("override_budget", [None, 768])
     async def test_skill_schema_and_budget_reach_the_server(
         self,
@@ -283,7 +312,7 @@ class TestLiveModelClient:
             payload = kwargs["json"]
             assert isinstance(payload, dict)
             assert payload["response_format"]["json_schema"]["schema"] == schema
-            assert payload["max_tokens"] == (override_budget or 512)
+            assert payload["max_tokens"] == (override_budget or SKILL_MODEL_OPTIONS["max_tokens"])
             assert payload["reasoning_effort"] == "none"
             assert [m["role"] for m in payload["messages"]] == ["system", "user"]
             return httpx.Response(
