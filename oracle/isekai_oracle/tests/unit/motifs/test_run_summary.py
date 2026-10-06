@@ -1,0 +1,215 @@
+"""The run's record as one bounded prompt section (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)).
+
+The first case is the grammar: one small record and the exact text it
+renders to. Everything after it is a property of that grammar -- sorted, cut,
+sliced, and never carrying a build.
+"""
+
+from __future__ import annotations
+
+import ast
+import itertools
+import json
+from pathlib import Path
+
+from isekai_oracle.contract.common import SocialBreakState, Verb
+from isekai_oracle.domain import run_record
+from isekai_oracle.domain.run_record import (
+    BravestBested,
+    Fact,
+    PersonaKilled,
+    RiteGranted,
+    RunRecord,
+    VerbUsed,
+)
+from isekai_oracle.motifs import run_summary
+from isekai_oracle.motifs.run_summary import HEADING, RECORD_LIMIT_CHARS, SLICE_LIMIT_CHARS, render_record
+
+WORKED_FACTS: tuple[Fact, ...] = (
+    VerbUsed(floor=1, verb=Verb.STRIKE, break_state=None),
+    VerbUsed(floor=1, verb=Verb.STRIKE, break_state=None),
+    VerbUsed(floor=2, verb=Verb.PERSUADE, break_state=SocialBreakState.YIELD),
+    VerbUsed(floor=2, verb=Verb.DODGE, break_state=None),
+    PersonaKilled(floor=2, persona_id="persona:2:0", name="Mara", killer="player"),
+    RiteGranted(skill_id="skill:a", name="Answering Step", motif="dodge_then_strike"),
+    BravestBested(floor=2, event_id="event:2:0", name="Hesk", path="yield"),
+)
+
+WORKED_RENDER = """What has happened on this stair
+deepest floor: 2
+floors entered: 1, 2
+cleared on the way down: 1
+
+verbs
+dodge: 1
+persuade: 1
+strike: 2
+
+split
+strike: 2
+social: 1
+
+breaks
+yield: 1
+
+killed
+floor 2: Mara (by player)
+
+rites
+Answering Step (dodge_then_strike)
+
+bravest
+floor 2: Hesk (yield)"""
+
+WORKED_SLICE = """What has happened on this stair
+floor 1 (cleared on the way down)
+
+verbs
+strike: 2"""
+
+INVENTION_PACKAGE = Path(__file__).resolve().parents[3] / "invention"
+
+
+def _folded(facts: tuple[Fact, ...] | list[Fact]) -> RunRecord:
+    record = run_record.empty_record()
+    for fact in facts:
+        run_record.apply(record, fact)
+    return record
+
+
+def test_the_worked_example_renders_exactly() -> None:
+    assert render_record(_folded(WORKED_FACTS), deepest_floor=2) == WORKED_RENDER
+
+
+def test_the_worked_example_slices_exactly() -> None:
+    assert render_record(_folded(WORKED_FACTS), deepest_floor=2, floor=1) == WORKED_SLICE
+
+
+def test_the_limits_are_the_named_defaults() -> None:
+    assert (RECORD_LIMIT_CHARS, SLICE_LIMIT_CHARS) == (1500, 600)
+    assert SLICE_LIMIT_CHARS < RECORD_LIMIT_CHARS
+
+
+def test_the_same_record_built_in_any_order_renders_byte_identically() -> None:
+    expected = render_record(_folded(WORKED_FACTS), deepest_floor=2)
+
+    for permutation in itertools.permutations(WORKED_FACTS):
+        assert render_record(_folded(list(permutation)), deepest_floor=2) == expected
+
+
+def test_a_json_round_trip_renders_byte_identically() -> None:
+    record = _folded(WORKED_FACTS)
+
+    assert render_record(json.loads(json.dumps(record)), deepest_floor=2) == render_record(record, deepest_floor=2)
+
+
+def _large_record() -> RunRecord:
+    facts: list[Fact] = []
+    for floor in range(40):
+        facts += [VerbUsed(floor=floor, verb=verb, break_state=None) for verb in Verb]
+        facts.append(PersonaKilled(floor=floor, persona_id=f"persona:{floor}:0", name="A" * 40, killer="player"))
+    facts += [RiteGranted(skill_id=f"skill:{index}", name="R" * 40, motif="m" * 40) for index in range(40)]
+    return _folded(facts)
+
+
+def test_the_whole_section_is_cut_at_its_limit() -> None:
+    rendered = render_record(_large_record())
+
+    assert len(rendered) == RECORD_LIMIT_CHARS
+    assert rendered.startswith(HEADING)
+
+
+def test_a_slice_is_cut_at_its_own_limit() -> None:
+    facts: list[Fact] = [
+        PersonaKilled(floor=3, persona_id=f"persona:3:{index:02d}", name="B" * 40, killer="player")
+        for index in range(run_record.MAX_KILLED_PER_FLOOR)
+    ]
+
+    assert len(render_record(_folded(facts), floor=3)) == SLICE_LIMIT_CHARS
+
+
+def test_an_explicit_limit_wins() -> None:
+    assert len(render_record(_large_record(), limit_chars=100)) == 100
+
+
+def test_a_slice_holds_only_its_own_floor() -> None:
+    rendered = render_record(_folded(WORKED_FACTS), deepest_floor=2, floor=2)
+
+    assert rendered.startswith(f"{HEADING}\nfloor 2 (the deepest yet)\n")
+    assert "Mara (by player)" in rendered
+    assert "Hesk (yield)" in rendered
+    assert "strike" not in rendered
+    assert "floor 1" not in rendered
+    # Rites are the run's, not a floor's.
+    assert "Answering Step" not in rendered
+
+
+def test_a_slice_of_a_floor_never_entered_says_so() -> None:
+    assert render_record(_folded(WORKED_FACTS), floor=7) == f"{HEADING}\nfloor 7 (not entered)"
+
+
+def test_the_section_never_carries_a_build() -> None:
+    rendered = render_record(_folded(WORKED_FACTS), deepest_floor=2)
+
+    for forbidden in ("effect", "proficiency", "skill_json"):
+        assert forbidden not in rendered
+
+
+def test_an_empty_record_renders_the_heading_only() -> None:
+    assert render_record(run_record.empty_record()) == HEADING
+    assert render_record({}) == HEADING
+
+
+def test_unnamed_bodies_are_rendered_without_an_id() -> None:
+    record = _folded(
+        [
+            PersonaKilled(floor=1, persona_id="persona:1:0", name=None, killer="enemy"),
+            BravestBested(floor=1, event_id="event:1:0", name=None, path="death"),
+        ]
+    )
+
+    rendered = render_record(record)
+
+    assert "floor 1: an unnamed persona (by enemy)" in rendered
+    assert "floor 1: an unnamed bravest (death)" in rendered
+    assert "persona:1:0" not in rendered
+    assert "event:1:0" not in rendered
+
+
+def test_the_deepest_floor_is_the_deeper_of_the_row_and_the_record() -> None:
+    record = _folded([VerbUsed(floor=3, verb=Verb.DODGE, break_state=None)])
+
+    assert "deepest floor: 3" in render_record(record, deepest_floor=1)
+    assert "deepest floor: 6" in render_record(record, deepest_floor=6)
+
+
+def _imports_and_attributes(path: Path) -> tuple[set[str], set[str]]:
+    tree = ast.parse(path.read_text())
+    imported: set[str] = set()
+    attributes: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module is not None:
+            imported.add(node.module)
+            imported.update(f"{node.module}.{alias.name}" for alias in node.names)
+        elif isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            attributes.add(f"{node.value.id}.{node.attr}")
+    return imported, attributes
+
+
+def test_the_invention_package_never_reads_the_record() -> None:
+    """D-MEMORY: the record is never shown to the invention prompt.
+
+    Held by construction rather than by convention: no module of the invention
+    package imports the renderer, and none reaches for a run's row.
+    """
+    sources = sorted(INVENTION_PACKAGE.glob("*.py"))
+    assert sources, INVENTION_PACKAGE
+
+    for source in sources:
+        imported, attributes = _imports_and_attributes(source)
+        assert run_summary.__name__ not in imported, source
+        assert f"{run_summary.__name__}.render_record" not in imported, source
+        assert "run_service.get_run" not in attributes, source
+        assert "isekai_oracle.services.run_service.get_run" not in imported, source
