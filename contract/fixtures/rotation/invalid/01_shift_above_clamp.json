@@ -1,0 +1,10 @@
+{
+  "_reason": "roster_mix.shift is 0.26, above the +0.25 clamp",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": 3,
+      "shift": 0.26
+    }
+  ]
+}

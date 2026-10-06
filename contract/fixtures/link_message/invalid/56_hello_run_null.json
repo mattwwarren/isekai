@@ -1,0 +1,10 @@
+{
+  "_reason": "hello.run is an explicit null; omission is the only way to say a game names no run, the way every other optional on this link is absent rather than null (#104)",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "run": null
+  }
+}

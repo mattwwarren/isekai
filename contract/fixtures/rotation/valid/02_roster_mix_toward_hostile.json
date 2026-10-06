@@ -1,0 +1,10 @@
+{
+  "_reason": "One roster_mix with a positive shift: floor 2's roster moves toward hostile",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": 2,
+      "shift": 0.15
+    }
+  ]
+}

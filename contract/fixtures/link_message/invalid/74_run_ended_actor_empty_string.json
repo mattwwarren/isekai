@@ -1,0 +1,15 @@
+{
+  "_reason": "run_ended.actors holds an empty-string item beside player:1; every body the run held is named by a non-empty id, as on hello",
+  "type": "run_ended",
+  "seq": 24,
+  "payload": {
+    "run": "run:epoch:abc123:7",
+    "reason": "death",
+    "deepest_floor": 7,
+    "actors": [
+      "player:1",
+      ""
+    ],
+    "epoch": "epoch:abc123"
+  }
+}

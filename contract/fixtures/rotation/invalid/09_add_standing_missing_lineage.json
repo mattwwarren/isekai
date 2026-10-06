@@ -1,0 +1,9 @@
+{
+  "_reason": "an add_standing names no lineage",
+  "moves": [
+    {
+      "op": "add_standing",
+      "floor": 4
+    }
+  ]
+}

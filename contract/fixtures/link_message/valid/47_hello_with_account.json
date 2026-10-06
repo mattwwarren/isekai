@@ -1,0 +1,13 @@
+{
+  "_reason": "Oracle to game: a hello carrying the world's account, the one paragraph for the turn it was written at (RFC 0010 (proposed)); rotation 0 is the shipped paragraph",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "account": {
+      "rotation": 0,
+      "text": "Someone went down the stair and the stair went on without them. On the fourth floor a lamp is out that was lit before, and the ledger-keeper counts one fewer at the checkpoint and still writes nothing down."
+    }
+  }
+}

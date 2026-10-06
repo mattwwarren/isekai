@@ -1,0 +1,10 @@
+{
+  "_reason": "hello.run is an empty string; run is a non-empty opaque id or it is omitted",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "run": ""
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "_reason": "hello.account is an explicit null; omission is the only way to say the oracle sent no account (#104)",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "account": null
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "_reason": "run_ended names no run; it closes the run the game named on its hello",
+  "type": "run_ended",
+  "seq": 24,
+  "payload": {
+    "reason": "death",
+    "deepest_floor": 7,
+    "actors": [
+      "player:1"
+    ],
+    "epoch": "epoch:abc123"
+  }
+}

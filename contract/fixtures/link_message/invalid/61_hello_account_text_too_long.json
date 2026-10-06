@@ -1,0 +1,13 @@
+{
+  "_reason": "hello.account.text is 601 characters; an account is one paragraph of at most 600",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "account": {
+      "rotation": 0,
+      "text": "The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair remembers. The stair rem"
+    }
+  }
+}

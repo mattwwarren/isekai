@@ -1,0 +1,10 @@
+{
+  "_reason": "add_standing.lineage is 41 characters, one past the bound a persona's name has",
+  "moves": [
+    {
+      "op": "add_standing",
+      "floor": 4,
+      "lineage": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL"
+    }
+  ]
+}

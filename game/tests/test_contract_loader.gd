@@ -46,6 +46,10 @@ func test_backlash_fixtures() -> void:
 	_assert_fixture_verdicts("backlash")
 
 
+func test_rotation_fixtures() -> void:
+	_assert_fixture_verdicts("rotation")
+
+
 ## Named alongside the generic sweep above, not instead of it: 07_grant_no_optionals
 ## is the one fixture captured from the oracle's serializer rather than hand-written,
 ## so it is the only proof the game accepts what the oracle actually sends. Every
@@ -531,6 +535,114 @@ func test_a_death_whose_actor_is_a_miniboss_is_accepted() -> void:
 	_assert_named_fixtures("valid", ["44_death_miniboss_actor.json"], true)
 
 
+## A hello may name the run the game is in and carry the world's account (RFC
+## 0010 S1); a run_ended closes a run however it ends. A hello without either
+## key is the ordinary one, as before.
+func test_the_hello_and_run_ended_fixtures_are_accepted() -> void:
+	var names := ["01_hello.json", "46_hello_with_run.json", "47_hello_with_account.json"]
+	names += ["48_hello_with_run_and_account.json", "49_run_ended_death.json"]
+	names += ["50_run_ended_returned.json", "51_run_ended_eight_actors.json"]
+	_assert_named_fixtures("valid", names, true)
+
+
+## Every way the run, the account and run_ended can break their grammar,
+## including the oracle-internal `abandoned` reason, which never travels.
+func test_the_fixtures_breaking_the_run_grammar_are_rejected() -> void:
+	var names: Array = []
+	for file_name in _fixture_paths("link_message", "invalid").map(
+		func(path: String) -> String: return path.get_file()
+	):
+		if int(file_name.get_slice("_", 0)) >= 55:
+			names.append(file_name)
+	assert_int(names.size()).is_equal(20)
+	_assert_named_fixtures("invalid", names, false)
+
+
+## The refusals name the key: an account paragraph past 600 characters, a null
+## run, and a run_ended holding no body or one more than a hello may name.
+func test_a_run_or_account_breaking_its_grammar_is_refused_naming_the_key() -> void:
+	var dir := "%s/fixtures/link_message/valid" % ContractLoader.contract_dir()
+	var hello: Dictionary = _load_doc("%s/48_hello_with_run_and_account.json" % dir)
+	hello["payload"]["account"]["text"] = "a".repeat(ContractLinkChecks.MAX_ACCOUNT_TEXT_LEN + 1)
+	assert_array(ContractLoader.validate("link_message", hello)).is_equal(
+		["link_message.payload.account.text: longer than 600 characters"]
+	)
+	hello["payload"].erase("account")
+	hello["payload"]["run"] = null
+	assert_array(ContractLoader.validate("link_message", hello)).is_equal(
+		["link_message.payload.run: expected a non-empty string"]
+	)
+	for count in [0, ContractLinkChecks.MAX_HELLO_ACTORS + 1]:
+		var ended: Dictionary = _load_doc("%s/49_run_ended_death.json" % dir)
+		ended["payload"]["actors"] = range(count).map(
+			func(i: int) -> String: return "player:%d" % i
+		)
+		assert_array(ContractLoader.validate("link_message", ended)).is_equal(
+			["link_message.payload.actors: expected 1 to 8 actors"]
+		)
+
+
+## The rotation ops (RFC 0010 S1) are defined once on `ContractRotationChecks`,
+## and they and the clamp must be the schema's — the game never ships
+## rotation.json, so this reads it from the repo like the rest of the suite.
+func test_rotation_ops_and_clamp_match_the_schema() -> void:
+	var schema: Variant = ContractLoader.read_json(
+		"%s/schema/rotation.json" % ContractLoader.contract_dir()
+	)
+	var defs: Dictionary = schema["$defs"]
+	var ops: Array = []
+	for key: String in defs:
+		if (defs[key] as Dictionary).has("properties"):
+			ops.append(defs[key]["properties"]["op"]["const"])
+	assert_array(ContractRotationChecks.ROTATION_OPS).contains_exactly_in_any_order(ops)
+	var shift: Dictionary = defs["roster_mix"]["properties"]["shift"]
+	assert_float(ContractRotationChecks.MAX_SHIFT).is_equal(float(shift["maximum"]))
+	assert_float(-ContractRotationChecks.MAX_SHIFT).is_equal(float(shift["minimum"]))
+
+
+## A rotation is an object holding a `moves` array; anything else is refused
+## before a move is read, the way a backlash's `op` is.
+func test_a_rotation_document_needs_its_moves_array() -> void:
+	assert_array(ContractLoader.validate("rotation", {})).is_equal(
+		["rotation: missing required key moves"]
+	)
+	assert_array(ContractLoader.validate("rotation", {"moves": {}})).is_equal(
+		["rotation.moves: expected an array"]
+	)
+
+
+## A floor at rotation one names itself and its personas their kin and their
+## text's source (RFC 0010 S1); each field is optional, never null, and bounded
+## the way a persona's name is.
+func test_a_rotation_one_floor_is_accepted_and_its_fields_are_held_to_grammar() -> void:
+	var path := _floor_fixture_path("07_rotation_one_persona_ids.json")
+	var doc: Dictionary = _load_doc(path)
+	assert_array(ContractLoader.validate("floor", doc)).is_empty()
+	assert_int(int(doc["rotation"])).is_equal(1)
+	assert_str(str(doc["name"])).is_equal("The Floor of Lamps")
+	assert_str(str(doc["personas"][0]["lineage"])).is_equal("Oreni")
+	assert_str(str(doc["personas"][1]["source"])).is_equal("recorded")
+	var cases := [
+		["rotation", null, "floor.rotation: expected an integer"],
+		["name", null, "floor.name: expected a non-empty string"],
+		["name", "N".repeat(41), "floor.name: longer than 40 characters"],
+		["lineage", null, "floor.personas[0].lineage: expected a non-empty string"],
+		["lineage", "L".repeat(41), "floor.personas[0].lineage: longer than 40 characters"],
+		["source", null, "floor.personas[0].source: <null> is not a legal value"],
+		["source", "hybrid", "floor.personas[0].source: hybrid is not a legal value"],
+	]
+	for case: Array in cases:
+		var edited: Dictionary = _load_doc(path)
+		var target: Dictionary = (
+			edited if case[0] in ["rotation", "name"] else edited["personas"][0]
+		)
+		target[case[0]] = case[1]
+		var errors: Array = ContractLoader.validate("floor", edited)
+		assert_array(errors).override_failure_message("%s: got %s" % [case, errors]).contains(
+			[case[2]]
+		)
+
+
 ## _validate_red's rejection branches (D-RED) have no coverage anywhere else:
 ## the fixture sweep above only ever feeds it well-formed `red` objects.
 ## Mutating a captured valid one keeps each case sparse and targeted instead
@@ -577,7 +689,7 @@ func test_red_deficit_pct_above_max_is_rejected() -> void:
 	)
 
 
-## The consolidated definition (#278) must still produce the same 13 values in
+## The consolidated definition (#278) must still produce the same 14 values in
 ## the same order — a pin against a future typo in a TYPE_* constant, or a
 ## future reviewer re-introducing a raw literal at a dispatch site.
 func test_link_message_types_are_defined_once() -> void:
@@ -598,9 +710,11 @@ func test_link_message_types_are_defined_once() -> void:
 				ContractLinkChecks.TYPE_DOWNED,
 				ContractLinkChecks.TYPE_PANEL_RESOLVED,
 				ContractLinkChecks.TYPE_RETURNED,
+				ContractLinkChecks.TYPE_RUN_ENDED,
 			]
 		)
 	)
+	assert_str(ContractLinkChecks.TYPE_RUN_ENDED).is_equal("run_ended")
 	assert_str(ContractLinkChecks.TYPE_DEATH).is_equal("death")
 	assert_str(ContractLinkChecks.TYPE_RETURNED).is_equal("returned")
 	assert_str(ContractLinkChecks.TYPE_DOWNED).is_equal("downed")

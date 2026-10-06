@@ -1,0 +1,38 @@
+{
+  "_reason": "a persona's lineage is 41 characters, one past the bound a persona's name has",
+  "id": "floor:world-1:2",
+  "world": "world-1",
+  "floor": 2,
+  "seed": 4242,
+  "rooms": [
+    {
+      "id": "room:0",
+      "kind": "entry",
+      "depth": 0,
+      "w": 6,
+      "h": 6
+    }
+  ],
+  "edges": [],
+  "spawns": [],
+  "personas": [
+    {
+      "id": "persona:r1:2:0",
+      "name": "Ilsabet",
+      "room": "room:0",
+      "archetype": "lamplighter",
+      "text": "Keeps a lamp lit for someone who went down before her.",
+      "rumors": [],
+      "disposition": 0.1,
+      "will_max": 80,
+      "hp_max": 50,
+      "lineage": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL"
+    }
+  ],
+  "rumors": [],
+  "checkpoint": "room:0",
+  "heal_on_kill": 1.0,
+  "stairs_room": "room:0",
+  "respawn_after_ticks": 300000,
+  "rotation": 1
+}

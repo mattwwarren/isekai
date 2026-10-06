@@ -1,0 +1,10 @@
+{
+  "_reason": "a roster_mix names floor -1; floor indices start at 0",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": -1,
+      "shift": 0.1
+    }
+  ]
+}

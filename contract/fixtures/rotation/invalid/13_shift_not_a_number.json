@@ -1,0 +1,10 @@
+{
+  "_reason": "roster_mix.shift is the string \"0.1\", not a number; the model side is strict so it refuses this as the schema and the game do",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": 3,
+      "shift": "0.1"
+    }
+  ]
+}

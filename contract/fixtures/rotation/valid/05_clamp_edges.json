@@ -1,0 +1,15 @@
+{
+  "_reason": "Shifts of exactly +0.25 and -0.25: the clamp is inclusive at both ends",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": 1,
+      "shift": 0.25
+    },
+    {
+      "op": "roster_mix",
+      "floor": 2,
+      "shift": -0.25
+    }
+  ]
+}

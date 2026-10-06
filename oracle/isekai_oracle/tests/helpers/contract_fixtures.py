@@ -1,12 +1,15 @@
-"""Golden ``link_message`` fixtures, loaded by name the way the validators see them.
+"""Golden contract fixtures, loaded by name the way the validators see them.
 
 Lifted out of ``tests/unit/contract/test_link_message_calm.py``, which held the
 only copy: a second contract suite wanting the same frame by name is what made
-it shared rather than private. Neither of the other fixture loaders in the tree
-belongs here -- ``tests/unit/skills/test_validator.py`` resolves skill and
-effect documents by a different signature, and ``test_fixtures.py``'s sweep
-already holds the path it is iterating. ``payload_of`` narrows a loaded frame's
-payload for the same suites, so none of them keeps a private copy.
+it shared rather than private. ``doc_fixture`` loads a fixture of any document
+type -- the floor and rotation suites read theirs through it -- and
+``link_message_fixture`` is the link-only spelling most suites already use.
+Neither of the other fixture loaders in the tree belongs here --
+``tests/unit/skills/test_validator.py`` resolves skill and effect documents by a
+different signature, and ``test_fixtures.py``'s sweep already holds the path it
+is iterating. ``payload_of`` narrows a loaded frame's payload for the same
+suites, so none of them keeps a private copy.
 """
 
 from __future__ import annotations
@@ -22,17 +25,22 @@ PANEL_FIXTURE = "25_panel_struggle.json"
 DEATH_FIXTURE = "30_death_after_downed.json"
 
 
-def link_message_fixture(kind: str, name: str) -> dict[str, JsonValue]:
-    """One golden fixture, annotations stripped the way ``check_fixture`` strips them.
+def doc_fixture(doc_type: str, kind: str, name: str) -> dict[str, JsonValue]:
+    """One golden fixture of ``doc_type``, annotations stripped the way ``check_fixture`` strips them.
 
     ``_reason`` is a fixture annotation, and ``ContractModel`` forbids extra
     keys, so every document is stripped before it reaches a model -- the same
     two lines ``test_fixtures.py`` runs.
     """
-    path = next(p for p in validate.iter_fixtures("link_message", kind) if p.name == name)
+    path = next(p for p in validate.iter_fixtures(doc_type, kind) if p.name == name)
     document = validate.strip_underscore_keys(json.loads(path.read_text()))
     assert isinstance(document, dict)
     return document
+
+
+def link_message_fixture(kind: str, name: str) -> dict[str, JsonValue]:
+    """One golden ``link_message`` fixture; ``doc_fixture`` for the link."""
+    return doc_fixture("link_message", kind, name)
 
 
 def payload_of(document: JsonValue) -> dict[str, JsonValue]:

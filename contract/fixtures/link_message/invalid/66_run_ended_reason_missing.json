@@ -1,0 +1,13 @@
+{
+  "_reason": "run_ended carries no reason; a run closes for a stated reason",
+  "type": "run_ended",
+  "seq": 24,
+  "payload": {
+    "run": "run:epoch:abc123:7",
+    "deepest_floor": 7,
+    "actors": [
+      "player:1"
+    ],
+    "epoch": "epoch:abc123"
+  }
+}
