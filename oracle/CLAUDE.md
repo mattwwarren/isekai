@@ -43,7 +43,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538)
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section
 - `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538))
