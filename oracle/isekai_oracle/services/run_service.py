@@ -22,6 +22,21 @@ call (``db/LOCK_ORDER.md``, rank 7). The rules, in one place:
   hello ever named it. Every transition candidate is retained in the
   append-only ``run_transition`` audit table.
 
+**A death close turns the wheel** (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md
+entry pending #538)). The first close with reason ``death`` -- whatever
+candidate rows exist, since the game's ``death`` frame is the trusted wipe
+signal -- raises the world's rotation by one through ``floors.turn.turn_world``
+in the close's own transaction, taking ``world_record`` (rank 8) after ``run``
+(rank 7). A ``returned`` close, a replay and a hello that records an abandoned
+candidate raise none. A failure in the turn rolls the close back with it, so
+the game's resend retries both. After the commit, the new rotation's floor 0
+is built in a short-lived session of its own (``_open_floor_zero``), never the
+host's, so the next run's ``GET floors/0`` finds it; a failure there is logged
+(``world_floor_zero_failed``) and never fails the close. A replay of a death
+close re-checks floor 0 the same way, which heals a close cut off between its
+commit and that build; a swallowed build failure is acked and never resent,
+and only ``demo.seed_floor`` recovers it.
+
 **Folding** takes no host session at all (R9). Each of the three entry points
 -- ``fold_events`` from ``link_service.ingest_events``, ``fold_death`` from the
 link's death frame, ``fold_rite`` from ``invention.service._grant`` -- hands
@@ -74,8 +89,10 @@ from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import run_record, social
-from isekai_oracle.domain.run_record import Fact, RiteGranted
+from isekai_oracle.domain.run_record import BravestBested, Fact, PersonaKilled, RiteGranted
+from isekai_oracle.floors import personas as floor_personas
 from isekai_oracle.floors import service as floor_service
+from isekai_oracle.floors import turn
 from isekai_oracle.models.run import Run, RunReason, RunTransition
 
 LOGGER = logging.getLogger(__name__)
@@ -96,11 +113,16 @@ class BindOutcome:
 
 @dataclass(frozen=True, slots=True)
 class CloseOutcome:
-    """Whether this ``run_ended`` closed its run, inserted it closed, or found it already closed (and how)."""
+    """Whether this ``run_ended`` closed its run, inserted it closed, or found it already closed (and how).
+
+    ``rotation`` is the rotation a ``death`` close raised the world's wheel to,
+    ``None`` when the close turned nothing.
+    """
 
     closed: bool
     inserted: bool
     prior_reason: RunReason | None
+    rotation: int | None = None
 
 
 async def bind_run(session: AsyncSession, world: str, run_id: str, actors: Sequence[str]) -> BindOutcome:
@@ -147,6 +169,10 @@ async def close_run(session: AsyncSession, world: str, payload: RunEndedPayload)
     run. ``xmax = 0`` on the returned row tells an insert from an update.
     ``actors`` becomes the frame's own sorted list -- the game's authoritative
     account of the run's bodies.
+
+    A ``death`` close turns the world's wheel before the commit and builds the
+    new rotation's floor 0 after it, in a session of its own; see the module
+    docstring. The host session is committed and never rolled back here.
     """
     prior_result = await session.execute(
         select(col(Run.reason)).where(col(Run.world) == world, col(Run.run_id) == payload.run).with_for_update()
@@ -171,6 +197,7 @@ async def close_run(session: AsyncSession, world: str, payload: RunEndedPayload)
         where=sa.and_(col(Run.world) == world, col(Run.ended_at).is_(None)),
     ).returning(sa.literal_column("xmax = 0", type_=sa.Boolean).label("inserted"))
     closing = (await session.execute(statement)).first()
+    turned: turn.TurnOutcome | None = None
     if closing is None:
         prior = (
             await session.execute(
@@ -189,17 +216,68 @@ async def close_run(session: AsyncSession, world: str, payload: RunEndedPayload)
                 actor_match_basis=None,
             )
         )
+        turned = await _turn_on_death(session, world, payload)
     await session.commit()
 
     fields = {**get_logging_context(), "world": world, "run": payload.run, "reason": payload.reason}
     if closing is None:
         LOGGER.info("link_run_ended_ignored", extra={**fields, "prior_reason": None if prior is None else prior.value})
+        if payload.reason == RunReason.DEATH.value and prior == RunReason.DEATH:
+            await _open_floor_zero(world, payload.run, None)
         return CloseOutcome(closed=False, inserted=False, prior_reason=prior)
     inserted = bool(closing.inserted)
     LOGGER.info(
         "link_run_ended", extra={**fields, "deepest_floor": payload.deepest_floor, "inserted_closed": inserted}
     )
-    return CloseOutcome(closed=True, inserted=inserted, prior_reason=None)
+    if turned is None:
+        return CloseOutcome(closed=True, inserted=inserted, prior_reason=None)
+    turn.log_turned(turned, source=turn.SOURCE_RUN_ENDED, run=payload.run)
+    await _open_floor_zero(world, payload.run, turned.rotation)
+    return CloseOutcome(closed=True, inserted=inserted, prior_reason=None, rotation=turned.rotation)
+
+
+async def _turn_on_death(session: AsyncSession, world: str, payload: RunEndedPayload) -> turn.TurnOutcome | None:
+    """Turn the world's wheel if this close is a ``death``, in the close's own transaction. Does not commit.
+
+    Called only for a close that actually closed the run, so a replay turns
+    nothing. Nothing in ``run_transition`` is consulted: a run with an
+    abandoned candidate that closes by ``death`` still turns.
+    """
+    if payload.reason != RunReason.DEATH.value:
+        return None
+    return await turn.turn_world(session, world)
+
+
+async def _open_floor_zero(world: str, run: str, rotation: int | None) -> None:
+    """Build ``rotation``'s floor 0 in a session of its own, after the close committed. Never raises.
+
+    Takes values, never the host session: ``generate_floor`` commits and reads
+    again, which would leave the link session idle in a transaction, and the
+    one thing that would close it -- a ``rollback()`` -- would expire every
+    instance the host holds and discard its uncommitted work. The ``async
+    with`` sits inside the ``try`` (the ``_fold`` shape), so even opening or
+    closing the session on a dead connection is logged and swallowed. The close
+    and the turn are already durable; a missing floor 0 blocks the next run
+    until a resend heals it or ``demo.seed_floor`` rebuilds it, so the failure
+    is logged at ERROR.
+
+    ``rotation`` of ``None`` (the replay heal) is the world's current rotation,
+    read without waiting. Idempotent: a floor 0 already stored is one SELECT.
+    """
+    try:
+        async with db_session.async_session_maker() as floor_session:
+            await floor_service.generate_floor(
+                floor_session,
+                world,
+                0,
+                floor_service.seed_for_world(world),
+                floor_service.GenerationOptions(rotation=rotation),
+            )
+    except Exception:
+        LOGGER.exception(
+            "world_floor_zero_failed",
+            extra={**get_logging_context(), "world": world, "run": run, "rotation": rotation},
+        )
 
 
 async def fold_events(world: str, events: Sequence[Event]) -> None:
@@ -379,20 +457,35 @@ async def _fold(world: str, bodies: AbstractSet[str], build: Callable[[], Iterab
 
 
 async def _named(session: AsyncSession, world: str, facts: list[Fact]) -> list[Fact]:
-    """``facts`` with every name their floors' documents supply, each document read once."""
-    floors = sorted({floor for fact in facts if (floor := run_record.name_floor(fact)) is not None})
-    documents = {floor: await _read_floor(session, world, floor) for floor in floors}
-    named: list[Fact] = []
-    for fact in facts:
-        floor = run_record.name_floor(fact)
-        named.append(fact if floor is None else run_record.resolve_names(fact, documents[floor]))
-    return named
+    """``facts`` with every name their floors' documents supply, each ``(floor, rotation)`` document read once.
+
+    A persona's fact names from the document of the rotation its id carries;
+    a bravest, found by event id, names from the world's current rotation, read
+    once and never waited on -- a fold rides the ingest and death path (R18).
+    """
+    current = 0
+    if any(isinstance(fact, BravestBested) and run_record.name_floor(fact) is not None for fact in facts):
+        current = await turn.current_rotation(session, world)
+    keyed = [(fact, _name_key(fact, current)) for fact in facts]
+    wanted = sorted({key for _, key in keyed if key is not None})
+    documents = {key: await _read_floor(session, world, *key) for key in wanted}
+    return [fact if key is None else run_record.resolve_names(fact, documents[key]) for fact, key in keyed]
 
 
-async def _read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:
+def _name_key(fact: Fact, current: int) -> tuple[int, int] | None:
+    """The ``(floor, rotation)`` whose document names something in ``fact``, or ``None``."""
+    floor = run_record.name_floor(fact)
+    if floor is None:
+        return None
+    if isinstance(fact, PersonaKilled):
+        return floor, floor_personas.persona_rotation(fact.persona_id)
+    return floor, current
+
+
+async def _read_floor(session: AsyncSession, world: str, floor: int, rotation: int) -> Floor | None:
     """A floor's document for naming only: one that needs migrating names nothing, rather than failing the fold."""
     try:
-        return await floor_service.read_floor(session, world, floor)
+        return await floor_service.read_floor(session, world, floor, rotation=rotation)
     except floor_service.FloorMigrationRequiredError:
         return None
 

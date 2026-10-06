@@ -15,21 +15,26 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract.common import SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.floor import Floor
 from isekai_oracle.contract.link_message import DeathPayload, RunEndReason
 from isekai_oracle.core.config import settings
 from isekai_oracle.db import session as db_session
+from isekai_oracle.demo import seed_floor
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, RunRecord
-from isekai_oracle.floors.service import generate_floor, seed_for_world
+from isekai_oracle.floors import service as floor_service
+from isekai_oracle.floors import turn
+from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.motifs.run_summary import render_record
@@ -43,14 +48,23 @@ from isekai_oracle.tests.integration.conftest import (
     FLOOR,
     KILLER,
     RiteGranter,
+    _record_count,
+    _stored_document,
+    commit_world_record,
     death,
+    floor_row,
     floor_with_bravest,
     run_ended_payload,
     run_row,
     seed_run,
+    turn_and_commit,
+    world_record_row,
 )
 
 LOGGER_NAME = "isekai_oracle.services.run_service"
+TURN_LOGGER_NAME = "isekai_oracle.floors.turn"
+
+WORLD = settings.world_id
 
 RUN_A = "run:a"
 RUN_B = "run:b"
@@ -87,6 +101,36 @@ async def _flush(session: AsyncSession) -> None:
 
 def _strike(actor: str, floor: int = 1) -> Event:
     return make_event(actor=actor, verb=Verb.STRIKE, ctx=make_ctx(floor=floor))
+
+
+async def _rotation(session_maker: async_sessionmaker[AsyncSession]) -> int | None:
+    row = await world_record_row(session_maker, WORLD)
+    return None if row is None else row.rotation
+
+
+async def _no_floor(*_args: object, **_kwargs: object) -> Floor:
+    message = "floor zero could not be built"
+    raise RuntimeError(message)
+
+
+async def _never_wait(*_args: object, **_kwargs: object) -> int:
+    message = "serving_rotation reached off the GET route"
+    raise AssertionError(message)
+
+
+async def _assert_closed_and_turned_without_floor_zero(
+    session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], records: list[logging.LogRecord]
+) -> None:
+    """R12 / R21: the close and the turn are durable, floor 0 is missing, and the failure is logged once."""
+    row = await _row(session_maker, RUN_A)
+    assert row.ended_at is not None
+    assert await _rotation(session_maker) == 1
+    assert await floor_row(session, WORLD, 0, 1) is None
+    [failed] = _named(records, "world_floor_zero_failed")
+    assert failed.levelno == logging.ERROR
+    assert logged_text(failed, "world") == WORLD
+    assert logged_text(failed, "run") == RUN_A
+    assert logged_number(failed, "rotation") == 1
 
 
 class TestBindRun:
@@ -329,6 +373,286 @@ class TestCloseRun:
         assert ended.__dict__["inserted_closed"] is True
 
 
+class TestADeathCloseTurnsTheWheel:
+    """RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538), inside ``close_run``.
+
+    The first close with reason ``death`` raises the world's rotation by one in
+    the close's own transaction, whatever candidate rows exist (R2); a
+    ``returned`` close, a replay and a hello that records an abandoned
+    candidate raise none. After the commit, the new rotation's floor 0 is built
+    in a session of its own (R12, R21).
+    """
+
+    async def test_a_death_close_raises_the_rotation_by_one(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+
+        outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert (outcome.closed, outcome.rotation) == (True, 1)
+        assert await _rotation(session_maker) == 1
+
+    async def test_a_returned_close_turns_nothing_and_builds_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+
+        outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A, reason="returned"))
+
+        assert (outcome.closed, outcome.rotation) == (True, None)
+        assert await world_record_row(session_maker, WORLD) is None
+        assert await floor_row(session, WORLD, 0, 1) is None
+
+    async def test_a_replay_raises_nothing_and_writes_no_second_floor(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        again = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert (again.closed, again.rotation) == (False, None)
+        assert await _rotation(session_maker) == 1
+        assert await _record_count(session, WORLD, 0, rotation=1) == 1
+
+    async def test_a_run_inserted_closed_by_death_turns(self, session_maker: async_sessionmaker[AsyncSession]) -> None:
+        async with session_maker() as own:
+            outcome = await run_service.close_run(own, WORLD, run_ended_payload(RUN_A))
+
+        assert (outcome.closed, outcome.inserted, outcome.rotation) == (True, True, 1)
+        assert await _rotation(session_maker) == 1
+
+    async def test_a_hello_that_records_an_abandoned_candidate_turns_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: Callable[[], str]
+    ) -> None:
+        """R1: abandonment is candidate-only; the old run stays open and the wheel stays put."""
+        player = actor_factory()
+        await run_service.bind_run(session, WORLD, RUN_A, [player])
+
+        bound = await run_service.bind_run(session, WORLD, RUN_B, [player])
+
+        assert bound.abandoned == (RUN_A,)
+        assert (await _row(session_maker, RUN_A)).ended_at is None
+        assert await world_record_row(session_maker, WORLD) is None
+
+    async def test_a_candidate_abandoned_run_that_later_closes_by_death_still_turns(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: Callable[[], str]
+    ) -> None:
+        """R2: the game's ``death`` frame is the trusted wipe signal, whatever candidate rows exist."""
+        player = actor_factory()
+        await run_service.bind_run(session, WORLD, RUN_A, [player])
+        await run_service.bind_run(session, WORLD, RUN_B, [player])
+
+        outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A, actors=[player]))
+
+        assert (outcome.closed, outcome.rotation) == (True, 1)
+        assert await _rotation(session_maker) == 1
+
+    async def test_a_close_of_an_already_abandoned_row_turns_and_heals_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await seed_run(session, RUN_A, ended_at=T0, reason=RunReason.ABANDONED)
+
+        outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert (outcome.closed, outcome.rotation) == (False, None)
+        assert await world_record_row(session_maker, WORLD) is None
+        assert await _record_count(session, WORLD, 0, rotation=0) == 0
+
+    async def test_two_runs_dying_at_once_turn_the_wheel_exactly_twice(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """AC5 end to end. O2: a rotation-1 floor 0 may be left behind too; only rotation 2's is asserted."""
+        await seed_run(session, RUN_A, [KILLER])
+        await seed_run(session, RUN_B, ["player:2"])
+
+        async def close(run: str) -> int | None:
+            async with session_maker() as own:
+                return (await run_service.close_run(own, WORLD, run_ended_payload(run))).rotation
+
+        raised = await asyncio.gather(close(RUN_A), close(RUN_B))
+        replayed = await close(RUN_A)
+
+        assert sorted(rotation for rotation in raised if rotation is not None) == [1, 2]
+        assert replayed is None
+        assert await _rotation(session_maker) == 2
+        document = await floor_service.read_floor(session, WORLD, 0, rotation=2)
+        assert document is not None
+        assert document.rotation == 2
+
+    async def test_the_turn_is_logged_with_its_run_after_the_commit(self, session: AsyncSession) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+
+        with capture_logs(logging.getLogger(TURN_LOGGER_NAME), logging.INFO) as turned:
+            await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        [record] = [record for record in turned if record.getMessage() == "world_turned"]
+        assert logged_text(record, "world") == WORLD
+        assert logged_text(record, "source") == "run_ended"
+        assert logged_text(record, "run") == RUN_A
+        assert logged_number(record, "previous_rotation") == 0
+        assert logged_number(record, "rotation") == 1
+
+    async def test_the_new_rotations_floor_zero_is_built_and_rotation_zero_is_untouched(
+        self, session: AsyncSession
+    ) -> None:
+        """R12: after a ``death`` close the next run's ``GET floors/0`` finds its floor."""
+        await floor_service.generate_floor(session, WORLD, 0, floor_service.seed_for_world(WORLD))
+        before = await _stored_document(session, WORLD, 0)
+        await seed_run(session, RUN_A, [KILLER])
+
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        document = await floor_service.read_floor(session, WORLD, 0, rotation=1)
+        assert document is not None
+        assert document.rotation == 1
+        row = await floor_row(session, WORLD, 0, 1)
+        assert row is not None
+        assert row.seed == floor_service.seed_for_rotation(floor_service.seed_for_world(WORLD), 1)
+        assert await _stored_document(session, WORLD, 0) == before
+
+    async def test_a_failing_floor_zero_leaves_the_close_and_the_turn_committed(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        records: list[logging.LogRecord],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+        monkeypatch.setattr(floor_service, "generate_floor", _no_floor)
+
+        outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert (outcome.closed, outcome.rotation) == (True, 1)
+        await _assert_closed_and_turned_without_floor_zero(session, session_maker, records)
+
+    async def test_a_session_that_cannot_open_is_swallowed_too(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        records: list[logging.LogRecord],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The helper's ``async with`` sits inside its ``try``, so even opening the session cannot escape."""
+        await seed_run(session, RUN_A, [KILLER])
+
+        def no_session() -> AsyncSession:
+            message = "the pool is gone"
+            raise ConnectionError(message)
+
+        monkeypatch.setattr(db_session, "async_session_maker", no_session)
+
+        outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert (outcome.closed, outcome.rotation) == (True, 1)
+        await _assert_closed_and_turned_without_floor_zero(session, session_maker, records)
+
+    async def test_a_resent_death_close_heals_a_missing_floor_zero(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        records: list[logging.LogRecord],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """O1: the RESENT frame of a close cut off before its floor 0 heals it; the wheel does not move again.
+
+        This models a resend of an unacked frame. A swallowed generation failure
+        in production is acked and never resent; only ``demo.seed_floor`` heals that.
+        """
+        await seed_run(session, RUN_A, [KILLER])
+        real = floor_service.generate_floor
+        monkeypatch.setattr(floor_service, "generate_floor", _no_floor)
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+        assert await floor_row(session, WORLD, 0, 1) is None
+        monkeypatch.setattr(floor_service, "generate_floor", real)
+
+        again = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert (again.closed, again.rotation) == (False, None)
+        assert await _rotation(session_maker) == 1
+        assert _named(records, "link_run_ended_ignored")
+        assert await floor_service.read_floor(session, WORLD, 0, rotation=1) is not None
+
+    async def test_a_returned_replay_builds_no_floor(self, session: AsyncSession) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A, reason="returned"))
+
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A, reason="returned"))
+
+        assert await _record_count(session, WORLD, 0, rotation=0) == 0
+        assert await _record_count(session, WORLD, 0, rotation=1) == 0
+
+    async def test_a_failed_floor_zero_is_recovered_by_the_seed_command(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R12: with no resend, re-running ``demo.seed_floor`` builds the current rotation's floor 0."""
+        await seed_run(session, RUN_A, [KILLER])
+        real = floor_service.generate_floor
+        monkeypatch.setattr(floor_service, "generate_floor", _no_floor)
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+        monkeypatch.setattr(floor_service, "generate_floor", real)
+
+        await seed_floor.seed(WORLD, 0)
+
+        row = await floor_row(session, WORLD, 0, 1)
+        assert row is not None
+        assert row.document["rotation"] == 1
+
+
+class TestFoldNamingAcrossATurn:
+    """``_named`` reads each fact's floor in the right rotation, and never waits (R18)."""
+
+    async def test_a_persona_is_named_from_the_document_of_its_own_rotation(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        seed = floor_service.seed_for_world(WORLD)
+        rotation_zero = await floor_service.generate_floor(session, WORLD, FLOOR, seed)
+        await turn_and_commit(session_maker, WORLD)
+        rotation_one = await floor_service.generate_floor(session, WORLD, FLOOR, seed)
+        await seed_run(session, RUN_A, [KILLER])
+        monkeypatch.setattr(turn, "serving_rotation", _never_wait)
+        old, new = rotation_zero.personas[0], rotation_one.personas[0]
+
+        await run_service.fold_death(WORLD, death(f"npc:{old.id}"))
+        await run_service.fold_death(WORLD, death(f"npc:{new.id}"))
+
+        killed = (await _record(session_maker, RUN_A))["floors"][str(FLOOR)]["killed"]
+        assert killed == {
+            old.id: {"name": old.name, "killers": ["player"]},
+            new.id: {"name": new.name, "killers": ["player"]},
+        }
+
+    async def test_a_bravest_is_named_from_the_current_rotation_without_waiting(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A bravest is found by event id, which carries no rotation: the current one names it."""
+        other = "player:2"
+        await floor_with_bravest(session, WORLD, "Hesk")
+        await turn_and_commit(session_maker, WORLD)
+        await floor_with_bravest(session, WORLD, "Vael", rotation=1)
+        await seed_run(session, RUN_A, [KILLER])
+        await seed_run(session, RUN_B, [other])
+
+        await run_service.fold_death(
+            WORLD, DeathPayload(actor=BRAVEST_ACTOR, floor=BRAVEST_FLOOR, killer=KILLER, t_ms=1)
+        )
+        await commit_world_record(session_maker, WORLD, rotation=1, turning=True)
+        monkeypatch.setattr(turn, "serving_rotation", _never_wait)
+        await run_service.fold_death(
+            WORLD, DeathPayload(actor=BRAVEST_ACTOR, floor=BRAVEST_FLOOR, killer=other, t_ms=1)
+        )
+
+        assert (await _record(session_maker, RUN_A))["bravest"][BRAVEST_EVENT_ID]["name"] == "Vael"
+        assert (await _record(session_maker, RUN_B))["bravest"][BRAVEST_EVENT_ID]["name"] == "Hesk"
+
+
 class TestRouting:
     async def test_a_matching_body_beats_a_newer_run(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: Callable[[], str]
@@ -531,16 +855,17 @@ class TestFacts:
         assert stored[0]["floors"]["2"]["killed"] == {"persona:2:0": {"name": None, "killers": ["player"]}}
 
 
+async def _claims(session_maker: async_sessionmaker[AsyncSession], event_id: str) -> int:
+    """How many committed ``IngestedEvent`` claims carry ``event_id``, read through a session of its own."""
+    async with session_maker() as fresh:
+        result = await fresh.execute(
+            select(func.count()).select_from(IngestedEvent).where(col(IngestedEvent.event_id) == event_id)
+        )
+        return int(result.scalar_one())
+
+
 class TestTheFoldNeverTouchesTheHost:
     """R9: a fold runs in a session of its own, so the host's pending work is neither lost nor joined."""
-
-    @staticmethod
-    async def _claims(session_maker: async_sessionmaker[AsyncSession], event_id: str) -> int:
-        async with session_maker() as fresh:
-            result = await fresh.execute(
-                select(func.count()).select_from(IngestedEvent).where(col(IngestedEvent.event_id) == event_id)
-            )
-            return int(result.scalar_one())
 
     async def test_a_failing_fold_leaves_the_hosts_pending_claim_intact(
         self,
@@ -570,7 +895,7 @@ class TestTheFoldNeverTouchesTheHost:
         # Readable without a refresh: an expired instance would have to lazy-load, and fail.
         assert claim.event_id.startswith("event:")
         await session.commit()
-        assert await self._claims(session_maker, claim.event_id) == 1
+        assert await _claims(session_maker, claim.event_id) == 1
         assert (await _row(session_maker, RUN_A)).record == {}
 
     async def test_a_fold_commits_on_its_own_and_survives_a_host_rollback(
@@ -588,7 +913,175 @@ class TestTheFoldNeverTouchesTheHost:
         assert folded != {}
         await session.rollback()
         assert (await _row(session_maker, RUN_A)).record == folded
-        assert await self._claims(session_maker, claim.event_id) == 0
+        assert await _claims(session_maker, claim.event_id) == 0
+
+
+_HostState = tuple[
+    bool, frozenset[int], frozenset[int], frozenset[int], frozenset[int], frozenset[tuple[int, frozenset[str]]]
+]
+"""``in_transaction()``, then the ids of the identity map, ``new``, ``dirty`` and ``deleted``, then each
+identity-map instance's expired attributes."""
+
+
+def _host_state(session: AsyncSession) -> _HostState:
+    """Everything a helper could do to the host session, as one comparable snapshot.
+
+    The project's ``AsyncSession`` stub declares ``in_transaction`` but hides the
+    four collections, so only those go through ``cast(Any, ...)``.
+    """
+    host = cast(Any, session)
+    instances = list(host.identity_map.values())
+    return (
+        session.in_transaction(),
+        frozenset(id(instance) for instance in instances),
+        frozenset(id(instance) for instance in host.new),
+        frozenset(id(instance) for instance in host.dirty),
+        frozenset(id(instance) for instance in host.deleted),
+        frozenset((id(instance), frozenset(inspect(instance).expired_attributes)) for instance in instances),
+    )
+
+
+class _GenerationSpy:
+    """Wraps ``floor_service.generate_floor`` and remembers the session each call was handed."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, fail: bool = False) -> None:
+        self.sessions: list[AsyncSession] = []
+        real = floor_service.generate_floor
+
+        async def spy(
+            spied: AsyncSession, world: str, floor: int, seed: int, options: GenerationOptions | None = None
+        ) -> Floor:
+            self.sessions.append(spied)
+            if fail:
+                return await _no_floor()
+            return await real(spied, world, floor, seed, options)
+
+        monkeypatch.setattr(floor_service, "generate_floor", spy)
+
+
+class TestTheFloorZeroNeverTouchesTheHost:
+    """R21: floor 0 is built in a session of its own; the host is neither left in a transaction nor touched.
+
+    Split in two because ``Session.add()`` autobegins: a host holding a pending
+    claim is in a transaction by definition. Group (a) adds nothing and asserts
+    the host is out of any transaction after the call; group (b) holds a pending
+    claim and asserts the host is the same before and after the helper.
+    """
+
+    async def test_a_death_close_leaves_the_host_out_of_any_transaction(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        run = await seed_run(session, RUN_A, [KILLER])
+        spy = _GenerationSpy(monkeypatch)
+
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert session.in_transaction() is False
+        assert spy.sessions
+        assert all(handed is not session for handed in spy.sessions)
+        assert not inspect(run).expired_attributes
+
+    async def test_a_replay_heal_leaves_the_host_out_of_any_transaction(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+        spy = _GenerationSpy(monkeypatch)
+
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert session.in_transaction() is False
+        assert spy.sessions
+        assert all(handed is not session for handed in spy.sessions)
+
+    async def test_a_failing_floor_zero_leaves_the_host_out_of_any_transaction(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+        spy = _GenerationSpy(monkeypatch, fail=True)
+
+        outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert outcome.closed is True
+        assert session.in_transaction() is False
+        assert spy.sessions
+        assert (await _row(session_maker, RUN_A)).ended_at is not None
+        assert await _rotation(session_maker) == 1
+
+    @staticmethod
+    def _hold_a_claim_around_the_helper(
+        session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[list[IngestedEvent], list[tuple[_HostState, _HostState]]]:
+        """Wrap ``_open_floor_zero``: add a pending claim to the host, snapshot, run the real helper, snapshot.
+
+        The snapshots surround the helper, never ``close_run``: ``close_run``
+        commits the host itself before the helper runs.
+        """
+        claims: list[IngestedEvent] = []
+        snapshots: list[tuple[_HostState, _HostState]] = []
+        real = run_service._open_floor_zero
+
+        async def spy(world: str, run: str, rotation: int | None) -> None:
+            claim = IngestedEvent(event_id=f"event:{uuid4()}")
+            session.add(claim)
+            claims.append(claim)
+            before = _host_state(session)
+            await real(world, run, rotation)
+            snapshots.append((before, _host_state(session)))
+
+        monkeypatch.setattr(run_service, "_open_floor_zero", spy)
+        return claims, snapshots
+
+    async def _assert_untouched(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        claims: list[IngestedEvent],
+        snapshots: list[tuple[_HostState, _HostState]],
+    ) -> None:
+        [claim] = claims
+        [(before, after)] = snapshots
+        assert before == after
+        assert before[0] is True
+        assert after[0] is True
+        assert claim in cast(Any, session).new
+        await session.commit()
+        assert await _claims(session_maker, claim.event_id) == 1
+
+    async def test_a_death_close_leaves_a_pending_claim_untouched(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+        claims, snapshots = self._hold_a_claim_around_the_helper(session, monkeypatch)
+
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        await self._assert_untouched(session, session_maker, claims, snapshots)
+
+    async def test_a_replay_heal_leaves_a_pending_claim_untouched(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+        claims, snapshots = self._hold_a_claim_around_the_helper(session, monkeypatch)
+
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        await self._assert_untouched(session, session_maker, claims, snapshots)
+
+    async def test_a_failing_floor_zero_leaves_a_pending_claim_untouched(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+        monkeypatch.setattr(floor_service, "generate_floor", _no_floor)
+        claims, snapshots = self._hold_a_claim_around_the_helper(session, monkeypatch)
+
+        outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert outcome.closed is True
+        await self._assert_untouched(session, session_maker, claims, snapshots)
+        assert (await _row(session_maker, RUN_A)).ended_at is not None
+        assert await _rotation(session_maker) == 1
 
 
 class TestOpenRunForActor:
