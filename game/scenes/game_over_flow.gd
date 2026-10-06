@@ -240,8 +240,44 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 		var target := child as PlayerActor
 		target.is_game_over = true
 		target.game_over_reason = reason
-	arena.run_state.end_run()
+	if arena.run_state.end_run():
+		_report_run_ended(player, reason)
 	arena._sync_run_state_to_all_players()
+
+
+## The run's one `run_ended` frame (D-RUN, RFC 0010 B1), sent when `end_run` has
+## just closed it. Offline there is no run id and so nothing to send; a client
+## never reaches this, `end_game` being the authority's alone. A run is `returned`
+## when the game ended on the return or any body came back up alive, else `death`
+## (every body died): the S1 schema's own definition, and only a death turns the
+## wheel.
+func _report_run_ended(player: PlayerActor, reason: String) -> void:
+	var arena := _arena()
+	if arena.run_state.run_id.is_empty():
+		return
+	var actors: Array[String] = []
+	var returned := reason == GAME_OVER_RETURNED
+	for child in arena.actors.get_children():
+		if not child is PlayerActor or child.is_queued_for_deletion():
+			continue
+		var body := child as PlayerActor
+		if actors.size() < ContractLinkChecks.MAX_HELLO_ACTORS:
+			actors.append(body.actor_id)
+		returned = returned or arena.run_bottom.state_for(body) == RunBottom.RETURNED
+	if actors.is_empty():
+		actors.append(player.actor_id)
+	actors.sort()
+	(
+		EventSink
+		. submit_run_ended(
+			{
+				"run": arena.run_state.run_id,
+				"reason": "returned" if returned else "death",
+				"deepest_floor": arena.run_state.deepest_floor,
+				"actors": actors,
+			}
+		)
+	)
 
 
 ## What follows a death, once it has been held its full beat. Public and
