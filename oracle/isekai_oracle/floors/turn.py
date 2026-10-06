@@ -55,10 +55,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import NoReturn
 
+import sqlalchemy as sa
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -123,14 +123,14 @@ class RotationPeek:
 class TurnWorkSession:
     """Statement-only view of the turn transaction offered to the A4 hook."""
 
-    __slots__ = ("_execute",)
+    __slots__ = ("_session",)
 
-    def __init__(self, execute: Callable[[Executable], Awaitable[object]]) -> None:
-        self._execute = execute
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
 
     async def execute(self, statement: Executable) -> object:
         """Execute a statement without exposing transaction lifecycle methods."""
-        return await self._execute(statement)
+        return await self._session.execute(statement)
 
     async def commit(self) -> NoReturn:
         """Reject a hook attempt before it can commit the host transaction."""
@@ -221,6 +221,11 @@ async def enqueue_turn_work(_session: TurnWorkSession, _outcome: TurnOutcome) ->
     """
 
 
+async def _txid(session: AsyncSession) -> int:
+    """Read the current database transaction identity."""
+    return int((await session.execute(select(sa.func.txid_current()))).scalar_one())
+
+
 async def _ensure_row(session: AsyncSession, world: str) -> None:
     """Create ``world``'s row lazily, at rotation 0, if it has none."""
     await session.execute(pg_insert(WorldRecord).values(world=world).on_conflict_do_nothing(index_elements=["world"]))
@@ -251,7 +256,10 @@ async def turn_world(
     rotation = int(raised.scalar_one())
     outcome = TurnOutcome(world=world, previous=rotation - 1, rotation=rotation)
 
-    await enqueue_turn_work(TurnWorkSession(session.execute), outcome)
+    before = await _txid(session)
+    await enqueue_turn_work(TurnWorkSession(session), outcome)
+    if await _txid(session) != before:
+        raise RuntimeError(HOOK_TRANSACTION_ERROR)
 
     await session.execute(
         update(WorldRecord)
