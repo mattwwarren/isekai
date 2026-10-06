@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
@@ -22,6 +23,7 @@ from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload, RunEndReason
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.credit import use_count_from_proficiency
+from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import crossing_to_json
@@ -36,6 +38,7 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.user import User
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
+from isekai_oracle.models.world_record import WorldRecord
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_event
@@ -589,6 +592,38 @@ def run_ended_payload(
 ) -> RunEndedPayload:
     """The wire payload a game sends when a run is over, by death unless ``reason`` says otherwise."""
     return RunEndedPayload(run=run, reason=reason, deepest_floor=deepest_floor, actors=list(actors), epoch=epoch)
+
+
+async def world_record_row(session_maker: async_sessionmaker[AsyncSession], world: str) -> WorldRecord | None:
+    """``world``'s wheel as committed, read through a session of its own, the way ``run_row`` reads a run."""
+    async with session_maker() as fresh:
+        row: WorldRecord | None = await fresh.get(WorldRecord, world)
+        return row
+
+
+async def commit_world_record(
+    session_maker: async_sessionmaker[AsyncSession], world: str, *, rotation: int, turning: bool = False
+) -> None:
+    """Upsert ``world``'s wheel and commit it in a session of its own.
+
+    The one writer of a committed ``turning = true``: A1's own turn sets and
+    clears the flag in one transaction, so no reader can ever see it set, and
+    the bounded wait is exercised only through a row written here.
+    """
+    statement = pg_insert(WorldRecord).values(world=world, rotation=rotation, turning=turning)
+    async with session_maker() as writer:
+        await writer.execute(
+            statement.on_conflict_do_update(index_elements=["world"], set_={"rotation": rotation, "turning": turning})
+        )
+        await writer.commit()
+
+
+async def turn_and_commit(session_maker: async_sessionmaker[AsyncSession], world: str) -> int:
+    """Turn ``world``'s wheel with no run, the way the management command does, and return the new rotation."""
+    async with session_maker() as turner:
+        outcome = await turn.turn_world(turner, world)
+        await turner.commit()
+    return outcome.rotation
 
 
 def patch_accepting_balance(monkeypatch: pytest.MonkeyPatch) -> None:
