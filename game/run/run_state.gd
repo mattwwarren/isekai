@@ -41,6 +41,7 @@ const SCAR_HP_CUT := 8.0
 const SCAR_FLOOR_HP := 20.0
 const RUN_EPOCH_KEY := "run_epoch"
 const ORIGIN_PENDING_PLAYERS_KEY := "origin_pending_players"
+const BODY_SLOTS_KEY := "body_slots"
 
 const UPGRADE_DEFS := [
 	{
@@ -663,7 +664,7 @@ func snapshot() -> Dictionary:
 		"downing_counts": downing_counts.duplicate(true),
 		"taunts_shown": taunts_shown.duplicate(true),
 		"bottom_answers": bottom_answers.duplicate(true),
-		"body_slots": body_slots.duplicate(true),
+		BODY_SLOTS_KEY: body_slots.duplicate(true),
 		"active": active,
 	}
 
@@ -695,7 +696,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	downing_counts = _adopt_dictionary(state, "downing_counts", downing_counts)
 	taunts_shown = _adopt_dictionary(state, "taunts_shown", taunts_shown)
 	bottom_answers = _adopt_dictionary(state, "bottom_answers", bottom_answers)
-	body_slots = _adopt_dictionary(state, "body_slots", body_slots)
+	body_slots = _adopt_dictionary(state, BODY_SLOTS_KEY, body_slots)
 	active = bool(state.get("active", active))
 	changed.emit()
 	build_changed.emit()
