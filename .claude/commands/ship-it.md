@@ -4,10 +4,11 @@ Ship the current branch as a PR. Invoked by `/prep-pr` Step 8, or directly.
 
 This repo is monorepo-lite: `oracle/` (FastAPI, uv), `game/` (Godot 4.7),
 `contract/` (JSON Schema + fixtures), `viewer/` (not started). The merge
-gate's authority (Step 4) is `scripts/ci-local.sh`, which runs four jobs —
+gate (Step 4) is the PR's GitHub Actions checks, per `CLAUDE.md`'s "Merge
+gate" section. `scripts/ci-local.sh` reproduces four of those jobs locally —
 `oracle`, `viewer`, `scripts`, `game` — kept in step-label parity with
 `.github/workflows/ci.yml` by `scripts/lib/ci_step_parity.py`. A PR that
-touches only `docs/` still gets a clean run, since none of those jobs
+touches only `docs/` still gets green checks, since none of those jobs
 exercise doc content, so a green run is not evidence that doc changes
 themselves were reviewed for accuracy.
 
@@ -68,7 +69,7 @@ gh pr create --base main --head "$BRANCH" --title "<title>" --body "<body>"
 Use `--draft` if requested. `Closes #N` only when the PR genuinely completes
 the ticket; a partial step gets `Refs #N` so the issue survives the merge.
 
-## Step 4: Local-CI-gated hand-off (temporary — remove when #134 closes)
+## Step 4: Actions-gated hand-off
 
 The operator merges every PR in this repo; no agent runs `gh pr merge`, with
 or without `--auto`.
@@ -80,23 +81,20 @@ the merge to `/review-monitor`: it approves and nudges but never merges, it
 relies on auto-merge, so a PR handed to it here sits open forever (observed on
 PR #31).
 
-Every GitHub Actions run in this repo fails under the free-tier billing gate
-(#134) before it reaches a real step. **That red is expected and is not a
-merge blocker.** Do not run `gh pr checks --watch`, do not wait on the Actions
-tab, and do not treat a failing or missing Actions check as a reason to stop
-or retry — it cannot go green until #134 closes. The gate that actually holds
-is a local `scripts/ci-local.sh` run, per `CLAUDE.md`'s "Merge gate" section:
+The gate is the PR's GitHub Actions checks, per `CLAUDE.md`'s "Merge gate"
+section. Wait for them with
+`timeout 1800 gh pr checks --watch --fail-fast --interval 30`. To reproduce CI
+locally, `scripts/ci-local.sh` needs `shellcheck` on PATH:
 
 ```bash
 shellcheck --version || uv tool install shellcheck-py
 ```
 
-`ci-local.sh`'s `scripts` job needs `shellcheck` on PATH; a missing binary is
-a setup error to fix, not a gate failure to report.
+A missing binary is a setup error to fix, not a gate failure to report.
 
-Run `ci-local.sh` from a worktree that already contains the merge with
-`main` — never the branch in isolation — so the result is evidence about the
-tree the merge will actually produce, not the branch alone:
+To check the tree the merge will actually produce rather than the branch in
+isolation, run `ci-local.sh` from a worktree that already contains the merge
+with `main`:
 
 ```bash
 BRANCH=$(git branch --show-current)
@@ -109,26 +107,16 @@ cd -
 git worktree remove ../ship-it-merge-check
 ```
 
-A failure in any of the four jobs (`oracle`, `viewer`, `scripts`, `game`)
-blocks the hand-off exactly the way a failing Actions check used to: stop and
-report the failing job by name; do not paste a summary and do not retry past
-the failure.
+A failing Actions check (or a failing `ci-local.sh` job) blocks the
+hand-off: stop and report the failing job by name; do not retry past the
+failure.
 
-Once `ci-local.sh` is green on the merged tree, paste its summary line into
-the PR body (`gh pr edit --body`) — the pasted line is the evidence a
-reviewer or the operator has that the gate ran and held. That paste is
-ship-it's done state for this step: the PR stays open, ready for the
-operator's merge. Report back with the PR number, the gate summary line, and
-the exact command for the operator to run: `gh pr merge <n> --squash
---delete-branch`.
+Once the PR's Actions checks are green, that is ship-it's done state for this
+step: the PR stays open, ready for the operator's merge. Report back with the
+PR number, the checks' result, and the exact command for the operator to run:
+`gh pr merge <n> --squash --delete-branch`.
 
 Headless callers (`--headless`) run this step exactly the same way. There is
 no `--no-wait` variant. A sentinel of `shipped` from this repo means the gate
-is green and the summary is posted, not that the PR is merged — merging is
-the operator's action, always reported as the next step, never taken here.
-
-**Revert marker (#134):** when #134 closes, restore
-`timeout 1800 gh pr checks --watch --fail-fast --interval 30` ahead of
-the gate-summary paste, and drop the local merge-worktree procedure above. The
-operator-merge hand-off does not change: this step still stops at a green
-gate and a posted summary, never at `gh pr merge`.
+is green, not that the PR is merged — merging is the operator's action,
+always reported as the next step, never taken here.

@@ -56,12 +56,14 @@ cross-cutting config.
 - No test hits a model. Recorded fixtures only (D-LLM).
 - Both sides round-trip `contract/fixtures/` in CI. Drift is a failure.
 
-## Merge gate (temporary — remove when #134 closes)
+## Merge gate
 
-Every Actions job fails under the free-tier billing gate (#134), and this
-repo has no branch protection. Until #134 closes, the merge gate is a green
-`scripts/ci-local.sh` run from a worktree that already contains the merge
-with main, pasted as its summary line into the PR body. `scripts/ci-local.sh`
+This repo has no branch protection. The merge gate is a green set of Actions
+checks on the PR: every job in the `CI` workflow
+(`.github/workflows/ci.yml` — `oracle`, `viewer`, `scripts`, `game`, `loop`,
+`contract`). `scripts/ci-local.sh` reproduces the `oracle`, `viewer`,
+`scripts` and `game` jobs locally, in step parity with `ci.yml`; run it from a
+worktree that already contains the merge with main. `scripts/ci-local.sh`
 requires `shellcheck` on PATH; provision it with `uv tool install
 shellcheck-py`. The operator merges every PR in this repo; no agent runs
 `gh pr merge`, with or without `--auto` — see `.claude/commands/ship-it.md`

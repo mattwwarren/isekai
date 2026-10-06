@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Local CI mirror -- the merge gate while GitHub Actions is unavailable
-# (isekai#134). Runs the same steps as .github/workflows/ci.yml, in the same
-# order, for the oracle/viewer/scripts/game jobs. scripts/lib/ci_step_parity.py
+# Local CI mirror -- reproduces the oracle, viewer, scripts and game CI jobs
+# locally. Runs the same steps as .github/workflows/ci.yml, in the same
+# order, for those jobs. scripts/lib/ci_step_parity.py
 # checks that this file's step labels still match ci.yml's before any job
 # runs, so the two cannot drift silently.
 #
@@ -31,10 +31,10 @@ usage() {
   cat >&2 <<'USAGE'
 usage: scripts/ci-local.sh [oracle|viewer|scripts|game]
 
-Runs the same steps as .github/workflows/ci.yml, in the same order, as the
-merge gate while GitHub Actions is unavailable (isekai#134). With no
-argument, runs all four jobs in ci.yml's own order (oracle, viewer, scripts,
-game). With one job name, runs just that job.
+Reproduces the oracle, viewer, scripts and game CI jobs locally, running the
+same steps as .github/workflows/ci.yml in the same order. With no argument,
+runs all four jobs in ci.yml's own order (oracle, viewer, scripts, game).
+With one job name, runs just that job.
 USAGE
 }
 
