@@ -18,6 +18,11 @@ extends Control
 ## ticks, the latch re-arms with a notice and the player may press again; it is
 ## never re-sent on its own. A late original arriving after a re-press is refused
 ## by the authority, which only takes an answer from `ASKED`.
+##
+## Offline (the entry's replicated `offline` flag, `RunBottom.is_offline_for`)
+## the ask first shows the body one card, once per ask, on the taunt card's node
+## and behind the same holds; the screen opens once the card ends, with only "go
+## back" and a line saying the full descent is played online (RFC 0010 B4).
 
 ## D-AUTH's "stated maximum wait and fallback per leg" for a remote answer:
 ## about five seconds at 60 Hz, counted in this screen's own physics ticks —
@@ -30,6 +35,13 @@ const WAITING_TEXT := "The host is taking your answer…"
 const NO_REPLY_TEXT := "The host has not answered. Choose again."
 const OFFLINE_TEXT := "The multiplayer connection is not active."
 const HINT_TEXT := "Press 1 or 2, or click."
+## Offline the descent ends at ten (D-BOTTOM, RFC 0010 B4). The card is the world
+## speaking (D-CARD), on the taunt card's node; the screen after it offers only
+## `GO_BACK_TEXT` and explains, in the plain register, why.
+const OFFLINE_CARD_TEXT := "The stair does not end at ten.\nBelow it the Descent knows no bounds."
+const OFFLINE_TITLE := "Floor ten is as deep as this goes."
+const OFFLINE_NOTE := "The full descent is played online."
+const OFFLINE_HINT := "Press 1, or click."
 
 const PANEL_SIZE := Vector2(780.0, 260.0)
 const BACKDROP := Color(0.02, 0.02, 0.03, 0.88)
@@ -54,6 +66,10 @@ var _status_label: Label = null
 var _backdrop: ColorRect = null
 var _panel: ColorRect = null
 var _ui_scale := 1.0
+## This ask's card has been shown. Reset only when the body's replicated state
+## leaves `ASKED` — never on an empty answer set, so a body that dies after the
+## card and comes back still asked is not shown it twice.
+var _card_shown := false
 
 
 func _init() -> void:
@@ -87,10 +103,15 @@ func _physics_process(_delta: float) -> void:
 
 
 ## Opens or closes the screen from the run state its body sees. A scripted body
-## (`RunBottom.auto_answer`) is never shown it: its answer is "go on", sent as a
-## press would be.
+## (`RunBottom.auto_answer`) is never shown it, nor the card: its answer is "go
+## back" offline and "go on" online, sent as a press would be. The card flag is
+## reset first, ahead of the open screen's early return, so an entry erased while
+## the screen is up still gives the next ask its card.
 func reconcile() -> void:
-	var asked := _is_asked()
+	var holds := _holds_ask()
+	if not holds:
+		_card_shown = false
+	var asked := holds and not arena.run_bottom.available_answers(player).is_empty()
 	if visible:
 		if not asked:
 			close()
@@ -99,12 +120,19 @@ func reconcile() -> void:
 		_answer_in_flight = false
 		_ticks_waiting = 0
 		return
+	var offline := arena.run_bottom.is_offline_for(player)
 	if arena.run_bottom.auto_answer:
 		if not _answer_in_flight:
-			_submit(RunBottom.GO_ON)
+			_submit(RunBottom.GO_BACK if offline else RunBottom.GO_ON)
 		return
-	if not _is_held():
-		open()
+	if _is_held():
+		return
+	var card := player._taunt_card()
+	if offline and not _card_shown and not arena.run_taunt.card_suppressed and card != null:
+		_card_shown = true
+		card.play_one(OFFLINE_CARD_TEXT)
+		return
+	open()
 
 
 func open() -> void:
@@ -194,13 +222,13 @@ func _rpc_answer(actor_id: String, choice: String) -> void:
 	arena.run_bottom._request_bottom_answer.rpc_id(1, actor_id, choice)
 
 
-func _is_asked() -> bool:
+## The body's replicated state is `ASKED`, whatever its answers are right now.
+func _holds_ask() -> bool:
 	return (
 		arena != null
 		and player != null
 		and is_instance_valid(player)
 		and arena.run_bottom.state_for(player) == RunBottom.ASKED
-		and not arena.run_bottom.available_answers(player).is_empty()
 	)
 
 
@@ -262,7 +290,9 @@ func _rebuild() -> void:
 	add_child(panel)
 	_panel = panel
 
-	var title := _label(TITLE, 30, ACCENT)
+	var offline := arena.run_bottom.is_offline_for(player)
+	var title := _label(OFFLINE_TITLE if offline else TITLE, 30, ACCENT)
+	title.name = "Title"
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 42.0)
 	panel.add_child(title)
@@ -273,7 +303,10 @@ func _rebuild() -> void:
 	panel.add_child(_status_label)
 
 	var y := 98.0
-	for entry: Array in [[RunBottom.GO_BACK, GO_BACK_TEXT], [RunBottom.GO_ON, GO_ON_TEXT]]:
+	var rows := [[RunBottom.GO_BACK, GO_BACK_TEXT]]
+	if not offline:
+		rows.append([RunBottom.GO_ON, GO_ON_TEXT])
+	for entry: Array in rows:
 		var choice := String(entry[0])
 		var button := Button.new()
 		button.name = "Choice_%s" % choice
@@ -287,7 +320,15 @@ func _rebuild() -> void:
 		y += ROW_STEP
 	_set_buttons_disabled(_answer_in_flight)
 
-	var footer := _label(HINT_TEXT, 13, MUTED)
+	if offline:
+		var note := _label(OFFLINE_NOTE, 15, MUTED)
+		note.name = "Note"
+		note.position = Vector2(28.0, y)
+		note.size = Vector2(PANEL_SIZE.x - 56.0, 26.0)
+		panel.add_child(note)
+
+	var footer := _label(OFFLINE_HINT if offline else HINT_TEXT, 13, MUTED)
+	footer.name = "Hint"
 	footer.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
 	footer.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
 	panel.add_child(footer)

@@ -8,8 +8,13 @@ extends GdUnitTestSuite
 ## and a lost answer re-arms after a stated number of physics ticks rather than
 ## on a wall clock (D-SIM).
 ##
-## Every floor here is the offline mirror's own: the bundled documents, or one
-## generated from the loader's configured seed. No test reaches a model (D-LLM).
+## Offline (no `--oracle`) the descent ends at ten: the ask shows each body one
+## card (`BottomScreen.OFFLINE_CARD_TEXT`), then a screen offering only "go back",
+## and floor ten's stairs never open. The arena here is offline unless a case
+## calls `_go_online`, which points the loader at an address nothing answers so
+## the ask records `offline: false`; `_serve_pending_floor` then stands in for the
+## oracle's reply where a case descends. Every floor is the generator's or a
+## bundled document, and no test reaches a model (D-LLM).
 
 const ACTOR := "player:bottom"
 const OTHER := "player:late"
@@ -17,6 +22,9 @@ const WORLD := "world-1"
 const SEED := 20261004
 const LOCAL_SEED := 1
 const TICK := 1.0 / 60.0
+## A local port nothing listens on (`test_floor_loader.gd`'s trick). The loader
+## is online, so an ask records `offline: false`, but no floor ever comes back.
+const UNREACHABLE_ORACLE := "http://127.0.0.1:1"
 
 var _arena: Arena
 var _player: PlayerActor
@@ -76,6 +84,7 @@ func test_a_floor_ten_boss_clear_asks_each_live_body_exactly_once() -> void:
 ## placed before that return, and its own once-per-body rule is what keeps the
 ## second clear from asking anybody.
 func test_a_refilled_floor_ten_re_clears_with_no_second_reward_and_no_second_ask() -> void:
+	_go_online(_arena)
 	_clear_floor()
 	assert_bool(_arena.run_bottom.answer(_player, RunBottom.GO_ON)).is_true()
 	var points := _arena.run_state.upgrade_points
@@ -89,16 +98,20 @@ func test_a_refilled_floor_ten_re_clears_with_no_second_reward_and_no_second_ask
 	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.ON)
 
 
+## Floor twenty is past the offline cap, so it is built straight from the
+## generator and the descent off it is served as the oracle's.
 func test_a_floor_twenty_boss_clear_asks_nobody_and_its_stairs_open() -> void:
 	TestSupport.record_roster_dead(_arena, 20)
-	_arena.floor_loader.load_floor(20)
+	_arena.build_floor(LocalFloorGenerator.build(WORLD, 20, LOCAL_SEED))
 	assert_int(_arena.floor_index).is_equal(20)
 	assert_bool(_arena.floor_state.floor_doc.has("boss")).is_true()
+	_go_online(_arena)
 
 	_clear_floor()
 
 	assert_dict(_arena.run_state.bottom_answers).is_empty()
 	assert_bool(_stairs().touch(_player)).is_true()
+	assert_bool(_serve_pending_floor()).is_true()
 	assert_int(_arena.floor_index).is_equal(21)
 
 
@@ -120,22 +133,89 @@ func test_floor_tens_stairs_refuse_an_asked_body_and_a_body_that_went_back() -> 
 	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.BACK)
 
 
-## Past floor ten the offline mirror keeps generating (`LOCAL_GENERATED_FLOOR_MAX`),
-## so going on is a floor eleven that actually loads.
-func test_a_body_that_went_on_descends_and_floor_eleven_loads_offline() -> void:
+## Online, going on is the oracle's floor eleven, and the ask shows no card.
+func test_a_body_that_went_on_descends_and_floor_eleven_loads_online() -> void:
+	_go_online(_arena)
 	_clear_floor()
+	_player.screens.bottom_screen().reconcile()
+	assert_bool(_player._is_taunt_card_open()).is_false()
 	assert_bool(_arena.run_bottom.answer(_player, RunBottom.GO_ON)).is_true()
 
 	assert_bool(_stairs().touch(_player)).is_true()
+	assert_bool(_serve_pending_floor()).is_true()
 
 	assert_int(_arena.floor_index).is_equal(RunBottom.BOTTOM_FLOOR + 1)
 	assert_bool(_arena.is_floor_loaded()).is_true()
 	assert_str(_arena.last_floor_error()).is_empty()
 
 
+## Offline the mirror ends at ten (`FloorLoader.LOCAL_GENERATED_FLOOR_MAX`):
+## floor eleven is an error on screen, and the arena keeps floor ten.
+func test_offline_floor_eleven_is_an_error_and_not_a_floor() -> void:
+	_arena.floor_loader.load_floor(RunBottom.BOTTOM_FLOOR + 1)
+
+	assert_str(_arena.last_floor_error()).is_not_empty()
+	assert_int(_arena.floor_index).is_equal(RunBottom.BOTTOM_FLOOR)
+
+
+## The ask records the authority's offline flag in the entry, and offline the
+## only answer is "go back": "go on" is refused while the body is still asked.
+func test_an_offline_ask_records_the_flag_and_offers_only_go_back() -> void:
+	assert_array(_arena.run_bottom.available_answers(_player)).is_equal(
+		[RunBottom.GO_BACK, RunBottom.GO_ON]
+	)
+
+	_ask()
+
+	var entry: Dictionary = _arena.run_state.bottom_answers[ACTOR]
+	assert_bool(bool(entry.get("offline", false))).is_true()
+	assert_bool(_arena.run_bottom.is_offline_for(_player)).is_true()
+	assert_array(_arena.run_bottom.available_answers(_player)).is_equal([RunBottom.GO_BACK])
+	assert_bool(_arena.run_bottom.answer(_player, RunBottom.GO_ON)).is_false()
+	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.ASKED)
+
+
+## Defence in depth: an entry that says "on" offline still never opens the
+## stairs, however it came to be written.
+func test_an_offline_entry_marked_on_still_keeps_the_stairs_shut() -> void:
+	_arena.run_state.bottom_answers[ACTOR] = {
+		"state": RunBottom.ON, "floor": RunBottom.BOTTOM_FLOOR, "offline": true
+	}
+	_clear_floor()
+
+	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.ON)
+	assert_bool(_arena.run_bottom.gate_stairs(_player)).is_false()
+	assert_bool(_stairs().touch(_player)).is_false()
+	assert_int(_arena.floor_index).is_equal(RunBottom.BOTTOM_FLOOR)
+
+
+## R4: a hand-written or older entry with no `offline` key reads as online.
+func test_an_entry_with_no_offline_key_reads_as_online() -> void:
+	_arena.run_state.bottom_answers[ACTOR] = {
+		"state": RunBottom.ASKED, "floor": RunBottom.BOTTOM_FLOOR
+	}
+
+	assert_bool(_arena.run_bottom.is_offline_for(_player)).is_false()
+	assert_array(_arena.run_bottom.available_answers(_player)).is_equal(
+		[RunBottom.GO_BACK, RunBottom.GO_ON]
+	)
+
+
+## R4: the offline decision is the entry's alone, never the local loader's.
+## With no entry the loader may be offline and the body still reads online.
+func test_with_no_entry_is_offline_for_is_false_whatever_the_loader_says() -> void:
+	assert_bool(_arena.floor_loader.is_offline()).is_true()
+
+	assert_bool(_arena.run_bottom.is_offline_for(_player)).is_false()
+	assert_array(_arena.run_bottom.available_answers(_player)).is_equal(
+		[RunBottom.GO_BACK, RunBottom.GO_ON]
+	)
+
+
 ## A body that arrives after the clear has never been asked; its first touch of
 ## the stairs asks it, and does not let it through.
 func test_a_late_joiner_is_asked_on_its_first_touch_of_the_stairs() -> void:
+	_go_online(_arena)
 	_clear_floor()
 	assert_bool(_arena.run_bottom.answer(_player, RunBottom.GO_ON)).is_true()
 	var late := _add_player(OTHER, 2)
@@ -166,6 +246,23 @@ func test_a_dead_or_game_over_body_has_no_available_answer_and_is_never_asked() 
 	assert_array(_arena.run_bottom.available_answers(_player)).is_empty()
 
 
+## After an ask the answers follow the flag that ask recorded: the offline body
+## has only "go back", and a body asked once the loader is online has both.
+func test_after_an_ask_the_answers_are_go_back_offline_and_both_online() -> void:
+	_ask()
+	assert_array(_arena.run_bottom.available_answers(_player)).is_equal([RunBottom.GO_BACK])
+
+	_go_online(_arena)
+	var late := _add_player(OTHER, 2)
+	assert_bool(_arena.run_bottom.gate_stairs(late)).is_false()
+
+	assert_str(_arena.run_bottom.state_for(late)).is_equal(RunBottom.ASKED)
+	assert_array(_arena.run_bottom.available_answers(late)).is_equal(
+		[RunBottom.GO_BACK, RunBottom.GO_ON]
+	)
+	assert_array(_arena.run_bottom.available_answers(_player)).is_equal([RunBottom.GO_BACK])
+
+
 ## An asked body that dies before it answers cannot answer; the authority
 ## refuses the late press rather than recording it for a corpse.
 func test_an_answer_from_a_body_with_no_available_answer_is_refused() -> void:
@@ -189,6 +286,7 @@ func test_the_asked_state_round_trips_through_the_run_snapshot() -> void:
 	assert_str(String((copy.bottom_answers[ACTOR] as Dictionary)["state"])).is_equal(
 		RunBottom.ASKED
 	)
+	assert_bool(bool((copy.bottom_answers[ACTOR] as Dictionary).get("offline", false))).is_true()
 	copy.start_run(SEED)
 	assert_dict(copy.bottom_answers).is_empty()
 
@@ -200,20 +298,27 @@ func test_the_screen_opens_on_asked_and_closes_on_an_answer() -> void:
 		return
 	screen.reconcile()
 	assert_bool(screen.is_open()).is_false()
+	_go_online(_arena)
 
 	_ask()
 	screen.reconcile()
 
 	assert_bool(screen.is_open()).is_true()
+	assert_bool(_player._is_taunt_card_open()).is_false()
 	assert_bool(_player.screens.is_bottom_screen_open()).is_true()
 	assert_bool(_player.is_other_modal_open()).is_true()
 	assert_str(screen.button_for(RunBottom.GO_BACK).text).contains("ten refilled floors")
+	assert_object(screen.button_for(RunBottom.GO_ON)).is_not_null()
+	assert_str(_label_text(screen, "Title")).is_equal(BottomScreen.TITLE)
+	assert_str(_label_text(screen, "Hint")).is_equal(BottomScreen.HINT_TEXT)
+	assert_object(screen.get_node_or_null("Panel/Note")).is_null()
 	assert_bool(screen.choose(RunBottom.GO_BACK)).is_true()
 	assert_bool(screen.is_open()).is_false()
 	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.BACK)
 
 
 func test_the_screen_answers_its_number_keys_and_marks_the_press_handled() -> void:
+	_go_online(_arena)
 	_ask()
 	var screen := _player.screens.bottom_screen()
 	screen.reconcile()
@@ -230,6 +335,7 @@ func test_the_screen_answers_its_number_keys_and_marks_the_press_handled() -> vo
 func test_the_screen_waits_behind_a_level_up_and_opens_once_it_closes() -> void:
 	var level_up := TestSupport.open_level_up(_arena, _player)
 	assert_bool(level_up != null and level_up.is_open()).is_true()
+	_go_online(_arena)
 	_ask()
 	var screen := _player.screens.bottom_screen()
 
@@ -242,6 +348,7 @@ func test_the_screen_waits_behind_a_level_up_and_opens_once_it_closes() -> void:
 
 
 func test_the_screen_never_opens_with_no_available_answer() -> void:
+	_go_online(_arena)
 	_ask()
 	var screen := _player.screens.bottom_screen()
 	_player.is_dead = true
@@ -259,6 +366,7 @@ func test_the_screen_never_opens_with_no_available_answer() -> void:
 
 
 func test_the_open_screen_freezes_movement_input() -> void:
+	_go_online(_arena)
 	_ask()
 	_player.screens.bottom_screen().reconcile()
 	_player.movement_component.input_direction = Vector2.RIGHT
@@ -271,6 +379,7 @@ func test_the_open_screen_freezes_movement_input() -> void:
 
 ## D-TAUNT: the card never opens over another modal, and this is one.
 func test_the_taunt_card_holds_while_the_bottom_screen_is_open() -> void:
+	_go_online(_arena)
 	_ask()
 	var screen := _player.screens.bottom_screen()
 	screen.reconcile()
@@ -287,9 +396,10 @@ func test_the_taunt_card_holds_while_the_bottom_screen_is_open() -> void:
 
 
 ## The authority answers its own scripted bodies itself, so no screen is ever
-## left open for a harness with nobody at the keys.
+## left open for a harness with nobody at the keys. Online that answer is "go on".
 func test_auto_answer_takes_go_on_for_a_body_this_process_owns() -> void:
 	_arena.run_bottom.auto_answer = true
+	_go_online(_arena)
 
 	_clear_floor()
 
@@ -297,6 +407,179 @@ func test_auto_answer_takes_go_on_for_a_body_this_process_owns() -> void:
 	_player.screens.bottom_screen().reconcile()
 	assert_bool(_player.screens.is_bottom_screen_open()).is_false()
 	assert_bool(_stairs().touch(_player)).is_true()
+	assert_bool(_serve_pending_floor()).is_true()
+	assert_int(_arena.floor_index).is_equal(RunBottom.BOTTOM_FLOOR + 1)
+
+
+## Offline the scripted answer is "go back": no card, no screen, and the stairs
+## stay shut.
+func test_offline_auto_answer_takes_go_back_and_never_opens_the_screen() -> void:
+	_arena.run_bottom.auto_answer = true
+
+	_clear_floor()
+
+	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.BACK)
+	_player.screens.bottom_screen().reconcile()
+	assert_bool(_player.screens.is_bottom_screen_open()).is_false()
+	assert_bool(_player._is_taunt_card_open()).is_false()
+	assert_bool(_stairs().touch(_player)).is_false()
+	assert_int(_arena.floor_index).is_equal(RunBottom.BOTTOM_FLOOR)
+
+
+## Offline the ask shows the card first, alone: the screen waits behind it. One
+## press on its first frame ends it, and the press is spent on the card.
+func test_an_offline_ask_shows_the_card_first_and_one_press_dismisses_it() -> void:
+	var screen := _player.screens.bottom_screen()
+	_ask()
+
+	screen.reconcile()
+
+	assert_bool(_player._is_taunt_card_open()).is_true()
+	assert_array(_player._taunt_card().cards).is_equal([BottomScreen.OFFLINE_CARD_TEXT])
+	assert_bool(screen.is_open()).is_false()
+
+	_press(KEY_SPACE)
+
+	assert_bool(_player._is_taunt_card_open()).is_false()
+	assert_bool(get_viewport().is_input_handled()).is_true()
+	TestSupport.assert_input_flag_clear(self)
+	assert_bool(get_viewport().is_input_handled()).is_false()
+	_release(KEY_SPACE)
+
+
+## After the card, the offline screen: one "go back" row, no "go on", and its own
+## title, note and hint.
+func test_after_the_card_the_offline_screen_offers_only_go_back() -> void:
+	var screen := _show_and_skip_the_card()
+
+	screen.reconcile()
+
+	assert_bool(screen.is_open()).is_true()
+	assert_object(screen.button_for(RunBottom.GO_ON)).is_null()
+	assert_object(screen.button_for(RunBottom.GO_BACK)).is_not_null()
+	assert_str(screen.button_for(RunBottom.GO_BACK).text).contains(BottomScreen.GO_BACK_TEXT)
+	assert_str(_label_text(screen, "Title")).is_equal(BottomScreen.OFFLINE_TITLE)
+	assert_str(_label_text(screen, "Note")).is_equal(BottomScreen.OFFLINE_NOTE)
+	assert_str(_label_text(screen, "Hint")).is_equal(BottomScreen.OFFLINE_HINT)
+	assert_bool(_player._is_taunt_card_open()).is_false()
+
+
+## Key 2 is inert offline and is not marked handled; key 1 answers and closes.
+func test_the_offline_screen_ignores_key_two_and_answers_key_one() -> void:
+	var screen := _show_and_skip_the_card()
+	screen.reconcile()
+	assert_bool(screen.is_open()).is_true()
+
+	_press(KEY_2)
+
+	assert_bool(get_viewport().is_input_handled()).is_false()
+	assert_bool(screen.is_open()).is_true()
+	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.ASKED)
+	_release(KEY_2)
+
+	_press(KEY_1)
+
+	assert_bool(get_viewport().is_input_handled()).is_true()
+	assert_bool(screen.is_open()).is_false()
+	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.BACK)
+	_release(KEY_1)
+	TestSupport.assert_input_flag_clear(self)
+
+
+## A launch that suppresses the taunt card (scripted, `--skip-intro`, a bot)
+## suppresses this one too: the offline screen opens directly.
+func test_a_suppressed_card_opens_the_offline_screen_directly() -> void:
+	_arena.run_taunt.card_suppressed = true
+	var screen := _player.screens.bottom_screen()
+	_ask()
+
+	screen.reconcile()
+
+	assert_bool(_player._is_taunt_card_open()).is_false()
+	assert_bool(screen.is_open()).is_true()
+	assert_object(screen.button_for(RunBottom.GO_ON)).is_null()
+
+
+## Each body is shown its own card, on its own process, once: the host's and the
+## joined client's. A refilled floor ten's re-clear asks nobody, so neither is
+## shown a second one.
+func test_each_body_is_shown_its_own_card_and_a_re_clear_shows_none() -> void:
+	if not await _open_net():
+		return
+	var host: PlayerActor = auto_free(TestSupport.make_player("player:host"))
+	_net.server_arena.actors.add_child(host, true)
+	_net.server_arena._floor_loaded = true
+	var server_bottom := _net.server_arena.run_bottom
+	server_bottom.on_floor_clear(RunBottom.BOTTOM_FLOOR, {"boss": {}})
+	var host_screen := host.screens.bottom_screen()
+	host_screen.reconcile()
+	await _net.pump_until(func() -> bool: return _client_body._is_taunt_card_open())
+
+	assert_bool(host._is_taunt_card_open()).is_true()
+	assert_array(host._taunt_card().cards).is_equal([BottomScreen.OFFLINE_CARD_TEXT])
+	assert_bool(_client_body._is_taunt_card_open()).is_true()
+	assert_array(_client_body._taunt_card().cards).is_equal([BottomScreen.OFFLINE_CARD_TEXT])
+	host._taunt_card().skip()
+	_client_body._taunt_card().skip()
+
+	server_bottom.on_floor_clear(RunBottom.BOTTOM_FLOOR, {"boss": {}})
+	host_screen.reconcile()
+	var client_screen := _client_body.screens.bottom_screen()
+	await _net.pump_until(func() -> bool: return client_screen.is_open())
+
+	assert_bool(host._is_taunt_card_open()).is_false()
+	assert_bool(host_screen.is_open()).is_true()
+	assert_bool(_client_body._is_taunt_card_open()).is_false()
+	assert_bool(client_screen.is_open()).is_true()
+
+
+## R3: the card is once per ask. A body that saw it, then died and came back
+## still asked, is shown the screen with no second card.
+func test_a_body_that_saw_the_card_then_died_and_came_back_asked_is_not_shown_it_again() -> void:
+	var screen := _show_and_skip_the_card()
+	_player.is_dead = true
+	screen.reconcile()
+	assert_bool(screen.is_open()).is_false()
+	_player.is_dead = false
+
+	screen.reconcile()
+
+	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.ASKED)
+	assert_bool(_player._is_taunt_card_open()).is_false()
+	assert_bool(screen.is_open()).is_true()
+
+
+## A rebirth erases the entry (`GameOverFlow`), and its next ask is a new one:
+## the card shows once more.
+func test_a_fresh_ask_after_the_entry_is_erased_shows_the_card_again() -> void:
+	var screen := _show_and_skip_the_card()
+	screen.reconcile()
+	assert_bool(screen.choose(RunBottom.GO_BACK)).is_true()
+	_arena.run_state.bottom_answers.erase(ACTOR)
+	screen.reconcile()
+
+	_ask()
+	screen.reconcile()
+
+	assert_bool(_player._is_taunt_card_open()).is_true()
+	assert_bool(screen.is_open()).is_false()
+
+
+## The same, with the screen still open when the entry goes: the reset runs
+## before the open screen's own early return, so the next ask's card still shows.
+func test_an_entry_erased_while_the_screen_is_open_shows_the_card_on_the_next_ask() -> void:
+	var screen := _show_and_skip_the_card()
+	screen.reconcile()
+	assert_bool(screen.is_open()).is_true()
+	_arena.run_state.bottom_answers.erase(ACTOR)
+
+	screen.reconcile()
+	assert_bool(screen.is_open()).is_false()
+	_ask()
+	screen.reconcile()
+
+	assert_bool(_player._is_taunt_card_open()).is_true()
+	assert_bool(screen.is_open()).is_false()
 
 
 ## The launch sets the switch `GameBootstrap.bottom_auto_answers` names. Freed in
@@ -325,6 +608,7 @@ func test_a_remote_answer_is_taken_and_closes_the_owners_screen() -> void:
 	if not await _open_net():
 		return
 	var server_bottom := _net.server_arena.run_bottom
+	_go_online(_net.server_arena)
 	server_bottom.on_floor_clear(RunBottom.BOTTOM_FLOOR, {"boss": {}})
 	assert_str(server_bottom.state_for(_guest)).is_equal(RunBottom.ASKED)
 	var screen := _client_body.screens.bottom_screen()
@@ -346,6 +630,7 @@ func test_a_remote_answer_for_a_body_the_sender_does_not_own_is_refused() -> voi
 	var host: PlayerActor = auto_free(TestSupport.make_player("player:host"))
 	_net.server_arena.actors.add_child(host, true)
 	var server_bottom := _net.server_arena.run_bottom
+	_go_online(_net.server_arena)
 	server_bottom.on_floor_clear(RunBottom.BOTTOM_FLOOR, {"boss": {}})
 	assert_str(server_bottom.state_for(host)).is_equal(RunBottom.ASKED)
 
@@ -368,6 +653,7 @@ func test_a_lost_remote_answer_re_arms_after_the_stated_tick_bound() -> void:
 	if not await _open_net():
 		return
 	var server_bottom := _net.server_arena.run_bottom
+	_go_online(_net.server_arena)
 	server_bottom.on_floor_clear(RunBottom.BOTTOM_FLOOR, {"boss": {}})
 	var screen := _client_body.screens.bottom_screen()
 	await _net.pump_until(func() -> bool: return screen.is_open())
@@ -405,6 +691,99 @@ func test_a_lost_remote_answer_re_arms_after_the_stated_tick_bound() -> void:
 	assert_bool(screen.is_open()).is_false()
 	assert_bool(screen._answer_in_flight).is_false()
 	assert_int(screen._ticks_waiting).is_equal(0)
+
+
+## R4 (D-JOIN): a client's screen follows the authority's replicated flag, never
+## its own launch flags. A client whose own loader is online, under an offline
+## server, is shown the card and then only "go back".
+func test_a_client_online_itself_follows_an_offline_servers_flag() -> void:
+	if not await _open_net():
+		return
+	_go_online(_net.client_arena)
+	_net.server_arena.run_bottom.on_floor_clear(RunBottom.BOTTOM_FLOOR, {"boss": {}})
+	var screen := _client_body.screens.bottom_screen()
+
+	await _net.pump_until(func() -> bool: return _client_body._is_taunt_card_open())
+	assert_bool(_client_body._is_taunt_card_open()).is_true()
+	assert_bool(screen.is_open()).is_false()
+	_client_body._taunt_card().skip()
+	await _net.pump_until(func() -> bool: return screen.is_open())
+
+	assert_bool(screen.is_open()).is_true()
+	assert_object(screen.button_for(RunBottom.GO_ON)).is_null()
+	assert_object(screen.button_for(RunBottom.GO_BACK)).is_not_null()
+
+
+## The reverse: a client offline itself, under an online server, is shown no
+## card and both answers.
+func test_a_client_offline_itself_follows_an_online_servers_flag() -> void:
+	if not await _open_net():
+		return
+	assert_bool(_net.client_arena.floor_loader.is_offline()).is_true()
+	_go_online(_net.server_arena)
+	_net.server_arena.run_bottom.on_floor_clear(RunBottom.BOTTOM_FLOOR, {"boss": {}})
+	var screen := _client_body.screens.bottom_screen()
+
+	await _net.pump_until(func() -> bool: return screen.is_open())
+
+	assert_bool(screen.is_open()).is_true()
+	assert_bool(_client_body._is_taunt_card_open()).is_false()
+	assert_object(screen.button_for(RunBottom.GO_ON)).is_not_null()
+	assert_object(screen.button_for(RunBottom.GO_BACK)).is_not_null()
+
+
+## The ask is the authority's alone (D-AUTH): a client's own `RunBottom` never
+## writes an entry, even with its run state active and its body able to answer.
+func test_a_client_arena_never_asks() -> void:
+	if not await _open_net():
+		return
+	var client_run := _net.client_arena.run_state
+	client_run.start_run(SEED)
+
+	assert_bool(_net.client_arena.run_bottom._ask(_client_body, RunBottom.BOTTOM_FLOOR)).is_false()
+	assert_bool(client_run.bottom_answers.has(_client_body.actor_id)).is_false()
+
+
+## Puts `arena`'s loader online at `UNREACHABLE_ORACLE`, keeping the suite's world
+## and seed so `TestSupport.record_roster_dead` still reaches the generator. Call
+## it after the floor under test is built: the ask records the flag when it asks,
+## and it asks every body present at the first clear. While online, every
+## `Arena.build_floor` fires `FloorLoader.notify_entered`'s real POST at the
+## unreachable address, which fails later with a harmless `push_warning`.
+func _go_online(arena: Arena) -> void:
+	arena.floor_loader.configure(UNREACHABLE_ORACLE, WORLD, "", LOCAL_SEED)
+
+
+## Plays the oracle for the floor the online loader is waiting on: the
+## generator's floor, emitted as the oracle's reply would be. False if nothing
+## is pending. Resets the loader's private `_pending_floor` so the real request's
+## later failure is a no-op (`_retry_or_fail` ignores a floor below zero). The
+## emit builds the floor, which fires `notify_entered`'s POST (see `_go_online`).
+func _serve_pending_floor() -> bool:
+	var loader := _arena.floor_loader
+	var floor := loader._pending_floor
+	if floor < 0:
+		return false
+	loader._pending_floor = -1
+	loader.floor_loaded.emit(LocalFloorGenerator.build(WORLD, floor, LOCAL_SEED))
+	return true
+
+
+## Offline: asks `_player`, shows its card and skips it, so the next reconcile
+## opens the screen. Returns the screen.
+func _show_and_skip_the_card() -> BottomScreen:
+	var screen := _player.screens.bottom_screen()
+	_ask()
+	screen.reconcile()
+	assert_bool(_player._is_taunt_card_open()).is_true()
+	_player._taunt_card().skip()
+	return screen
+
+
+func _label_text(screen: BottomScreen, label_name: String) -> String:
+	var label := screen.get_node_or_null("Panel/%s" % label_name) as Label
+	assert_object(label).override_failure_message("no %s label" % label_name).is_not_null()
+	return label.text if label != null else ""
 
 
 func _stand_on_bottom_floor(actor_id: String) -> PlayerActor:

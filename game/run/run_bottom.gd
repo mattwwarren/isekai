@@ -8,6 +8,11 @@ extends Node
 ## its run ends alive once it stands in the hub (D-HUB), with one `returned`
 ## frame to the oracle and no ledger prune: what it held, it keeps.
 ##
+## Offline (no `--oracle`) the descent ends at ten (RFC 0010 B4): the only answer
+## is "go back", and the stairs never open. Which it is, is the authority's call
+## at the ask, recorded as the entry's `offline` flag and replicated with it, so
+## a remote client never reads its own launch flags for it (D-JOIN).
+##
 ## A flat sibling of `RunState`, `RunLevelUp` and `RunTaunt` under `arena.tscn`,
 ## reached as `arena.run_bottom`. The answers live on `RunState.bottom_answers`,
 ## which owns the run snapshot, so a joining peer reads its question from the
@@ -28,8 +33,8 @@ const GO_ON := "go_on"
 ## The false bottom is the first boss floor (D-CADENCE).
 const BOTTOM_FLOOR := LocalFloorGenerator.BOSS_FLOOR_INTERVAL
 
-## Whether the authority answers "go on" at the ask for the bodies this process
-## owns. Set once per launch by `GameBootstrap._ready` from
+## Whether the authority answers at the ask for the bodies this process owns:
+## "go back" offline, "go on" online. Set once per launch by `GameBootstrap._ready` from
 ## `GameBootstrap.bottom_auto_answers` — a scripted capture or `--skip-intro` has
 ## nobody at the keys — and false for every human launch, every bot, and every
 ## suite. A remote client reads it on its own screen for its own body.
@@ -54,9 +59,10 @@ func on_floor_clear(floor: int, floor_doc: Dictionary) -> void:
 		arena._sync_run_state_to_all_players()
 
 
-## Both answers for a live body on an active run, and none otherwise: a dead body,
-## one at game over, or a run that has ended is never asked and never shown the
-## screen (D-DEATH's "no panel with no available answer").
+## Both answers for a live body on an active run, only "go back" for one asked
+## offline, and none otherwise: a dead body, one at game over, or a run that has
+## ended is never asked and never shown the screen (D-DEATH's "no panel with no
+## available answer"). A body never asked gets both; nothing decides on that.
 func available_answers(player: PlayerActor) -> Array:
 	var arena := _arena()
 	if (
@@ -67,7 +73,18 @@ func available_answers(player: PlayerActor) -> Array:
 		or player.is_game_over
 	):
 		return []
-	return [GO_BACK, GO_ON]
+	return [GO_BACK] if is_offline_for(player) else [GO_BACK, GO_ON]
+
+
+## Whether `player` was asked offline, read only from the replicated entry the
+## authority wrote at the ask (D-JOIN): never from this process's own loader. No
+## entry, or an entry without the key, reads as online.
+func is_offline_for(player: PlayerActor) -> bool:
+	var arena := _arena()
+	if arena == null or player == null:
+		return false
+	var entry: Variant = arena.run_state.bottom_answers.get(player.actor_id)
+	return entry is Dictionary and bool((entry as Dictionary).get("offline", false))
 
 
 ## `ASKED`, `BACK`, `ON`, `RETURNED`, or empty for a body never asked.
@@ -112,9 +129,10 @@ func _request_bottom_answer(actor_id: String, choice: String) -> void:
 
 
 ## Whether `player` may take the stairs down from the floor it is on. Anywhere
-## but the false bottom, yes. There, only a body that went on: a body that went
-## back never descends, and one never asked — a body that arrived after the
-## clear — is asked now and waits for its answer like everyone else.
+## but the false bottom, yes. There, only a body that went on, and never offline:
+## a body that went back never descends, and one never asked — a body that
+## arrived after the clear — is asked now and waits for its answer like everyone
+## else.
 func gate_stairs(player: PlayerActor) -> bool:
 	var arena := _arena()
 	if arena == null or not _is_bottom(arena.floor_index, arena.floor_state.floor_doc):
@@ -123,7 +141,7 @@ func gate_stairs(player: PlayerActor) -> bool:
 		return false
 	match state_for(player):
 		ON:
-			return true
+			return not is_offline_for(player)
 		"":
 			if _ask(player, arena.floor_index):
 				arena._sync_run_state_to_all_players()
@@ -178,18 +196,25 @@ func check_run_end() -> bool:
 
 
 ## The question goes out once per body: an entry of any state is an answer, or a
-## question already open. A body with no available answer is never asked.
+## question already open. A body with no available answer is never asked. The
+## authority's alone (D-AUTH), and the one place the loader's offline predicate
+## is read: the flag rides the entry to every peer.
 func _ask(player: PlayerActor, floor: int) -> bool:
 	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority():
+		return false
 	var answers := arena.run_state.bottom_answers
 	if answers.has(player.actor_id) or available_answers(player).is_empty():
 		return false
+	var offline := arena.floor_loader.is_offline()
 	var state := ASKED
 	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
 	if auto_answer and player.owner_peer_id == local_peer_id:
-		state = ON
-	answers[player.actor_id] = {"state": state, "floor": floor}
-	print("bottom: %s asked on floor %d (%s)" % [player.actor_id, floor, state])
+		state = BACK if offline else ON
+	answers[player.actor_id] = {"state": state, "floor": floor, "offline": offline}
+	print(
+		"bottom: %s asked on floor %d (%s, offline=%s)" % [player.actor_id, floor, state, offline]
+	)
 	return true
 
 
