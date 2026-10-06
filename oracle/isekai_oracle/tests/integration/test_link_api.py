@@ -64,7 +64,7 @@ from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import StubClient, verdict
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
@@ -452,11 +452,11 @@ class TestDeathFrame:
     """R3: the game reports a death; the oracle schedules the replacement and acks."""
 
     @staticmethod
-    def _death_frame(seq: int, actor: str, floor: int = 2, t_ms: int = 9000, **optional: str) -> dict[str, Any]:
-        # The optional string fields -- kept_skill, epoch -- are passed by name
-        # and land only when given, so an absent one is omitted rather than
-        # null: DeathPayload refuses an explicit null for either, since absence
-        # is what "kept nothing" and "a game from before #335" mean.
+    def _death_frame(seq: int, actor: str, floor: int = 2, t_ms: int = 9000, **optional: Any) -> dict[str, Any]:
+        # The optional fields -- kept_skills, bought_slot, epoch -- are passed
+        # by name and land only when given, so an absent one is omitted rather
+        # than null: DeathPayload refuses an explicit null for each, since
+        # absence is what "kept nothing" and "a game from before #335" mean.
         payload: dict[str, Any] = {"actor": actor, "floor": floor, "killer": "player:1", "t_ms": t_ms, **optional}
         return {"type": "death", "seq": seq, "payload": payload}
 
@@ -506,6 +506,22 @@ class TestDeathFrame:
 
         assert await self._skill_ids(session, "player:1") == []
 
+    async def test_a_death_keeping_two_skills_and_buying_a_slot_keeps_only_the_first(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """RFC 0011 (proposed) S1: the second id and ``bought_slot`` are accepted and ignored until A2."""
+        await grant_skill("player:1", id="skill:answering-step", proficiency=37.5)
+        await grant_skill("player:1", id="skill:let-go", proficiency=12.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(link_message_fixture("valid", "53_death_keeps_two_with_bought_slot.json"))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert await self._skill_ids(session, "player:1") == ["skill:answering-step"]
+        result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:answering-step"))
+        assert result.scalar_one().proficiency == pytest.approx(37.5)
+
     async def test_an_npc_deaths_skills_are_untouched(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
@@ -516,7 +532,7 @@ class TestDeathFrame:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._death_frame(1, actor, kept_skill="skill:npc-held"))
+            await socket.send(self._death_frame(1, actor, kept_skills=["skill:npc-held"]))
             assert (await socket.receive_json())["type"] == "ack"
         await backfill_service.drain_jobs()
 
@@ -681,6 +697,19 @@ class TestDeathFrame:
         assert closed["type"] == "websocket.close"
         assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
 
+    async def test_a_death_frame_still_carrying_the_legacy_kept_skill_closes_the_socket(
+        self, open_link: Callable[..., LinkSocket]
+    ) -> None:
+        """No shim: the game and the oracle ship in lockstep, so an unmigrated frame is off-contract."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(link_message_fixture("invalid", "77_death_legacy_kept_skill.json"))
+
+            closed = await socket.receive()
+
+        assert closed["type"] == "websocket.close"
+        assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
+
     async def test_a_death_frame_with_a_kept_skill_logs_it(
         self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -696,7 +725,7 @@ class TestDeathFrame:
         assert logged_text(record, "actor") == "player:1"
         assert logged_number(record, "floor") == 3
         assert logged_text(record, "killer") == "npc:persona:3:0"
-        assert logged_text(record, "kept_skill") == "skill:answering-step"
+        assert logged_list(record, "kept_skills") == ["skill:answering-step"]
 
     async def test_a_death_frame_with_no_kept_skill_omits_it_from_the_log(
         self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
@@ -709,7 +738,21 @@ class TestDeathFrame:
 
         records = [record for record in caplog.records if record.message == "link_death_reported"]
         assert len(records) == 1
-        assert "kept_skill" not in records[0].__dict__
+        assert "kept_skills" not in records[0].__dict__
+
+    async def test_a_death_frame_keeping_two_skills_logs_the_claimed_list(
+        self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The link logs what the frame claimed, both ids; ``skill_service`` logs what was actually kept."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
+                await socket.send(link_message_fixture("valid", "53_death_keeps_two_with_bought_slot.json"))
+                assert (await socket.receive_json())["type"] == "ack"
+
+        records = [record for record in caplog.records if record.message == "link_death_reported"]
+        assert len(records) == 1
+        assert logged_list(records[0], "kept_skills") == ["skill:answering-step", "skill:let-go"]
 
     @pytest.mark.usefixtures("parked_invention_jobs")
     async def test_a_miniboss_death_frame_schedules_no_backfill_and_reaches_no_player_death(

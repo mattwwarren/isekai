@@ -23,7 +23,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
 from isekai_oracle.domain.skill_progress import (
@@ -42,14 +41,18 @@ from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire, _job_count, _seed_vitals, _vital
+from isekai_oracle.tests.integration.conftest import (
+    FLOOR,
+    GrantSkillFactory,
+    _fire,
+    _job_count,
+    _seed_vitals,
+    _vital,
+    death,
+)
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 OTHER_MOTIF = "parry_then_strike"
-
-FLOOR = 3
-KILLER = "player:1"
-T_MS = 9000
 
 CREDIT_LOG = "skill_proficiency_credited"
 DEATH_DROPPED_LOG = "player_death_skills_dropped"
@@ -85,15 +88,6 @@ async def _reload(session: AsyncSession, skill: GrantedSkill) -> GrantedSkill:
     """
     await session.refresh(skill)
     return skill
-
-
-def death(actor: str, floor: int = FLOOR, kept_skill: str | None = None) -> DeathPayload:
-    """The wire payload a player's death sends, which is what apply_player_death reads."""
-    # Two branches rather than kept_skill=kept_skill: DeathPayload refuses an
-    # explicit null, so "kept nothing" has to be the key's absence.
-    if kept_skill is None:
-        return DeathPayload(actor=actor, floor=floor, killer=KILLER, t_ms=T_MS)
-    return DeathPayload(actor=actor, floor=floor, killer=KILLER, t_ms=T_MS, kept_skill=kept_skill)
 
 
 class TestCreditFires:
@@ -381,7 +375,7 @@ class TestApplyPlayerDeath:
         await grant_skill(actor, id="skill:death-dropped", proficiency=17.0)
 
         await skill_service.apply_player_death(
-            session, death(actor, kept_skill=kept.id), replay_key="replay:death-kept:1"
+            session, death(actor, kept_skills=[kept.id]), replay_key="replay:death-kept:1"
         )
 
         remaining = await skill_service.skills_for(session, actor)
@@ -408,7 +402,40 @@ class TestApplyPlayerDeath:
         await grant_skill(actor, proficiency=40.0)
 
         await skill_service.apply_player_death(
-            session, death(actor, kept_skill="skill:never-held"), replay_key="replay:death-unknown:1"
+            session, death(actor, kept_skills=["skill:never-held"]), replay_key="replay:death-unknown:1"
+        )
+
+        assert await skill_service.skills_for(session, actor) == []
+
+    @pytest.mark.asyncio
+    async def test_only_the_first_of_several_kept_skills_is_kept(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """RFC 0011 (proposed) S1: the rest of the list passed validation, so it is accepted and ignored until A2."""
+        actor = "player:death-two-kept"
+        first = await grant_skill(actor, id="skill:death-first", proficiency=42.0)
+        second = await grant_skill(actor, id="skill:death-second", proficiency=17.0)
+
+        await skill_service.apply_player_death(
+            session, death(actor, kept_skills=[first.id, second.id]), replay_key="replay:death-two-kept:1"
+        )
+
+        remaining = await skill_service.skills_for(session, actor)
+        assert [skill.id for skill in remaining] == ["skill:death-first"]
+        assert remaining[0].proficiency == pytest.approx(42.0)
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_first_kept_skill_drops_everything_even_when_the_second_is_held(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """No fall-through: the first id is the claim, and a claim the oracle cannot honour keeps nothing."""
+        actor = "player:death-unknown-first"
+        held = await grant_skill(actor, id="skill:death-held-second", proficiency=40.0)
+
+        await skill_service.apply_player_death(
+            session,
+            death(actor, kept_skills=["skill:never-held", held.id]),
+            replay_key="replay:death-unknown-first:1",
         )
 
         assert await skill_service.skills_for(session, actor) == []
@@ -420,7 +447,7 @@ class TestApplyPlayerDeath:
         await grant_skill(actor, id="skill:npc-also-held", proficiency=10.0)
 
         await skill_service.apply_player_death(
-            session, death(actor, kept_skill=npc_skill.id), replay_key="replay:death-npc:1"
+            session, death(actor, kept_skills=[npc_skill.id]), replay_key="replay:death-npc:1"
         )
 
         remaining = await skill_service.skills_for(session, actor)
@@ -442,7 +469,7 @@ class TestApplyPlayerDeath:
         await _seed_vitals(session, actor, proficiency=40.0)
 
         await skill_service.apply_player_death(
-            session, death(actor, kept_skill=held.id), replay_key="replay:death-anon-npc:1"
+            session, death(actor, kept_skills=[held.id]), replay_key="replay:death-anon-npc:1"
         )
 
         remaining = await skill_service.skills_for(session, actor)
@@ -501,7 +528,7 @@ class TestApplyPlayerDeath:
 
         for _ in range(2):
             await skill_service.apply_player_death(
-                session, death(actor, kept_skill=kept_id), replay_key="replay:death-replay:1"
+                session, death(actor, kept_skills=[kept_id]), replay_key="replay:death-replay:1"
             )
 
         remaining = await skill_service.skills_for(session, actor)
@@ -579,7 +606,7 @@ class TestApplyPlayerDeath:
 
         await skill_service.apply_player_death(
             session,
-            death("player:death-broadcast-kept", kept_skill=kept.id),
+            death("player:death-broadcast-kept", kept_skills=[kept.id]),
             replay_key="replay:death-broadcast-kept:1",
         )
 
@@ -862,12 +889,12 @@ class TestObservability:
 
         with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
             await skill_service.apply_player_death(
-                session, death(actor, kept_skill=kept.id), replay_key="replay:death-log:1"
+                session, death(actor, kept_skills=[kept.id]), replay_key="replay:death-log:1"
             )
 
         dropped = next(record for record in records if record.getMessage() == DEATH_DROPPED_LOG)
         assert logged_text(dropped, "actor") == actor
-        assert logged_text(dropped, "kept_skill") == "skill:death-log-kept"
+        assert logged_list(dropped, "kept_skills") == ["skill:death-log-kept"]
         assert logged_number(dropped, "dropped") == 2
         # No audit table backs a permanent delete, so this list is the only
         # recoverable record of which rows and proficiencies it took.
@@ -878,6 +905,23 @@ class TestObservability:
         expected = vitals_decay_amount(decay_debt(FLOOR))
         for kind in VitalKind:
             assert logged_number(dropped, f"{kind.value}_decay_amount") == pytest.approx(expected)
+
+    @pytest.mark.asyncio
+    async def test_dropping_skills_logs_only_the_ids_actually_kept(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """The log names what was kept, not what was claimed: an unknown first id keeps nothing, so ``[]``."""
+        actor = "player:death-log-none"
+        held = await grant_skill(actor, id="skill:death-log-none-held", proficiency=20.0)
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.apply_player_death(
+                session, death(actor, kept_skills=["skill:never-held", held.id]), replay_key="replay:death-log-none:1"
+            )
+
+        dropped = next(record for record in records if record.getMessage() == DEATH_DROPPED_LOG)
+        assert logged_list(dropped, "kept_skills") == []
+        assert logged_number(dropped, "dropped") == 1
 
     @pytest.mark.asyncio
     async def test_an_evolution_enqueue_logs_its_parent(

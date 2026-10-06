@@ -106,22 +106,46 @@ func test_the_vitals_fixtures_breaking_the_calm_grammar_are_rejected() -> void:
 	)
 
 
-## `kept_skill` is the one skill a dying body keeps into its next run (D-DEATH,
-## RFC 0007 S2). Named beside the sweep for the calm fixtures' reason: a death
-## naming a kept skill and a death keeping nothing are both the ordinary death
-## frame, and only a named test says the absent key is a legal answer.
-func test_the_death_fixtures_carrying_kept_skill_are_accepted() -> void:
+## `kept_skills` names the skills a dying body keeps into its next run (D-DEATH,
+## RFC 0011 (proposed)). Named beside the sweep for the calm fixtures' reason: a
+## death naming kept skills and a death keeping nothing are both the ordinary
+## death frame, and only a named test says the absent key is a legal answer.
+func test_the_death_fixtures_carrying_kept_skills_are_accepted() -> void:
 	_assert_named_fixtures(
 		"valid", ["37_death_keeps_a_skill.json", "38_death_keeps_nothing.json"], true
 	)
 
 
-## The other side of the same field: an empty skill id, and an explicit null —
-## omission is the only way to name nothing kept.
-func test_the_death_fixtures_breaking_the_kept_skill_grammar_are_rejected() -> void:
+## The other side of the same field: an empty skill id in the list, and an
+## explicit null — omission is the way to name nothing kept.
+func test_the_death_fixtures_breaking_the_kept_skills_grammar_are_rejected() -> void:
 	_assert_named_fixtures(
-		"invalid", ["37_death_kept_skill_empty_string.json", "38_death_kept_skill_null.json"], false
+		"invalid",
+		["37_death_kept_skills_item_empty_string.json", "38_death_kept_skills_null.json"],
+		false
 	)
+
+
+## The bounds GDScript checks by hand (no `uniqueItems`, no `maxItems`): five ids
+## pass, and six, a repeat, the retired single `kept_skill`, or a non-boolean
+## `bought_slot` each fail naming the rule they broke.
+func test_a_death_frame_is_held_to_the_kept_skills_bounds() -> void:
+	var base := {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
+	var five := ["skill:a", "skill:b", "skill:c", "skill:d", "skill:e"]
+	assert_array(ContractLoader.validate("death", base.merged({"kept_skills": five}))).is_empty()
+	var cases := [
+		[{"kept_skills": five + ["skill:f"]}, "death.kept_skills: at most 5 skills"],
+		[{"kept_skills": ["skill:a", "skill:a"]}, "death.kept_skills: expected unique skill ids"],
+		[{"kept_skill": "skill:a"}, "death: unexpected key kept_skill"],
+		[{"bought_slot": "yes"}, "death.bought_slot: expected a boolean"],
+	]
+	for case: Array in cases:
+		var errors: Array = ContractLoader.validate("death", base.merged(case[0]))
+		(
+			assert_array(errors)
+			. override_failure_message("%s should fail with %s" % [str(case[0]), case[1]])
+			. is_equal([case[1]])
+		)
 
 
 ## `epoch` names the game process that sent a death or a panel resolution (#335),

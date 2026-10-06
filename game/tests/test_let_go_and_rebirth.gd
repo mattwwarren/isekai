@@ -40,7 +40,8 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-## The death frame a let go sends names the kept skill, and its killer is the
+## The death frame a let go sends names the kept skill as a one-id `kept_skills`
+## list (RFC 0011 (proposed) S1) and never `bought_slot`, and its killer is the
 ## body that downed it — the captured `37_death_keeps_a_skill` shape.
 func test_a_let_go_death_frame_reports_the_kept_skill() -> void:
 	_grant(_first, "skill:tide", 30.0)
@@ -54,12 +55,14 @@ func test_a_let_go_death_frame_reports_the_kept_skill() -> void:
 	var frame: Dictionary = _deaths[-1]
 	assert_str(str(frame["actor"])).is_equal(_first.actor_id)
 	assert_str(str(frame["killer"])).is_equal(_KILLER_ID)
-	assert_str(str(frame["kept_skill"])).is_equal("skill:tide")
+	assert_array(frame["kept_skills"]).is_equal(["skill:tide"])
+	assert_bool(frame.has("kept_skill")).is_false()
+	assert_bool(frame.has("bought_slot")).is_false()
 	assert_array(ContractLoader.validate("death", frame)).is_empty()
 
 
-## Nothing left keeps nothing: the frame omits `kept_skill` entirely rather than
-## sending an empty string or null, which the contract refuses — the captured
+## Nothing left keeps nothing: the frame omits `kept_skills` entirely rather than
+## sending an empty id or null, which the contract refuses — the captured
 ## `38_death_keeps_nothing` shape.
 func test_a_nothing_left_death_frame_omits_the_kept_skill() -> void:
 	_first.hp_max = 1.0
@@ -68,7 +71,7 @@ func test_a_nothing_left_death_frame_omits_the_kept_skill() -> void:
 	assert_bool(_first.is_dead).is_true()
 	assert_int(_deaths.size()).is_equal(1)
 	var frame: Dictionary = _deaths[-1]
-	assert_bool(frame.has("kept_skill")).is_false()
+	assert_bool(frame.has("kept_skills")).is_false()
 	assert_str(str(frame["killer"])).is_equal(_KILLER_ID)
 	assert_array(ContractLoader.validate("death", frame)).is_empty()
 
@@ -80,7 +83,9 @@ func test_a_let_go_naming_nothing_omits_the_kept_skill() -> void:
 	_arena.turn_controller.request_downed_action(_first.actor_id, DownedResolver.LET_GO)
 
 	assert_int(_deaths.size()).is_equal(1)
-	assert_bool((_deaths[-1] as Dictionary).has("kept_skill")).is_false()
+	var frame: Dictionary = _deaths[-1]
+	assert_bool(frame.has("kept_skills")).is_false()
+	assert_array(ContractLoader.validate("death", frame)).is_empty()
 
 
 ## The whole-party generalization: both bodies die in the same beat — one lets

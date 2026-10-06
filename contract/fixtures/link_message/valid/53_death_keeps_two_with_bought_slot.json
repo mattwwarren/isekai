@@ -1,0 +1,16 @@
+{
+  "_reason": "Game to oracle: a death keeping two skills, in the order the player named them, and paying for one slot more than the body holds (RFC 0011 (proposed)). S1's oracle honors only the first id and ignores bought_slot until A2",
+  "type": "death",
+  "seq": 28,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "killer": "npc:persona:3:0",
+    "t_ms": 428000,
+    "kept_skills": [
+      "skill:answering-step",
+      "skill:let-go"
+    ],
+    "bought_slot": true
+  }
+}

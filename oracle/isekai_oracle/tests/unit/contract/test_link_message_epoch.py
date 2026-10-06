@@ -10,7 +10,7 @@ connection, so a resend carries the identical value whichever socket it lands on
 It is optional: a game from before #335 sends none, and "none" is spelled by
 leaving the key out, never by a ``null`` -- the way every other optional on
 this link is absent rather than null (#104). These tests sit beside
-``test_fixtures.py``'s generic sweep for ``test_link_message_kept_skill.py``'s
+``test_fixtures.py``'s generic sweep for ``test_link_message_kept_skills.py``'s
 reason: the sweep proves the schema and the models agree on every fixture's
 verdict, and says nothing about *which* key came back.
 """
@@ -66,7 +66,7 @@ def test_a_death_carrying_epoch_round_trips_it() -> None:
     )
 
     assert payload["epoch"] == EPOCH
-    assert set(payload) == DEATH_REQUIRED_FIELDS | {"epoch"}
+    assert set(payload) == DEATH_REQUIRED_FIELDS | {"kept_skills", "bought_slot", "epoch"}
 
 
 def test_a_panel_resolved_carrying_epoch_round_trips_it() -> None:

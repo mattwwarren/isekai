@@ -144,20 +144,32 @@ func test_death_log_line_names_the_killer() -> void:
 	assert_str(line).is_equal("death: player:1 killed by npc:persona:3:0")
 
 
-func test_death_log_line_names_the_kept_skill_when_present() -> void:
+func test_death_log_line_names_the_kept_skills_when_present() -> void:
 	var payload := {
 		"actor": "player:1",
 		"killer": "npc:persona:3:0",
-		"kept_skill": "skill:answering-step",
+		"kept_skills": ["skill:answering-step"],
 	}
 	var line := EventSink.death_log_line(payload)
-	assert_str(line).ends_with("kept_skill=skill:answering-step")
+	assert_str(line).ends_with("kept_skills=skill:answering-step")
 
 
-func test_death_log_line_omits_kept_skill_when_absent() -> void:
+## Several ids are joined, not handed to `%` as an array — which would read the
+## array as the format arguments rather than as one value.
+func test_death_log_line_joins_several_kept_skills() -> void:
+	var payload := {
+		"actor": "player:1",
+		"killer": "npc:persona:3:0",
+		"kept_skills": ["skill:a", "skill:b"],
+	}
+	var line := EventSink.death_log_line(payload)
+	assert_str(line).is_equal("death: player:1 killed by npc:persona:3:0 kept_skills=skill:a,skill:b")
+
+
+func test_death_log_line_omits_kept_skills_when_absent() -> void:
 	var payload := {"actor": "player:1", "killer": "npc:persona:3:0"}
 	var line := EventSink.death_log_line(payload)
-	assert_str(line).not_contains("kept_skill")
+	assert_str(line).not_contains("kept_skills")
 
 
 ## A body that walked back up and ended its run alive (D-RETURN, RFC 0008 B3):

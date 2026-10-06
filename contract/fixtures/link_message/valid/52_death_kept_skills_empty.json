@@ -1,0 +1,13 @@
+{
+  "_reason": "Game to oracle: a death spelling both RFC 0011 (proposed) keys at their empty answer -- kept_skills is [] and bought_slot is false. The same answer as 38_death_keeps_nothing.json's absent keys, spelled out so the oracle's dump equals the document",
+  "type": "death",
+  "seq": 28,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "killer": "npc:persona:3:0",
+    "t_ms": 428000,
+    "kept_skills": [],
+    "bought_slot": false
+  }
+}
