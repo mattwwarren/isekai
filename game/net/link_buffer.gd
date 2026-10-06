@@ -49,6 +49,15 @@ func pending() -> Array:
 	return _outbound
 
 
+## Whether any buffered frame is one of `types`. A cumulative ack prunes by seq,
+## so a frame that is still present is by definition one nothing has acked.
+func has_pending_of_type(types: Array) -> bool:
+	for envelope: Dictionary in _outbound:
+		if types.has(envelope["type"]):
+			return true
+	return false
+
+
 ## The frames this connection has not written yet — what a flush sends.
 func untransmitted() -> Array:
 	var out: Array = []
