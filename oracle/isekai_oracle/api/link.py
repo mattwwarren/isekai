@@ -42,6 +42,7 @@ from isekai_oracle.contract.link_message import (
     OfferRequestMessage,
     PanelResolvedMessage,
     ReturnedMessage,
+    RunEndedMessage,
 )
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.auth import IsekaiTokenDep
@@ -55,6 +56,7 @@ from isekai_oracle.services import (
     credit_service,
     link_service,
     offer_service,
+    run_service,
     skill_service,
     stream_service,
     taunt_service,
@@ -83,6 +85,10 @@ class _Connection:
 
     It also holds the ``(actor, floor)`` pairs this socket has already spent a
     meditation on -- see :meth:`claim_meditation`.
+
+    ``run_id`` is the run the latest hello named, kept for the disconnect log
+    and nothing else: a run is found by world and body, never by connection
+    (``run_service``'s routing), so nothing reads this for correctness.
     """
 
     def __init__(self, websocket: WebSocket, world: str) -> None:
@@ -91,6 +97,7 @@ class _Connection:
         self.inbound_watermark = 0
         self._meditated: set[tuple[str, int]] = set()
         self._actors: set[str] = set()
+        self.run_id: str | None = None
 
     def declare_actors(self, actors: list[str]) -> None:
         """Record the actors this socket hosts, as declared by its latest hello."""
@@ -109,9 +116,11 @@ class _Connection:
         the way ``RunState.record_defeat`` bounds defeat XP -- per run, resetting
         when a run does.
 
-        Per *socket* rather than per run because the oracle has no run identity:
-        neither the frame nor ``hello`` carries one, and putting one on the wire
-        is a contract change this ticket does not make. A socket is the closest
+        Per *socket* rather than per run: the oracle now knows a run
+        (``hello.run``; RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending
+        #538)), but the ``meditate`` frame names none and a connection is
+        deliberately not keyed on one, so re-keying this bound per run is
+        #283's. A socket is the closest
         safe stand-in, because every run boundary the game has opens one -- a
         process launch, and the in-process restart that reloads the scene and
         reconfigures the link, whose ``shutdown()`` closes the old peer first.
@@ -285,7 +294,8 @@ async def link(websocket: WebSocket, world: str, session: SessionDep, _token: Is
             connection.inbound_watermark = max(connection.inbound_watermark, message.seq)
             await _dispatch(connection, session, world, message, received_at)
     except WebSocketDisconnect:
-        LOGGER.info("link_disconnected", extra={**get_logging_context(), "world": world})
+        bound = {} if connection.run_id is None else {"run": connection.run_id}
+        LOGGER.info("link_disconnected", extra={**get_logging_context(), "world": world, **bound})
 
 
 def _replay_key(kind: str, world: str, *parts: object) -> str:
@@ -337,6 +347,7 @@ async def _dispatch(
         # leaves `pending` until the connection drops and reopens (Risk-1).
         link_service.apply_ack(message.payload.last_ack)
         connection.declare_actors(message.payload.actors)
+        await _bind_run(connection, session, world, message)
         hello: dict[str, Any] = {"world": world, "last_ack": connection.inbound_watermark}
         # The resend path for a taunt (D-TAUNT), scoped to the bodies this
         # client names; absent rather than empty when none has fired.
@@ -362,7 +373,7 @@ async def _dispatch(
         await _dispatch_offer(connection, session, message)
         return
 
-    if isinstance(message, MeditateMessage | DownedMessage | PanelResolvedMessage | ReturnedMessage):
+    if isinstance(message, MeditateMessage | DownedMessage | PanelResolvedMessage | ReturnedMessage | RunEndedMessage):
         await _dispatch_report(connection, session, world, message)
         return
 
@@ -426,6 +437,9 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
         )
     else:
         await teaching_service.maybe_enqueue_chorus_reward(session, world, message.payload)
+    # The run's record: a persona killed, or a bravest bested by death. In a
+    # session of its own, so nothing above is touched, and it never raises.
+    await run_service.fold_death(world, message.payload)
     fields: dict[str, Any] = {
         "actor": message.payload.actor,
         "floor": message.payload.floor,
@@ -441,14 +455,18 @@ async def _dispatch_report(
     connection: _Connection,
     session: SessionDep,
     world: str,
-    message: MeditateMessage | DownedMessage | PanelResolvedMessage | ReturnedMessage,
+    message: MeditateMessage | DownedMessage | PanelResolvedMessage | ReturnedMessage | RunEndedMessage,
 ) -> None:
-    """The frames the game reports rather than asks about: a meditation, a downing, a panel resolution, a return.
+    """The frames the game reports, not asks about: meditation, downing, panel resolution, return, run's end.
 
     A return (D-RETURN, RFC 0008) ends the body's run alive, and all this link
     does with it is what D-TAUNT asks: re-arm that body's taunt, log the frame
     and ack. The surface record its ``deepest_floor`` names is a later
     ticket's to keep.
+
+    A run's end (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending
+    #538)) is handed straight on to :func:`_dispatch_run_ended`, which closes
+    the run once and acks, for the same return-count reason a meditation is.
 
     A downing and a panel resolution are still baseline world events (RFC 0006
     S2): the oracle is told they happened so a later ticket can read them -- the
@@ -471,6 +489,10 @@ async def _dispatch_report(
     Split off ``_dispatch`` the way ``_dispatch_offer`` was, for that same
     reason.
     """
+    if isinstance(message, RunEndedMessage):
+        await _dispatch_run_ended(connection, session, world, message)
+        return
+
     if isinstance(message, MeditateMessage):
         await _dispatch_meditate(connection, session, world, message)
         return
@@ -547,6 +569,34 @@ async def _dispatch_report(
                 ),
             )
     LOGGER.info(event_name, extra={**get_logging_context(), "world": world, **fields})
+    await connection.send("ack", {"seq": connection.inbound_watermark})
+
+
+async def _bind_run(connection: _Connection, session: SessionDep, world: str, message: HelloMessage) -> None:
+    """Bind the run a hello names (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), or nothing.
+
+    A hello with no ``run`` -- every game before the field -- binds nothing,
+    and every fold then finds no open run and is skipped. ``run_service``
+    commits before returning and logs the binding; the connection keeps the
+    id for its disconnect log only.
+    """
+    if message.payload.run is None:
+        return
+    await run_service.bind_run(session, world, message.payload.run, message.payload.actors)
+    connection.run_id = message.payload.run
+
+
+async def _dispatch_run_ended(
+    connection: _Connection, session: SessionDep, world: str, message: RunEndedMessage
+) -> None:
+    """Close the run once, then ack (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)).
+
+    Acked whether or not this frame was the one that closed it: the game
+    buffers ``run_ended`` and resends the identical frame until acked, and a
+    resend finding its run already closed is the expected case, not an error.
+    The close is committed before the ack, so an acked run is a closed run.
+    """
+    await run_service.close_run(session, world, message.payload)
     await connection.send("ack", {"seq": connection.inbound_watermark})
 
 
