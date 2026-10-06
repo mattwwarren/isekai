@@ -85,6 +85,13 @@ var run_seed := 0
 ## Stable for this run so event ids remain retryable, but changes when a new
 ## run starts so identical actor/tick/sequence tuples cannot collide.
 var run_epoch := LinkBuffer.new().epoch()
+## The id this run is reported under on the link (D-RUN, RFC 0010 B1):
+## `"<link epoch>:<seed>"`, empty offline. Not `run_epoch`, which is the event-id
+## epoch and re-mints on its own. The authority's, and not in `snapshot()`.
+var run_id := ""
+## The deepest floor this run has built, a high-water mark: `current_floor` is
+## where the party stands, and a returned run ends in the hub. The authority's.
+var deepest_floor := 0
 var current_floor := 0
 var level := START_LEVEL
 var experience := 0
@@ -139,6 +146,12 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	active = true
 	run_epoch = LinkBuffer.new().epoch()
 	run_seed = seed if seed != 0 else _fresh_seed()
+	# On a fresh launch this is effectively a no-op: `GameBootstrap` calls
+	# `start_run` before `OracleLink.configure`, so no link epoch exists yet and the
+	# id is empty. The bootstrap names the run again once the link is up. A restart
+	# on a live link (the next run of the same process) is named here.
+	run_id = OracleLink.name_run(run_seed)
+	deepest_floor = 0
 	current_floor = 0
 	level = START_LEVEL
 	experience = 0
@@ -175,15 +188,20 @@ func is_active() -> bool:
 ## Ends the current run without clearing its final snapshot. The snapshot is
 ## useful to the game-over screen and is replaced wholesale by `start_run()` on
 ## the next attempt.
-func end_run() -> void:
+##
+## True only when this call closed an active run, so whoever reports the end
+## reports it once.
+func end_run() -> bool:
 	if not active:
-		return
+		return false
 	active = false
 	changed.emit()
+	return true
 
 
 func on_floor_built(floor: int) -> void:
 	current_floor = floor
+	deepest_floor = maxi(deepest_floor, floor)
 	changed.emit()
 
 

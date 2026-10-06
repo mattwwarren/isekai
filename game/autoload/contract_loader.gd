@@ -270,6 +270,10 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			ContractLinkChecks._validate_link_returned(
 				clean, ContractLinkChecks.TYPE_RETURNED, errors
 			)
+		ContractLinkChecks.TYPE_RUN_ENDED:
+			ContractLinkChecks._validate_link_run_ended(
+				clean, ContractLinkChecks.TYPE_RUN_ENDED, errors
+			)
 		_:
 			errors.append("unknown document type: %s" % doc_type)
 	return errors

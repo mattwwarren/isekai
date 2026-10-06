@@ -322,6 +322,10 @@ func _ready() -> void:
 	# only the authority emits events (D-AUTH), and a joining peer receives
 	# granted skills by replication rather than over a socket of its own.
 	OracleLink.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
+	# `start_run` above ran before the link existed, so it named nothing: name the
+	# run now that the link has an epoch. Reordering is not possible, since
+	# `floor_loader.configure` reads the run's seed. Never on a remote client.
+	arena.run_state.run_id = OracleLink.name_run(arena.run_state.run_seed)
 	# After the link, and never on a remote client (the early return above): the
 	# bot's whole purpose is to make events the authority emits and sends up.
 	if parsed["bot"] != "":
