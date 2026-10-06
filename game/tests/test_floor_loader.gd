@@ -2,7 +2,8 @@ extends GdUnitTestSuite
 
 # Two paths into one signal: the oracle over HTTP, and `res://floors/local` when
 # no oracle is configured. The local path is asserted end to end — it is the
-# offline sandbox, so it has to actually be playable. The oracle path is
+# offline sandbox, so it has to actually be playable, and it ends at floor ten
+# (`LOCAL_GENERATED_FLOOR_MAX`): the full descent is the oracle's. The oracle path is
 # asserted at request shape only: standing a FastAPI+Postgres oracle up inside a
 # gdUnit4 run is a cross-language harness this ticket does not buy, and the two
 # request-shape helpers are pure exactly so that gap stays a harness gap rather
@@ -79,19 +80,67 @@ func test_every_bundled_local_floor_is_numbered_for_its_own_slot() -> void:
 		)
 
 
-## Descending past the bundled sandbox is a dead end, not a crash: the arena
-## puts the reason on screen and keeps the floor it already has.
+## Descending past the offline cap (floor ten, the first boss floor) is a dead
+## end, not a crash: the arena puts the reason on screen and keeps the floor it
+## already has. The reason names the floor and says the full descent is online.
 func test_a_missing_local_floor_fails_visibly_rather_than_crashing() -> void:
 	var out_of_range_floor := FloorLoader.LOCAL_GENERATED_FLOOR_MAX + 1
+	assert_int(out_of_range_floor).is_equal(LocalFloorGenerator.BOSS_FLOOR_INTERVAL + 1)
 	_loader.load_floor(out_of_range_floor)
 	assert_array(_loaded).is_empty()
 	assert_int(_failed.size()).is_equal(1)
-	assert_str(_failed[0]).is_not_empty()
+	assert_str(_failed[0]).is_equal(
+		(
+			FloorLoader.OFFLINE_PAST_CAP_FORMAT
+			% [out_of_range_floor, FloorLoader.LOCAL_GENERATED_FLOOR_MAX]
+		)
+	)
+	assert_str(_failed[0]).contains("floor 11")
+
+
+## The cap is floor ten itself: the false bottom loads offline, the next floor
+## does not.
+func test_offline_floor_ten_loads() -> void:
+	_loader.load_floor(LocalFloorGenerator.BOSS_FLOOR_INTERVAL)
+	assert_array(_failed).is_empty()
+	assert_int(_loaded.size()).is_equal(1)
+	assert_int(int((_loaded[0] as Dictionary)["floor"])).is_equal(10)
+
+
+func test_offline_floors_past_ten_are_each_refused() -> void:
+	for floor: int in [11, 12, 9999]:
+		_loaded = []
+		_failed = []
+		_loader.load_floor(floor)
+		assert_array(_loaded).override_failure_message("floor %d loaded" % floor).is_empty()
+		assert_int(_failed.size()).override_failure_message("floor %d" % floor).is_equal(1)
+		if _failed.size() == 1:
+			assert_str(_failed[0]).contains("floor %d" % floor)
+
+
+## Online, the cap does not apply: the floor is asked of the oracle, and nothing
+## fails synchronously. The unreachable address fails later, asynchronously.
+func test_online_floors_past_ten_are_requested_of_the_oracle() -> void:
+	_loader.configure(UNREACHABLE_ORACLE, GameBootstrap.DEFAULT_WORLD_ID, "")
+	for floor: int in [11, 9999]:
+		_loader.load_floor(floor)
+		assert_int(_loader._pending_floor).is_equal(floor)
+		assert_array(_failed).override_failure_message("floor %d" % floor).is_empty()
+	assert_array(_loaded).is_empty()
+
+
+func test_is_offline_follows_the_configured_oracle() -> void:
+	assert_bool(_loader.is_offline()).is_true()
+	_loader.configure(UNREACHABLE_ORACLE, GameBootstrap.DEFAULT_WORLD_ID, "")
+	assert_bool(_loader.is_offline()).is_false()
+	_loader.configure("", GameBootstrap.DEFAULT_WORLD_ID, "")
+	assert_bool(_loader.is_offline()).is_true()
 
 
 func test_a_failed_load_shows_an_error_label_on_the_arena() -> void:
 	var arena: Arena = auto_free(TestSupport.make_arena())
 	add_child(arena)
+	# Floor eleven: the first floor past the offline cap.
 	var out_of_range_floor := FloorLoader.LOCAL_GENERATED_FLOOR_MAX + 1
 	arena.floor_loader.load_floor(out_of_range_floor)
 	assert_str(arena.last_floor_error()).is_not_empty()

@@ -25,10 +25,16 @@ signal refresh_loaded(doc: Dictionary)
 
 const LOCAL_FLOOR_PATH := "res://floors/local/floor_%d.json"
 ## The bundled fixtures cover the opening beats. Deeper offline floors are
-## generated from the same deterministic run seed, so the solo sandbox keeps
-## going without an oracle. Live runs still use the oracle for every floor.
+## generated from the same deterministic run seed, down to the false bottom,
+## floor ten (D-BOTTOM): the offline mirror ends there, and the full descent is
+## the oracle's. Live runs still use the oracle for every floor.
 const LOCAL_FLOOR_COUNT := 3
-const LOCAL_GENERATED_FLOOR_MAX := 9999
+const LOCAL_GENERATED_FLOOR_MAX := LocalFloorGenerator.BOSS_FLOOR_INTERVAL
+## Shown on the arena's `FloorError` label for an offline floor past the cap
+## (`--floor=11` and up): the floor asked for, then the cap.
+const OFFLINE_PAST_CAP_FORMAT := (
+	"offline floor %d is past floor %d;" + " the full descent is played online"
+)
 ## Oracle startup and a game launch are often racing each other. Retry only
 ## transport/server failures; a malformed or contract-invalid document is a
 ## real deployment error and must still fail immediately. Five attempts at one
@@ -83,6 +89,13 @@ func _process(delta: float) -> void:
 	var floor := _retry_floor
 	_retry_floor = -1
 	_request_floor(floor)
+
+
+## No oracle is configured: floors come from `res://floors/local` and the
+## generator, to floor ten. The one offline predicate; `RunBottom._ask` reads it
+## on the authority and replicates the answer (D-JOIN).
+func is_offline() -> bool:
+	return _oracle_base_url.is_empty()
 
 
 ## Called once at startup by `GameBootstrap`, from the launch args. An empty
@@ -213,8 +226,11 @@ static func floor_url(base_url: String, world: String, floor: int) -> String:
 
 
 func _load_local(floor: int) -> void:
-	if floor < 0 or floor > LOCAL_GENERATED_FLOOR_MAX:
+	if floor < 0:
 		_fail("offline floor %d is outside the sandbox range" % floor)
+		return
+	if floor > LOCAL_GENERATED_FLOOR_MAX:
+		_fail(OFFLINE_PAST_CAP_FORMAT % [floor, LOCAL_GENERATED_FLOOR_MAX])
 		return
 	var path := LOCAL_FLOOR_PATH % floor
 	if not FileAccess.file_exists(path):
