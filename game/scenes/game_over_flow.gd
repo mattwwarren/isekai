@@ -412,10 +412,11 @@ func _sweep_finished_fades() -> void:
 ##
 ## Widened by one clause for players, who never carry a persona: a player's
 ## death is where the oracle learns what that body keeps (D-DEATH, RFC 0007 B3).
-## A non-player's frame leaves at the killing blow itself (D-BRAVEST). `kept_skill` rides only when a let go named one — the contract
-## refuses an empty string or null, so nothing kept is the key's absence. A
-## player's killer is the blow that downed it; one with no such blow on record
-## names itself, the convention a bleed-out already reports under.
+## A non-player's frame leaves at the killing blow itself (D-BRAVEST).
+## `kept_skill` rides only when a let go named one — the contract refuses an
+## empty string or null, so nothing kept is the key's absence. A player's killer
+## is the blow that downed it; one with no such blow on record names itself, the
+## convention a bleed-out already reports under.
 func _report_persona_death(actor: Actor) -> void:
 	var is_player := actor is PlayerActor
 	if actor.persona_id.is_empty() and not is_player:
