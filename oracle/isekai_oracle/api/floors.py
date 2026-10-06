@@ -15,6 +15,7 @@ from isekai_oracle.contract.floor import Floor
 from isekai_oracle.core.auth import IsekaiTokenDep
 from isekai_oracle.core.worlds import require_known_world
 from isekai_oracle.db.session import SessionDep
+from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import on_floor_entered, read_floor
 
 router = APIRouter(prefix="/worlds/{world}/floors", tags=["floors"])
@@ -55,10 +56,17 @@ async def get_floor(
     ``X-Isekai-Token`` header (``core.auth.require_isekai_token``) unless
     ``settings.oracle_token`` is unset, the same as the POST route above. A row
     the fill cannot repair (not shaped like a floor at all) returns 503.
+
+    Served from the world's current rotation (RFC 0010 D-WHEEL (proposed;
+    ARCHITECTURE.md entry pending #538)). This is the one read the player is
+    blocked on, so it is the one caller of ``turn.serving_rotation``: during a
+    turn it waits at most ``turn.TURN_WAIT_BOUND_S`` -- inside the game's own
+    five-second floor-load timeout -- and then serves the previous rotation.
     """
     require_known_world(world)
 
-    document = await read_floor(session, world, floor)
+    rotation = await turn.serving_rotation(session, world)
+    document = await read_floor(session, world, floor, rotation=rotation)
     if document is None:
         detail = "floor not generated"
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)

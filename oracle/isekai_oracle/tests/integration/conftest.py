@@ -24,7 +24,7 @@ from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload, R
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.credit import use_count_from_proficiency
 from isekai_oracle.floors import turn
-from isekai_oracle.floors.service import generate_floor, seed_for_world
+from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import crossing_to_json
 from isekai_oracle.models.actor_event_window import ActorEventWindow
@@ -200,15 +200,38 @@ def legacy_floor_record(
 LegacyFloorFactory = Callable[..., Awaitable[FloorRecord]]
 
 
-async def _stored_document(session: AsyncSession, world: str, floor: int) -> dict[str, Any]:
+async def _stored_document(session: AsyncSession, world: str, floor: int, rotation: int = 0) -> dict[str, Any]:
     """Read the row itself, so a persisted fill can be told apart from a filled response."""
     result = await session.execute(
-        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
+        select(FloorRecord).where(
+            col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor
+        )
     )
     record: FloorRecord = result.scalar_one()
     await session.refresh(record)
     document: dict[str, Any] = record.document
     return document
+
+
+async def _record_count(session: AsyncSession, world: str, floor: int, rotation: int = 0) -> int:
+    """How many rows store ``(world, rotation, floor)``: one once generated, never two."""
+    result = await session.execute(
+        select(func.count())
+        .select_from(FloorRecord)
+        .where(col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor)
+    )
+    return int(result.scalar_one())
+
+
+async def floor_row(session: AsyncSession, world: str, floor: int, rotation: int = 0) -> FloorRecord | None:
+    """The stored row of ``(world, rotation, floor)``, re-read rather than taken from the identity map."""
+    result = await session.execute(
+        select(FloorRecord)
+        .where(col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor)
+        .execution_options(populate_existing=True)
+    )
+    record: FloorRecord | None = result.scalar_one_or_none()
+    return record
 
 
 async def _job_count(session: AsyncSession, actor: str) -> int:
@@ -316,13 +339,8 @@ async def _stamps(session: AsyncSession, actor: str) -> dict[str, list[datetime]
     return stamps
 
 
-async def _floor_records(session: AsyncSession, floor: int) -> int:
-    result = await session.execute(
-        select(func.count())
-        .select_from(FloorRecord)
-        .where(col(FloorRecord.world) == settings.world_id, col(FloorRecord.floor) == floor)
-    )
-    return int(result.scalar_one())
+async def _floor_records(session: AsyncSession, floor: int, rotation: int = 0) -> int:
+    return await _record_count(session, settings.world_id, floor, rotation)
 
 
 async def _progress(session: AsyncSession, actor: str) -> ActorProgress | None:
@@ -515,20 +533,33 @@ BRAVEST_EVENT_ID = "event:5:0"
 BRAVEST_ACTOR = f"enemy:miniboss:{BRAVEST_EVENT_ID}"
 
 
+@dataclass(frozen=True, slots=True)
+class BravestStats:
+    """The bravest's motif and will, one argument so ``floor_with_bravest`` stays at five parameters."""
+
+    motif_id: str = "dodge_then_strike"
+    will_max: int = 110
+
+
+_DEFAULT_BRAVEST = BravestStats()
+
+
 async def floor_with_bravest(
     session: AsyncSession,
     world: str,
     name: str = "Hesk",
     *,
-    motif_id: str = "dodge_then_strike",
-    will_max: int = 110,
+    stats: BravestStats = _DEFAULT_BRAVEST,
+    rotation: int = 0,
 ) -> Floor:
-    """Floor five, generated, then pinned to carry exactly one named bravest in a chamber.
+    """Floor five of ``rotation``, generated, then pinned to carry exactly one named bravest in a chamber.
 
     Shared by the taunt (RFC 0008 A4) and the reward (A3) suites, which both
     need the same bravest standing behind ``BRAVEST_ACTOR``.
     """
-    document = await generate_floor(session, world, BRAVEST_FLOOR, seed_for_world(world))
+    document = await generate_floor(
+        session, world, BRAVEST_FLOOR, seed_for_world(world), GenerationOptions(rotation=rotation)
+    )
     room = document.rooms[0].model_copy(update={"kind": RoomKind.CHAMBER})
     bravest = FloorEvent(
         id=BRAVEST_EVENT_ID,
@@ -537,12 +568,16 @@ async def floor_with_bravest(
         title=f"{name}, the Bravest",
         text=f"{name} stands where the stair narrows.",
         name=name,
-        will_max=will_max,
-        motif_id=motif_id,
+        will_max=stats.will_max,
+        motif_id=stats.motif_id,
     )
     staged = document.model_copy(update={"rooms": [room, *document.rooms[1:]], "events": [bravest]})
     result = await session.execute(
-        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == BRAVEST_FLOOR)
+        select(FloorRecord).where(
+            col(FloorRecord.world) == world,
+            col(FloorRecord.rotation) == rotation,
+            col(FloorRecord.floor) == BRAVEST_FLOOR,
+        )
     )
     record: FloorRecord = result.scalars().one()
     record.document = staged.model_dump(mode="json")

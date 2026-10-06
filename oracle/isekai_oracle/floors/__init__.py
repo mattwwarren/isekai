@@ -41,6 +41,7 @@ from isekai_oracle.floors.service import (
     migrate_all_floor_documents,
     on_floor_entered,
     read_floor,
+    seed_for_rotation,
     seed_for_world,
 )
 
@@ -83,6 +84,7 @@ __all__ = [
     "read_floor",
     "room_size",
     "rumor_count",
+    "seed_for_rotation",
     "seed_for_world",
     "telegraph_tier",
 ]

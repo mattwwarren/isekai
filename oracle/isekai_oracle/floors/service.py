@@ -4,6 +4,15 @@ Two things trigger generation, deliberately: the ingest path, when an actor's
 recorded depth increases, and the floor-entered endpoint. They key on
 different facts -- progress increasing versus the floor's row existing -- so a
 generation the ingest path drops is still recoverable through the endpoint.
+
+A floor is keyed ``(world, rotation, floor)`` (RFC 0010 D-WHEEL (proposed;
+ARCHITECTURE.md entry pending #538)). ``generate_floor`` and ``read_floor``
+serve the world's current rotation unless told one, through
+``floors.turn.current_rotation``, which never waits; the one read that may wait
+on a turn is the GET route, which resolves ``floors.turn.serving_rotation``
+itself and passes the result in. A rotation's seed is the world seed turned by
+keyed RNG (``seed_for_rotation``), the identity at rotation zero, so rotation
+zero generates exactly what it generated before the wheel.
 """
 
 from __future__ import annotations
@@ -11,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
 from typing import Any
@@ -24,10 +34,11 @@ from sqlmodel import col
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.floors import curves, layout
+from isekai_oracle.floors import curves, layout, turn
 from isekai_oracle.floors import events as events_module
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.floor import FloorRecord
@@ -57,20 +68,51 @@ def default_persona_source() -> PersonaSource:
     return RecordedPersonaSource()
 
 
-def seed_for_world(world: str) -> int:
-    """Derive a world's base seed from its id.
+@dataclass(frozen=True, slots=True)
+class GenerationOptions:
+    """How ``generate_floor`` builds a floor it does not have yet.
+
+    ``persona_source`` of ``None`` is the shipped recorded source. ``rotation``
+    of ``None`` is the world's current rotation (``floors.turn.current_rotation``,
+    which never waits); an int is exactly that rotation.
+    """
+
+    persona_source: PersonaSource | None = None
+    rotation: int | None = None
+
+
+_DEFAULT_OPTIONS = GenerationOptions()
+
+
+def seed_for_rotation(world_seed: int, rotation: int) -> int:
+    """A rotation's seed: the world seed turned by keyed RNG of ``(world seed, rotation)``.
+
+    The identity at rotation 0, so a world that never turned generates exactly
+    what it did before the wheel. ``keyed_random`` is the one door to a keyed
+    stream (``floors/keyed_rng.py``); 31 bits keeps the seed inside the signed
+    ``floor_record.seed`` column, as ``SEED_MASK`` does for the world seed.
+    """
+    if rotation == 0:
+        return world_seed
+    return keyed_random(world_seed, 0, "rotation", str(rotation)).getrandbits(31)
+
+
+def seed_for_world(world: str, rotation: int = 0) -> int:
+    """Derive a world's seed in ``rotation`` from its id (the base seed at rotation 0).
 
     A derived seed rather than a stored one: the world id is already the thing
     that identifies a run, so a second stored field could only ever disagree
     with it.
     """
     digest = hashlib.blake2b(world.encode(), digest_size=4).digest()
-    return int.from_bytes(digest, "big") & SEED_MASK
+    return seed_for_rotation(int.from_bytes(digest, "big") & SEED_MASK, rotation)
 
 
-async def _read_record(session: AsyncSession, world: str, floor: int) -> FloorRecord | None:
+async def _read_record(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
     result = await session.execute(
-        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
+        select(FloorRecord).where(
+            col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor
+        )
     )
     record: FloorRecord | None = result.scalar_one_or_none()
     return record
@@ -81,32 +123,46 @@ async def generate_floor(
     world: str,
     floor: int,
     seed: int,
-    persona_source: PersonaSource | None = None,
+    options: GenerationOptions | None = None,
 ) -> Floor:
-    """Return ``(world, floor)``'s document, generating it only if it does not exist.
+    """Return ``(world, rotation, floor)``'s document, generating it only if it does not exist.
+
+    ``seed`` is the WORLD seed; the rotation's own seed is derived here with
+    ``seed_for_rotation``. The rotation is ``options.rotation``, or the world's
+    current one when that is ``None`` (never a wait).
 
     ``ON CONFLICT DO NOTHING`` followed by a read makes the check and the claim
     one statement: two concurrent triggers both build a candidate, one insert
     wins, and both callers return the winner's document. Returning two
     different floors under one id is the outcome that must be impossible --
     building one document twice is merely wasted work.
-    """
-    existing = await _read_record(session, world, floor)
-    if existing is not None:
-        return _cached(existing, seed)
 
-    document = build_floor_document(world, floor, seed, persona_source or default_persona_source())
+    On a miss this commits and then reads again, which leaves the session it
+    was handed inside a new transaction; a caller that must not idle in one
+    hands it a session of its own (``run_service._open_floor_zero``).
+    """
+    chosen = options or _DEFAULT_OPTIONS
+    served = chosen.rotation if chosen.rotation is not None else await turn.current_rotation(session, world)
+    rotation_seed = seed_for_rotation(seed, served)
+    existing = await _read_record(session, world, floor, served)
+    if existing is not None:
+        return _cached(existing, rotation_seed)
+
+    persona_source = chosen.persona_source or default_persona_source()
+    document = build_floor_document(world, floor, rotation_seed, persona_source, served)
     await session.execute(
         pg_insert(FloorRecord)
-        .values(world=world, floor=floor, seed=seed, document=document.model_dump(mode="json"))
-        .on_conflict_do_nothing(index_elements=["world", "floor"])
+        .values(
+            world=world, rotation=served, floor=floor, seed=rotation_seed, document=document.model_dump(mode="json")
+        )
+        .on_conflict_do_nothing(index_elements=["world", "rotation", "floor"])
     )
     await session.commit()
 
-    stored = await _read_record(session, world, floor)
+    stored = await _read_record(session, world, floor, served)
     if stored is None:  # pragma: no cover - the insert above guarantees a row
         return document
-    return _cached(stored, seed)
+    return _cached(stored, rotation_seed)
 
 
 def _cached(record: FloorRecord, seed: int) -> Floor:
@@ -119,6 +175,7 @@ def _cached(record: FloorRecord, seed: int) -> Floor:
                 **get_logging_context(),
                 "world": record.world,
                 "floor": record.floor,
+                "rotation": record.rotation,
                 "stored_seed": record.seed,
                 "requested_seed": seed,
             },
@@ -355,8 +412,14 @@ def _legacy_respawn_after_ticks(document: dict[str, Any]) -> int:
     return round(float(document[LEGACY_RESPAWN_AFTER_S]) * curves.TICKS_PER_LEGACY_SECOND)
 
 
-async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | None:
-    """Return ``(world, floor)``'s document, filling in-memory anything a legacy row predates.
+async def read_floor(session: AsyncSession, world: str, floor: int, rotation: int | None = None) -> Floor | None:
+    """Return ``(world, rotation, floor)``'s document, filling in-memory anything a legacy row predates.
+
+    ``rotation`` of ``None`` is the world's current rotation
+    (``floors.turn.current_rotation``, which never waits) -- the contract for a
+    reader that resolves by event id, which carries no rotation. A reader that
+    resolves by persona id passes the rotation the id carries. Never generates:
+    a miss is ``None``.
 
     The fill is served, never written back here -- the player may already be
     standing on this floor, and a read is not the place to take a row lock or
@@ -368,7 +431,8 @@ async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | N
     shaped like a floor at all) still raises ``FloorMigrationRequiredError``,
     since serving a guess there would be inventing state, not filling it.
     """
-    record = await _read_record(session, world, floor)
+    served = rotation if rotation is not None else await turn.current_rotation(session, world)
+    record = await _read_record(session, world, floor, served)
     if record is None:
         return None
     try:
@@ -380,7 +444,14 @@ async def read_floor(session: AsyncSession, world: str, floor: int) -> Floor | N
         raise FloorMigrationRequiredError(world, floor) from exc
     LOGGER.warning(
         "floor_document_filled",
-        extra={**get_logging_context(), "world": world, "floor": floor, "seed": record.seed, **delta},
+        extra={
+            **get_logging_context(),
+            "world": world,
+            "floor": floor,
+            "rotation": record.rotation,
+            "seed": record.seed,
+            **delta,
+        },
     )
     return validated
 
@@ -401,15 +472,21 @@ async def migrate_all_floor_documents(
     later invocation.
     """
     result = await session.execute(
-        select(FloorRecord.world, FloorRecord.floor)
+        select(FloorRecord.world, FloorRecord.rotation, FloorRecord.floor)
         .where(col(FloorRecord.world) == world)
-        .order_by(FloorRecord.world, FloorRecord.floor)
+        .order_by(FloorRecord.world, FloorRecord.rotation, FloorRecord.floor)
     )
     rows = result.all()
     migrated: list[dict[str, Any]] = []
-    for row_world, floor in rows:
+    for row_world, rotation, floor in rows:
         entry = await migrate_floor_document(
-            session, str(row_world), int(floor), dry_run=dry_run, initiator=initiator, reason=reason
+            session,
+            str(row_world),
+            int(floor),
+            rotation=int(rotation),
+            dry_run=dry_run,
+            initiator=initiator,
+            reason=reason,
         )
         if entry is not None:
             migrated.append(entry)
@@ -421,18 +498,21 @@ async def migrate_floor_document(  # noqa: PLR0913
     world: str,
     floor: int,
     *,
+    rotation: int = 0,
     dry_run: bool = False,
     initiator: str = "operator",
     reason: str = "RFC 0009 B3 floor document migration",
 ) -> dict[str, Any] | None:
-    """Migrate one stored floor explicitly, with a durable before/after audit.
+    """Migrate one stored floor of one rotation explicitly, with a durable before/after audit.
 
     A dry run computes the exact rewrite without taking a lock or writing. A
     real run records the complete original and rewritten documents in the same
     transaction as the update, so the audit row is the rollback source.
     """
     record = (
-        await _read_record(session, world, floor) if dry_run else await _read_record_for_update(session, world, floor)
+        await _read_record(session, world, floor, rotation)
+        if dry_run
+        else await _read_record_for_update(session, world, floor, rotation)
     )
     if record is None:
         return None
@@ -442,6 +522,7 @@ async def migrate_floor_document(  # noqa: PLR0913
     result: dict[str, Any] = {
         "world": world,
         "floor": floor,
+        "rotation": rotation,
         "changed": changed,
         "before": before,
         "after": after,
@@ -461,6 +542,7 @@ async def migrate_floor_document(  # noqa: PLR0913
         details={
             "world": world,
             "floor": floor,
+            "rotation": rotation,
             "before": before,
             "after": after,
             "timestamp": datetime.now(UTC).isoformat(),
@@ -480,6 +562,7 @@ async def migrate_floor_document(  # noqa: PLR0913
             **get_logging_context(),
             "world": world,
             "floor": floor,
+            "rotation": rotation,
             "seed": record.seed,
             "migration_id": str(migration_id),
             **delta,
@@ -501,6 +584,8 @@ async def rollback_floor_migration(
     must still equal the audited ``after`` value. It returns the restored
     document as stored, not a ``Floor``: the snapshot is the pre-migration
     shape, which the strict contract read rejects until it is migrated again.
+    An audit row written before the wheel carries no ``rotation`` and is
+    rotation 0, which is the only rotation that existed then.
     """
     result = await session.execute(
         select(ActivityLog).where(
@@ -514,7 +599,9 @@ async def rollback_floor_migration(
         raise LookupError(message)
 
     details = audit.details
-    record = await _read_record_for_update(session, str(details["world"]), int(details["floor"]))
+    record = await _read_record_for_update(
+        session, str(details["world"]), int(details["floor"]), int(details.get("rotation", 0))
+    )
     if record is None:
         message = f"floor {details['floor']} in world {details['world']} was not found"
         raise LookupError(message)
@@ -531,6 +618,7 @@ async def rollback_floor_migration(
         details={
             "world": record.world,
             "floor": record.floor,
+            "rotation": record.rotation,
             "before": before,
             "after": after,
             "timestamp": datetime.now(UTC).isoformat(),
@@ -574,8 +662,12 @@ async def apply_backfill(
     list is not appended twice. Locked with ``FOR UPDATE`` because two deaths on
     one floor would otherwise read the same document and each write their own
     replacement over the other's.
+
+    The row is the dead persona's own rotation, read off its id: a persona id
+    always carries the rotation of the document it stands on, so this is the
+    row the backfill job read, even after the wheel has turned past it.
     """
-    record = await _read_record_for_update(session, world, floor)
+    record = await _read_record_for_update(session, world, floor, personas_module.persona_rotation(dead_persona_id))
     if record is None:
         msg = f"no floor {floor} in world {world} to backfill"
         raise LookupError(msg)
@@ -608,6 +700,7 @@ async def apply_backfill(
             **get_logging_context(),
             "world": world,
             "floor": floor,
+            "rotation": record.rotation,
             "dead_persona_id": dead_persona_id,
             "new_persona_id": replacement.id,
         },
@@ -615,30 +708,38 @@ async def apply_backfill(
     return Floor.model_validate(record.document)
 
 
-async def _read_record_for_update(session: AsyncSession, world: str, floor: int) -> FloorRecord | None:
+async def _read_record_for_update(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
     """``_read_record`` with the row lock a read-modify-write of the document needs."""
     result = await session.execute(
-        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor).with_for_update()
+        select(FloorRecord)
+        .where(col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor)
+        .with_for_update()
     )
     record: FloorRecord | None = result.scalar_one_or_none()
     return record
 
 
 async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> None:
-    """Entering floor N generates floor N+1, at most once, never raising.
+    """Entering floor N generates floor N+1 of the current rotation, at most once, never raising.
 
     A floor the oracle cannot build must not take the fight down with it: the
     game is mid-descent and has nothing useful to do with the exception, so it
     is logged here and swallowed. The player only meets the failure on arrival,
     by which time the endpoint trigger has had another chance to fix it.
+
+    Reachable from the credit ingest path, so the rotation is
+    ``turn.current_rotation`` -- never the bounded wait -- and its lookup sits
+    inside the guard with everything else.
     """
     next_floor = floor + 1
     stage = "read"
+    rotation: int | None = None
     try:
-        if await _read_record(session, world, next_floor) is not None:
+        rotation = await turn.current_rotation(session, world)
+        if await _read_record(session, world, next_floor, rotation) is not None:
             return
         stage = "generate"
-        await generate_floor(session, world, next_floor, seed_for_world(world))
+        await generate_floor(session, world, next_floor, seed_for_world(world), GenerationOptions(rotation=rotation))
     except Exception:
         # Rolled back before logging: swallowing the exception without also
         # clearing the failed transaction would hand the caller a session that
@@ -646,6 +747,12 @@ async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> Non
         await session.rollback()
         LOGGER.warning(
             "floor_generation_failed",
-            extra={**get_logging_context(), "world": world, "floor": next_floor, "stage": stage},
+            extra={
+                **get_logging_context(),
+                "world": world,
+                "floor": next_floor,
+                "rotation": rotation,
+                "stage": stage,
+            },
             exc_info=True,
         )
