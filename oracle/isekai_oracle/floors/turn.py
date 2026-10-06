@@ -57,7 +57,9 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import NoReturn
+from uuid import uuid4
 
 import sqlalchemy as sa
 from sqlalchemy import select, update
@@ -69,6 +71,7 @@ from sqlmodel import col
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import configure_logging, get_logging_context
 from isekai_oracle.db import session as db_session
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.world_record import WorldRecord
 
 # Why: under ``python -m`` this module's ``__name__`` is ``"__main__"``, outside the
@@ -90,6 +93,7 @@ SLEEP = asyncio.sleep
 
 SOURCE_RUN_ENDED = "run_ended"
 SOURCE_COMMAND = "command"
+WORLD_ROTATION_RESOURCE = "world_rotation"
 HOOK_TRANSACTION_ERROR = "enqueue_turn_work must not commit or roll back the session"
 
 DESCRIPTION = (
@@ -239,6 +243,9 @@ async def _ensure_row(session: AsyncSession, world: str) -> None:
 async def turn_world(
     session: AsyncSession,
     world: str,
+    *,
+    source: str = SOURCE_COMMAND,
+    run: str | None = None,
 ) -> TurnOutcome:
     """Raise ``world``'s rotation by one in the caller's transaction. Does not commit.
 
@@ -268,12 +275,21 @@ async def turn_world(
         .values(turning=False)
         .execution_options(synchronize_session=False)
     )
+    _add_rotation_audit(
+        session,
+        operation="turn",
+        outcome=outcome,
+        source=source,
+        run=run,
+    )
     return outcome
 
 
 async def reset_world(
     session: AsyncSession,
     world: str,
+    *,
+    source: str = SOURCE_COMMAND,
 ) -> int:
     """Return ``world`` to rotation 0, clearing the flag and the account. Keeps every floor row. Does not commit.
 
@@ -291,7 +307,43 @@ async def reset_world(
         .values(rotation=0, turning=False, account=None)
         .execution_options(synchronize_session=False)
     )
+    _add_rotation_audit(
+        session,
+        operation="reset",
+        outcome=TurnOutcome(world=world, previous=left, rotation=0),
+        source=source,
+        run=None,
+    )
     return left
+
+
+def _add_rotation_audit(
+    session: AsyncSession,
+    *,
+    operation: str,
+    outcome: TurnOutcome,
+    source: str,
+    run: str | None,
+) -> None:
+    """Stage the immutable rotation audit row in the caller's transaction."""
+    context = get_logging_context()
+    session.add(
+        ActivityLog(
+            id=uuid4(),
+            action=ActivityAction.UPDATE,
+            resource_type=WORLD_ROTATION_RESOURCE,
+            details={
+                "operation": operation,
+                "world": outcome.world,
+                "previous_rotation": outcome.previous,
+                "rotation": outcome.rotation,
+                "source": source,
+                "run": run,
+                "operator": context.get("user_id") or ("operator" if run is None else None),
+                "timestamp": datetime.now(UTC).isoformat(),
+            },
+        )
+    )
 
 
 def log_turned(outcome: TurnOutcome, *, source: str, run: str | None = None) -> None:
@@ -349,11 +401,11 @@ async def _run(args: argparse.Namespace) -> list[str]:
     try:
         async with db_session.async_session_maker() as session:
             if args.reset:
-                previous = await reset_world(session, world)
+                previous = await reset_world(session, world, source=SOURCE_COMMAND)
                 await session.commit()
                 log_reset(world, previous)
                 return [reset_line(world, previous)]
-            outcome = await turn_world(session, world)
+            outcome = await turn_world(session, world, source=SOURCE_COMMAND)
             await session.commit()
             log_turned(outcome, source=SOURCE_COMMAND)
             return list(turned_lines(outcome))
