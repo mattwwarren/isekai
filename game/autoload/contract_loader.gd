@@ -17,6 +17,9 @@ const NAME_MAX_LEN := 40
 const FLAVOR_MAX_LEN := 280
 const PERSONA_NAME_MAX_LEN := 40
 const PERSONA_TEXT_MAX_LEN := 400
+## Where a persona's text came from (RFC 0010 (proposed)). Floor-only, like
+## `CONVERT_POOLS`, so it is not in common.json and there is nothing to load.
+const PERSONA_SOURCES := ["recorded", "model"]
 const RUMOR_TEXT_MAX_LEN := 280
 const EDGE_LEN := 2
 ## Restated by value, the same way `contract/decay.py` restates it rather than
@@ -240,6 +243,8 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			ContractBacklashChecks._validate_backlash(
 				clean, "backlash", errors, _backlash_ops, _verbs
 			)
+		"rotation":
+			ContractRotationChecks._validate_rotation(clean, "rotation", errors)
 		ContractLinkChecks.TYPE_DEATH:
 			ContractLinkChecks._validate_link_death(clean, ContractLinkChecks.TYPE_DEATH, errors)
 		ContractLinkChecks.TYPE_DOWNED:
@@ -683,9 +688,14 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		"stairs_room",
 		FLOOR_RESPAWN_AFTER_TICKS,
 	]
-	# `boss` is optional: only a boss floor carries one (D-CADENCE).
-	if not ContractChecks.shape(doc, required, ["boss", "events"], where, errors):
+	# `boss` is optional: only a boss floor carries one (D-CADENCE). `rotation`
+	# and `name` are optional and never null (RFC 0010 (proposed)).
+	var optional := ["boss", "events", "rotation", "name"]
+	if not ContractChecks.shape(doc, required, optional, where, errors):
 		return
+	ContractChecks.integer(doc, "rotation", 0.0, where, errors)
+	ContractChecks.non_empty_string(doc, "name", where, errors)
+	ContractChecks.bounded_string(doc, "name", PERSONA_NAME_MAX_LEN, where, errors)
 	ContractChecks.non_empty_string(doc, "id", where, errors)
 	ContractChecks.non_empty_string(doc, "world", where, errors)
 	ContractChecks.integer(doc, "floor", 0.0, where, errors)
@@ -801,9 +811,16 @@ func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
 		var persona_where := "%s.personas[%d]" % [where, index]
 		var persona: Variant = personas[index]
 		# `retired` is optional and nullable: a persona still standing carries
-		# either no key at all or an explicit null (C4).
-		if not ContractChecks.shape(persona, required, ["retired"], persona_where, errors):
+		# either no key at all or an explicit null (C4). `lineage` and `source`
+		# are optional and never null (RFC 0010 (proposed)).
+		var optional := ["retired", "lineage", "source"]
+		if not ContractChecks.shape(persona, required, optional, persona_where, errors):
 			continue
+		ContractChecks.non_empty_string(persona, "lineage", persona_where, errors)
+		ContractChecks.bounded_string(
+			persona, "lineage", PERSONA_NAME_MAX_LEN, persona_where, errors
+		)
+		ContractChecks.enum_value(persona, "source", PERSONA_SOURCES, persona_where, errors)
 		if persona.has("retired") and persona["retired"] != null:
 			ContractChecks.bool_value(persona, "retired", persona_where, errors)
 		ContractChecks.non_empty_string(persona, "id", persona_where, errors)
