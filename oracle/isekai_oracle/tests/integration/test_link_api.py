@@ -14,6 +14,7 @@ import contextlib
 import json
 import logging
 from collections.abc import AsyncGenerator, Callable, MutableMapping, Sequence
+from datetime import UTC, datetime
 from http import HTTPStatus
 from types import TracebackType
 from typing import Any, ClassVar
@@ -30,7 +31,7 @@ from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
-from isekai_oracle.contract.link_message import DeathPayload, RunEndReason
+from isekai_oracle.contract.link_message import DeathPayload, MeditatePayload, RunEndReason
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
@@ -42,10 +43,11 @@ from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
+from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.taunt_job import TauntJob
-from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
+from isekai_oracle.models.vital_credit import VitalCredit, VitalCreditDelta, VitalKind
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import (
@@ -829,9 +831,11 @@ async def _calm_proficiency(session: AsyncSession, actor: str) -> float | None:
 class TestMeditateFrame:
     """RFC 0006 A1: a meditation credits calm, and the calm-driven refresh rides the same reply.
 
-    A credited meditation replies ``ack`` then ``refresh``; one the per-socket
-    bound stops replies ``ack`` alone. The bound is at most one credit per
-    ``(actor, floor)`` per socket, and a socket is what a run boundary opens.
+    A credited meditation replies ``ack`` then ``refresh``; one a bound stops
+    replies ``ack`` alone. These tests send no hello, so no run is bound and
+    they exercise the per-socket fallback when no run is open: at most one
+    credit per ``(actor, floor)`` per socket. The per-run bound is
+    ``TestMeditateBoundPerRun``'s.
     """
 
     async def test_a_first_meditation_is_acked_and_answered_with_its_calm(
@@ -935,10 +939,10 @@ class TestMeditateFrame:
         assert "calm_bonus" in meditated["payload"]["vitals"]
 
     @pytest.mark.parametrize("second_t_ms", [1000, 2000], ids=["replay", "fresh"])
-    async def test_a_new_socket_is_a_new_run_and_credits_the_same_floor_again(
+    async def test_without_a_bound_run_a_new_socket_credits_the_same_floor_again(
         self, open_link: Callable[..., LinkSocket], actor: str, second_t_ms: int
     ) -> None:
-        """The bound lives on the socket, and every run boundary opens a new one.
+        """With no open run the bound lives on the socket and fails open (#283's fallback).
 
         The oracle cannot tell a replayed frame from a fresh meditation, so both
         cost the same one extra credit per ``(actor, floor)`` per reconnect.
@@ -2374,3 +2378,279 @@ class TestRunBinding:
 
         disconnects = [record for record in records if record.getMessage() == "link_disconnected"]
         assert [record.__dict__.get("run") for record in disconnects] == [RUN_A, None]
+
+
+async def _receive(socket: LinkSocket, count: int) -> list[dict[str, Any]]:
+    """Exactly ``count`` frames, in arrival order."""
+    return [await socket.receive_json() for _ in range(count)]
+
+
+async def _ledger_keys(session: AsyncSession) -> list[str]:
+    result = await session.execute(select(col(IngestedEvent.event_id)))
+    return sorted(result.scalars().all())
+
+
+def _types(frames: list[dict[str, Any]]) -> list[str]:
+    return [frame["type"] for frame in frames]
+
+
+class TestMeditateBoundPerRun:
+    """#283: the once-per-floor calm bound is per ``(world, run, actor, floor)``, so it survives a reconnect.
+
+    RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538). A ``meditate``
+    frame names no run, so the run is found by actor; with none open the
+    per-socket set stays as the fail-open fallback. A credited meditation
+    replies ``ack`` then ``refresh``; a refused one replies ``ack`` alone, and
+    a hello that follows it with no refresh in between proves it. Once an actor
+    holds calm, a hello naming it replies ``hello`` then one growth ``refresh``.
+    """
+
+    @pytest.mark.parametrize("hello_first", [True, False], ids=["after_hello", "ahead_of_hello"])
+    async def test_a_second_meditation_for_the_same_run_actor_and_floor_credits_nothing_after_a_reconnect(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str, hello_first: bool
+    ) -> None:
+        """AC1. The ahead-of-hello shape is what the game's ``LinkBuffer`` replays on reconnect (R2)."""
+        async with open_link() as first_socket:
+            assert await first_socket.accepted()
+            await first_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert (await first_socket.receive_json())["type"] == "hello"
+            await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+            assert _types(await _receive(first_socket, 2)) == ["ack", "refresh"]
+
+        async with open_link() as second_socket:
+            assert await second_socket.accepted()
+            if hello_first:
+                await second_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+                assert _types(await _receive(second_socket, 2)) == ["hello", "refresh"]
+                await second_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+                assert _types(await _receive(second_socket, 1)) == ["ack"]
+                await second_socket.send(_hello_frame(3))
+                assert _types(await _receive(second_socket, 1)) == ["hello"]
+            else:
+                await second_socket.send(_meditate_frame(1, actor, floor=1, t_ms=1000))
+                await second_socket.send(_hello_frame(2, actors=[actor], run=RUN_A))
+                assert _types(await _receive(second_socket, 3)) == ["ack", "hello", "refresh"]
+
+        assert await _calm_proficiency(session, actor) == pytest.approx(
+            proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION)
+        )
+
+    async def test_a_new_floor_still_credits_after_a_reconnect_in_the_same_run(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        async with open_link() as first_socket:
+            assert await first_socket.accepted()
+            await first_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert (await first_socket.receive_json())["type"] == "hello"
+            await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+            assert (await first_socket.receive_json())["type"] == "ack"
+            first = await first_socket.receive_json()
+
+        async with open_link() as second_socket:
+            assert await second_socket.accepted()
+            await second_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert _types(await _receive(second_socket, 2)) == ["hello", "refresh"]
+            await second_socket.send(_meditate_frame(2, actor, floor=2, t_ms=2000))
+            assert (await second_socket.receive_json())["type"] == "ack"
+            second = await second_socket.receive_json()
+
+        assert second["type"] == "refresh"
+        assert second["payload"]["floor"] == 2
+        assert second["payload"]["vitals"]["calm_bonus"] > first["payload"]["vitals"]["calm_bonus"]
+
+    async def test_a_second_body_in_the_same_run_is_bound_on_its_own(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        one, two = actor_factory(), actor_factory()
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, actors=[one, two], run=RUN_A))
+            assert _types(await _receive(socket, 1)) == ["hello"]
+            await socket.send(_meditate_frame(2, one, floor=1, t_ms=1000))
+            assert _types(await _receive(socket, 2)) == ["ack", "refresh"]
+            await socket.send(_meditate_frame(3, two, floor=1, t_ms=1000))
+            assert _types(await _receive(socket, 2)) == ["ack", "refresh"]
+            await socket.send(_meditate_frame(4, one, floor=1, t_ms=2000))
+            assert _types(await _receive(socket, 1)) == ["ack"]
+            await socket.send(_hello_frame(5))
+            assert _types(await _receive(socket, 1)) == ["hello"]
+
+        for body in (one, two):
+            assert await _calm_proficiency(session, body) == pytest.approx(
+                proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION)
+            )
+
+    async def test_a_new_run_credits_the_same_floor_again_on_a_new_socket(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """AC2. RUN_A stays open (a hello abandons nothing); RUN_B is newest and names the body, so it wins."""
+        async with open_link() as first_socket:
+            assert await first_socket.accepted()
+            await first_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert (await first_socket.receive_json())["type"] == "hello"
+            await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+            assert _types(await _receive(first_socket, 2)) == ["ack", "refresh"]
+
+        async with open_link() as second_socket:
+            assert await second_socket.accepted()
+            await second_socket.send(_hello_frame(1, actors=[actor], run=RUN_B))
+            assert _types(await _receive(second_socket, 2)) == ["hello", "refresh"]
+            await second_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+            assert _types(await _receive(second_socket, 2)) == ["ack", "refresh"]
+
+        assert await _calm_proficiency(session, actor) == pytest.approx(
+            proficiency_from_use_count(2 * CALM_CREDIT_PER_MEDITATION)
+        )
+
+    async def test_a_new_run_named_on_the_same_socket_credits_the_same_floor_again(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """AC2 on a reused socket: the game's ``name_run`` sends a fresh hello, so the socket set cannot decide."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert _types(await _receive(socket, 1)) == ["hello"]
+            await socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+            assert _types(await _receive(socket, 2)) == ["ack", "refresh"]
+            await socket.send(_hello_frame(3, actors=[actor], run=RUN_B))
+            assert _types(await _receive(socket, 2)) == ["hello", "refresh"]
+            await socket.send(_meditate_frame(4, actor, floor=1, t_ms=2000))
+            assert _types(await _receive(socket, 2)) == ["ack", "refresh"]
+
+        assert await _calm_proficiency(session, actor) == pytest.approx(
+            proficiency_from_use_count(2 * CALM_CREDIT_PER_MEDITATION)
+        )
+
+    async def test_a_stale_run_and_a_newer_run_naming_no_bodies_fail_open_to_the_socket(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """R4: the actor's run is ambiguous, so the bound stays on the socket and never refuses a credit."""
+        async with open_link() as first_socket:
+            assert await first_socket.accepted()
+            await first_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert (await first_socket.receive_json())["type"] == "hello"
+            await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+            assert _types(await _receive(first_socket, 2)) == ["ack", "refresh"]
+
+        async with open_link() as second_socket:
+            assert await second_socket.accepted()
+            await second_socket.send(_hello_frame(1, run=RUN_B))
+            assert _types(await _receive(second_socket, 1)) == ["hello"]
+            await second_socket.send(_meditate_frame(2, actor, floor=1, t_ms=2000))
+            assert _types(await _receive(second_socket, 2)) == ["ack", "refresh"]
+            await second_socket.send(_meditate_frame(3, actor, floor=1, t_ms=3000))
+            assert _types(await _receive(second_socket, 1)) == ["ack"]
+            await second_socket.send(_hello_frame(4))
+            assert _types(await _receive(second_socket, 1)) == ["hello"]
+
+        assert await _calm_proficiency(session, actor) == pytest.approx(
+            proficiency_from_use_count(2 * CALM_CREDIT_PER_MEDITATION)
+        )
+        assert await _ledger_keys(session) == [json.dumps(["meditate", settings.world_id, RUN_A, actor, 1])]
+
+    async def test_a_meditation_claims_one_ledger_row_keyed_on_world_run_actor_and_floor(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """The key is a JSON list of world, run, actor and floor, so an actor id's colons cannot alias."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert (await socket.receive_json())["type"] == "hello"
+            await socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+            assert _types(await _receive(socket, 2)) == ["ack", "refresh"]
+
+        assert await _ledger_keys(session) == [json.dumps(["meditate", settings.world_id, RUN_A, actor, 1])]
+
+    @pytest.mark.parametrize("run_state", ["absent", "closed"])
+    async def test_with_no_open_run_the_bound_stays_on_the_socket_and_claims_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str, run_state: str
+    ) -> None:
+        """Fail-open: no run to key on, so a new socket credits again, exactly as before the ledger bound."""
+        if run_state == "closed":
+            await seed_run(session, RUN_A, [actor], ended_at=datetime.now(UTC), reason=RunReason.DEATH)
+
+        async with open_link() as first_socket:
+            assert await first_socket.accepted()
+            await first_socket.send(_meditate_frame(1, actor, floor=1, t_ms=1000))
+            assert _types(await _receive(first_socket, 2)) == ["ack", "refresh"]
+            await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=2000))
+            assert _types(await _receive(first_socket, 1)) == ["ack"]
+            await first_socket.send(_hello_frame(3))
+            assert _types(await _receive(first_socket, 1)) == ["hello"]
+
+        async with open_link() as second_socket:
+            assert await second_socket.accepted()
+            await second_socket.send(_meditate_frame(1, actor, floor=1, t_ms=1000))
+            assert _types(await _receive(second_socket, 2)) == ["ack", "refresh"]
+
+        assert await _calm_proficiency(session, actor) == pytest.approx(
+            proficiency_from_use_count(2 * CALM_CREDIT_PER_MEDITATION)
+        )
+        assert await _ledger_keys(session) == []
+
+    async def test_a_claimed_meditation_whose_credit_never_lands_is_not_credited_on_the_next_socket(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """R3: the claim commits before the credit, so a credit that fails loses one credit, never doubles it."""
+        real_credit = credit_service.credit_meditation
+        credit_lands = False
+
+        async def credit(own: AsyncSession, payload: MeditatePayload) -> VitalCreditDelta:
+            if credit_lands:
+                return await real_credit(own, payload)
+            return VitalCreditDelta(
+                actor=payload.actor, kind=VitalKind.CALM, event_id="", use_count=0.0, proficiency=0.0, credit=0.0
+            )
+
+        monkeypatch.setattr(credit_service, "credit_meditation", credit)
+
+        async with open_link() as first_socket:
+            assert await first_socket.accepted()
+            await first_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert _types(await _receive(first_socket, 1)) == ["hello"]
+            await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+            assert _types(await _receive(first_socket, 1)) == ["ack"]
+            await first_socket.send(_hello_frame(3))
+            assert _types(await _receive(first_socket, 1)) == ["hello"]
+
+        credit_lands = True
+        async with open_link() as second_socket:
+            assert await second_socket.accepted()
+            await second_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert _types(await _receive(second_socket, 1)) == ["hello"]
+            await second_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+            assert _types(await _receive(second_socket, 1)) == ["ack"]
+            await second_socket.send(_hello_frame(3))
+            assert _types(await _receive(second_socket, 1)) == ["hello"]
+
+        assert await _calm_proficiency(session, actor) is None
+
+    async def test_two_sockets_racing_one_pair_credit_it_once(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """The claim is one ``ON CONFLICT DO NOTHING``, so concurrent claimers of a key cannot both win."""
+        async with open_link() as one, open_link() as two:
+            for socket in (one, two):
+                assert await socket.accepted()
+                await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+                assert _types(await _receive(socket, 1)) == ["hello"]
+            for socket in (one, two):
+                await socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
+                await socket.send(_hello_frame(3))
+
+            async def until_hello(socket: LinkSocket) -> list[str]:
+                seen: list[str] = []
+                while not seen or seen[-1] != "hello":
+                    seen.append((await socket.receive_json())["type"])
+                return seen
+
+            seen = await asyncio.gather(until_hello(one), until_hello(two))
+
+        assert sorted(frame for frames in seen for frame in frames).count("refresh") == 1
+        assert await _calm_proficiency(session, actor) == pytest.approx(
+            proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION)
+        )
