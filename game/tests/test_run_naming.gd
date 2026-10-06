@@ -261,11 +261,11 @@ func test_the_loader_validates_a_run_ended_payload_by_its_bare_type() -> void:
 	var no_epoch := good.duplicate()
 	no_epoch.erase("epoch")
 	var bad_payloads := [
-		good.merged({"reason": "abandoned"}),
+		good.merged({"reason": "abandoned"}, true),
 		no_epoch,
-		good.merged({"actors": []}),
-		good.merged({"actors": ["a", "b", "c", "d", "e", "f", "g", "h", "i"]}),
-		good.merged({"run": ""}),
+		good.merged({"actors": []}, true),
+		good.merged({"actors": ["a", "b", "c", "d", "e", "f", "g", "h", "i"]}, true),
+		good.merged({"run": ""}, true),
 	]
 	for bad: Dictionary in bad_payloads:
 		assert_array(ContractLoader.validate(ContractLinkChecks.TYPE_RUN_ENDED, bad)).is_not_empty()
