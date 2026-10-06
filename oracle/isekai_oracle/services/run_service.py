@@ -11,16 +11,17 @@ call (``db/LOCK_ORDER.md``, rank 7). The rules, in one place:
 
 * a hello with no ``run`` binds nothing (the caller never gets here);
 * a hello naming a new run creates its row; if it names bodies, every other
-  open run in the world holding one of them is closed as ``abandoned``;
+  open run in the world holding one of them is provisionally closed as
+  ``abandoned`` and can be confirmed by that run's trusted ``run_ended``;
 * a hello naming no bodies creates the row if it is new, abandons nothing and
   unions nothing;
 * a repeat hello naming an open run unions any new bodies in (R8), and creates
   and abandons nothing;
 * a hello naming a closed run changes nothing;
 * ``run_ended`` closes a run at most once, inserting it already closed if no
-  hello ever named it. A run closed as ``abandoned`` stays abandoned: a late
-  ``run_ended`` for it is logged and ignored, and an abandoned run never turns
-  the wheel (A1 turns only on a ``death`` close).
+  hello ever named it. A run provisionally closed as ``abandoned`` is confirmed
+  by its trusted ``run_ended``; every transition is retained in the append-only
+  ``run_transition`` audit table.
 
 **Folding** takes no host session at all (R9). Each of the three entry points
 -- ``fold_events`` from ``link_service.ingest_events``, ``fold_death`` from the
@@ -72,7 +73,7 @@ from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import run_record, social
 from isekai_oracle.domain.run_record import Fact, RiteGranted
 from isekai_oracle.floors import service as floor_service
-from isekai_oracle.models.run import Run, RunReason
+from isekai_oracle.models.run import Run, RunReason, RunTransition
 
 LOGGER = logging.getLogger(__name__)
 
@@ -101,13 +102,14 @@ class CloseOutcome:
 
 async def bind_run(session: AsyncSession, world: str, run_id: str, actors: Sequence[str]) -> BindOutcome:
     """Bind a hello to the run it names, by the rules in the module docstring. Commits."""
+    await _lock_world(session, world)
     incoming = run_record.merge_actors([], actors)
     created = await _insert_open(session, world, run_id, incoming)
     closed = False
     joined = 0
     abandoned: tuple[str, ...] = ()
     if not created:
-        closed, joined = await _join(session, run_id, incoming)
+        closed, joined = await _join(session, world, run_id, incoming)
     elif incoming:
         abandoned = await _abandon_overlapping(session, world, run_id, incoming)
     await session.commit()
@@ -135,13 +137,18 @@ async def bind_run(session: AsyncSession, world: str, run_id: str, actors: Seque
 async def close_run(session: AsyncSession, world: str, payload: RunEndedPayload) -> CloseOutcome:
     """Close ``payload.run`` at most once, inserting it closed if no hello named it. Commits.
 
-    One statement: an insert that, on conflict, updates only ``WHERE ended_at
-    IS NULL``. Postgres re-evaluates that predicate against the row it waited
-    on, so two racing closers cannot both close, and no row comes back when the
-    run was already closed. ``xmax = 0`` on the returned row tells an insert
-    from an update. ``actors`` becomes the frame's own sorted list -- the game's
-    authoritative account of the run's bodies.
+    One statement: an insert that, on conflict, updates only the requested
+    ``world`` and an open or provisionally abandoned row. Postgres re-evaluates
+    that predicate against the row it waited on, so two racing closers cannot
+    both close, and no row comes back when a trusted close already settled the
+    run. ``xmax = 0`` on the returned row tells an insert from an update.
+    ``actors`` becomes the frame's own sorted list -- the game's authoritative
+    account of the run's bodies.
     """
+    prior_result = await session.execute(
+        select(col(Run.reason)).where(col(Run.world) == world, col(Run.run_id) == payload.run).with_for_update()
+    )
+    prior = prior_result.scalar_one_or_none()
     values = insert(Run).values(
         run_id=payload.run,
         world=world,
@@ -158,12 +165,29 @@ async def close_run(session: AsyncSession, world: str, payload: RunEndedPayload)
             "deepest_floor": values.excluded.deepest_floor,
             "actors": values.excluded.actors,
         },
-        where=col(Run.ended_at).is_(None),
+        where=sa.and_(
+            col(Run.world) == world, sa.or_(col(Run.ended_at).is_(None), col(Run.reason) == RunReason.ABANDONED)
+        ),
     ).returning(sa.literal_column("xmax = 0", type_=sa.Boolean).label("inserted"))
     closing = (await session.execute(statement)).first()
-    prior: RunReason | None = None
     if closing is None:
-        prior = (await session.execute(select(col(Run.reason)).where(col(Run.run_id) == payload.run))).scalar_one()
+        prior = (
+            await session.execute(
+                select(col(Run.reason)).where(col(Run.world) == world, col(Run.run_id) == payload.run)
+            )
+        ).scalar_one_or_none()
+    else:
+        session.add(
+            RunTransition(
+                world=world,
+                run_id=payload.run,
+                triggering_run_id=payload.run,
+                source_frame=payload.epoch,
+                prior_reason=None if prior is None else prior.value,
+                new_reason=payload.reason,
+                actor_match_basis=None,
+            )
+        )
     await session.commit()
 
     fields = {**get_logging_context(), "world": world, "run": payload.run, "reason": payload.reason}
@@ -210,10 +234,16 @@ async def fold_rite(world: str, actor: str, skill: Skill, motif_id: str) -> None
     await _fold(world, {actor}, lambda: [RiteGranted(skill_id=skill.id, name=skill.name, motif=motif_id)])
 
 
-async def get_run(session: AsyncSession, run_id: str) -> Run | None:
+async def get_run(session: AsyncSession, world: str, run_id: str) -> Run | None:
     """One run's row, or ``None``. The only reader of the table outside this module's own writes."""
-    row: Run | None = await session.get(Run, run_id)
+    result = await session.execute(select(Run).where(col(Run.world) == world, col(Run.run_id) == run_id))
+    row: Run | None = result.scalar_one_or_none()
     return row
+
+
+async def _lock_world(session: AsyncSession, world: str) -> None:
+    """Serialize binding's insert-and-abandon decision for one world."""
+    await session.execute(select(sa.func.pg_advisory_xact_lock(sa.func.hashtextextended(world, 0))))
 
 
 async def _insert_open(session: AsyncSession, world: str, run_id: str, actors: list[str]) -> bool:
@@ -227,12 +257,17 @@ async def _insert_open(session: AsyncSession, world: str, run_id: str, actors: l
     return result.scalar_one_or_none() is not None
 
 
-async def _join(session: AsyncSession, run_id: str, incoming: list[str]) -> tuple[bool, int]:
+async def _join(session: AsyncSession, world: str, run_id: str, incoming: list[str]) -> tuple[bool, int]:
     """Union ``incoming`` into an existing open run. ``(closed, joined)``; a closed run is never touched."""
     result = await session.execute(
-        select(Run).where(col(Run.run_id) == run_id).with_for_update().execution_options(populate_existing=True)
+        select(Run)
+        .where(col(Run.world) == world, col(Run.run_id) == run_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    row: Run = result.scalar_one()
+    row: Run | None = result.scalar_one_or_none()
+    if row is None:
+        return True, 0
     if row.ended_at is not None:
         return True, 0
     merged = run_record.merge_actors(row.actors, incoming)
@@ -244,7 +279,7 @@ async def _join(session: AsyncSession, run_id: str, incoming: list[str]) -> tupl
 
 
 async def _abandon_overlapping(session: AsyncSession, world: str, run_id: str, actors: list[str]) -> tuple[str, ...]:
-    """Close as ``abandoned`` every other open run in ``world`` holding one of ``actors``.
+    """Provisionally close as ``abandoned`` every other open run in ``world`` holding one of ``actors``.
 
     Locked in ``run_id`` order, the rank's own internal sort (``db/LOCK_ORDER.md``).
     """
@@ -257,9 +292,25 @@ async def _abandon_overlapping(session: AsyncSession, world: str, run_id: str, a
     bodies = set(actors)
     abandoned: tuple[str, ...] = tuple(other for other, held in result.all() if not bodies.isdisjoint(held))
     if abandoned:
+        for other in abandoned:
+            session.add(
+                RunTransition(
+                    world=world,
+                    run_id=other,
+                    triggering_run_id=run_id,
+                    source_frame="hello",
+                    prior_reason=None,
+                    new_reason=RunReason.ABANDONED.value,
+                    actor_match_basis="actor_intersection",
+                )
+            )
         await session.execute(
             update(Run)
-            .where(col(Run.run_id).in_(abandoned), col(Run.ended_at).is_(None))
+            .where(
+                col(Run.world) == world,
+                col(Run.run_id).in_(abandoned),
+                col(Run.ended_at).is_(None),
+            )
             .values(ended_at=sa.func.now(), reason=RunReason.ABANDONED)
             .execution_options(synchronize_session=False)
         )
@@ -287,7 +338,7 @@ async def _fold(world: str, bodies: AbstractSet[str], build: Callable[[], Iterab
             if target is None:
                 _log_skipped(world, facts, SKIPPED_NO_OPEN_RUN)
                 return
-            if not await _apply(session, target, named):
+            if not await _apply(session, world, target, named):
                 _log_skipped(world, facts, SKIPPED_RUN_CLOSED)
     except Exception:
         LOGGER.exception(
@@ -328,11 +379,11 @@ async def _route(session: AsyncSession, world: str, bodies: AbstractSet[str]) ->
     return rows[0][0] if rows else None
 
 
-async def _apply(session: AsyncSession, run_id: str, facts: list[Fact]) -> bool:
+async def _apply(session: AsyncSession, world: str, run_id: str, facts: list[Fact]) -> bool:
     """Lock ``run_id`` if it is still open, fold ``facts`` into it, commit. False when it closed meanwhile."""
     result = await session.execute(
         select(Run)
-        .where(col(Run.run_id) == run_id, col(Run.ended_at).is_(None))
+        .where(col(Run.world) == world, col(Run.run_id) == run_id, col(Run.ended_at).is_(None))
         .with_for_update()
         .execution_options(populate_existing=True)
     )

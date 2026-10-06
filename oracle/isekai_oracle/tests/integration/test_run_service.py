@@ -31,7 +31,7 @@ from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, RunRecord
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.models.ingested_event import IngestedEvent
-from isekai_oracle.models.run import Run, RunReason
+from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.motifs.run_summary import render_record
 from isekai_oracle.services import run_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
@@ -274,7 +274,7 @@ class TestCloseRun:
         assert row.ended_at is not None
         assert (row.reason, row.actors) == (RunReason.RETURNED, [player])
 
-    async def test_a_late_run_ended_for_an_abandoned_run_changes_nothing(
+    async def test_a_late_run_ended_confirms_a_provisional_abandonment(
         self,
         session: AsyncSession,
         session_maker: async_sessionmaker[AsyncSession],
@@ -287,11 +287,21 @@ class TestCloseRun:
 
         outcome = await run_service.close_run(session, settings.world_id, run_ended_payload(RUN_A, actors=[player]))
 
-        assert (outcome.closed, outcome.prior_reason) == (False, RunReason.ABANDONED)
-        assert (await _row(session_maker, RUN_A)).reason is RunReason.ABANDONED
-        [ignored] = _named(records, "link_run_ended_ignored")
-        assert logged_text(ignored, "prior_reason") == "abandoned"
-        assert _named(records, "link_run_ended") == []
+        assert (outcome.closed, outcome.prior_reason) == (True, None)
+        assert (await _row(session_maker, RUN_A)).reason is RunReason.DEATH
+        assert _named(records, "link_run_ended_ignored") == []
+        assert len(_named(records, "link_run_ended")) == 1
+        transitions = (
+            await session.execute(
+                select(RunTransition)
+                .where(RunTransition.run_id == RUN_A)
+                .order_by(RunTransition.occurred_at, RunTransition.new_reason)
+            )
+        ).scalars()
+        assert [(row.prior_reason, row.new_reason, row.actor_match_basis) for row in transitions] == [
+            (None, "abandoned", "actor_intersection"),
+            ("abandoned", "death", None),
+        ]
 
     async def test_the_closing_is_logged(self, session: AsyncSession, records: list[logging.LogRecord]) -> None:
         await run_service.close_run(session, settings.world_id, run_ended_payload(RUN_A, deepest_floor=6))
@@ -568,8 +578,8 @@ async def test_get_run_reads_one_row(session: AsyncSession, actor_factory: Calla
     player = actor_factory()
     await seed_run(session, RUN_A, [player])
 
-    row = await run_service.get_run(session, RUN_A)
+    row = await run_service.get_run(session, settings.world_id, RUN_A)
 
     assert row is not None
     assert row.actors == [player]
-    assert await run_service.get_run(session, RUN_B) is None
+    assert await run_service.get_run(session, settings.world_id, RUN_B) is None

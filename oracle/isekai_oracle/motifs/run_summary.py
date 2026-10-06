@@ -24,7 +24,7 @@ from collections.abc import Iterable, Mapping
 
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import RunRecord
-from isekai_oracle.motifs.summary import bounded
+from isekai_oracle.motifs.summary import bounded, counts
 
 HEADING = "What has happened on this stair"
 
@@ -83,11 +83,11 @@ def _whole(record: RunRecord, deepest_floor: int) -> str:
     blocks = ["\n".join(opening)]
     if totals.verbs:
         blocks += [
-            _counts("verbs", totals.verbs),
+            counts("verbs", totals.verbs),
             "\n".join(["split", f"strike: {totals.strike}", f"social: {totals.social}"]),
         ]
     if totals.breaks:
-        blocks.append(_counts("breaks", totals.breaks))
+        blocks.append(counts("breaks", totals.breaks))
     killed = [
         f"floor {number}: {_killed(entry)}"
         for number, _persona_id, entry in sorted(
@@ -114,8 +114,8 @@ def _slice(record: RunRecord, floor: int) -> str:
     bravest = [_bravest(bested) for _event_id, bested in _bravest_by_floor(record) if bested["floor"] == floor]
     blocks = [
         f"{HEADING}\nfloor {floor} ({state})",
-        _counts("verbs", entry["verbs"]) if entry["verbs"] else "",
-        _counts("breaks", entry["breaks"]) if entry["breaks"] else "",
+        counts("verbs", entry["verbs"]) if entry["verbs"] else "",
+        counts("breaks", entry["breaks"]) if entry["breaks"] else "",
         _section("killed", killed),
         _section("bravest", bravest),
     ]
@@ -137,11 +137,6 @@ def _rites(record: RunRecord) -> list[tuple[str, str, str]]:
 
 def _bravest_by_floor(record: RunRecord) -> list[tuple[str, run_record.BravestEntry]]:
     return sorted(record["bravest"].items(), key=lambda item: (item[1]["floor"], item[0]))
-
-
-def _counts(heading: str, counts: Mapping[str, int]) -> str:
-    """One heading and its counts, ordered by name, after ``summary._counts``."""
-    return "\n".join([heading, *(f"{name}: {counts[name]}" for name in sorted(counts))])
 
 
 def _section(heading: str, lines: list[str]) -> str:

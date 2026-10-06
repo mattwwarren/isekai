@@ -591,9 +591,8 @@ def run_ended_payload(
     return RunEndedPayload(run=run, reason=reason, deepest_floor=deepest_floor, actors=list(actors), epoch=epoch)
 
 
-@pytest.fixture
-def accept_everything(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every balance check accepts, so a granted skill is about the grant rather than the simulation."""
+def patch_accepting_balance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make balance checks accept for a grant-focused integration helper."""
     monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(ACCEPTED, 0.01))
 
 
@@ -601,7 +600,7 @@ RiteGranter = Callable[..., Awaitable[str]]
 
 
 @pytest.fixture
-def rite_granter(monkeypatch: pytest.MonkeyPatch, session: AsyncSession, accept_everything: None) -> RiteGranter:
+def rite_granter(monkeypatch: pytest.MonkeyPatch, session: AsyncSession) -> RiteGranter:
     """Grant ``actor`` one skill through the real invention pipeline and return its id.
 
     A Rite (RFC 0010) is a ``GrantedSkill``, and ``invention.service._grant`` is
@@ -609,7 +608,7 @@ def rite_granter(monkeypatch: pytest.MonkeyPatch, session: AsyncSession, accept_
     way ``grant_skill`` does: what a run's record keeps of a Rite is folded at
     the grant, and a seeded row never reaches the fold.
     """
-    assert accept_everything is None
+    patch_accepting_balance(monkeypatch)
 
     async def _grant(actor: str, *, name: str = "Answering Step", motif_id: str = DODGE_THEN_STRIKE) -> str:
         _serve(monkeypatch, StubClient(valid_response(name=name)))

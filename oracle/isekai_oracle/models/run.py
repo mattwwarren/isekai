@@ -9,9 +9,10 @@ column rather than part of the key.
 ``actors`` are the bodies the run has been seen to hold -- unioned from every
 hello that names it while it is open, replaced by ``run_ended``'s own list at
 the close -- and are what a frame is routed to a run by. ``ended_at`` is set
-exactly once, by a close (``death``, ``returned``) or by the oracle's own
-``abandoned`` when a newer run claims one of its bodies; ``reason`` says which.
-An open run is ``ended_at IS NULL``, which the partial index serves.
+by a trusted close or provisionally by the oracle's own ``abandoned`` state
+when a newer run claims one of its bodies; a later trusted close can replace
+that provisional reason. An open run is ``ended_at IS NULL``, which the partial
+index serves.
 
 ``record`` is the run's memory (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md
 entry pending #538)), shaped and bounded by ``domain/run_record.py``. It never
@@ -28,9 +29,11 @@ from __future__ import annotations
 
 import enum
 from datetime import datetime
+from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlmodel import Field, SQLModel
 
 
@@ -83,4 +86,27 @@ class Run(SQLModel, table=True):
             "world",
             postgresql_where=sa.text("ended_at IS NULL"),
         ),
+    )
+
+
+class RunTransition(SQLModel, table=True):
+    """Append-only evidence for every oracle-side run state transition."""
+
+    __tablename__ = "run_transition"
+
+    id: UUID = Field(  # type: ignore[call-overload]
+        primary_key=True,
+        sa_type=PGUUID(as_uuid=True),
+        sa_column_kwargs={"server_default": sa.text("gen_random_uuid()"), "nullable": False},
+    )
+    world: str = Field(nullable=False)
+    run_id: str = Field(nullable=False)
+    triggering_run_id: str = Field(nullable=False)
+    source_frame: str = Field(nullable=False)
+    prior_reason: str | None = Field(default=None, nullable=True)
+    new_reason: str = Field(nullable=False)
+    actor_match_basis: str | None = Field(default=None, nullable=True)
+    occurred_at: datetime = Field(
+        sa_type=sa.DateTime(timezone=True),
+        sa_column_kwargs={"server_default": sa.func.now(), "nullable": False},
     )

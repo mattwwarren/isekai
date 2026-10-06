@@ -70,6 +70,18 @@ RUN_TABLE_PREDECESSOR = PENDING_DECAY_DROP_REVISION
 RUN_TABLE = "run"
 RUN_OPEN_INDEX = "ix_run_world_open"
 RUN_COLUMNS = {"run_id", "world", "actors", "started_at", "ended_at", "reason", "deepest_floor", "record"}
+RUN_TRANSITION_TABLE = "run_transition"
+RUN_TRANSITION_COLUMNS = {
+    "id",
+    "world",
+    "run_id",
+    "triggering_run_id",
+    "source_frame",
+    "prior_reason",
+    "new_reason",
+    "actor_match_basis",
+    "occurred_at",
+}
 RUN_REASON_WIDTH = len("abandoned")
 
 
@@ -1007,6 +1019,7 @@ def test_the_run_table_upgrade_creates_the_table_its_index_and_a_varchar_reason(
         [index] = [index for index in inspector.get_indexes(RUN_TABLE) if index["name"] == RUN_OPEN_INDEX]
         assert index["column_names"] == ["world"]
         assert "ended_at IS NULL" in str(index["dialect_options"]["postgresql_where"])
+        assert {column["name"] for column in inspector.get_columns(RUN_TRANSITION_TABLE)} == RUN_TRANSITION_COLUMNS
     finally:
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)
@@ -1038,6 +1051,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
         alembic_runner.migrate_down_to(RUN_TABLE_PREDECESSOR)
 
         assert RUN_TABLE not in _tables(alembic_engine)
+        assert RUN_TRANSITION_TABLE not in _tables(alembic_engine)
     finally:
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)

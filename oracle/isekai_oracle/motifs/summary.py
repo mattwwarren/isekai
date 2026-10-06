@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import itertools
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from isekai_oracle.contract.event import Event
 
@@ -55,14 +55,14 @@ def summarise(events: Sequence[Event], *, limit_chars: int = SUMMARY_LIMIT_CHARS
 
     ordered = sorted(events, key=lambda event: (event.t_ticks, event.id))
     sections = [
-        _counts("verbs", Counter(event.verb.value for event in ordered)),
+        counts("verbs", Counter(event.verb.value for event in ordered)),
         _sequences(ordered),
         _context(ordered),
     ]
     return bounded("\n\n".join(sections), limit_chars)
 
 
-def _counts(heading: str, counter: Counter[str]) -> str:
+def counts(heading: str, counter: Mapping[str, int]) -> str:
     """One heading and its counts, ordered by name.
 
     By name rather than by count: two verbs with equal counts have no other

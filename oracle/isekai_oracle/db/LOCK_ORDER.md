@@ -100,13 +100,16 @@ check; any other batch touch of `invention_job` still needs a rank in the
 list above (or the same treatment, argued fresh for whatever new caller wants
 it).
 
-`run` (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)) is
-ranked last so that nothing ever has to be taken after it. Two writers hold it
-on the host session the link hands them, and both commit before returning, so
+`run` and its append-only `run_transition` audit rows (RFC 0010 D-RUN
+(proposed; ARCHITECTURE.md entry pending #538)) are ranked last so that
+nothing ever has to be taken after them. Two writers hold them on the host
+session the link hands them, and both commit before returning, so
 the host never carries a `run` lock into anything else: `run_service.bind_run`
 locks the run a hello names and, when that hello creates a run naming bodies,
 every other open run in the world in `run_id` order (`ORDER BY run_id` beneath
-`FOR UPDATE`); `run_service.close_run` is a single upsert on one row. The third
+`FOR UPDATE`), recording each abandonment in the same transaction;
+`run_service.close_run` is a single upsert on one row and records each trusted
+close in that transaction. The third
 writer is the fold of the run's record (D-MEMORY, proposed), and it runs in a
 short-lived transaction of its own (`run_service._fold`, R9): it reads floor
 documents and the world's open runs without locking, then takes exactly one
