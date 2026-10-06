@@ -42,10 +42,13 @@ class WorldTransition(SQLModel, table=True):
 
     __tablename__ = "world_transition"
 
-    id: UUID = Field(  # type: ignore[call-overload]
-        primary_key=True,
-        sa_type=PGUUID(as_uuid=True),
-        sa_column_kwargs={"server_default": sa.text("gen_random_uuid()"), "nullable": False},
+    id: UUID = Field(
+        sa_column=sa.Column(
+            PGUUID(as_uuid=True),
+            primary_key=True,
+            server_default=sa.text("gen_random_uuid()"),
+            nullable=False,
+        ),
     )
     world: str = Field(nullable=False)
     previous_rotation: int = Field(nullable=False)

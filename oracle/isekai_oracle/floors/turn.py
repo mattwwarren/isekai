@@ -55,6 +55,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -122,14 +123,14 @@ class RotationPeek:
 class TurnWorkSession:
     """Statement-only view of the turn transaction offered to the A4 hook."""
 
-    __slots__ = ("_session",)
+    __slots__ = ("_execute",)
 
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
+    def __init__(self, execute: Callable[[Executable], Awaitable[object]]) -> None:
+        self._execute = execute
 
     async def execute(self, statement: Executable) -> object:
         """Execute a statement without exposing transaction lifecycle methods."""
-        return await self._session.execute(statement)
+        return await self._execute(statement)
 
     async def commit(self) -> NoReturn:
         """Reject a hook attempt before it can commit the host transaction."""
@@ -250,7 +251,7 @@ async def turn_world(
     rotation = int(raised.scalar_one())
     outcome = TurnOutcome(world=world, previous=rotation - 1, rotation=rotation)
 
-    await enqueue_turn_work(TurnWorkSession(session), outcome)
+    await enqueue_turn_work(TurnWorkSession(session.execute), outcome)
 
     await session.execute(
         update(WorldRecord)
