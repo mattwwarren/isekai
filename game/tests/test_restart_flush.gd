@@ -10,9 +10,13 @@ extends GdUnitTestSuite
 var _peer: TestSupport.StubPeer
 var _screen: GameOverScreen
 var _reloads := 0
+## The tree's own multiplayer peer (an offline one under gdUnit). `restart()` closes
+## and nulls it before the reload, and the next suite shares this tree.
+var _tree_peer: MultiplayerPeer
 
 
 func before_test() -> void:
+	_tree_peer = multiplayer.multiplayer_peer
 	EventSink.clear()
 	_reloads = 0
 	_peer = TestSupport.StubPeer.new()
@@ -28,6 +32,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	multiplayer.multiplayer_peer = _tree_peer
 	EventSink.clear()
 	TestSupport.reset_oracle_link()
 	TestSupport.assert_input_flag_clear(self)
