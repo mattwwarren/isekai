@@ -108,7 +108,7 @@ func test_a_hostile_kill_is_credited_at_the_blow_not_two_decisions_later() -> vo
 	enemy.hp = 1.0
 	var experience_before := _arena.run_state.experience
 
-	player.verb_controller.resolve("strike", {"target": enemy})
+	player.verb_controller.resolve(VerbParams.STRIKE, {"target": enemy})
 
 	assert_bool(enemy.is_downed).is_false()
 	(
@@ -158,12 +158,12 @@ func test_a_killing_strikes_death_frame_is_sequenced_before_its_strike_event() -
 	npc.hp_max = 1.0
 	npc.hp = 1.0
 
-	player.verb_controller.resolve("strike", {"target": npc})
+	player.verb_controller.resolve(VerbParams.STRIKE, {"target": npc})
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	var deaths := TestSupport.sent_of_type(peer, ContractLinkChecks.TYPE_DEATH)
 	var strikes: Array = TestSupport.sent_of_type(peer, ContractLinkChecks.TYPE_EVENT).filter(
-		func(frame: Dictionary) -> bool: return str(frame["payload"]["verb"]) == "strike"
+		func(frame: Dictionary) -> bool: return str(frame["payload"]["verb"]) == VerbParams.STRIKE
 	)
 	assert_array(deaths).has_size(1)
 	assert_array(strikes).has_size(1)

@@ -316,8 +316,8 @@ func test_a_persona_npc_killed_reports_one_death_frame_at_the_blow_and_no_downed
 	var death: Dictionary = _deaths[0]
 	assert_str(str(death["killer"])).is_equal("player:test")
 	assert_str(str(death["actor"])).is_equal(npc.actor_id)
-	assert_array(ContractLoader.validate("death", death)).is_empty()
-	var death_frame := {"type": "death", "seq": 1, "payload": death}
+	assert_array(ContractLoader.validate(ContractLinkChecks.TYPE_DEATH, death)).is_empty()
+	var death_frame := {"type": ContractLinkChecks.TYPE_DEATH, "seq": 1, "payload": death}
 	assert_array(ContractLoader.validate("link_message", death_frame)).is_empty()
 	assert_int(_arena.run_state.downing_count(npc.actor_id)).is_equal(0)
 	assert_bool(_arena.run_state.downing_counts.is_empty()).is_true()
