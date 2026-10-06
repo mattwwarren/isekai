@@ -245,7 +245,7 @@ async def _turn_on_death(session: AsyncSession, world: str, payload: RunEndedPay
     """
     if payload.reason != RunReason.DEATH.value:
         return None
-    return await turn.turn_world(session, world, source=turn.SOURCE_RUN_ENDED, run=payload.run)
+    return await turn.turn_world(session, world)
 
 
 async def _open_floor_zero(world: str, run: str, rotation: int | None) -> None:

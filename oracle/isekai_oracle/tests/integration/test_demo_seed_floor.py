@@ -230,9 +230,6 @@ async def test_after_a_turn_it_builds_the_current_rotations_floor(
 ) -> None:
     """The recovery path for a missing floor 0 (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538))."""
     await seed_floor.seed(settings.world_id, DEMO_FLOOR)
-    before = await floor_row(session, settings.world_id, DEMO_FLOOR)
-    assert before is not None
-    rotation_zero = dict(before.document)
     await turn_and_commit(session_maker, settings.world_id)
 
     await seed_floor.seed(settings.world_id, DEMO_FLOOR)
@@ -240,9 +237,14 @@ async def test_after_a_turn_it_builds_the_current_rotations_floor(
     stored = await read_floor(session, settings.world_id, DEMO_FLOOR)
     assert stored is not None
     assert stored.rotation == 1
-    after = await floor_row(session, settings.world_id, DEMO_FLOOR)
+    after = await floor_row(session, settings.world_id, DEMO_FLOOR, 1)
     assert after is not None
-    assert after.document == rotation_zero
+    assert after.rotation == 1
+
+    await seed_floor.seed(settings.world_id, DEMO_FLOOR)
+    again = await floor_row(session, settings.world_id, DEMO_FLOOR, 1)
+    assert again is not None
+    assert again.document == after.document
 
 
 async def test_making_hostiles_durable_edits_only_rotation_zero(

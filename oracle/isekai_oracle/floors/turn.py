@@ -69,7 +69,7 @@ from sqlmodel import col
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import configure_logging, get_logging_context
 from isekai_oracle.db import session as db_session
-from isekai_oracle.models.world_record import WorldRecord, WorldTransition
+from isekai_oracle.models.world_record import WorldRecord
 
 # Why: under ``python -m`` this module's ``__name__`` is ``"__main__"``, outside the
 # ``isekai_oracle`` logger hierarchy ``configure_logging`` sets a level on, so its INFO records would be dropped.
@@ -239,10 +239,6 @@ async def _ensure_row(session: AsyncSession, world: str) -> None:
 async def turn_world(
     session: AsyncSession,
     world: str,
-    *,
-    source: str = SOURCE_COMMAND,
-    run: str | None = None,
-    operator: str | None = None,
 ) -> TurnOutcome:
     """Raise ``world``'s rotation by one in the caller's transaction. Does not commit.
 
@@ -272,26 +268,12 @@ async def turn_world(
         .values(turning=False)
         .execution_options(synchronize_session=False)
     )
-    session.add(
-        WorldTransition(
-            world=world,
-            previous_rotation=outcome.previous,
-            rotation=outcome.rotation,
-            source=source,
-            run_id=run,
-            operator=operator,
-            reset_reason=None,
-        )
-    )
     return outcome
 
 
 async def reset_world(
     session: AsyncSession,
     world: str,
-    *,
-    operator: str | None = None,
-    reset_reason: str = SOURCE_COMMAND,
 ) -> int:
     """Return ``world`` to rotation 0, clearing the flag and the account. Keeps every floor row. Does not commit.
 
@@ -308,17 +290,6 @@ async def reset_world(
         .where(col(WorldRecord.world) == world)
         .values(rotation=0, turning=False, account=None)
         .execution_options(synchronize_session=False)
-    )
-    session.add(
-        WorldTransition(
-            world=world,
-            previous_rotation=left,
-            rotation=0,
-            source=SOURCE_COMMAND,
-            run_id=None,
-            operator=operator,
-            reset_reason=reset_reason,
-        )
     )
     return left
 
@@ -377,13 +348,12 @@ async def _run(args: argparse.Namespace) -> list[str]:
     world: str = args.world
     try:
         async with db_session.async_session_maker() as session:
-            operator = get_logging_context()["user_id"]
             if args.reset:
-                previous = await reset_world(session, world, operator=operator)
+                previous = await reset_world(session, world)
                 await session.commit()
                 log_reset(world, previous)
                 return [reset_line(world, previous)]
-            outcome = await turn_world(session, world, source=SOURCE_COMMAND, operator=operator)
+            outcome = await turn_world(session, world)
             await session.commit()
             log_turned(outcome, source=SOURCE_COMMAND)
             return list(turned_lines(outcome))
