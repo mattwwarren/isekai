@@ -122,6 +122,8 @@ var _path: Array[String] = []
 var _upgrades: Array[String] = []
 var _event_choices: Array[String] = []
 var _was_dead := false
+## The authority's recorded answer at the false bottom: "" until it leaves ASKED.
+var _bottom_answer := ""
 var _finished := false
 var _floor_clear_grace := 0
 var _room_arrival_stall := 0
@@ -706,18 +708,26 @@ func _handle_event_screen() -> bool:
 
 
 ## The false bottom (D-BOTTOM, RFC 0008 B3) asks this body once, on floor ten.
-## The bot always goes on — it is a descent policy — and answers through the real
-## screen a player would, so the integration run covers it. A body with no
-## screen (a custom scene without the local UI) answers the authority directly.
-## True while the question is open, so the bot stands still until it is answered.
+## The bot goes on online — it is a descent policy — and back offline, where that
+## is the only answer, then stops (RFC 0010 B4). It answers through the real
+## screen, or the authority directly with no screen. True while asked.
 func _handle_bottom() -> bool:
-	if _arena.run_bottom.state_for(actor) != RunBottom.ASKED:
+	var state := _arena.run_bottom.state_for(actor)
+	if state == RunBottom.BACK:
+		_bottom_answer = RunBottom.GO_BACK
+		_finish(true, "bottom-go-back")
+		return true
+	if state == RunBottom.ON:
+		_bottom_answer = RunBottom.GO_ON
+	if state != RunBottom.ASKED:
 		return false
+	var offline := _arena.run_bottom.is_offline_for(actor)
+	var choice := RunBottom.GO_BACK if offline else RunBottom.GO_ON
 	var screen := actor.screens.bottom_screen()
 	if screen == null:
-		_arena.run_bottom.answer(actor, RunBottom.GO_ON)
+		_arena.run_bottom.answer(actor, choice)
 	elif screen.is_open():
-		screen.choose(RunBottom.GO_ON)
+		screen.choose(choice)
 	return true
 
 
@@ -965,6 +975,7 @@ func _finish(success: bool, reason: String) -> void:
 		"will_max": actor.will_max if actor != null else 0.0,
 		"mana_max": actor.mana_component.mana_params.max_mana if actor != null else 0.0,
 		"frames": _frame,
+		"bottom_answer": _bottom_answer,
 	}
 	last_result = result
 	print("FULL_RUN_RESULT %s" % JSON.stringify(result))

@@ -684,7 +684,10 @@ func _assert_held_then_shown(label: String, open: Callable, close: Callable) -> 
 
 
 ## Asks `_player` the false bottom's question and lets its screen open on it.
+## Online, so the ask records `offline: false`: offline the ask's own card would
+## hold the screen first (RFC 0010 B4). Nothing loads after, so no request goes.
 func _ask_bottom(screen: BottomScreen) -> void:
+	_arena.floor_loader.configure(ORACLE_URL, WORLD, "")
 	_arena.run_bottom.on_floor_clear(RunBottom.BOTTOM_FLOOR, {"boss": {}})
 	screen.reconcile()
 	assert_bool(screen.is_open()).override_failure_message("the bottom screen").is_true()
