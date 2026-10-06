@@ -42,7 +42,7 @@ from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
-from isekai_oracle.models.run import Run, RunReason
+from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
@@ -2207,7 +2207,13 @@ class TestRunBinding:
         await self._hello(open_link, [actor], RUN_A)
         await self._hello(open_link, [actor], RUN_B)
 
-        assert (await _open_run(session_maker, RUN_A)).reason is RunReason.ABANDONED
+        old = await _open_run(session_maker, RUN_A)
+        assert (old.ended_at, old.reason) == (None, None)
+        async with session_maker() as fresh:
+            transitions = (await fresh.execute(select(RunTransition).where(RunTransition.run_id == RUN_A))).scalars()
+            assert [(row.prior_reason, row.new_reason, row.actor_match_basis) for row in transitions] == [
+                (None, "abandoned", "actor_intersection")
+            ]
         assert (await _open_run(session_maker, RUN_B)).ended_at is None
 
     async def test_a_hello_naming_no_run_binds_nothing(
@@ -2241,7 +2247,13 @@ class TestRunBinding:
 
         await self._hello(open_link, [actor], RUN_B)
 
-        assert (await _open_run(session_maker, RUN_A)).reason is RunReason.ABANDONED
+        old = await _open_run(session_maker, RUN_A)
+        assert (old.ended_at, old.reason) == (None, None)
+        async with session_maker() as fresh:
+            transitions = (await fresh.execute(select(RunTransition).where(RunTransition.run_id == RUN_A))).scalars()
+            assert [(row.prior_reason, row.new_reason, row.actor_match_basis) for row in transitions] == [
+                (None, "abandoned", "actor_intersection")
+            ]
 
     async def test_frames_on_a_bound_socket_fold_once_even_when_replayed_ahead_of_the_next_hello(
         self,
