@@ -55,9 +55,8 @@ const DISPOSITION_FRIENDLY := "friendly"
 @export
 var feedback_params: FeedbackParams = preload("res://resources/defaults/feedback_params.tres")
 ## What the downed panel's options cost and how often they land (D-DOWNED). Kept
-## on `Actor`, where the downed state itself lives; only a player is offered the
-## panel today, so only a `PlayerActor` reads it — every other downed body is
-## still swept to its death by `Arena.on_turn_consumed`.
+## on `Actor`, where the downed state itself lives; only a player is ever downed
+## (D-BRAVEST), so only a `PlayerActor` reads it.
 @export var downed_panel_params: DownedPanelParams = preload(
 	"res://resources/defaults/downed_panel_params.tres"
 )
@@ -102,11 +101,14 @@ var dialogue_affordance_open := false
 var last_hit_from_position := Vector2.ZERO
 var last_parry_at_ms := 0
 ## Who landed the killing blow, stamped by `take_damage` for the arena to report
-## up the link. Meaningful only once this body is down.
+## up the link. Meaningful only once this body is down or dead.
 var last_killer_id := ""
-## D-DOWNED: emptied HP downs a body rather than killing it. Only `is_downed`
-## replicates; who downed it and the `Arena.turn_index` it falls through after
-## are the authority's, like `last_killer_id` above.
+## D-DOWNED: emptied HP downs a player rather than killing it. Only ever set on
+## a `PlayerActor` (D-BRAVEST: every other body dies at the blow); the field
+## stays on `Actor` because the scene replication configs of all three body
+## scenes list it. Only `is_downed` replicates; who downed it and the
+## `Arena.turn_index` it was stamped with are the authority's, like
+## `last_killer_id` above.
 var is_downed := false
 var downed_by := ""
 var downed_at_turn := -1
@@ -306,8 +308,7 @@ func death_fade_ms() -> float:
 
 func _advance_death_fade(delta: float) -> void:
 	var span := death_fade_ms()
-	# A downed body has emptied its HP without dying; it fades once it falls through.
-	if hp > 0.0 or is_downed or span <= 0.0:
+	if hp > 0.0 or span <= 0.0:
 		death_fade_elapsed_ms = 0.0
 		modulate.a = 1.0
 		return
@@ -542,22 +543,28 @@ func perception_multiplier() -> float:
 ## `killer_id` is who landed the blow, carried through rather than looked up:
 ## only the resolving verb knows it, and the oracle needs it to write a
 ## replacement persona that names the death (C4).
+##
+## A player emptied of HP is downed (D-DOWNED). Every other body dies at the
+## blow, with no downed window (D-BRAVEST: hostiles have no downed state).
 func take_damage(amount: float, killer_id: String = "") -> void:
 	var was_alive := hp > 0.0
 	hp = maxf(0.0, hp - amount)
 	if was_alive and hp <= 0.0:
 		last_killer_id = killer_id
-		_on_downed(killer_id)
+		if self is PlayerActor:
+			_on_downed(killer_id)
+		else:
+			_on_death()
 
 
 ## The one edge, not the state: a body already at zero being hit again is not a
 ## second downing, which is why `take_damage` reads `was_alive` rather than
-## `hp <= 0` alone. The death itself comes later, out of the downed state
-## (D-DEATH), through `_on_death` below.
+## `hp <= 0` alone. Players only. The death itself comes later, out of the
+## downed state (D-DEATH), through `_on_death` below.
 func _on_downed(killer_id: String) -> void:
 	var arena := Arena.containing(self)
 	if arena != null:
-		arena.game_over.handle_downed(self, killer_id)
+		arena.game_over.handle_downed(self as PlayerActor, killer_id)
 
 
 ## Routed to the arena rather than left as a no-op extension point, because both
