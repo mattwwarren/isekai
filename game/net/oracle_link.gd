@@ -76,10 +76,24 @@ var _next_offer_seq := 0
 # body stays spawned across a reconnect, so this survives one.
 var _hosted_actors: Array[String] = []
 
+# The run this link's hellos name (D-RUN, RFC 0010 B1): `"<link epoch>:<seed>"`,
+# minted by `name_run`. Empty offline, and before the game has started a run.
+var _run_id := ""
+
 
 ## The real socket, wrapped so a test can swap it and put the default back.
 static func default_peer_factory() -> Callable:
 	return func() -> Variant: return WebSocketPeer.new()
+
+
+## The print line a hello emits, factored out for the same reason
+## `EventSink.death_log_line` is: a `print()` line's content is otherwise not
+## assertable. `none` stands in for a hello that names no run.
+static func hello_log_line(payload: Dictionary) -> String:
+	return (
+		"link_hello: run=%s actors=%d"
+		% [payload.get("run", "none"), (payload.get("actors", []) as Array).size()]
+	)
 
 
 ## The oracle's floor routes are HTTP; the link is the same origin over ws.
@@ -99,6 +113,7 @@ func _ready() -> void:
 	EventSink.panel_resolved_submitted.connect(_on_panel_resolved_submitted)
 	EventSink.meditate_submitted.connect(_on_meditate_submitted)
 	EventSink.returned_submitted.connect(_on_returned_submitted)
+	EventSink.run_ended_submitted.connect(_on_run_ended_submitted)
 
 
 ## Same argument order as `FloorLoader.configure`, and pointed at the same
@@ -142,6 +157,7 @@ func shutdown() -> void:
 	# world, while a dropped socket is one the replay is expected to answer over.
 	_offer_actors.clear()
 	_hosted_actors.clear()
+	_run_id = ""
 	_next_offer_seq = 0
 
 
@@ -217,7 +233,25 @@ func add_hosted_actor(actor_id: String) -> void:
 		return
 	_hosted_actors.append(actor_id)
 	if _greeted and _buffer != null:
-		_buffer.enqueue(ContractLinkChecks.TYPE_HELLO, _hello_payload())
+		_enqueue_hello()
+
+
+## Names the run this link is in, from its epoch and the run's seed (D-RUN, RFC
+## 0010 B1), and returns the id: empty with no link, which is the offline sandbox
+## and also a launch whose link is not configured yet. A changed id after the
+## socket has greeted goes out on a fresh hello, as a widened actor list does; the
+## same id again sends nothing. The epoch is stable across a dropped socket, so
+## every reconnect hello names the same run.
+func name_run(seed: int) -> String:
+	if _buffer == null:
+		_run_id = ""
+		return ""
+	var named := "%s:%d" % [_buffer.epoch(), seed]
+	var changed := named != _run_id
+	_run_id = named
+	if changed and _greeted:
+		_enqueue_hello()
+	return _run_id
 
 
 ## The inverse, called from `Arena.despawn_player` once a player has left. A list
@@ -367,15 +401,24 @@ func _greet_once() -> void:
 		return
 	_greeted = true
 	_backoff = BACKOFF_START_S
-	_buffer.enqueue(ContractLinkChecks.TYPE_HELLO, _hello_payload())
+	_enqueue_hello()
 
 
-## `actors` only when there is one: absent or empty asks for no resend, and the
-## contract treats them the same, so the narrower frame is the honest one.
+func _enqueue_hello() -> void:
+	var hello := _hello_payload()
+	print(hello_log_line(hello))
+	_buffer.enqueue(ContractLinkChecks.TYPE_HELLO, hello)
+
+
+## `actors` and `run` only when there is one: absent or empty asks for no resend
+## and names no run, and the contract treats absence as exactly that, so the
+## narrower frame is the honest one.
 func _hello_payload() -> Dictionary:
 	var hello: Dictionary = {"world": _world, "last_ack": _buffer.last_ack()}
 	if not _hosted_actors.is_empty():
 		hello["actors"] = _hosted_actors.duplicate()
+	if not _run_id.is_empty():
+		hello["run"] = _run_id
 	return hello
 
 
@@ -490,3 +533,11 @@ func _on_returned_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
 	_buffer.enqueue(ContractLinkChecks.TYPE_RETURNED, _with_epoch(payload))
+
+
+## Buffered like a death, for a death's reason (#335): the oracle closes a run at
+## most once, and the epoch makes a resend the identical frame (D-RUN, RFC 0010 B1).
+func _on_run_ended_submitted(payload: Dictionary) -> void:
+	if _buffer == null:
+		return
+	_buffer.enqueue(ContractLinkChecks.TYPE_RUN_ENDED, _with_epoch(payload))
