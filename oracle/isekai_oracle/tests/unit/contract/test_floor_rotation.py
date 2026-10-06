@@ -98,7 +98,9 @@ def test_a_rotation_zero_floor_dumps_without_rotation_or_name(name: str) -> None
 
 def test_an_explicit_rotation_zero_is_kept_on_the_dump() -> None:
     """Only ``None`` is dropped by the serializer; an explicit 0 is a legal document and survives."""
-    dumped = validate.round_trip("floor", doc_fixture("floor", "valid", "08_rotation_zero_explicit_name_at_limit.json"))
+    dumped = validate.round_trip(
+        "floor", doc_fixture("floor", "valid", "08_rotation_zero_explicit_name_at_limit.json")
+    )
 
     assert isinstance(dumped, dict)
     assert dumped["rotation"] == 0

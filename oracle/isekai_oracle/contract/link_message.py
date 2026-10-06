@@ -1,4 +1,4 @@
-"""The thirteen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
+"""The fourteen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
 
 One envelope shape, discriminated on ``type``, so a frame that does not name a
 known type is refused before anything reads its payload. ``seq`` is monotonic
@@ -25,6 +25,12 @@ restarted process's frame from being mistaken for a resend.
 ``returned`` is a run's other ending (D-RETURN, RFC 0008): a body that walked
 back up and ended its run alive. It is ``death`` without a ``killer``, and
 carries the same optional ``epoch``.
+
+``run_ended`` closes a run however it ends (RFC 0010 (proposed)): the run the
+game named on its ``hello``, ``death`` or ``returned``, the deepest floor any
+of its bodies reached, and the bodies it held. Its ``epoch`` is required, not
+optional as on ``death``: the game buffers the frame and resends the identical
+one. The oracle's own ``abandoned`` close never travels.
 
 ``offer_request``, ``offer`` and ``offer_choice`` are the level-up trio: the game
 asks, the oracle answers with what it invented, and the game names what the
@@ -57,6 +63,7 @@ Seq = Annotated[int, Field(ge=1)]
 
 
 MAX_HELLO_ACTORS = 8
+MAX_ACCOUNT_TEXT_LEN = 600
 
 
 class Taunt(ContractModel):
@@ -68,15 +75,29 @@ class Taunt(ContractModel):
     ``(seed, floor)``; ``text`` is the recorded line itself, bounded the way a
     persona's own text is.
 
-    The oracle has no run of its own, so fired state is tracked against the
-    actor rather than the run -- the taunt re-arms when the body's run ends by
-    ``death`` or ``returned``.
+    Fired state is tracked against the actor rather than the run -- the taunt
+    re-arms when the body's run ends by ``death`` or ``returned``. A run is
+    named on the wire by ``hello.run`` and closed by ``run_ended`` (RFC 0010
+    (proposed)); which record the taunt's fired state keys on is unchanged by
+    that.
     """
 
     actor: NonEmptyStr
     floor: Annotated[int, Field(ge=0)]
     boss_name: NonEmptyStr
     text: Annotated[str, Field(min_length=1, max_length=PERSONA_TEXT_MAX_LEN)]
+
+
+class Account(ContractModel):
+    """The account of the stair above, one paragraph (RFC 0010 (proposed)).
+
+    ``rotation`` is the turn of the wheel it was written at; 0 is the shipped
+    paragraph, written before any turn. ``text`` is the paragraph itself. It is
+    never a card and it gates nothing.
+    """
+
+    rotation: Annotated[int, Field(ge=0)]
+    text: Annotated[str, Field(min_length=1, max_length=MAX_ACCOUNT_TEXT_LEN)]
 
 
 class HelloPayload(ContractModel):
@@ -94,12 +115,30 @@ class HelloPayload(ContractModel):
     ``taunts`` carries the taunt fired for each actor this run (D-TAUNT). It
     collapses absent and empty into one value for ``actors``'s reason: both
     mean no taunt has fired.
+
+    ``run`` names the run the connecting game is in (RFC 0010 (proposed)), a
+    non-empty id the contract promises nothing more about; ``account`` is the
+    world's one paragraph, served to the game on hello. Unlike ``actors`` and
+    ``taunts``, neither collapses to a value: both are optional and never
+    null, and absent means a game from before the field, or an oracle that sent
+    none.
     """
 
     world: NonEmptyStr
     last_ack: Annotated[int, Field(ge=0)]
     actors: Annotated[list[NonEmptyStr], Field(max_length=MAX_HELLO_ACTORS)] = Field(default_factory=list)
     taunts: list[Taunt] = Field(default_factory=list)
+    run: NonEmptyStr | None = None
+    account: Account | None = None
+
+    @field_validator("run", "account", mode="before")
+    @classmethod
+    def _run_or_account_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "run and account must be omitted, not null: absent means none was sent"
+            raise ValueError(msg)
+        return value
 
 
 class AckPayload(ContractModel):
@@ -316,6 +355,30 @@ class ReturnedPayload(ContractModel):
             msg = "epoch must be omitted, not null: absent means a game from before #335"
             raise ValueError(msg)
         return value
+
+
+RunEndReason = Literal["death", "returned"]
+"""How a run ended on the wire. The oracle's own ``abandoned`` close never travels."""
+
+
+class RunEndedPayload(ContractModel):
+    """A run is over (RFC 0010 (proposed)).
+
+    ``run`` is the id the game named on its ``hello``. ``reason`` is ``death``
+    -- every body dead and none returned -- or ``returned``: a run must close
+    however it ends, so both travel, and only ``death`` turns the wheel.
+    ``deepest_floor`` is the deepest floor any of the run's bodies reached, and
+    ``actors`` names the bodies the run held, at most ``MAX_HELLO_ACTORS`` as on
+    ``hello``. ``epoch`` names the sending game process's own link epoch (#335)
+    and, unlike ``DeathPayload.epoch``, is required: the game buffers this frame
+    and resends the identical one.
+    """
+
+    run: NonEmptyStr
+    reason: RunEndReason
+    deepest_floor: Annotated[int, Field(ge=0)]
+    actors: Annotated[list[NonEmptyStr], Field(min_length=1, max_length=MAX_HELLO_ACTORS)]
+    epoch: NonEmptyStr
 
 
 class Vitals(ContractModel):
@@ -607,6 +670,12 @@ class ReturnedMessage(ContractModel):
     payload: ReturnedPayload
 
 
+class RunEndedMessage(ContractModel):
+    type: Literal["run_ended"]
+    seq: Seq
+    payload: RunEndedPayload
+
+
 LinkMessage = Annotated[
     HelloMessage
     | EventMessage
@@ -620,7 +689,8 @@ LinkMessage = Annotated[
     | OfferChoiceMessage
     | DownedMessage
     | PanelResolvedMessage
-    | ReturnedMessage,
+    | ReturnedMessage
+    | RunEndedMessage,
     Field(discriminator="type"),
 ]
 

@@ -140,9 +140,7 @@ def test_an_explicit_null_run_or_account_is_refused(field: str) -> None:
         HelloPayload.model_validate({**HELLO, field: None})
 
 
-@pytest.mark.parametrize(
-    "name", ["56_hello_run_null.json", "57_hello_account_null.json"], ids=["run", "account"]
-)
+@pytest.mark.parametrize("name", ["56_hello_run_null.json", "57_hello_account_null.json"], ids=["run", "account"])
 def test_a_null_run_or_account_fixture_is_refused_on_both_sides(name: str) -> None:
     check = validate.check_document("link_message", link_message_fixture("invalid", name))
 
@@ -153,8 +151,8 @@ def test_a_null_run_or_account_fixture_is_refused_on_both_sides(name: str) -> No
 
 
 def test_account_text_is_bounded_at_six_hundred_characters() -> None:
-    at_limit = {"rotation": 0, "text": "a" * MAX_ACCOUNT_TEXT_LEN}
-    over = {"rotation": 0, "text": "a" * (MAX_ACCOUNT_TEXT_LEN + 1)}
+    at_limit: dict[str, JsonValue] = {"rotation": 0, "text": "a" * MAX_ACCOUNT_TEXT_LEN}
+    over: dict[str, JsonValue] = {"rotation": 0, "text": "a" * (MAX_ACCOUNT_TEXT_LEN + 1)}
 
     assert Account.model_validate(at_limit).text == at_limit["text"]
     with pytest.raises(ValidationError, match="at most 600 characters"):
@@ -166,7 +164,9 @@ def test_account_text_is_bounded_at_six_hundred_characters() -> None:
 
 
 def test_the_too_long_account_fixture_is_refused_on_both_sides() -> None:
-    check = validate.check_document("link_message", link_message_fixture("invalid", "61_hello_account_text_too_long.json"))
+    check = validate.check_document(
+        "link_message", link_message_fixture("invalid", "61_hello_account_text_too_long.json")
+    )
 
     assert not check.schema_valid
     assert not check.pydantic_valid
@@ -209,7 +209,9 @@ def test_an_epoch_is_required_on_run_ended() -> None:
 
 
 def test_an_empty_string_actor_is_refused_on_both_sides() -> None:
-    check = validate.check_document("link_message", link_message_fixture("invalid", "74_run_ended_actor_empty_string.json"))
+    check = validate.check_document(
+        "link_message", link_message_fixture("invalid", "74_run_ended_actor_empty_string.json")
+    )
 
     assert not check.schema_valid, "the schema accepted an empty-string actor"
     assert not check.pydantic_valid, "the model accepted an empty-string actor"

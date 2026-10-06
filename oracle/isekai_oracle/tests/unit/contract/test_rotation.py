@@ -18,12 +18,13 @@ from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN
-from isekai_oracle.contract.rotation import ROSTER_SHIFT_LIMIT, AddStanding, Rotation, RosterMix
+from isekai_oracle.contract.rotation import ROSTER_SHIFT_LIMIT, AddStanding, RosterMix, Rotation
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 
 OPS = {"roster_mix", "add_standing"}
 SHIFT_DESCRIPTION = (
-    "Positive shifts the floor's roster toward hostile; negative toward standing. The unit is a fraction of the roster."
+    "Positive shifts the floor's roster toward hostile; negative toward standing. "
+    "The unit is a fraction of the roster."
 )
 REFUSED_OPS = (
     "(1) extra rooms",
@@ -63,7 +64,9 @@ def _with_first_move(**fields: JsonValue) -> dict[str, JsonValue]:
 
 def test_the_schema_ops_equal_the_model_ops() -> None:
     defs = validate.load_schema("rotation")["$defs"]
-    schema_ops = {definition["properties"]["op"]["const"] for definition in defs.values() if "properties" in definition}
+    schema_ops = {
+        definition["properties"]["op"]["const"] for definition in defs.values() if "properties" in definition
+    }
     model_ops = {get_args(model.model_fields["op"].annotation)[0] for model in (RosterMix, AddStanding)}
 
     assert schema_ops == model_ops == OPS
@@ -158,8 +161,8 @@ def test_an_integral_float_floor_is_where_the_validators_part() -> None:
 
 
 def test_a_lineage_is_bounded_the_way_a_personas_name_is() -> None:
-    at_limit = {"op": "add_standing", "floor": 4, "lineage": "L" * PERSONA_NAME_MAX_LEN}
-    over = {**at_limit, "lineage": "L" * (PERSONA_NAME_MAX_LEN + 1)}
+    at_limit: dict[str, JsonValue] = {"op": "add_standing", "floor": 4, "lineage": "L" * PERSONA_NAME_MAX_LEN}
+    over: dict[str, JsonValue] = {**at_limit, "lineage": "L" * (PERSONA_NAME_MAX_LEN + 1)}
 
     assert validate.check_document("rotation", {"moves": [at_limit]}).pydantic_valid
     assert validate.check_document("rotation", {"moves": [at_limit]}).schema_valid
