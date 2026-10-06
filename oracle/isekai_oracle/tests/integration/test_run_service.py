@@ -119,8 +119,8 @@ class TestBindRun:
 
         assert outcome.abandoned == (RUN_A,)
         old = await _row(session_maker, RUN_A)
-        assert old.ended_at is not None
-        assert old.reason is RunReason.ABANDONED
+        assert old.ended_at is None
+        assert old.reason is None
         assert (await _row(session_maker, RUN_B)).ended_at is None
         [abandoned] = _named(records, "link_run_abandoned")
         assert (logged_text(abandoned, "run"), logged_text(abandoned, "by_run")) == (RUN_A, RUN_B)
@@ -139,7 +139,8 @@ class TestBindRun:
         assert (bare.created, bare.abandoned) == (True, ())
         assert (joined.created, joined.joined) == (False, 1)
         assert replaced.abandoned == (RUN_A,)
-        assert (await _row(session_maker, RUN_A)).reason is RunReason.ABANDONED
+        old = await _row(session_maker, RUN_A)
+        assert (old.ended_at, old.reason) == (None, None)
 
     async def test_a_new_run_naming_no_bodies_abandons_nothing(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: Callable[[], str]
@@ -274,7 +275,7 @@ class TestCloseRun:
         assert row.ended_at is not None
         assert (row.reason, row.actors) == (RunReason.RETURNED, [player])
 
-    async def test_a_late_run_ended_confirms_a_provisional_abandonment(
+    async def test_a_late_run_ended_closes_a_provisional_abandonment_candidate(
         self,
         session: AsyncSession,
         session_maker: async_sessionmaker[AsyncSession],
@@ -300,8 +301,24 @@ class TestCloseRun:
         ).scalars()
         assert [(row.prior_reason, row.new_reason, row.actor_match_basis) for row in transitions] == [
             (None, "abandoned", "actor_intersection"),
-            ("abandoned", "death", None),
+            (None, "death", None),
         ]
+
+    async def test_a_trusted_close_does_not_reopen_an_abandoned_row(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        records: list[logging.LogRecord],
+    ) -> None:
+        await seed_run(session, RUN_A, ended_at=T0, reason=RunReason.ABANDONED)
+
+        outcome = await run_service.close_run(session, settings.world_id, run_ended_payload(RUN_A))
+
+        assert (outcome.closed, outcome.prior_reason) == (False, RunReason.ABANDONED)
+        row = await _row(session_maker, RUN_A)
+        assert (row.ended_at, row.reason) == (T0, RunReason.ABANDONED)
+        [ignored] = _named(records, "link_run_ended_ignored")
+        assert logged_text(ignored, "prior_reason") == "abandoned"
 
     async def test_the_closing_is_logged(self, session: AsyncSession, records: list[logging.LogRecord]) -> None:
         await run_service.close_run(session, settings.world_id, run_ended_payload(RUN_A, deepest_floor=6))

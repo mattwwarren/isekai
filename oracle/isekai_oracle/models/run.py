@@ -9,10 +9,10 @@ column rather than part of the key.
 ``actors`` are the bodies the run has been seen to hold -- unioned from every
 hello that names it while it is open, replaced by ``run_ended``'s own list at
 the close -- and are what a frame is routed to a run by. ``ended_at`` is set
-by a trusted close or provisionally by the oracle's own ``abandoned`` state
-when a newer run claims one of its bodies; a later trusted close can replace
-that provisional reason. An open run is ``ended_at IS NULL``, which the partial
-index serves.
+only by a trusted close. When a newer run claims one of its bodies, the
+oracle records an ``abandoned`` candidate in ``run_transition`` while leaving
+the run open to continue folding. An open run is ``ended_at IS NULL``, which
+the partial index serves.
 
 ``record`` is the run's memory (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md
 entry pending #538)), shaped and bounded by ``domain/run_record.py``. It never
@@ -90,7 +90,7 @@ class Run(SQLModel, table=True):
 
 
 class RunTransition(SQLModel, table=True):
-    """Append-only evidence for every oracle-side run state transition."""
+    """Append-only evidence for oracle-side transition candidates and closes."""
 
     __tablename__ = "run_transition"
 

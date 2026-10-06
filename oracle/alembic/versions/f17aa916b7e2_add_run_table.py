@@ -2,7 +2,7 @@
 
 RFC 0010 S2 (#527). The oracle's run (D-RUN, proposed; ARCHITECTURE.md entry
 pending #538): one row per run the game names on ``hello.run``, closed once by
-``run_ended`` or by the oracle's own ``abandoned``, and carrying the run's
+``run_ended`` and carrying the run's
 bounded record (D-MEMORY, proposed). ``run_id`` is the game's own id and the
 natural key, as ``skills.id`` is.
 

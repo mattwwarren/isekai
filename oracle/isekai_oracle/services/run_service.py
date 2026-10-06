@@ -11,17 +11,16 @@ call (``db/LOCK_ORDER.md``, rank 7). The rules, in one place:
 
 * a hello with no ``run`` binds nothing (the caller never gets here);
 * a hello naming a new run creates its row; if it names bodies, every other
-  open run in the world holding one of them is provisionally closed as
-  ``abandoned`` and can be confirmed by that run's trusted ``run_ended``;
+  open run in the world holding one of them gets an ``abandoned`` candidate
+  in the transition audit, but remains open until its trusted ``run_ended``;
 * a hello naming no bodies creates the row if it is new, abandons nothing and
   unions nothing;
 * a repeat hello naming an open run unions any new bodies in (R8), and creates
   and abandons nothing;
 * a hello naming a closed run changes nothing;
 * ``run_ended`` closes a run at most once, inserting it already closed if no
-  hello ever named it. A run provisionally closed as ``abandoned`` is confirmed
-  by its trusted ``run_ended``; every transition is retained in the append-only
-  ``run_transition`` audit table.
+  hello ever named it. Every transition candidate is retained in the
+  append-only ``run_transition`` audit table.
 
 **Folding** takes no host session at all (R9). Each of the three entry points
 -- ``fold_events`` from ``link_service.ingest_events``, ``fold_death`` from the
@@ -59,7 +58,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
 import sqlalchemy as sa
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
@@ -138,7 +137,7 @@ async def close_run(session: AsyncSession, world: str, payload: RunEndedPayload)
     """Close ``payload.run`` at most once, inserting it closed if no hello named it. Commits.
 
     One statement: an insert that, on conflict, updates only the requested
-    ``world`` and an open or provisionally abandoned row. Postgres re-evaluates
+    ``world`` and an open row. Postgres re-evaluates
     that predicate against the row it waited on, so two racing closers cannot
     both close, and no row comes back when a trusted close already settled the
     run. ``xmax = 0`` on the returned row tells an insert from an update.
@@ -165,9 +164,7 @@ async def close_run(session: AsyncSession, world: str, payload: RunEndedPayload)
             "deepest_floor": values.excluded.deepest_floor,
             "actors": values.excluded.actors,
         },
-        where=sa.and_(
-            col(Run.world) == world, sa.or_(col(Run.ended_at).is_(None), col(Run.reason) == RunReason.ABANDONED)
-        ),
+        where=sa.and_(col(Run.world) == world, col(Run.ended_at).is_(None)),
     ).returning(sa.literal_column("xmax = 0", type_=sa.Boolean).label("inserted"))
     closing = (await session.execute(statement)).first()
     if closing is None:
@@ -279,9 +276,11 @@ async def _join(session: AsyncSession, world: str, run_id: str, incoming: list[s
 
 
 async def _abandon_overlapping(session: AsyncSession, world: str, run_id: str, actors: list[str]) -> tuple[str, ...]:
-    """Provisionally close as ``abandoned`` every other open run in ``world`` holding one of ``actors``.
+    """Record an ``abandoned`` candidate for every overlapping open run.
 
-    Locked in ``run_id`` order, the rank's own internal sort (``db/LOCK_ORDER.md``).
+    The candidate is deliberately not written to ``Run``: a live run must keep
+    folding until its trusted ``run_ended`` arrives. Rows are locked in
+    ``run_id`` order, the rank's own internal sort (``db/LOCK_ORDER.md``).
     """
     result = await session.execute(
         select(col(Run.run_id), col(Run.actors))
@@ -304,16 +303,6 @@ async def _abandon_overlapping(session: AsyncSession, world: str, run_id: str, a
                     actor_match_basis="actor_intersection",
                 )
             )
-        await session.execute(
-            update(Run)
-            .where(
-                col(Run.world) == world,
-                col(Run.run_id).in_(abandoned),
-                col(Run.ended_at).is_(None),
-            )
-            .values(ended_at=sa.func.now(), reason=RunReason.ABANDONED)
-            .execution_options(synchronize_session=False)
-        )
     return abandoned
 
 
