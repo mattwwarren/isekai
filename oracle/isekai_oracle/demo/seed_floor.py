@@ -9,6 +9,11 @@ demo and a blank screen.
 Idempotent by construction: ``generate_floor`` returns the stored document when
 one exists rather than rerolling it, because the player may already be standing
 in those rooms.
+
+It builds the world's CURRENT rotation's floor (RFC 0010 D-WHEEL (proposed;
+ARCHITECTURE.md entry pending #538)), so after a turn it is also the recovery
+for a missing floor 0: a ``death`` close builds the new rotation's floor 0 itself
+and logs ``world_floor_zero_failed`` if it cannot, and re-running this is the fix.
 """
 
 from __future__ import annotations
@@ -76,9 +81,15 @@ async def make_hostiles_durable(world: str, floor: int, hp_max: int) -> int:
     """
     target_world = fixture_world(world)
     async with db_session.async_session_maker() as session:
+        # Rotation 0: the fixture world is never turned, and pinning it keeps this
+        # one row even if it ever were.
         result = await session.execute(
             select(FloorRecord)
-            .where(col(FloorRecord.world) == target_world, col(FloorRecord.floor) == floor)
+            .where(
+                col(FloorRecord.world) == target_world,
+                col(FloorRecord.rotation) == 0,
+                col(FloorRecord.floor) == floor,
+            )
             .with_for_update()
         )
         record = result.scalar_one_or_none()

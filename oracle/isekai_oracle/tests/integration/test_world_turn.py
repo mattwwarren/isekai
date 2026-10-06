@@ -25,6 +25,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.config import settings
+from isekai_oracle.domain import run_record
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
 from isekai_oracle.models.floor import FloorRecord
@@ -358,10 +359,9 @@ class TestNothingButTheFloorRouteWaits:
 
         row = await run_row(session_maker, "run:folding")
         assert row is not None
-        floors = row.record["floors"]
-        assert isinstance(floors, dict)
-        assert floors[str(FLOOR)]["killed"][victim.id]["name"] == victim.name
-        assert row.record["bravest"][BRAVEST_EVENT_ID]["name"] == "Hesk"
+        record = run_record.load(row.record)
+        assert record["floors"][str(FLOOR)]["killed"][victim.id]["name"] == victim.name
+        assert record["bravest"][BRAVEST_EVENT_ID]["name"] == "Hesk"
 
     async def test_a_taunt_job_and_the_teaching_bravest_read_serve_without_waiting(
         self,

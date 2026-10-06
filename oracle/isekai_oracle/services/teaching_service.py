@@ -29,7 +29,7 @@ from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
-from isekai_oracle.floors import curves
+from isekai_oracle.floors import curves, personas
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import Teaching
@@ -73,7 +73,11 @@ async def maybe_enqueue_teaching(session: AsyncSession, event: Event) -> UUID | 
     if teacher_persona_id is None:  # pragma: no cover - detect_taught_break already required one
         return None
 
-    document = await floor_service.read_floor(session, settings.world_id, event.ctx.floor)
+    # Resolved by persona id, whose rotation names the document the teacher stands on
+    # (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538)); never a wait.
+    document = await floor_service.read_floor(
+        session, settings.world_id, event.ctx.floor, rotation=personas.persona_rotation(teacher_persona_id)
+    )
     teacher = None if document is None else document.persona(teacher_persona_id)
     job_id = await invention_service.enqueue_taught(
         session,

@@ -75,11 +75,13 @@ from isekai_oracle.tests.integration.conftest import (
     _seed_vitals,
     _taught_jobs,
     _vital,
+    floor_row,
     floor_with_bravest,
     persona_response,
     run_ended_payload,
     run_row,
     seed_run,
+    world_record_row,
 )
 from isekai_oracle.tests.integration.test_taunt_service import LINE as TAUNT_LINE
 from isekai_oracle.tests.integration.test_taunt_service import TAUNT_FLOOR
@@ -2356,6 +2358,40 @@ class TestRunBinding:
             "link_run_ended",
             "link_run_ended_ignored",
         ]
+
+    async def test_a_death_run_ended_is_acked_after_the_new_rotations_floor_zero_exists(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession], actor: str
+    ) -> None:
+        """R12: floor 0 is built inline before the ack, so the next run's ``GET floors/0`` finds it.
+
+        RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538).
+        """
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert (await socket.receive_json())["type"] == "hello"
+            await socket.send(_run_ended_frame(2, RUN_A, actors=[actor]))
+            ack = await socket.receive_json()
+            async with session_maker() as fresh:
+                at_ack = await floor_row(fresh, settings.world_id, 0, 1)
+
+        assert ack == {"type": "ack", "seq": ack["seq"], "payload": {"seq": 2}}
+        assert at_ack is not None
+        assert at_ack.document["rotation"] == 1
+
+    async def test_a_returned_run_ended_builds_no_floor_zero(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession], actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert (await socket.receive_json())["type"] == "hello"
+            await socket.send(_run_ended_frame(2, RUN_A, reason="returned", actors=[actor]))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        async with session_maker() as fresh:
+            assert await floor_row(fresh, settings.world_id, 0, 1) is None
+        assert await world_record_row(session_maker, settings.world_id) is None
 
     async def test_a_run_ended_before_its_hello_closes_the_run(
         self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession], actor: str

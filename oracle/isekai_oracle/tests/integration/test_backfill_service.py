@@ -11,17 +11,19 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Callable, Iterator
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.core.config import settings
+from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors.service import generate_floor, read_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.messages import prompt_messages
@@ -32,7 +34,15 @@ from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.services import backfill_service, link_service
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, model_calls_for
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import FLOOR, KILLER, T_MS, death, persona_response
+from isekai_oracle.tests.integration.conftest import (
+    FLOOR,
+    KILLER,
+    T_MS,
+    _stored_document,
+    death,
+    persona_response,
+    turn_and_commit,
+)
 
 WORLD = "backfill-world"
 
@@ -372,6 +382,101 @@ class TestRedrive:
         assert await backfill_service.redrive_unfinished(session) == 0
 
 
+class TestBackfillAcrossATurn:
+    """A backfill completes against the rotation its dead persona's id names (AC6, AC7).
+
+    RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538). The job
+    carries no rotation: it reads it off the dead persona's id, resolves that
+    rotation's document, and mints the replacement in the document's own
+    rotation from that rotation's seed.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_job_queued_before_a_turn_completes_against_rotation_zero(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        serve_persona: Callable[..., StubClient],
+    ) -> None:
+        """AC7: the wiping run's last deaths still land on the floor they were queued for."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document0 = await _floor_with_personas(session, world)
+        dead = document0.personas[0]
+        job_id = await _queued_job(session, world, dead.id)
+        await turn_and_commit(session_maker, world)
+        document1 = await _floor_with_personas(session, world)
+        stub = serve_persona(backfill_service, persona_response(f"{dead.name} fell before the wheel turned."))
+
+        await backfill_service.run_backfill_job(job_id, stub)
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        assert job.new_persona_id is not None
+        assert re.fullmatch(rf"persona:{FLOOR}:\d+", job.new_persona_id)
+        rotation_zero = await read_floor(session, world, FLOOR, rotation=0)
+        assert rotation_zero is not None
+        retired = _persona(rotation_zero, dead.id)
+        assert retired is not None
+        assert retired.retired
+        assert _persona(rotation_zero, job.new_persona_id) is not None
+        assert document1.rotation == 1
+        assert await _stored_document(session, world, FLOOR, rotation=1) == document1.model_dump(mode="json")
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_one_backfill_mints_an_r1_id_from_its_documents_seed(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        serve_persona: Callable[..., StubClient],
+    ) -> None:
+        """AC6: the replacement's keyed draws come from the document's own rotation, not the world's."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        await turn_and_commit(session_maker, world)
+        document1 = await _floor_with_personas(session, world)
+        dead = document1.personas[0]
+        job_id = await _queued_job(session, world, dead.id)
+        stub = serve_persona(backfill_service, persona_response(f"{dead.name} is gone; the lamps are mine now."))
+
+        await backfill_service.run_backfill_job(job_id, stub)
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        expected = persona_builder.backfill_persona(
+            persona_builder.MintContext(FLOOR, seed_for_world(world, 1), 1),
+            room=dead.room,
+            text=dead.text,
+            existing=document1.personas,
+        )
+        assert dead.id.startswith(f"persona:r1:{FLOOR}:")
+        assert job.new_persona_id == expected.id
+        assert expected.id.startswith(f"persona:r1:{FLOOR}:")
+        rotation_one = await read_floor(session, world, FLOOR, rotation=1)
+        assert rotation_one is not None
+        replacement = _persona(rotation_one, expected.id)
+        assert replacement is not None
+        assert (replacement.name, replacement.archetype, replacement.disposition) == (
+            expected.name,
+            expected.archetype,
+            expected.disposition,
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_one_death_queues_its_id_and_no_rotation(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        await turn_and_commit(session_maker, world)
+        await _floor_with_personas(session, world)
+        dead_id = f"persona:r1:{FLOOR}:0"
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead_id}"))
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.dead_persona_id == dead_id
+        assert "rotation" not in BackfillJob.model_fields
+
+
 class TestModelCallCapIsShared:
     """R3: a backfill call counts against the same in-flight cap an invention call does.
 
@@ -576,10 +681,12 @@ class TestRecordedCapture:
         assert "Oreni" in replacement.text
 
 
-async def _restage(session: AsyncSession, world: str, document: Floor) -> None:
+async def _restage(session: AsyncSession, world: str, document: Floor, rotation: int = 0) -> None:
     """Overwrite a generated floor with a pinned one, so a prompt hash is reproducible."""
     result = await session.execute(
-        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == FLOOR)
+        select(FloorRecord).where(
+            col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == FLOOR
+        )
     )
     record: FloorRecord = result.scalars().one()
     record.document = document.model_dump(mode="json")

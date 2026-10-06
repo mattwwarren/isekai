@@ -12,7 +12,7 @@ from http import HTTPStatus
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract.floor import Floor
@@ -22,6 +22,7 @@ from isekai_oracle.models.conversation_turn import ConversationTurn, Conversatio
 from isekai_oracle.models.model_call import ModelCall, ModelCallKind, ModelCallOutcome
 from isekai_oracle.services import conversation_service
 from isekai_oracle.tests.helpers.invention import StubClient
+from isekai_oracle.tests.integration.conftest import turn_and_commit
 
 pytestmark = pytest.mark.asyncio
 
@@ -115,6 +116,45 @@ async def test_a_conversation_persists_the_turn_and_model_call_and_recovers_hist
     assert len(calls) == 2
     assert all(call.kind is ModelCallKind.CONVERSATION for call in calls)
     assert all(call.outcome is ModelCallOutcome.OK for call in calls)
+
+
+def _asking(actor: str, persona_id: str, message: str) -> conversation_service.ConversationInput:
+    return conversation_service.ConversationInput(
+        world=settings.world_id, actor=actor, floor=FLOOR, persona_id=persona_id, message=message
+    )
+
+
+async def test_a_conversation_never_crosses_a_turn(
+    session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+) -> None:
+    """AC6: the rotation-one persona at the same floor and index reads no turn of rotation zero's.
+
+    RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538). History
+    is keyed on the persona id, and from rotation one the id carries its rotation.
+    """
+    actor = "player:wheel"
+    old = (await _floor_with_persona(session)).personas[0]
+    client = PromptCaptureClient("Before the wheel.", "After the wheel.", "Still here.")
+    await conversation_service.converse(session, _asking(actor, old.id, "Who are you?"), client)
+
+    await turn_and_commit(session_maker, settings.world_id)
+    new = (await _floor_with_persona(session)).personas[0]
+    after = await conversation_service.converse(session, _asking(actor, new.id, "Who are you now?"), client)
+    again = await conversation_service.converse(session, _asking(actor, old.id, "And you?"), client)
+
+    assert (old.id, new.id) == (f"persona:{FLOOR}:0", f"persona:r1:{FLOOR}:0")
+    assert after.persona_name == new.name
+    assert after.history == [
+        {"role": "player", "content": "Who are you now?"},
+        {"role": "npc", "content": "After the wheel."},
+    ]
+    assert again.persona_name == old.name
+    assert again.history == [
+        {"role": "player", "content": "Who are you?"},
+        {"role": "npc", "content": "Before the wheel."},
+        {"role": "player", "content": "And you?"},
+        {"role": "npc", "content": "Still here."},
+    ]
 
 
 async def test_the_conversation_route_returns_a_canonical_turn(
