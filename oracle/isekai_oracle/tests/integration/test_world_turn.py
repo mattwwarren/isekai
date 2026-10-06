@@ -162,6 +162,29 @@ class TestTheHookMustNotCommit:
         with pytest.raises(RuntimeError, match="must not commit"):
             await turn.turn_world(session, WORLD)
 
+    async def test_attempted_hook_commit_cannot_commit_a_close_or_turn(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        run = "run:hook-commit"
+        await seed_run(session, run, [KILLER])
+
+        async def committing(hook_session: AsyncSession, _outcome: turn.TurnOutcome) -> None:
+            await hook_session.commit()
+
+        monkeypatch.setattr(turn, "enqueue_turn_work", committing)
+
+        with pytest.raises(RuntimeError, match="must not commit"):
+            await run_service.close_run(session, settings.world_id, run_ended_payload(run))
+        await session.rollback()
+
+        row = await run_row(session_maker, run)
+        assert row is not None
+        assert row.ended_at is None
+        assert await world_record_row(session_maker, settings.world_id) is None
+
     async def test_a_hook_that_rolls_back_is_refused(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -403,8 +426,12 @@ class TestConcurrentTurns:
         async with session_maker() as first, session_maker() as second:
             fired = gate.event_for(await second.connection(), statement_contains="world_record")
 
-            async def slow_hook(hook_session: AsyncSession, _outcome: turn.TurnOutcome) -> None:
-                if hook_session is first:
+            first_hook = True
+
+            async def slow_hook(_hook_session: AsyncSession, _outcome: turn.TurnOutcome) -> None:
+                nonlocal first_hook
+                if first_hook:
+                    first_hook = False
                     await fired.wait()
 
             monkeypatch.setattr(turn, "enqueue_turn_work", slow_hook)

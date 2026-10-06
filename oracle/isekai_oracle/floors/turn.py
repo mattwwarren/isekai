@@ -13,9 +13,8 @@ lazily by the first turn or reset, never by a read or a generation.
 **The turning flag.** ``turn_world`` sets ``turning`` in the same UPDATE that
 raises the rotation and clears it after the A4 hook (``enqueue_turn_work``)
 returns, all in one transaction, so A1's own writers never let a reader see it
-set. The hook must not commit, roll back or begin, and the turn checks: it
-compares Postgres' ``txid_current()`` around the call and raises if the
-transaction changed. A flag found set in the database came from a write
+set. The hook cannot commit, roll back or begin because it receives a restricted
+statement-only view of the session. A flag found set in the database came from a write
 outside that transaction (A4, an operator); recovery is ``--reset`` or the next
 turn, never a resend.
 
@@ -57,17 +56,18 @@ import argparse
 import asyncio
 import logging
 from dataclasses import dataclass
+from typing import NoReturn
 
-import sqlalchemy as sa
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Executable
 from sqlmodel import col
 
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import configure_logging, get_logging_context
 from isekai_oracle.db import session as db_session
-from isekai_oracle.models.world_record import WorldRecord
+from isekai_oracle.models.world_record import WorldRecord, WorldTransition
 
 # Why: under ``python -m`` this module's ``__name__`` is ``"__main__"``, outside the
 # ``isekai_oracle`` logger hierarchy ``configure_logging`` sets a level on, so its INFO records would be dropped.
@@ -88,6 +88,7 @@ SLEEP = asyncio.sleep
 
 SOURCE_RUN_ENDED = "run_ended"
 SOURCE_COMMAND = "command"
+HOOK_TRANSACTION_ERROR = "enqueue_turn_work must not commit or roll back the session"
 
 DESCRIPTION = (
     "TESTING TOOL for disposable worlds. Raises a world's rotation by one without a run (the wheel a death "
@@ -116,6 +117,27 @@ class RotationPeek:
 
     rotation: int
     turning: bool
+
+
+class TurnWorkSession:
+    """Statement-only view of the turn transaction offered to the A4 hook."""
+
+    __slots__ = ("_session",)
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def execute(self, statement: Executable) -> object:
+        """Execute a statement without exposing transaction lifecycle methods."""
+        return await self._session.execute(statement)
+
+    async def commit(self) -> NoReturn:
+        """Reject a hook attempt before it can commit the host transaction."""
+        raise RuntimeError(HOOK_TRANSACTION_ERROR)
+
+    async def rollback(self) -> NoReturn:
+        """Reject a hook attempt before it can roll back the host transaction."""
+        raise RuntimeError(HOOK_TRANSACTION_ERROR)
 
 
 async def peek_rotation(session: AsyncSession, world: str) -> RotationPeek:
@@ -184,23 +206,18 @@ async def serving_rotation(session: AsyncSession, world: str) -> int:
     return served
 
 
-async def enqueue_turn_work(_session: AsyncSession, _outcome: TurnOutcome) -> None:
+async def enqueue_turn_work(_session: TurnWorkSession, _outcome: TurnOutcome) -> None:
     """Where A4 (#532) plugs the turn's own work in. A no-op in A1.
 
     Called by ``turn_world`` inside the close's single transaction, holding
     ``run`` (rank 7) and ``world_record`` (rank 8) of ``db/LOCK_ORDER.md``. A
-    hook may execute statements on the session it is handed and nothing else:
-    it must not commit, roll back or begin (``turn_world`` raises if the
-    transaction changed), and it takes no lock on a ranked table -- every other
-    rank is lower, and taking one now would invert the order. A hook that
+    hook may execute statements on the view it is handed and nothing else:
+    transaction lifecycle methods are deliberately unavailable, and it takes no
+    lock on a ranked table -- every other rank is lower, and taking one now
+    would invert the order. A hook that
     raises rolls back the close, the transition, the rotation raise and the
     flag together, so the game's resend retries the whole close.
     """
-
-
-async def _txid(session: AsyncSession) -> int:
-    """The current Postgres transaction id; a commit or rollback in between makes the next read differ."""
-    return int((await session.execute(select(sa.func.txid_current()))).scalar_one())
 
 
 async def _ensure_row(session: AsyncSession, world: str) -> None:
@@ -208,7 +225,14 @@ async def _ensure_row(session: AsyncSession, world: str) -> None:
     await session.execute(pg_insert(WorldRecord).values(world=world).on_conflict_do_nothing(index_elements=["world"]))
 
 
-async def turn_world(session: AsyncSession, world: str) -> TurnOutcome:
+async def turn_world(
+    session: AsyncSession,
+    world: str,
+    *,
+    source: str = SOURCE_COMMAND,
+    run: str | None = None,
+    operator: str | None = None,
+) -> TurnOutcome:
     """Raise ``world``'s rotation by one in the caller's transaction. Does not commit.
 
     The UPDATE is the row lock and the atomic raise in one statement, so two
@@ -226,11 +250,7 @@ async def turn_world(session: AsyncSession, world: str) -> TurnOutcome:
     rotation = int(raised.scalar_one())
     outcome = TurnOutcome(world=world, previous=rotation - 1, rotation=rotation)
 
-    before = await _txid(session)
-    await enqueue_turn_work(session, outcome)
-    if await _txid(session) != before:
-        message = "enqueue_turn_work must not commit or roll back the session"
-        raise RuntimeError(message)
+    await enqueue_turn_work(TurnWorkSession(session), outcome)
 
     await session.execute(
         update(WorldRecord)
@@ -238,10 +258,27 @@ async def turn_world(session: AsyncSession, world: str) -> TurnOutcome:
         .values(turning=False)
         .execution_options(synchronize_session=False)
     )
+    session.add(
+        WorldTransition(
+            world=world,
+            previous_rotation=outcome.previous,
+            rotation=outcome.rotation,
+            source=source,
+            run_id=run,
+            operator=operator,
+            reset_reason=None,
+        )
+    )
     return outcome
 
 
-async def reset_world(session: AsyncSession, world: str) -> int:
+async def reset_world(
+    session: AsyncSession,
+    world: str,
+    *,
+    operator: str | None = None,
+    reset_reason: str = SOURCE_COMMAND,
+) -> int:
     """Return ``world`` to rotation 0, clearing the flag and the account. Keeps every floor row. Does not commit.
 
     Returns the rotation it left. Takes the same rank-8 row lock a turn does,
@@ -257,6 +294,17 @@ async def reset_world(session: AsyncSession, world: str) -> int:
         .where(col(WorldRecord.world) == world)
         .values(rotation=0, turning=False, account=None)
         .execution_options(synchronize_session=False)
+    )
+    session.add(
+        WorldTransition(
+            world=world,
+            previous_rotation=left,
+            rotation=0,
+            source=SOURCE_COMMAND,
+            run_id=None,
+            operator=operator,
+            reset_reason=reset_reason,
+        )
     )
     return left
 
@@ -315,12 +363,13 @@ async def _run(args: argparse.Namespace) -> list[str]:
     world: str = args.world
     try:
         async with db_session.async_session_maker() as session:
+            operator = get_logging_context()["user_id"]
             if args.reset:
-                previous = await reset_world(session, world)
+                previous = await reset_world(session, world, operator=operator)
                 await session.commit()
                 log_reset(world, previous)
                 return [reset_line(world, previous)]
-            outcome = await turn_world(session, world)
+            outcome = await turn_world(session, world, source=SOURCE_COMMAND, operator=operator)
             await session.commit()
             log_turned(outcome, source=SOURCE_COMMAND)
             return list(turned_lines(outcome))

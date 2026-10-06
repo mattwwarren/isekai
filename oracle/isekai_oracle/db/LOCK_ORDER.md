@@ -137,9 +137,8 @@ session of its own holding neither rank.
 The turn's A4 hook, `floors.turn.enqueue_turn_work`, runs inside that
 transaction while it holds ranks 7 and 8, so it takes no lock on a ranked
 table: every other rank is lower, and taking one there would invert the order
-this page exists to enforce. It must not commit, roll back or begin either;
-`turn_world` compares `txid_current()` around the call and raises if the
-transaction changed.
+this page exists to enforce. It receives a statement-only session view, so it
+cannot commit, roll back or begin the host transaction.
 
 The hot path pays for this: every player event batch now adds a `SELECT` of
 the world's open runs, a `SELECT ... FOR UPDATE` on one `run` row and a commit,

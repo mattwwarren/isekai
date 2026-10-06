@@ -28,7 +28,7 @@ from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.models.user import User
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit
-from isekai_oracle.models.world_record import WorldRecord
+from isekai_oracle.models.world_record import FloorRecordRotationDowngradeArchive, WorldRecord, WorldTransition
 
 __all__ = [
     "ActivityLog",
@@ -40,6 +40,7 @@ __all__ = [
     "ConversationTurn",
     "Document",
     "FloorRecord",
+    "FloorRecordRotationDowngradeArchive",
     "GrantedSkill",
     "IngestedEvent",
     "InventionJob",
@@ -58,4 +59,5 @@ __all__ = [
     "VerbProficiency",
     "VitalCredit",
     "WorldRecord",
+    "WorldTransition",
 ]
