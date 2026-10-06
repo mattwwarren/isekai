@@ -465,8 +465,8 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
         "floor": message.payload.floor,
         "killer": message.payload.killer,
     }
-    if message.payload.kept_skill is not None:
-        fields["kept_skill"] = message.payload.kept_skill
+    if message.payload.kept_skills:
+        fields["kept_skills"] = list(message.payload.kept_skills)
     LOGGER.info("link_death_reported", extra={**get_logging_context(), "world": world, **fields})
     await connection.send("ack", {"seq": connection.inbound_watermark})
 

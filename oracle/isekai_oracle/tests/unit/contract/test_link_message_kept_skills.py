@@ -177,7 +177,9 @@ def test_the_schema_death_description_states_the_keys_meaning() -> None:
     assert "`kept_skills` names the skills the dying body keeps into its next run" in description
     assert "Order is significant" in description
     assert "honors only the first id" in description
-    assert "`bought_slot` is true when the body is paying to keep one more skill than the slots it holds" in description
+    assert (
+        "`bought_slot` is true when the body is paying to keep one more skill than the slots it holds" in description
+    )
     assert "refused as an unknown key" in description
     assert "the one skill the dying body keeps" not in description
 
