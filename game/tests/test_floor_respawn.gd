@@ -162,7 +162,6 @@ func test_a_respawned_floor_leaves_dead_persona_npcs_untouched() -> void:
 	var npc := _arena.actor_for_id(NPC_ID)
 	assert_object(npc).is_not_null()
 	npc.take_damage(npc.hp_max * 2.0, "player:returning")
-	TestSupport.fall_through_downed(_arena)
 	_arena.actors.remove_child(npc)
 	# Freed outright rather than queued, the same reason `test_death_and_refresh.gd`
 	# gives: a pending `queue_free` is still pending when the orphan check runs.
@@ -284,7 +283,6 @@ func _kill(actor_id: String) -> void:
 	var actor := _arena.actor_for_id(actor_id)
 	assert_object(actor).override_failure_message("no body with id %s" % actor_id).is_not_null()
 	actor.take_damage(actor.hp_max * 2.0, "player:returning")
-	TestSupport.fall_through_downed(_arena)
 	assert_bool(_arena.floor_state.is_spawn_dead(0, actor_id)).is_true()
 
 

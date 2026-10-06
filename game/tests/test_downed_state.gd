@@ -1,13 +1,13 @@
 extends GdUnitTestSuite
 
-# D-DOWNED as B1 builds it (#257): HP reaching zero downs a body instead of
-# killing it, and the death that follows is the untouched D-DEATH path, fired
-# one turn-consuming decision later. The arena's own `turn_index` is the clock:
-# a verb in `TurnBasedCombat.TURN_ACTIONS`, a committed board step, or one
-# `PlayerActor.TURN_MOVE_STEP_PX` of out-of-combat walking advances it, and
-# every non-player body downed before the latest advance falls through. A
-# downed player is never swept: it answers from the downed panel (B2, #258),
-# which `test_downed_panel.gd` covers option by option.
+# D-DOWNED as B1 builds it (#257), narrowed by D-BRAVEST (#486): HP reaching
+# zero downs a *player* instead of killing it, and that player answers from the
+# downed panel (B2, #258), which `test_downed_panel.gd` covers option by option.
+# Every other body has no downed state: a hostile or NPC emptied of HP dies at
+# the blow, down the untouched D-DEATH path, in the same frame. The arena's own
+# `turn_index` still counts decisions — a verb in `TurnBasedCombat.TURN_ACTIONS`,
+# a committed board step, or one `PlayerActor.TURN_MOVE_STEP_PX` of
+# out-of-combat walking advances it — but no death waits on it any more.
 
 ## Far past any fixture's `hp_max`, so a single call is always the emptying blow.
 const _KILLING_BLOW := 999.0
@@ -55,51 +55,50 @@ func after_test() -> void:
 
 
 ## The issue's own worked scenario, in the one shape that can hide a bug: the
-## downed hostile is the player's only opponent in reach, so combat ends with
-## the very blow that downed it. That blow still spends the turn — the decision
-## is judged by the state it was taken in — and the body falls through on the
-## next turn-consuming decision, never on the one that downed it. With no
-## opponent left, that next decision is a board's worth of walking.
-func test_a_hostile_downed_at_decision_n_falls_through_after_n_plus_one() -> void:
+## hostile is the player's only opponent in reach, so combat ends with the very
+## blow that kills it. That blow still spends the turn — the decision is judged
+## by the state it was taken in — and the hostile is dead at the blow itself
+## (D-BRAVEST: hostiles have no downed state), with its defeat already credited.
+## A board's worth of walking afterwards changes nothing.
+func test_a_hostile_killed_at_the_blow_dies_at_once() -> void:
 	_arena.turn_controller.enabled = true
 	var enemy := _add_enemy("enemy:only", _IN_STRIKE_REACH)
 	enemy.hp = 1.0
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_true()
 	var before := _arena.turn_index
+	var defeat_key := "%d:%s" % [_arena.floor_index, enemy.actor_id]
 
 	_player.verb_controller.resolve("strike", {"target": enemy})
 
 	(
 		assert_bool(enemy.is_downed)
-		. override_failure_message("the emptying strike did not down the hostile")
+		. override_failure_message("the emptying strike downed a hostile")
+		. is_false()
+	)
+	(
+		assert_bool(_is_dying(enemy))
+		. override_failure_message("the hostile did not die at the blow")
 		. is_true()
 	)
 	(
 		assert_int(_arena.turn_index)
-		. override_failure_message("the blow that downed the last hostile did not spend the turn")
+		. override_failure_message("the blow that killed the last hostile did not spend the turn")
 		. is_equal(before + 1)
 	)
-	(
-		assert_bool(_is_dying(enemy))
-		. override_failure_message("the hostile fell through on the decision that downed it")
-		. is_false()
-	)
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
+	(
+		assert_bool(_arena.run_state.defeated_actor_ids.has(defeat_key))
+		. override_failure_message("the kill was not credited in the frame of the blow")
+		. is_true()
+	)
+	assert_bool(_arena.floor_state.is_spawn_dead(_arena.floor_index, enemy.actor_id)).is_true()
 
-	_walk(_player, PlayerActor.TURN_MOVE_STEP_PX - _WALK_STRIDE_PX)
-	assert_bool(enemy.is_downed).is_true()
-
-	_walk(_player, _WALK_STRIDE_PX)
+	_walk(_player, PlayerActor.TURN_MOVE_STEP_PX)
 
 	assert_int(_arena.turn_index).is_equal(before + 2)
 	assert_bool(enemy.is_downed).is_false()
-	(
-		assert_bool(_is_dying(enemy))
-		. override_failure_message(
-			"the decision after the downing did not fall the hostile through"
-		)
-		. is_true()
-	)
+	assert_bool(_is_dying(enemy)).is_true()
+	assert_int(_arena.game_over._dying_non_players.count(enemy)).is_equal(1)
 
 
 ## `crouch` and `sneak` are free, cooldown-less stances outside `TURN_ACTIONS`;
@@ -141,8 +140,8 @@ func test_block_spam_advances_turn_index_outside_and_inside_combat() -> void:
 	)
 
 
-## The sweep is for non-player bodies. A downed player waits on their own press,
-## however many decisions somebody else takes.
+## No decision falls a downed player through. A downed player waits on their own
+## press, however many decisions somebody else takes.
 func test_player_a_never_falls_through_a_downed_player_b() -> void:
 	var other: PlayerActor = auto_free(TestSupport.make_player("player:b"))
 	other.owner_peer_id = 2
@@ -228,17 +227,17 @@ func test_a_duplicate_downed_request_is_a_no_op() -> void:
 	)
 
 
-## A hostile downed while a board step resolves and one downed while a verb
-## resolves are stamped the same way and fall through after exactly one more
-## decision of either kind. Two hostiles keep the fight open so both paths stay
-## on the battle clock.
-func test_a_board_step_downing_and_a_verb_downing_behave_identically() -> void:
+## A hostile killed while a board step resolves and one killed while a verb
+## resolves die the same way: at the blow, inside their own decision, and
+## neither was ever downed. Three hostiles keep the fight open so both paths
+## stay on the battle clock.
+func test_a_board_step_kill_and_a_verb_kill_both_die_at_the_blow() -> void:
 	_arena.turn_controller.enabled = true
 	var by_step := _add_enemy("enemy:step", _IN_OBSERVE_REACH)
 	var by_verb := _add_enemy("enemy:verb", Vector2(0.0, 120.0))
 	var keeper := _add_enemy("enemy:keeper", Vector2(-120.0, 0.0))
 
-	_down_during(
+	_kill_during(
 		by_step,
 		func() -> void:
 			(
@@ -247,63 +246,52 @@ func test_a_board_step_downing_and_a_verb_downing_behave_identically() -> void:
 			)
 	)
 	(
-		assert_bool(by_step.is_downed and not _is_dying(by_step))
-		. override_failure_message("the step-downed hostile fell on its own decision")
+		assert_bool(_is_dying(by_step))
+		. override_failure_message("the step-killed hostile did not die inside its own decision")
 		. is_true()
 	)
-	_down_during(
+	assert_bool(by_step.is_downed).is_false()
+	_kill_during(
 		by_verb, func() -> void: _player.verb_controller.resolve("observe", {"target": keeper})
 	)
 
-	assert_bool(by_verb.is_downed).is_true()
-	assert_int(by_step.downed_at_turn).is_equal(by_verb.downed_at_turn - 1)
-	(
-		assert_bool(_is_dying(by_step))
-		. override_failure_message("the step-downed hostile skipped its one decision")
-		. is_true()
-	)
 	(
 		assert_bool(_is_dying(by_verb))
-		. override_failure_message("the verb-downed hostile fell on its own decision")
-		. is_false()
-	)
-
-	assert_bool(_arena.turn_controller.request_player_move_step(_player, Vector2.DOWN)).is_true()
-
-	(
-		assert_bool(_is_dying(by_verb))
-		. override_failure_message("a board step did not count as the verb-downed hostile's turn")
+		. override_failure_message("the verb-killed hostile did not die inside its own decision")
 		. is_true()
 	)
+	assert_bool(by_verb.is_downed).is_false()
+	assert_bool(_is_dying(keeper)).is_false()
 
 
-## Outside a fight the clock is distance: one `TURN_MOVE_STEP_PX` walked after the
-## decision that downed a hostile is the next decision, and anything short of it
-## is not.
-func test_out_of_combat_movement_falls_through_a_downed_hostile_after_one_step() -> void:
+## Outside a fight the clock is distance, but a kill never waits on it: the
+## hostile is dead before any walking, and a stride or a full step of it after
+## the blow changes nothing.
+func test_a_hostile_killed_out_of_combat_is_dead_before_any_walking() -> void:
 	var enemy := _add_enemy("enemy:walked-off", _IN_STRIKE_REACH)
 	enemy.hp = 1.0
 	_player.verb_controller.resolve("strike", {"target": enemy})
-	assert_bool(enemy.is_downed).is_true()
 
-	_walk(_player, PlayerActor.TURN_MOVE_STEP_PX - _WALK_STRIDE_PX)
-
+	assert_bool(enemy.is_downed).is_false()
 	(
-		assert_bool(enemy.is_downed)
-		. override_failure_message("less than one step of walking fell the hostile through")
+		assert_bool(_is_dying(enemy))
+		. override_failure_message("an out-of-combat kill waited on walking to die")
 		. is_true()
 	)
 
 	_walk(_player, _WALK_STRIDE_PX)
+	_walk(_player, PlayerActor.TURN_MOVE_STEP_PX)
 
 	assert_bool(enemy.is_downed).is_false()
 	assert_bool(_is_dying(enemy)).is_true()
+	assert_int(_arena.game_over._dying_non_players.count(enemy)).is_equal(1)
 
 
-## The two frames a persona body now reports, in order: `downed` on the emptying
-## blow and the ordinary `death` a decision later, whose `killer` is the downed
-## frame's `downed_by`.
-func test_downed_and_death_link_frames_round_trip() -> void:
+## A persona body reports exactly one frame when it falls: the ordinary `death`,
+## at the blow, with no decision in between and no `downed` frame before it. A
+## non-player is never counted on the downing ledger either (D-RATCHET counts
+## players only).
+func test_a_persona_npc_killed_reports_one_death_frame_at_the_blow_and_no_downed_frame() -> void:
 	var npc: NPCSquare = auto_free(
 		TestSupport.add_npc_to_arena(
 			_arena,
@@ -315,52 +303,63 @@ func test_downed_and_death_link_frames_round_trip() -> void:
 
 	npc.take_damage(_KILLING_BLOW, "player:test")
 
-	assert_int(_downed.size()).is_equal(1)
-	assert_array(_deaths).is_empty()
-	var downed: Dictionary = _downed[0]
-	assert_str(str(downed["downed_by"])).is_equal("player:test")
-	assert_float(float(downed["hp_max"])).is_equal_approx(npc.hp_max, 0.001)
-	assert_array(ContractLoader.validate("downed", downed)).is_empty()
-	var downed_frame := {"type": "downed", "seq": 1, "payload": downed}
-	assert_array(ContractLoader.validate("link_message", downed_frame)).is_empty()
-
-	TestSupport.resolve_turn_consuming_decisions(_arena, npc, 2)
-
-	assert_int(_deaths.size()).is_equal(1)
+	(
+		assert_array(_downed)
+		. override_failure_message("a persona NPC reported a downed frame")
+		. is_empty()
+	)
+	(
+		assert_int(_deaths.size())
+		. override_failure_message("the persona NPC's death did not leave at the blow")
+		. is_equal(1)
+	)
 	var death: Dictionary = _deaths[0]
-	assert_str(str(death["killer"])).is_equal(str(downed["downed_by"]))
-	assert_str(str(death["actor"])).is_equal(str(downed["actor"]))
-	var death_frame := {"type": "death", "seq": 2, "payload": death}
+	assert_str(str(death["killer"])).is_equal("player:test")
+	assert_str(str(death["actor"])).is_equal(npc.actor_id)
+	assert_array(ContractLoader.validate(ContractLinkChecks.TYPE_DEATH, death)).is_empty()
+	var death_frame := {"type": ContractLinkChecks.TYPE_DEATH, "seq": 1, "payload": death}
 	assert_array(ContractLoader.validate("link_message", death_frame)).is_empty()
+	assert_int(_arena.run_state.downing_count(npc.actor_id)).is_equal(0)
+	assert_bool(_arena.run_state.downing_counts.is_empty()).is_true()
 
 
-## `should_pause_enemy()` stops pausing a hostile the moment its hp is gone, so
-## the downed body's own `tick()` is what has to hold it: no step, no tell, no
-## blow, for as long as it lies there.
-func test_a_downed_hostile_does_not_move_telegraph_or_attack() -> void:
+## `should_pause_enemy()` stops pausing a hostile the moment its hp is gone, and
+## `_maybe_intimidate_on_first_aggro` has no hp guard of its own, so the dead
+## body's own `tick()` is what has to hold it for the fade: no step, no tell, no
+## blow, and no first-aggro intimidate — the player stands inside intimidate
+## range and the body has not yet intimidated anyone.
+func test_a_dead_hostile_is_inert_for_the_fade() -> void:
 	var enemy := _add_enemy("enemy:mid-swing", _IN_STRIKE_REACH)
 	enemy.begin_telegraph(0, _player)
-	var progress_at_downing := enemy.telegraph_progress()
-	var state_at_downing := enemy.state
+	var progress_at_death := enemy.telegraph_progress()
+	var state_at_death := enemy.state
+	assert_bool(enemy._has_intimidated).is_false()
 	enemy.take_damage(_KILLING_BLOW, "player:test")
-	var position_at_downing := enemy.global_position
+	var position_at_death := enemy.global_position
 	var player_hp := _player.hp
+	var player_will := _player.will
 	EventSink.clear()
 
 	var span_s := enemy.telegraph_params.ms_for_tier(0) / 1000.0
 	for _frame: int in 10:
 		enemy.tick(span_s)
 
-	assert_vector(enemy.global_position).is_equal(position_at_downing)
-	assert_int(enemy.state).is_equal(state_at_downing)
-	assert_float(enemy.telegraph_progress()).is_equal_approx(progress_at_downing, 0.001)
+	assert_vector(enemy.global_position).is_equal(position_at_death)
+	assert_int(enemy.state).is_equal(state_at_death)
+	assert_float(enemy.telegraph_progress()).is_equal_approx(progress_at_death, 0.001)
 	assert_float(_player.hp).is_equal_approx(player_hp, 0.001)
+	assert_float(_player.will).is_equal_approx(player_will, 0.001)
 	(
 		assert_array(EventSink.events())
-		. override_failure_message("a downed hostile submitted an Event")
+		. override_failure_message("a dead hostile submitted an Event")
 		. is_empty()
 	)
-	assert_bool(enemy.is_downed).is_true()
+	(
+		assert_bool(enemy._has_intimidated)
+		. override_failure_message("a dead hostile spent its first-aggro intimidate")
+		. is_false()
+	)
+	assert_bool(enemy.is_downed).is_false()
 
 
 ## `can_open_conversation()` reads `is_combat_for()`, which reads false for a
@@ -455,9 +454,9 @@ func test_a_player_downed_emits_a_downed_frame() -> void:
 	assert_array(ContractLoader.validate("link_message", downed_frame)).is_empty()
 
 
-## The gate that admits a player must still exclude an anonymous hostile:
-## widening it to `not is PlayerActor` rather than dropping it outright keeps
-## C4's silence for a body with no persona to replace and no player to report.
+## Only a player reports a downed frame: an anonymous hostile has no downed
+## state to report (D-BRAVEST), and C4 keeps it silent besides, with no persona
+## to replace.
 func test_an_anonymous_hostile_downed_emits_no_downed_frame() -> void:
 	var enemy := _add_enemy("enemy:anonymous", _IN_OBSERVE_REACH)
 
@@ -485,16 +484,16 @@ func _walk(player: PlayerActor, distance_px: float) -> void:
 		walked += stride
 
 
-## Runs one `decision`, downing `enemy` at the moment the battle turns to the
+## Runs one `decision`, killing `enemy` at the moment the battle turns to the
 ## enemy phase — inside the decision, after the player's action and before its
 ## pending attacks land.
-func _down_during(enemy: EnemySquare, decision: Callable) -> void:
-	var down := func(phase: TurnBasedCombat.Phase, _turn: int) -> void:
-		if phase == TurnBasedCombat.Phase.ENEMY and not enemy.is_downed:
+func _kill_during(enemy: EnemySquare, decision: Callable) -> void:
+	var kill := func(phase: TurnBasedCombat.Phase, _turn: int) -> void:
+		if phase == TurnBasedCombat.Phase.ENEMY and enemy.hp > 0.0:
 			enemy.take_damage(_KILLING_BLOW, "player:test")
-	_arena.turn_controller.phase_changed.connect(down)
+	_arena.turn_controller.phase_changed.connect(kill)
 	decision.call()
-	_arena.turn_controller.phase_changed.disconnect(down)
+	_arena.turn_controller.phase_changed.disconnect(kill)
 
 
 func _record_downed(payload: Dictionary) -> void:

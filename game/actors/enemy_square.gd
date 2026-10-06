@@ -66,9 +66,10 @@ func _physics_process(_delta: float) -> void:
 ## machine exactly, without waiting out a real 900ms tell. The blow lands on the
 ## tick *after* the bar fills, so a full bar is always observable.
 func tick(delta: float) -> void:
-	# `should_pause_enemy()` stops holding a hostile once its hp is gone, so a
-	# downed body is held here, where every caller of the state machine passes.
-	if is_downed:
+	# A dead body is held here for its fade, where every caller of the state
+	# machine passes: `should_pause_enemy()` stops holding a hostile once its hp
+	# is gone, and `_maybe_intimidate_on_first_aggro()` has no hp guard of its own.
+	if hp <= 0.0:
 		_stop_moving()
 		movement_component.hard_stop()
 		return
