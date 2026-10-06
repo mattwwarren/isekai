@@ -8,10 +8,10 @@ use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
 passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
-Thirteen frame types and no more (``contract/schema/link_message.json``):
+Fourteen frame types and no more (``contract/schema/link_message.json``):
 ``hello``, ``event``, ``ack``, ``grant``, ``death``, ``meditate``,
 ``refresh``, ``offer_request``, ``offer``, ``offer_choice``, ``downed``,
-``panel_resolved`` and ``returned``. A frame
+``panel_resolved``, ``returned`` and ``run_ended``. A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game

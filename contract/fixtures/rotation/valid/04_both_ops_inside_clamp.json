@@ -1,0 +1,15 @@
+{
+  "_reason": "The acceptance case: one roster_mix inside the clamp and one add_standing in one reply",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": 3,
+      "shift": 0.2
+    },
+    {
+      "op": "add_standing",
+      "floor": 4,
+      "lineage": "Oreni"
+    }
+  ]
+}

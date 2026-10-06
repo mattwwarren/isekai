@@ -1,0 +1,14 @@
+{
+  "_reason": "run_ended.reason is quit, outside the wire set of death and returned",
+  "type": "run_ended",
+  "seq": 24,
+  "payload": {
+    "run": "run:epoch:abc123:7",
+    "reason": "quit",
+    "deepest_floor": 7,
+    "actors": [
+      "player:1"
+    ],
+    "epoch": "epoch:abc123"
+  }
+}

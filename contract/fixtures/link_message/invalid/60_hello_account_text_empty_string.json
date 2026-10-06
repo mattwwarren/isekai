@@ -1,0 +1,13 @@
+{
+  "_reason": "hello.account.text is an empty string; an account is one non-empty paragraph",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "account": {
+      "rotation": 0,
+      "text": ""
+    }
+  }
+}

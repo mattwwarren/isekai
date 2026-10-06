@@ -1,0 +1,10 @@
+{
+  "_reason": "One add_standing: floor 4 gains a persona kin to Oreni, who died there in the previous rotation",
+  "moves": [
+    {
+      "op": "add_standing",
+      "floor": 4,
+      "lineage": "Oreni"
+    }
+  ]
+}

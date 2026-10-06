@@ -1,0 +1,66 @@
+class_name ContractRotationChecks
+extends RefCounted
+
+## The rotation grammar (RFC 0010 (proposed)): the only vocabulary a turn of the
+## wheel may use to grow the stair. A reply is `{"moves": [...]}`, each move an
+## enumerated `op` with clamped parameters. Split out of `ContractLoader` the way
+## `ContractBacklashChecks` was — the loader owns what a document type is and
+## dispatches to here; this owns what a rotation looks like. The game never
+## ships rotation.json (sync-game-contract.sh copies only what it reads at
+## runtime), so the ops and the clamp are defined here, once, and a test pins
+## them to the schema from the repo.
+
+const OP_ROSTER_MIX := "roster_mix"
+const OP_ADD_STANDING := "add_standing"
+const ROTATION_OPS := [OP_ROSTER_MIX, OP_ADD_STANDING]
+## `roster_mix.shift` is clamped to the inclusive range -0.25 to +0.25.
+const MAX_SHIFT := 0.25
+
+
+static func _validate_rotation(doc: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(doc, ["moves"], [], where, errors):
+		return
+	if not doc.has("moves"):
+		return
+	var moves: Variant = doc["moves"]
+	if typeof(moves) != TYPE_ARRAY:
+		errors.append("%s.moves: expected an array" % where)
+		return
+	for index in moves.size():
+		_validate_move(moves[index], "%s.moves[%d]" % [where, index], errors)
+
+
+static func _validate_move(move: Variant, where: String, errors: Array) -> void:
+	if typeof(move) != TYPE_DICTIONARY:
+		errors.append("%s: expected an object" % where)
+		return
+	if not move.has("op"):
+		errors.append("%s: missing required key op" % where)
+		return
+	ContractChecks.enum_value(move, "op", ROTATION_OPS, where, errors)
+	match move["op"]:
+		OP_ROSTER_MIX:
+			_validate_roster_mix(move, where, errors)
+		OP_ADD_STANDING:
+			_validate_add_standing(move, where, errors)
+
+
+## Positive shifts the floor's roster toward hostile; negative toward standing.
+## `number` refuses a string or a boolean `shift`, as the schema does.
+static func _validate_roster_mix(move: Dictionary, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(move, ["op", "floor", "shift"], [], where, errors):
+		return
+	ContractChecks.integer(move, "floor", 0.0, where, errors)
+	ContractChecks.number(move, "shift", -MAX_SHIFT, MAX_SHIFT, where, errors)
+
+
+## `lineage` is bounded the way a persona's own name is; whether it names anyone
+## in the record is checked against the record, not here.
+static func _validate_add_standing(move: Dictionary, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(move, ["op", "floor", "lineage"], [], where, errors):
+		return
+	ContractChecks.integer(move, "floor", 0.0, where, errors)
+	ContractChecks.non_empty_string(move, "lineage", where, errors)
+	ContractChecks.bounded_string(
+		move, "lineage", ContractLoader.PERSONA_NAME_MAX_LEN, where, errors
+	)

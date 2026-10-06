@@ -1,0 +1,14 @@
+{
+  "_reason": "Game to oracle: a run closed because a body walked back up and ended it alive; a run must close however it ends, so returned travels too",
+  "type": "run_ended",
+  "seq": 25,
+  "payload": {
+    "run": "run:epoch:abc123:7",
+    "reason": "returned",
+    "deepest_floor": 4,
+    "actors": [
+      "player:1"
+    ],
+    "epoch": "epoch:abc123"
+  }
+}

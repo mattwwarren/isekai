@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/link_message.json",
   "title": "LinkMessage",
-  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death`, `meditate`, `downed`, `panel_resolved` and `returned` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle and `offer` is oracle-to-game: the game asks at a level-up, the oracle answers with the candidates it invented, and the game names the one the player took. `downed` records a body entering the downed state (D-DOWNED), optionally with which of the run's downings it is (D-RATCHET), and `panel_resolved` records one panel option it took, with its outcome, what paid for it (D-SACRIFICE) and its cost in that payer's units; a death that ends the downed state is the ordinary `death` frame, which may name the one skill the body keeps into its next run (`kept_skill`, RFC 0007 S2). `death` and `panel_resolved` may also carry the sending game process's `epoch` (#335), which is what keeps their replay keys apart across a game restart that sends `seq` back to 1. `returned` reports a body that walked back up and ended its run alive (D-RETURN, RFC 0008) and carries the same optional `epoch`; a `hello` may carry the taunts fired for the bodies it names (D-TAUNT).",
+  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death`, `meditate`, `downed`, `panel_resolved`, `returned` and `run_ended` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle and `offer` is oracle-to-game: the game asks at a level-up, the oracle answers with the candidates it invented, and the game names the one the player took. `downed` records a body entering the downed state (D-DOWNED), optionally with which of the run's downings it is (D-RATCHET), and `panel_resolved` records one panel option it took, with its outcome, what paid for it (D-SACRIFICE) and its cost in that payer's units; a death that ends the downed state is the ordinary `death` frame, which may name the one skill the body keeps into its next run (`kept_skill`, RFC 0007 S2). `death` and `panel_resolved` may also carry the sending game process's `epoch` (#335), which is what keeps their replay keys apart across a game restart that sends `seq` back to 1. `returned` reports a body that walked back up and ended its run alive (D-RETURN, RFC 0008) and carries the same optional `epoch`; a `hello` may carry the taunts fired for the bodies it names (D-TAUNT), the run the game is in (`run`) and the world's account (`account`) (RFC 0010 (proposed)). `run_ended` closes a run (RFC 0010 (proposed)), whatever the reason, and carries the same required `epoch` `death` can.",
   "type": "object",
   "properties": {
     "type": {
@@ -19,7 +19,8 @@
         "offer_choice",
         "downed",
         "panel_resolved",
-        "returned"
+        "returned",
+        "run_ended"
       ]
     },
     "seq": { "type": "integer", "minimum": 1 },
@@ -79,11 +80,15 @@
     {
       "if": { "properties": { "type": { "const": "returned" } }, "required": ["type"] },
       "then": { "properties": { "payload": { "$ref": "#/$defs/returned" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "run_ended" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/run_ended" } } }
     }
   ],
   "$defs": {
     "hello": {
-      "description": "Opens a connection in either direction. `last_ack` is the highest seq the sender has applied from the *other* direction, which is what drives the peer's resend. `actors` names the bodies the connecting client hosts, and is what scopes the oracle's resend of persisted growth: it sends grown vitals for exactly the actors named here and for no others. Optional, and an absent or empty list means no growth at all. Capped at 8, a listen server's practical body count -- each named actor costs the oracle about 3 queries on hello, so the worst case stays around 24. `taunts` carries the taunt fired for each actor this run (D-TAUNT, RFC 0008); optional, and an absent or empty list means none has fired.",
+      "description": "Opens a connection in either direction. `last_ack` is the highest seq the sender has applied from the *other* direction, which is what drives the peer's resend. `actors` names the bodies the connecting client hosts, and is what scopes the oracle's resend of persisted growth: it sends grown vitals for exactly the actors named here and for no others. Optional, and an absent or empty list means no growth at all. Capped at 8, a listen server's practical body count -- each named actor costs the oracle about 3 queries on hello, so the worst case stays around 24. `taunts` carries the taunt fired for each actor this run (D-TAUNT, RFC 0008); optional, and an absent or empty list means none has fired. `run` names the run the connecting game is in (RFC 0010 (proposed)): the id the game mints at `start_run` from its link epoch and run seed, a non-empty string the contract promises nothing more about. Optional, and never null: absent means a game from before the field, or a hello travelling oracle-to-game. `account` is the world's one paragraph for the turn it was written at, served to the game on hello and shown in the hub (RFC 0010 (proposed)). Optional, and never null: absent means the oracle sent none.",
       "type": "object",
       "properties": {
         "world": { "type": "string", "minLength": 1 },
@@ -96,9 +101,21 @@
         "taunts": {
           "type": "array",
           "items": { "$ref": "#/$defs/taunt" }
-        }
+        },
+        "run": { "type": "string", "minLength": 1 },
+        "account": { "$ref": "#/$defs/account" }
       },
       "required": ["world", "last_ack"],
+      "additionalProperties": false
+    },
+    "account": {
+      "description": "The account of the stair above, one paragraph (RFC 0010 (proposed)). `rotation` is the turn of the wheel it was written at; 0 is the shipped paragraph, written before any turn. `text` is the paragraph itself, at most 600 characters. It is never a card and it gates nothing.",
+      "type": "object",
+      "properties": {
+        "rotation": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 }
+      },
+      "required": ["rotation", "text"],
       "additionalProperties": false
     },
     "ack": {
@@ -316,7 +333,7 @@
       ]
     },
     "taunt": {
-      "description": "The boss below taunts once per body per run, on floor five only, when that floor's bravest are bested (D-TAUNT, RFC 0008): one model-written line served offline from a recorded fixture. `actor` is the body it belongs to; `floor` is the floor the taunt fired on, always 5; `boss_name` is the speaking boss's name, a pure function of `(seed, floor)`; `text` is the recorded line itself. The oracle has no run of its own, so it tracks fired state against the actor rather than the run -- the taunt re-arms when the body's run ends by `death` or `returned`.",
+      "description": "The boss below taunts once per body per run, on floor five only, when that floor's bravest are bested (D-TAUNT, RFC 0008): one model-written line served offline from a recorded fixture. `actor` is the body it belongs to; `floor` is the floor the taunt fired on, always 5; `boss_name` is the speaking boss's name, a pure function of `(seed, floor)`; `text` is the recorded line itself. Fired state is tracked against the actor rather than the run -- the taunt re-arms when the body's run ends by `death` or `returned`. A run is named on the wire by `hello.run` and closed by `run_ended` (RFC 0010 (proposed)); which record the taunt's fired state keys on is unchanged by that.",
       "type": "object",
       "properties": {
         "actor": { "type": "string", "minLength": 1 },
@@ -336,6 +353,24 @@
         "epoch": { "type": "string", "minLength": 1 }
       },
       "required": ["actor", "deepest_floor"],
+      "additionalProperties": false
+    },
+    "run_ended": {
+      "description": "A run is over (RFC 0010 (proposed)). `run` is the id the game named on its `hello`. `reason` is how the run ended: `death`, every body dead and none returned, or `returned`; a run must close however it ends, so both travel, and only `death` turns the wheel. The oracle's own `abandoned` close, for a run a dead process left open, never travels and is not a wire reason. `deepest_floor` is the deepest floor any of the run's bodies reached. `actors` names the bodies the run held, at most 8 as on `hello`. `epoch` names the sending game process's own link epoch (#335) and, unlike on `death`, is required: the game buffers this frame and resends the identical one. Game-to-oracle only.",
+      "type": "object",
+      "properties": {
+        "run": { "type": "string", "minLength": 1 },
+        "reason": { "enum": ["death", "returned"] },
+        "deepest_floor": { "type": "integer", "minimum": 0 },
+        "actors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "epoch": { "type": "string", "minLength": 1 }
+      },
+      "required": ["run", "reason", "deepest_floor", "actors", "epoch"],
       "additionalProperties": false
     }
   }

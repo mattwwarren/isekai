@@ -1,0 +1,10 @@
+{
+  "_reason": "add_standing.lineage is an empty string",
+  "moves": [
+    {
+      "op": "add_standing",
+      "floor": 4,
+      "lineage": ""
+    }
+  ]
+}

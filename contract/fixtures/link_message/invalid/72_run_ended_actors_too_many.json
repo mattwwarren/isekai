@@ -1,0 +1,22 @@
+{
+  "_reason": "run_ended.actors names nine bodies, one past the cap of eight it shares with hello",
+  "type": "run_ended",
+  "seq": 24,
+  "payload": {
+    "run": "run:epoch:abc123:7",
+    "reason": "death",
+    "deepest_floor": 7,
+    "actors": [
+      "player:1",
+      "player:2",
+      "player:3",
+      "player:4",
+      "player:5",
+      "player:6",
+      "player:7",
+      "player:8",
+      "player:9"
+    ],
+    "epoch": "epoch:abc123"
+  }
+}

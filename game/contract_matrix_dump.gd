@@ -17,6 +17,7 @@ const DOC_TYPES := [
 	"decay_debt",
 	"decay_distribution",
 	"link_message",
+	"rotation",
 ]
 const KINDS := ["valid", "invalid"]
 const REPORT_DIR := "res://reports"

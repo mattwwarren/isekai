@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -42,8 +42,20 @@ class Spawn(ContractModel):
     strike_power: Annotated[int, Field(ge=0)]
 
 
+PersonaName = Annotated[str, Field(min_length=1, max_length=PERSONA_NAME_MAX_LEN)]
+
+PersonaTextSource = Literal["recorded", "model"]
+"""Where a persona's text came from (RFC 0010 (proposed)); absent means ``recorded``.
+
+Named apart from ``floors.persona_source.PersonaSource``, the protocol that
+produces that text, which this only labels.
+"""
+
+
 class Persona(ContractModel):
     id: NonEmptyStr
+    """Minted by the oracle: ``persona:{floor}:{index}`` at rotation zero, and
+    ``persona:r{rotation}:{floor}:{index}`` from rotation one on (RFC 0010 (proposed))."""
     name: Annotated[str, Field(min_length=1, max_length=PERSONA_NAME_MAX_LEN)]
     room: NonEmptyStr
     archetype: NonEmptyStr
@@ -56,9 +68,22 @@ class Persona(ContractModel):
     """Killed and replaced (C4). Retired in place rather than dropped, so a rumor naming
     them still has someone to name -- and so the floor document a player already holds
     does not lose an entry out from under it."""
+    lineage: PersonaName | None = None
+    """The name of a persona who died on this floor in the previous rotation, whom this
+    one is kin to (RFC 0010 (proposed)). Whether it names anyone in the record is checked
+    against the record, not here."""
+    source: PersonaTextSource | None = None
+    """Where this persona's text came from; absent means written before the field,
+    treated as ``recorded``."""
 
-
-PersonaName = Annotated[str, Field(min_length=1, max_length=PERSONA_NAME_MAX_LEN)]
+    @field_validator("lineage", "source", mode="before")
+    @classmethod
+    def _rotation_field_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "lineage and source must be omitted, not null: absent means no lineage, and a recorded text"
+            raise ValueError(msg)
+        return value
 
 
 class Boss(ContractModel):
@@ -132,6 +157,12 @@ class Floor(ContractModel):
     world: NonEmptyStr
     floor: Annotated[int, Field(ge=0)]
     seed: Annotated[int, Field(ge=0)]
+    rotation: Annotated[int, Field(ge=0)] | None = None
+    """Which turn of the wheel generated this floor (RFC 0010 (proposed)). ``None``, not
+    ``0``, at rotation zero: the serializer drops only ``None``, so a rotation-zero floor
+    dumps byte-identical to one written before the field existed."""
+    name: PersonaName | None = None
+    """The floor's own name, written by the world (RFC 0010 (proposed))."""
     rooms: Annotated[list[Room], Field(min_length=1)]
     edges: list[Edge]
     spawns: list[Spawn]
@@ -153,6 +184,15 @@ class Floor(ContractModel):
         """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
         if value is None:
             msg = "boss must be omitted, not null: absent means the floor ends at stairs_room instead"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("rotation", "name", mode="before")
+    @classmethod
+    def _rotation_field_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "rotation and name must be omitted, not null: absent means rotation zero, and an unnamed floor"
             raise ValueError(msg)
         return value
 

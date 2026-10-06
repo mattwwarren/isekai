@@ -1,0 +1,12 @@
+{
+  "_reason": "hello.account carries no rotation; an account names the turn of the wheel it was written at",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "account": {
+      "text": "Someone went down the stair and the stair went on without them. On the fourth floor a lamp is out that was lit before, and the ledger-keeper counts one fewer at the checkpoint and still writes nothing down."
+    }
+  }
+}

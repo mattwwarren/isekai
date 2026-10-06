@@ -3,14 +3,14 @@ extends RefCounted
 
 ## The link envelope and every payload shape it carries: hello, event, ack,
 ## grant, death, meditate, refresh, the three offer messages, downed,
-## panel_resolved and returned. Split out of
+## panel_resolved, returned and run_ended. Split out of
 ## `ContractLoader` the way `ContractChecks` was (#158) — the loader owns what a
 ## document type is and dispatches to here; this owns what a link payload looks
 ## like. Stateless: the verb list and the event/skill validators that some of
 ## these payloads need are loader state, so they arrive as arguments rather than
 ## being reached back for.
 
-## The link envelope's thirteen types live in link_message.json, not in the shared
+## The link envelope's fourteen types live in link_message.json, not in the shared
 ## vocabulary, because nothing but the link speaks them. Each spelling is
 ## defined exactly once here (#278) and every dispatch site elsewhere in the
 ## game references the constant identifier, the way `ContractBacklashChecks`'s
@@ -28,6 +28,7 @@ const TYPE_OFFER_CHOICE := "offer_choice"
 const TYPE_DOWNED := "downed"
 const TYPE_PANEL_RESOLVED := "panel_resolved"
 const TYPE_RETURNED := "returned"
+const TYPE_RUN_ENDED := "run_ended"
 const LINK_MESSAGE_TYPES := [
 	TYPE_HELLO,
 	TYPE_EVENT,
@@ -42,6 +43,7 @@ const LINK_MESSAGE_TYPES := [
 	TYPE_DOWNED,
 	TYPE_PANEL_RESOLVED,
 	TYPE_RETURNED,
+	TYPE_RUN_ENDED,
 ]
 const MAX_OFFER_CANDIDATES := 3
 ## The payer an absent `paid_with` means on `panel_resolved` (RFC 0007 S1): the
@@ -54,6 +56,11 @@ const PAID_WITH_SCAR := "scar"
 ## A listen server's practical body count. Each named actor costs the oracle
 ## about 3 queries on hello, so this keeps the worst case around 24.
 const MAX_HELLO_ACTORS := 8
+## How a run ended on the wire (RFC 0010 (proposed)). The oracle's own
+## `abandoned` close, for a run a dead process left open, never travels.
+const RUN_END_REASONS := ["death", "returned"]
+## The world's account is one paragraph of at most this many characters.
+const MAX_ACCOUNT_TEXT_LEN := 600
 
 
 static func _validate_link_message(
@@ -110,15 +117,19 @@ static func _validate_link_message(
 			)
 		TYPE_RETURNED:
 			_validate_link_returned(payload, payload_where, errors)
+		TYPE_RUN_ENDED:
+			_validate_link_run_ended(payload, payload_where, errors)
 
 
 ## Opens a connection in either direction. `actors` names the bodies this client
 ## hosts, which is what scopes the oracle's resend of persisted growth — absent
 ## or empty asks for none. `taunts` carries the taunt fired for each of those
 ## actors this run (D-TAUNT, RFC 0008) — absent or empty means none has fired.
+## `run` names the run the game is in and `account` is the world's paragraph
+## (RFC 0010 (proposed)); both optional and never null.
 static func _validate_link_hello(payload: Variant, where: String, errors: Array) -> void:
 	if not ContractChecks.shape(
-		payload, ["world", "last_ack"], ["actors", "taunts"], where, errors
+		payload, ["world", "last_ack"], ["actors", "taunts", "run", "account"], where, errors
 	):
 		return
 	ContractChecks.non_empty_string(payload, "world", where, errors)
@@ -128,6 +139,38 @@ static func _validate_link_hello(payload: Variant, where: String, errors: Array)
 		if payload["actors"].size() > MAX_HELLO_ACTORS:
 			errors.append("%s.actors: at most %d actors" % [where, MAX_HELLO_ACTORS])
 	_validate_taunts(payload, where, errors)
+	ContractChecks.non_empty_string(payload, "run", where, errors)
+	if payload.has("account"):
+		_validate_account(payload["account"], "%s.account" % where, errors)
+
+
+## The account of the stair above, one paragraph (RFC 0010 (proposed)):
+## `rotation` is the turn it was written at, `text` the paragraph itself.
+static func _validate_account(account: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(account, ["rotation", "text"], [], where, errors):
+		return
+	ContractChecks.integer(account, "rotation", 0.0, where, errors)
+	ContractChecks.non_empty_string(account, "text", where, errors)
+	ContractChecks.bounded_string(account, "text", MAX_ACCOUNT_TEXT_LEN, where, errors)
+
+
+## A run is over (RFC 0010 (proposed)): `death` or `returned`, never the
+## oracle's own `abandoned`. `actors` names the bodies the run held, one to
+## `MAX_HELLO_ACTORS`; `epoch` is required, unlike on `death`, because the game
+## buffers this frame and resends the identical one.
+static func _validate_link_run_ended(payload: Variant, where: String, errors: Array) -> void:
+	var required := ["run", "reason", "deepest_floor", "actors", "epoch"]
+	if not ContractChecks.shape(payload, required, [], where, errors):
+		return
+	ContractChecks.non_empty_string(payload, "run", where, errors)
+	ContractChecks.enum_value(payload, "reason", RUN_END_REASONS, where, errors)
+	ContractChecks.integer(payload, "deepest_floor", 0.0, where, errors)
+	ContractChecks.string_array(payload, "actors", where, errors)
+	ContractChecks.non_empty_string(payload, "epoch", where, errors)
+	if payload.has("actors") and typeof(payload["actors"]) == TYPE_ARRAY:
+		var count: int = payload["actors"].size()
+		if count < 1 or count > MAX_HELLO_ACTORS:
+			errors.append("%s.actors: expected 1 to %d actors" % [where, MAX_HELLO_ACTORS])
 
 
 ## An optional `taunts` array, the same on a `hello` (the resend) and a

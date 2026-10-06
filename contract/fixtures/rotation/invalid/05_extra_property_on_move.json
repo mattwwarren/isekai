@@ -1,0 +1,11 @@
+{
+  "_reason": "a roster_mix carries lineage, which belongs to add_standing only; every op is a closed shape",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": 3,
+      "shift": 0.1,
+      "lineage": "Oreni"
+    }
+  ]
+}

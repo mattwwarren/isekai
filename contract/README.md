@@ -1,13 +1,14 @@
 # Contract
 
-JSON Schema and golden fixtures for Event, Motif, Effect, Skill, Floor and
-LinkMessage — the one source of truth both `oracle/` and `game/` validate
-against.
+JSON Schema and golden fixtures for Event, Motif, Effect, Skill, Floor,
+LinkMessage and Rotation — the one source of truth both `oracle/` and `game/`
+validate against.
 
 `link_message.json` is the C1 WebSocket envelope (RFC 0001 D-LINK): `{type,
 seq, payload}`, where `type` is one of `hello`, `event`, `ack`, `grant`,
 `death`, `meditate`, `refresh`, `offer_request`, `offer`, `offer_choice`,
-`downed` and `panel_resolved`, and the payload shape follows from it. `seq` is
+`downed`, `panel_resolved`, `returned` and `run_ended`, and the payload shape
+follows from it. `seq` is
 monotonic from 1 within its own direction and never restarts on reconnect, so
 an `ack`'s own `seq` names its position in the acknowledging direction while
 `payload.seq` is the cumulative watermark it grants over the opposite one. A
@@ -30,6 +31,44 @@ those two frames' replay keys so a restarted process's frame is not mistaken
 for a resend of an earlier one. It rides the frame, not the `hello`, so a
 resend carries the identical value on whichever connection it lands. Absent
 means a game from before #335; it is never null.
+
+## The run, the rotation, the name and the account (RFC 0010 (proposed))
+
+`hello.run` names the run the connecting game is in: the id the game mints at
+`start_run`, a non-empty string the contract promises nothing more about.
+`hello.account` is the world's one paragraph for the turn it was written at,
+`{rotation, text}`, with `text` at most 600 characters; the oracle serves it on
+hello. Both are optional and never null: absent means a game from before the
+field, or an oracle that sent none.
+
+`run_ended` closes a run however it ends. It names the `run` the game sent on
+its `hello`, a `reason` of `death` or `returned` (the oracle's own `abandoned`
+close never travels), the `deepest_floor` any of its bodies reached, the
+`actors` it held (one to eight, as on `hello`), and an `epoch`. Unlike on
+`death`, `epoch` is required: the game buffers this frame and resends the
+identical one.
+
+A floor document may carry `rotation`, the turn of the wheel that generated it
+(minimum 0), and `name`, the floor's own name (at most 40 characters). Absent
+`rotation` means rotation zero, and the oracle omits it there, so a
+rotation-zero floor is byte-identical to one written before the field. A
+persona may carry `lineage`, the name of a persona who died on this floor in
+the previous rotation, and `source`, `recorded` or `model`; absent `source`
+means written before the field and is treated as `recorded`. All four are
+optional and never null. Persona ids are `persona:{floor}:{index}` at rotation
+zero and `persona:r{rotation}:{floor}:{index}` from rotation one on; the floor's
+own id and every event id are unchanged by rotation.
+
+`rotation.json` is the rotation grammar: a reply is `{"moves": [...]}`, each
+move a `roster_mix` (one floor's `shift`, clamped to -0.25..+0.25; positive
+toward hostile) or an `add_standing` (one floor's `lineage`, bounded like a
+persona's name). Anything outside it refuses the whole reply. Five candidates
+are refused by name in its description until a later RFC adds them; how many
+moves one rotation may carry is a budget the schema does not hold. It ships in
+`contract/` and is judged by both validators, but it is never bundled into the
+game: `scripts/sync-game-contract.sh` copies neither `rotation.json` nor
+`link_message.json`, and the game's rotation ops are defined once on
+`ContractRotationChecks` with a test that pins them to the schema.
 
 Clamp ranges (per-target `mul`/`add` bounds on verb, resource, attribute, and
 compositional effect parameters) are enforced by the oracle's

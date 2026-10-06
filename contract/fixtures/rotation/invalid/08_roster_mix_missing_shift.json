@@ -1,0 +1,9 @@
+{
+  "_reason": "a roster_mix names no shift",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": 3
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "_note": "03_with_personas_and_rumors at rotation one (RFC 0010 (proposed)): persona ids carry their rotation, persona:r1:{floor}:{index}, and every spawn.persona_id names one of them. The floor's own id is unchanged by rotation. Persona 0 is kin to someone who died here in the previous rotation and its text came from a live model call; persona 1's came from a recorded capture.",
+  "id": "floor:world-1:4",
+  "world": "world-1",
+  "floor": 4,
+  "seed": 991,
+  "rotation": 1,
+  "name": "The Floor of Lamps",
+  "rooms": [
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "chamber", "depth": 1, "w": 7, "h": 8 },
+    { "id": "room:2", "kind": "checkpoint", "depth": 1, "w": 5, "h": 5 },
+    { "id": "room:3", "kind": "boss", "depth": 2, "w": 12, "h": 10 }
+  ],
+  "edges": [
+    ["room:0", "room:1"],
+    ["room:0", "room:2"],
+    ["room:1", "room:3"]
+  ],
+  "spawns": [
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 1,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
+    },
+    {
+      "room": "room:1",
+      "actor_kind": "neutral",
+      "archetype": "npc",
+      "telegraph_tier": 0,
+      "count": 1,
+      "persona_id": "persona:r1:4:0",
+      "hp_max": 100,
+      "strike_power": 12
+    },
+    {
+      "room": "room:2",
+      "actor_kind": "neutral",
+      "archetype": "npc",
+      "telegraph_tier": 0,
+      "count": 1,
+      "persona_id": "persona:r1:4:1",
+      "hp_max": 100,
+      "strike_power": 12
+    }
+  ],
+  "personas": [
+    {
+      "id": "persona:r1:4:0",
+      "name": "Ilsabet",
+      "room": "room:1",
+      "archetype": "lamplighter",
+      "text": "Lights the lamp Oreni kept, and asks every stranger whether they saw who put it out.",
+      "rumors": ["rumor:world-1:4:0", "rumor:world-1:4:1"],
+      "disposition": 0.1,
+      "will_max": 80,
+      "hp_max": 50,
+      "lineage": "Oreni",
+      "source": "model"
+    },
+    {
+      "id": "persona:r1:4:1",
+      "name": "Vess",
+      "room": "room:2",
+      "archetype": "ledger-keeper",
+      "text": "Counts everyone who walks past the checkpoint and never writes the number down.",
+      "rumors": [],
+      "disposition": -0.05,
+      "will_max": 80,
+      "hp_max": 50,
+      "source": "recorded"
+    }
+  ],
+  "rumors": [
+    {
+      "id": "rumor:world-1:4:0",
+      "about": "floor",
+      "subject": "4",
+      "text": "Something on floor 4 answers to the-warden"
+    },
+    {
+      "id": "rumor:world-1:4:1",
+      "about": "persona",
+      "subject": "Vess",
+      "text": "Vess keeps a door in room:2 closed"
+    }
+  ],
+  "boss": {
+    "room": "room:3",
+    "archetype": "the-warden",
+    "telegraph_tier": 2,
+    "hp_max": 280,
+    "will_max": 180
+  },
+  "checkpoint": "room:2",
+  "heal_on_kill": 1.0,
+  "stairs_room": "room:3",
+  "respawn_after_ticks": 300000,
+  "events": []
+}

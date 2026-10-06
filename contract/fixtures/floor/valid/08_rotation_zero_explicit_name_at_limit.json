@@ -1,0 +1,49 @@
+{
+  "_note": "04_no_boss with an explicit rotation 0 and a name of exactly 40 characters, the bound a persona's name has. The oracle omits rotation at rotation zero, but an explicit 0 is still a legal document (RFC 0010 (proposed)).",
+  "id": "floor:world-1:7",
+  "world": "world-1",
+  "floor": 7,
+  "seed": 20260915,
+  "rotation": 0,
+  "name": "The Stair That Remembers Every Lamp Lit.",
+  "rooms": [
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "chamber", "depth": 1, "w": 8, "h": 6 },
+    { "id": "room:2", "kind": "checkpoint", "depth": 1, "w": 5, "h": 5 },
+    { "id": "room:3", "kind": "chamber", "depth": 2, "w": 9, "h": 7 }
+  ],
+  "edges": [
+    ["room:0", "room:1"],
+    ["room:0", "room:2"],
+    ["room:1", "room:3"]
+  ],
+  "spawns": [
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 65,
+      "strike_power": 11
+    },
+    {
+      "room": "room:3",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 65,
+      "strike_power": 11
+    }
+  ],
+  "personas": [],
+  "rumors": [],
+  "checkpoint": "room:2",
+  "heal_on_kill": 0.5,
+  "stairs_room": "room:3",
+  "respawn_after_ticks": 300000,
+  "events": []
+}

@@ -1,0 +1,9 @@
+{
+  "_reason": "op is add_room, a refused candidate (extra rooms) and not an op; anything outside the grammar refuses the whole reply",
+  "moves": [
+    {
+      "op": "add_room",
+      "floor": 3
+    }
+  ]
+}

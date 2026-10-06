@@ -1,0 +1,14 @@
+{
+  "_reason": "run_ended.run is an empty string; a run id is non-empty",
+  "type": "run_ended",
+  "seq": 24,
+  "payload": {
+    "run": "",
+    "reason": "death",
+    "deepest_floor": 7,
+    "actors": [
+      "player:1"
+    ],
+    "epoch": "epoch:abc123"
+  }
+}
