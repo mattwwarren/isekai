@@ -1,0 +1,444 @@
+"""A run's record: what happened on the stair, folded from facts. Pure functions, no I/O.
+
+RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). The record
+is the run's memory -- floors entered, the verbs used on each and the breaks
+they caused, the personas killed and by whom, the Rites granted, the bravest
+bested and how -- and nothing of the build: never a skill document, an effect,
+a proficiency, or a player's actor id. A killer is a label (``player``,
+``enemy``, ``npc``) or a persona's name.
+
+Shape v1, stored as JSONB on ``run.record``::
+
+    {"v": 1,
+     "floors": {"<n>": {"verbs": {verb: n}, "breaks": {state: n},
+                        "killed": {persona_id: {"name": s|None, "killers": [label, ...]}}}},
+     "rites": {skill_id: {"name": s, "motif": m}},
+     "bravest": {event_id: {"floor": n, "name": s|None, "paths": ["yield"|"follow"|"death"]}}}
+
+A ``floors`` entry exists exactly when a fact touched that floor, which is what
+"entered" means here.
+
+Two properties hold for every fold, and the tests pin both:
+
+* **Replay safety without a ledger of its own.** ``VerbUsed`` is the only
+  counted fact, and the service folds it only from events
+  ``credit_service.ingest`` newly claimed in ``ingested_event``. Every other
+  fact is set-valued and keyed (persona id, skill id, bravest event id with a
+  set of paths), so a replay writes the same value.
+* **Order independence.** Lists are kept sorted and unique; two names for one
+  key settle on the smaller; and every cap keeps the N smallest keys after
+  each insert. Because a key set only grows, "the N smallest" is monotone: a
+  key evicted once never comes back, so any arrival order folds to the same
+  record.
+
+The caps bound one record (D-5): the worst case, every cap full and every
+string at its longest, is held under ``MAX_RECORD_CHARS`` by a unit test.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
+from typing import TypedDict
+
+from pydantic import TypeAdapter
+
+from isekai_oracle.contract.common import SocialBreakState, Verb
+from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, Floor
+from isekai_oracle.contract.link_message import MAX_HELLO_ACTORS, DeathPayload
+from isekai_oracle.contract.skill import SKILL_NAME_MAX_LEN
+from isekai_oracle.domain import social
+from isekai_oracle.domain.credit import SOCIAL_VERBS
+
+RECORD_VERSION = 1
+
+MAX_FLOORS = 256
+"""Floors kept per run, the shallowest first."""
+
+MAX_RITES = 64
+"""Rites kept per run, by smallest skill id."""
+
+MAX_KILLED_PER_FLOOR = 32
+"""Personas kept as killed on one floor, by smallest persona id."""
+
+MAX_KILLED_TOTAL = 128
+"""Personas kept as killed across the whole run, shallowest floor first.
+
+The aggregate cap: without it 256 floors of 32 kills each would let one record
+reach megabytes, and every event batch rewrites the whole JSONB value.
+"""
+
+MAX_KILLERS = 4
+"""Killer labels kept per killed persona, smallest first."""
+
+MAX_BRAVEST = 16
+"""Bravest kept per run, by smallest floor event id."""
+
+ID_MAX_LEN = 80
+"""Every stored id (persona, skill, motif, floor event) is clipped to this."""
+
+MAX_RECORD_CHARS = 192_000
+"""The serialized size no record can exceed, every cap full and every string at its longest.
+
+Not enforced at write time -- a size check there would make the fold depend on
+arrival order -- but proved by construction: the caps above bound every
+collection and the clips bound every string, and a unit test fills all of them
+(with ten-digit counts) and holds the result under this figure.
+"""
+
+MAX_RUN_ACTORS = 4 * MAX_HELLO_ACTORS
+"""Bodies one run's row keeps, unioned across every hello that names it (R8).
+
+One hello or one ``run_ended`` names at most ``MAX_HELLO_ACTORS``, but a run
+spans reconnects and ``player:<peer_id>`` may change across them (#503, #499),
+so the union has to outgrow one frame or a listen server would be truncated.
+Beyond the cap the lexicographically largest ids are dropped; a frame from a
+dropped id still routes to the newest open run in its world.
+"""
+
+PATH_KILL = "death"
+"""A bravest killed rather than talked down. Mirrors ``teaching_service.DEATH_BREAK_STATE``.
+
+Restated rather than imported: ``teaching_service`` imports ``invention.service``,
+which imports ``run_service``, which imports this module. A unit test holds the
+two strings equal.
+"""
+
+KILLER_PLAYER = "player"
+KILLER_ENEMY = "enemy"
+KILLER_NPC = "npc"
+
+
+class KilledEntry(TypedDict):
+    name: str | None
+    killers: list[str]
+
+
+class FloorEntry(TypedDict):
+    verbs: dict[str, int]
+    breaks: dict[str, int]
+    killed: dict[str, KilledEntry]
+
+
+class RiteEntry(TypedDict):
+    name: str
+    motif: str
+
+
+class BravestEntry(TypedDict):
+    floor: int
+    name: str | None
+    paths: list[str]
+
+
+class RunRecord(TypedDict):
+    v: int
+    floors: dict[str, FloorEntry]
+    rites: dict[str, RiteEntry]
+    bravest: dict[str, BravestEntry]
+
+
+_RECORD_ADAPTER = TypeAdapter(RunRecord)
+
+
+@dataclass(frozen=True, slots=True)
+class VerbUsed:
+    """One newly claimed verb use by a player, on the floor it happened on. The only counted fact."""
+
+    floor: int
+    verb: Verb
+    break_state: SocialBreakState | None
+
+
+@dataclass(frozen=True, slots=True)
+class PersonaKilled:
+    """A persona fell. ``killer`` is a label until a floor document names a persona killer."""
+
+    floor: int
+    persona_id: str
+    name: str | None
+    killer: str
+    killer_persona_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BravestBested:
+    """A floor's bravest went down, by ``yield``, ``follow`` or ``PATH_KILL``."""
+
+    floor: int
+    event_id: str
+    name: str | None
+    path: str
+
+
+@dataclass(frozen=True, slots=True)
+class RiteGranted:
+    """A skill was granted: a first grant and an evolution alike are a Rite."""
+
+    skill_id: str
+    name: str
+    motif: str
+
+
+Fact = VerbUsed | PersonaKilled | BravestBested | RiteGranted
+
+
+@dataclass(frozen=True, slots=True)
+class RecordTotals:
+    """What the floors add up to. ``cleared`` means "cleared at descent time"; see :func:`aggregate`."""
+
+    verbs: dict[str, int]
+    strike: int
+    social: int
+    breaks: dict[str, int]
+    entered: tuple[int, ...]
+    cleared: tuple[int, ...]
+    deepest: int | None
+
+
+def empty_record() -> RunRecord:
+    return RunRecord(v=RECORD_VERSION, floors={}, rites={}, bravest={})
+
+
+def load(raw: Mapping[str, object]) -> RunRecord:
+    """A stored record as a fresh, typed copy; an empty stored value is an empty record.
+
+    Validated rather than cast, so a row this version cannot read fails loudly
+    in the fold's own best-effort wrapper instead of folding into garbage, and
+    a copy, so a fold never mutates what the row it read holds.
+    """
+    if not raw:
+        return empty_record()
+    return _RECORD_ADAPTER.validate_python(raw)
+
+
+def event_facts(event: Event) -> list[Fact]:
+    """What one event adds to the record: a verb on its floor, and a besting if it talked a bravest down.
+
+    Only a player's events count: an enemy's verbs would swamp the strike and
+    social split. Every social break the game stamped is counted, because the
+    game stamps the event that moved the break, not every event on a broken
+    body. ``BravestBested.name`` is left for the service to fill from the floor
+    document.
+    """
+    if not event.actor.startswith(social.PLAYER_ACTOR_PREFIX):
+        return []
+    floor = event.ctx.floor
+    state = event.ctx.social_break
+    facts: list[Fact] = [VerbUsed(floor=floor, verb=event.verb, break_state=state)]
+    event_id = social.miniboss_event_id_from_actor(event.target)
+    if event_id is not None and state is not None and social.social_bests_miniboss(event):
+        facts.append(BravestBested(floor=floor, event_id=event_id, name=None, path=state.value))
+    return facts
+
+
+def death_facts(death: DeathPayload) -> list[Fact]:
+    """What one death adds: a persona killed, or a bravest bested by ``PATH_KILL``; any other body adds nothing.
+
+    A player's own death is not a fact of the record -- the run's close carries
+    it. Names are left for :func:`resolve_names`.
+    """
+    persona_id = social.persona_id_from_actor(death.actor)
+    if persona_id is not None:
+        return [
+            PersonaKilled(
+                floor=death.floor,
+                persona_id=persona_id,
+                name=None,
+                killer=killer_label(death.killer),
+                killer_persona_id=social.persona_id_from_actor(death.killer),
+            )
+        ]
+    event_id = social.miniboss_event_id_from_actor(death.actor)
+    if event_id is not None:
+        return [BravestBested(floor=death.floor, event_id=event_id, name=None, path=PATH_KILL)]
+    return []
+
+
+def killer_label(killer: str) -> str:
+    """A killer as the record may name it: never an actor id. Anything unrecognised is an enemy."""
+    if killer.startswith(social.PLAYER_ACTOR_PREFIX):
+        return KILLER_PLAYER
+    if killer.startswith(social.NPC_ACTOR_PREFIX):
+        return KILLER_NPC
+    return KILLER_ENEMY
+
+
+def name_floor(fact: Fact) -> int | None:
+    """The floor whose document can name something in ``fact``, or ``None`` if it needs no name."""
+    if isinstance(fact, BravestBested) and fact.name is None:
+        return fact.floor
+    if isinstance(fact, PersonaKilled) and (fact.name is None or fact.killer_persona_id is not None):
+        return fact.floor
+    return None
+
+
+def resolve_names(fact: Fact, floor: Floor | None) -> Fact:
+    """``fact`` with every name ``floor`` can supply filled in; unchanged when it supplies none."""
+    if floor is None:
+        return fact
+    if isinstance(fact, BravestBested) and fact.name is None:
+        event = floor.event(fact.event_id)
+        return fact if event is None or event.name is None else replace(fact, name=event.name)
+    if isinstance(fact, PersonaKilled):
+        persona = floor.persona(fact.persona_id)
+        killer = None if fact.killer_persona_id is None else floor.persona(fact.killer_persona_id)
+        return replace(
+            fact,
+            name=fact.name if fact.name is not None or persona is None else persona.name,
+            killer=fact.killer if killer is None else killer.name,
+        )
+    return fact
+
+
+def apply(record: RunRecord, fact: Fact) -> None:
+    """Fold one fact into ``record`` in place."""
+    if isinstance(fact, VerbUsed):
+        _apply_verb(record, fact)
+    elif isinstance(fact, PersonaKilled):
+        _apply_kill(record, fact)
+    elif isinstance(fact, BravestBested):
+        _apply_bravest(record, fact)
+    else:
+        _apply_rite(record, fact)
+
+
+def aggregate(record: RunRecord) -> RecordTotals:
+    """Totals across the floors, and which floors were entered and cleared.
+
+    Cleared is derived, never stored: every entered floor strictly shallower
+    than the deepest entered one. The stairs down refuse until a floor is
+    cleared (``game/floors/stairs.gd``), so entering a deeper floor means the
+    shallower one was cleared *at descent time* -- D-ASCENT refills a floor once
+    it is left. It can undercount: the deepest floor, or one cleared and never
+    descended from, never counts. The split is ``strike`` against the sum over
+    ``SOCIAL_VERBS``; every other verb counts under ``verbs`` and in neither half.
+    """
+    verbs: Counter[str] = Counter()
+    breaks: Counter[str] = Counter()
+    for entry in record["floors"].values():
+        verbs.update(entry["verbs"])
+        breaks.update(entry["breaks"])
+    entered = tuple(sorted(int(floor) for floor in record["floors"]))
+    deepest = entered[-1] if entered else None
+    return RecordTotals(
+        verbs=dict(sorted(verbs.items())),
+        strike=verbs[Verb.STRIKE.value],
+        social=sum(verbs[verb.value] for verb in SOCIAL_VERBS),
+        breaks=dict(sorted(breaks.items())),
+        entered=entered,
+        cleared=tuple(floor for floor in entered if deepest is not None and floor < deepest),
+        deepest=deepest,
+    )
+
+
+def merge_actors(existing: Iterable[str], incoming: Iterable[str]) -> list[str]:
+    """The sorted, unique union of two body lists, capped at ``MAX_RUN_ACTORS`` smallest ids."""
+    return sorted({*existing, *incoming})[:MAX_RUN_ACTORS]
+
+
+def _apply_verb(record: RunRecord, fact: VerbUsed) -> None:
+    entry = _floor_entry(record, fact.floor)
+    if entry is None:
+        return
+    _bump(entry["verbs"], fact.verb.value)
+    if fact.break_state is not None:
+        _bump(entry["breaks"], fact.break_state.value)
+
+
+def _apply_kill(record: RunRecord, fact: PersonaKilled) -> None:
+    entry = _floor_entry(record, fact.floor)
+    if entry is None:
+        return
+    persona_id = _clip_id(fact.persona_id)
+    name = _clip_optional_name(fact.name, PERSONA_NAME_MAX_LEN)
+    killer = _clip_name(fact.killer, PERSONA_NAME_MAX_LEN)
+    existing = entry["killed"].get(persona_id)
+    if existing is None:
+        entry["killed"][persona_id] = KilledEntry(name=name, killers=[killer])
+    else:
+        existing["name"] = _smaller(existing["name"], name)
+        existing["killers"] = sorted({*existing["killers"], killer})[:MAX_KILLERS]
+    _trim(entry["killed"], MAX_KILLED_PER_FLOOR)
+    _trim_kills_across_floors(record)
+
+
+def _apply_bravest(record: RunRecord, fact: BravestBested) -> None:
+    # A bravest stood on a floor, so the floor was entered, whatever the bravest's own cap keeps.
+    _floor_entry(record, fact.floor)
+    event_id = _clip_id(fact.event_id)
+    name = _clip_optional_name(fact.name, PERSONA_NAME_MAX_LEN)
+    existing = record["bravest"].get(event_id)
+    if existing is None:
+        record["bravest"][event_id] = BravestEntry(floor=fact.floor, name=name, paths=[fact.path])
+        _trim(record["bravest"], MAX_BRAVEST)
+        return
+    existing["floor"] = min(existing["floor"], fact.floor)
+    existing["name"] = _smaller(existing["name"], name)
+    existing["paths"] = sorted({*existing["paths"], fact.path})
+
+
+def _apply_rite(record: RunRecord, fact: RiteGranted) -> None:
+    skill_id = _clip_id(fact.skill_id)
+    name = _clip_name(fact.name, SKILL_NAME_MAX_LEN)
+    motif = _clip_id(fact.motif)
+    existing = record["rites"].get(skill_id)
+    if existing is None:
+        record["rites"][skill_id] = RiteEntry(name=name, motif=motif)
+        _trim(record["rites"], MAX_RITES)
+        return
+    existing["name"] = min(existing["name"], name)
+    existing["motif"] = min(existing["motif"], motif)
+
+
+def _floor_entry(record: RunRecord, floor: int) -> FloorEntry | None:
+    """``floor``'s entry, created on first touch; ``None`` when the floor cap has no room for it."""
+    floors = record["floors"]
+    key = str(floor)
+    if key not in floors:
+        floors[key] = FloorEntry(verbs={}, breaks={}, killed={})
+        while len(floors) > MAX_FLOORS:
+            del floors[max(floors, key=int)]
+    return floors.get(key)
+
+
+def _trim_kills_across_floors(record: RunRecord) -> None:
+    """Keep the ``MAX_KILLED_TOTAL`` smallest ``(floor, persona_id)`` kills across every floor."""
+    kills = sorted(
+        (int(floor), persona_id) for floor, entry in record["floors"].items() for persona_id in entry["killed"]
+    )
+    for floor, persona_id in kills[MAX_KILLED_TOTAL:]:
+        del record["floors"][str(floor)]["killed"][persona_id]
+
+
+def _trim[V](entries: dict[str, V], limit: int) -> None:
+    """Drop the largest keys until ``limit`` remain: the N smallest, whatever the arrival order."""
+    while len(entries) > limit:
+        del entries[max(entries)]
+
+
+def _bump(counts: dict[str, int], key: str) -> None:
+    counts[key] = counts.get(key, 0) + 1
+
+
+def _smaller(current: str | None, incoming: str | None) -> str | None:
+    """Two names for one key settle on the smaller, so the fold does not depend on which arrived first."""
+    if current is None:
+        return incoming
+    if incoming is None:
+        return current
+    return min(current, incoming)
+
+
+def _clip_name(text: str, limit: int) -> str:
+    return " ".join(text.split())[:limit]
+
+
+def _clip_optional_name(text: str | None, limit: int) -> str | None:
+    return None if text is None else _clip_name(text, limit)
+
+
+def _clip_id(text: str) -> str:
+    return text[:ID_MAX_LEN]

@@ -20,6 +20,7 @@ from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import (
     BravestBested,
     Fact,
+    FloorEntry,
     PersonaKilled,
     RiteGranted,
     RunRecord,
@@ -57,9 +58,10 @@ class TestApply:
             ]
         )
 
-        assert record["floors"] == {
+        expected: dict[str, FloorEntry] = {
             "2": {"verbs": {"persuade": 1, "strike": 2}, "breaks": {"yield": 1}, "killed": {}},
         }
+        assert record["floors"] == expected
 
     def test_a_killed_persona_is_named_with_its_killers(self) -> None:
         record = _folded(
@@ -248,7 +250,17 @@ class TestCaps:
             for path in ("yield", "follow", run_record.PATH_KILL)
         ]
 
-        assert len(json.dumps(_folded(facts))) <= run_record.MAX_RECORD_CHARS
+        record = _folded(facts)
+        # Counts are the one unclipped number: price each at ten digits.
+        for entry in record["floors"].values():
+            for counts in (entry["verbs"], entry["breaks"]):
+                for key in counts:
+                    counts[key] = 10**10 - 1
+        assert len(record["rites"]) == run_record.MAX_RITES
+        assert len(record["bravest"]) == run_record.MAX_BRAVEST
+        assert len(record["floors"]) == run_record.MAX_FLOORS
+
+        assert len(json.dumps(record)) <= run_record.MAX_RECORD_CHARS
 
 
 class TestAggregate:
