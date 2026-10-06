@@ -173,10 +173,13 @@ func panel_resolved_log_line(payload: Dictionary) -> String:
 func death_log_line(payload: Dictionary) -> String:
 	var line := "death: %s killed by %s" % [payload["actor"], payload["killer"]]
 	if payload.has(ContractLinkChecks.KEPT_SKILLS_FIELD):
-		line += " %s=%s" % [
-			ContractLinkChecks.KEPT_SKILLS_FIELD,
-			",".join(PackedStringArray(payload[ContractLinkChecks.KEPT_SKILLS_FIELD])),
-		]
+		line += (
+			" %s=%s"
+			% [
+				ContractLinkChecks.KEPT_SKILLS_FIELD,
+				",".join(PackedStringArray(payload[ContractLinkChecks.KEPT_SKILLS_FIELD])),
+			]
+		)
 	return line
 
 

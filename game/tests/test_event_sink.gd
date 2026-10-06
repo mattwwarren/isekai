@@ -164,8 +164,10 @@ func test_death_log_line_joins_several_kept_skills() -> void:
 	}
 	var line := EventSink.death_log_line(payload)
 	assert_str(line).is_equal(
-		"death: player:1 killed by npc:persona:3:0 %s=skill:a,skill:b"
-		% ContractLinkChecks.KEPT_SKILLS_FIELD
+		(
+			"death: player:1 killed by npc:persona:3:0 %s=skill:a,skill:b"
+			% ContractLinkChecks.KEPT_SKILLS_FIELD
+		)
 	)
 
 
