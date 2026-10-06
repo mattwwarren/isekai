@@ -1,0 +1,13 @@
+{
+  "_reason": "a refresh carries slots but names no actor; slots belong to one body, so like vitals, verbs, attributes and backlashes they need the refresh's actor",
+  "type": "refresh",
+  "seq": 8,
+  "payload": {
+    "floor": 3,
+    "slots": {
+      "held": 2,
+      "unlocked": true,
+      "next_price": 30.0
+    }
+  }
+}

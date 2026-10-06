@@ -502,9 +502,14 @@ KILLER = "player:1"
 T_MS = 12_000
 
 
-def death(actor: str, floor: int = FLOOR) -> DeathPayload:
-    """The wire payload a game sends when a body falls, which is what schedules a backfill or a taunt."""
-    return DeathPayload(actor=actor, floor=floor, killer=KILLER, t_ms=T_MS)
+def death(actor: str, floor: int = FLOOR, kept_skills: list[str] | None = None) -> DeathPayload:
+    """The wire payload a game sends when a body falls.
+
+    It is what schedules a backfill or a taunt, and what ``apply_player_death`` reads.
+    """
+    # ``None`` means nothing kept; ``DeathPayload`` refuses an explicit null, so
+    # it is spelled as the empty list rather than passed through.
+    return DeathPayload(actor=actor, floor=floor, killer=KILLER, t_ms=T_MS, kept_skills=kept_skills or [])
 
 
 BRAVEST_FLOOR = 5

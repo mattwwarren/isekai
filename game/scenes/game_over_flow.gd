@@ -413,8 +413,9 @@ func _sweep_finished_fades() -> void:
 ## Widened by one clause for players, who never carry a persona: a player's
 ## death is where the oracle learns what that body keeps (D-DEATH, RFC 0007 B3).
 ## A non-player's frame leaves at the killing blow itself (D-BRAVEST).
-## `kept_skill` rides only when a let go named one — the contract refuses an
-## empty string or null, so nothing kept is the key's absence. A player's killer
+## `kept_skills` rides only when a let go named one, as a one-id list (RFC 0011
+## (proposed) S1; `bought_slot` is never sent) — the contract refuses an empty
+## string or null, so nothing kept is the key's absence. A player's killer
 ## is the blow that downed it; one with no such blow on record names itself, the
 ## convention a bleed-out already reports under.
 func _report_persona_death(actor: Actor) -> void:
@@ -431,7 +432,7 @@ func _report_persona_death(actor: Actor) -> void:
 		"t_ms": _arena().now_tick(),
 	}
 	if is_player and not actor._pending_death_kept_skill_id.is_empty():
-		payload["kept_skill"] = actor._pending_death_kept_skill_id
+		payload[ContractLinkChecks.KEPT_SKILLS_FIELD] = [actor._pending_death_kept_skill_id]
 	EventSink.submit_death(payload)
 
 

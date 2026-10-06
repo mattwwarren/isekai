@@ -1,0 +1,14 @@
+{
+  "_reason": "Oracle to game: a refresh carrying the slots the body holds (RFC 0011 (proposed)) -- two held, buying unlocked, the next one priced at 30 proficiency points. Growth on one body, so it names the actor",
+  "type": "refresh",
+  "seq": 8,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "slots": {
+      "held": 2,
+      "unlocked": true,
+      "next_price": 30.0
+    }
+  }
+}
