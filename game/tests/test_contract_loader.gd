@@ -132,7 +132,9 @@ func test_the_death_fixtures_breaking_the_kept_skills_grammar_are_rejected() -> 
 func test_a_death_frame_is_held_to_the_kept_skills_bounds() -> void:
 	var base := {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
 	var five := ["skill:a", "skill:b", "skill:c", "skill:d", "skill:e"]
-	assert_array(ContractLoader.validate("death", base.merged({ContractLinkChecks.KEPT_SKILLS_FIELD: five}))).is_empty()
+	assert_array(
+		ContractLoader.validate("death", base.merged({ContractLinkChecks.KEPT_SKILLS_FIELD: five}))
+	).is_empty()
 	var cases := [
 		[
 			{ContractLinkChecks.KEPT_SKILLS_FIELD: five + ["skill:f"]},
