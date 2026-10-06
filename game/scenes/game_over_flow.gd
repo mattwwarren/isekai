@@ -39,37 +39,31 @@ func _arena() -> Arena:
 	return get_parent() as Arena
 
 
-## Emptied HP downs a body rather than killing it (D-DOWNED). Stamped for the
-## turn after the one it fell in: the downing lands inside a decision, before that
-## decision advances `Arena.turn_index`, so a non-player body falls through to the
-## default death, `downed_by` as its killer, only once the *next* decision has
-## resolved (`Arena.on_turn_consumed`). A player is offered the downed panel
-## instead — unless its ceiling already covers no option, in which case no panel
-## opens and the death comes at once.
-func handle_downed(actor: Actor, killer_id: String) -> void:
+## Emptied HP downs a player rather than killing it (D-DOWNED). Players only:
+## every other body dies at the blow (`Actor.take_damage`, D-BRAVEST), so the
+## type is the guard. The downed player is offered the downed panel — unless its
+## ceiling already covers no option, in which case no panel opens and the death
+## comes at once. `downed_at_turn` is still stamped for the turn after the one
+## it fell in, though nothing reads it any more (#557 removes it).
+func handle_downed(player: PlayerActor, killer_id: String) -> void:
 	var arena := _arena()
-	if not arena.is_multiplayer_authority() or actor == null or actor.is_downed:
+	if not arena.is_multiplayer_authority() or player == null or player.is_downed:
 		return
-	if (
-		actor is PlayerActor
-		and ((actor as PlayerActor).is_dead or (actor as PlayerActor).is_game_over)
-	):
+	if player.is_dead or player.is_game_over:
 		return
-	actor.is_downed = true
-	actor.downed_by = killer_id
-	actor.downed_at_turn = arena.turn_index + 1
+	player.is_downed = true
+	player.downed_by = killer_id
+	player.downed_at_turn = arena.turn_index + 1
 	# Every downing starts with no open call-out (D-ORDER): an ask left open by
 	# an earlier downing that ended some other way is not this one's.
-	actor.awaiting_call_out = false
-	var downing_ordinal := arena.run_state.record_downing(actor.actor_id)
-	actor.downing_ordinal = downing_ordinal
-	_report_persona_downed(actor, downing_ordinal)
-	if actor is PlayerActor:
-		var player := actor as PlayerActor
-		_apply_downing_will_cost(player, downing_ordinal)
-		if player.will <= 0.0 and _resolve_broken_will_while_downed(player):
-			return
-	_check_downed_afford_or_die(actor)
+	player.awaiting_call_out = false
+	var downing_ordinal := arena.run_state.record_downing(player.actor_id)
+	player.downing_ordinal = downing_ordinal
+	_report_persona_downed(player, downing_ordinal)
+	_apply_downing_will_cost(player, downing_ordinal)
+	if player.will <= 0.0 and _resolve_broken_will_while_downed(player):
+		return
+	_check_downed_afford_or_die(player)
 
 
 ## D-DOWNED's stated default: a downed player that nothing it could give up —
@@ -77,13 +71,9 @@ func handle_downed(actor: Actor, killer_id: String) -> void:
 ## option is never shown a panel with no available answer (D-DEATH) — it dies,
 ## down the ordinary path, with no `panel_resolved` frame before the death.
 ## Checked at the downing and again after every spend. True if it fell through.
-##
-## Players only: every other downed body is swept by `Arena.on_turn_consumed`
-## exactly as before, panel or no panel.
-func _check_downed_afford_or_die(actor: Actor) -> bool:
-	if not actor is PlayerActor or not actor.is_downed:
+func _check_downed_afford_or_die(player: PlayerActor) -> bool:
+	if not player.is_downed:
 		return false
-	var player := actor as PlayerActor
 	var skill_available := not player.sacrificeable_skill_ids().is_empty()
 	var payable := DownedResolver.can_afford_any(
 		player.hp_max, player.downed_panel_params, skill_available, player.can_sacrifice_scar()
@@ -177,7 +167,9 @@ func _hijack_attention_target(player: PlayerActor, state: String) -> void:
 ## Death, from the killing blow to the body left behind (D-DEATH). Called by
 ## `Actor._on_death` for every body that falls, player or not: what a death means
 ## is the arena's, and the two meanings are different enough to branch here
-## rather than to spread the arena's own state across two subtypes.
+## rather than to spread the arena's own state across two subtypes. A non-player
+## arrives here at the killing blow itself, inside `Actor.take_damage`, since it
+## has no downed state (D-BRAVEST); a player arrives out of its downed state.
 func handle_death(actor: Actor) -> void:
 	var arena := _arena()
 	if not arena.is_multiplayer_authority() or actor == null:
@@ -396,7 +388,7 @@ func _sweep_finished_fades() -> void:
 		if child is not Actor or child is PlayerActor:
 			continue
 		var actor := child as Actor
-		if actor.hp <= 0.0 and not actor.is_downed and not _dying_non_players.has(actor):
+		if actor.hp <= 0.0 and not _dying_non_players.has(actor):
 			_dying_non_players.append(actor)
 	var waiting: Array[Actor] = []
 	for held: Variant in _dying_non_players:
@@ -418,9 +410,9 @@ func _sweep_finished_fades() -> void:
 ## floor index is the arena's, and an anonymous non-player body is deliberately
 ## silent — there is no persona behind it to replace.
 ##
-## Widened by one clause for players, the same way `_report_persona_downed` is: a
-## player's death is where the oracle learns what that body keeps (D-DEATH, RFC
-## 0007 B3). `kept_skill` rides only when a let go named one — the contract
+## Widened by one clause for players, who never carry a persona: a player's
+## death is where the oracle learns what that body keeps (D-DEATH, RFC 0007 B3).
+## A non-player's frame leaves at the killing blow itself (D-BRAVEST). `kept_skill` rides only when a let go named one — the contract
 ## refuses an empty string or null, so nothing kept is the key's absence. A
 ## player's killer is the blow that downed it; one with no such blow on record
 ## names itself, the convention a bleed-out already reports under.
@@ -442,23 +434,19 @@ func _report_persona_death(actor: Actor) -> void:
 	EventSink.submit_death(payload)
 
 
-## The same bodies, the same gate and the same floor as `_report_persona_death`,
-## widened by one clause: a persona-backed body still owes the floor a
-## replacement (C4), an anonymous non-player body is still deliberately silent,
-## but a player's own downed frame has no other path to the oracle — the state
-## RFC 0006 built the whole bleed around — so a player is reported regardless
-## of `persona_id`, which is always empty on a player body.
-func _report_persona_downed(actor: Actor, downing_ordinal: int) -> void:
-	if actor.persona_id.is_empty() and not actor is PlayerActor:
-		return
+## A downed frame is a player's alone: only a player is ever downed (D-BRAVEST),
+## and its downed frame has no other path to the oracle — the state RFC 0006
+## built the whole bleed around. Not gated on `persona_id`, which is always
+## empty on a player body. A hostile or NPC sends only its `death` frame.
+func _report_persona_downed(player: PlayerActor, downing_ordinal: int) -> void:
 	(
 		EventSink
 		. submit_downed(
 			{
-				"actor": actor.actor_id,
+				"actor": player.actor_id,
 				"floor": _arena().floor_index,
-				"downed_by": actor.downed_by,
-				"hp_max": actor.hp_max,
+				"downed_by": player.downed_by,
+				"hp_max": player.hp_max,
 				"downing_ordinal": downing_ordinal,
 				"t_ms": _arena().now_tick(),
 			}
@@ -467,7 +455,7 @@ func _report_persona_downed(actor: Actor, downing_ordinal: int) -> void:
 
 
 ## One downed panel option, reported where the downing it follows would be.
-## Deliberately *not* gated on `persona_id` the way `_report_persona_downed` is:
+## Deliberately *not* gated on `persona_id` the way `_report_persona_death` is:
 ## that gate is C4's backfill bookkeeping — a persona-backed body that falls owes
 ## the floor a replacement, an anonymous one is deliberately silent — while every
 ## body that resolves a panel option is a player, and a player never carries a
