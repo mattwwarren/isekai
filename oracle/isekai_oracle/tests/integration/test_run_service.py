@@ -679,6 +679,20 @@ class TestOpenRunForActor:
     async def test_with_no_open_run_it_is_none(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
         assert await run_service.open_run_for_actor(session, settings.world_id, actor_factory()) is None
 
+    async def test_a_run_closed_between_the_two_reads_is_none(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``_route`` named RUN_B, but by the walk it is no longer open: say nothing rather than name a ghost."""
+        player = actor_factory()
+        await seed_run(session, RUN_A, [player], started_at=T0)
+
+        async def routed_to_a_run_that_has_since_closed(_own: AsyncSession, _world: str, _bodies: set[str]) -> str:
+            return RUN_B
+
+        monkeypatch.setattr(run_service, "_route", routed_to_a_run_that_has_since_closed)
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, player) is None
+
 
 async def test_get_run_reads_one_row(session: AsyncSession, actor_factory: Callable[[], str]) -> None:
     player = actor_factory()

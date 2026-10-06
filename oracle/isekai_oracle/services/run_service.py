@@ -277,7 +277,8 @@ async def open_run_for_actor(session: AsyncSession, world: str, actor: str) -> s
         .where(col(Run.world) == world, col(Run.ended_at).is_(None))
         .order_by(col(Run.started_at).desc(), col(Run.run_id))
     )
-    for run_id, held in result.all():
+    rows: list[tuple[str, list[str]]] = [(run_id, held) for run_id, held in result.all()]
+    for run_id, held in rows:
         if run_id == routed:
             return run_id
         if not held:
