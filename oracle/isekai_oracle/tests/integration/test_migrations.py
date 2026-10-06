@@ -61,6 +61,29 @@ PENDING_DECAY_DROP_PREDECESSOR = WINDOW_DROP_REVISION
 
 PENDING_DECAY_COLUMN = "pending_decay"
 
+RUN_TABLE_REVISION = "f17aa916b7e2"
+"""The revision that adds the ``run`` table (RFC 0010 S2, #527)."""
+
+RUN_TABLE_PREDECESSOR = PENDING_DECAY_DROP_REVISION
+"""Its ``down_revision``: the last schema with no run in it."""
+
+RUN_TABLE = "run"
+RUN_OPEN_INDEX = "ix_run_world_open"
+RUN_COLUMNS = {"run_id", "world", "actors", "started_at", "ended_at", "reason", "deepest_floor", "record"}
+RUN_TRANSITION_TABLE = "run_transition"
+RUN_TRANSITION_COLUMNS = {
+    "id",
+    "world",
+    "run_id",
+    "triggering_run_id",
+    "source_frame",
+    "prior_reason",
+    "new_reason",
+    "actor_match_basis",
+    "occurred_at",
+}
+RUN_REASON_WIDTH = len("abandoned")
+
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
     for head in alembic_runner.heads:
@@ -926,5 +949,109 @@ def test_pending_decay_drop_downgrade_restores_a_zero_defaulted_column(
     finally:
         with alembic_engine.begin() as connection:
             connection.execute(sa.text("DELETE FROM actor_progress WHERE actor = :actor"), {"actor": actor})
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def _tables(alembic_engine: Engine) -> set[str]:
+    return set(sa.inspect(alembic_engine).get_table_names())
+
+
+def _seed_pre_run_rows(alembic_engine: Engine, token: str) -> None:
+    """One row in each of three populated tables, written raw under the schema before ``run`` existed."""
+    with alembic_engine.begin() as connection:
+        connection.execute(
+            sa.text("INSERT INTO actor_progress (actor, last_seen_floor, updated_at) VALUES (:actor, 3, now())"),
+            {"actor": f"player:{token}"},
+        )
+        connection.execute(
+            sa.text(
+                "INSERT INTO skills"
+                " (id, actor, skill_json, motif_id, crossing_json, prompt_hash, use_count, proficiency, dormant)"
+                " VALUES (:id, :actor, '{}', 'dodge_then_strike', '{}', 'hash', 0, 0, false)"
+            ),
+            {"id": f"skill:{token}", "actor": f"player:{token}"},
+        )
+        connection.execute(sa.text("INSERT INTO ingested_event (event_id) VALUES (:id)"), {"id": f"event:{token}"})
+
+
+def _pre_run_rows(alembic_engine: Engine, token: str) -> tuple[int, int, int]:
+    with alembic_engine.connect() as connection:
+        return (
+            connection.execute(
+                sa.text("SELECT count(*) FROM actor_progress WHERE actor = :actor"), {"actor": f"player:{token}"}
+            ).scalar_one(),
+            connection.execute(
+                sa.text("SELECT count(*) FROM skills WHERE id = :id"), {"id": f"skill:{token}"}
+            ).scalar_one(),
+            connection.execute(
+                sa.text("SELECT count(*) FROM ingested_event WHERE event_id = :id"), {"id": f"event:{token}"}
+            ).scalar_one(),
+        )
+
+
+def _delete_pre_run_rows(alembic_engine: Engine, token: str) -> None:
+    with alembic_engine.begin() as connection:
+        connection.execute(sa.text("DELETE FROM actor_progress WHERE actor = :actor"), {"actor": f"player:{token}"})
+        connection.execute(sa.text("DELETE FROM skills WHERE id = :id"), {"id": f"skill:{token}"})
+        connection.execute(sa.text("DELETE FROM ingested_event WHERE event_id = :id"), {"id": f"event:{token}"})
+
+
+def test_the_run_table_upgrade_creates_the_table_its_index_and_a_varchar_reason(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    try:
+        alembic_runner.migrate_down_to(RUN_TABLE_PREDECESSOR)
+        assert RUN_TABLE not in _tables(alembic_engine)
+
+        alembic_runner.migrate_up_to(RUN_TABLE_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        columns = {column["name"]: column for column in inspector.get_columns(RUN_TABLE)}
+        assert set(columns) == RUN_COLUMNS
+        assert inspector.get_pk_constraint(RUN_TABLE)["constrained_columns"] == ["run_id"]
+        reason = columns["reason"]["type"]
+        assert isinstance(reason, sa.VARCHAR)
+        assert reason.length == RUN_REASON_WIDTH
+        assert columns["reason"]["nullable"] is True
+        assert columns["ended_at"]["nullable"] is True
+        assert columns["deepest_floor"]["nullable"] is False
+        [index] = [index for index in inspector.get_indexes(RUN_TABLE) if index["name"] == RUN_OPEN_INDEX]
+        assert index["column_names"] == ["world"]
+        assert "ended_at IS NULL" in str(index["dialect_options"]["postgresql_where"])
+        assert {column["name"] for column in inspector.get_columns(RUN_TRANSITION_TABLE)} == RUN_TRANSITION_COLUMNS
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def test_the_run_table_upgrade_keeps_a_populated_database_and_needs_no_env(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """No data step and no allowlist: a database with play in it upgrades as it stands."""
+    token = uuid4().hex[:8]
+    try:
+        alembic_runner.migrate_down_to(RUN_TABLE_PREDECESSOR)
+        _seed_pre_run_rows(alembic_engine, token)
+
+        alembic_runner.migrate_up_to(RUN_TABLE_REVISION)
+
+        assert RUN_TABLE in _tables(alembic_engine)
+        assert _pre_run_rows(alembic_engine, token) == (1, 1, 1)
+    finally:
+        _delete_pre_run_rows(alembic_engine, token)
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alembic_engine: Engine) -> None:
+    try:
+        alembic_runner.migrate_up_to(RUN_TABLE_REVISION)
+
+        alembic_runner.migrate_down_to(RUN_TABLE_PREDECESSOR)
+
+        assert RUN_TABLE not in _tables(alembic_engine)
+        assert RUN_TRANSITION_TABLE not in _tables(alembic_engine)
+    finally:
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)

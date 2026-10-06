@@ -32,6 +32,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.skill import Skill
+from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
@@ -44,7 +45,7 @@ from isekai_oracle.motifs.engine import MotifEngine, SkillFire
 # what makes that safe -- the same shape motifs/engine.py keeps for
 # motif_tracker_service -- and it is also what lets a suite monkeypatch
 # mining_service.maybe_schedule and have this module see the replacement.
-from isekai_oracle.services import credit_service, mining_service, skill_service, teaching_service
+from isekai_oracle.services import credit_service, mining_service, run_service, skill_service, teaching_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -332,6 +333,12 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
         if credited_id_counts.get(event.id, 0) > 0:
             credited_events.append(event)
             credited_id_counts[event.id] -= 1
+    # The run's record (RFC 0010 D-MEMORY, proposed), folded from exactly the
+    # events this call newly claimed -- the ledger is what keeps a replay from
+    # counting twice. Here, before the engine, teaching and fires, because the
+    # claim is already committed: a later step failing must not lose a fold
+    # the replay can never redo. It takes no session of ours and never raises.
+    await run_service.fold_events(settings.world_id, credited_events)
     # Sorted here too, not just inside ingest_batch (engine.py:231): a reconnect can replay a
     # buffered batch whose t_ticks values are older than what a prior call already folded (#105), and
     # ingest_batch's own sort only orders *this* batch -- it cannot fix disorder across separate

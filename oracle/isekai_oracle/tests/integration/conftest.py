@@ -12,12 +12,14 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
+from isekai_oracle.balance import check
+from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import FloorEventKind, RoomKind, Verb
 from isekai_oracle.contract.floor import Floor, FloorEvent
-from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload, RunEndReason
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.credit import use_count_from_proficiency
 from isekai_oracle.floors.service import generate_floor, seed_for_world
@@ -29,6 +31,7 @@ from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
+from isekai_oracle.models.run import Run
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.user import User
 from isekai_oracle.models.verb_proficiency import VerbProficiency
@@ -36,7 +39,15 @@ from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_event
-from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, StubClient, make_crossing
+from isekai_oracle.tests.helpers.invention import (
+    DODGE_THEN_STRIKE,
+    StubClient,
+    _run_one,
+    _serve,
+    make_crossing,
+    valid_response,
+    verdict,
+)
 
 DEFAULT_TEST_ORG_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -535,6 +546,80 @@ async def floor_with_bravest(
     session.add(record)
     await session.commit()
     return staged
+
+
+RUN_EPOCH = "epoch:test"
+"""The link epoch every test ``run_ended`` carries; the frame requires one."""
+
+
+async def seed_run(session: AsyncSession, run_id: str, actors: Sequence[str] = (), **columns: object) -> Run:
+    """One ``run`` row, committed, in this test's world unless ``world`` says otherwise.
+
+    Keyword overrides set columns directly -- ``started_at``, ``ended_at``,
+    ``reason``, ``deepest_floor``, ``record`` -- the way ``grant_skill``'s do.
+    ``started_at`` left out takes the server default, which is the one a real
+    hello gets.
+    """
+    columns.setdefault("world", settings.world_id)
+    row = Run(run_id=run_id, actors=list(actors), **columns)
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+async def run_row(session_maker: async_sessionmaker[AsyncSession], run_id: str) -> Run | None:
+    """``run_id``'s row as committed, read through a session of its own.
+
+    Not the test's own ``session``: a fold commits in a session of its own
+    (R9), so the test's identity map would hand back whatever it last loaded.
+    """
+    async with session_maker() as fresh:
+        row: Run | None = await fresh.get(Run, run_id)
+        return row
+
+
+def run_ended_payload(
+    run: str,
+    *,
+    reason: RunEndReason = "death",
+    deepest_floor: int = 3,
+    actors: Sequence[str] = (KILLER,),
+    epoch: str = RUN_EPOCH,
+) -> RunEndedPayload:
+    """The wire payload a game sends when a run is over, by death unless ``reason`` says otherwise."""
+    return RunEndedPayload(run=run, reason=reason, deepest_floor=deepest_floor, actors=list(actors), epoch=epoch)
+
+
+def patch_accepting_balance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make balance checks accept for a grant-focused integration helper."""
+    monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(ACCEPTED, 0.01))
+
+
+RiteGranter = Callable[..., Awaitable[str]]
+
+
+@pytest.fixture
+def rite_granter(monkeypatch: pytest.MonkeyPatch, session: AsyncSession) -> RiteGranter:
+    """Grant ``actor`` one skill through the real invention pipeline and return its id.
+
+    A Rite (RFC 0010) is a ``GrantedSkill``, and ``invention.service._grant`` is
+    its only writer, so this drives that writer rather than inserting a row the
+    way ``grant_skill`` does: what a run's record keeps of a Rite is folded at
+    the grant, and a seeded row never reaches the fold.
+    """
+    patch_accepting_balance(monkeypatch)
+
+    async def _grant(actor: str, *, name: str = "Answering Step", motif_id: str = DODGE_THEN_STRIKE) -> str:
+        _serve(monkeypatch, StubClient(valid_response(name=name)))
+        job_id = await _run_one(session, actor=actor, motif_id=motif_id)
+        session.expire_all()
+        job: InventionJob | None = await session.get(InventionJob, job_id)
+        assert job is not None
+        assert job.skill_id is not None, job.status
+        return job.skill_id
+
+    return _grant
 
 
 @pytest.fixture

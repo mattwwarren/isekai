@@ -60,7 +60,7 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.motifs.loader import resolve_motif
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
-from isekai_oracle.services import credit_service, motif_tracker_service, stream_service
+from isekai_oracle.services import credit_service, motif_tracker_service, run_service, stream_service
 from isekai_oracle.skills import validator
 
 LOGGER = logging.getLogger(__name__)
@@ -794,6 +794,13 @@ async def _grant(
         )
     )
     await session.commit()
+
+    # A Rite of the run (RFC 0010 D-MEMORY, proposed): this is the one writer
+    # of a GrantedSkill, so every grant path -- the pipeline's own and a
+    # chosen level-up candidate -- folds here, once, after the commit that
+    # made it a grant. In a session of its own: on the offer path this
+    # session is still the caller's. Never raises.
+    await run_service.fold_rite(settings.world_id, crossing.actor, skill, crossing.motif_id)
 
     # Only an evolution: a first grant reaches the tree viewer through the
     # link's own dispatch (api/link.py), which skips its own 'grant' broadcast

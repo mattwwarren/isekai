@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import itertools
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from isekai_oracle.contract.event import Event
 
@@ -55,14 +55,14 @@ def summarise(events: Sequence[Event], *, limit_chars: int = SUMMARY_LIMIT_CHARS
 
     ordered = sorted(events, key=lambda event: (event.t_ticks, event.id))
     sections = [
-        _counts("verbs", Counter(event.verb.value for event in ordered)),
+        counts("verbs", Counter(event.verb.value for event in ordered)),
         _sequences(ordered),
         _context(ordered),
     ]
-    return _bounded("\n\n".join(sections), limit_chars)
+    return bounded("\n\n".join(sections), limit_chars)
 
 
-def _counts(heading: str, counter: Counter[str]) -> str:
+def counts(heading: str, counter: Mapping[str, int]) -> str:
     """One heading and its counts, ordered by name.
 
     By name rather than by count: two verbs with equal counts have no other
@@ -123,12 +123,13 @@ def _crowd_band(enemies: int) -> str:
     return "swarm"
 
 
-def _bounded(text: str, limit_chars: int) -> str:
+def bounded(text: str, limit_chars: int) -> str:
     """Hard-truncate as a final invariant.
 
     Belt and braces over the banding above, which already bounds every section
     by construction. The cost of being wrong about that is a prompt that
     overruns a local model's context and fails a live run; the cost of this
-    line is nothing.
+    line is nothing. Public because ``motifs/run_summary.py`` keeps the same
+    invariant over the run's record, and one truncation rule is all either needs.
     """
     return text if len(text) <= limit_chars else text[:limit_chars]

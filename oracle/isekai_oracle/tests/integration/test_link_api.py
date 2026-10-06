@@ -13,7 +13,7 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import AsyncGenerator, Callable, MutableMapping
+from collections.abc import AsyncGenerator, Callable, MutableMapping, Sequence
 from http import HTTPStatus
 from types import TracebackType
 from typing import Any, ClassVar
@@ -30,10 +30,11 @@ from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
-from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.contract.link_message import DeathPayload, RunEndReason
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
+from isekai_oracle.domain import run_record
 from isekai_oracle.domain.credit import proficiency_from_use_count
 from isekai_oracle.domain.skill_progress import decay_debt
 from isekai_oracle.domain.vitals import CALM_CREDIT_PER_MEDITATION, calm_bonus, vitals_decay_amount
@@ -41,6 +42,7 @@ from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
+from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
@@ -60,10 +62,12 @@ from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import StubClient, verdict
-from isekai_oracle.tests.helpers.logs import logged_number, logged_text
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
+    FLOOR,
+    KILLER,
     GrantSkillFactory,
     _fire,
     _seed_vitals,
@@ -71,6 +75,9 @@ from isekai_oracle.tests.integration.conftest import (
     _vital,
     floor_with_bravest,
     persona_response,
+    run_ended_payload,
+    run_row,
+    seed_run,
 )
 from isekai_oracle.tests.integration.test_taunt_service import LINE as TAUNT_LINE
 from isekai_oracle.tests.integration.test_taunt_service import TAUNT_FLOOR
@@ -172,10 +179,15 @@ def _event_frame(seq: int, actor: str, t_ticks: int = 0) -> dict[str, Any]:
     return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
 
 
-def _hello_frame(seq: int, last_ack: int = 0, actors: list[str] | None = None) -> dict[str, Any]:
+def _hello_frame(
+    seq: int, last_ack: int = 0, actors: list[str] | None = None, run: str | None = None
+) -> dict[str, Any]:
     payload: dict[str, Any] = {"world": settings.world_id, "last_ack": last_ack}
     if actors is not None:
         payload["actors"] = actors
+    # Omitted rather than null when absent: the contract refuses an explicit null run.
+    if run is not None:
+        payload["run"] = run
     return {"type": "hello", "seq": seq, "payload": payload}
 
 
@@ -210,6 +222,14 @@ def _meditate_frame(seq: int, actor: str, floor: int, t_ms: int) -> dict[str, An
     """
     payload = {"actor": actor, "floor": floor, "t_ms": t_ms, **MEDITATE_EXHAUSTION}
     return {"type": "meditate", "seq": seq, "payload": payload}
+
+
+def _run_ended_frame(
+    seq: int, run: str, *, reason: RunEndReason = "death", actors: Sequence[str] = (KILLER,)
+) -> dict[str, Any]:
+    """A ``run_ended`` frame built from ``run_ended_payload``, so its defaults live in one place."""
+    payload = run_ended_payload(run, reason=reason, actors=actors)
+    return {"type": "run_ended", "seq": seq, "payload": payload.model_dump(mode="json")}
 
 
 def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2132,3 +2152,225 @@ class TestTauntFrames:
         assert "taunts" not in unnamed_hello["payload"]
         assert named_hello["type"] == "hello"
         assert named_hello["payload"]["taunts"] == pushed["payload"]["taunts"]
+
+
+RUN_A = "run:a"
+RUN_B = "run:b"
+LINK_LOGGER = "isekai_oracle.api.link"
+RUN_SERVICE_LOGGER = "isekai_oracle.services.run_service"
+
+
+async def _run_count(session: AsyncSession) -> int:
+    result = await session.execute(select(func.count()).select_from(Run))
+    return int(result.scalar_one())
+
+
+async def _open_run(session_maker: async_sessionmaker[AsyncSession], run_id: str) -> Run:
+    row = await run_row(session_maker, run_id)
+    assert row is not None, run_id
+    return row
+
+
+@pytest.mark.usefixtures("parked_invention_jobs")
+class TestRunBinding:
+    """RFC 0010 S2 over the link: ``hello.run`` binds a run, frames fold into it, ``run_ended`` closes it."""
+
+    @pytest.fixture(autouse=True)
+    def stub_models(self, serve_persona: Callable[..., StubClient]) -> None:
+        """The deaths and bestings here schedule a taunt and a backfill; neither may reach a real client."""
+        serve_persona(taunt_service, persona_response(TAUNT_LINE))
+        serve_persona(backfill_service, persona_response("A new face stands where the old one fell."))
+
+    async def _hello(self, open_link: Callable[..., LinkSocket], actors: list[str] | None, run: str | None) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, actors=actors, run=run))
+            assert (await socket.receive_json())["type"] == "hello"
+
+    async def test_a_hello_naming_a_run_creates_it_once(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+    ) -> None:
+        await self._hello(open_link, [actor], RUN_A)
+        await self._hello(open_link, [actor], RUN_A)
+
+        assert await _run_count(session) == 1
+        row = await _open_run(session_maker, RUN_A)
+        assert (row.actors, row.ended_at) == ([actor], None)
+
+    async def test_a_hello_naming_a_new_run_for_the_same_body_abandons_the_old_one(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession], actor: str
+    ) -> None:
+        await self._hello(open_link, [actor], RUN_A)
+        await self._hello(open_link, [actor], RUN_B)
+
+        old = await _open_run(session_maker, RUN_A)
+        assert (old.ended_at, old.reason) == (None, None)
+        async with session_maker() as fresh:
+            transitions = (await fresh.execute(select(RunTransition).where(RunTransition.run_id == RUN_A))).scalars()
+            assert [(row.prior_reason, row.new_reason, row.actor_match_basis) for row in transitions] == [
+                (None, "abandoned", "actor_intersection")
+            ]
+        assert (await _open_run(session_maker, RUN_B)).ended_at is None
+
+    async def test_a_hello_naming_no_run_binds_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        await self._hello(open_link, [actor], None)
+
+        assert await _run_count(session) == 0
+
+    async def test_a_hello_naming_no_bodies_abandons_nothing(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+    ) -> None:
+        await seed_run(session, RUN_A, [actor])
+
+        await self._hello(open_link, None, RUN_B)
+
+        assert (await _open_run(session_maker, RUN_A)).ended_at is None
+        assert (await _open_run(session_maker, RUN_B)).actors == []
+
+    async def test_three_hellos_union_the_bodies_and_then_abandon(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession], actor: str
+    ) -> None:
+        """R8 over sockets: the game sends no ``actors`` until it hosts a body."""
+        await self._hello(open_link, None, RUN_A)
+        await self._hello(open_link, [actor], RUN_A)
+        assert (await _open_run(session_maker, RUN_A)).actors == [actor]
+
+        await self._hello(open_link, [actor], RUN_B)
+
+        old = await _open_run(session_maker, RUN_A)
+        assert (old.ended_at, old.reason) == (None, None)
+        async with session_maker() as fresh:
+            transitions = (await fresh.execute(select(RunTransition).where(RunTransition.run_id == RUN_A))).scalars()
+            assert [(row.prior_reason, row.new_reason, row.actor_match_basis) for row in transitions] == [
+                (None, "abandoned", "actor_intersection")
+            ]
+
+    async def test_frames_on_a_bound_socket_fold_once_even_when_replayed_ahead_of_the_next_hello(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+    ) -> None:
+        document = await generate_floor(session, settings.world_id, FLOOR, seed_for_world(settings.world_id))
+        persona = document.personas[0]
+        await floor_with_bravest(session, settings.world_id)
+        persona_death = {
+            "type": "death",
+            "seq": 3,
+            "payload": {"actor": f"npc:{persona.id}", "floor": FLOOR, "killer": actor, "t_ms": 9000},
+        }
+        frames = [
+            _event_frame(2, actor),
+            persona_death,
+            _bravest_besting_frame(4, actor, SocialBreakState.YIELD),
+            _bravest_death_frame(5, actor),
+        ]
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            assert (await socket.receive_json())["type"] == "hello"
+            for frame in frames:
+                await socket.send(frame)
+                while (await socket.receive_json())["type"] != "ack":
+                    pass
+        first = run_record.load((await _open_run(session_maker, RUN_A)).record)
+
+        with capture_logs(logging.getLogger(RUN_SERVICE_LOGGER), logging.INFO) as records:
+            async with open_link() as socket:
+                assert await socket.accepted()
+                for frame in frames:
+                    await socket.send(frame)
+                    while (await socket.receive_json())["type"] != "ack":
+                        pass
+                await socket.send(_hello_frame(6, actors=[actor], run=RUN_A))
+                while (await socket.receive_json())["type"] != "hello":
+                    pass
+        await taunt_service.drain_jobs()
+        await backfill_service.drain_jobs()
+
+        assert first["floors"][str(FLOOR)]["killed"] == {persona.id: {"name": persona.name, "killers": ["player"]}}
+        assert first["bravest"] == {
+            BRAVEST_EVENT_ID: {"floor": TAUNT_FLOOR, "name": "Hesk", "paths": ["death", "yield"]}
+        }
+        assert first["floors"]["1"]["verbs"] == {"intimidate": 1}
+        assert run_record.load((await _open_run(session_maker, RUN_A)).record) == first
+        assert "run_fold_skipped" not in logged_events(records)
+
+    async def test_frames_ahead_of_a_runs_first_hello_are_dropped(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession], actor: str
+    ) -> None:
+        with capture_logs(logging.getLogger(RUN_SERVICE_LOGGER), logging.INFO) as records:
+            async with open_link() as socket:
+                assert await socket.accepted()
+                await socket.send(_event_frame(1, actor))
+                assert (await socket.receive_json())["type"] == "ack"
+                await socket.send(_hello_frame(2, actors=[actor], run=RUN_A))
+                while (await socket.receive_json())["type"] != "hello":
+                    pass
+
+        skipped = [record for record in records if record.getMessage() == "run_fold_skipped"]
+        assert [logged_text(record, "why") for record in skipped] == ["no_open_run"]
+        assert (await _open_run(session_maker, RUN_A)).record == {}
+
+    async def test_a_run_ended_is_acked_and_closes_the_run_once(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession], actor: str
+    ) -> None:
+        with (
+            capture_logs(logging.getLogger(LINK_LOGGER), logging.INFO) as link_records,
+            capture_logs(logging.getLogger(RUN_SERVICE_LOGGER), logging.INFO) as run_records,
+        ):
+            async with open_link() as socket:
+                assert await socket.accepted()
+                await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+                assert (await socket.receive_json())["type"] == "hello"
+                await socket.send(_run_ended_frame(2, RUN_A, actors=[actor]))
+                first = await socket.receive_json()
+                closed = await _open_run(session_maker, RUN_A)
+                await socket.send(_run_ended_frame(3, RUN_A, reason="returned", actors=[actor]))
+                second = await socket.receive_json()
+
+        assert first == {"type": "ack", "seq": first["seq"], "payload": {"seq": 2}}
+        assert second == {"type": "ack", "seq": second["seq"], "payload": {"seq": 3}}
+        assert closed.ended_at is not None
+        assert closed.reason is RunReason.DEATH
+        after = await _open_run(session_maker, RUN_A)
+        assert (after.ended_at, after.reason) == (closed.ended_at, RunReason.DEATH)
+        assert "link_unexpected_frame" not in logged_events(link_records)
+        assert [record.getMessage() for record in run_records if "run_ended" in record.getMessage()] == [
+            "link_run_ended",
+            "link_run_ended_ignored",
+        ]
+
+    async def test_a_run_ended_before_its_hello_closes_the_run(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession], actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_run_ended_frame(1, RUN_A, reason="returned", actors=[actor]))
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(_hello_frame(2, actors=[actor], run=RUN_A))
+            assert (await socket.receive_json())["type"] == "hello"
+
+        row = await _open_run(session_maker, RUN_A)
+        assert (row.reason, row.actors) == (RunReason.RETURNED, [actor])
+        assert row.ended_at is not None
+
+    async def test_the_disconnect_names_the_bound_run(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
+        with capture_logs(logging.getLogger(LINK_LOGGER), logging.INFO) as records:
+            await self._hello(open_link, [actor], RUN_A)
+            await self._hello(open_link, [actor], None)
+
+        disconnects = [record for record in records if record.getMessage() == "link_disconnected"]
+        assert [record.__dict__.get("run") for record in disconnects] == [RUN_A, None]

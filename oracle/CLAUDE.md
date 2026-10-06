@@ -42,11 +42,11 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
-- `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT
+- `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC
 - `models/` — SQLModel tables
-- `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF
-- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210)
+- `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section
+- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538))
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -138,6 +138,12 @@ rows and ids of any other shape (including `actor:<instance_id>`) are never
 deleted. A5 (#191), A6 (#193) and RFC 0010 must not regress this rule: a new
 per-actor table or id shape needs its own clause here, and a delete is always
 by positive id-prefix membership plus idleness, never by exclusion.
+
+RFC 0010's `run` table (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry
+pending #538)) is outside this command entirely: `run` rows are never pruned.
+A row names its bodies' ids in `actors` but holds no per-actor credit, and its
+`record` (D-MEMORY, proposed) holds no player actor id and no build, bounded
+by the caps in `domain/run_record.py` (`MAX_RECORD_CHARS`).
 
 ## Local dev note
 
