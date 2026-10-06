@@ -14,8 +14,9 @@ replacement -- by naming the floor whose document has moved.
 whose HP reached zero, and each panel option it then took and what paid for it
 (D-SACRIFICE, RFC 0007 S1). The death that ends
 that state is the ordinary ``death`` frame -- D-DEATH moved its trigger, not its
-shape, until RFC 0007 S2 gave it an optional ``kept_skill`` -- so the pair tells
-the oracle nothing ``death`` already told it, and carries no option of its own.
+shape, until RFC 0007 S2 gave it an optional kept skill and RFC 0011 (proposed)
+made that ``kept_skills`` -- so the pair tells the oracle nothing ``death``
+already told it, and carries no option of its own.
 
 ``death`` and ``panel_resolved`` are also the two frames the oracle dedups by a
 replay key, so both may carry the sending game process's ``epoch`` (#335): the
@@ -63,7 +64,15 @@ Seq = Annotated[int, Field(ge=1)]
 
 
 MAX_HELLO_ACTORS = 8
+MAX_KEPT_SKILLS = 5
 MAX_ACCOUNT_TEXT_LEN = 600
+
+KEPT_SKILLS_FIELD = "kept_skills"
+BOUGHT_SLOT_FIELD = "bought_slot"
+SLOTS_FIELD = "slots"
+SLOTS_HELD_FIELD = "held"
+SLOTS_UNLOCKED_FIELD = "unlocked"
+SLOTS_NEXT_PRICE_FIELD = "next_price"
 
 
 class Taunt(ContractModel):
@@ -163,11 +172,18 @@ class DeathPayload(ContractModel):
     ``domain.social.persona_id_from_actor`` rather than here, because a wire
     shape has no business knowing how an id is built.
 
-    ``kept_skill`` names the one skill the dying body keeps into its next run,
-    at the proficiency it held (D-DEATH, RFC 0007 S2). It is optional: absent
-    means the body kept nothing -- it had nothing left to pay with -- and a
-    death from before RFC 0007 keeps validating. What the oracle then does
-    with the run is not this shape's business.
+    ``kept_skills`` names the skills the dying body keeps into its next run,
+    each at the proficiency it held (D-DEATH, RFC 0011 (proposed)): unique
+    ids, at most ``MAX_KEPT_SKILLS``. It is optional: absent and ``[]`` are one
+    answer -- the body kept nothing -- so the model holds ``[]`` either way, as
+    ``HelloPayload.actors`` does, and a death from before RFC 0007 keeps
+    validating. Order is significant: ``skill_service.apply_player_death``
+    honors only the first id until RFC 0011 (proposed) A2 widens it, and
+    ignores the rest. ``bought_slot`` is true when the body is paying to keep
+    one more skill than the slots it holds; it is optional, ``False`` when
+    absent, and ignored until A2. Neither is ever null. The single
+    ``kept_skill`` of RFC 0007 S2 is gone: the model forbids extra keys, so a
+    frame still carrying it is refused.
 
     ``epoch`` names the sending game process's own link epoch (#335). The
     game's ``seq`` lives in memory and restarts at 1 with its process, so the
@@ -181,15 +197,30 @@ class DeathPayload(ContractModel):
     floor: Annotated[int, Field(ge=0)]
     killer: NonEmptyStr
     t_ms: Annotated[int, Field(ge=0)]
-    kept_skill: NonEmptyStr | None = None
+    kept_skills: Annotated[list[NonEmptyStr], Field(max_length=MAX_KEPT_SKILLS)] = Field(default_factory=list)
+    bought_slot: bool = False
     epoch: NonEmptyStr | None = None
 
-    @field_validator("kept_skill", mode="before")
+    @field_validator(KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD, mode="before")
     @classmethod
-    def _kept_skill_is_absent_not_null(cls, value: object) -> object:
+    def _kept_skills_and_bought_slot_are_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
         if value is None:
-            msg = "kept_skill must be omitted, not null: absent means the body kept nothing"
+            msg = (
+                "kept_skills and bought_slot must be omitted, not null: "
+                "absent means the body kept nothing and bought nothing"
+            )
+            raise ValueError(msg)
+        return value
+
+    @field_validator(KEPT_SKILLS_FIELD, mode="after")
+    @classmethod
+    def _kept_skills_are_unique(cls, value: list[str]) -> list[str]:
+        """``uniqueItems`` has no Pydantic spelling, so the schema's rule is restated here; the list
+        comes back unchanged, so the order the player named them in survives.
+        """
+        if len(set(value)) != len(value):
+            msg = "kept_skills must not repeat a skill id: each skill is kept once"
             raise ValueError(msg)
         return value
 
@@ -229,8 +260,8 @@ class DownedPayload(ContractModel):
     was its own -- a bodily-harm bleed, whose killer D-BLEED already records as
     self. There is no ``killer`` here, because a downed body has not been
     killed; the death that may end this state is the ordinary ``DeathMessage``
-    (which may name a ``kept_skill``, RFC 0007 S2, but nothing about this
-    state), and its ``killer`` is this frame's ``downed_by``. Nothing on the
+    (which may name ``kept_skills``, RFC 0011 (proposed), but nothing about
+    this state), and its ``killer`` is this frame's ``downed_by``. Nothing on the
     wire enforces that pairing -- a contract judges one frame at a time -- so
     the linkage is stream order plus ``actor``, kept by the game.
 
@@ -453,6 +484,24 @@ class VerbModifier(ContractModel):
         return value
 
 
+class Slots(ContractModel):
+    """A body's slots (RFC 0011 (proposed)): how many skills it keeps through a death, and what one more costs.
+
+    ``held``, ``unlocked`` and ``next_price`` travel together, for ``Vitals``'s
+    reason: an object naming only what moved could not be told apart from one
+    reporting a default. ``held`` counts the slots the body holds (at least 1,
+    no maximum here); ``unlocked`` is true once the body has bested floor
+    five's bravest (D-BRAVEST); ``next_price`` is the next slot's price in
+    proficiency points, paid out of the summed proficiency of the skills a
+    death prunes, and is meaningful only when ``unlocked`` is true and ``held``
+    is below 5.
+    """
+
+    held: Annotated[int, Field(ge=1)]
+    unlocked: bool
+    next_price: Annotated[float, Field(ge=0)]
+
+
 class RefreshPayload(ContractModel):
     """The named floor's document has moved; re-fetch it (C4).
 
@@ -460,14 +509,15 @@ class RefreshPayload(ContractModel):
     personas it has spawned, so a re-read is both simpler than a patch and
     idempotent under the link's at-least-once delivery.
 
-    ``vitals``, ``verbs``, ``attributes`` and ``backlashes`` are not floor state
-    and so are not re-fetchable: they are what the credit engine has grown on
-    the player, or a backlash that has befallen them, which no document the game
-    could ask for would carry. All four are absent on a refresh that carries no
-    growth, which is every refresh the floor path sends.
+    ``vitals``, ``verbs``, ``attributes``, ``backlashes`` and ``slots`` are not
+    floor state and so are not re-fetchable: they are what the credit engine
+    has grown on the player, a backlash that has befallen them, or the slots
+    they hold (RFC 0011 (proposed)), which no document the game could ask for
+    would carry. All five are absent on a refresh that carries no growth, which
+    is every refresh the floor path sends.
 
     ``actor`` says whose growth it is, and is required whenever any of those
-    four is present -- the same reason ``grant`` carries one. A floor is a
+    five is present -- the same reason ``grant`` carries one. A floor is a
     place and needs no owner, but a listen server can hold several player
     bodies, so growth that named none would be applied to a guess.
 
@@ -487,6 +537,7 @@ class RefreshPayload(ContractModel):
     attributes: Attributes | None = None
     backlashes: list[Backlash] | None = None
     taunts: list[Taunt] | None = None
+    slots: Slots | None = None
 
     @field_validator("actor", mode="before")
     @classmethod
@@ -497,17 +548,17 @@ class RefreshPayload(ContractModel):
             raise ValueError(msg)
         return value
 
-    @field_validator("vitals", "verbs", "attributes", "backlashes", "taunts", mode="before")
+    @field_validator("vitals", "verbs", "attributes", "backlashes", SLOTS_FIELD, "taunts", mode="before")
     @classmethod
     def _growth_is_absent_not_null(cls, value: object) -> object:
-        """The schema has no null branch for any of the five; ``Vitals.calm_bonus``'s reason, and its fix.
+        """The schema has no null branch for any of the six; ``Vitals.calm_bonus``'s reason, and its fix.
 
         ``taunts`` shares the refusal but not ``_growth_requires_actor`` below:
         a taunt names its own body.
         """
         if value is None:
             msg = (
-                "vitals, verbs, attributes, backlashes and taunts must be omitted, not null: "
+                "vitals, verbs, attributes, backlashes, slots and taunts must be omitted, not null: "
                 "absent means this refresh carries none of them"
             )
             raise ValueError(msg)
@@ -515,9 +566,9 @@ class RefreshPayload(ContractModel):
 
     @model_validator(mode="after")
     def _growth_requires_actor(self) -> RefreshPayload:
-        growth = (self.vitals, self.verbs, self.attributes, self.backlashes)
+        growth = (self.vitals, self.verbs, self.attributes, self.backlashes, self.slots)
         if any(field is not None for field in growth) and self.actor is None:
-            msg = "a refresh carrying vitals, verbs, attributes or backlashes names the actor they grew on"
+            msg = "a refresh carrying vitals, verbs, attributes, backlashes or slots names the actor they grew on"
             raise ValueError(msg)
         return self
 

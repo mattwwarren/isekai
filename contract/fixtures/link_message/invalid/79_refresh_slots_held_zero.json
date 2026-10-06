@@ -1,0 +1,14 @@
+{
+  "_reason": "slots.held is 0; every body starts with one slot, so held is at least 1 (RFC 0011 (proposed))",
+  "type": "refresh",
+  "seq": 8,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "slots": {
+      "held": 0,
+      "unlocked": true,
+      "next_price": 30.0
+    }
+  }
+}

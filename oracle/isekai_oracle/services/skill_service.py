@@ -41,7 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.decay import DecayDistribution
-from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD, DeathPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
@@ -301,14 +301,17 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     its death is ``teaching_service.maybe_enqueue_chorus_reward``'s to answer
     (RFC 0008 A3), not D-DEATH's. There is no decay debt to record and
     nothing to distribute for a real player death -- everything beyond
-    ``kept_skill`` is simply gone, which a delete is: not a
+    the first id in ``kept_skills`` is simply gone, which a delete is: not a
     zero-and-mark-dormant reset, because a dropped skill does not exist for
     this actor any more, dormant or otherwise.
 
-    ``kept_skill`` naming a skill the actor does not hold is a claim the
+    ``kept_skills`` may name several skills, but S1's oracle honours only the
+    first (RFC 0011 (proposed); A2 widens it): the rest of the list and
+    ``bought_slot`` passed contract validation, so they are accepted and
+    ignored. A first id naming a skill the actor does not hold is a claim the
     oracle cannot honour -- the same disagreement ``apply_panel_sacrifice``
-    drops rather than raises, because the frame already passed contract
-    validation. Everything is dropped in that case too.
+    drops rather than raises -- and there is no fall-through to the second id.
+    Everything is dropped in that case too.
 
     D-VITALS is unchanged by this ticket: a death still costs each vital pool
     half what it costs the skill tree (``vitals_decay_amount``), computed
@@ -357,9 +360,10 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
         session, death.actor, vitals_decay_amount(decay_debt(death.floor))
     )
     rows = await _lock_skills(session, {death.actor})
+    kept_id = death.kept_skills[0] if death.kept_skills else None
     kept_row = None
-    if death.kept_skill is not None:
-        kept_row = next((row for row in rows if row.id == death.kept_skill), None)
+    if kept_id is not None:
+        kept_row = next((row for row in rows if row.id == kept_id), None)
 
     dropped_rows: list[dict[str, str | float]] = []
     for row in rows:
@@ -386,7 +390,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
         extra={
             **get_logging_context(),
             "actor": death.actor,
-            "kept_skill": kept_row.id if kept_row is not None else None,
+            KEPT_SKILLS_FIELD: [kept_row.id] if kept_row is not None else [],
             "dropped": len(dropped_rows),
             # No audit table for this delete -- none of the sibling proficiency
             # mutations has one (same ruling as #318) -- so this line is the

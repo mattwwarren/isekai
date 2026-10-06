@@ -19,10 +19,24 @@ because a Skill carries no actor of its own.
 body entering the downed state (D-DOWNED, RFC 0006) and names who emptied its
 HP, and `panel_resolved` records one panel option it took, the resolver's
 verdict on that option, and its `cost` off the `hp_max` ceiling. A death that
-ends the downed state is the ordinary `death` frame — carrying RFC 0007 S2's
-optional `kept_skill`, the one skill the body keeps into its next run, but
-otherwise the same shape — whose `killer` is that `downed` frame's `downed_by`;
-the contract cannot check that across frames.
+ends the downed state is the ordinary `death` frame — carrying RFC 0011 (proposed)'s
+optional `kept_skills` and `bought_slot`, but otherwise the same shape — whose `killer`
+is that `downed` frame's `downed_by`; the contract cannot check that across frames.
+
+`death` may name the skills the body keeps into its next run (RFC 0011
+(proposed)). `kept_skills` is a list of unique skill ids, at most five, in the
+order the player named them; it is optional, absent and `[]` both mean nothing
+kept, and it is never null. `bought_slot` is optional too and defaults to
+false; true means the body pays to keep one more skill than the slots it holds.
+Today the oracle honors only the first id and ignores `bought_slot` (RFC 0011
+A2, #546), and the game sends at most one id and never `bought_slot`. The
+single `kept_skill` of RFC 0007 S2 is retired and a frame still carrying it is
+refused, so the game and the oracle must ship together. `refresh` may carry
+`slots`, a body's slots: `held` (how many, at least 1), `unlocked` (true once
+the body has bested floor five's bravest) and `next_price` (the next slot's
+price in proficiency points, meaningful only when `unlocked` and `held` is
+below 5), all three required together. Like `vitals`, `verbs`, `attributes` and
+`backlashes`, it needs the refresh's `actor`.
 
 `death` and `panel_resolved` may each carry an optional `epoch`: the sending
 game process's own link epoch (#335). The game keeps its outbound `seq` in
