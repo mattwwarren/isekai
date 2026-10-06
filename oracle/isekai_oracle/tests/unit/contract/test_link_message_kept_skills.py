@@ -1,4 +1,4 @@
-"""``death.kept_skills`` and ``death.bought_slot``: what a dying body keeps, and whether it paid for more (RFC 0011 (proposed)).
+"""``death.kept_skills`` and ``death.bought_slot`` (RFC 0011 (proposed)): what a dying body keeps, and the buy.
 
 ``kept_skills`` names the skills the dying body keeps into its next run, each at
 the proficiency it held (D-DEATH): unique ids, at most ``MAX_KEPT_SKILLS``, in

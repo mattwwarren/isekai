@@ -150,7 +150,7 @@ func test_a_death_frame_is_held_to_the_kept_skills_bounds() -> void:
 
 ## `epoch` names the game process that sent a death or a panel resolution (#335),
 ## so the oracle can tell a restarted process's reused seq from a resend. Named
-## beside the sweep for the kept_skill fixtures' reason: only a named test says
+## beside the sweep for the kept_skills fixtures' reason: only a named test says
 ## the stamped frames are the ordinary ones, with one optional key more.
 func test_the_death_and_panel_fixtures_carrying_epoch_are_accepted() -> void:
 	_assert_named_fixtures(

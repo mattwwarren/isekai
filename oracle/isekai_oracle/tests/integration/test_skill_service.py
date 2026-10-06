@@ -425,7 +425,7 @@ class TestApplyPlayerDeath:
         assert remaining[0].proficiency == pytest.approx(42.0)
 
     @pytest.mark.asyncio
-    async def test_an_unknown_first_kept_skill_drops_everything_even_when_the_second_is_held(
+    async def test_an_unknown_first_kept_id_drops_everything_even_when_the_second_is_held(
         self, session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
         """No fall-through: the first id is the claim, and a claim the oracle cannot honour keeps nothing."""

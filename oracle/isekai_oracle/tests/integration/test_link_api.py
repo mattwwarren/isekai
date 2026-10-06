@@ -452,7 +452,7 @@ class TestDeathFrame:
     """R3: the game reports a death; the oracle schedules the replacement and acks."""
 
     @staticmethod
-    def _death_frame(seq: int, actor: str, floor: int = 2, t_ms: int = 9000, **optional: Any) -> dict[str, Any]:
+    def _death_frame(seq: int, actor: str, floor: int = 2, t_ms: int = 9000, **optional: JsonValue) -> dict[str, Any]:
         # The optional fields -- kept_skills, bought_slot, epoch -- are passed
         # by name and land only when given, so an absent one is omitted rather
         # than null: DeathPayload refuses an explicit null for each, since
