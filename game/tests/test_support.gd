@@ -155,8 +155,8 @@ static func run_one_attack_cycle(enemy: EnemySquare, player: PlayerActor, tier: 
 ## `n` turn-consuming decisions, each one the arena's player resolving `observe`
 ## against `actor` — a `TURN_ACTIONS` verb, so it advances `Arena.turn_index`
 ## through the same `VerbController._resolve()` hook a real press does. The
-## observe does not have to land: a downed `actor` refuses it, and the decision
-## still spends the turn.
+## observe does not have to land: a downed player or a dead body refuses it, and
+## the decision still spends the turn.
 static func resolve_turn_consuming_decisions(arena: Arena, actor: Actor, n: int) -> void:
 	var player: PlayerActor = null
 	for child in arena.actors.get_children():
