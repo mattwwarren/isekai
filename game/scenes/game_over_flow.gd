@@ -272,7 +272,7 @@ func _report_run_ended(player: PlayerActor, reason: String) -> void:
 		. submit_run_ended(
 			{
 				"run": arena.run_state.run_id,
-				"reason": "returned" if returned else "death",
+				"reason": ContractLinkChecks.TYPE_RETURNED if returned else ContractLinkChecks.TYPE_DEATH,
 				"deepest_floor": arena.run_state.deepest_floor,
 				"actors": actors,
 			}
