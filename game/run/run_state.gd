@@ -41,6 +41,7 @@ const SCAR_HP_CUT := 8.0
 const SCAR_FLOOR_HP := 20.0
 const RUN_EPOCH_KEY := "run_epoch"
 const ORIGIN_PENDING_PLAYERS_KEY := "origin_pending_players"
+const BODY_SLOTS_KEY := "body_slots"
 
 const UPGRADE_DEFS := [
 	{
@@ -131,6 +132,11 @@ var taunts_shown: Dictionary = {}
 ## authority and replicated here so a joining peer's screen reads the question
 ## from it. `offline` is the authority's, so no client reads its own flags (D-JOIN).
 var bottom_answers: Dictionary = {}
+## Each body's skill slots (RFC 0011 (proposed) B2): `actor_id -> {held,
+## unlocked, next_price}`, authority-written from the oracle's refresh and
+## replicated here; a peer reads only its own body's key (D-BODY). Absent means
+## one held, locked. The rules are `RunSlots`'.
+var body_slots: Dictionary = {}
 var active := false
 ## A run snapshot can outrun the MultiplayerSpawner's player packet by one
 ## frame. Keep it until that player's local body exists instead of silently
@@ -177,6 +183,7 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	downing_counts = {}
 	taunts_shown = {}
 	bottom_answers = {}
+	body_slots = {}
 	_pending_player_snapshots = {}
 	changed.emit()
 
@@ -657,6 +664,7 @@ func snapshot() -> Dictionary:
 		"downing_counts": downing_counts.duplicate(true),
 		"taunts_shown": taunts_shown.duplicate(true),
 		"bottom_answers": bottom_answers.duplicate(true),
+		BODY_SLOTS_KEY: body_slots.duplicate(true),
 		"active": active,
 	}
 
@@ -688,6 +696,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	downing_counts = _adopt_dictionary(state, "downing_counts", downing_counts)
 	taunts_shown = _adopt_dictionary(state, "taunts_shown", taunts_shown)
 	bottom_answers = _adopt_dictionary(state, "bottom_answers", bottom_answers)
+	body_slots = _adopt_dictionary(state, BODY_SLOTS_KEY, body_slots)
 	active = bool(state.get("active", active))
 	changed.emit()
 	build_changed.emit()

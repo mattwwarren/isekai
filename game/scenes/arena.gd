@@ -101,6 +101,7 @@ func _ready() -> void:
 	OracleLink.refresh_requested.connect(_on_refresh_requested)
 	OracleLink.vitals_received.connect(_on_vitals_received)
 	OracleLink.verbs_received.connect(_on_verbs_received)
+	OracleLink.slots_received.connect(_on_slots_received)
 	floor_clear.connect(_on_floor_clear)
 	## Every networked actor routes through the spawner. With a custom
 	## `spawn_function`, a plain `add_child` is not an actor replication request;
@@ -621,6 +622,23 @@ func _on_verbs_received(actor_id: String, verbs: Dictionary) -> void:
 	if player == null:
 		return
 	player.verb_controller.apply_verb_modifiers(verbs)
+
+
+## The skill slots the oracle counts for one body (RFC 0011 (proposed) B2). Same
+## two silent cases as `_on_vitals_received`. Run state rather than body
+## replication: stored on `run_state.body_slots` and synced to that body's own
+## peer through the run snapshot, which also refreshes its build screen. An
+## unchanged entry syncs nothing, so an oracle repeating `slots` on every
+## refresh does not resend the whole snapshot each time.
+func _on_slots_received(actor_id: String, slots: Dictionary) -> void:
+	if not is_multiplayer_authority():
+		return
+	var player := _player_by_actor_id(actor_id)
+	if player == null:
+		return
+	if not RunSlots.store(run_state.body_slots, actor_id, slots):
+		return
+	_sync_run_state_to(player)
 
 
 func _player_by_actor_id(actor_id: String) -> PlayerActor:

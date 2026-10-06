@@ -38,6 +38,11 @@ signal vitals_received(actor_id: String, vitals: Dictionary)
 ## owns the socket, not what is standing on a floor.
 signal verbs_received(actor_id: String, verbs: Dictionary)
 
+## The skill slots one body holds (RFC 0011 (proposed) B2): `held`, `unlocked`
+## and `next_price`, as the oracle last counted them. Emitted rather than stored
+## here for `vitals_received`'s reason: this node owns the socket, not the run.
+signal slots_received(actor_id: String, slots: Dictionary)
+
 ## The boss below has a line for one body (D-TAUNT, RFC 0008): once per taunt on
 ## a `refresh` (the live push) or a `hello` (the reconnect resend of every taunt
 ## still armed). Relayed unconditionally, with no dedup: whether the line should
@@ -356,13 +361,16 @@ func receive_frame(frame: Variant) -> void:
 			push_error("link: the oracle does not send panel resolutions")
 		ContractLinkChecks.TYPE_REFRESH:
 			refresh_requested.emit(int(payload["floor"]))
-			# `actor` is guaranteed alongside `vitals` and `verbs` alike by the
-			# schema's own dependentRequired, already enforced by the validate()
-			# above.
+			# `actor` is guaranteed alongside `vitals`, `verbs` and `slots` alike by
+			# the schema's own dependentRequired, already enforced by the
+			# validate() above.
 			if payload.has("vitals"):
 				vitals_received.emit(str(payload["actor"]), payload["vitals"])
 			if payload.has("verbs"):
 				verbs_received.emit(str(payload["actor"]), payload["verbs"])
+			if payload.has(ContractLinkChecks.SLOTS_FIELD):
+				var slots: Dictionary = payload[ContractLinkChecks.SLOTS_FIELD]
+				slots_received.emit(str(payload["actor"]), slots)
 			_emit_taunts(payload)
 		ContractLinkChecks.TYPE_OFFER:
 			_emit_offer(payload)

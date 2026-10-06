@@ -307,7 +307,8 @@ func respawn_after_death() -> void:
 ## the body keeps only the skill it named, or nothing; a body left holding
 ## nothing is owed its origin again; its downing count starts over; its taunt
 ## re-arms (D-TAUNT), as the oracle's does on this body's death frame; and its
-## answer at the false bottom goes with the run it belonged to (D-BOTTOM).
+## answer at the false bottom goes with the run it belonged to (D-BOTTOM). A
+## death keeping nothing ends the body, and its slots with it (RFC 0011 (proposed)).
 ##
 ## Whether the origin is owed is read off this body's own ledger, the rule
 ## `RunState._holds_a_skill` states for every arm. Reborn in place, the body is
@@ -327,6 +328,8 @@ func _settle_one_death(player: PlayerActor) -> void:
 	arena.run_state.clear_downing_count(player.actor_id)
 	arena.run_state._clear_taunt_shown(player.actor_id)
 	arena.run_state.bottom_answers.erase(player.actor_id)
+	if kept_id.is_empty():
+		RunSlots.clear(arena.run_state.body_slots, player.actor_id)
 	player.downing_ordinal = 0
 	player._pending_death_kept_skill_id = ""
 
