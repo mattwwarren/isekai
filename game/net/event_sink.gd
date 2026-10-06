@@ -29,6 +29,12 @@ signal meditate_submitted(payload: Dictionary)
 ## back up and ended its run alive. Kept out of the ring for the reason a death is.
 signal returned_submitted(payload: Dictionary)
 
+## Fires once per accepted run end (D-RUN, RFC 0010 B1): the party's run closed,
+## by every body dying or by the last body coming back up. Kept out of the ring
+## for the reason a death is. The payload carries no `epoch`: the link stamps its
+## own on the way out.
+signal run_ended_submitted(payload: Dictionary)
+
 const RING_SIZE := 256
 
 var _events: Array = []
@@ -114,6 +120,31 @@ func submit_returned(payload: Dictionary) -> bool:
 	print("returned: %s deepest floor %s" % [payload["actor"], str(payload["deepest_floor"])])
 	returned_submitted.emit(payload)
 	return true
+
+
+## The run closed, on its way up the link (D-RUN, RFC 0010 B1). Validated here
+## for the same reason a death is. `run_ended` requires an `epoch` and the link
+## owns the real one (it stamps it at enqueue, so a resend carries the identical
+## value), so the validation reads the payload with a stand-in that is never sent.
+func submit_run_ended(payload: Dictionary) -> bool:
+	var errors: Array = ContractLoader.validate(
+		ContractLinkChecks.TYPE_RUN_ENDED, payload.merged({"epoch": "stand-in"})
+	)
+	if not errors.is_empty():
+		push_error("run_ended: %s rejected: %s" % [str(payload.get("run", "?")), str(errors)])
+		return false
+	print(run_ended_log_line(payload))
+	run_ended_submitted.emit(payload)
+	return true
+
+
+## The print line `submit_run_ended` emits, factored out for the same reason
+## `death_log_line` is.
+func run_ended_log_line(payload: Dictionary) -> String:
+	return (
+		"link_run_ended: run=%s reason=%s deepest_floor=%d actors=%s"
+		% [payload["run"], payload["reason"], payload["deepest_floor"], ",".join(payload["actors"])]
+	)
 
 
 ## The print line `submit_panel_resolved` emits, factored out for the same
