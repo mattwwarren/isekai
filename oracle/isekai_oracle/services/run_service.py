@@ -272,12 +272,7 @@ async def open_run_for_actor(session: AsyncSession, world: str, actor: str) -> s
     routed = await _route(session, world, {actor})
     if routed is None:
         return None
-    result = await session.execute(
-        select(col(Run.run_id), col(Run.actors))
-        .where(col(Run.world) == world, col(Run.ended_at).is_(None))
-        .order_by(col(Run.started_at).desc(), col(Run.run_id))
-    )
-    rows: list[tuple[str, list[str]]] = [(run_id, held) for run_id, held in result.all()]
+    rows = await _open_run_rows(session, world)
     for run_id, held in rows:
         if run_id == routed:
             return run_id
@@ -404,16 +399,21 @@ async def _read_floor(session: AsyncSession, world: str, floor: int) -> Floor | 
 
 async def _route(session: AsyncSession, world: str, bodies: AbstractSet[str]) -> str | None:
     """The open run a fold lands in: newest with an intersecting body, else newest, else ``None``."""
+    rows = await _open_run_rows(session, world)
+    for run_id, held in rows:
+        if not bodies.isdisjoint(held):
+            return run_id
+    return rows[0][0] if rows else None
+
+
+async def _open_run_rows(session: AsyncSession, world: str) -> list[tuple[str, list[str]]]:
+    """Open runs in routing order, with their body lists."""
     result = await session.execute(
         select(col(Run.run_id), col(Run.actors))
         .where(col(Run.world) == world, col(Run.ended_at).is_(None))
         .order_by(col(Run.started_at).desc(), col(Run.run_id))
     )
-    rows: list[tuple[str, list[str]]] = [(run_id, held) for run_id, held in result.all()]
-    for run_id, held in rows:
-        if not bodies.isdisjoint(held):
-            return run_id
-    return rows[0][0] if rows else None
+    return [(run_id, held) for run_id, held in result.all()]
 
 
 async def _apply(session: AsyncSession, world: str, run_id: str, facts: list[Fact]) -> bool:
