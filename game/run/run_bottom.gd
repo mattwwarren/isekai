@@ -34,9 +34,9 @@ const GO_ON := "go_on"
 const BOTTOM_FLOOR := LocalFloorGenerator.BOSS_FLOOR_INTERVAL
 
 ## Whether the authority answers at the ask for the bodies this process owns:
-## "go back" offline, "go on" online. Set once per launch by `GameBootstrap._ready` from
-## `GameBootstrap.bottom_auto_answers` — a scripted capture or `--skip-intro` has
-## nobody at the keys — and false for every human launch, every bot, and every
+## "go back" offline, "go on" online. Set once per launch by
+## `GameBootstrap._ready` from `GameBootstrap.bottom_auto_answers` — a scripted
+## capture or `--skip-intro` has nobody at the keys — and false for every human launch, every bot, and every
 ## suite. A remote client reads it on its own screen for its own body.
 var auto_answer := false
 

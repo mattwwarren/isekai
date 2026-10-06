@@ -34,6 +34,8 @@ enum Presentation { DROP, HOLD, OPEN }
 ## false everywhere else, which is every human-facing launch and every suite.
 ## Read only where a card would be presented on this process — never by the
 ## authority's send to a remote owner, whose own process decides for itself.
+## Also gates the offline cap's card (`BottomScreen.OFFLINE_CARD_TEXT`, D-BOTTOM),
+## which rides this card's node; no taunt can arrive offline, with no oracle.
 var card_suppressed := false
 
 # `actor_id -> {"line": String, "gated": bool}` for every line waiting behind a

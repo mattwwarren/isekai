@@ -140,8 +140,9 @@ windows generous, and maxes movement, stealth, stamina, HP, will, and WIS.
 Use `--max=dodge,sneak,speed,strength` to combine only the dimensions you want;
 the available names are `dodge`, `sneak`, `speed`, `strength`, `social`, and
 `survival`. `--floor=0`, `--floor=1`, or `--floor=2` starts directly on a
-bundled floor. Any non-negative floor through `9999` is playable offline;
-floor 3 onward is generated from the run seed. For a repeatable test run:
+bundled floor. Any non-negative floor through floor ten is playable offline
+(the full descent is played online); floor 3 onward is generated from the run
+seed. For a repeatable test run:
 
 ```
 godot --path game -- --max-stats --floor=3 --seed=42
