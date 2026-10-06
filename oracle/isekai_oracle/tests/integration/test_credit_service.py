@@ -1259,8 +1259,9 @@ class TestCreditMeditation:
 
     Deliberately holds no idempotency case. ``credit_meditation`` is not
     idempotent by design -- the once-per-``(actor, floor)`` bound belongs to the
-    link's per-socket connection state -- and a test here asserting otherwise
-    would read as if this service owned a guarantee it does not.
+    link (per run through the ledger, per socket as the fallback) -- and a test
+    here asserting otherwise would read as if this service owned a guarantee it
+    does not.
     """
 
     @pytest.mark.asyncio
@@ -1348,7 +1349,7 @@ class TestCreditMeditation:
     async def test_it_claims_nothing_in_the_ledger(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        """The per-socket bound is the sole idempotency, so no durable claim is written."""
+        """The link owns the bound (per run through the ledger, per socket as fallback), so this writes no claim."""
         actor = actor_factory()
 
         await credit_service.credit_meditation(session, _meditation(actor, floor=1))
