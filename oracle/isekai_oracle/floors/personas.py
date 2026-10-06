@@ -2,12 +2,22 @@
 
 Every persona gets exactly one neutral spawn (D-SOCIAL: an NPC is a target for
 social verbs, not scenery), so Godot never has to infer where a persona stands.
+
+A persona's id carries the rotation of the document it stands on from
+rotation one on (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending
+#538)): ``persona:{floor}:{index}`` at rotation 0, exactly as before the wheel,
+and ``persona:r{rotation}:{floor}:{index}`` after. Everything the oracle keys on
+a persona -- conversation history, backfill jobs, an NPC actor's progress --
+therefore never crosses a turn. ``persona_id`` mints the format and
+``persona_rotation`` reads it back, in one file so the two cannot drift.
 """
 
 from __future__ import annotations
 
 import random
+import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Persona, Room, Rumor, Spawn
@@ -37,6 +47,36 @@ DISPOSITION_BY_ARCHETYPE = {
 }
 DISPOSITION_VARIANCE = 0.2
 
+_ROTATED_PERSONA_ID = re.compile(r"persona:r([1-9][0-9]*):[0-9]+:[0-9]+")
+
+
+@dataclass(frozen=True, slots=True)
+class MintContext:
+    """Where a persona id is minted: the floor, its seed and the rotation of the document being built.
+
+    ``rotation`` has no default on purpose. It is always the document's own
+    rotation, never the world's current one, and a forgotten rotation must fail
+    at type-check time rather than mint a rotation-zero id on a rotation-N
+    document.
+    """
+
+    floor: int
+    seed: int
+    rotation: int
+
+
+def persona_id(rotation: int, floor: int, index: int) -> str:
+    """A persona's id: today's ``persona:{floor}:{index}`` at rotation 0, ``persona:r{rotation}:...`` after."""
+    if rotation == 0:
+        return f"persona:{floor}:{index}"
+    return f"persona:r{rotation}:{floor}:{index}"
+
+
+def persona_rotation(persona_id: str) -> int:
+    """The rotation a persona id was minted in. No ``r`` segment -- or anything unrecognised -- is rotation 0."""
+    match = _ROTATED_PERSONA_ID.fullmatch(persona_id)
+    return 0 if match is None else int(match.group(1))
+
 
 def persona_disposition(seed: int, floor: int, persona_id: str, archetype: str) -> float:
     """How one persona leans toward the player before any social verb lands (D-SOCIAL).
@@ -54,8 +94,8 @@ def persona_disposition(seed: int, floor: int, persona_id: str, archetype: str) 
     return rng.uniform(-DISPOSITION_VARIANCE, DISPOSITION_VARIANCE)
 
 
-def next_persona_id(floor: int, existing: Sequence[Persona]) -> str:
-    """The next free ``persona:<floor>:<index>`` on this floor.
+def next_persona_id(floor: int, existing: Sequence[Persona], rotation: int) -> str:
+    """The next free persona id on this floor, in the rotation of the document it will stand on.
 
     Counted past every id the floor already carries, retired ones included: a
     retired persona is still in the document (a rumor may name them), so reusing
@@ -63,9 +103,9 @@ def next_persona_id(floor: int, existing: Sequence[Persona]) -> str:
     """
     taken = {persona.id for persona in existing}
     index = len(taken)
-    while f"persona:{floor}:{index}" in taken:
+    while persona_id(rotation, floor, index) in taken:
         index += 1
-    return f"persona:{floor}:{index}"
+    return persona_id(rotation, floor, index)
 
 
 def unused_persona_name(seed: int, floor: int, persona_id: str, existing: Sequence[Persona]) -> str:
@@ -86,9 +126,8 @@ def unused_persona_name(seed: int, floor: int, persona_id: str, existing: Sequen
 
 
 def backfill_persona(
+    context: MintContext,
     *,
-    floor: int,
-    seed: int,
     room: str,
     text: str,
     existing: Sequence[Persona],
@@ -99,22 +138,25 @@ def backfill_persona(
     generation: the id, the name, and the three numbers that come off the depth
     curves. ``text`` is the one field a model wrote, which is why it arrives as
     an argument rather than being fetched here -- ``floors/`` has never owned a
-    model call and does not start now.
+    model call and does not start now. ``context`` is the document's floor,
+    seed and rotation, so the replacement's id is minted in the rotation of the
+    document it joins.
 
     The replacement holds no rumors. What the dead one knew died with them; the
     floor's pool is unchanged, and a rumor they were holding is simply no longer
     held by anyone.
     """
-    persona_id = next_persona_id(floor, existing)
-    archetype = keyed_random(seed, floor, "backfill-archetype", persona_id).choice(list(PERSONA_ARCHETYPES))
+    floor, seed = context.floor, context.seed
+    new_id = next_persona_id(floor, existing, context.rotation)
+    archetype = keyed_random(seed, floor, "backfill-archetype", new_id).choice(list(PERSONA_ARCHETYPES))
     return Persona(
-        id=persona_id,
-        name=unused_persona_name(seed, floor, persona_id, existing),
+        id=new_id,
+        name=unused_persona_name(seed, floor, new_id, existing),
         room=room,
         archetype=archetype,
         text=text,
         rumors=[],
-        disposition=persona_disposition(seed, floor, persona_id, archetype),
+        disposition=persona_disposition(seed, floor, new_id, archetype),
         will_max=curves.persona_will_max(floor),
         hp_max=curves.persona_hp_max(floor),
     )
@@ -135,13 +177,19 @@ def spawn_for(persona: Persona) -> Spawn:
 
 
 def generate_personas(
-    floor: int,
-    seed: int,
+    context: MintContext,
     rooms: Sequence[Room],
     persona_source: PersonaSource,
     rumor_pool: Sequence[Rumor],
 ) -> tuple[list[Persona], list[Spawn]]:
-    """Build ``floor``'s personas and the neutral spawns that place them."""
+    """Build the floor's personas, with ids in the document's rotation, and the neutral spawns that place them.
+
+    The rotation changes only the ids, never a draw: rotation zero builds
+    exactly what it built before the wheel. A rotation-N persona's keyed draws
+    (disposition, rumor assignment) are keyed on its own id, so it draws from
+    a stream of its own by construction.
+    """
+    floor, seed = context.floor, context.seed
     rng = random.Random(seed ^ floor ^ PERSONA_SALT)
 
     # A persona standing in the boss room would be in the arena when the fight
@@ -149,11 +197,11 @@ def generate_personas(
     habitable = [room for room in rooms if room.kind is not RoomKind.BOSS]
     count = curves.persona_count(floor)
     names = rng.sample(rumors.NAMES, count)
-    persona_ids = [f"persona:{floor}:{index}" for index in range(count)]
+    persona_ids = [persona_id(context.rotation, floor, index) for index in range(count)]
     held = rumors.assign_persona_rumors(seed, persona_ids, rumor_pool)
 
     personas: list[Persona] = []
-    for index, persona_id in enumerate(persona_ids):
+    for index, minted in enumerate(persona_ids):
         room = rng.choice(habitable)
         archetype = rng.choice(PERSONA_ARCHETYPES)
         flavor = PersonaFlavor(
@@ -164,13 +212,13 @@ def generate_personas(
         )
         personas.append(
             Persona(
-                id=persona_id,
+                id=minted,
                 name=names[index],
                 room=room.id,
                 archetype=archetype,
                 text=persona_source.personas(seed=seed ^ index, count=1, flavor=flavor)[0],
-                rumors=held[persona_id],
-                disposition=persona_disposition(seed, floor, persona_id, archetype),
+                rumors=held[minted],
+                disposition=persona_disposition(seed, floor, minted, archetype),
                 will_max=curves.persona_will_max(floor),
                 hp_max=curves.persona_hp_max(floor),
             )

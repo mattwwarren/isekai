@@ -28,7 +28,8 @@ has to be total across all four rather than a pair of local conventions.
 4. **`motif_tracker_state`** — rows sorted by `(actor, motif_id)`, locked fourth.
 5. **`actor_event_window`** — rows sorted by `actor`, locked fifth.
 6. **`skills`** — rows sorted by granted-skill id, locked sixth.
-7. **`run`** — rows sorted by `run_id`, locked last.
+7. **`run`** — rows sorted by `run_id`, locked seventh.
+8. **`world_record`** — one row per world, taken after `run`, locked last.
 
 Any transaction touching two or more of these takes them in this order; a
 transaction touching only one table is unaffected: a single-table transaction
@@ -101,21 +102,43 @@ list above (or the same treatment, argued fresh for whatever new caller wants
 it).
 
 `run` and its append-only `run_transition` audit rows (RFC 0010 D-RUN
-(proposed; ARCHITECTURE.md entry pending #538)) are ranked last so that
-nothing ever has to be taken after them. Two writers hold them on the host
+(proposed; ARCHITECTURE.md entry pending #538)) are ranked after every
+per-actor table so that only `world_record` (rank 8, below) is ever taken
+after them. Two writers hold them on the host
 session the link hands them, and both commit before returning, so
 the host never carries a `run` lock into anything else: `run_service.bind_run`
 locks the run a hello names and, when that hello creates a run naming bodies,
 every other open run in the world in `run_id` order (`ORDER BY run_id` beneath
 `FOR UPDATE`), recording each abandonment in the same transaction;
 `run_service.close_run` is a single upsert on one row and records each trusted
-close in that transaction. The third
+close in that transaction (and, for a `death` close, turns the wheel in it
+too -- see `world_record` below). The third
 writer is the fold of the run's record (D-MEMORY, proposed), and it runs in a
 short-lived transaction of its own (`run_service._fold`, R9): it reads floor
 documents and the world's open runs without locking, then takes exactly one
 `run` row lock and commits. Holding nothing else, it cannot wait while holding
 ranks 1-6, so it cannot be half of a cycle with the transaction it rides on —
 which is also why it is never folded into that transaction as a SAVEPOINT.
+
+`world_record` (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending
+#538)) is ranked last, after `run`, because the one transaction that holds
+both takes them in that order: `run_service.close_run` locks the run row
+(the prior `FOR UPDATE` and the upsert) and then, for a `death` close,
+`floors.turn.turn_world` takes the world's row through its
+`UPDATE ... SET rotation = rotation + 1 ... RETURNING`, which is the row lock
+and the atomic raise in one statement. Two closes turning one world serialize
+on that row and each adds exactly one. No transaction takes `world_record`
+and then `run`: the management command (`python -m isekai_oracle.floors.turn`)
+takes `world_record` alone, `bind_run` and the fold never touch it, readers
+(`floors.turn.peek_rotation` and the two readers built on it) take no row lock,
+and the new rotation's floor 0 is generated after the close commits, in a
+session of its own holding neither rank.
+
+The turn's A4 hook, `floors.turn.enqueue_turn_work`, runs inside that
+transaction while it holds ranks 7 and 8, so it takes no lock on a ranked
+table: every other rank is lower, and taking one there would invert the order
+this page exists to enforce. It receives a statement-only session view, so it
+cannot commit, roll back or begin the host transaction.
 
 The hot path pays for this: every player event batch now adds a `SELECT` of
 the world's open runs, a `SELECT ... FOR UPDATE` on one `run` row and a commit,

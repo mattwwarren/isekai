@@ -164,7 +164,12 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     world, floor = job.world, job.floor
     dead_persona_id, killer, dead_actor = job.dead_persona_id, job.killer, job.dead_actor
 
-    document = await floor_service.read_floor(session, world, floor)
+    # The job carries no rotation: the dead persona's id names the document it
+    # stood on (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538)),
+    # so a job queued before a turn completes against the floor it was queued for.
+    document = await floor_service.read_floor(
+        session, world, floor, rotation=persona_builder.persona_rotation(dead_persona_id)
+    )
     dead = None if document is None else document.persona(dead_persona_id)
     context = _backfill_job_context(job_id, world, floor, dead_persona_id, attempts=0)
     if document is None or dead is None:
@@ -187,10 +192,11 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         return
 
     # Draft the deterministic identity before writing its voice. The old text is
-    # only a valid placeholder; this draft is never persisted.
+    # only a valid placeholder; this draft is never persisted. From here on the
+    # document's own rotation decides the seed and the minted id.
+    rotation = document.rotation or 0
     replacement = persona_builder.backfill_persona(
-        floor=floor,
-        seed=floor_service.seed_for_world(world),
+        persona_builder.MintContext(floor, floor_service.seed_for_world(world, rotation), rotation),
         room=dead.room,
         text=dead.text,
         existing=document.personas,

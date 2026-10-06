@@ -9,18 +9,26 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import col
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
 from isekai_oracle.floors import curves, events, layout, service
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
-from isekai_oracle.floors.service import generate_floor, on_floor_entered, read_floor, seed_for_world
-from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.floors.service import (
+    GenerationOptions,
+    generate_floor,
+    on_floor_entered,
+    read_floor,
+    seed_for_world,
+)
 from isekai_oracle.tests.helpers import capture_logs, logged_events
-from isekai_oracle.tests.integration.conftest import ForUpdateCounter, LegacyFloorFactory, _stored_document
+from isekai_oracle.tests.integration.conftest import (
+    ForUpdateCounter,
+    LegacyFloorFactory,
+    _record_count,
+    _stored_document,
+)
 
 WORLD = "world-1"
 OTHER_WORLD = "world-2"
@@ -38,15 +46,6 @@ class CountingPersonaSource:
         return self._inner.personas(seed, count, flavor)
 
 
-async def _record_count(session: AsyncSession, world: str, floor: int) -> int:
-    result = await session.execute(
-        select(func.count())
-        .select_from(FloorRecord)
-        .where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
-    )
-    return int(result.scalar_one())
-
-
 async def _migrate_floor(session: AsyncSession, world: str, floor: int) -> dict[str, object]:
     result = await service.migrate_floor_document(session, world, floor)
     assert result is not None
@@ -58,7 +57,9 @@ class TestGenerateFloor:
     async def test_first_call_writes_a_record_and_returns_the_document(self, session: AsyncSession) -> None:
         source = CountingPersonaSource()
 
-        document = await generate_floor(session, WORLD, 3, seed_for_world(WORLD), source)
+        document = await generate_floor(
+            session, WORLD, 3, seed_for_world(WORLD), GenerationOptions(persona_source=source)
+        )
 
         assert document.world == WORLD
         assert document.floor == 3
@@ -70,9 +71,9 @@ class TestGenerateFloor:
         source = CountingPersonaSource()
         seed = seed_for_world(WORLD)
 
-        first = await generate_floor(session, WORLD, 3, seed, source)
+        first = await generate_floor(session, WORLD, 3, seed, GenerationOptions(persona_source=source))
         calls_after_first = source.calls
-        second = await generate_floor(session, WORLD, 3, seed, source)
+        second = await generate_floor(session, WORLD, 3, seed, GenerationOptions(persona_source=source))
 
         assert second == first
         assert source.calls == calls_after_first
@@ -82,10 +83,14 @@ class TestGenerateFloor:
     async def test_a_repeat_call_with_a_different_seed_keeps_the_stored_floor(self, session: AsyncSession) -> None:
         """Regenerating under a new seed would move a floor the player is standing on."""
         seed = seed_for_world(WORLD)
-        first = await generate_floor(session, WORLD, 3, seed, CountingPersonaSource())
+        first = await generate_floor(
+            session, WORLD, 3, seed, GenerationOptions(persona_source=CountingPersonaSource())
+        )
 
         with capture_logs(service.LOGGER) as records:
-            second = await generate_floor(session, WORLD, 3, seed + 1, CountingPersonaSource())
+            second = await generate_floor(
+                session, WORLD, 3, seed + 1, GenerationOptions(persona_source=CountingPersonaSource())
+            )
 
         assert second == first
         assert second.seed == seed
@@ -93,8 +98,16 @@ class TestGenerateFloor:
 
     @pytest.mark.asyncio
     async def test_the_same_floor_number_in_two_worlds_is_two_floors(self, session: AsyncSession) -> None:
-        here = await generate_floor(session, WORLD, 3, seed_for_world(WORLD), CountingPersonaSource())
-        there = await generate_floor(session, OTHER_WORLD, 3, seed_for_world(OTHER_WORLD), CountingPersonaSource())
+        here = await generate_floor(
+            session, WORLD, 3, seed_for_world(WORLD), GenerationOptions(persona_source=CountingPersonaSource())
+        )
+        there = await generate_floor(
+            session,
+            OTHER_WORLD,
+            3,
+            seed_for_world(OTHER_WORLD),
+            GenerationOptions(persona_source=CountingPersonaSource()),
+        )
 
         assert here != there
         assert await _record_count(session, WORLD, 3) == 1
@@ -190,7 +203,9 @@ class TestReadFloor:
     async def test_returns_a_freshly_generated_document_unchanged_and_logs_nothing(
         self, session: AsyncSession
     ) -> None:
-        generated = await generate_floor(session, WORLD, 3, seed_for_world(WORLD), CountingPersonaSource())
+        generated = await generate_floor(
+            session, WORLD, 3, seed_for_world(WORLD), GenerationOptions(persona_source=CountingPersonaSource())
+        )
 
         with capture_logs(service.LOGGER) as records:
             read = await read_floor(session, WORLD, 3)
@@ -577,7 +592,9 @@ class TestReadFloor:
         make it about; the bossless half is the test below.
         """
         seed = seed_for_world(WORLD)
-        generated = await generate_floor(session, WORLD, 10, seed, CountingPersonaSource())
+        generated = await generate_floor(
+            session, WORLD, 10, seed, GenerationOptions(persona_source=CountingPersonaSource())
+        )
         stripped = generated.model_dump(mode="json")
 
         await legacy_floor_record(
@@ -631,7 +648,9 @@ class TestReadFloor:
         guessing (see the violation test above).
         """
         seed = seed_for_world(WORLD)
-        generated = await generate_floor(session, WORLD, 3, seed, CountingPersonaSource())
+        generated = await generate_floor(
+            session, WORLD, 3, seed, GenerationOptions(persona_source=CountingPersonaSource())
+        )
         stripped = generated.model_dump(mode="json")
 
         await legacy_floor_record(

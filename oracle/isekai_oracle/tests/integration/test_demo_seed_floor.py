@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col, select
 
 from isekai_oracle.contract.common import ActorKind
@@ -23,6 +23,7 @@ from isekai_oracle.demo.seed_floor import RECORDED_LOOP_FIXTURE_INITIATOR, RECOR
 from isekai_oracle.floors.service import read_floor
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.tests.integration.conftest import floor_row, turn_and_commit
 
 pytestmark = pytest.mark.asyncio
 
@@ -222,6 +223,51 @@ async def test_it_refuses_to_edit_a_floor_nobody_stored(session: AsyncSession) -
 
     with pytest.raises(LookupError):
         await seed_floor.make_hostiles_durable(settings.world_id, DEMO_FLOOR, 1000)
+
+
+async def test_after_a_turn_it_builds_the_current_rotations_floor(
+    session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+) -> None:
+    """The recovery path for a missing floor 0 (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538))."""
+    await seed_floor.seed(settings.world_id, DEMO_FLOOR)
+    await turn_and_commit(session_maker, settings.world_id)
+
+    await seed_floor.seed(settings.world_id, DEMO_FLOOR)
+
+    stored = await read_floor(session, settings.world_id, DEMO_FLOOR)
+    assert stored is not None
+    assert stored.rotation == 1
+    after = await floor_row(session, settings.world_id, DEMO_FLOOR, 1)
+    assert after is not None
+    assert after.rotation == 1
+
+    await seed_floor.seed(settings.world_id, DEMO_FLOOR)
+    again = await floor_row(session, settings.world_id, DEMO_FLOOR, 1)
+    assert again is not None
+    assert again.document == after.document
+
+
+async def test_making_hostiles_durable_edits_only_rotation_zero(
+    session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+) -> None:
+    """The fixture world is never turned; if it ever were, rotation 0 is still the one the loop plays."""
+    await seed_floor.seed(LOOP_FIXTURE_WORLD, DEMO_FLOOR)
+    await turn_and_commit(session_maker, LOOP_FIXTURE_WORLD)
+    await seed_floor.seed(LOOP_FIXTURE_WORLD, DEMO_FLOOR)
+    turned = await floor_row(session, LOOP_FIXTURE_WORLD, DEMO_FLOOR, 1)
+    assert turned is not None
+    turned_document = dict(turned.document)
+
+    changed = await seed_floor.make_hostiles_durable(settings.world_id, DEMO_FLOOR, 1000)
+
+    assert changed > 1
+    session.expire_all()
+    stored = await read_floor(session, LOOP_FIXTURE_WORLD, DEMO_FLOOR, rotation=0)
+    assert stored is not None
+    assert {s.hp_max for s in stored.spawns if s.actor_kind == ActorKind.HOSTILE} == {1000}
+    still = await floor_row(session, LOOP_FIXTURE_WORLD, DEMO_FLOOR, 1)
+    assert still is not None
+    assert still.document == turned_document
 
 
 async def test_main_passes_hostile_hp_max_through(session: AsyncSession) -> None:

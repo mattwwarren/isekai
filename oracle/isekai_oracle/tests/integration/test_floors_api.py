@@ -11,24 +11,20 @@ from http import HTTPStatus
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import col
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from isekai_oracle.contract import validate
 from isekai_oracle.core.config import settings
+from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import seed_for_world
-from isekai_oracle.models.floor import FloorRecord
-from isekai_oracle.tests.integration.conftest import LegacyFloorFactory, _stored_document
-
-
-async def _record_count(session: AsyncSession, world: str, floor: int) -> int:
-    result = await session.execute(
-        select(func.count())
-        .select_from(FloorRecord)
-        .where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
-    )
-    return int(result.scalar_one())
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
+from isekai_oracle.tests.integration.conftest import (
+    LegacyFloorFactory,
+    _record_count,
+    _stored_document,
+    commit_world_record,
+    turn_and_commit,
+)
 
 
 @pytest.mark.asyncio
@@ -142,6 +138,49 @@ async def test_get_rejects_a_missing_or_mismatched_token_when_oracle_token_is_se
     assert missing.status_code == HTTPStatus.UNAUTHORIZED
     assert wrong.status_code == HTTPStatus.UNAUTHORIZED
     assert right.status_code == HTTPStatus.OK
+
+
+@pytest.mark.asyncio
+async def test_get_after_a_turn_serves_the_new_rotation_and_rotation_zero_carries_no_key(
+    client: AsyncClient, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+) -> None:
+    """RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538): floors read after a turn carry it."""
+    world = settings.world_id
+    await client.post(f"/worlds/{world}/floors/3/entered")
+    before = await client.get(f"/worlds/{world}/floors/4")
+
+    await turn_and_commit(session_maker, world)
+    await client.post(f"/worlds/{world}/floors/3/entered")
+    after = await client.get(f"/worlds/{world}/floors/4")
+
+    assert before.status_code == HTTPStatus.OK
+    assert "rotation" not in before.json()
+    assert after.status_code == HTTPStatus.OK
+    assert after.json()["rotation"] == 1
+    assert after.json()["id"] == before.json()["id"]
+    assert (after.json()["rooms"], after.json()["edges"]) != (before.json()["rooms"], before.json()["edges"])
+    assert await _record_count(session, world, 4, rotation=0) == 1
+    assert await _record_count(session, world, 4, rotation=1) == 1
+
+
+@pytest.mark.asyncio
+async def test_get_during_a_turn_waits_the_bound_then_serves_the_previous_rotation(
+    client: AsyncClient, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The GET route is the one reader that waits; the flag is dormant in A1, so the test commits it."""
+    world = settings.world_id
+    await client.post(f"/worlds/{world}/floors/3/entered")
+    previous = await client.get(f"/worlds/{world}/floors/4")
+    await commit_world_record(session_maker, world, rotation=1, turning=True)
+    monkeypatch.setattr(turn, "TURN_WAIT_BOUND_S", 0.3)
+    monkeypatch.setattr(turn, "TURN_POLL_INTERVAL_S", 0.05)
+
+    with capture_logs(turn.LOGGER) as records:
+        response = await client.get(f"/worlds/{world}/floors/4")
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == previous.json()
+    assert "floor_read_turn_timeout" in logged_events(records)
 
 
 @pytest.mark.asyncio

@@ -84,6 +84,17 @@ RUN_TRANSITION_COLUMNS = {
 }
 RUN_REASON_WIDTH = len("abandoned")
 
+WORLD_ROTATION_REVISION = "a4d09e6b51c7"
+"""The revision that adds ``world_record`` and keys ``floor_record`` on its rotation (RFC 0010 A1, #529)."""
+
+WORLD_ROTATION_PREDECESSOR = RUN_TABLE_REVISION
+"""Its ``down_revision``: the last schema whose floors have no rotation."""
+
+WORLD_RECORD_TABLE = "world_record"
+WORLD_RECORD_COLUMNS = {"world", "rotation", "turning", "account"}
+FLOOR_RECORD_OLD_UNIQUE = "uq_floor_record_world_floor"
+FLOOR_RECORD_NEW_UNIQUE = "uq_floor_record_world_rotation_floor"
+
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
     for head in alembic_runner.heads:
@@ -1053,5 +1064,132 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
         assert RUN_TABLE not in _tables(alembic_engine)
         assert RUN_TRANSITION_TABLE not in _tables(alembic_engine)
     finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
+    assert len(alembic_runner.heads) == 1
+    assert alembic_runner.heads == [WORLD_ROTATION_REVISION]
+
+
+def _insert_floor_row(connection: Connection, world: str, floor: int, rotation: int | None = None) -> None:
+    """A raw ``floor_record`` row; ``rotation`` left out takes the column default (or predates the column)."""
+    if rotation is None:
+        connection.execute(
+            sa.text("INSERT INTO floor_record (world, floor, seed, document) VALUES (:world, :floor, 7, '{}')"),
+            {"world": world, "floor": floor},
+        )
+        return
+    connection.execute(
+        sa.text(
+            "INSERT INTO floor_record (world, rotation, floor, seed, document)"
+            " VALUES (:world, :rotation, :floor, 7, '{}')"
+        ),
+        {"world": world, "rotation": rotation, "floor": floor},
+    )
+
+
+def _floor_rotations(alembic_engine: Engine, world: str) -> list[tuple[int, int]]:
+    with alembic_engine.connect() as connection:
+        rows = connection.execute(
+            sa.text("SELECT floor, rotation FROM floor_record WHERE world = :world ORDER BY floor, rotation"),
+            {"world": world},
+        ).all()
+    return [(int(floor), int(rotation)) for floor, rotation in rows]
+
+
+def _floor_record_uniques(alembic_engine: Engine) -> set[str]:
+    return {
+        str(constraint["name"]) for constraint in sa.inspect(alembic_engine).get_unique_constraints("floor_record")
+    }
+
+
+def _delete_floor_rows(alembic_engine: Engine, world: str) -> None:
+    with alembic_engine.begin() as connection:
+        connection.execute(sa.text("DELETE FROM floor_record WHERE world = :world"), {"world": world})
+
+
+def test_the_world_rotation_upgrade_lands_every_existing_floor_at_rotation_zero(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """No data step and no env var: the column default is the whole migration of a populated table."""
+    world = f"world-{uuid4().hex[:8]}"
+    try:
+        alembic_runner.migrate_down_to(WORLD_ROTATION_PREDECESSOR)
+        with alembic_engine.begin() as connection:
+            _insert_floor_row(connection, world, 0)
+            _insert_floor_row(connection, world, 1)
+
+        alembic_runner.migrate_up_to(WORLD_ROTATION_REVISION)
+
+        assert _floor_rotations(alembic_engine, world) == [(0, 0), (1, 0)]
+    finally:
+        _delete_floor_rows(alembic_engine, world)
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def test_the_world_rotation_upgrade_adds_the_world_record_and_rekeys_floors(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    world = f"world-{uuid4().hex[:8]}"
+    try:
+        alembic_runner.migrate_down_to(WORLD_ROTATION_PREDECESSOR)
+        assert WORLD_RECORD_TABLE not in _tables(alembic_engine)
+
+        alembic_runner.migrate_up_to(WORLD_ROTATION_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        columns = {column["name"]: column for column in inspector.get_columns(WORLD_RECORD_TABLE)}
+        assert set(columns) == WORLD_RECORD_COLUMNS
+        assert inspector.get_pk_constraint(WORLD_RECORD_TABLE)["constrained_columns"] == ["world"]
+        assert columns["rotation"]["nullable"] is False
+        assert columns["turning"]["nullable"] is False
+        assert columns["account"]["nullable"] is True
+        uniques = _floor_record_uniques(alembic_engine)
+        assert FLOOR_RECORD_NEW_UNIQUE in uniques
+        assert FLOOR_RECORD_OLD_UNIQUE not in uniques
+
+        with alembic_engine.begin() as connection:
+            _insert_floor_row(connection, world, 3)
+            _insert_floor_row(connection, world, 3, rotation=1)
+        assert _floor_rotations(alembic_engine, world) == [(3, 0), (3, 1)]
+        with pytest.raises(sa.exc.IntegrityError), alembic_engine.begin() as connection:
+            _insert_floor_row(connection, world, 3, rotation=1)
+    finally:
+        _delete_floor_rows(alembic_engine, world)
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def test_the_world_rotation_downgrade_deletes_turned_floors_and_restores_the_old_key(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    world = f"world-{uuid4().hex[:8]}"
+    try:
+        alembic_runner.migrate_up_to(WORLD_ROTATION_REVISION)
+        with alembic_engine.begin() as connection:
+            _insert_floor_row(connection, world, 3)
+            _insert_floor_row(connection, world, 3, rotation=1)
+            connection.execute(
+                sa.text("INSERT INTO world_record (world, rotation) VALUES (:world, 1)"), {"world": world}
+            )
+
+        alembic_runner.migrate_down_to(WORLD_ROTATION_PREDECESSOR)
+
+        assert WORLD_RECORD_TABLE not in _tables(alembic_engine)
+        columns = {column["name"] for column in sa.inspect(alembic_engine).get_columns("floor_record")}
+        assert "rotation" not in columns
+        uniques = _floor_record_uniques(alembic_engine)
+        assert FLOOR_RECORD_OLD_UNIQUE in uniques
+        assert FLOOR_RECORD_NEW_UNIQUE not in uniques
+        with alembic_engine.connect() as connection:
+            count = connection.execute(
+                sa.text("SELECT count(*) FROM floor_record WHERE world = :world"), {"world": world}
+            ).scalar_one()
+        assert count == 1
+    finally:
+        _delete_floor_rows(alembic_engine, world)
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)

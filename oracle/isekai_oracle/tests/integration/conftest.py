@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
@@ -22,7 +23,8 @@ from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload, RunEndReason
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.credit import use_count_from_proficiency
-from isekai_oracle.floors.service import generate_floor, seed_for_world
+from isekai_oracle.floors import turn
+from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import crossing_to_json
 from isekai_oracle.models.actor_event_window import ActorEventWindow
@@ -36,6 +38,7 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.user import User
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
+from isekai_oracle.models.world_record import WorldRecord
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_event
@@ -197,15 +200,38 @@ def legacy_floor_record(
 LegacyFloorFactory = Callable[..., Awaitable[FloorRecord]]
 
 
-async def _stored_document(session: AsyncSession, world: str, floor: int) -> dict[str, Any]:
+async def _stored_document(session: AsyncSession, world: str, floor: int, rotation: int = 0) -> dict[str, Any]:
     """Read the row itself, so a persisted fill can be told apart from a filled response."""
     result = await session.execute(
-        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == floor)
+        select(FloorRecord).where(
+            col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor
+        )
     )
     record: FloorRecord = result.scalar_one()
     await session.refresh(record)
     document: dict[str, Any] = record.document
     return document
+
+
+async def _record_count(session: AsyncSession, world: str, floor: int, rotation: int = 0) -> int:
+    """How many rows store ``(world, rotation, floor)``: one once generated, never two."""
+    result = await session.execute(
+        select(func.count())
+        .select_from(FloorRecord)
+        .where(col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor)
+    )
+    return int(result.scalar_one())
+
+
+async def floor_row(session: AsyncSession, world: str, floor: int, rotation: int = 0) -> FloorRecord | None:
+    """The stored row of ``(world, rotation, floor)``, re-read rather than taken from the identity map."""
+    result = await session.execute(
+        select(FloorRecord)
+        .where(col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor)
+        .execution_options(populate_existing=True)
+    )
+    record: FloorRecord | None = result.scalar_one_or_none()
+    return record
 
 
 async def _job_count(session: AsyncSession, actor: str) -> int:
@@ -313,13 +339,8 @@ async def _stamps(session: AsyncSession, actor: str) -> dict[str, list[datetime]
     return stamps
 
 
-async def _floor_records(session: AsyncSession, floor: int) -> int:
-    result = await session.execute(
-        select(func.count())
-        .select_from(FloorRecord)
-        .where(col(FloorRecord.world) == settings.world_id, col(FloorRecord.floor) == floor)
-    )
-    return int(result.scalar_one())
+async def _floor_records(session: AsyncSession, floor: int, rotation: int = 0) -> int:
+    return await _record_count(session, settings.world_id, floor, rotation)
 
 
 async def _progress(session: AsyncSession, actor: str) -> ActorProgress | None:
@@ -517,20 +538,33 @@ BRAVEST_EVENT_ID = "event:5:0"
 BRAVEST_ACTOR = f"enemy:miniboss:{BRAVEST_EVENT_ID}"
 
 
+@dataclass(frozen=True, slots=True)
+class BravestStats:
+    """The bravest's motif and will, one argument so ``floor_with_bravest`` stays at five parameters."""
+
+    motif_id: str = "dodge_then_strike"
+    will_max: int = 110
+
+
+_DEFAULT_BRAVEST = BravestStats()
+
+
 async def floor_with_bravest(
     session: AsyncSession,
     world: str,
     name: str = "Hesk",
     *,
-    motif_id: str = "dodge_then_strike",
-    will_max: int = 110,
+    stats: BravestStats = _DEFAULT_BRAVEST,
+    rotation: int = 0,
 ) -> Floor:
-    """Floor five, generated, then pinned to carry exactly one named bravest in a chamber.
+    """Floor five of ``rotation``, generated, then pinned to carry exactly one named bravest in a chamber.
 
     Shared by the taunt (RFC 0008 A4) and the reward (A3) suites, which both
     need the same bravest standing behind ``BRAVEST_ACTOR``.
     """
-    document = await generate_floor(session, world, BRAVEST_FLOOR, seed_for_world(world))
+    document = await generate_floor(
+        session, world, BRAVEST_FLOOR, seed_for_world(world), GenerationOptions(rotation=rotation)
+    )
     room = document.rooms[0].model_copy(update={"kind": RoomKind.CHAMBER})
     bravest = FloorEvent(
         id=BRAVEST_EVENT_ID,
@@ -539,12 +573,16 @@ async def floor_with_bravest(
         title=f"{name}, the Bravest",
         text=f"{name} stands where the stair narrows.",
         name=name,
-        will_max=will_max,
-        motif_id=motif_id,
+        will_max=stats.will_max,
+        motif_id=stats.motif_id,
     )
     staged = document.model_copy(update={"rooms": [room, *document.rooms[1:]], "events": [bravest]})
     result = await session.execute(
-        select(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.floor) == BRAVEST_FLOOR)
+        select(FloorRecord).where(
+            col(FloorRecord.world) == world,
+            col(FloorRecord.rotation) == rotation,
+            col(FloorRecord.floor) == BRAVEST_FLOOR,
+        )
     )
     record: FloorRecord = result.scalars().one()
     record.document = staged.model_dump(mode="json")
@@ -594,6 +632,38 @@ def run_ended_payload(
 ) -> RunEndedPayload:
     """The wire payload a game sends when a run is over, by death unless ``reason`` says otherwise."""
     return RunEndedPayload(run=run, reason=reason, deepest_floor=deepest_floor, actors=list(actors), epoch=epoch)
+
+
+async def world_record_row(session_maker: async_sessionmaker[AsyncSession], world: str) -> WorldRecord | None:
+    """``world``'s wheel as committed, read through a session of its own, the way ``run_row`` reads a run."""
+    async with session_maker() as fresh:
+        row: WorldRecord | None = await fresh.get(WorldRecord, world)
+        return row
+
+
+async def commit_world_record(
+    session_maker: async_sessionmaker[AsyncSession], world: str, *, rotation: int, turning: bool = False
+) -> None:
+    """Upsert ``world``'s wheel and commit it in a session of its own.
+
+    The one writer of a committed ``turning = true``: A1's own turn sets and
+    clears the flag in one transaction, so no reader can ever see it set, and
+    the bounded wait is exercised only through a row written here.
+    """
+    statement = pg_insert(WorldRecord).values(world=world, rotation=rotation, turning=turning)
+    async with session_maker() as writer:
+        await writer.execute(
+            statement.on_conflict_do_update(index_elements=["world"], set_={"rotation": rotation, "turning": turning})
+        )
+        await writer.commit()
+
+
+async def turn_and_commit(session_maker: async_sessionmaker[AsyncSession], world: str) -> int:
+    """Turn ``world``'s wheel with no run, the way the management command does, and return the new rotation."""
+    async with session_maker() as turner:
+        outcome = await turn.turn_world(turner, world)
+        await turner.commit()
+    return outcome.rotation
 
 
 def patch_accepting_balance(monkeypatch: pytest.MonkeyPatch) -> None:

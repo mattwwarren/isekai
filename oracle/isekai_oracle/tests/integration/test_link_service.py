@@ -50,6 +50,7 @@ from isekai_oracle.tests.integration.conftest import (
     floor_with_bravest,
     run_row,
     seed_run,
+    turn_and_commit,
 )
 from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
 
@@ -613,6 +614,30 @@ class TestTeachingEnqueue:
             )
         )
         job = result.scalars().one()
+        assert job.teacher_persona_id == persona.id
+        assert job.teacher_text == persona.text
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_zero_teacher_is_still_found_after_a_turn(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: Callable[[], str],
+        teaching_floor: Floor,
+    ) -> None:
+        """The teacher is resolved by persona id, whose rotation picks the document (RFC 0010 D-WHEEL, proposed)."""
+        actor = actor_factory()
+        persona = teaching_floor.personas[0]
+        await turn_and_commit(session_maker, settings.world_id)
+        session.add(MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True))
+        await session.commit()
+
+        await link_service.ingest_events(
+            session, [self._break_event(actor, persona.id, social_break=SocialBreakState.YIELD)]
+        )
+        await invention_service.drain_jobs()
+
+        [job] = await _taught_jobs(session, actor)
         assert job.teacher_persona_id == persona.id
         assert job.teacher_text == persona.text
 

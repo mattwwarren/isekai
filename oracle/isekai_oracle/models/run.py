@@ -22,7 +22,8 @@ No ``updated_at``, after ``GrantedSkill`` and ``ActorEventWindow``: the row's
 two moments are ``started_at`` and ``ended_at``. Never pruned -- see the
 retention clause in ``oracle/CLAUDE.md``.
 
-``run`` is the last rank in ``db/LOCK_ORDER.md``.
+``run`` is rank 7 in ``db/LOCK_ORDER.md``; only ``world_record`` (rank 8,
+which a ``death`` close's turn takes) comes after it.
 """
 
 from __future__ import annotations
