@@ -120,10 +120,10 @@ class _Connection:
         (``hello.run``; RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending
         #538)), but the ``meditate`` frame names none and a connection is
         deliberately not keyed on one, so re-keying this bound per run is
-        #283's. A socket is the closest
-        safe stand-in, because every run boundary the game has opens one -- a
-        process launch, and the in-process restart that reloads the scene and
-        reconfigures the link, whose ``shutdown()`` closes the old peer first.
+        #283's. A socket is the closest safe stand-in, because every run
+        boundary the game has opens one -- a process launch, and the in-process
+        restart that reloads the scene and reconfigures the link, whose
+        ``shutdown()`` closes the old peer first.
 
         A mid-run reconnect also resets it, which can let one already-credited
         pair be credited once more. That is bounded at one extra credit per pair
