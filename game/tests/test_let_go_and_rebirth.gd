@@ -217,7 +217,7 @@ func test_a_co_op_nothing_left_rebirth_is_offered_the_origin() -> void:
 ## while the body still standing keeps its own.
 func test_a_reborn_body_has_its_bottom_answer_erased() -> void:
 	_arena.run_state.bottom_answers[_first.actor_id] = {
-		"state": RunBottom.ON, "floor": 10, "offline": false
+		"state": RunBottom.ON, "floor": 10, RunBottom.OFFLINE_KEY: false
 	}
 	_arena.run_state.bottom_answers[_second.actor_id] = {"state": RunBottom.BACK, "floor": 10}
 	_first.hp_max = 1.0

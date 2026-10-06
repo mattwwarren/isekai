@@ -168,7 +168,7 @@ func test_an_offline_ask_records_the_flag_and_offers_only_go_back() -> void:
 	_ask()
 
 	var entry: Dictionary = _arena.run_state.bottom_answers[ACTOR]
-	assert_bool(bool(entry.get("offline", false))).is_true()
+	assert_bool(bool(entry.get(RunBottom.OFFLINE_KEY, false))).is_true()
 	assert_bool(_arena.run_bottom.is_offline_for(_player)).is_true()
 	assert_array(_arena.run_bottom.available_answers(_player)).is_equal([RunBottom.GO_BACK])
 	assert_bool(_arena.run_bottom.answer(_player, RunBottom.GO_ON)).is_false()
@@ -179,7 +179,7 @@ func test_an_offline_ask_records_the_flag_and_offers_only_go_back() -> void:
 ## stairs, however it came to be written.
 func test_an_offline_entry_marked_on_still_keeps_the_stairs_shut() -> void:
 	_arena.run_state.bottom_answers[ACTOR] = {
-		"state": RunBottom.ON, "floor": RunBottom.BOTTOM_FLOOR, "offline": true
+		"state": RunBottom.ON, "floor": RunBottom.BOTTOM_FLOOR, RunBottom.OFFLINE_KEY: true
 	}
 	_clear_floor()
 
@@ -286,7 +286,12 @@ func test_the_asked_state_round_trips_through_the_run_snapshot() -> void:
 	assert_str(String((copy.bottom_answers[ACTOR] as Dictionary)["state"])).is_equal(
 		RunBottom.ASKED
 	)
-	assert_bool(bool((copy.bottom_answers[ACTOR] as Dictionary).get("offline", false))).is_true()
+	(
+		assert_bool(
+			bool((copy.bottom_answers[ACTOR] as Dictionary).get(RunBottom.OFFLINE_KEY, false))
+		)
+		. is_true()
+	)
 	copy.start_run(SEED)
 	assert_dict(copy.bottom_answers).is_empty()
 

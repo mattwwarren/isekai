@@ -30,6 +30,8 @@ const RETURNED := "returned"
 ## The two answers a screen sends.
 const GO_BACK := "go_back"
 const GO_ON := "go_on"
+## The replicated field recording the authority's offline decision.
+const OFFLINE_KEY := "offline"
 ## The false bottom is the first boss floor (D-CADENCE).
 const BOTTOM_FLOOR := LocalFloorGenerator.BOSS_FLOOR_INTERVAL
 
@@ -84,7 +86,7 @@ func is_offline_for(player: PlayerActor) -> bool:
 	if arena == null or player == null:
 		return false
 	var entry: Variant = arena.run_state.bottom_answers.get(player.actor_id)
-	return entry is Dictionary and bool((entry as Dictionary).get("offline", false))
+	return entry is Dictionary and bool((entry as Dictionary).get(OFFLINE_KEY, false))
 
 
 ## `ASKED`, `BACK`, `ON`, `RETURNED`, or empty for a body never asked.
@@ -211,7 +213,7 @@ func _ask(player: PlayerActor, floor: int) -> bool:
 	var local_peer_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
 	if auto_answer and player.owner_peer_id == local_peer_id:
 		state = BACK if offline else ON
-	answers[player.actor_id] = {"state": state, "floor": floor, "offline": offline}
+	answers[player.actor_id] = {"state": state, "floor": floor, OFFLINE_KEY: offline}
 	print(
 		"bottom: %s asked on floor %d (%s, offline=%s)" % [player.actor_id, floor, state, offline]
 	)

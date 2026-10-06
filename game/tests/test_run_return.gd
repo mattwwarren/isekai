@@ -78,7 +78,7 @@ func test_a_body_that_went_back_sends_one_returned_frame_from_the_hub() -> void:
 func test_an_offline_go_back_climbs_and_ends_the_run_returned() -> void:
 	_answer(_player, RunBottom.GO_BACK)
 	var entry: Dictionary = _arena.run_state.bottom_answers[ACTOR]
-	assert_bool(bool(entry.get("offline", false))).is_true()
+	assert_bool(bool(entry.get(RunBottom.OFFLINE_KEY, false))).is_true()
 	_go_to_the_hub()
 
 	_tick()

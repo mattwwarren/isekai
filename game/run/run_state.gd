@@ -120,7 +120,7 @@ var downing_counts: Dictionary = {}
 ## memory only, so a relaunched game may show a still-armed line once more.
 var taunts_shown: Dictionary = {}
 ## The false bottom's answer per body (D-BOTTOM, RFC 0008 B3):
-## `actor_id -> {"state", "floor", "offline"}`, written by `RunBottom` on the
+## `actor_id -> {"state", "floor", RunBottom.OFFLINE_KEY}`, written by `RunBottom` on the
 ## authority and replicated here so a joining peer's screen reads the question
 ## from it. `offline` is the authority's, so no client reads its own flags (D-JOIN).
 var bottom_answers: Dictionary = {}
