@@ -163,7 +163,9 @@ func test_death_log_line_joins_several_kept_skills() -> void:
 		"kept_skills": ["skill:a", "skill:b"],
 	}
 	var line := EventSink.death_log_line(payload)
-	assert_str(line).is_equal("death: player:1 killed by npc:persona:3:0 kept_skills=skill:a,skill:b")
+	assert_str(line).is_equal(
+		"death: player:1 killed by npc:persona:3:0 kept_skills=skill:a,skill:b"
+	)
 
 
 func test_death_log_line_omits_kept_skills_when_absent() -> void:

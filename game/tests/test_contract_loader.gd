@@ -570,13 +570,15 @@ func test_the_hello_and_run_ended_fixtures_are_accepted() -> void:
 
 
 ## Every way the run, the account and run_ended can break their grammar,
-## including the oracle-internal `abandoned` reason, which never travels.
+## including the oracle-internal `abandoned` reason, which never travels. They
+## are the invalid block 55-74; RFC 0011 (proposed)'s fixtures follow from 75.
 func test_the_fixtures_breaking_the_run_grammar_are_rejected() -> void:
 	var names: Array = []
 	for file_name in _fixture_paths("link_message", "invalid").map(
 		func(path: String) -> String: return path.get_file()
 	):
-		if int(file_name.get_slice("_", 0)) >= 55:
+		var number := int(file_name.get_slice("_", 0))
+		if number >= 55 and number <= 74:
 			names.append(file_name)
 	assert_int(names.size()).is_equal(20)
 	_assert_named_fixtures("invalid", names, false)

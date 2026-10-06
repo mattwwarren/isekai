@@ -56,6 +56,8 @@ const PAID_WITH_SCAR := "scar"
 ## A listen server's practical body count. Each named actor costs the oracle
 ## about 3 queries on hello, so this keeps the worst case around 24.
 const MAX_HELLO_ACTORS := 8
+## A dying body keeps at most this many skills into its next run (RFC 0011 (proposed)).
+const MAX_KEPT_SKILLS := 5
 ## How a run ended on the wire (RFC 0010 (proposed)). The oracle's own
 ## `abandoned` close, for a run a dead process left open, never travels.
 const RUN_END_REASONS := ["death", "returned"]
@@ -216,22 +218,47 @@ static func _validate_link_returned(payload: Variant, where: String, errors: Arr
 ## A body on the floor fell (C4). Registered as a public doc type too, so
 ## `EventSink.submit_death` validates the payload on the way in rather than
 ## discovering it is off-contract when the socket closes.
-## `kept_skill` names the one skill the dying body keeps into its next run, at
-## the proficiency it held (D-DEATH, RFC 0007 S2) — optional, and absent means
-## the body kept nothing; an explicit null is refused as a non-string.
+## `kept_skills` names the skills the dying body keeps into its next run, each at
+## the proficiency it held (D-DEATH, RFC 0011 (proposed)) -- unique non-empty
+## ids, at most `MAX_KEPT_SKILLS`, optional, and absent means the body kept
+## nothing; an explicit null is refused as a non-array. `bought_slot` is
+## optional and boolean; the game never sends it yet. `uniqueItems` has no
+## GDScript spelling, so `_validate_kept_skills` checks size and repeats by hand.
 ## `epoch` names the sending game process's own link epoch (#335), which the
 ## oracle folds into this frame's replay key — optional and never null too.
 static func _validate_link_death(payload: Variant, where: String, errors: Array) -> void:
 	if not ContractChecks.shape(
-		payload, ["actor", "floor", "killer", "t_ms"], ["kept_skill", "epoch"], where, errors
+		payload,
+		["actor", "floor", "killer", "t_ms"],
+		["kept_skills", "bought_slot", "epoch"],
+		where,
+		errors
 	):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	ContractChecks.non_empty_string(payload, "killer", where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
-	ContractChecks.non_empty_string(payload, "kept_skill", where, errors)
+	_validate_kept_skills(payload, where, errors)
+	ContractChecks.bool_value(payload, "bought_slot", where, errors)
 	ContractChecks.non_empty_string(payload, "epoch", where, errors)
+
+
+static func _validate_kept_skills(payload: Dictionary, where: String, errors: Array) -> void:
+	ContractChecks.string_array(payload, "kept_skills", where, errors)
+	if not payload.has("kept_skills") or typeof(payload["kept_skills"]) != TYPE_ARRAY:
+		return
+	var kept: Array = payload["kept_skills"]
+	if kept.size() > MAX_KEPT_SKILLS:
+		errors.append("%s.kept_skills: at most %d skills" % [where, MAX_KEPT_SKILLS])
+	var seen := {}
+	for entry in kept:
+		if typeof(entry) != TYPE_STRING:
+			continue
+		if seen.has(entry):
+			errors.append("%s.kept_skills: expected unique skill ids" % where)
+			return
+		seen[entry] = true
 
 
 ## A player meditated at a checkpoint (#143, D-MEDITATE). Registered as a public doc type too,
@@ -315,18 +342,19 @@ static func _validate_link_panel_resolved(
 
 
 ## The named floor's document has moved; re-read it (C4). `vitals`, `verbs`,
-## `attributes` and `backlashes` ride along when the credit engine has grown
-## something on one body or a backlash has befallen it — not floor state,
-## and the one thing on this frame a re-fetch could not recover. Any of the four
-## obliges the frame to name its `actor`: a floor is a place and needs no owner,
-## but growth belongs to a body, and this listen server may hold several.
+## `attributes`, `backlashes` and `slots` ride along when the credit engine has
+## grown something on one body, a backlash has befallen it, or it holds slots
+## (RFC 0011 (proposed)) — not floor state, and the one thing on this frame a
+## re-fetch could not recover. Any of the five obliges the frame to name its
+## `actor`: a floor is a place and needs no owner, but growth belongs to a body,
+## and this listen server may hold several.
 ## Written out by hand because GDScript has no `dependentRequired`. `taunts`
 ## (D-TAUNT, RFC 0008) is the one taunt just stored, pushed once; it names its
 ## own body and so obliges no `actor`.
 static func _validate_link_refresh(
 	payload: Variant, where: String, errors: Array, known_verbs: Array, known_backlash_ops: Array
 ) -> void:
-	var growth := ["vitals", "verbs", "attributes", "backlashes"]
+	var growth := ["vitals", "verbs", "attributes", "backlashes", "slots"]
 	var optional := growth + ["actor", "taunts"]
 	if not ContractChecks.shape(payload, ["floor"], optional, where, errors):
 		return
@@ -345,7 +373,22 @@ static func _validate_link_refresh(
 		_validate_backlashes(
 			payload["backlashes"], "%s.backlashes" % where, errors, known_backlash_ops, known_verbs
 		)
+	if payload.has("slots"):
+		_validate_slots(payload["slots"], "%s.slots" % where, errors)
 	_validate_taunts(payload, where, errors)
+
+
+## A body's slots (RFC 0011 (proposed)). All three keys are required together, for
+## `_validate_vitals`'s reason. `held` counts slots (an integer, at least 1, no
+## maximum here), `unlocked` is true once the body has bested floor five's
+## bravest, and `next_price` is in proficiency points and meaningful only when
+## `unlocked` and `held` is below 5; this check holds the shape, not that meaning.
+static func _validate_slots(slots: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(slots, ["held", "unlocked", "next_price"], [], where, errors):
+		return
+	ContractChecks.integer(slots, "held", 1.0, where, errors)
+	ContractChecks.bool_value(slots, "unlocked", where, errors)
+	ContractChecks.number(slots, "next_price", 0.0, INF, where, errors)
 
 
 ## Grown pools as bonuses over the player's starting numbers (D-VITALS). The
