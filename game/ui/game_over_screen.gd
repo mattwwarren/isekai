@@ -10,11 +10,23 @@ const BACKDROP := Color(0.015, 0.01, 0.02, 0.9)
 const PANEL_COLOR := Color(0.14, 0.1, 0.13, 0.99)
 const ACCENT := Color(0.95, 0.43, 0.4, 1.0)
 const MUTED := Color(0.72, 0.7, 0.76, 1.0)
+## The longest `restart()` waits for the oracle to acknowledge a terminal frame
+## before it reloads (D-AUTH: a screen blocking on a downstream round trip states
+## its maximum wait and its fallback; D-WALL). The fallback on timeout is to
+## restart anyway, which is exactly what `restart()` did before the wait existed.
+## Tuning, not contract.
+## wall-clock: round-trip (D-AUTH)
+const RESTART_FLUSH_MAX_S := 2.0
 
 var arena: Arena = null
 var player: PlayerActor = null
+## Public only so a test can shorten it.
+var restart_flush_max_s := RESTART_FLUSH_MAX_S
+## The scene-reload seam. Empty means `SceneTree.reload_current_scene`.
+var reload_scene := Callable()
 var _reason := ""
 var _floor := 0
+var _restarting := false
 
 
 func _ready() -> void:
@@ -44,17 +56,33 @@ func is_open() -> bool:
 
 ## Restarts the current launch mode after the player explicitly chooses to try
 ## again. Closing a listen-server peer first prevents the new scene from racing
-## the old socket while it binds the same port.
+## the old socket while it binds the same port. It first waits, for at most
+## `RESTART_FLUSH_MAX_S`, until the oracle has acknowledged a buffered `run_ended`,
+## `death` or `returned` frame: the reload drops the link's buffer, so a frame
+## still unacked then is lost. On timeout it restarts anyway.
 func restart() -> bool:
-	if not visible:
+	if not visible or _restarting:
+		return false
+	_restarting = true
+	await _await_terminal_ack()
+	if not is_inside_tree() or not visible:
+		_restarting = false
 		return false
 	if multiplayer.has_multiplayer_peer():
 		var peer := multiplayer.multiplayer_peer
 		multiplayer.multiplayer_peer = null
 		if peer != null:
 			peer.close()
-	var tree := get_tree()
-	return tree != null and tree.reload_current_scene() == OK
+	var reloaded := false
+	if reload_scene.is_valid():
+		reloaded = reload_scene.call() == OK
+	else:
+		var tree := get_tree()
+		reloaded = tree != null and tree.reload_current_scene() == OK
+	if not reloaded:
+		# A failed reload must not lock the button out.
+		_restarting = false
+	return reloaded
 
 
 func _unhandled_input(input: InputEvent) -> void:
@@ -64,6 +92,17 @@ func _unhandled_input(input: InputEvent) -> void:
 		return
 	restart()
 	get_viewport().set_input_as_handled()
+
+
+func _await_terminal_ack() -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	# wall-clock: round-trip (D-AUTH)
+	var deadline_ms := Time.get_ticks_msec() + int(restart_flush_max_s * 1000.0)
+	# wall-clock: round-trip (D-AUTH)
+	while OracleLink.terminal_frames_unacked() and Time.get_ticks_msec() < deadline_ms:
+		await tree.process_frame
 
 
 func _fit_viewport() -> void:
