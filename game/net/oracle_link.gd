@@ -47,6 +47,13 @@ signal taunt_received(actor_id: String, taunt: Dictionary)
 const BACKOFF_START_S := 0.5
 const BACKOFF_MAX_S := 8.0
 const TOKEN_HEADER := "X-Isekai-Token"
+## The frames that close a run or a body's part in it. Losing one on a scene
+## reload is the loss `terminal_frames_unacked()` lets a screen wait out.
+const TERMINAL_FRAME_TYPES := [
+	ContractLinkChecks.TYPE_RUN_ENDED,
+	ContractLinkChecks.TYPE_DEATH,
+	ContractLinkChecks.TYPE_RETURNED,
+]
 
 var peer_factory: Callable = default_peer_factory()
 
@@ -167,6 +174,19 @@ func is_active() -> bool:
 
 func buffer() -> LinkBuffer:
 	return _buffer
+
+
+## True while a frame that closes a run (`run_ended`, `death`, `returned`) is still
+## buffered with no ack covering it, on a link whose socket exists. A scene reload
+## calls `configure()`, which drops the buffer, so a screen about to reload waits
+## on this first. It scans for the terminal types rather than asking whether the
+## buffer is empty: `receive_frame` enqueues the game's own `ack` for every inbound
+## frame and the oracle never answers one, so on a live link the buffer is never
+## empty. No socket means no ack can arrive, so there is nothing to wait for.
+func terminal_frames_unacked() -> bool:
+	if _buffer == null or _peer == null:
+		return false
+	return _buffer.has_pending_of_type(TERMINAL_FRAME_TYPES)
 
 
 ## Asks the oracle what `actor_id` has earned at `level`, and returns the
