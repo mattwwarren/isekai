@@ -575,7 +575,8 @@ async def run_row(session_maker: async_sessionmaker[AsyncSession], run_id: str) 
     (R9), so the test's identity map would hand back whatever it last loaded.
     """
     async with session_maker() as fresh:
-        return await fresh.get(Run, run_id)
+        row: Run | None = await fresh.get(Run, run_id)
+        return row
 
 
 def run_ended_payload(
@@ -614,7 +615,7 @@ def rite_granter(monkeypatch: pytest.MonkeyPatch, session: AsyncSession, accept_
         _serve(monkeypatch, StubClient(valid_response(name=name)))
         job_id = await _run_one(session, actor=actor, motif_id=motif_id)
         session.expire_all()
-        job = await session.get(InventionJob, job_id)
+        job: InventionJob | None = await session.get(InventionJob, job_id)
         assert job is not None
         assert job.skill_id is not None, job.status
         return job.skill_id

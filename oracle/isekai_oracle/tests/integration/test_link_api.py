@@ -34,6 +34,7 @@ from isekai_oracle.contract.link_message import DeathPayload, RunEndReason
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
+from isekai_oracle.domain import run_record
 from isekai_oracle.domain.credit import proficiency_from_use_count
 from isekai_oracle.domain.skill_progress import decay_debt
 from isekai_oracle.domain.vitals import CALM_CREDIT_PER_MEDITATION, calm_bonus, vitals_decay_amount
@@ -2272,7 +2273,7 @@ class TestRunBinding:
                 await socket.send(frame)
                 while (await socket.receive_json())["type"] != "ack":
                     pass
-        first = (await _open_run(session_maker, RUN_A)).record
+        first = run_record.load((await _open_run(session_maker, RUN_A)).record)
 
         with capture_logs(logging.getLogger(RUN_SERVICE_LOGGER), logging.INFO) as records:
             async with open_link() as socket:
@@ -2292,7 +2293,7 @@ class TestRunBinding:
             BRAVEST_EVENT_ID: {"floor": TAUNT_FLOOR, "name": "Hesk", "paths": ["death", "yield"]}
         }
         assert first["floors"]["1"]["verbs"] == {"intimidate": 1}
-        assert (await _open_run(session_maker, RUN_A)).record == first
+        assert run_record.load((await _open_run(session_maker, RUN_A)).record) == first
         assert "run_fold_skipped" not in logged_events(records)
 
     async def test_frames_ahead_of_a_runs_first_hello_are_dropped(

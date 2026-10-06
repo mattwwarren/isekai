@@ -26,6 +26,7 @@ from isekai_oracle.contract.common import SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.link_message import DeathPayload, RunEndReason
 from isekai_oracle.core.config import settings
+from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, RunRecord
 from isekai_oracle.floors.service import generate_floor, seed_for_world
@@ -72,6 +73,16 @@ async def _row(session_maker: async_sessionmaker[AsyncSession], run_id: str) -> 
     row = await run_row(session_maker, run_id)
     assert row is not None, run_id
     return row
+
+
+async def _record(session_maker: async_sessionmaker[AsyncSession], run_id: str) -> RunRecord:
+    """``run_id``'s stored record, typed: the column is untyped JSONB."""
+    return run_record.load((await _row(session_maker, run_id)).record)
+
+
+async def _flush(session: AsyncSession) -> None:
+    """Send the host's pending work to the database without committing it: a query autoflushes first."""
+    await session.execute(select(func.count()).select_from(IngestedEvent))
 
 
 def _strike(actor: str, floor: int = 1) -> Event:
@@ -184,7 +195,7 @@ class TestBindRun:
         [bound] = _named(records, "link_run_bound")
         assert logged_text(bound, "world") == settings.world_id
         assert logged_text(bound, "run") == RUN_A
-        assert (bound.__dict__["created"], bound.__dict__["closed"]) == (True, False)
+        assert (bound.__dict__["run_created"], bound.__dict__["closed"]) == (True, False)
         assert logged_number(bound, "actors_joined") == 0
         assert logged_number(bound, "actor_count") == 1
         assert logged_number(bound, "abandoned") == 0
@@ -301,9 +312,9 @@ class TestRouting:
 
         await run_service.fold_events(settings.world_id, [_strike(player)])
 
-        assert (await _row(session_maker, RUN_A)).record["floors"] == {
-            "1": {"verbs": {"strike": 1}, "breaks": {}, "killed": {}}
-        }
+        floors = (await _record(session_maker, RUN_A))["floors"]
+        assert list(floors) == ["1"]
+        assert (floors["1"]["verbs"], floors["1"]["breaks"], floors["1"]["killed"]) == ({"strike": 1}, {}, {})
         assert (await _row(session_maker, RUN_B)).record == {}
 
     async def test_no_match_falls_back_to_the_newest_open_run(
@@ -376,7 +387,7 @@ class TestRouting:
             msg = "no facts, no session"
             raise AssertionError(msg)
 
-        monkeypatch.setattr(run_service.db_session, "async_session_maker", refuse)
+        monkeypatch.setattr(db_session, "async_session_maker", refuse)
 
         await run_service.fold_events(settings.world_id, [make_event(actor="enemy:husk:1")])
 
@@ -391,7 +402,7 @@ class TestFacts:
 
         await run_service.fold_death(settings.world_id, death(f"npc:{persona.id}"))
 
-        killed = (await _row(session_maker, RUN_A)).record["floors"][str(FLOOR)]["killed"]
+        killed = (await _record(session_maker, RUN_A))["floors"][str(FLOOR)]["killed"]
         assert killed == {persona.id: {"name": persona.name, "killers": ["player"]}}
 
     async def test_a_bravest_talked_down_and_then_killed_keeps_both_paths(
@@ -412,11 +423,10 @@ class TestFacts:
             settings.world_id, DeathPayload(actor=BRAVEST_ACTOR, floor=BRAVEST_FLOOR, killer=player, t_ms=1)
         )
 
-        row = await _row(session_maker, RUN_A)
-        assert row.record["bravest"] == {
+        assert (await _record(session_maker, RUN_A))["bravest"] == {
             BRAVEST_EVENT_ID: {"floor": BRAVEST_FLOOR, "name": "Hesk", "paths": ["death", "yield"]}
         }
-        assert row.deepest_floor == BRAVEST_FLOOR
+        assert (await _row(session_maker, RUN_A)).deepest_floor == BRAVEST_FLOOR
 
     async def test_a_player_death_folds_nothing(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: Callable[[], str]
@@ -440,7 +450,7 @@ class TestFacts:
 
         skill_id = await rite_granter(player, name="Answering Step")
 
-        record = (await _row(session_maker, RUN_A)).record
+        record = await _record(session_maker, RUN_A)
         assert record["rites"] == {skill_id: {"name": "Answering Step", "motif": "dodge_then_strike"}}
         assert "skill_json" not in json.dumps(record)
         assert "effects" not in json.dumps(record)
@@ -517,7 +527,7 @@ class TestTheFoldNeverTouchesTheHost:
         await seed_run(session, RUN_A, [player])
         claim = IngestedEvent(event_id=f"event:{uuid4()}")
         session.add(claim)
-        await session.flush()
+        await _flush(session)
 
         def explode(_record: RunRecord, _fact: Fact) -> None:
             msg = "the fold fell over"
@@ -543,7 +553,7 @@ class TestTheFoldNeverTouchesTheHost:
         await seed_run(session, RUN_A, [player])
         claim = IngestedEvent(event_id=f"event:{uuid4()}")
         session.add(claim)
-        await session.flush()
+        await _flush(session)
 
         await run_service.fold_events(settings.world_id, [_strike(player)])
 
