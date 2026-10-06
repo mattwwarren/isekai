@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
-from isekai_oracle.contract.floor import Floor
+from typing import TypedDict
+
+from isekai_oracle.contract.floor import Boss, Floor
 from isekai_oracle.floors import curves, events, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import PersonaSource
+
+
+class _BossField(TypedDict, total=False):
+    """The one optional keyword ``Floor`` takes by omission rather than as null."""
+
+    boss: Boss
 
 
 def build_floor_document(world: str, floor: int, seed: int, persona_source: PersonaSource) -> Floor:
@@ -34,7 +42,7 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
         pool = rumors.name_the_bravest_rumor(pool, floor, bravest_names[0])
     # A floor with no boss omits the key rather than naming it null: the schema
     # has no null branch for ``boss``, and neither does the model.
-    boss_field = {} if boss is None else {"boss": boss}
+    boss_field: _BossField = {} if boss is None else {"boss": boss}
 
     return Floor(
         id=f"floor:{world}:{floor}",
