@@ -55,6 +55,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -123,14 +124,14 @@ class RotationPeek:
 class TurnWorkSession:
     """Statement-only view of the turn transaction offered to the A4 hook."""
 
-    __slots__ = ("_session",)
+    __slots__ = ("__execute",)
 
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
+    def __init__(self, execute: Callable[[Executable], Awaitable[object]]) -> None:
+        self.__execute = execute
 
     async def execute(self, statement: Executable) -> object:
         """Execute a statement without exposing transaction lifecycle methods."""
-        return await self._session.execute(statement)
+        return await self.__execute(statement)
 
     async def commit(self) -> NoReturn:
         """Reject a hook attempt before it can commit the host transaction."""
@@ -138,6 +139,10 @@ class TurnWorkSession:
 
     async def rollback(self) -> NoReturn:
         """Reject a hook attempt before it can roll back the host transaction."""
+        raise RuntimeError(HOOK_TRANSACTION_ERROR)
+
+    async def begin(self) -> NoReturn:
+        """Reject a hook attempt before it can start a new transaction."""
         raise RuntimeError(HOOK_TRANSACTION_ERROR)
 
 
@@ -257,7 +262,7 @@ async def turn_world(
     outcome = TurnOutcome(world=world, previous=rotation - 1, rotation=rotation)
 
     before = await _txid(session)
-    await enqueue_turn_work(TurnWorkSession(session), outcome)
+    await enqueue_turn_work(TurnWorkSession(session.execute), outcome)
     if await _txid(session) != before:
         raise RuntimeError(HOOK_TRANSACTION_ERROR)
 

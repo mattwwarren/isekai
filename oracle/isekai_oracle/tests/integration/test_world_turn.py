@@ -151,10 +151,31 @@ class TestResetWorld:
 class TestTheHookMustNotCommit:
     """R13 / O4: the A4 hook runs inside the turn's one transaction, and the turn checks it stayed there."""
 
+    async def test_hook_gets_only_a_statement_executor(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[turn.TurnOutcome] = []
+
+        async def inspecting(hook_session: turn.TurnWorkSession, outcome: turn.TurnOutcome) -> None:
+            assert not hasattr(hook_session, "_session")
+            assert not hasattr(hook_session, "session")
+            assert not hasattr(hook_session, "connection")
+            for lifecycle_method in (hook_session.commit, hook_session.rollback, hook_session.begin):
+                with pytest.raises(RuntimeError, match="must not commit or roll back"):
+                    await lifecycle_method()
+            await hook_session.execute(select(1))
+            seen.append(outcome)
+
+        monkeypatch.setattr(turn, "enqueue_turn_work", inspecting)
+
+        outcome = await turn.turn_world(session, WORLD)
+
+        assert seen == [outcome]
+
     async def test_a_hook_that_commits_is_refused(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        async def committing(hook_session: AsyncSession, _outcome: turn.TurnOutcome) -> None:
+        async def committing(hook_session: turn.TurnWorkSession, _outcome: turn.TurnOutcome) -> None:
             await hook_session.commit()
 
         monkeypatch.setattr(turn, "enqueue_turn_work", committing)
@@ -171,7 +192,7 @@ class TestTheHookMustNotCommit:
         run = "run:hook-commit"
         await seed_run(session, run, [KILLER])
 
-        async def committing(hook_session: AsyncSession, _outcome: turn.TurnOutcome) -> None:
+        async def committing(hook_session: turn.TurnWorkSession, _outcome: turn.TurnOutcome) -> None:
             await hook_session.commit()
 
         monkeypatch.setattr(turn, "enqueue_turn_work", committing)
@@ -188,7 +209,7 @@ class TestTheHookMustNotCommit:
     async def test_a_hook_that_rolls_back_is_refused(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        async def rolling_back(hook_session: AsyncSession, _outcome: turn.TurnOutcome) -> None:
+        async def rolling_back(hook_session: turn.TurnWorkSession, _outcome: turn.TurnOutcome) -> None:
             await hook_session.rollback()
 
         monkeypatch.setattr(turn, "enqueue_turn_work", rolling_back)
@@ -201,7 +222,7 @@ class TestTheHookMustNotCommit:
     ) -> None:
         seen: list[turn.TurnOutcome] = []
 
-        async def reading(hook_session: AsyncSession, outcome: turn.TurnOutcome) -> None:
+        async def reading(hook_session: turn.TurnWorkSession, outcome: turn.TurnOutcome) -> None:
             await hook_session.execute(select(1))
             seen.append(outcome)
 
@@ -219,7 +240,7 @@ class TestTheHookMustNotCommit:
         run = "run:hooked"
         await seed_run(session, run, [KILLER])
 
-        async def failing(_session: AsyncSession, _outcome: turn.TurnOutcome) -> None:
+        async def failing(_session: turn.TurnWorkSession, _outcome: turn.TurnOutcome) -> None:
             message = "A4 could not enqueue"
             raise LookupError(message)
 
@@ -428,7 +449,7 @@ class TestConcurrentTurns:
 
             first_hook = True
 
-            async def slow_hook(_hook_session: AsyncSession, _outcome: turn.TurnOutcome) -> None:
+            async def slow_hook(_hook_session: turn.TurnWorkSession, _outcome: turn.TurnOutcome) -> None:
                 nonlocal first_hook
                 if first_hook:
                     first_hook = False
