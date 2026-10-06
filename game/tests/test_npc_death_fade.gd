@@ -133,7 +133,6 @@ func test_a_killed_enemys_target_search_and_stale_reference_are_refused() -> voi
 ## a body to play on -- and gone from it afterwards.
 func test_a_killed_enemy_stays_in_the_tree_until_the_fade_elapses_then_frees() -> void:
 	_enemy.take_damage(_KILLING_BLOW, "player:1")
-	TestSupport.fall_through_downed(_arena)
 
 	(
 		assert_bool(is_instance_valid(_enemy))
@@ -163,25 +162,16 @@ func test_a_killed_enemy_stays_in_the_tree_until_the_fade_elapses_then_frees() -
 ## A client receives the hp drop and runs the same local frame clock, but it is
 ## not the authority that handled the death and therefore never gets the
 ## authority's `_dying_non_players` append. The local sweep must discover that
-## replicated corpse itself and free it when its own drawn fade has finished --
-## and must not mistake a replicated *downed* body, whose hp is just as empty,
-## for one.
+## replicated corpse itself and free it when its own drawn fade has finished.
 func test_a_non_authority_arena_frees_a_replicated_dead_enemy_after_its_fade() -> void:
 	_arena.set_multiplayer_authority(2)
 	_enemy.take_damage(_KILLING_BLOW, "server:1")
-	_enemy.is_downed = true
-	_enemy.death_fade_elapsed_ms = _enemy.death_fade_ms()
-
-	await get_tree().physics_frame
-	await get_tree().process_frame
-
 	(
-		assert_bool(is_instance_valid(_enemy))
-		. override_failure_message("a client freed a replicated downed body as a corpse")
-		. is_true()
+		assert_bool(_arena.game_over._dying_non_players.has(_enemy))
+		. override_failure_message("a client ran the authority's death for a replicated corpse")
+		. is_false()
 	)
 
-	_enemy.is_downed = false
 	_enemy.death_fade_elapsed_ms = _enemy.death_fade_ms()
 	await get_tree().physics_frame
 	await get_tree().process_frame
@@ -207,7 +197,6 @@ func test_a_killed_enemys_body_fades_out_before_it_is_freed() -> void:
 	)
 
 	_enemy.take_damage(_KILLING_BLOW, "player:1")
-	TestSupport.fall_through_downed(_arena)
 	var alphas := await _fade_alphas()
 
 	for index: int in range(1, alphas.size()):
@@ -240,7 +229,6 @@ func test_a_killed_npc_death_still_emits_the_c4_death_link_before_any_free() -> 
 	var npc := _spawn_persona_npc()
 
 	npc.take_damage(_KILLING_BLOW, "player:1")
-	TestSupport.fall_through_downed(_arena)
 
 	(
 		assert_int(_deaths.size())
@@ -272,7 +260,6 @@ func test_a_killed_npc_with_persona_text_shows_last_words_for_the_fade_duration(
 	assert_str(npc.persona_text).is_not_empty()
 
 	npc.take_damage(_KILLING_BLOW, "player:1")
-	TestSupport.fall_through_downed(_arena)
 	await _settle()
 
 	(
@@ -298,7 +285,6 @@ func test_the_last_words_run_on_their_own_fade_span_not_the_hit_numbers() -> voi
 	)
 
 	npc.take_damage(_KILLING_BLOW, "player:1")
-	TestSupport.fall_through_downed(_arena)
 	await _settle()
 	await get_tree().create_timer(_BETWEEN_THE_TWO_SPANS_S).timeout
 

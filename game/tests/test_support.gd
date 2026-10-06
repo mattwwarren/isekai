@@ -168,14 +168,6 @@ static func resolve_turn_consuming_decisions(arena: Arena, actor: Actor, n: int)
 		player.verb_controller.resolve("observe", {"target": actor})
 
 
-## A body downed by a bare `take_damage` — outside any decision — is stamped for
-## the decision it would have landed in (D-DOWNED), so falling it through takes
-## two advances: that one, then the next. For suites with no player to decide.
-static func fall_through_downed(arena: Arena) -> void:
-	arena.on_turn_consumed()
-	arena.on_turn_consumed()
-
-
 ## Advances one complete physics frame, including the idle/process pass that
 ## follows it. `physics_frame` resumes a caller before the tree propagates the
 ## physics step, so awaiting it alone can observe state before `_process()`;

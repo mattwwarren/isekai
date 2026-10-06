@@ -36,7 +36,6 @@ func test_a_persona_backed_npc_reports_its_death() -> void:
 	var npc := _spawn_persona_npc("persona:2:0")
 
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
-	TestSupport.fall_through_downed(_arena)
 
 	assert_int(_deaths.size()).is_equal(1)
 	var payload: Dictionary = _deaths[0]
@@ -50,7 +49,6 @@ func test_the_reported_death_is_a_legal_link_payload() -> void:
 	var npc := _spawn_persona_npc("persona:2:0")
 
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
-	TestSupport.fall_through_downed(_arena)
 
 	assert_array(ContractLoader.validate("death", _deaths[0])).is_empty()
 	var frame := {"type": "death", "seq": 1, "payload": _deaths[0]}
@@ -74,9 +72,7 @@ func test_a_body_hit_again_after_it_fell_reports_one_death() -> void:
 
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
-	TestSupport.fall_through_downed(_arena)
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
-	TestSupport.fall_through_downed(_arena)
 
 	assert_int(_deaths.size()).is_equal(1)
 
@@ -90,10 +86,133 @@ func test_a_strike_carries_its_own_actor_id_as_the_killer() -> void:
 	npc.hp = 1.0
 
 	player.verb_controller.resolve("strike", {"target": npc})
-	TestSupport.resolve_turn_consuming_decisions(_arena, npc, 1)
 
+	# No decision after the strike: the death frame (and with it the oracle's
+	# taunt trigger) leaves at the blow itself (D-BRAVEST).
 	assert_int(_deaths.size()).is_equal(1)
 	assert_str(str(_deaths[0]["killer"])).is_equal("player:9")
+
+
+## R5's timing shift, stated directly: everything a hostile kill pays — the
+## defeat ledger, the XP, the dead-spawn record and the victor's heal — lands in
+## the frame of the blow, not two decisions later, and is paid exactly once.
+func test_a_hostile_kill_is_credited_at_the_blow_not_two_decisions_later() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:blow"))
+	_arena.actors.add_child(player, true)
+	player.global_position = Vector2.ZERO
+	player.hp_max = PLAYER_HP_MAX
+	player.hp = HURT_HP
+	var enemy: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:blow", Vector2(20.0, 0.0))
+	)
+	enemy.hp = 1.0
+	var experience_before := _arena.run_state.experience
+
+	player.verb_controller.resolve("strike", {"target": enemy})
+
+	assert_bool(enemy.is_downed).is_false()
+	(
+		assert_bool(
+			_arena.run_state.defeated_actor_ids.has("%d:%s" % [FLOOR_INDEX, enemy.actor_id])
+		)
+		. override_failure_message("the kill was not on the defeat ledger at the blow")
+		. is_true()
+	)
+	var experience_at_blow := _arena.run_state.experience
+	(
+		assert_int(experience_at_blow)
+		. override_failure_message("the kill paid no XP at the blow")
+		. is_greater(experience_before)
+	)
+	assert_bool(_arena.floor_state.is_spawn_dead(FLOOR_INDEX, enemy.actor_id)).is_true()
+	(
+		assert_float(player.hp)
+		. override_failure_message("the kill did not heal its author at the blow")
+		. is_greater(HURT_HP)
+	)
+
+	TestSupport.resolve_turn_consuming_decisions(_arena, enemy, 2)
+
+	(
+		assert_int(_arena.run_state.experience)
+		. override_failure_message("the defeat was paid a second time after the blow")
+		. is_equal(experience_at_blow)
+	)
+
+
+## Operator note 2 (#486): the order the link carries a killing strike's two
+## frames in. The `death` frame is sent from inside `take_damage`, which the
+## strike's own `_apply` reaches before `VerbController._resolve` submits the
+## strike Event, so the death is numbered first. Deliberate: the oracle reads
+## the `death` frame on its own (taunt, backfill, the run's record) and folds
+## the strike into the motif window independently, so neither depends on the
+## other having arrived first.
+func test_a_killing_strikes_death_frame_is_sequenced_before_its_strike_event() -> void:
+	var peer := TestSupport.StubPeer.new()
+	OracleLink.peer_factory = func() -> Variant: return peer
+	TestSupport.connect_oracle_link()
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:order"))
+	_arena.actors.add_child(player, true)
+	player.global_position = Vector2.ZERO
+	var npc := _spawn_persona_npc("persona:2:3", Vector2(20.0, 0.0))
+	npc.hp_max = 1.0
+	npc.hp = 1.0
+
+	player.verb_controller.resolve("strike", {"target": npc})
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+	var deaths := TestSupport.sent_of_type(peer, ContractLinkChecks.TYPE_DEATH)
+	var strikes: Array = TestSupport.sent_of_type(peer, ContractLinkChecks.TYPE_EVENT).filter(
+		func(frame: Dictionary) -> bool: return str(frame["payload"]["verb"]) == "strike"
+	)
+	assert_array(deaths).has_size(1)
+	assert_array(strikes).has_size(1)
+	if deaths.size() != 1 or strikes.size() != 1:
+		return
+	(
+		assert_int(int(deaths[0]["seq"]))
+		. override_failure_message("the death frame no longer leaves ahead of its strike")
+		. is_less(int(strikes[0]["seq"]))
+	)
+
+
+## Operator note 3 (#486): a downed player's landed aggress is the one blow that
+## kills a hostile from the floor (`TurnBasedCombat._apply_downed_outcome`). The
+## hostile dies inside that resolution, so its defeat is credited and the heal
+## applied while the victor is still downed — and nothing in that path breaks.
+func test_a_downed_players_aggress_kills_its_downer_at_the_blow() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:aggress"))
+	_arena.actors.add_child(player, true)
+	player.global_position = Vector2.ZERO
+	var enemy: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, "enemy:downer", Vector2(30.0, 0.0))
+	)
+	player.downed_panel_params.aggress_chance = 1.0
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING, enemy.actor_id)
+	enemy.hp = 1.0
+	var experience_before := _arena.run_state.experience
+
+	_arena.turn_controller.request_downed_action(player.actor_id, "aggress")
+
+	assert_float(enemy.hp).is_equal(0.0)
+	assert_bool(enemy.is_downed).is_false()
+	(
+		assert_bool(_arena.game_over._dying_non_players.has(enemy))
+		. override_failure_message("the aggress kill did not die at the blow")
+		. is_true()
+	)
+	(
+		assert_int(_arena.run_state.experience)
+		. override_failure_message("the aggress kill paid no XP")
+		. is_greater(experience_before)
+	)
+	(
+		assert_float(player.hp)
+		. override_failure_message("the aggress kill did not heal its downed author")
+		. is_greater(0.0)
+	)
+	assert_bool(player.is_downed).is_true()
+	assert_bool(player.is_dead).is_false()
 
 
 func test_a_refresh_frame_is_a_legal_link_message() -> void:
@@ -159,7 +278,6 @@ func test_apply_refresh_does_not_stand_a_dead_persona_back_up() -> void:
 	var npc := _npc_named("npc:persona:0:0")
 	assert_object(npc).is_not_null()
 	npc.take_damage(npc.hp_max * 2.0, "player:1")
-	TestSupport.fall_through_downed(_arena)
 	_arena.actors.remove_child(npc)
 	# Freed outright rather than queued: a `queue_free` is still pending when the
 	# suite's orphan check runs, so the detached body and its children would all
@@ -244,7 +362,6 @@ func _hp_after_a_credited_kill(fraction: float, doc: Dictionary = {}) -> float:
 	_arena.actors.add_child(enemy, true)
 
 	enemy.take_damage(enemy.hp_max * 2.0, player.actor_id)
-	TestSupport.fall_through_downed(_arena)
 	await get_tree().process_frame
 
 	return player.hp
