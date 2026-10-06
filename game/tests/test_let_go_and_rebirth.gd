@@ -55,9 +55,9 @@ func test_a_let_go_death_frame_reports_the_kept_skill() -> void:
 	var frame: Dictionary = _deaths[-1]
 	assert_str(str(frame["actor"])).is_equal(_first.actor_id)
 	assert_str(str(frame["killer"])).is_equal(_KILLER_ID)
-	assert_array(frame["kept_skills"]).is_equal(["skill:tide"])
+	assert_array(frame[ContractLinkChecks.KEPT_SKILLS_FIELD]).is_equal(["skill:tide"])
 	assert_bool(frame.has("kept_skill")).is_false()
-	assert_bool(frame.has("bought_slot")).is_false()
+	assert_bool(frame.has(ContractLinkChecks.BOUGHT_SLOT_FIELD)).is_false()
 	assert_array(ContractLoader.validate("death", frame)).is_empty()
 
 
@@ -71,7 +71,7 @@ func test_a_nothing_left_death_frame_omits_the_kept_skill() -> void:
 	assert_bool(_first.is_dead).is_true()
 	assert_int(_deaths.size()).is_equal(1)
 	var frame: Dictionary = _deaths[-1]
-	assert_bool(frame.has("kept_skills")).is_false()
+	assert_bool(frame.has(ContractLinkChecks.KEPT_SKILLS_FIELD)).is_false()
 	assert_str(str(frame["killer"])).is_equal(_KILLER_ID)
 	assert_array(ContractLoader.validate("death", frame)).is_empty()
 
@@ -84,7 +84,7 @@ func test_a_let_go_naming_nothing_omits_the_kept_skill() -> void:
 
 	assert_int(_deaths.size()).is_equal(1)
 	var frame: Dictionary = _deaths[-1]
-	assert_bool(frame.has("kept_skills")).is_false()
+	assert_bool(frame.has(ContractLinkChecks.KEPT_SKILLS_FIELD)).is_false()
 	assert_array(ContractLoader.validate("death", frame)).is_empty()
 
 

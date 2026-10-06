@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
+from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
 from isekai_oracle.domain.skill_progress import (
@@ -894,7 +895,7 @@ class TestObservability:
 
         dropped = next(record for record in records if record.getMessage() == DEATH_DROPPED_LOG)
         assert logged_text(dropped, "actor") == actor
-        assert logged_list(dropped, "kept_skills") == ["skill:death-log-kept"]
+        assert logged_list(dropped, KEPT_SKILLS_FIELD) == ["skill:death-log-kept"]
         assert logged_number(dropped, "dropped") == 2
         # No audit table backs a permanent delete, so this list is the only
         # recoverable record of which rows and proficiencies it took.
@@ -920,7 +921,7 @@ class TestObservability:
             )
 
         dropped = next(record for record in records if record.getMessage() == DEATH_DROPPED_LOG)
-        assert logged_list(dropped, "kept_skills") == []
+        assert logged_list(dropped, KEPT_SKILLS_FIELD) == []
         assert logged_number(dropped, "dropped") == 1
 
     @pytest.mark.asyncio

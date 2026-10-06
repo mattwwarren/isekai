@@ -132,12 +132,21 @@ func test_the_death_fixtures_breaking_the_kept_skills_grammar_are_rejected() -> 
 func test_a_death_frame_is_held_to_the_kept_skills_bounds() -> void:
 	var base := {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
 	var five := ["skill:a", "skill:b", "skill:c", "skill:d", "skill:e"]
-	assert_array(ContractLoader.validate("death", base.merged({"kept_skills": five}))).is_empty()
+	assert_array(ContractLoader.validate("death", base.merged({ContractLinkChecks.KEPT_SKILLS_FIELD: five}))).is_empty()
 	var cases := [
-		[{"kept_skills": five + ["skill:f"]}, "death.kept_skills: at most 5 skills"],
-		[{"kept_skills": ["skill:a", "skill:a"]}, "death.kept_skills: expected unique skill ids"],
+		[
+			{ContractLinkChecks.KEPT_SKILLS_FIELD: five + ["skill:f"]},
+			"death.%s: at most 5 skills" % ContractLinkChecks.KEPT_SKILLS_FIELD,
+		],
+		[
+			{ContractLinkChecks.KEPT_SKILLS_FIELD: ["skill:a", "skill:a"]},
+			"death.%s: expected unique skill ids" % ContractLinkChecks.KEPT_SKILLS_FIELD,
+		],
 		[{"kept_skill": "skill:a"}, "death: unexpected key kept_skill"],
-		[{"bought_slot": "yes"}, "death.bought_slot: expected a boolean"],
+		[
+			{ContractLinkChecks.BOUGHT_SLOT_FIELD: "yes"},
+			"death.%s: expected a boolean" % ContractLinkChecks.BOUGHT_SLOT_FIELD,
+		],
 	]
 	for case: Array in cases:
 		var errors: Array = ContractLoader.validate("death", base.merged(case[0]))

@@ -21,7 +21,12 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import DeathPayload, PanelResolvedPayload
+from isekai_oracle.contract.link_message import (
+    BOUGHT_SLOT_FIELD,
+    KEPT_SKILLS_FIELD,
+    DeathPayload,
+    PanelResolvedPayload,
+)
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 EPOCH = "epoch:abc123"
@@ -66,7 +71,7 @@ def test_a_death_carrying_epoch_round_trips_it() -> None:
     )
 
     assert payload["epoch"] == EPOCH
-    assert set(payload) == DEATH_REQUIRED_FIELDS | {"kept_skills", "bought_slot", "epoch"}
+    assert set(payload) == DEATH_REQUIRED_FIELDS | {KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD, "epoch"}
 
 
 def test_a_panel_resolved_carrying_epoch_round_trips_it() -> None:

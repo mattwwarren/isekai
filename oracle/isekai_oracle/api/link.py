@@ -30,6 +30,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.link_message import (
+    KEPT_SKILLS_FIELD,
     LINK_MESSAGE_ADAPTER,
     AckMessage,
     DeathMessage,
@@ -466,7 +467,7 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
         "killer": message.payload.killer,
     }
     if message.payload.kept_skills:
-        fields["kept_skills"] = list(message.payload.kept_skills)
+        fields[KEPT_SKILLS_FIELD] = list(message.payload.kept_skills)
     LOGGER.info("link_death_reported", extra={**get_logging_context(), "world": world, **fields})
     await connection.send("ack", {"seq": connection.inbound_watermark})
 

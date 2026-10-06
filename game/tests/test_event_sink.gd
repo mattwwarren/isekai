@@ -148,10 +148,10 @@ func test_death_log_line_names_the_kept_skills_when_present() -> void:
 	var payload := {
 		"actor": "player:1",
 		"killer": "npc:persona:3:0",
-		"kept_skills": ["skill:answering-step"],
+		ContractLinkChecks.KEPT_SKILLS_FIELD: ["skill:answering-step"],
 	}
 	var line := EventSink.death_log_line(payload)
-	assert_str(line).ends_with("kept_skills=skill:answering-step")
+	assert_str(line).ends_with("%s=skill:answering-step" % ContractLinkChecks.KEPT_SKILLS_FIELD)
 
 
 ## Several ids are joined, not handed to `%` as an array — which would read the
@@ -160,18 +160,19 @@ func test_death_log_line_joins_several_kept_skills() -> void:
 	var payload := {
 		"actor": "player:1",
 		"killer": "npc:persona:3:0",
-		"kept_skills": ["skill:a", "skill:b"],
+		ContractLinkChecks.KEPT_SKILLS_FIELD: ["skill:a", "skill:b"],
 	}
 	var line := EventSink.death_log_line(payload)
 	assert_str(line).is_equal(
-		"death: player:1 killed by npc:persona:3:0 kept_skills=skill:a,skill:b"
+		"death: player:1 killed by npc:persona:3:0 %s=skill:a,skill:b"
+		% ContractLinkChecks.KEPT_SKILLS_FIELD
 	)
 
 
 func test_death_log_line_omits_kept_skills_when_absent() -> void:
 	var payload := {"actor": "player:1", "killer": "npc:persona:3:0"}
 	var line := EventSink.death_log_line(payload)
-	assert_str(line).not_contains("kept_skills")
+	assert_str(line).not_contains(ContractLinkChecks.KEPT_SKILLS_FIELD)
 
 
 ## A body that walked back up and ended its run alive (D-RETURN, RFC 0008 B3):

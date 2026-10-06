@@ -67,6 +67,13 @@ MAX_HELLO_ACTORS = 8
 MAX_KEPT_SKILLS = 5
 MAX_ACCOUNT_TEXT_LEN = 600
 
+KEPT_SKILLS_FIELD = "kept_skills"
+BOUGHT_SLOT_FIELD = "bought_slot"
+SLOTS_FIELD = "slots"
+SLOTS_HELD_FIELD = "held"
+SLOTS_UNLOCKED_FIELD = "unlocked"
+SLOTS_NEXT_PRICE_FIELD = "next_price"
+
 
 class Taunt(ContractModel):
     """One model-written line from the boss below (D-TAUNT, RFC 0008).
@@ -194,7 +201,7 @@ class DeathPayload(ContractModel):
     bought_slot: bool = False
     epoch: NonEmptyStr | None = None
 
-    @field_validator("kept_skills", "bought_slot", mode="before")
+    @field_validator(KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD, mode="before")
     @classmethod
     def _kept_skills_and_bought_slot_are_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
@@ -206,7 +213,7 @@ class DeathPayload(ContractModel):
             raise ValueError(msg)
         return value
 
-    @field_validator("kept_skills", mode="after")
+    @field_validator(KEPT_SKILLS_FIELD, mode="after")
     @classmethod
     def _kept_skills_are_unique(cls, value: list[str]) -> list[str]:
         """``uniqueItems`` has no Pydantic spelling, so the schema's rule is restated here; the list
@@ -541,7 +548,7 @@ class RefreshPayload(ContractModel):
             raise ValueError(msg)
         return value
 
-    @field_validator("vitals", "verbs", "attributes", "backlashes", "slots", "taunts", mode="before")
+    @field_validator("vitals", "verbs", "attributes", "backlashes", SLOTS_FIELD, "taunts", mode="before")
     @classmethod
     def _growth_is_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch for any of the six; ``Vitals.calm_bonus``'s reason, and its fix.

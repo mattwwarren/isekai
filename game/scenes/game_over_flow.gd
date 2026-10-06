@@ -432,7 +432,7 @@ func _report_persona_death(actor: Actor) -> void:
 		"t_ms": _arena().now_tick(),
 	}
 	if is_player and not actor._pending_death_kept_skill_id.is_empty():
-		payload["kept_skills"] = [actor._pending_death_kept_skill_id]
+		payload[ContractLinkChecks.KEPT_SKILLS_FIELD] = [actor._pending_death_kept_skill_id]
 	EventSink.submit_death(payload)
 
 

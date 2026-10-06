@@ -41,7 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.decay import DecayDistribution
-from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD, DeathPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
@@ -390,7 +390,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
         extra={
             **get_logging_context(),
             "actor": death.actor,
-            "kept_skills": [kept_row.id] if kept_row is not None else [],
+            KEPT_SKILLS_FIELD: [kept_row.id] if kept_row is not None else [],
             "dropped": len(dropped_rows),
             # No audit table for this delete -- none of the sibling proficiency
             # mutations has one (same ruling as #318) -- so this line is the

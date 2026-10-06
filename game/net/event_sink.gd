@@ -172,8 +172,11 @@ func panel_resolved_log_line(payload: Dictionary) -> String:
 ## assertable by any stdout-capture facility in this repo.
 func death_log_line(payload: Dictionary) -> String:
 	var line := "death: %s killed by %s" % [payload["actor"], payload["killer"]]
-	if payload.has("kept_skills"):
-		line += " kept_skills=%s" % ",".join(PackedStringArray(payload["kept_skills"]))
+	if payload.has(ContractLinkChecks.KEPT_SKILLS_FIELD):
+		line += " %s=%s" % [
+			ContractLinkChecks.KEPT_SKILLS_FIELD,
+			",".join(PackedStringArray(payload[ContractLinkChecks.KEPT_SKILLS_FIELD])),
+		]
 	return line
 
 

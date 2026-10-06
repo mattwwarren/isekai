@@ -28,6 +28,8 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import DownedOption
 from isekai_oracle.contract.link_message import (
+    BOUGHT_SLOT_FIELD,
+    KEPT_SKILLS_FIELD,
     LINK_MESSAGE_ADAPTER,
     DeathPayload,
     DownedPayload,
@@ -45,7 +47,7 @@ from isekai_oracle.tests.helpers.contract_fixtures import (
 DOWNED_OPTIONS = {"struggle", "aggress", "escape", "call_out", "let_go"}
 PAID_WITH = {"hp_max", "skill", "scar"}
 DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
-OPTIONAL_DEATH_FIELDS = {"kept_skills", "bought_slot", "epoch"}
+OPTIONAL_DEATH_FIELDS = {KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD, "epoch"}
 OPTIONAL_DOWNED_FIELDS = {"downing_ordinal"}
 OPTIONAL_PANEL_FIELDS = {"paid_with", "skill_id", "epoch"}
 BELOW_MINIMUM = "is less than the minimum of 0"

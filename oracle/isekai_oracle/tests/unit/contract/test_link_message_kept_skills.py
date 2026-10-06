@@ -23,7 +23,12 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import MAX_KEPT_SKILLS, DeathPayload
+from isekai_oracle.contract.link_message import (
+    BOUGHT_SLOT_FIELD,
+    KEPT_SKILLS_FIELD,
+    MAX_KEPT_SKILLS,
+    DeathPayload,
+)
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
@@ -46,7 +51,7 @@ def test_the_schema_and_the_model_name_the_same_death_fields() -> None:
     schema_properties = set(validate.load_schema("link_message")["$defs"]["death"]["properties"])
 
     assert schema_properties == set(DeathPayload.model_fields), "the schema and the pydantic model disagree on death"
-    assert {"kept_skills", "bought_slot"} <= schema_properties
+    assert {KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD} <= schema_properties
     assert "kept_skill" not in schema_properties
     assert "kept_skill" not in DeathPayload.model_fields
 
@@ -60,10 +65,10 @@ def test_only_the_original_four_fields_are_required() -> None:
 def test_the_schema_bounds_kept_skills_and_types_bought_slot() -> None:
     properties = validate.load_schema("link_message")["$defs"]["death"]["properties"]
 
-    assert properties["kept_skills"]["maxItems"] == MAX_KEPT_SKILLS
-    assert properties["kept_skills"]["uniqueItems"] is True
-    assert properties["kept_skills"]["items"] == {"type": "string", "minLength": 1}
-    assert properties["bought_slot"] == {"type": "boolean"}
+    assert properties[KEPT_SKILLS_FIELD]["maxItems"] == MAX_KEPT_SKILLS
+    assert properties[KEPT_SKILLS_FIELD]["uniqueItems"] is True
+    assert properties[KEPT_SKILLS_FIELD]["items"] == {"type": "string", "minLength": 1}
+    assert properties[BOUGHT_SLOT_FIELD] == {"type": "boolean"}
 
 
 @pytest.mark.parametrize("name", ["52_death_kept_skills_empty.json", "53_death_keeps_two_with_bought_slot.json"])
@@ -79,9 +84,9 @@ def test_a_death_keeping_one_skill_dumps_it_with_the_defaults_beside_it() -> Non
 
     payload = payload_of(validate.round_trip("link_message", document))
 
-    assert payload["kept_skills"] == ["skill:answering-step"]
-    assert payload["bought_slot"] is False
-    assert set(payload) == DEATH_REQUIRED_FIELDS | {"kept_skills", "bought_slot"}
+    assert payload[KEPT_SKILLS_FIELD] == ["skill:answering-step"]
+    assert payload[BOUGHT_SLOT_FIELD] is False
+    assert set(payload) == DEATH_REQUIRED_FIELDS | {KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD}
 
 
 def test_a_death_omitting_both_keys_dumps_their_empty_answers() -> None:
@@ -90,21 +95,21 @@ def test_a_death_omitting_both_keys_dumps_their_empty_answers() -> None:
 
     payload = payload_of(validate.round_trip("link_message", document))
 
-    assert payload["kept_skills"] == []
-    assert payload["bought_slot"] is False
+    assert payload[KEPT_SKILLS_FIELD] == []
+    assert payload[BOUGHT_SLOT_FIELD] is False
 
 
 def test_a_death_parsed_without_either_key_holds_the_empty_answers() -> None:
     death = DeathPayload.model_validate(payload_of(link_message_fixture("valid", "38_death_keeps_nothing.json")))
 
-    assert death.kept_skills == []
-    assert death.bought_slot is False
+    assert getattr(death, KEPT_SKILLS_FIELD) == []
+    assert getattr(death, BOUGHT_SLOT_FIELD) is False
 
 
 def test_the_order_the_player_named_them_in_survives() -> None:
-    death = DeathPayload.model_validate({**DEATH, "kept_skills": ["skill:b", "skill:a"]})
+    death = DeathPayload.model_validate({**DEATH, KEPT_SKILLS_FIELD: ["skill:b", "skill:a"]})
 
-    assert death.kept_skills == ["skill:b", "skill:a"]
+    assert getattr(death, KEPT_SKILLS_FIELD) == ["skill:b", "skill:a"]
 
 
 def test_five_kept_skills_are_accepted_on_both_sides() -> None:
@@ -121,7 +126,7 @@ def test_six_kept_skills_are_refused_on_both_sides() -> None:
     assert check.pydantic_valid is False
 
 
-@pytest.mark.parametrize("field", ["kept_skills", "bought_slot"])
+@pytest.mark.parametrize("field", [KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD])
 def test_an_explicit_null_is_refused(field: str) -> None:
     """Pydantic would read a null as the default; the schema never would, so a validator closes the gap."""
     with pytest.raises(ValidationError, match="must be omitted, not null"):
@@ -135,12 +140,32 @@ def test_the_legacy_kept_skill_key_is_refused() -> None:
 
 
 PINNED_INVALID: list[tuple[str, tuple[str | int, ...], str, str]] = [
-    ("37_death_kept_skills_item_empty_string.json", ("kept_skills", 0), "should be non-empty", "at least 1 character"),
-    ("38_death_kept_skills_null.json", ("kept_skills",), "is not of type 'array'", "must be omitted, not null"),
-    ("75_death_kept_skills_duplicate_id.json", ("kept_skills",), "non-unique", "must not repeat a skill id"),
-    ("76_death_kept_skills_six.json", ("kept_skills",), "too long", "at most 5 items"),
+    (
+        "37_death_kept_skills_item_empty_string.json",
+        (KEPT_SKILLS_FIELD, 0),
+        "should be non-empty",
+        "at least 1 character",
+    ),
+    (
+        "38_death_kept_skills_null.json",
+        (KEPT_SKILLS_FIELD,),
+        "is not of type 'array'",
+        "must be omitted, not null",
+    ),
+    (
+        "75_death_kept_skills_duplicate_id.json",
+        (KEPT_SKILLS_FIELD,),
+        "non-unique",
+        "must not repeat a skill id",
+    ),
+    ("76_death_kept_skills_six.json", (KEPT_SKILLS_FIELD,), "too long", "at most 5 items"),
     ("77_death_legacy_kept_skill.json", ("kept_skill",), "Additional properties", "Extra inputs are not permitted"),
-    ("78_death_bought_slot_null.json", ("bought_slot",), "is not of type 'boolean'", "must be omitted, not null"),
+    (
+        "78_death_bought_slot_null.json",
+        (BOUGHT_SLOT_FIELD,),
+        "is not of type 'boolean'",
+        "must be omitted, not null",
+    ),
 ]
 
 

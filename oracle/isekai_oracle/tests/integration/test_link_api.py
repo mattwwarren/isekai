@@ -31,7 +31,7 @@ from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
-from isekai_oracle.contract.link_message import DeathPayload, MeditatePayload, RunEndReason
+from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD, DeathPayload, MeditatePayload, RunEndReason
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
@@ -725,7 +725,7 @@ class TestDeathFrame:
         assert logged_text(record, "actor") == "player:1"
         assert logged_number(record, "floor") == 3
         assert logged_text(record, "killer") == "npc:persona:3:0"
-        assert logged_list(record, "kept_skills") == ["skill:answering-step"]
+        assert logged_list(record, KEPT_SKILLS_FIELD) == ["skill:answering-step"]
 
     async def test_a_death_frame_with_no_kept_skill_omits_it_from_the_log(
         self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
@@ -738,7 +738,7 @@ class TestDeathFrame:
 
         records = [record for record in caplog.records if record.message == "link_death_reported"]
         assert len(records) == 1
-        assert "kept_skills" not in records[0].__dict__
+        assert KEPT_SKILLS_FIELD not in records[0].__dict__
 
     async def test_a_death_frame_keeping_two_skills_logs_the_claimed_list(
         self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
@@ -752,7 +752,7 @@ class TestDeathFrame:
 
         records = [record for record in caplog.records if record.message == "link_death_reported"]
         assert len(records) == 1
-        assert logged_list(records[0], "kept_skills") == ["skill:answering-step", "skill:let-go"]
+        assert logged_list(records[0], KEPT_SKILLS_FIELD) == ["skill:answering-step", "skill:let-go"]
 
     @pytest.mark.usefixtures("parked_invention_jobs")
     async def test_a_miniboss_death_frame_schedules_no_backfill_and_reaches_no_player_death(

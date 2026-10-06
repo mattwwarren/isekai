@@ -58,6 +58,12 @@ const PAID_WITH_SCAR := "scar"
 const MAX_HELLO_ACTORS := 8
 ## A dying body keeps at most this many skills into its next run (RFC 0011 (proposed)).
 const MAX_KEPT_SKILLS := 5
+const KEPT_SKILLS_FIELD := "kept_skills"
+const BOUGHT_SLOT_FIELD := "bought_slot"
+const SLOTS_FIELD := "slots"
+const SLOTS_HELD_FIELD := "held"
+const SLOTS_UNLOCKED_FIELD := "unlocked"
+const SLOTS_NEXT_PRICE_FIELD := "next_price"
 ## How a run ended on the wire (RFC 0010 (proposed)). The oracle's own
 ## `abandoned` close, for a run a dead process left open, never travels.
 const RUN_END_REASONS := ["death", "returned"]
@@ -230,7 +236,7 @@ static func _validate_link_death(payload: Variant, where: String, errors: Array)
 	if not ContractChecks.shape(
 		payload,
 		["actor", "floor", "killer", "t_ms"],
-		["kept_skills", "bought_slot", "epoch"],
+		[KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD, "epoch"],
 		where,
 		errors
 	):
@@ -240,23 +246,23 @@ static func _validate_link_death(payload: Variant, where: String, errors: Array)
 	ContractChecks.non_empty_string(payload, "killer", where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
 	_validate_kept_skills(payload, where, errors)
-	ContractChecks.bool_value(payload, "bought_slot", where, errors)
+	ContractChecks.bool_value(payload, BOUGHT_SLOT_FIELD, where, errors)
 	ContractChecks.non_empty_string(payload, "epoch", where, errors)
 
 
 static func _validate_kept_skills(payload: Dictionary, where: String, errors: Array) -> void:
-	ContractChecks.string_array(payload, "kept_skills", where, errors)
-	if not payload.has("kept_skills") or typeof(payload["kept_skills"]) != TYPE_ARRAY:
+	ContractChecks.string_array(payload, KEPT_SKILLS_FIELD, where, errors)
+	if not payload.has(KEPT_SKILLS_FIELD) or typeof(payload[KEPT_SKILLS_FIELD]) != TYPE_ARRAY:
 		return
-	var kept: Array = payload["kept_skills"]
+	var kept: Array = payload[KEPT_SKILLS_FIELD]
 	if kept.size() > MAX_KEPT_SKILLS:
-		errors.append("%s.kept_skills: at most %d skills" % [where, MAX_KEPT_SKILLS])
+		errors.append("%s.%s: at most %d skills" % [where, KEPT_SKILLS_FIELD, MAX_KEPT_SKILLS])
 	var seen := {}
 	for entry in kept:
 		if typeof(entry) != TYPE_STRING:
 			continue
 		if seen.has(entry):
-			errors.append("%s.kept_skills: expected unique skill ids" % where)
+			errors.append("%s.%s: expected unique skill ids" % [where, KEPT_SKILLS_FIELD])
 			return
 		seen[entry] = true
 
@@ -354,7 +360,7 @@ static func _validate_link_panel_resolved(
 static func _validate_link_refresh(
 	payload: Variant, where: String, errors: Array, known_verbs: Array, known_backlash_ops: Array
 ) -> void:
-	var growth := ["vitals", "verbs", "attributes", "backlashes", "slots"]
+	var growth := ["vitals", "verbs", "attributes", "backlashes", SLOTS_FIELD]
 	var optional := growth + ["actor", "taunts"]
 	if not ContractChecks.shape(payload, ["floor"], optional, where, errors):
 		return
@@ -373,8 +379,8 @@ static func _validate_link_refresh(
 		_validate_backlashes(
 			payload["backlashes"], "%s.backlashes" % where, errors, known_backlash_ops, known_verbs
 		)
-	if payload.has("slots"):
-		_validate_slots(payload["slots"], "%s.slots" % where, errors)
+	if payload.has(SLOTS_FIELD):
+		_validate_slots(payload[SLOTS_FIELD], "%s.%s" % [where, SLOTS_FIELD], errors)
 	_validate_taunts(payload, where, errors)
 
 
@@ -384,11 +390,13 @@ static func _validate_link_refresh(
 ## bravest, and `next_price` is in proficiency points and meaningful only when
 ## `unlocked` and `held` is below 5; this check holds the shape, not that meaning.
 static func _validate_slots(slots: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(slots, ["held", "unlocked", "next_price"], [], where, errors):
+	if not ContractChecks.shape(
+		slots, [SLOTS_HELD_FIELD, SLOTS_UNLOCKED_FIELD, SLOTS_NEXT_PRICE_FIELD], [], where, errors
+	):
 		return
-	ContractChecks.integer(slots, "held", 1.0, where, errors)
-	ContractChecks.bool_value(slots, "unlocked", where, errors)
-	ContractChecks.number(slots, "next_price", 0.0, INF, where, errors)
+	ContractChecks.integer(slots, SLOTS_HELD_FIELD, 1.0, where, errors)
+	ContractChecks.bool_value(slots, SLOTS_UNLOCKED_FIELD, where, errors)
+	ContractChecks.number(slots, SLOTS_NEXT_PRICE_FIELD, 0.0, INF, where, errors)
 
 
 ## Grown pools as bonuses over the player's starting numbers (D-VITALS). The

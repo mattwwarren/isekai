@@ -16,7 +16,14 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import RefreshPayload, Slots
+from isekai_oracle.contract.link_message import (
+    SLOTS_FIELD,
+    SLOTS_HELD_FIELD,
+    SLOTS_NEXT_PRICE_FIELD,
+    SLOTS_UNLOCKED_FIELD,
+    RefreshPayload,
+    Slots,
+)
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 VALID_FIXTURE = "54_refresh_with_slots.json"
@@ -32,25 +39,25 @@ def _flat(text: str | None) -> str:
 
 
 def test_the_schema_holds_the_three_slots_keys_together() -> None:
-    slots = validate.load_schema("link_message")["$defs"]["slots"]
+    slots = validate.load_schema("link_message")["$defs"][SLOTS_FIELD]
 
-    assert set(slots["required"]) == {"held", "unlocked", "next_price"}
+    assert set(slots["required"]) == {SLOTS_HELD_FIELD, SLOTS_UNLOCKED_FIELD, SLOTS_NEXT_PRICE_FIELD}
     assert set(slots["properties"]) == set(Slots.model_fields)
     assert slots["additionalProperties"] is False
-    assert slots["properties"]["held"]["type"] == "integer"
-    assert slots["properties"]["held"]["minimum"] == 1
-    assert "maximum" not in slots["properties"]["held"], "the soft maximum of five is tuning, not contract"
-    assert slots["properties"]["unlocked"]["type"] == "boolean"
-    assert slots["properties"]["next_price"]["minimum"] == 0
+    assert slots["properties"][SLOTS_HELD_FIELD]["type"] == "integer"
+    assert slots["properties"][SLOTS_HELD_FIELD]["minimum"] == 1
+    assert "maximum" not in slots["properties"][SLOTS_HELD_FIELD], "the soft maximum of five is tuning, not contract"
+    assert slots["properties"][SLOTS_UNLOCKED_FIELD]["type"] == "boolean"
+    assert slots["properties"][SLOTS_NEXT_PRICE_FIELD]["minimum"] == 0
 
 
 def test_the_refresh_carries_slots_as_optional_growth() -> None:
     refresh = validate.load_schema("link_message")["$defs"]["refresh"]
 
-    assert refresh["properties"]["slots"] == {"$ref": "#/$defs/slots"}
-    assert "slots" not in refresh["required"]
-    assert refresh["dependentRequired"]["slots"] == ["actor"]
-    assert RefreshPayload.model_fields["slots"].annotation == Slots | None
+    assert refresh["properties"][SLOTS_FIELD] == {"$ref": "#/$defs/slots"}
+    assert SLOTS_FIELD not in refresh["required"]
+    assert refresh["dependentRequired"][SLOTS_FIELD] == ["actor"]
+    assert RefreshPayload.model_fields[SLOTS_FIELD].annotation == Slots | None
 
 
 def test_the_model_refuses_slots_without_an_actor() -> None:
@@ -71,12 +78,12 @@ def test_a_refresh_without_slots_dumps_no_slots_key() -> None:
     """Absent goes out absent: a floor refresh is every refresh without one."""
     dumped = validate.round_trip("link_message", link_message_fixture("valid", FLOOR_REFRESH_FIXTURE))
 
-    assert "slots" not in payload_of(dumped)
+    assert SLOTS_FIELD not in payload_of(dumped)
 
 
 def test_an_explicit_null_slots_is_refused_on_both_sides() -> None:
     document = link_message_fixture("valid", VALID_FIXTURE)
-    payload_of(document)["slots"] = None
+    payload_of(document)[SLOTS_FIELD] = None
 
     check = validate.check_document("link_message", document)
 
@@ -86,7 +93,12 @@ def test_an_explicit_null_slots_is_refused_on_both_sides() -> None:
 
 
 PINNED_INVALID: list[tuple[str, tuple[str, ...], str, str]] = [
-    (HELD_ZERO_FIXTURE, ("slots", "held"), "is less than the minimum of 1", "greater than or equal to 1"),
+    (
+        HELD_ZERO_FIXTURE,
+        (SLOTS_FIELD, SLOTS_HELD_FIELD),
+        "is less than the minimum of 1",
+        "greater than or equal to 1",
+    ),
     (WITHOUT_ACTOR_FIXTURE, (), "is a dependency of", "names the actor they grew on"),
 ]
 
@@ -111,17 +123,23 @@ def test_a_pinned_invalid_refresh_is_refused_for_its_own_reason_on_each_side(
 
 
 MUTATED_SLOTS: list[tuple[str, dict[str, JsonValue]]] = [
-    ("missing_key", {"held": 2, "unlocked": True}),
-    ("unknown_key", {"held": 2, "unlocked": True, "next_price": 30.0, "max": 5}),
-    ("negative_next_price", {"held": 2, "unlocked": True, "next_price": -1.0}),
-    ("held_zero", {"held": 0, "unlocked": False, "next_price": 0.0}),
+    ("missing_key", {SLOTS_HELD_FIELD: 2, SLOTS_UNLOCKED_FIELD: True}),
+    (
+        "unknown_key",
+        {SLOTS_HELD_FIELD: 2, SLOTS_UNLOCKED_FIELD: True, SLOTS_NEXT_PRICE_FIELD: 30.0, "max": 5},
+    ),
+    (
+        "negative_next_price",
+        {SLOTS_HELD_FIELD: 2, SLOTS_UNLOCKED_FIELD: True, SLOTS_NEXT_PRICE_FIELD: -1.0},
+    ),
+    ("held_zero", {SLOTS_HELD_FIELD: 0, SLOTS_UNLOCKED_FIELD: False, SLOTS_NEXT_PRICE_FIELD: 0.0}),
 ]
 
 
 @pytest.mark.parametrize("slots", [slots for _, slots in MUTATED_SLOTS], ids=[label for label, _ in MUTATED_SLOTS])
 def test_slots_outside_their_grammar_are_refused_on_both_sides(slots: dict[str, JsonValue]) -> None:
     document = link_message_fixture("valid", VALID_FIXTURE)
-    payload_of(document)["slots"] = slots
+    payload_of(document)[SLOTS_FIELD] = slots
 
     check = validate.check_document("link_message", document)
 
@@ -141,7 +159,7 @@ def test_the_schema_refresh_description_names_slots_as_growth() -> None:
 
 
 def test_the_schema_slots_description_states_each_keys_meaning() -> None:
-    description = validate.load_schema("link_message")["$defs"]["slots"]["description"]
+    description = validate.load_schema("link_message")["$defs"][SLOTS_FIELD]["description"]
 
     assert "`held` counts the slots the body holds" in description
     assert "has no maximum here" in description
