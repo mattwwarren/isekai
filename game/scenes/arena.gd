@@ -28,8 +28,9 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 @export var floor_index := 0
 
 ## Turn-consuming decisions resolved on this arena, ever (D-DOWNED). Never reset,
-## unlike `TurnBasedCombat.turn_index`, which counts one battle's turns: a body
-## downed as a battle ends must still find this clock moving afterwards.
+## unlike `TurnBasedCombat.turn_index`, which counts one battle's turns.
+## `GameOverFlow.handle_downed` still stamps a downed player's `downed_at_turn`
+## from it, though nothing reads that stamp any more (#557 removes both).
 var turn_index := 0
 
 var _floor_cleared := false
@@ -130,10 +131,9 @@ func _physics_process(_delta: float) -> void:
 
 ## One turn-consuming decision has resolved: a `TurnBasedCombat.TURN_ACTIONS`
 ## verb, a committed board step, or a `PlayerActor.TURN_MOVE_STEP_PX` walked out
-## of combat. Every non-player body downed before this decision falls through to
-## its death (D-DOWNED's default; only a player is offered the panel). Players
-## are never swept: a downed player answers from the downed panel, and falls
-## through only when its ceiling can no longer cover any option.
+## of combat. No death waits on it: a non-player dies at the blow (D-BRAVEST),
+## and a downed player answers from the downed panel, falling through only when
+## its ceiling can no longer cover any option.
 ##
 ## `deciding_body` is the walker of an out-of-fight step or the player of an
 ## out-of-fight verb decision, whose decision spends its interval on the run
@@ -144,13 +144,6 @@ func on_turn_consumed(deciding_body: Actor = null) -> void:
 	if not is_multiplayer_authority():
 		return
 	turn_index += 1
-	for child in actors.get_children():
-		if child is not Actor or child is PlayerActor:
-			continue
-		var actor := child as Actor
-		if actor.is_downed and actor.downed_at_turn < turn_index:
-			actor.is_downed = false
-			actor._on_death()
 	if deciding_body != null:
 		turn_controller.advance_out_of_fight(deciding_body)
 
