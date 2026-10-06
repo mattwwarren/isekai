@@ -50,6 +50,12 @@ func refresh() -> void:
 	]
 	for line in arena.run_state.build_summary(player):
 		lines.append("• " + line)
+	# The body's own slots only (D-BODY, RFC 0011 (proposed)); none before any
+	# `slots` object has arrived.
+	var slot_lines := RunSlots.build_lines(arena.run_state.body_slots, player.actor_id)
+	if not slot_lines.is_empty():
+		lines.append("")
+		lines.append_array(slot_lines)
 	_content.text = "\n".join(lines)
 
 
