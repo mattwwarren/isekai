@@ -73,6 +73,20 @@ different seed), and `read_floor` fills in only the contract fields a stored
 document predates, leaving every field already present byte-identical. The
 player may be standing in these rooms — regenerating would move them.
 
+Floors turn with the world (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry
+pending #538)). A row is keyed `(world, rotation, floor)`; a run that closes
+with reason `death` raises the world's rotation in `world_record` by one
+(`floors/turn.py`, inside `run_service.close_run`'s transaction) and builds the
+new rotation's floor 0 after the commit; every later floor is generated one
+ahead under the current rotation, from the world seed turned by
+`seed_for_rotation`. No stored row is edited by a turn, and rotation 0 (every
+world with no `world_record` row) generates exactly as before. From rotation one
+a persona id carries its rotation (`persona:r{rotation}:{floor}:{index}`), so a
+persona-keyed reader passes the rotation its id names; an event-id reader serves
+the current rotation. Only the GET floor route may wait on a turn
+(`turn.serving_rotation`, bounded by `TURN_WAIT_BOUND_S`); everything on the
+ingest or death path uses `turn.current_rotation`, which never waits.
+
 That is only safe because a per-entity field is derived from that entity's own
 key, never from its module's shared per-floor `rng` stream. `floors/keyed_rng.py`'s
 `keyed_random(seed, floor, kind, entity_id)` is the one door: `layout.room_size`
@@ -138,6 +152,20 @@ rows and ids of any other shape (including `actor:<instance_id>`) are never
 deleted. A5 (#191), A6 (#193) and RFC 0010 must not regress this rule: a new
 per-actor table or id shape needs its own clause here, and a delete is always
 by positive id-prefix membership plus idleness, never by exclusion.
+
+`uv run python -m isekai_oracle.floors.turn <world>` turns a world's wheel by
+one without a run, and `--reset` returns it to rotation 0 (RFC 0010 D-WHEEL
+(proposed; ARCHITECTURE.md entry pending #538)). It is a TESTING TOOL for
+disposable worlds: it creates no run, logs `world_turned` / `world_reset`, and
+a turn builds no floor -- it prints the
+`python -m isekai_oracle.demo.seed_floor --world <world>` command that builds
+the new rotation's floor 0. `--reset` keeps every stored floor row, so a later
+turn REUSES the old rotation-1 floors and their `persona:r1:...` ids, which
+collide with that era's conversation history, backfill jobs and run records;
+never reset a world whose history matters. Under `python -m` Python warns that
+the module was found in `sys.modules` before execution (`floors/__init__`
+imports `floors.service`, which imports `floors.turn`); the warning is harmless
+and is not suppressed.
 
 RFC 0010's `run` table (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry
 pending #538)) is outside this command entirely: `run` rows are never pruned.
