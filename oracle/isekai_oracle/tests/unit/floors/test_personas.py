@@ -74,7 +74,9 @@ def test_disposition_does_not_depend_on_how_many_other_personas_the_floor_has(
     graph = layout.generate_layout(FLOOR, SEED)
     pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
 
-    people, _ = personas_module.generate_personas(FLOOR, SEED, graph.rooms, source, pool)
+    people, _ = personas_module.generate_personas(
+        personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, source, pool
+    )
 
     assert len(people) == count
     for persona in people:
@@ -87,7 +89,9 @@ def test_generated_personas_carry_the_floors_stat_curves() -> None:
     graph = layout.generate_layout(FLOOR, SEED)
     pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
 
-    people, _ = personas_module.generate_personas(FLOOR, SEED, graph.rooms, source, pool)
+    people, _ = personas_module.generate_personas(
+        personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, source, pool
+    )
 
     assert people
     assert all(persona.will_max == curves.persona_will_max(FLOOR) for persona in people)
@@ -98,7 +102,7 @@ def test_next_persona_id_skips_a_taken_index_even_when_the_taken_set_is_not_dens
     """``len(taken)`` seeds the scan, but a retired gap means that index can already be taken."""
     existing = [_persona("persona:7:0"), _persona("persona:7:2")]
 
-    assert personas_module.next_persona_id(FLOOR, existing) == "persona:7:3"
+    assert personas_module.next_persona_id(FLOOR, existing, 0) == "persona:7:3"
 
 
 def test_unused_persona_name_falls_back_to_the_shuffled_pools_first_entry_when_every_name_is_taken() -> None:

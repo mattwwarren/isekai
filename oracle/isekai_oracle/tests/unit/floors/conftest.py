@@ -23,8 +23,8 @@ def source() -> RecordedPersonaSource:
     return RecordedPersonaSource()
 
 
-def _build(floor: int, source: RecordedPersonaSource, seed: int = SEED) -> Floor:
-    return build_floor_document(WORLD, floor, seed, source)
+def _build(floor: int, source: RecordedPersonaSource, seed: int = SEED, rotation: int = 0) -> Floor:
+    return build_floor_document(WORLD, floor, seed, source, rotation)
 
 
 def _persona(persona_id: str, *, name: str = "Filler") -> Persona:
