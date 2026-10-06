@@ -84,7 +84,8 @@ class _Connection:
     lets the game prune a control frame it would otherwise buffer forever.
 
     It also holds the ``(actor, floor)`` pairs this socket has already spent a
-    meditation on -- see :meth:`claim_meditation`.
+    meditation on, the fallback bound when no run is open -- see
+    :meth:`claim_meditation`.
 
     ``run_id`` is the run the latest hello named, kept for the disconnect log
     and nothing else: a run is found by world and body, never by connection
@@ -95,6 +96,7 @@ class _Connection:
         self._websocket = websocket
         self._world = world
         self.inbound_watermark = 0
+        # The fail-open fallback bound, consulted only when no run can be named.
         self._meditated: set[tuple[str, int]] = set()
         self._actors: set[str] = set()
         self.run_id: str | None = None
@@ -107,38 +109,56 @@ class _Connection:
         """Associate a reported actor until hello supplies the client's durable list."""
         self._actors.add(actor)
 
-    def claim_meditation(self, actor: str, floor: int) -> bool:
-        """Whether this is the first meditation for ``(actor, floor)`` on this socket.
+    async def claim_meditation(self, session: AsyncSession, actor: str, floor: int) -> bool:
+        """Whether this is the first meditation for ``(actor, floor)`` in the actor's run.
 
         The whole of RFC 0006 A1's throttle, and the only idempotency a
-        ``meditate`` frame has: the frame carries no event id, and nothing is
-        claimed in the ledger. It bounds calm credit to once per body per floor
-        the way ``RunState.record_defeat`` bounds defeat XP -- per run, resetting
-        when a run does.
+        ``meditate`` frame has: the frame carries no event id. It bounds calm
+        credit to once per body per floor per run, the way
+        ``RunState.record_defeat`` bounds defeat XP.
 
-        Per *socket* rather than per run: the oracle now knows a run
-        (``hello.run``; RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending
-        #538)), but the ``meditate`` frame names none and a connection is
-        deliberately not keyed on one, so re-keying this bound per run is
-        #283's. A socket is the closest safe stand-in, because every run
-        boundary the game has opens one -- a process launch, and the in-process
-        restart that reloads the scene and reconfigures the link, whose
-        ``shutdown()`` closes the old peer first.
+        Keyed on ``(world, run, actor, floor)`` in the ``ingested_event``
+        ledger, so the bound survives a reconnect (#283; RFC 0010 D-RUN
+        (proposed; ARCHITECTURE.md entry pending #538)). The ``meditate`` frame
+        names no run and the game's ``LinkBuffer`` replays an unacked frame
+        ahead of the reconnect's own hello, so the run is found by actor
+        (``run_service.open_run_for_actor``), never from this connection. A new
+        descent is a different run id and credits again. The claim is one
+        ``INSERT ... ON CONFLICT DO NOTHING``, so two sockets racing one key
+        cannot both win, and it is committed before this returns: the link
+        session is connection-lived and must not idle in a transaction.
 
-        A mid-run reconnect also resets it, which can let one already-credited
-        pair be credited once more. That is bounded at one extra credit per pair
-        per drop, costs the same whether the frame is a replay or a fresh
-        meditation, and fails open: it can never refuse a first credit.
+        With no run to key on -- none open, or the answer ambiguous because a
+        newer open run names no bodies (R4) -- the bound falls back to the
+        per-socket ``(actor, floor)`` set, exactly as it was before this
+        existed, and claims nothing in the ledger. That set is consulted only
+        on the fallback branch: a socket can span runs (the game names a new run
+        on a reused socket), so asking it first would refuse a new descent.
 
-        The pair is claimed before any database work is attempted. An exception
-        out of the credit that follows ends the connection, and this set goes
-        with it.
+        Best-effort in both directions, and fail-open where it can be. A player
+        id can change across reconnects (``player:<peer_id>``; a listen host is
+        always ``player:1``; #503, #499; R5), so a changed id is a different key
+        and credits once; it can never refuse a first credit. A new run's
+        ``meditate`` frame landing ahead of that run's own hello would key to the
+        stale open run and be refused; the game sends its hello first, so that is
+        not expected. If the answer flips from ambiguous to a run after a hello
+        names the actor, that one pair can credit once more under the new key.
+
+        The claim commits ahead of ``credit_service.credit_meditation``, which
+        commits separately. If that credit raises, the credit is lost and the
+        claim stays: fail-closed, one credit lost and never doubled (R3).
         """
-        pair = (actor, floor)
-        if pair in self._meditated:
-            return False
-        self._meditated.add(pair)
-        return True
+        run = await run_service.open_run_for_actor(session, self._world, actor)
+        if run is None:
+            pair = (actor, floor)
+            first = pair not in self._meditated
+            self._meditated.add(pair)
+        else:
+            key = _replay_key("meditate", self._world, run, actor, floor)
+            claimed = await credit_service._claim_events(session, {key})
+            first = claimed[key]
+        await session.commit()
+        return first
 
     async def send(self, message_type: str, payload: dict[str, Any]) -> int:
         seq = link_service.next_seq()
@@ -605,9 +625,10 @@ async def _dispatch_meditate(
 ) -> None:
     """Credit the meditation's calm and answer with the depth it bought (D-CALM, RFC 0006 A1).
 
-    The bound is consulted before any database work, so a frame it stops costs
-    one log line and an ack. The ack goes out either way and ahead of any
-    refresh, the shape the event branch already uses.
+    The bound is a run lookup and a ledger claim (``claim_meditation``), so a
+    frame it stops costs those two reads and a write, one log line and an ack.
+    The ack goes out either way and ahead of any refresh, the shape the event
+    branch already uses.
 
     The growth frame is sent from here rather than through
     ``link_service.mark_actor_growth_due``: a meditation's reply is immediate
@@ -616,7 +637,7 @@ async def _dispatch_meditate(
     only floor the game acts on a refresh for.
     """
     payload = message.payload
-    first = connection.claim_meditation(payload.actor, payload.floor)
+    first = await connection.claim_meditation(session, payload.actor, payload.floor)
     LOGGER.info(
         "link_meditate_reported",
         extra={

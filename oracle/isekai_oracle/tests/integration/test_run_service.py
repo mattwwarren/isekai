@@ -591,6 +591,109 @@ class TestTheFoldNeverTouchesTheHost:
         assert await self._claims(session_maker, claim.event_id) == 0
 
 
+class TestOpenRunForActor:
+    """The run a frame that names none belongs to (#283).
+
+    RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538).
+
+    Found by world and actor through ``_route``, with one refusal: a newer open
+    run that names no bodies makes the answer ambiguous (R4), because ``_route``
+    alone would hand back a stale run the new descent has already left.
+    """
+
+    async def test_the_actors_open_run_is_found(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        player = actor_factory()
+        await seed_run(session, RUN_A, [player], started_at=T0)
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, player) == RUN_A
+
+    async def test_a_newer_run_naming_the_body_beats_a_stale_one(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        player = actor_factory()
+        await seed_run(session, RUN_A, [player], started_at=T0)
+        await seed_run(session, RUN_B, [player], started_at=T0 + timedelta(hours=1))
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, player) == RUN_B
+
+    async def test_an_older_run_holding_the_body_beats_a_newer_run_holding_others(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        player, other = actor_factory(), actor_factory()
+        await seed_run(session, RUN_A, [player], started_at=T0)
+        await seed_run(session, RUN_B, [other], started_at=T0 + timedelta(hours=1))
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, player) == RUN_A
+
+    async def test_a_newer_run_naming_no_bodies_makes_the_actors_run_ambiguous(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """R4: the stale run holds the body, but the newer descent may be the actor's, so name neither."""
+        player = actor_factory()
+        await seed_run(session, RUN_A, [player], started_at=T0)
+        await seed_run(session, RUN_B, [], started_at=T0 + timedelta(hours=1))
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, player) is None
+
+    async def test_an_older_run_naming_no_bodies_is_ignored(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        player = actor_factory()
+        await seed_run(session, RUN_A, [], started_at=T0)
+        await seed_run(session, RUN_B, [player], started_at=T0 + timedelta(hours=1))
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, player) == RUN_B
+
+    async def test_a_body_in_no_run_takes_the_newest_open_run(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """R5: an actor id that changed across a reconnect lands where ``_route`` lands any fold."""
+        await seed_run(session, RUN_A, [actor_factory()], started_at=T0)
+        await seed_run(session, RUN_B, [actor_factory()], started_at=T0 + timedelta(hours=1))
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, actor_factory()) == RUN_B
+
+    async def test_a_closed_run_is_never_found(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        player = actor_factory()
+        await seed_run(session, RUN_A, [player], started_at=T0, ended_at=T0, reason=RunReason.DEATH)
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, player) is None
+
+    async def test_a_closed_bodyless_run_does_not_make_an_older_open_one_ambiguous(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        player = actor_factory()
+        await seed_run(session, RUN_A, [player], started_at=T0)
+        await seed_run(session, RUN_B, [], started_at=T0 + timedelta(hours=1), ended_at=T0, reason=RunReason.DEATH)
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, player) == RUN_A
+
+    async def test_another_worlds_run_is_never_found(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        player = actor_factory()
+        await seed_run(session, RUN_A, [player], world="world:other", started_at=T0)
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, player) is None
+
+    async def test_with_no_open_run_it_is_none(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        assert await run_service.open_run_for_actor(session, settings.world_id, actor_factory()) is None
+
+    async def test_a_run_closed_between_the_two_reads_is_none(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``_route`` named RUN_B, but by the walk it is no longer open: say nothing rather than name a ghost."""
+        player = actor_factory()
+        await seed_run(session, RUN_A, [player], started_at=T0)
+
+        async def routed_to_a_run_that_has_since_closed(_own: AsyncSession, _world: str, _bodies: set[str]) -> str:
+            return RUN_B
+
+        monkeypatch.setattr(run_service, "_route", routed_to_a_run_that_has_since_closed)
+
+        assert await run_service.open_run_for_actor(session, settings.world_id, player) is None
+
+
 async def test_get_run_reads_one_row(session: AsyncSession, actor_factory: Callable[[], str]) -> None:
     player = actor_factory()
     await seed_run(session, RUN_A, [player])

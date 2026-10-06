@@ -478,9 +478,12 @@ async def credit_meditation(session: AsyncSession, payload: MeditatePayload) -> 
 
     **Not idempotent, by design.** A meditation carries no event id and claims
     nothing in ``ingested_event``, so calling this twice credits twice. The
-    once-per-``(actor, floor)`` bound belongs to the link, which holds it per
-    socket on ``api/link.py``'s ``_Connection``; any other caller -- a backfill,
-    a bot harness -- has to bound itself the same way.
+    once-per-``(actor, floor)`` bound belongs to the link: ``api/link.py``'s
+    ``_Connection.claim_meditation`` holds it per run through the ledger
+    (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), and per
+    socket when no run is open. This function itself still claims nothing and
+    is still not idempotent; any other caller -- a backfill, a bot harness --
+    has to bound itself.
 
     A single-table transaction: only ``vital_credit`` (rank 2 in
     ``db/LOCK_ORDER.md``) is touched, so it cannot be half of a cycle against
@@ -502,8 +505,9 @@ async def credit_meditation(session: AsyncSession, payload: MeditatePayload) -> 
                 payload.actor,
                 VitalKind.CALM,
                 CALM_CREDIT_PER_MEDITATION,
-                # A descriptive label, not a claim: nothing writes it to the
-                # ledger and nothing reads it back.
+                # A descriptive label, not a claim: this function writes nothing
+                # to the ledger (the link's per-run key is a different string,
+                # ``link._replay_key``) and nothing reads this back.
                 f"meditate|{payload.actor}|{payload.floor}",
             )
         ],

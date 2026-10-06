@@ -36,6 +36,10 @@ newest open run in the world, else nothing (``run_fold_skipped``). "Newest" is
 ``started_at`` descending with ``run_id`` as the tie-break (R10), so the run a
 fold lands in -- and so the rendered record -- never depends on row order.
 
+A frame that names no run -- ``meditate`` -- is placed by ``open_run_for_actor``,
+which is ``_route`` plus one refusal: a newer open run naming no bodies makes
+the actor's run ambiguous, and the caller keys on something else.
+
 Player identity is not settled here (#503, #499): ``player:<peer_id>`` can
 change across reconnects and a listen host is always ``player:1``. A frame
 with no intersecting body therefore lands in the newest open run of the world
@@ -238,6 +242,45 @@ async def get_run(session: AsyncSession, world: str, run_id: str) -> Run | None:
     return row
 
 
+async def open_run_for_actor(session: AsyncSession, world: str, actor: str) -> str | None:
+    """The open run ``actor``'s body is in, or ``None`` when that cannot be said (#283).
+
+    RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538). For a frame
+    that names no run -- ``meditate`` carries none -- so the caller can key
+    something on one. Found by world and actor only, never by connection: a
+    replayed frame lands ahead of its reconnect's hello, when a connection
+    names no run or a stale one.
+
+    It is ``_route`` over ``{actor}``, with one refusal (R4). A stale open run
+    can hold the body while a newer open run, bound by a hello that named no
+    bodies, is the descent the body is really in, and ``_route`` alone would
+    answer the stale one. So when a run naming no bodies sits ahead of the
+    routed run in ``_route``'s own order (``started_at`` descending, ``run_id``
+    ascending), the answer is ambiguous and is ``None``. A bodyless run older
+    than the routed one is ignored. A routed run that closed between the two
+    reads is ``None`` too, and a closed run is never returned.
+
+    Player identity is not settled (#503, #499; R5): ``player:<peer_id>`` can
+    change across a reconnect and a listen host is always ``player:1``. With no
+    body intersecting, ``_route`` falls to the newest open run and so does this
+    -- best-effort, never a refusal to answer. A caller treats ``None`` as
+    "key on something else", never as an error.
+
+    Takes no lock and does not commit: two plain reads, so the caller's session
+    keeps whatever transaction state it had.
+    """
+    routed = await _route(session, world, {actor})
+    if routed is None:
+        return None
+    rows = await _open_run_rows(session, world)
+    for run_id, held in rows:
+        if run_id == routed:
+            return run_id
+        if not held:
+            return None
+    return None
+
+
 async def _lock_world(session: AsyncSession, world: str) -> None:
     """Serialize binding's insert-and-abandon decision for one world."""
     await session.execute(select(sa.func.pg_advisory_xact_lock(sa.func.hashtextextended(world, 0))))
@@ -356,16 +399,21 @@ async def _read_floor(session: AsyncSession, world: str, floor: int) -> Floor | 
 
 async def _route(session: AsyncSession, world: str, bodies: AbstractSet[str]) -> str | None:
     """The open run a fold lands in: newest with an intersecting body, else newest, else ``None``."""
+    rows = await _open_run_rows(session, world)
+    for run_id, held in rows:
+        if not bodies.isdisjoint(held):
+            return run_id
+    return rows[0][0] if rows else None
+
+
+async def _open_run_rows(session: AsyncSession, world: str) -> list[tuple[str, list[str]]]:
+    """Open runs in routing order, with their body lists."""
     result = await session.execute(
         select(col(Run.run_id), col(Run.actors))
         .where(col(Run.world) == world, col(Run.ended_at).is_(None))
         .order_by(col(Run.started_at).desc(), col(Run.run_id))
     )
-    rows: list[tuple[str, list[str]]] = [(run_id, held) for run_id, held in result.all()]
-    for run_id, held in rows:
-        if not bodies.isdisjoint(held):
-            return run_id
-    return rows[0][0] if rows else None
+    return [(run_id, held) for run_id, held in result.all()]
 
 
 async def _apply(session: AsyncSession, world: str, run_id: str, facts: list[Fact]) -> bool:
