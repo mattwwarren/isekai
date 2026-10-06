@@ -59,7 +59,7 @@ def summarise(events: Sequence[Event], *, limit_chars: int = SUMMARY_LIMIT_CHARS
         _sequences(ordered),
         _context(ordered),
     ]
-    return _bounded("\n\n".join(sections), limit_chars)
+    return bounded("\n\n".join(sections), limit_chars)
 
 
 def _counts(heading: str, counter: Counter[str]) -> str:
@@ -123,12 +123,13 @@ def _crowd_band(enemies: int) -> str:
     return "swarm"
 
 
-def _bounded(text: str, limit_chars: int) -> str:
+def bounded(text: str, limit_chars: int) -> str:
     """Hard-truncate as a final invariant.
 
     Belt and braces over the banding above, which already bounds every section
     by construction. The cost of being wrong about that is a prompt that
     overruns a local model's context and fails a live run; the cost of this
-    line is nothing.
+    line is nothing. Public because ``motifs/run_summary.py`` keeps the same
+    invariant over the run's record, and one truncation rule is all either needs.
     """
     return text if len(text) <= limit_chars else text[:limit_chars]
