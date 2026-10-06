@@ -64,6 +64,18 @@ var _dead_spawn_ids: Dictionary = {}
 var _floor_left_deadline_tick: Dictionary = {}
 
 
+## The turn of the descent the current floor was written at (RFC 0010), read off
+## the live document so a `refresh` is covered. Absent reads as 0.
+func rotation() -> int:
+	return int(floor_doc.get("rotation", 0))
+
+
+## The name the oracle gave the current floor, or empty. Not `name()`: that would
+## shadow `Node.name`.
+func floor_name() -> String:
+	return String(floor_doc.get("name", ""))
+
+
 static func checkpoint_key(floor: int, room_id: String) -> String:
 	return "%d:%s" % [floor, room_id]
 
