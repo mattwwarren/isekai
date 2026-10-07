@@ -37,9 +37,11 @@ from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.services import run_service
 from isekai_oracle.tests.helpers.run_records import fold_facts
 from isekai_oracle.tests.integration.conftest import (
+    KILLER,
     die,
     floor_row,
     run_ended_payload,
+    seed_run,
     turn_and_commit,
 )
 
@@ -47,6 +49,7 @@ RITE = "Answering Step"
 DEPTH_RUMOR = "The last descender got as far as floor 4"
 RITE_RUMOR = f"The ones below named the last descender {RITE}"
 DEATH_FLOOR = 4
+OTHER_WORLD = "another-world"
 ACTOR_ID = re.compile(r"(player|npc|enemy|persona):")
 
 
@@ -164,6 +167,23 @@ class TestTheRecordReachesTheFloors:
 
         assert text in _player_texts(document)
         assert text in _player_texts(await _stored(session, DEATH_FLOOR, 1))
+
+
+class TestEveryWorldReadsItsRecord:
+    async def test_a_world_other_than_the_serving_one_reads_a_non_empty_record_from_rotation_one(
+        self, session: AsyncSession
+    ) -> None:
+        assert settings.world_id != OTHER_WORLD
+        await seed_run(session, "run:elsewhere", [KILLER], world=OTHER_WORLD, record=_wipe())
+        await run_service.close_run(session, OTHER_WORLD, run_ended_payload("run:elsewhere", deepest_floor=4))
+
+        document = await generate_floor(
+            session, OTHER_WORLD, DEATH_FLOOR, seed_for_world(OTHER_WORLD), GenerationOptions(rotation=1)
+        )
+
+        texts = _player_texts(document)
+        assert DEPTH_RUMOR in texts
+        assert RITE_RUMOR in texts
 
 
 class TestDeterminism:
