@@ -66,6 +66,7 @@ from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import StubClient, verdict
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
+    BESTED,
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
     FLOOR,
@@ -75,11 +76,13 @@ from isekai_oracle.tests.integration.conftest import (
     _seed_vitals,
     _taught_jobs,
     _vital,
+    body_rows,
     floor_row,
     floor_with_bravest,
     persona_response,
     run_ended_payload,
     run_row,
+    seed_body,
     seed_run,
     world_record_row,
 )
@@ -840,6 +843,76 @@ class TestDeathFrame:
         await backfill_service.drain_jobs()
 
         assert death_spies == expected
+
+    @pytest.mark.parametrize("kept_skills", [None, []], ids=["absent", "empty"])
+    async def test_a_death_keeping_nothing_ends_the_body_once_even_when_resent(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+        kept_skills: list[str] | None,
+    ) -> None:
+        """RFC 0011 (proposed) A1: absent and ``[]`` are one answer (#544), keep-nothing; the resend is a replay."""
+        frame = self._death_frame(1, actor, epoch="epoch-body")
+        if kept_skills is not None:
+            frame["payload"][KEPT_SKILLS_FIELD] = kept_skills
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(frame)
+            assert (await socket.receive_json())["type"] == "ack"
+        ended = [(row.ordinal, row.ended_at is None) for row in await body_rows(session_maker, actor)]
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(frame)
+            assert (await socket.receive_json())["type"] == "ack"
+
+        assert ended == [(0, False), (1, True)]
+        assert [(row.ordinal, row.ended_at is None) for row in await body_rows(session_maker, actor)] == ended
+
+    async def test_a_death_keeping_a_skill_leaves_the_body(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
+        actor: str,
+    ) -> None:
+        held = await grant_skill(actor, proficiency=30.0)
+        await seed_body(session, actor)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, actor, kept_skills=[held.id]))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        [row] = await body_rows(session_maker, actor)
+        assert (row.ordinal, row.ended_at) == (0, None)
+
+    async def test_a_returned_frame_leaves_the_body(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+    ) -> None:
+        """A return is not a death: the body walks back up with everything it had."""
+        await seed_body(session, actor, slots=2, stamps=BESTED)
+        before = [
+            (row.ordinal, row.slots, row.ended_at, row.bested_bravest_at)
+            for row in await body_rows(session_maker, actor)
+        ]
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_returned_frame(1, actor))
+            assert (await socket.receive_json())["type"] == "ack"
+
+        after = [
+            (row.ordinal, row.slots, row.ended_at, row.bested_bravest_at)
+            for row in await body_rows(session_maker, actor)
+        ]
+        assert after == before
 
 
 @pytest.fixture

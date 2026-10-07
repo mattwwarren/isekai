@@ -20,11 +20,12 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
-from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD
+from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD, DeathPayload
 from isekai_oracle.core.config import settings
+from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
 from isekai_oracle.domain.skill_progress import (
     DORMANCY_FLOOR,
@@ -37,19 +38,22 @@ from isekai_oracle.domain.skill_progress import (
 from isekai_oracle.domain.vitals import vitals_decay_amount
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.vital_credit import VitalKind
-from isekai_oracle.services import skill_service, stream_service
+from isekai_oracle.services import body_service, skill_service, stream_service, teaching_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
+    BESTED,
     FLOOR,
     GrantSkillFactory,
     _fire,
     _job_count,
     _seed_vitals,
     _vital,
+    body_rows,
     death,
+    seed_body,
 )
 
 GRANTABLE_MOTIF = "dodge_then_strike"
@@ -62,6 +66,15 @@ SACRIFICE_LOG = "skill_sacrifice_applied"
 SACRIFICE_UNKNOWN_LOG = "panel_sacrifice_unknown_skill"
 SACRIFICE_REPLAYED_LOG = "panel_sacrifice_replayed"
 EVOLVE_LOG = "skill_evolution_enqueued"
+BODY_ENDED_LOG = "body_ended"
+BODY_KEPT_NOT_HELD_LOG = "body_kept_skill_not_held"
+
+_STANDARD_RECORD_FIELDS = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message"}
+
+
+def _extra_fields(record: logging.LogRecord) -> set[str]:
+    """The ``extra`` a call site passed, minus the request context every log line carries."""
+    return set(record.__dict__) - _STANDARD_RECORD_FIELDS - set(get_logging_context())
 
 
 @pytest.fixture(autouse=True)
@@ -637,6 +650,165 @@ class TestApplyPlayerDeath:
         assert event == "decay"
         assert payload == {"actor": "player:death-broadcast-none", "distribution": {}, "reset": True}
         assert queue.empty()
+
+
+class TestPlayerDeathEndsTheBody:
+    """RFC 0011 (proposed) A1 (#545): a death that keeps nothing ends the body; one that keeps a skill does not.
+
+    Keyed on the frame's own ``kept_skills`` (R3), never on what the oracle
+    honoured: a frame naming a skill the player does not hold still kept
+    something, so the body stays, and the disagreement is logged.
+    """
+
+    @pytest.mark.asyncio
+    async def test_keeping_a_skill_leaves_the_body_alone(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        actor = "player:body-kept"
+        kept = await grant_skill(actor, id="skill:body-kept", proficiency=42.0)
+        await grant_skill(actor, proficiency=10.0)
+        await seed_body(session, actor)
+
+        await skill_service.apply_player_death(
+            session, death(actor, kept_skills=[kept.id]), replay_key="replay:body-kept:1"
+        )
+
+        [row] = await body_rows(session_maker, actor)
+        assert (row.ordinal, row.ended_at) == (0, None)
+
+    @pytest.mark.asyncio
+    async def test_keeping_nothing_ends_the_body_opens_the_next_and_logs_it_once(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        actor = "player:body-none"
+        await grant_skill(actor, proficiency=40.0)
+        await grant_skill(actor, proficiency=10.0)
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.apply_player_death(session, death(actor), replay_key="replay:body-none:1")
+
+        zero, one = await body_rows(session_maker, actor)
+        assert zero.ended_at is not None
+        assert (one.ordinal, one.slots, one.ended_at, one.bested_bravest_at) == (1, 1, None, None)
+        [ended] = [record for record in records if record.getMessage() == BODY_ENDED_LOG]
+        assert _extra_fields(ended) == {
+            "actor_ref",
+            "floor",
+            "ended_ordinal",
+            "next_ordinal",
+            "slots_lost",
+            "door",
+            "skills_dropped",
+        }
+        assert logged_text(ended, "actor_ref") == body_service.actor_ref(actor)
+        assert logged_number(ended, "floor") == FLOOR
+        assert logged_number(ended, "ended_ordinal") == 0
+        assert logged_number(ended, "next_ordinal") == 1
+        assert logged_number(ended, "slots_lost") == 1
+        assert logged_text(ended, "door") == "kept_nothing"
+        assert logged_number(ended, "skills_dropped") == 2
+        assert "actor" not in ended.__dict__
+        assert all("player:" not in str(value) for value in ended.__dict__.values())
+
+    @pytest.mark.asyncio
+    async def test_omitting_the_keep_decision_ends_the_body(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        actor = "player:body-keep-omitted"
+        await seed_body(session, actor)
+        death_without_keep_decision = DeathPayload(actor=actor, floor=FLOOR, killer="player:1", t_ms=12_000)
+
+        await skill_service.apply_player_death(
+            session, death_without_keep_decision, replay_key="replay:body-keep-omitted:1"
+        )
+
+        _zero, one = await body_rows(session_maker, actor)
+        assert (one.ordinal, one.ended_at, one.slots) == (1, None, 1)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("door", ["ratchet_death_roll", "cant_pay_fallthrough", "let_go_naming_none"])
+    async def test_every_keep_nothing_door_loses_the_slots_the_mark_and_the_skills(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
+        door: str,
+    ) -> None:
+        """The three doors arrive as one identical frame: an empty ``kept_skills``.
+
+        ``game_over_flow.gd``'s ``_die_with_nothing_kept`` sends it for a failed
+        ratchet roll and for a death that cannot pay, and ``_let_go`` sends it
+        when the player names nothing; the frame carries no door (R1).
+        """
+        actor = f"player:body-door-{door}"
+        await grant_skill(actor, proficiency=40.0)
+        await grant_skill(actor, proficiency=10.0)
+        await grant_skill(actor, proficiency=5.0)
+        await seed_body(session, actor, slots=3, stamps=BESTED)
+
+        await skill_service.apply_player_death(session, death(actor), replay_key=f"replay:{door}:1")
+
+        assert await skill_service.skills_for(session, actor) == []
+        _zero, one = await body_rows(session_maker, actor)
+        assert (one.ordinal, one.slots, one.bested_bravest_at) == (1, 1, None)
+        assert await teaching_service.peek_body_has_bested_bravest(session, actor) is False
+
+    @pytest.mark.asyncio
+    async def test_a_replayed_keep_nothing_death_ends_the_body_once(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        actor = "player:body-replay"
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            for _ in range(2):
+                await skill_service.apply_player_death(session, death(actor), replay_key="replay:body-replay:1")
+
+        rows = await body_rows(session_maker, actor)
+        assert [(row.ordinal, row.ended_at is None) for row in rows] == [(0, False), (1, True)]
+        assert len([record for record in records if record.getMessage() == BODY_ENDED_LOG]) == 1
+
+    @pytest.mark.asyncio
+    async def test_naming_a_skill_not_held_still_kept_something_and_logs_the_mismatch(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        """R3: the frame kept something, so the body stays, even though the oracle honoured nothing."""
+        actor = "player:body-not-held"
+        held = await grant_skill(actor, proficiency=40.0)
+        await seed_body(session, actor)
+
+        with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
+            await skill_service.apply_player_death(
+                session, death(actor, kept_skills=["skill:never-held", held.id]), replay_key="replay:body-not-held:1"
+            )
+
+        [row] = await body_rows(session_maker, actor)
+        assert (row.ordinal, row.ended_at) == (0, None)
+        assert BODY_ENDED_LOG not in logged_events(records)
+        [mismatch] = [record for record in records if record.getMessage() == BODY_KEPT_NOT_HELD_LOG]
+        assert _extra_fields(mismatch) == {"actor_ref", "floor", "kept_named", "skills_held"}
+        assert logged_number(mismatch, "kept_named") == 2
+        assert logged_number(mismatch, "skills_held") == 1
+        assert logged_text(mismatch, "actor_ref") == body_service.actor_ref(actor)
+        assert "actor" not in mismatch.__dict__
+
+    @pytest.mark.asyncio
+    async def test_a_non_player_death_gains_no_body(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        actor = "npc:persona:x:0"
+
+        await skill_service.apply_player_death(session, death(actor), replay_key="replay:body-npc:1")
+
+        assert await body_rows(session_maker, actor) == []
 
 
 class TestApplyPanelSacrifice:

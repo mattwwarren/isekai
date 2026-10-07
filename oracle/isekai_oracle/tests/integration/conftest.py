@@ -4,7 +4,7 @@ import json
 from collections.abc import Awaitable, Callable, Generator, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from types import ModuleType
 from typing import Any, cast
 from uuid import uuid4
@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
@@ -30,7 +31,9 @@ from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import crossing_to_json
 from isekai_oracle.models.actor_event_window import ActorEventWindow
 from isekai_oracle.models.actor_progress import ActorProgress
+from isekai_oracle.models.body import Body
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
@@ -671,6 +674,95 @@ async def commit_world_record(
             statement.on_conflict_do_update(index_elements=["world"], set_={"rotation": rotation, "turning": turning})
         )
         await writer.commit()
+
+
+LOCK_NOT_AVAILABLE = "55P03"
+"""The SQLSTATE a ``FOR UPDATE NOWAIT`` raises when another transaction holds the row."""
+
+
+async def body_rows(session_maker: async_sessionmaker[AsyncSession], actor: str) -> list[Body]:
+    """Every ``body`` row of ``actor`` as committed, in ordinal order, read through a session of its own.
+
+    Not the test's own ``session``, for ``run_row``'s reason: the body is ended
+    and marked by Core statements and committed by the death path, so the test's
+    identity map would hand back whatever it last loaded.
+    """
+    async with session_maker() as fresh:
+        result = await fresh.execute(select(Body).where(col(Body.actor) == actor).order_by(col(Body.ordinal)))
+        return list(result.scalars().all())
+
+
+async def committed_claim(session_maker: async_sessionmaker[AsyncSession], key: str) -> bool:
+    """Whether ``key`` is in the committed ledger, read through a fresh session."""
+    async with session_maker() as observer:
+        count = (
+            await observer.execute(
+                select(func.count()).select_from(IngestedEvent).where(col(IngestedEvent.event_id) == key)
+            )
+        ).scalar_one()
+    return int(count) == 1
+
+
+@dataclass(frozen=True, slots=True)
+class BodyStamps:
+    """Which of a seeded body's moments are set, one argument so ``seed_body`` stays at five parameters.
+
+    ``ended`` stamps ``ended_at`` and ``bested`` stamps ``bested_bravest_at``.
+    """
+
+    ended: bool = False
+    bested: bool = False
+
+
+OPEN = BodyStamps()
+ENDED = BodyStamps(ended=True)
+BESTED = BodyStamps(bested=True)
+ENDED_AND_BESTED = BodyStamps(ended=True, bested=True)
+
+
+async def seed_body(
+    session: AsyncSession, actor: str, *, ordinal: int = 0, slots: int = 1, stamps: BodyStamps = OPEN
+) -> Body:
+    """One committed ``body`` row, columns set directly, the way ``seed_run`` seeds a run.
+
+    ``started_at`` takes the server default, the one a lazy insert gets.
+    """
+    now = datetime.now(UTC)
+    row = Body(
+        actor=actor,
+        ordinal=ordinal,
+        slots=slots,
+        ended_at=now if stamps.ended else None,
+        bested_bravest_at=now if stamps.bested else None,
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+async def body_row_is_locked(session_maker: async_sessionmaker[AsyncSession], actor: str) -> bool:
+    """Whether another transaction holds ``actor``'s open ``body`` row, asked with ``FOR UPDATE NOWAIT``.
+
+    ``True`` only for SQLSTATE 55P03 (lock not available), which SQLAlchemy's
+    asyncpg dialect carries on the translated error's ``orig``; any other
+    error is re-raised. ``False`` when the lock was granted, and also when the
+    actor has no open row at all (no row, no lock), so a caller seeds or lazily
+    creates the row first. The probe's session is closed on the way out, so it
+    holds nothing afterwards.
+    """
+    async with session_maker() as probe:
+        try:
+            await probe.execute(
+                select(col(Body.actor))
+                .where(col(Body.actor) == actor, col(Body.ended_at).is_(None))
+                .with_for_update(nowait=True)
+            )
+        except DBAPIError as error:
+            if getattr(error.orig, "sqlstate", None) == LOCK_NOT_AVAILABLE:
+                return True
+            raise
+        return False
 
 
 async def turn_and_commit(session_maker: async_sessionmaker[AsyncSession], world: str) -> int:
