@@ -124,6 +124,7 @@ var _social_menu_open := false
 ## tap on the payer row picks a scar or a named skill.
 var _downed_source := ContractLinkChecks.PAID_WITH_DEFAULT
 var _downed_skill_id := ""
+var _keep := DownedKeepRow.new()
 var _turn_feedback := ""
 var _turn_feedback_until_ms := 0
 var _aim_pointers: Dictionary = {}
@@ -164,6 +165,10 @@ func _process(_delta: float) -> void:
 	# way the choice falls back to the ceiling rather than naming a stale payer.
 	if not _downed_source_actions().has(_downed_source_entry()):
 		_select_downed_source(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
+	if _is_downed():
+		_keep.sync_for(player)
+	else:
+		_keep.reset()
 	var modal := _modal_surface()
 	if modal != null and not _modal_was_active:
 		reset_inputs()
@@ -362,6 +367,22 @@ func downed_source_button_center(entry: Dictionary) -> Vector2:
 	)
 
 
+## A downed body's keep row (RFC 0011 (proposed) B1b): empty unless it is shown,
+## synced on read like the payer row, as many as `TouchKeepLayout` has room for.
+func downed_keep_actions() -> Array[Dictionary]:
+	if not _is_downed():
+		return []
+	_keep.sync_for(player)
+	return _keep.entries(TouchKeepLayout.capacity(size, _safe_insets))
+
+
+func downed_keep_button_center(entry: Dictionary) -> Vector2:
+	var index := downed_keep_actions().find(entry)
+	if index < 0:
+		return Vector2(-INF, -INF)
+	return TouchKeepLayout.center(index, size, _safe_insets)
+
+
 ## The last meaningful thumb direction survives lifting the stick, which lets a
 ## later strike keep the direction a player was already facing.
 func last_stick_direction() -> Vector2:
@@ -483,6 +504,11 @@ func _begin_touch(index: int, at: Vector2) -> void:
 	var social_action := _social_button_at(at)
 	if not social_action.is_empty():
 		_press_social_button(index, social_action)
+		return
+	var keep_entry := TouchKeepLayout.entry_at(at, downed_keep_actions(), size, _safe_insets)
+	if not keep_entry.is_empty():
+		_keep.toggle(keep_entry)
+		queue_redraw()
 		return
 	var source_entry := _downed_source_button_at(at)
 	if not source_entry.is_empty():
@@ -697,13 +723,23 @@ func _submit_turn_action(action: String) -> void:
 
 ## A downed option is a direct request for the same edge-loss reason as
 ## `_submit_turn_action`, to the same method the downed panel calls, with the
-## payer picked on the payer row — which, for let go, names the skill kept.
+## payer picked on the payer row. Let go keeps what the keep row names, or the
+## payer row's skill while that row is hidden, and sends nothing the authority
+## would refuse.
 func _submit_downed_action(action: String) -> void:
 	if player == null:
 		return
+	_keep.sync_for(player)
+	if action == DownedResolver.LET_GO and not _keep.can_let_go():
+		return
 	_set_turn_feedback(String(BUTTON_LABELS.get(action, action)).to_upper())
-	var kept := DownedKeep.named_by_payer(action, _downed_skill_id)
-	player.request_downed_action(action, _downed_source, _downed_skill_id, kept)
+	player.request_downed_action(
+		action,
+		_downed_source,
+		_downed_skill_id,
+		_keep.list_for(action, _downed_skill_id),
+		_keep.bought_for(action)
+	)
 	queue_redraw()
 
 
@@ -762,10 +798,11 @@ func _is_downed() -> bool:
 
 ## Display only, like the battle panel's disabled buttons: the authority is what
 ## refuses an unpayable option. Asked of the payer picked on the payer row. Let
-## go is paid by nothing, so it is always available.
+## go is paid by nothing; it is available whenever its keep would be accepted.
 func _downed_option_payable(action: String) -> bool:
 	if action == DownedResolver.LET_GO:
-		return true
+		_keep.sync_for(player)
+		return _keep.can_let_go()
 	return DownedResolver.can_afford_source(
 		action,
 		_downed_source,
@@ -814,6 +851,7 @@ func reset_inputs() -> void:
 	_social_touches.clear()
 	_social_menu_open = false
 	_select_downed_source(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
+	_keep.reset()
 	_turn_feedback = ""
 	_turn_feedback_until_ms = 0
 	_aim_pointers.clear()
@@ -863,6 +901,7 @@ func _draw() -> void:
 		)
 		draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 		_draw_label(font, button, _downed_source_label(entry))
+	TouchKeepLayout.draw(self, font, downed_keep_actions(), _keep, _safe_insets, _draw_label)
 
 
 func _draw_turn_move_pad(font: Font) -> void:

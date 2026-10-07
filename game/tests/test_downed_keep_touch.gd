@@ -74,7 +74,7 @@ func test_touch_held_two_taps_name_two_in_click_order_and_let_go_keeps_them() ->
 		PackedStringArray(["skill:c", "skill:a"])
 	)
 	assert_bool(_player._pending_death_bought_slot).is_false()
-	await TestSupport.finish_death(self, _arena)
+	await _finish_death(controls)
 	var kept := PackedStringArray()
 	for skill: Dictionary in SkillLedger.skills_for(_player.actor_id):
 		kept.append(String(skill["id"]))
@@ -106,7 +106,7 @@ func test_touch_held_two_naming_nothing_keeps_nothing() -> void:
 
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_array(_player._pending_death_kept_skill_ids).is_empty()
-	await TestSupport.finish_death(self, _arena)
+	await _finish_death(controls)
 	assert_array(SkillLedger.skills_for(_player.actor_id)).is_empty()
 
 
@@ -366,10 +366,9 @@ func test_touch_keep_labels_fit_inside_their_circle() -> void:
 
 
 func test_touch_reset_inputs_clears_the_keep_row() -> void:
-	_grant("skill:a", 30.0)
-	_grant("skill:b", 20.0)
+	for skill_id: String in ["skill:a", "skill:b", "skill:c", "skill:d"]:
+		_grant(skill_id, 30.0)
 	_store_slots(2, true, 10.0)
-	_grant("skill:c", 20.0)
 	var controls := _downed_controls()
 	_tap(controls.downed_keep_button_center(_keep_entry("skill:a")))
 	_tap(controls.downed_keep_button_center(DownedKeepRow.buy_entry()))
@@ -512,6 +511,14 @@ func _assert_text_clear(controls: TouchControls, block_count: int) -> void:
 		assert_str(status).ends_with(TouchKeepLayout.ELLIPSIS)
 	else:
 		assert_str(status).is_equal(controls._keep.status_line())
+
+
+## The death beat, then the touch layer hidden: once the body is dead a modal
+## surface is up, and `TouchControls._input` consumes every event under one,
+## `after_test`'s own input-flag probe included.
+func _finish_death(controls: TouchControls) -> void:
+	await TestSupport.finish_death(self, _arena)
+	controls.visible = false
 
 
 func _downed_controls() -> TouchControls:
