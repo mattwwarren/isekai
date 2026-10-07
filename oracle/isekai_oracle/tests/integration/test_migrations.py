@@ -95,6 +95,17 @@ WORLD_RECORD_COLUMNS = {"world", "rotation", "turning", "account"}
 FLOOR_RECORD_OLD_UNIQUE = "uq_floor_record_world_floor"
 FLOOR_RECORD_NEW_UNIQUE = "uq_floor_record_world_rotation_floor"
 
+BODY_TABLE_REVISION = "c6b8e1a29f47"
+"""The revision that adds the ``body`` table (RFC 0011 (proposed) A1, #545)."""
+
+BODY_TABLE_PREDECESSOR = WORLD_ROTATION_REVISION
+"""Its ``down_revision``: the last schema with no body in it."""
+
+BODY_TABLE = "body"
+BODY_COLUMNS = {"actor", "ordinal", "slots", "started_at", "ended_at", "bested_bravest_at"}
+BODY_OPEN_INDEX = "uq_body_actor_open"
+BODY_CHECKS = {"ck_body_ordinal_non_negative", "ck_body_slots_at_least_one"}
+
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
     for head in alembic_runner.heads:
@@ -1070,7 +1081,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [WORLD_ROTATION_REVISION]
+    assert alembic_runner.heads == [BODY_TABLE_REVISION]
 
 
 def _insert_floor_row(connection: Connection, world: str, floor: int, rotation: int | None = None) -> None:
@@ -1191,5 +1202,150 @@ def test_the_world_rotation_downgrade_deletes_turned_floors_and_restores_the_old
         assert count == 1
     finally:
         _delete_floor_rows(alembic_engine, world)
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def _insert_body_row(
+    connection: Connection,
+    actor: str,
+    ordinal: int,
+    *,
+    slots: int | None = None,
+    ended: bool = False,
+    bested: bool = False,
+) -> None:
+    """A raw ``body`` row; ``slots`` left out takes the column default."""
+    columns = {"actor": actor, "ordinal": ordinal}
+    if slots is not None:
+        columns["slots"] = slots
+    names = ", ".join(columns)
+    values = ", ".join(f":{name}" for name in columns)
+    stamps = ("ended_at", "now()", ended), ("bested_bravest_at", "now()", bested)
+    for name, value, wanted in stamps:
+        if wanted:
+            names += f", {name}"
+            values += f", {value}"
+    connection.execute(sa.text(f"INSERT INTO body ({names}) VALUES ({values})"), columns)
+
+
+def _delete_body_rows(alembic_engine: Engine, *actors: str) -> None:
+    if BODY_TABLE not in _tables(alembic_engine):
+        return
+    with alembic_engine.begin() as connection:
+        connection.execute(sa.text("DELETE FROM body WHERE actor = ANY(:actors)"), {"actors": list(actors)})
+
+
+def test_the_body_table_upgrade_creates_the_table_its_open_index_and_its_checks(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    try:
+        alembic_runner.migrate_down_to(BODY_TABLE_PREDECESSOR)
+        assert BODY_TABLE not in _tables(alembic_engine)
+
+        alembic_runner.migrate_up_to(BODY_TABLE_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        columns = {column["name"]: column for column in inspector.get_columns(BODY_TABLE)}
+        assert set(columns) == BODY_COLUMNS
+        assert inspector.get_pk_constraint(BODY_TABLE)["constrained_columns"] == ["actor", "ordinal"]
+        assert columns["slots"]["nullable"] is False
+        assert columns["started_at"]["nullable"] is False
+        for stamp in ("started_at", "ended_at", "bested_bravest_at"):
+            stamp_type = columns[stamp]["type"]
+            assert isinstance(stamp_type, sa.DateTime)
+            assert stamp_type.timezone is True
+        assert columns["ended_at"]["nullable"] is True
+        assert columns["bested_bravest_at"]["nullable"] is True
+        [index] = [index for index in inspector.get_indexes(BODY_TABLE) if index["name"] == BODY_OPEN_INDEX]
+        assert index["column_names"] == ["actor"]
+        assert index["unique"] is True
+        assert "ended_at IS NULL" in str(index["dialect_options"]["postgresql_where"])
+        assert {str(check["name"]) for check in inspector.get_check_constraints(BODY_TABLE)} == BODY_CHECKS
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def test_the_body_table_upgrade_keeps_a_populated_database_and_needs_no_env(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """No data step and no allowlist: rows are lazy, so the upgrade touches nothing that exists."""
+    token = uuid4().hex[:8]
+    actor = f"player:{token}"
+    try:
+        alembic_runner.migrate_down_to(BODY_TABLE_PREDECESSOR)
+        _seed_pre_run_rows(alembic_engine, token)
+
+        alembic_runner.migrate_up_to(BODY_TABLE_REVISION)
+
+        assert BODY_TABLE in _tables(alembic_engine)
+        assert _pre_run_rows(alembic_engine, token) == (1, 1, 1)
+        with alembic_engine.begin() as connection:
+            _insert_body_row(connection, actor, 0)
+            row = connection.execute(
+                sa.text("SELECT slots, ended_at, bested_bravest_at FROM body WHERE actor = :actor"), {"actor": actor}
+            ).one()
+        assert tuple(row) == (1, None, None)
+    finally:
+        _delete_body_rows(alembic_engine, actor)
+        _delete_pre_run_rows(alembic_engine, token)
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def test_the_body_table_downgrade_drops_it_and_leaves_later_bodies_claims_in_the_ledger(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """R16: every body, slot and mark goes; a claim keyed on ordinal 1 stays, inert, in ``ingested_event``."""
+    token = uuid4().hex[:8]
+    first, second = f"player:{token}-a", f"player:{token}-b"
+    later_claim = json.dumps(["bravest_bested", "world-x", first, "event:5:0", 1])
+    try:
+        alembic_runner.migrate_up_to(BODY_TABLE_REVISION)
+        _seed_pre_run_rows(alembic_engine, token)
+        with alembic_engine.begin() as connection:
+            _insert_body_row(connection, first, 0, ended=True)
+            _insert_body_row(connection, first, 1, slots=2, bested=True)
+            _insert_body_row(connection, second, 0)
+            connection.execute(sa.text("INSERT INTO ingested_event (event_id) VALUES (:id)"), {"id": later_claim})
+
+        alembic_runner.migrate_down_to(BODY_TABLE_PREDECESSOR)
+
+        assert BODY_TABLE not in _tables(alembic_engine)
+        assert _pre_run_rows(alembic_engine, token) == (1, 1, 1)
+        with alembic_engine.connect() as connection:
+            kept = connection.execute(
+                sa.text("SELECT count(*) FROM ingested_event WHERE event_id = :id"), {"id": later_claim}
+            ).scalar_one()
+        assert kept == 1
+    finally:
+        with alembic_engine.begin() as connection:
+            connection.execute(sa.text("DELETE FROM ingested_event WHERE event_id = :id"), {"id": later_claim})
+        _delete_body_rows(alembic_engine, first, second)
+        _delete_pre_run_rows(alembic_engine, token)
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def test_the_body_table_allows_one_open_body_per_actor_and_at_least_one_slot(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    token = uuid4().hex[:8]
+    first, second, third = (f"player:{token}-{suffix}" for suffix in ("a", "b", "c"))
+    try:
+        alembic_runner.migrate_up_to(BODY_TABLE_REVISION)
+        with alembic_engine.begin() as connection:
+            _insert_body_row(connection, first, 0)
+            _insert_body_row(connection, second, 0)
+
+        with pytest.raises(sa.exc.IntegrityError), alembic_engine.begin() as connection:
+            _insert_body_row(connection, first, 1)
+        with pytest.raises(sa.exc.IntegrityError), alembic_engine.begin() as connection:
+            _insert_body_row(connection, third, 0, slots=0)
+        with pytest.raises(sa.exc.IntegrityError), alembic_engine.begin() as connection:
+            _insert_body_row(connection, third, -1)
+    finally:
+        _delete_body_rows(alembic_engine, first, second, third)
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)
