@@ -529,8 +529,9 @@ func test_a_scripted_let_go_keeps_the_held_skill_and_the_next_run_starts_holding
 	arena.turn_controller.request_downed_action(
 		player.actor_id,
 		DownedResolver.LET_GO,
-		ContractLinkChecks.PAID_WITH_SKILL,
-		PLAY_DRIVER_SCRIPT._HELD_SKILL_FIXTURE_ID
+		"",
+		"",
+		PackedStringArray([PLAY_DRIVER_SCRIPT._HELD_SKILL_FIXTURE_ID])
 	)
 	await TestSupport.finish_death(self, arena)
 

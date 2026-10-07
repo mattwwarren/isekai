@@ -253,7 +253,7 @@ func test_a_downing_that_empties_will_and_always_kills_dies_with_nothing_kept() 
 
 	assert_bool(_player.is_downed).is_false()
 	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_equal("")
+	assert_array(_player._pending_death_kept_skill_ids).is_empty()
 	assert_bool(_player._pending_death_was_let_go).is_false()
 
 

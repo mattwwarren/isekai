@@ -321,7 +321,7 @@ func test_a_let_go_keeping_a_skill_keeps_the_bodys_slots() -> void:
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING, KILLER)
 
 	_arena.turn_controller.request_downed_action(
-		ACTOR, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
+		ACTOR, DownedResolver.LET_GO, "", "", PackedStringArray(["skill:tide"])
 	)
 	assert_bool(_player.is_dead).is_true()
 	await TestSupport.finish_death(self, _arena)
@@ -353,7 +353,7 @@ func test_the_ratchet_death_roll_clears_the_bodys_slots() -> void:
 
 	_player.take_damage(KILLING_BLOW, KILLER)
 	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_empty()
+	assert_array(_player._pending_death_kept_skill_ids).is_empty()
 	await TestSupport.finish_death(self, _arena)
 
 	assert_bool(RunSlots.has_entry(_arena.run_state.body_slots, ACTOR)).is_false()

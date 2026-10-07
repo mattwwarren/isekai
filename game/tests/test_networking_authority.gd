@@ -424,7 +424,7 @@ func test_a_remote_let_go_is_reborn_in_place_while_the_host_stands() -> void:
 	await _net.pump_until(func() -> bool: return client_actor.is_downed)
 
 	client_actor.request_downed_action(
-		DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:kept"
+		DownedResolver.LET_GO, "", "", PackedStringArray(["skill:kept"])
 	)
 	await _net.pump_until(func() -> bool: return server_actor.is_dead)
 	_net.server_arena.game_over.death_deadline_ms = Time.get_ticks_msec() - 1
