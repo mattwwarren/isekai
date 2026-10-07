@@ -559,6 +559,12 @@ func _select_downed_source(target_kind: String) -> void:
 	for _i in steps:
 		Input.parse_input_event(_key_event(DownedPanel.CYCLE_SOURCE_KEY, true))
 		Input.parse_input_event(_key_event(DownedPanel.CYCLE_SOURCE_KEY, false))
+	# Once per downing; the panel's keep row resets between downings, so this
+	# never toggles itself back off. A no-op while the row is hidden.
+	var keep_key := downed_keep_key_for(target_kind)
+	if keep_key != KEY_NONE:
+		Input.parse_input_event(_key_event(keep_key, true))
+		Input.parse_input_event(_key_event(keep_key, false))
 
 
 ## Reads the panel's currently-selected entry back through its own public
@@ -717,6 +723,14 @@ static func downed_panel_key_for(option: String) -> int:
 
 static func downed_panel_event_for(option: String, pressed: bool) -> InputEventKey:
 	return _key_event(downed_panel_key_for(option), pressed)
+
+
+## The keep key a scripted body sends after parking the payer row on
+## `target_kind` (RFC 0011 (proposed) B1b, D-INPUT): only a skill is ever named
+## on the keep row. Nothing maps to `DownedPanel.BUY_KEY`: a scripted body never
+## buys a slot.
+static func downed_keep_key_for(target_kind: String) -> int:
+	return DownedPanel.KEEP_KEY if target_kind == ContractLinkChecks.PAID_WITH_SKILL else KEY_NONE
 
 
 static func _key_event(key: int, pressed: bool) -> InputEventKey:
