@@ -28,17 +28,14 @@ from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.service import GenerationOptions, generate_floor, read_floor, seed_for_world
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
-from isekai_oracle.services import run_service
 from isekai_oracle.tests.helpers.logs import capture_logs
 from isekai_oracle.tests.integration.conftest import (
     FLOOR,
-    KILLER,
     _legacy_floor_document,
     _record_count,
     _stored_document,
+    die,
     floor_row,
-    run_ended_payload,
-    seed_run,
     turn_and_commit,
 )
 
@@ -71,12 +68,6 @@ def _named(records: list[logging.LogRecord], event: str) -> logging.LogRecord:
     return record
 
 
-async def _die(session: AsyncSession, run: str = "run:wiped") -> None:
-    """Close a run by ``death``: the one thing that turns the wheel."""
-    await seed_run(session, run, [KILLER])
-    await run_service.close_run(session, settings.world_id, run_ended_payload(run))
-
-
 async def _legacy_row(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord:
     """A stored row of ``rotation`` whose document predates the newer contract fields."""
     seed = seed_for_world(world, rotation)
@@ -106,7 +97,7 @@ class TestRotationZeroIsUntouched:
         await generate_floor(session, world, TURNED_FLOOR, seed_for_world(world))
         before = await _stored_document(session, world, TURNED_FLOOR)
 
-        await _die(session)
+        await die(session)
         await generate_floor(session, world, TURNED_FLOOR, seed_for_world(world))
 
         assert await _stored_document(session, world, TURNED_FLOOR) == before
@@ -120,7 +111,7 @@ class TestATurnedWorld:
         world = settings.world_id
         rotation_zero = await generate_floor(session, world, TURNED_FLOOR, seed_for_world(world))
 
-        await _die(session)
+        await die(session)
         rotation_one = await generate_floor(session, world, TURNED_FLOOR, seed_for_world(world))
 
         assert rotation_zero.rotation is None
@@ -152,7 +143,7 @@ class TestATurnedWorld:
         world = settings.world_id
         for floor in (0, 1, 5):
             await generate_floor(session, world, floor, seed_for_world(world))
-        await _die(session)
+        await die(session)
         for floor in (0, 1, 5):
             await generate_floor(session, world, floor, seed_for_world(world))
 

@@ -3,7 +3,8 @@
 ``_build`` and its seed/world live here rather than in one test module because
 more than one module now asserts over whole assembled documents, and two
 private copies of the same builder would let the two modules quietly disagree
-about which floor they were describing.
+about which floor they were describing. ``_build_remembered`` is its sibling for
+a rotation that reads the previous run's record.
 """
 
 from __future__ import annotations
@@ -11,7 +12,8 @@ from __future__ import annotations
 import pytest
 
 from isekai_oracle.contract.floor import Floor, Persona
-from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.domain import run_record
+from isekai_oracle.floors import document, personas
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 
 SEED = 20260905
@@ -24,7 +26,19 @@ def source() -> RecordedPersonaSource:
 
 
 def _build(floor: int, source: RecordedPersonaSource, seed: int = SEED, rotation: int = 0) -> Floor:
-    return build_floor_document(WORLD, floor, seed, source, rotation)
+    return document.build_floor_document(WORLD, floor, seed, source, rotation)
+
+
+def _build_remembered(
+    floor: int,
+    source: RecordedPersonaSource,
+    previous: run_record.PreviousRun | None,
+    seed: int = SEED,
+    rotation: int = 1,
+) -> Floor:
+    return document.build_remembered_floor_document(
+        personas.MintContext(floor, seed, rotation), WORLD, source, previous
+    )
 
 
 def _persona(persona_id: str, *, name: str = "Filler") -> Persona:

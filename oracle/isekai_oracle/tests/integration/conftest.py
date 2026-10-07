@@ -24,6 +24,7 @@ from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload, RunEndReason
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.credit import use_count_from_proficiency
+from isekai_oracle.domain.run_record import RunRecord
 from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
@@ -43,6 +44,7 @@ from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.models.world_record import WorldRecord
 from isekai_oracle.motifs.engine import SkillFire
+from isekai_oracle.services import run_service
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_event
 from isekai_oracle.tests.helpers.invention import (
@@ -635,6 +637,19 @@ def run_ended_payload(
 ) -> RunEndedPayload:
     """The wire payload a game sends when a run is over, by death unless ``reason`` says otherwise."""
     return RunEndedPayload(run=run, reason=reason, deepest_floor=deepest_floor, actors=list(actors), epoch=epoch)
+
+
+async def die(
+    session: AsyncSession, run: str = "run:wiped", *, record: RunRecord | None = None, deepest_floor: int = 3
+) -> None:
+    """Close a run by ``death``: the one thing that turns the wheel.
+
+    ``record`` is seeded on the open row, because the close never touches a
+    run's record; ``deepest_floor`` goes in the close's payload, because the
+    close overwrites the column from it.
+    """
+    await seed_run(session, run, [KILLER], **({} if record is None else {"record": record}))
+    await run_service.close_run(session, settings.world_id, run_ended_payload(run, deepest_floor=deepest_floor))
 
 
 async def world_record_row(session_maker: async_sessionmaker[AsyncSession], world: str) -> WorldRecord | None:
