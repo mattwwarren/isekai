@@ -54,19 +54,10 @@ static func left_px(insets: Vector4) -> float:
 	return maxf(LEFT_PX, insets.x)
 
 
-## The centre x of the right-hand grid's first column, the same arithmetic
-## `TouchControls.button_center` uses for column 0 (600 at 1152 wide, no insets).
+## The centre x of the right-hand grid's first column (600 at 1152 wide, no
+## insets), using the same shared geometry helper as `TouchControls`.
 static func grid_left_x(size: Vector2, insets: Vector4) -> float:
-	return (
-		size.x
-		- insets.z
-		- TouchControls.BUTTON_EDGE_MARGIN_PX
-		- TouchControls.BUTTON_RADIUS_PX
-		- (
-			float(TouchControls.BUTTON_COLUMNS - 1)
-			* (TouchControls.BUTTON_RADIUS_PX * 2.0 + TouchControls.BUTTON_GAP_PX)
-		)
-	)
+	return TouchControls._grid_column_x(size, insets, 0)
 
 
 ## As many columns as keep the last one's centre a full hit margin left of the

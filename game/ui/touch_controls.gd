@@ -279,6 +279,18 @@ func visible_button_actions() -> Array[String]:
 	return button_actions()
 
 
+## The shared x-coordinate for the right-hand grid's columns.
+static func _grid_column_x(viewport_size: Vector2, insets: Vector4, column: int) -> float:
+	var step := BUTTON_RADIUS_PX * 2.0 + BUTTON_GAP_PX
+	return (
+		viewport_size.x
+		- insets.z
+		- BUTTON_EDGE_MARGIN_PX
+		- BUTTON_RADIUS_PX
+		- float(BUTTON_COLUMNS - 1 - column) * step
+	)
+
+
 func button_center(action: String) -> Vector2:
 	var index := visible_button_actions().find(action)
 	if index < 0:
@@ -287,13 +299,7 @@ func button_center(action: String) -> Vector2:
 	var row := index / BUTTON_COLUMNS
 	var step := BUTTON_RADIUS_PX * 2.0 + BUTTON_GAP_PX
 	return Vector2(
-		(
-			size.x
-			- _safe_insets.z
-			- BUTTON_EDGE_MARGIN_PX
-			- BUTTON_RADIUS_PX
-			- float(BUTTON_COLUMNS - 1 - column) * step
-		),
+		_grid_column_x(size, _safe_insets, column),
 		(
 			size.y
 			- _bottom_safe_margin()
@@ -312,13 +318,7 @@ func social_button_center(action: String) -> Vector2:
 	var step := BUTTON_RADIUS_PX * 2.0 + BUTTON_GAP_PX
 	var button_rows := ceili(float(visible_button_actions().size()) / float(BUTTON_COLUMNS))
 	return Vector2(
-		(
-			size.x
-			- _safe_insets.z
-			- BUTTON_EDGE_MARGIN_PX
-			- BUTTON_RADIUS_PX
-			- float(BUTTON_COLUMNS - 1 - column) * step
-		),
+		_grid_column_x(size, _safe_insets, column),
 		(
 			size.y
 			- _bottom_safe_margin()
@@ -350,13 +350,7 @@ func downed_source_button_center(entry: Dictionary) -> Vector2:
 	var step := BUTTON_RADIUS_PX * 2.0 + BUTTON_GAP_PX
 	var button_rows := ceili(float(visible_button_actions().size()) / float(BUTTON_COLUMNS))
 	return Vector2(
-		(
-			size.x
-			- _safe_insets.z
-			- BUTTON_EDGE_MARGIN_PX
-			- BUTTON_RADIUS_PX
-			- float(BUTTON_COLUMNS - 1 - column) * step
-		),
+		_grid_column_x(size, _safe_insets, column),
 		(
 			size.y
 			- _bottom_safe_margin()
@@ -656,10 +650,8 @@ func _downed_source_label(entry: Dictionary) -> String:
 	if DOWNED_SOURCE_LABELS.has(source):
 		return String(DOWNED_SOURCE_LABELS[source])
 	var skill_id := DownedResolver.skill_id_of_entry(entry)
-	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
-		if String(skill.get("id", "")) == skill_id:
-			return String(skill.get("name", skill_id)).left(DOWNED_SOURCE_LABEL_CHARS)
-	return skill_id.left(DOWNED_SOURCE_LABEL_CHARS)
+	var skill_name := DownedKeepRow.name_for(SkillLedger.skills_for(player.actor_id), skill_id)
+	return skill_name.left(DOWNED_SOURCE_LABEL_CHARS)
 
 
 func _press_button(index: int, action: String) -> void:

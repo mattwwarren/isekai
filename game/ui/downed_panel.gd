@@ -464,11 +464,11 @@ func _entry_label(entry: Dictionary) -> String:
 		ContractLinkChecks.PAID_WITH_SCAR:
 			return "Scar"
 	var skill_id := DownedResolver.skill_id_of_entry(entry)
-	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
+	var owned := SkillLedger.skills_for(player.actor_id)
+	var skill_name := DownedKeepRow.name_for(owned, skill_id)
+	for skill: Dictionary in owned:
 		if String(skill.get("id", "")) == skill_id:
-			return (
-				"%s %d" % [String(skill.get("name", skill_id)), roundi(float(skill["proficiency"]))]
-			)
+			return "%s %d" % [skill_name, roundi(float(skill["proficiency"]))]
 	return skill_id
 
 

@@ -169,13 +169,19 @@ func order_of(entry: Dictionary) -> int:
 	return ids.find(String(entry.get(_SKILL_ID, ""))) + 1
 
 
-## The skill's name from the body's ledger, or its id when the ledger names none.
-func name_of(entry: Dictionary) -> String:
-	var skill_id := String(entry.get(_SKILL_ID, ""))
-	for skill: Dictionary in _owned:
+## The one display-name lookup shared by both downed surfaces and this row.
+## Ledger entries fall back to their id when an older or plain entry has no name.
+static func name_for(owned: Array, skill_id: String) -> String:
+	for skill: Dictionary in owned:
 		if String(skill.get("id", "")) == skill_id:
 			return String(skill.get("name", skill_id))
 	return skill_id
+
+
+## The skill's name from the body's ledger, or its id when the ledger names none.
+func name_of(entry: Dictionary) -> String:
+	var skill_id := String(entry.get(_SKILL_ID, ""))
+	return name_for(_owned, skill_id)
 
 
 func named() -> PackedStringArray:
