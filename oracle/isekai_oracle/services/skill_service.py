@@ -12,9 +12,10 @@ without the inverse would leave a stale ``use_count`` behind, and the next
 credited fire would snap the proficiency straight back -- a whole floor's decay
 debt undone by one motif match.
 
-The second is that a player death touches two tables, so it takes them in
+The second is that a player death touches several tables, so it takes them in
 ``db/LOCK_ORDER.md``'s order: ``vital_credit`` (rank 2), then ``skills``
-(rank 6). ``apply_player_death`` (RFC 0007 A2) is what holds them together now
+(rank 6), then ``body`` (rank 9, via ``body_service``) when the death kept
+nothing (RFC 0011 (proposed) A1). ``apply_player_death`` (RFC 0007 A2) is what holds them together now
 that ``record_death``, ``apply_decay`` and ``reset_decay`` are retired -- none
 of the three locks ``actor_progress`` any more, because a player death no
 longer records or spends a pending debt row. ``vital_credit`` is spent first
@@ -59,9 +60,13 @@ from isekai_oracle.domain.vitals import vitals_decay_amount
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
-from isekai_oracle.services import credit_service, stream_service
+from isekai_oracle.services import body_service, credit_service, stream_service
+from isekai_oracle.services.body_service import BodyEnded
 
 LOGGER = logging.getLogger(__name__)
+
+KEPT_NOTHING_DOOR = "kept_nothing"
+"""``body_ended``'s ``door``: the frame names none (R1), and every keep-nothing door arrives as one empty list."""
 
 
 @dataclass(frozen=True)
@@ -313,6 +318,15 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     drops rather than raises -- and there is no fall-through to the second id.
     Everything is dropped in that case too.
 
+    A frame that kept nothing also ends the player's body (RFC 0011 (proposed)
+    A1): ``body_service.end_current_body`` closes it and opens the next in this
+    same transaction, after the ``skills`` lock (``body`` is rank 9), so the
+    replay claim guards it like everything else here. The test is the frame's
+    empty ``kept_skills``, never what was honoured: a frame naming a skill the
+    player does not hold kept something, so the body stays and the mismatch is
+    logged (``body_kept_skill_not_held``). If the end cannot find an open body
+    within its bounded retry it raises, and this whole death rolls back with it.
+
     D-VITALS is unchanged by this ticket: a death still costs each vital pool
     half what it costs the skill tree (``vitals_decay_amount``), computed
     straight off the floor (``decay_debt(death.floor)``) rather than off the
@@ -371,6 +385,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
             continue
         dropped_rows.append({"skill_id": row.id, "proficiency": row.proficiency})
         await session.delete(row)
+    ended = await _end_body_if_kept_nothing(session, death)
     await session.commit()
 
     # After the commit, so nothing is drawn that a rollback could still take
@@ -384,6 +399,12 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
             mode="json", by_alias=True
         )
         stream_service.broadcast(death.actor, "grant", {"actor": death.actor, "skill": kept_document})
+
+    if ended is not None:
+        _log_body_ended(death, ended, skills_dropped=len(dropped_rows))
+    elif kept_row is None:
+        # No body ended, so the frame named something; the oracle honoured none of it.
+        _log_unhonoured_keep(death, skills_held=len(rows))
 
     LOGGER.info(
         "player_death_skills_dropped",
@@ -400,6 +421,55 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
             # Every VitalKind decay_vitals_by reports on, not a fixed subset,
             # so a future VitalKind member needs no edit here.
             **{f"{kind.value}_decay_amount": amount for kind, amount in vitals_taken.items()},
+        },
+    )
+
+
+async def _end_body_if_kept_nothing(session: AsyncSession, death: DeathPayload) -> BodyEnded | None:
+    """End the dying player's body when the frame kept nothing (RFC 0011 (proposed) A1), in this transaction.
+
+    Keyed on the frame's own ``kept_skills`` (R3), never on what the oracle
+    honoured: a frame naming a skill the player does not hold still chose to
+    keep something, so its body stays. Every keep-nothing door -- a failed
+    ratchet roll, a death that cannot pay, a let-go naming nothing -- arrives
+    as the same empty list. Taken after ``skills`` (rank 6): ``body`` is rank 9.
+    """
+    if death.kept_skills:
+        return None
+    return await body_service.end_current_body(session, death.actor)
+
+
+def _log_body_ended(death: DeathPayload, ended: BodyEnded, *, skills_dropped: int) -> None:
+    """Enumerated fields only: never the raw ``player:<peer_id>``, the replay key or the killer."""
+    LOGGER.info(
+        "body_ended",
+        extra={
+            **get_logging_context(),
+            "actor_ref": body_service.actor_ref(death.actor),
+            "floor": death.floor,
+            "ended_ordinal": ended.ended_ordinal,
+            "next_ordinal": ended.next_ordinal,
+            "slots_lost": ended.slots_lost,
+            "door": KEPT_NOTHING_DOOR,
+            "skills_dropped": skills_dropped,
+        },
+    )
+
+
+def _log_unhonoured_keep(death: DeathPayload, *, skills_held: int) -> None:
+    """The frame kept something the oracle could not honour, so the body stays (R3).
+
+    ``kept_named`` is from the frame, ``skills_held`` from the locked
+    ``skills`` rows; info, matching ``panel_sacrifice_unknown_skill``.
+    """
+    LOGGER.info(
+        "body_kept_skill_not_held",
+        extra={
+            **get_logging_context(),
+            "actor_ref": body_service.actor_ref(death.actor),
+            "floor": death.floor,
+            "kept_named": len(death.kept_skills),
+            "skills_held": skills_held,
         },
     )
 
