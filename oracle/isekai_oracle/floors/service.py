@@ -37,6 +37,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona
+from isekai_oracle.core.activity_logging import log_activity
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout, turn
 from isekai_oracle.floors import events as events_module
@@ -57,6 +58,7 @@ SEED_MASK = 0x7FFFFFFF
 # read only by the explicit operator migration below.
 LEGACY_RESPAWN_AFTER_S = "respawn_after_s"
 FLOOR_MIGRATION_RESOURCE = "floor_record_migration"
+FLOOR_MEMORY_RESOURCE = "floor_memory_generation"
 
 
 class FloorMigrationRequiredError(RuntimeError):
@@ -158,6 +160,13 @@ async def generate_floor(
     document = build_remembered_floor_document(
         personas_module.MintContext(floor, rotation_seed, served), world, persona_source, previous
     )
+    if previous is not None and previous.has_facts:
+        await log_activity(
+            action=ActivityAction.UPDATE,
+            resource_type=FLOOR_MEMORY_RESOURCE,
+            details=_memory_audit(world, floor, served, previous.run_id, document),
+            session=session,
+        )
     await session.execute(
         pg_insert(FloorRecord)
         .values(
@@ -171,6 +180,20 @@ async def generate_floor(
     if stored is None:  # pragma: no cover - the insert above guarantees a row
         return document
     return _cached(stored, rotation_seed)
+
+
+def _memory_audit(world: str, floor: int, rotation: int, source_run: str, document: Floor) -> dict[str, Any]:
+    """Describe the remembered rumors materialized into a floor document."""
+    actor = get_logging_context().get("user_id") or "system"
+    return {
+        "source_run": source_run,
+        "world": world,
+        "floor": floor,
+        "rotation": rotation,
+        "generation_actor": actor,
+        "materialized_rumors": [rumor.model_dump(mode="json") for rumor in document.rumors],
+        "timestamp": datetime.now(UTC).isoformat(),
+    }
 
 
 def _cached(record: FloorRecord, seed: int) -> Floor:
