@@ -153,6 +153,15 @@ class TestTheSeam:
         assert await turn.current_rotation(session, settings.world_id) == 0
         assert await turn.previous_run(session, settings.world_id, 1) is None
 
+    async def test_a_turn_naming_a_run_with_no_row_yields_none(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        async with session_maker() as turner:
+            await turn.turn_world(turner, settings.world_id, source=turn.SOURCE_RUN_ENDED, run="run:gone")
+            await turner.commit()
+
+        assert await turn.previous_run(session, settings.world_id, 1) is None
+
     async def test_a_row_for_another_world_is_not_returned(self, session: AsyncSession) -> None:
         await seed_run(session, "run:elsewhere", [KILLER], world=OTHER_WORLD, record=_record())
         await run_service.close_run(session, OTHER_WORLD, run_ended_payload("run:elsewhere"))
