@@ -28,7 +28,6 @@ from isekai_oracle.floors import turn
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.service import (
     GenerationOptions,
-    RememberedRumorMode,
     default_persona_source,
     generate_floor,
     seed_for_rotation,
@@ -37,12 +36,20 @@ from isekai_oracle.floors.service import (
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.services import run_service
 from isekai_oracle.tests.helpers.run_records import fold_facts
-from isekai_oracle.tests.integration.conftest import die, floor_row, run_ended_payload, turn_and_commit
+from isekai_oracle.tests.integration.conftest import (
+    KILLER,
+    die,
+    floor_row,
+    run_ended_payload,
+    seed_run,
+    turn_and_commit,
+)
 
 RITE = "Answering Step"
 DEPTH_RUMOR = "The last descender got as far as floor 4"
 RITE_RUMOR = f"The ones below named the last descender {RITE}"
 DEATH_FLOOR = 4
+OTHER_WORLD = "another-world"
 ACTOR_ID = re.compile(r"(player|npc|enemy|persona):")
 
 
@@ -77,13 +84,7 @@ async def _forget(session: AsyncSession, floor: int, rotation: int) -> None:
 async def _remembered(session: AsyncSession, floor: int, rotation: int = 1) -> Floor:
     await _forget(session, floor, rotation)
     world = settings.world_id
-    return await generate_floor(
-        session,
-        world,
-        floor,
-        seed_for_world(world),
-        GenerationOptions(rotation=rotation, remembered_rumors=RememberedRumorMode.ENABLED),
-    )
+    return await generate_floor(session, world, floor, seed_for_world(world), GenerationOptions(rotation=rotation))
 
 
 def _player_texts(document: Floor) -> list[str]:
@@ -168,6 +169,23 @@ class TestTheRecordReachesTheFloors:
         assert text in _player_texts(await _stored(session, DEATH_FLOOR, 1))
 
 
+class TestEveryWorldReadsItsRecord:
+    async def test_a_world_other_than_the_serving_one_reads_a_non_empty_record_from_rotation_one(
+        self, session: AsyncSession
+    ) -> None:
+        assert settings.world_id != OTHER_WORLD
+        await seed_run(session, "run:elsewhere", [KILLER], world=OTHER_WORLD, record=_wipe())
+        await run_service.close_run(session, OTHER_WORLD, run_ended_payload("run:elsewhere", deepest_floor=4))
+
+        document = await generate_floor(
+            session, OTHER_WORLD, DEATH_FLOOR, seed_for_world(OTHER_WORLD), GenerationOptions(rotation=1)
+        )
+
+        texts = _player_texts(document)
+        assert DEPTH_RUMOR in texts
+        assert RITE_RUMOR in texts
+
+
 class TestDeterminism:
     async def test_deleting_and_regenerating_the_floor_yields_a_byte_identical_document(
         self, session: AsyncSession
@@ -177,13 +195,7 @@ class TestDeterminism:
         first = await _remembered(session, DEATH_FLOOR)
 
         await _forget(session, DEATH_FLOOR, 1)
-        again = await generate_floor(
-            session,
-            world,
-            DEATH_FLOOR,
-            seed_for_world(world),
-            GenerationOptions(rotation=1, remembered_rumors=RememberedRumorMode.ENABLED),
-        )
+        again = await generate_floor(session, world, DEATH_FLOOR, seed_for_world(world), GenerationOptions(rotation=1))
 
         assert _player_texts(first)
         assert _dump(again) == _dump(first)
@@ -211,11 +223,7 @@ class TestDeterminism:
         await die(session, "run:second", record=_wipe(rite="Second Step"), deepest_floor=4)
 
         document = await generate_floor(
-            session,
-            world,
-            DEATH_FLOOR,
-            seed_for_world(world),
-            GenerationOptions(rotation=1, remembered_rumors=RememberedRumorMode.ENABLED),
+            session, world, DEATH_FLOOR, seed_for_world(world), GenerationOptions(rotation=1)
         )
 
         texts = _player_texts(document)
