@@ -12,7 +12,11 @@ serve the world's current rotation unless told one, through
 on a turn is the GET route, which resolves ``floors.turn.serving_rotation``
 itself and passes the result in. A rotation's seed is the world seed turned by
 keyed RNG (``seed_for_rotation``), the identity at rotation zero, so rotation
-zero generates exactly what it generated before the wheel.
+zero generates exactly what it generated before the wheel. From rotation one,
+a floor generated on a miss reads the run that turned the wheel to its own
+rotation (``floors.turn.previous_run``) and carries that record's rumors
+(RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)); rotation
+zero never reads it.
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout, turn
 from isekai_oracle.floors import events as events_module
 from isekai_oracle.floors import personas as personas_module
-from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
@@ -149,7 +153,10 @@ async def generate_floor(
         return _cached(existing, rotation_seed)
 
     persona_source = chosen.persona_source or default_persona_source()
-    document = build_floor_document(world, floor, rotation_seed, persona_source, served)
+    previous = await turn.previous_run(session, world, served) if served >= 1 else None
+    document = build_remembered_floor_document(
+        personas_module.MintContext(floor, rotation_seed, served), world, persona_source, previous
+    )
     await session.execute(
         pg_insert(FloorRecord)
         .values(
