@@ -1,0 +1,223 @@
+"""A rotation's floors remember the run that turned the wheel to it, against Postgres.
+
+RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). From
+rotation one, ``generate_floor`` reads the previous run through
+``turn.previous_run`` on a cache miss and mints the record's rumors into the
+pool; rotation zero never reads it. Every case goes through the real close: a
+``death`` turns the wheel and builds the new rotation's floor 0 after its
+commit (``run_service._open_floor_zero``), and later floors are generated
+under the rotation they belong to.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import NoReturn
+
+import pytest
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlmodel import col
+
+from isekai_oracle.contract.common import RumorAbout, Verb
+from isekai_oracle.contract.floor import Floor
+from isekai_oracle.core.config import settings
+from isekai_oracle.domain.run_record import Fact, PersonaKilled, RiteGranted, RunRecord, VerbUsed
+from isekai_oracle.floors import turn
+from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.service import (
+    GenerationOptions,
+    RememberedRumorMode,
+    default_persona_source,
+    generate_floor,
+    seed_for_rotation,
+    seed_for_world,
+)
+from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.services import run_service
+from isekai_oracle.tests.helpers.run_records import fold_facts
+from isekai_oracle.tests.integration.conftest import die, floor_row, run_ended_payload, turn_and_commit
+
+RITE = "Answering Step"
+DEPTH_RUMOR = "The last descender got as far as floor 4"
+RITE_RUMOR = f"The ones below named the last descender {RITE}"
+DEATH_FLOOR = 4
+ACTOR_ID = re.compile(r"(player|npc|enemy|persona):")
+
+
+def _wipe(killer: str = "Old Tam", rite: str = RITE) -> RunRecord:
+    """A run that reached floor four, was named a Rite, and saw Mara fall on floor four."""
+    facts: list[Fact] = [VerbUsed(floor=floor, verb=Verb.PERSUADE, break_state=None) for floor in range(5)]
+    facts += [
+        PersonaKilled(floor=DEATH_FLOOR, persona_id="persona:4:0", name="Mara", killer=killer),
+        RiteGranted(skill_id="skill:answering-step", name=rite, motif="dodge_then_strike"),
+    ]
+    return fold_facts(facts)
+
+
+async def _stored(session: AsyncSession, floor: int, rotation: int) -> Floor:
+    row = await floor_row(session, settings.world_id, floor, rotation)
+    assert row is not None
+    return Floor.model_validate(row.document)
+
+
+async def _forget(session: AsyncSession, floor: int, rotation: int) -> None:
+    """Delete one stored floor, so the next ``generate_floor`` builds it again from scratch."""
+    await session.execute(
+        delete(FloorRecord).where(
+            col(FloorRecord.world) == settings.world_id,
+            col(FloorRecord.rotation) == rotation,
+            col(FloorRecord.floor) == floor,
+        )
+    )
+    await session.commit()
+
+
+async def _remembered(session: AsyncSession, floor: int, rotation: int = 1) -> Floor:
+    await _forget(session, floor, rotation)
+    world = settings.world_id
+    return await generate_floor(
+        session,
+        world,
+        floor,
+        seed_for_world(world),
+        GenerationOptions(rotation=rotation, remembered_rumors=RememberedRumorMode.ENABLED),
+    )
+
+
+def _player_texts(document: Floor) -> list[str]:
+    return [rumor.text for rumor in document.rumors if rumor.about is RumorAbout.PLAYER]
+
+
+def _dump(document: Floor) -> str:
+    return json.dumps(document.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+
+
+class TestRotationZeroAndCommandTurns:
+    async def test_a_rotation_zero_floor_never_reads_the_record(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def refuse(*_args: object, **_kwargs: object) -> NoReturn:
+            pytest.fail("rotation zero must never read the previous run")
+
+        monkeypatch.setattr(turn, "previous_run", refuse)
+
+        document = await generate_floor(session, settings.world_id, DEATH_FLOOR, seed_for_world(settings.world_id))
+
+        assert document.rotation is None
+        assert not _player_texts(document)
+
+    async def test_floors_after_a_command_turn_carry_the_two_way_pool(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = settings.world_id
+        rotation = await turn_and_commit(session_maker, world)
+
+        document = await generate_floor(session, world, DEATH_FLOOR, seed_for_world(world))
+
+        expected = build_floor_document(
+            world, DEATH_FLOOR, seed_for_rotation(seed_for_world(world), rotation), default_persona_source(), rotation
+        )
+        assert document == expected
+        assert not _player_texts(document)
+
+
+class TestTheRecordReachesTheFloors:
+    async def test_floor_zero_after_a_wipe_that_reached_four_carries_the_rite_and_depth_rumors(
+        self, session: AsyncSession
+    ) -> None:
+        await die(session, record=_wipe(), deepest_floor=4)
+
+        texts = _player_texts(await _remembered(session, 0))
+
+        assert DEPTH_RUMOR in texts
+        assert RITE_RUMOR in texts
+        assert not any(ACTOR_ID.search(text) for text in texts)
+
+    async def test_floor_four_of_that_rotation_carries_them_too(self, session: AsyncSession) -> None:
+        await die(session, record=_wipe(), deepest_floor=4)
+        await _remembered(session, DEATH_FLOOR)
+
+        stored = await _stored(session, DEATH_FLOOR, 1)
+        texts = _player_texts(stored)
+
+        assert stored.rotation == 1
+        assert DEPTH_RUMOR in texts
+        assert RITE_RUMOR in texts
+        assert not any(ACTOR_ID.search(text) for text in texts)
+        assert all(rumor.subject == "player" for rumor in stored.rumors if rumor.about is RumorAbout.PLAYER)
+
+    @pytest.mark.parametrize(
+        ("killer", "text"),
+        [
+            ("Old Tam", "Mara died on floor 4, and Old Tam is blamed"),
+            ("player", "Mara died on floor 4, and nobody has said who"),
+            ("enemy", "Mara died on floor 4"),
+        ],
+        ids=["persona", "player", "enemy"],
+    )
+    async def test_a_floor_where_a_persona_died_names_them_and_the_killer(
+        self, session: AsyncSession, killer: str, text: str
+    ) -> None:
+        await die(session, record=_wipe(killer=killer), deepest_floor=4)
+
+        document = await _remembered(session, DEATH_FLOOR)
+
+        assert text in _player_texts(document)
+        assert text in _player_texts(await _stored(session, DEATH_FLOOR, 1))
+
+
+class TestDeterminism:
+    async def test_deleting_and_regenerating_the_floor_yields_a_byte_identical_document(
+        self, session: AsyncSession
+    ) -> None:
+        world = settings.world_id
+        await die(session, record=_wipe(), deepest_floor=4)
+        first = await _remembered(session, DEATH_FLOOR)
+
+        await _forget(session, DEATH_FLOOR, 1)
+        again = await generate_floor(
+            session,
+            world,
+            DEATH_FLOOR,
+            seed_for_world(world),
+            GenerationOptions(rotation=1, remembered_rumors=RememberedRumorMode.ENABLED),
+        )
+
+        assert _player_texts(first)
+        assert _dump(again) == _dump(first)
+
+    async def test_a_replayed_close_does_not_change_the_pool(self, session: AsyncSession) -> None:
+        """Deferred Premise 1: a replayed close neither turns again nor reaches the closed run's record."""
+        world = settings.world_id
+        await die(session, record=_wipe(), deepest_floor=4)
+        floor_zero = _dump(await _stored(session, 0, 1))
+        first = await _remembered(session, DEATH_FLOOR)
+
+        await run_service.close_run(session, world, run_ended_payload("run:wiped", deepest_floor=4))
+        await _forget(session, DEATH_FLOOR, 1)
+        again = await _remembered(session, DEATH_FLOOR)
+
+        assert await turn.current_rotation(session, world) == 1
+        assert _dump(await _stored(session, 0, 1)) == floor_zero
+        assert _dump(again) == _dump(first)
+
+    async def test_generation_uses_the_rotation_of_the_document_not_the_newest_run(
+        self, session: AsyncSession
+    ) -> None:
+        world = settings.world_id
+        await die(session, "run:first", record=_wipe(rite="First Step"), deepest_floor=4)
+        await die(session, "run:second", record=_wipe(rite="Second Step"), deepest_floor=4)
+
+        document = await generate_floor(
+            session,
+            world,
+            DEATH_FLOOR,
+            seed_for_world(world),
+            GenerationOptions(rotation=1, remembered_rumors=RememberedRumorMode.ENABLED),
+        )
+
+        texts = _player_texts(document)
+        assert "The ones below named the last descender First Step" in texts
+        assert not any("Second Step" in text for text in texts)

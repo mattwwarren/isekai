@@ -43,8 +43,8 @@ def test_rumor_ids_are_unique_within_a_floor(floor: int) -> None:
 
 
 @pytest.mark.parametrize("floor", FLOORS)
-def test_a7_never_mints_a_rumor_about_the_player(floor: int) -> None:
-    """Player-directed rumors are C4's, not A7's (D-SCOPE)."""
+def test_generate_rumor_pool_never_mints_a_rumor_about_the_player(floor: int) -> None:
+    """``generate_rumor_pool`` never mints one; the record's third category is ``mint_record_rumors``."""
     assert all(rumor.about is not RumorAbout.PLAYER for rumor in _pool(floor))
 
 

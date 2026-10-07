@@ -12,7 +12,12 @@ serve the world's current rotation unless told one, through
 on a turn is the GET route, which resolves ``floors.turn.serving_rotation``
 itself and passes the result in. A rotation's seed is the world seed turned by
 keyed RNG (``seed_for_rotation``), the identity at rotation zero, so rotation
-zero generates exactly what it generated before the wheel.
+zero generates exactly what it generated before the wheel. From rotation one,
+a floor generated on a miss reads the run that turned the wheel to its own
+rotation (``floors.turn.previous_run``) and carries that record's rumors
+(RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)) only when
+the explicit remembered-rumor mode is enabled; ordinary generation is
+record-free. Shadow mode audits candidates without materializing them.
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ import logging
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from functools import cache
 from typing import Any
 from uuid import UUID, uuid4
@@ -31,13 +37,15 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
+from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind, RumorAbout
 from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona
+from isekai_oracle.core.activity_logging import log_activity
+from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout, turn
 from isekai_oracle.floors import events as events_module
 from isekai_oracle.floors import personas as personas_module
-from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
@@ -53,6 +61,15 @@ SEED_MASK = 0x7FFFFFFF
 # read only by the explicit operator migration below.
 LEGACY_RESPAWN_AFTER_S = "respawn_after_s"
 FLOOR_MIGRATION_RESOURCE = "floor_record_migration"
+FLOOR_MEMORY_RESOURCE = "floor_memory_generation"
+
+
+class RememberedRumorMode(StrEnum):
+    """Whether record-derived rumors are persisted, shadowed, or omitted."""
+
+    ENABLED = "enabled"
+    SHADOW = "shadow"
+    DISABLED = "disabled"
 
 
 class FloorMigrationRequiredError(RuntimeError):
@@ -75,13 +92,25 @@ class GenerationOptions:
     ``persona_source`` of ``None`` is the shipped recorded source. ``rotation``
     of ``None`` is the world's current rotation (``floors.turn.current_rotation``,
     which never waits); an int is exactly that rotation.
+
+    Remembered rumors are enabled only for the configured serving world. The
+    mode can be set to ``shadow`` to audit candidate rumors while persisting
+    the ordinary two-way document, or to ``disabled`` to skip the record read.
     """
 
     persona_source: PersonaSource | None = None
     rotation: int | None = None
+    remembered_rumors: RememberedRumorMode = RememberedRumorMode.ENABLED
 
 
-_DEFAULT_OPTIONS = GenerationOptions()
+_DEFAULT_OPTIONS = GenerationOptions(remembered_rumors=RememberedRumorMode.ENABLED)
+
+
+def _remembered_rumor_mode(world: str, requested: RememberedRumorMode) -> RememberedRumorMode:
+    """Apply the rollout boundary: only the configured serving world is enabled."""
+    if world != settings.world_id:
+        return RememberedRumorMode.DISABLED
+    return requested
 
 
 def seed_for_rotation(world_seed: int, rotation: int) -> int:
@@ -149,7 +178,30 @@ async def generate_floor(
         return _cached(existing, rotation_seed)
 
     persona_source = chosen.persona_source or default_persona_source()
-    document = build_floor_document(world, floor, rotation_seed, persona_source, served)
+    memory_mode = _remembered_rumor_mode(world, chosen.remembered_rumors)
+    previous = (
+        await turn.previous_run(session, world, served)
+        if served >= 1 and memory_mode is not RememberedRumorMode.DISABLED
+        else None
+    )
+    context = personas_module.MintContext(floor, rotation_seed, served)
+    candidate = (
+        build_remembered_floor_document(context, world, persona_source, previous)
+        if memory_mode is not RememberedRumorMode.DISABLED
+        else None
+    )
+    document = (
+        candidate
+        if candidate is not None and memory_mode is RememberedRumorMode.ENABLED
+        else build_floor_document(world, floor, rotation_seed, persona_source, served)
+    )
+    if candidate is not None and previous is not None and previous.has_facts:
+        await log_activity(
+            action=ActivityAction.UPDATE,
+            resource_type=FLOOR_MEMORY_RESOURCE,
+            details=_memory_audit(world, context, memory_mode, previous.run_id, candidate),
+            session=session,
+        )
     await session.execute(
         pg_insert(FloorRecord)
         .values(
@@ -163,6 +215,27 @@ async def generate_floor(
     if stored is None:  # pragma: no cover - the insert above guarantees a row
         return document
     return _cached(stored, rotation_seed)
+
+
+def _memory_audit(
+    world: str,
+    context: personas_module.MintContext,
+    mode: RememberedRumorMode,
+    source_run: str,
+    candidate: Floor,
+) -> dict[str, Any]:
+    """Describe a remembered-rumor candidate before its floor is materialized."""
+    actor = get_logging_context().get("user_id") or "system"
+    return {
+        "source_run": source_run,
+        "world": world,
+        "floor": context.floor,
+        "rotation": context.rotation,
+        "generation_actor": actor,
+        "mode": mode.value,
+        "candidate_rumor_count": sum(rumor.about is RumorAbout.PLAYER for rumor in candidate.rumors),
+        "timestamp": datetime.now(UTC).isoformat(),
+    }
 
 
 def _cached(record: FloorRecord, seed: int) -> Floor:
@@ -739,7 +812,13 @@ async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> Non
         if await _read_record(session, world, next_floor, rotation) is not None:
             return
         stage = "generate"
-        await generate_floor(session, world, next_floor, seed_for_world(world), GenerationOptions(rotation=rotation))
+        await generate_floor(
+            session,
+            world,
+            next_floor,
+            seed_for_world(world),
+            GenerationOptions(rotation=rotation, remembered_rumors=RememberedRumorMode.ENABLED),
+        )
     except Exception:
         # Rolled back before logging: swallowing the exception without also
         # clearing the failed transaction would hand the caller a session that

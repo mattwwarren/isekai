@@ -4,20 +4,32 @@ Rumors are persisted objects rather than dialogue strings because they are the
 seam for a shared world (D-SCOPE) -- nothing travels between players in v0.1.0,
 but the object that would travel exists from the first floor.
 
-Rumors *about the player* are C4's; A7 mints only the two categories below.
+``generate_rumor_pool`` mints two categories, about the floor and about a
+persona. The third, about the player (``about: player``), is the previous
+run's record as the stair remembers it, and ``mint_record_rumors`` appends it
+from rotation one (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending
+#538)): how deep the last descender got, a Rite the ones below named them, who
+died on this floor and who is blamed, and which bravest here was bested.
+Standing D-SCOPE still says nothing travels between players yet, and the
+previous run may have been someone else's, so these rumors carry only the
+constant subject ``player`` and counted facts -- never an actor id, a build or
+an effect.
 """
 
 from __future__ import annotations
 
 import json
 import random
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from isekai_oracle.contract.common import RumorAbout
 from isekai_oracle.contract.floor import Room, Rumor
 from isekai_oracle.contract.validate import CONTRACT_ROOT
+from isekai_oracle.domain import run_record, social
+from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import curves
+from isekai_oracle.floors.keyed_rng import keyed_random
 
 RUMOR_SALT = 0x3B7
 ASSIGNMENT_SALT = 0x5D1
@@ -28,6 +40,29 @@ FLOOR_TEMPLATE_NO_BOSS = "Something on floor {n} answers to no one down here"
 FLOOR_TEMPLATE_BOSS_BELOW = "Something on floor {n} answers to {boss_name}"
 FLOOR_TEMPLATE_BRAVEST = "The bravest on floor {n} is {name}"
 PERSONA_TEMPLATE = "{name} keeps a door in room {room} closed"
+
+# The record's rumors. The wording is the operator's decision; the game's local
+# generator (B3) must mint the same strings, keyed by the same ``RECORD_RITE_KIND``.
+RECORD_TEMPLATE_DEPTH = "The last descender got as far as floor {n}"
+RECORD_TEMPLATE_RITE = "The ones below named the last descender {rite}"
+RECORD_TEMPLATE_DEATH_BLAMED = "{victim} died on floor {n}, and {killer} is blamed"
+RECORD_TEMPLATE_DEATH_UNSAID = "{victim} died on floor {n}, and nobody has said who"
+RECORD_TEMPLATE_DEATH_UNBLAMED = "{victim} died on floor {n}"
+RECORD_TEMPLATE_BRAVEST_BESTED = "{name}, the bravest on floor {n}, was bested"
+
+PLAYER_SUBJECT = run_record.KILLER_PLAYER
+"""Every record rumor's subject: the record's own label, never an actor id (D-SCOPE: never who)."""
+
+RECORD_RITE_KIND = "record-rite"
+"""The ``keyed_random`` kind the Rite rumor draws its Rite with, keyed on that rumor's id."""
+
+BESTED_PATHS = frozenset({run_record.PATH_KILL, *(state.value for state in social.BESTED_BREAK_STATES)})
+"""How a bravest is bested (D-BRAVEST): it dies, or a social verb breaks it into ``yield`` or ``follow``."""
+
+KILLER_LABELS = frozenset({run_record.KILLER_PLAYER, run_record.KILLER_ENEMY, run_record.KILLER_NPC})
+
+MIN_BASE_RUMORS = 2
+"""The floor rumor and the persona rumor every pool keeps however many record rumors it carries."""
 
 # Shared with the game-side local generator through the contract-owned catalog,
 # so a rumor and the persona it names can draw from one vocabulary.
@@ -91,12 +126,125 @@ def generate_rumor_pool(
     return pool
 
 
+@dataclass(frozen=True, slots=True)
+class _Death:
+    victim: str
+    killers: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Rite:
+    rites: tuple[tuple[str, str], ...]
+    """Every Rite as ``(name, skill_id)``, sorted, so the draw cannot depend on the record's dict order."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Depth:
+    deepest: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Bravest:
+    name: str
+
+
+_Slot = _Death | _Rite | _Depth | _Bravest
+
+
+def mint_record_rumors(pool: Sequence[Rumor], floor: int, seed: int, previous: PreviousRun | None) -> list[Rumor]:
+    """``pool`` with the previous run's record rumors appended. Pure in its arguments.
+
+    RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). The pool
+    comes back unchanged when there is no previous run or its record holds no
+    fact, so rotation zero, and a rotation turned by the command, build exactly
+    the two-way pool. Otherwise the pool grows by the record's rumors up to
+    ``curves.RUMOR_COUNT_MAX``; at the cap the base keeps its first
+    ``MIN_BASE_RUMORS`` (a floor rumor and a persona rumor), and the record
+    rumors take the ids that follow. The kept base is a prefix of the
+    unchanged pool, so its draws are rotation zero's.
+
+    The slots are fixed first, in priority order, and truncation drops from the
+    end: the first death on this floor, one Rite, the depth, each bravest
+    bested on this floor, then the remaining deaths. Text is rendered last, so
+    the Rite is drawn on the rumor's final id.
+    """
+    if previous is None or not previous.has_facts:
+        return list(pool)
+    candidates = _record_candidates(previous, floor)
+    total = min(len(pool) + len(candidates), curves.RUMOR_COUNT_MAX)
+    minted = min(len(candidates), total - MIN_BASE_RUMORS)
+    kept = list(pool[: total - minted])
+    for index, slot in enumerate(candidates[:minted], start=len(kept)):
+        rumor_id = f"rumor:{floor}:{index}"
+        kept.append(
+            Rumor(
+                id=rumor_id,
+                about=RumorAbout.PLAYER,
+                subject=PLAYER_SUBJECT,
+                text=_record_text(slot, floor, seed, rumor_id),
+            )
+        )
+    return kept
+
+
+def _record_candidates(previous: PreviousRun, floor: int) -> list[_Slot]:
+    """What the record could say on ``floor``, highest priority first."""
+    record = previous.record
+    entry = record["floors"].get(str(floor))
+    killed = {} if entry is None else entry["killed"]
+    deaths = [
+        _Death(victim=death["name"], killers=tuple(death["killers"]))
+        for _, death in sorted(killed.items())
+        if death["name"] is not None
+    ]
+    rites = tuple(sorted((rite["name"], skill_id) for skill_id, rite in record["rites"].items()))
+    bravest = [
+        _Bravest(name=best["name"])
+        for _, best in sorted(record["bravest"].items())
+        if best["floor"] == floor and best["name"] is not None and BESTED_PATHS.intersection(best["paths"])
+    ]
+    slots: list[_Slot] = [*deaths[:1]]
+    if rites:
+        slots.append(_Rite(rites=rites))
+    slots.append(_Depth(deepest=previous.deepest))
+    return [*slots, *bravest, *deaths[1:]]
+
+
+def _record_text(slot: _Slot, floor: int, seed: int, rumor_id: str) -> str:
+    if isinstance(slot, _Death):
+        return _death_text(slot, floor)
+    if isinstance(slot, _Rite):
+        name, _ = keyed_random(seed, floor, RECORD_RITE_KIND, rumor_id).choice(slot.rites)
+        return RECORD_TEMPLATE_RITE.format(rite=name)
+    if isinstance(slot, _Depth):
+        return RECORD_TEMPLATE_DEPTH.format(n=slot.deepest)
+    return RECORD_TEMPLATE_BRAVEST_BESTED.format(name=slot.name, n=floor)
+
+
+def _death_text(death: _Death, floor: int) -> str:
+    """A persona killer is blamed; a player killer is "nobody has said who"; an enemy or unnamed ``npc``, no one."""
+    killer = _blame(death.killers)
+    if killer is not None:
+        return RECORD_TEMPLATE_DEATH_BLAMED.format(victim=death.victim, n=floor, killer=killer)
+    if run_record.KILLER_PLAYER in death.killers:
+        return RECORD_TEMPLATE_DEATH_UNSAID.format(victim=death.victim, n=floor)
+    return RECORD_TEMPLATE_DEATH_UNBLAMED.format(victim=death.victim, n=floor)
+
+
+def _blame(killers: Collection[str]) -> str | None:
+    """The persona a death is blamed on: the first killer, sorted, that is a name rather than a record label."""
+    named = sorted(killer for killer in killers if killer not in KILLER_LABELS)
+    return named[0] if named else None
+
+
 def name_the_bravest_rumor(pool: Sequence[Rumor], floor: int, name: str) -> list[Rumor]:
     """Rewrite the first floor rumor to name the bravest (D-BRAVEST).
 
-    Rewritten in place rather than appended: the pool's size is
-    ``curves.rumor_count``'s to decide, and the rumor keeps its id and subject
-    so a persona already holding it still holds the same rumor.
+    Rewritten in place rather than appended, so the rumor keeps its id and
+    subject and a persona already holding it still holds the same rumor. Runs
+    after ``mint_record_rumors``, which, from rotation 1, may have grown the
+    pool beyond ``curves.rumor_count``; rotation zero's size is still
+    ``curves.rumor_count``'s to decide.
     """
     rewritten = list(pool)
     for index, rumor in enumerate(rewritten):

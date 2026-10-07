@@ -32,6 +32,19 @@ turn, never a resend.
   ``floor_read_turn_timeout``. Dormant in A1 (no A1 writer leaves the flag
   visible); live once A4 does.
 
+**The previous run's record.** ``previous_run(session, world, rotation)`` reads
+back the run that turned the wheel to ``rotation`` (RFC 0010 D-MEMORY
+(proposed; ARCHITECTURE.md entry pending #538)). It finds the newest
+``world_rotation`` audit row this module stages for a turn to ``rotation`` --
+``run`` and ``rotation`` sit in its ``details`` -- and loads that run's record.
+It never infers the run from ``Run.reason``: a command turn names no run and
+reads as none, and a rotation's run is the one that turned the wheel to it,
+not the newest to die. The audit row is therefore load-bearing: any archive or
+retention job must keep ``world_rotation`` rows (``core/background_tasks.py``
+archives nothing today). ``activity_log`` has no ``world`` column, so the world
+is matched as ``jsonb_extract_path_text(details, 'world')``; only
+``ix_activity_log_created_at`` supports the scan.
+
 **The command.** ``python -m isekai_oracle.floors.turn <world> [--reset]`` is a
 testing tool for disposable worlds. A turn builds no floor (this module cannot
 import ``floors.service`` without a cycle); it prints the ``demo.seed_floor``
@@ -62,6 +75,7 @@ from typing import NoReturn
 from uuid import uuid4
 
 import sqlalchemy as sa
+from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -71,7 +85,9 @@ from sqlmodel import col
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import configure_logging, get_logging_context
 from isekai_oracle.db import session as db_session
+from isekai_oracle.domain import run_record
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
+from isekai_oracle.models.run import Run
 from isekai_oracle.models.world_record import WorldRecord
 
 # Why: under ``python -m`` this module's ``__name__`` is ``"__main__"``, outside the
@@ -94,6 +110,8 @@ SLEEP = asyncio.sleep
 SOURCE_RUN_ENDED = "run_ended"
 SOURCE_COMMAND = "command"
 WORLD_ROTATION_RESOURCE = "world_rotation"
+OPERATION_TURN = "turn"
+"""The audit row's ``operation`` for a turn: written by ``turn_world``, read by ``previous_run``."""
 HOOK_TRANSACTION_ERROR = "enqueue_turn_work must not commit or roll back the session"
 
 DESCRIPTION = (
@@ -216,6 +234,66 @@ async def serving_rotation(session: AsyncSession, world: str) -> int:
     return served
 
 
+async def previous_run(session: AsyncSession, world: str, rotation: int) -> run_record.PreviousRun | None:
+    """The run that turned ``world``'s wheel to ``rotation``, with its record, or ``None``. No lock, no commit.
+
+    RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). Read from
+    the newest ``world_rotation`` audit row whose ``operation`` is a turn to
+    ``rotation`` (A1's row, staged in the close's own transaction, so it is
+    visible once the close commits) -- never inferred from the newest run with
+    reason ``death``. Relies on that row being retained: an archive or
+    retention job that removed ``world_rotation`` rows would make this return
+    ``None``. ``activity_log`` has no ``world`` column, so ``details``' keys
+    are compared as text.
+
+    ``None`` at rotation 0 (without a query), for a command turn (no run), when
+    the run's row is gone, or when its stored record cannot be read: a broken
+    record logs ``previous_run_unreadable`` and degrades to no record, because
+    raising would block every floor of the rotation. An empty record is
+    returned as it is; whether it says anything is ``PreviousRun.has_facts``.
+    """
+    if rotation <= 0:
+        return None
+    details = col(ActivityLog.details)
+    found = await session.execute(
+        select(sa.func.jsonb_extract_path_text(details, "run", type_=sa.String))
+        .where(
+            col(ActivityLog.resource_type) == WORLD_ROTATION_RESOURCE,
+            sa.func.jsonb_extract_path_text(details, "operation", type_=sa.String) == OPERATION_TURN,
+            sa.func.jsonb_extract_path_text(details, "world", type_=sa.String) == world,
+            sa.func.jsonb_extract_path_text(details, "rotation", type_=sa.String) == str(rotation),
+        )
+        .order_by(col(ActivityLog.created_at).desc(), col(ActivityLog.id))
+        .limit(1)
+    )
+    run_id: str | None = found.scalar_one_or_none()
+    if run_id is None:
+        return None
+    row = (
+        await session.execute(
+            select(col(Run.record), col(Run.deepest_floor)).where(col(Run.world) == world, col(Run.run_id) == run_id)
+        )
+    ).first()
+    if row is None:
+        return None
+    try:
+        record = run_record.load(row.record)
+    except ValidationError as exc:
+        # Counts only: ``str(exc)`` and ``exc.errors()`` echo the stored record back.
+        LOGGER.warning(
+            "previous_run_unreadable",
+            extra={
+                **get_logging_context(),
+                "world": world,
+                "rotation": rotation,
+                "run": run_id,
+                "error_count": exc.error_count(),
+            },
+        )
+        return None
+    return run_record.PreviousRun(run_id=run_id, deepest_floor=int(row.deepest_floor), record=record)
+
+
 async def enqueue_turn_work(_session: TurnWorkSession, _outcome: TurnOutcome) -> None:
     """Where A4 (#532) plugs the turn's own work in. A no-op in A1.
 
@@ -277,7 +355,7 @@ async def turn_world(
     )
     _add_rotation_audit(
         session,
-        operation="turn",
+        operation=OPERATION_TURN,
         outcome=outcome,
         source=source,
         run=run,
