@@ -28,6 +28,7 @@ from isekai_oracle.floors import turn
 from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.service import (
     GenerationOptions,
+    RememberedRumorMode,
     default_persona_source,
     generate_floor,
     seed_for_rotation,
@@ -73,6 +74,18 @@ async def _forget(session: AsyncSession, floor: int, rotation: int) -> None:
     await session.commit()
 
 
+async def _remembered(session: AsyncSession, floor: int, rotation: int = 1) -> Floor:
+    await _forget(session, floor, rotation)
+    world = settings.world_id
+    return await generate_floor(
+        session,
+        world,
+        floor,
+        seed_for_world(world),
+        GenerationOptions(rotation=rotation, remembered_rumors=RememberedRumorMode.ENABLED),
+    )
+
+
 def _player_texts(document: Floor) -> list[str]:
     return [rumor.text for rumor in document.rumors if rumor.about is RumorAbout.PLAYER]
 
@@ -116,7 +129,7 @@ class TestTheRecordReachesTheFloors:
     ) -> None:
         await die(session, record=_wipe(), deepest_floor=4)
 
-        texts = _player_texts(await _stored(session, 0, 1))
+        texts = _player_texts(await _remembered(session, 0))
 
         assert DEPTH_RUMOR in texts
         assert RITE_RUMOR in texts
@@ -124,7 +137,7 @@ class TestTheRecordReachesTheFloors:
 
     async def test_floor_four_of_that_rotation_carries_them_too(self, session: AsyncSession) -> None:
         await die(session, record=_wipe(), deepest_floor=4)
-        await generate_floor(session, settings.world_id, DEATH_FLOOR, seed_for_world(settings.world_id))
+        await _remembered(session, DEATH_FLOOR)
 
         stored = await _stored(session, DEATH_FLOOR, 1)
         texts = _player_texts(stored)
@@ -149,7 +162,7 @@ class TestTheRecordReachesTheFloors:
     ) -> None:
         await die(session, record=_wipe(killer=killer), deepest_floor=4)
 
-        document = await generate_floor(session, settings.world_id, DEATH_FLOOR, seed_for_world(settings.world_id))
+        document = await _remembered(session, DEATH_FLOOR)
 
         assert text in _player_texts(document)
         assert text in _player_texts(await _stored(session, DEATH_FLOOR, 1))
@@ -161,10 +174,16 @@ class TestDeterminism:
     ) -> None:
         world = settings.world_id
         await die(session, record=_wipe(), deepest_floor=4)
-        first = await generate_floor(session, world, DEATH_FLOOR, seed_for_world(world))
+        first = await _remembered(session, DEATH_FLOOR)
 
         await _forget(session, DEATH_FLOOR, 1)
-        again = await generate_floor(session, world, DEATH_FLOOR, seed_for_world(world))
+        again = await generate_floor(
+            session,
+            world,
+            DEATH_FLOOR,
+            seed_for_world(world),
+            GenerationOptions(rotation=1, remembered_rumors=RememberedRumorMode.ENABLED),
+        )
 
         assert _player_texts(first)
         assert _dump(again) == _dump(first)
@@ -174,11 +193,11 @@ class TestDeterminism:
         world = settings.world_id
         await die(session, record=_wipe(), deepest_floor=4)
         floor_zero = _dump(await _stored(session, 0, 1))
-        first = await generate_floor(session, world, DEATH_FLOOR, seed_for_world(world))
+        first = await _remembered(session, DEATH_FLOOR)
 
         await run_service.close_run(session, world, run_ended_payload("run:wiped", deepest_floor=4))
         await _forget(session, DEATH_FLOOR, 1)
-        again = await generate_floor(session, world, DEATH_FLOOR, seed_for_world(world))
+        again = await _remembered(session, DEATH_FLOOR)
 
         assert await turn.current_rotation(session, world) == 1
         assert _dump(await _stored(session, 0, 1)) == floor_zero
@@ -192,7 +211,11 @@ class TestDeterminism:
         await die(session, "run:second", record=_wipe(rite="Second Step"), deepest_floor=4)
 
         document = await generate_floor(
-            session, world, DEATH_FLOOR, seed_for_world(world), GenerationOptions(rotation=1)
+            session,
+            world,
+            DEATH_FLOOR,
+            seed_for_world(world),
+            GenerationOptions(rotation=1, remembered_rumors=RememberedRumorMode.ENABLED),
         )
 
         texts = _player_texts(document)

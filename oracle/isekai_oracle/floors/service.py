@@ -15,11 +15,9 @@ keyed RNG (``seed_for_rotation``), the identity at rotation zero, so rotation
 zero generates exactly what it generated before the wheel. From rotation one,
 a floor generated on a miss reads the run that turned the wheel to its own
 rotation (``floors.turn.previous_run``) and carries that record's rumors
-(RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)); rotation
-zero and worlds outside that rollout boundary never read it. Shadow mode
-audits candidates without materializing them, and
-``purge_floor_for_regeneration`` is the explicit replacement procedure for an
-already-stored floor.
+(RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)) only when
+the explicit remembered-rumor mode is enabled; ordinary generation is
+record-free. Shadow mode audits candidates without materializing them.
 """
 
 from __future__ import annotations
@@ -34,13 +32,14 @@ from functools import cache
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
+from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind, RumorAbout
 from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona
+from isekai_oracle.core.activity_logging import log_activity
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout, turn
@@ -101,7 +100,7 @@ class GenerationOptions:
 
     persona_source: PersonaSource | None = None
     rotation: int | None = None
-    remembered_rumors: RememberedRumorMode = RememberedRumorMode.ENABLED
+    remembered_rumors: RememberedRumorMode = RememberedRumorMode.DISABLED
 
 
 _DEFAULT_OPTIONS = GenerationOptions()
@@ -197,7 +196,12 @@ async def generate_floor(
         else build_floor_document(world, floor, rotation_seed, persona_source, served)
     )
     if candidate is not None and previous is not None and previous.has_facts:
-        session.add(_memory_audit(world, context, memory_mode, previous.run_id, candidate))
+        await log_activity(
+            action=ActivityAction.UPDATE,
+            resource_type=FLOOR_MEMORY_RESOURCE,
+            details=_memory_audit(world, context, memory_mode, previous.run_id, candidate),
+            session=session,
+        )
     await session.execute(
         pg_insert(FloorRecord)
         .values(
@@ -219,43 +223,19 @@ def _memory_audit(
     mode: RememberedRumorMode,
     source_run: str,
     candidate: Floor,
-) -> ActivityLog:
+) -> dict[str, Any]:
     """Describe a remembered-rumor candidate before its floor is materialized."""
     actor = get_logging_context().get("user_id") or "system"
-    return ActivityLog(
-        id=uuid4(),
-        action=ActivityAction.UPDATE,
-        resource_type=FLOOR_MEMORY_RESOURCE,
-        details={
-            "source_run": source_run,
-            "world": world,
-            "floor": context.floor,
-            "rotation": context.rotation,
-            "generation_actor": actor,
-            "mode": mode.value,
-            "candidate_rumors": [
-                rumor.model_dump(mode="json") for rumor in candidate.rumors if rumor.about.value == "player"
-            ],
-            "timestamp": datetime.now(UTC).isoformat(),
-        },
-    )
-
-
-async def purge_floor_for_regeneration(session: AsyncSession, world: str, floor: int, rotation: int) -> None:
-    """Purge one materialized floor; call ``generate_floor`` for the same key to regenerate it.
-
-    This is the explicit operator procedure for replacing an already-materialized
-    document after changing remembered-rumor rollout mode. The generation audit
-    rows remain as the history of the candidate and replacement.
-    """
-    await session.execute(
-        delete(FloorRecord).where(
-            col(FloorRecord.world) == world,
-            col(FloorRecord.floor) == floor,
-            col(FloorRecord.rotation) == rotation,
-        )
-    )
-    await session.commit()
+    return {
+        "source_run": source_run,
+        "world": world,
+        "floor": context.floor,
+        "rotation": context.rotation,
+        "generation_actor": actor,
+        "mode": mode.value,
+        "candidate_rumor_count": sum(rumor.about is RumorAbout.PLAYER for rumor in candidate.rumors),
+        "timestamp": datetime.now(UTC).isoformat(),
+    }
 
 
 def _cached(record: FloorRecord, seed: int) -> Floor:
