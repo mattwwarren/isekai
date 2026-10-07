@@ -271,7 +271,8 @@ func _cycle_source() -> void:
 func _choose(option: String) -> void:
 	if player == null:
 		return
-	player.request_downed_action(option, _selected_source, _selected_skill_id)
+	var kept := DownedKeep.named_by_payer(option, _selected_skill_id)
+	player.request_downed_action(option, _selected_source, _selected_skill_id, kept)
 
 
 func _price_label(cost: float) -> String:
