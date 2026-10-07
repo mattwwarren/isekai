@@ -1206,26 +1206,19 @@ def test_the_world_rotation_downgrade_deletes_turned_floors_and_restores_the_old
             alembic_runner.migrate_up_to(head)
 
 
+BODY_STAMPS = frozenset({"ended_at", "bested_bravest_at"})
+
+
 def _insert_body_row(
-    connection: Connection,
-    actor: str,
-    ordinal: int,
-    *,
-    slots: int | None = None,
-    ended: bool = False,
-    bested: bool = False,
+    connection: Connection, actor: str, ordinal: int, *, slots: int | None = None, stamped: Sequence[str] = ()
 ) -> None:
-    """A raw ``body`` row; ``slots`` left out takes the column default."""
-    columns = {"actor": actor, "ordinal": ordinal}
+    """A raw ``body`` row; ``slots`` left out takes the column default, and each ``stamped`` column is ``now()``."""
+    assert set(stamped) <= BODY_STAMPS, stamped
+    columns: dict[str, object] = {"actor": actor, "ordinal": ordinal}
     if slots is not None:
         columns["slots"] = slots
-    names = ", ".join(columns)
-    values = ", ".join(f":{name}" for name in columns)
-    stamps = ("ended_at", "now()", ended), ("bested_bravest_at", "now()", bested)
-    for name, value, wanted in stamps:
-        if wanted:
-            names += f", {name}"
-            values += f", {value}"
+    names = ", ".join([*columns, *stamped])
+    values = ", ".join([*(f":{name}" for name in columns), *("now()" for _ in stamped)])
     connection.execute(sa.text(f"INSERT INTO body ({names}) VALUES ({values})"), columns)
 
 
@@ -1305,8 +1298,8 @@ def test_the_body_table_downgrade_drops_it_and_leaves_later_bodies_claims_in_the
         alembic_runner.migrate_up_to(BODY_TABLE_REVISION)
         _seed_pre_run_rows(alembic_engine, token)
         with alembic_engine.begin() as connection:
-            _insert_body_row(connection, first, 0, ended=True)
-            _insert_body_row(connection, first, 1, slots=2, bested=True)
+            _insert_body_row(connection, first, 0, stamped=("ended_at",))
+            _insert_body_row(connection, first, 1, slots=2, stamped=("bested_bravest_at",))
             _insert_body_row(connection, second, 0)
             connection.execute(sa.text("INSERT INTO ingested_event (event_id) VALUES (:id)"), {"id": later_claim})
 
