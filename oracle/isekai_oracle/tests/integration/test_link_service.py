@@ -31,14 +31,23 @@ from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, RunRecord
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta
 from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
-from isekai_oracle.motifs.engine import MotifEngine
+from isekai_oracle.motifs.engine import MotifEngine, SkillFire
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import credit_service, link_service, mining_service, teaching_service
+from isekai_oracle.services import (
+    body_service,
+    credit_service,
+    link_service,
+    mining_service,
+    skill_service,
+    teaching_service,
+)
+from isekai_oracle.services.body_service import BodyState
 from isekai_oracle.tests.helpers.events import make_ctx, make_event, make_turn_event
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
 from isekai_oracle.tests.integration.conftest import (
@@ -47,6 +56,8 @@ from isekai_oracle.tests.integration.conftest import (
     BRAVEST_FLOOR,
     GrantSkillFactory,
     _taught_jobs,
+    body_row_is_locked,
+    body_rows,
     floor_with_bravest,
     run_row,
     seed_run,
@@ -749,6 +760,200 @@ class TestBravestTeachingEnqueue:
         )
 
         assert await _taught_jobs(session, actor) == []
+
+
+def _bested_key(actor: str, ordinal: int) -> str:
+    return teaching_service._bravest_bested_key(settings.world_id, actor, BRAVEST_EVENT_ID, ordinal)
+
+
+async def _claimed(session_maker: async_sessionmaker[AsyncSession], key: str) -> bool:
+    """Whether ``key`` is in the ledger as committed, asked from a session of its own."""
+    async with session_maker() as observer:
+        count = (
+            await observer.execute(
+                select(func.count()).select_from(IngestedEvent).where(col(IngestedEvent.event_id) == key)
+            )
+        ).scalar_one()
+    return int(count) == 1
+
+
+async def _bested(session_maker: async_sessionmaker[AsyncSession], actor: str) -> list[bool]:
+    """Whether each of ``actor``'s bodies, in ordinal order, has bested the bravest, as committed."""
+    return [row.bested_bravest_at is not None for row in await body_rows(session_maker, actor)]
+
+
+async def _committed_jobs(session_maker: async_sessionmaker[AsyncSession], actor: str) -> int:
+    async with session_maker() as observer:
+        return len(await _taught_jobs(observer, actor))
+
+
+async def _enqueue_nothing(*_args: object, **_kwargs: object) -> None:
+    return None
+
+
+async def _assert_no_body_lock_reaches_credit_fires(
+    session: AsyncSession,
+    session_maker: async_sessionmaker[AsyncSession],
+    actor: str,
+    grant_skill: GrantSkillFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Break the bravest with a real fire, and ask from outside whether the body row is locked as credit begins.
+
+    The fire is real because ``ingest_events`` calls ``credit_fires`` only
+    ``if fires``, and a fire exists only for a granted skill of the same actor
+    the event names: without it the probe below would never run.
+    """
+    await floor_with_bravest(session, settings.world_id)
+    skill = await grant_skill(actor)
+    real_credit_fires = skill_service.credit_fires
+    locked_on_entry: list[bool] = []
+
+    async def probe_then_credit(own: AsyncSession, fires: Sequence[SkillFire]) -> object:
+        locked_on_entry.append(await body_row_is_locked(session_maker, actor))
+        return await real_credit_fires(own, fires)
+
+    monkeypatch.setattr(skill_service, "credit_fires", probe_then_credit)
+    event = _bravest_break(actor, SocialBreakState.YIELD).model_copy(update={"skills_fired": [skill.id]})
+
+    await link_service.ingest_events(session, [event])
+
+    assert locked_on_entry == [False]
+    assert await _bested(session_maker, actor) == [True]
+    await session.refresh(skill)
+    assert skill.use_count > 0.0
+
+
+@pytest.mark.usefixtures("parked_invention_jobs")
+class TestBravestTeachingMarksTheBody:
+    """RFC 0011 (proposed) A1 (#545) on the ingest path: the claim is once per body, and so is the mark.
+
+    A won claim, its ``bested_bravest_at`` mark and its job commit together in
+    ``enqueue_taught``'s transaction (operator option (c)), so nothing is left
+    pending between events and no ``body`` lock is carried into
+    ``credit_fires``' rank-6 ``skills`` lock.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _engine(self) -> None:
+        link_service.configure(MotifEngine(load_shipped_motifs()))
+
+    @pytest.mark.asyncio
+    async def test_a_talked_down_bravest_marks_body_zero_and_pays_body_one_once_more(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: Callable[[], str],
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        actor = actor_factory()
+        first = _bravest_break(actor, SocialBreakState.YIELD)
+
+        await link_service.ingest_events(session, [first])
+        assert await _bested(session_maker, actor) == [True]
+        assert await _claimed(session_maker, _bested_key(actor, 0)) is True
+
+        await body_service.end_current_body(session, actor)
+        await session.commit()
+        await link_service.ingest_events(session, [first.model_copy(update={"id": f"{first.id}-body-one"})])
+        await link_service.ingest_events(session, [first.model_copy(update={"id": f"{first.id}-body-one-again"})])
+
+        assert await _bested(session_maker, actor) == [True, True]
+        assert await _claimed(session_maker, _bested_key(actor, 1)) is True
+        assert await _committed_jobs(session_maker, actor) == 2
+
+    @pytest.mark.asyncio
+    async def test_each_breaks_claim_mark_and_job_are_committed_before_the_next_event_is_read(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Nothing pending between events: by the second player's lazy read the first's whole reward is durable."""
+        await floor_with_bravest(session, settings.world_id)
+        first_player, second_player = actor_factory(), actor_factory()
+        real_current_body = body_service.current_body
+        seen_by_the_second: list[tuple[bool, list[bool], int]] = []
+
+        async def watch(own: AsyncSession, actor: str) -> BodyState:
+            if actor == second_player:
+                seen_by_the_second.append(
+                    (
+                        await _claimed(session_maker, _bested_key(first_player, 0)),
+                        await _bested(session_maker, first_player),
+                        await _committed_jobs(session_maker, first_player),
+                    )
+                )
+            return await real_current_body(own, actor)
+
+        monkeypatch.setattr(body_service, "current_body", watch)
+
+        await link_service.ingest_events(
+            session,
+            [
+                _bravest_break(first_player, SocialBreakState.YIELD),
+                _bravest_break(second_player, SocialBreakState.YIELD),
+            ],
+        )
+
+        assert seen_by_the_second == [(True, [True], 1)]
+        for player in (first_player, second_player):
+            assert await _claimed(session_maker, _bested_key(player, 0)) is True
+            assert await _bested(session_maker, player) == [True]
+            assert await _committed_jobs(session_maker, player) == 1
+
+    @pytest.mark.asyncio
+    async def test_no_body_lock_is_held_when_credit_fires_takes_the_skills(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Released by ``enqueue_taught``'s own commit."""
+        await _assert_no_body_lock_reaches_credit_fires(session, session_maker, actor, grant_skill, monkeypatch)
+
+    @pytest.mark.asyncio
+    async def test_no_body_lock_is_held_when_credit_fires_follows_a_claim_that_enqueued_nothing(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Released by the caller's defensive commit when ``enqueue_taught`` returns ``None``."""
+        monkeypatch.setattr(invention_service, "enqueue_taught", _enqueue_nothing)
+
+        await _assert_no_body_lock_reaches_credit_fires(session, session_maker, actor, grant_skill, monkeypatch)
+
+    @pytest.mark.asyncio
+    async def test_a_failure_inside_enqueue_taught_commits_neither_the_claim_nor_the_mark(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        actor = actor_factory()
+
+        async def explode(*_args: object, **_kwargs: object) -> None:
+            message = "the job could not be queued"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(invention_service, "_enqueue_and_schedule", explode)
+
+        with pytest.raises(RuntimeError, match="the job could not be queued"):
+            await link_service.ingest_events(session, [_bravest_break(actor, SocialBreakState.YIELD)])
+
+        assert await _claimed(session_maker, _bested_key(actor, 0)) is False
+        assert await _bested(session_maker, actor) == [False]
+        assert await body_row_is_locked(session_maker, actor) is True
+        await session.rollback()
+        assert await body_row_is_locked(session_maker, actor) is False
 
 
 class TestSkillsFiredCredit:
