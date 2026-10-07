@@ -225,11 +225,16 @@ class PreviousRun:
     @property
     def deepest(self) -> int:
         """The deeper of the column and the deepest floor the record entered (``run_summary``'s rule)."""
-        return max(self.deepest_floor, aggregate(self.record).deepest or 0)
+        return deepest_floor(self.record, self.deepest_floor)
 
 
 def empty_record() -> RunRecord:
     return RunRecord(v=RECORD_VERSION, floors={}, rites={}, bravest={})
+
+
+def deepest_floor(record: RunRecord, stored_floor: int) -> int:
+    """Return the deeper of the stored run column and the record's entered floors."""
+    return max(stored_floor, aggregate(record).deepest or 0)
 
 
 def load(raw: Mapping[str, object]) -> RunRecord:
