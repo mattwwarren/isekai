@@ -26,7 +26,7 @@ from datetime import datetime
 from types import ModuleType
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -40,6 +40,7 @@ from isekai_oracle.floors import turn
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import Teaching
 from isekai_oracle.models import body as body_model
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.body import Body
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.vital_credit import VitalKind
@@ -662,6 +663,47 @@ class TestTheClaimIsOncePerBody:
 
 
 class TestTheBestedMark:
+    async def test_unlock_mutations_append_audit_rows_for_wins_and_legacy_heals(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
+    ) -> None:
+        await floor_with_bravest(session, WORLD)
+        won_actor = actor_factory()
+        healed_actor = actor_factory()
+        session.add(IngestedEvent(event_id=_key(healed_actor, 0)))
+        await session.commit()
+
+        assert (
+            await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, _bravest_death(won_actor)) is not None
+        )
+        assert await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, _bravest_death(healed_actor)) is None
+
+        async with session_maker() as observer:
+            entries = (
+                (
+                    await observer.execute(
+                        select(ActivityLog)
+                        .where(ActivityLog.resource_type == "body_bravest_unlock")
+                        .order_by(ActivityLog.created_at)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+        assert [entry.details["reason"] for entry in entries] == ["won_claim", "legacy_heal"]
+        assert [entry.details["body_ordinal"] for entry in entries] == [0, 0]
+        assert all(entry.details["before"] == {"bested_bravest": False} for entry in entries)
+        assert all(entry.details["after"] == {"bested_bravest": True} for entry in entries)
+        assert [entry.details["claim_source"] for entry in entries] == [
+            {"world": WORLD, "event_id": BRAVEST_EVENT_ID},
+            {"world": WORLD, "event_id": BRAVEST_EVENT_ID},
+        ]
+        assert {entry.details["actor_ref"] for entry in entries} == {
+            body_service.actor_ref(won_actor),
+            body_service.actor_ref(healed_actor),
+        }
+        assert all(isinstance(entry.details["timestamp"], str) for entry in entries)
+
     async def test_a_won_claim_marks_the_open_body_and_no_other(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
     ) -> None:

@@ -207,7 +207,13 @@ async def _claim_bested(session: AsyncSession, world: str, actor: str, event_id:
     claimed = await credit_service._claim_events(session, {key})
     won = claimed[key]
     if not state.bested_bravest:
-        marked = await body_service.mark_bested_bravest(session, actor, state.ordinal)
+        marked = await body_service.mark_bested_bravest(
+            session,
+            actor,
+            state.ordinal,
+            claim_source={"world": world, "event_id": event_id},
+            reason="won_claim" if won else "legacy_heal",
+        )
         if marked and not won:
             await session.commit()
     return won

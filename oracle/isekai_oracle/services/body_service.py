@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import sqlalchemy as sa
 from sqlalchemy import select, update
@@ -36,6 +37,7 @@ from sqlmodel import col
 
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.body import Body
 
 LOGGER = logging.getLogger(__name__)
@@ -163,7 +165,14 @@ async def peek_body(session: AsyncSession, actor: str) -> BodyState:
     return _NO_BODY if state is None else state
 
 
-async def mark_bested_bravest(session: AsyncSession, actor: str, ordinal: int) -> bool:
+async def mark_bested_bravest(
+    session: AsyncSession,
+    actor: str,
+    ordinal: int,
+    *,
+    claim_source: dict[str, str] | None = None,
+    reason: str = "bested_bravest_claim",
+) -> bool:
     """Stamp ``bested_bravest_at`` on ``actor``'s open body ``ordinal``, if unset; whether a row changed.
 
     Set-if-null and pinned to the ordinal the caller read: it never rewrites a
@@ -191,7 +200,25 @@ async def mark_bested_bravest(session: AsyncSession, actor: str, ordinal: int) -
         .returning(col(Body.ordinal))
         .execution_options(synchronize_session=False)
     )
-    return result.first() is not None
+    if result.first() is None:
+        return False
+    timestamp = datetime.now(UTC)
+    session.add(
+        ActivityLog(
+            action=ActivityAction.UPDATE,
+            resource_type="body_bravest_unlock",
+            details={
+                "actor_ref": actor_ref(actor),
+                "body_ordinal": ordinal,
+                "before": {"bested_bravest": False},
+                "after": {"bested_bravest": True},
+                "claim_source": claim_source or {"type": "unknown"},
+                "timestamp": timestamp.isoformat(),
+                "reason": reason,
+            },
+        )
+    )
+    return True
 
 
 async def _close_open_body(session: AsyncSession, actor: str) -> tuple[int, int, bool] | None:
