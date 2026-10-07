@@ -90,7 +90,8 @@ func _check_downed_afford_or_die(player: PlayerActor) -> bool:
 ## trusted to the defaults, so a stamp from some earlier request can never
 ## leak into it.
 func _die_with_nothing_kept(player: PlayerActor) -> void:
-	player._pending_death_kept_skill_id = ""
+	player._pending_death_kept_skill_ids = PackedStringArray()
+	player._pending_death_bought_slot = false
 	player._pending_death_was_let_go = false
 	player.is_downed = false
 	player._on_death()
@@ -304,7 +305,7 @@ func respawn_after_death() -> void:
 
 
 ## The mechanics every death shares, solo or co-op (D-DEATH, D-LOAN, D-RATCHET):
-## the body keeps only the skill it named, or nothing; a body left holding
+## the body keeps only the skills it named, or nothing; a body left holding
 ## nothing is owed its origin again; its downing count starts over; its taunt
 ## re-arms (D-TAUNT), as the oracle's does on this body's death frame; and its
 ## answer at the false bottom goes with the run it belonged to (D-BOTTOM). A
@@ -321,17 +322,18 @@ func _settle_one_death(player: PlayerActor) -> void:
 	if player == null or not is_instance_valid(player):
 		return
 	var arena := _arena()
-	var kept_id := player._pending_death_kept_skill_id
-	SkillLedger.keep_only(player.actor_id, kept_id)
+	var kept_ids := player._pending_death_kept_skill_ids
+	SkillLedger.keep_only(player.actor_id, kept_ids)
 	if not arena.run_state._holds_a_skill(player):
 		arena.run_state._arm_origin_for_rebirth(player)
 	arena.run_state.clear_downing_count(player.actor_id)
 	arena.run_state._clear_taunt_shown(player.actor_id)
 	arena.run_state.bottom_answers.erase(player.actor_id)
-	if kept_id.is_empty():
+	if kept_ids.is_empty():
 		RunSlots.clear(arena.run_state.body_slots, player.actor_id)
 	player.downing_ordinal = 0
-	player._pending_death_kept_skill_id = ""
+	player._pending_death_kept_skill_ids = PackedStringArray()
+	player._pending_death_bought_slot = false
 
 
 ## True when no player body is left standing — every one is dead, already at
@@ -416,11 +418,13 @@ func _sweep_finished_fades() -> void:
 ## Widened by one clause for players, who never carry a persona: a player's
 ## death is where the oracle learns what that body keeps (D-DEATH, RFC 0007 B3).
 ## A non-player's frame leaves at the killing blow itself (D-BRAVEST).
-## `kept_skills` rides only when a let go named one, as a one-id list (RFC 0011
-## (proposed) S1; `bought_slot` is never sent) — the contract refuses an empty
-## string or null, so nothing kept is the key's absence. A player's killer
-## is the blow that downed it; one with no such blow on record names itself, the
-## convention a bleed-out already reports under.
+## `kept_skills` rides only when a let go named any, in the order named (RFC 0011
+## (proposed)), and `bought_slot` only when that let go bought a slot — the
+## contract refuses an empty string or null, so nothing kept is the key's
+## absence. The list goes as a plain `Array`: the contract check refuses a
+## `PackedStringArray`. A player's killer is the blow that downed it; one with
+## no such blow on record names itself, the convention a bleed-out already
+## reports under.
 func _report_persona_death(actor: Actor) -> void:
 	var is_player := actor is PlayerActor
 	if actor.persona_id.is_empty() and not is_player:
@@ -434,8 +438,11 @@ func _report_persona_death(actor: Actor) -> void:
 		"killer": killer,
 		"t_ms": _arena().now_tick(),
 	}
-	if is_player and not actor._pending_death_kept_skill_id.is_empty():
-		payload[ContractLinkChecks.KEPT_SKILLS_FIELD] = [actor._pending_death_kept_skill_id]
+	var player := actor as PlayerActor
+	if is_player and not player._pending_death_kept_skill_ids.is_empty():
+		payload[ContractLinkChecks.KEPT_SKILLS_FIELD] = Array(player._pending_death_kept_skill_ids)
+		if player._pending_death_bought_slot:
+			payload[ContractLinkChecks.BOUGHT_SLOT_FIELD] = true
 	EventSink.submit_death(payload)
 
 

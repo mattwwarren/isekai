@@ -583,7 +583,8 @@ func _finish_player_move(player: PlayerActor) -> void:
 ## then the affordability check that may fall the body through: a spend that
 ## leaves nothing payable is followed by the death with nothing kept, not by a
 ## panel offering only let go. Let go itself is paid by nothing and branches off
-## before any of that (`_let_go`).
+## before any of that (`_let_go`): it reads only `kept_skill_ids` and
+## `bought_slot`, never `paid_with` or `skill_id`.
 ##
 ## Only a ceiling payment is recorded for meditation to restore (D-DOWNED); a
 ## scar and a skill's proficiency are not given back. A skill payment is applied
@@ -595,6 +596,8 @@ func request_downed_action(
 	option: String,
 	paid_with := ContractLinkChecks.PAID_WITH_DEFAULT,
 	skill_id := "",
+	kept_skill_ids := PackedStringArray(),
+	bought_slot := false,
 ) -> void:
 	if not is_multiplayer_authority():
 		return
@@ -605,7 +608,7 @@ func request_downed_action(
 	if player == null or player.actor_id != actor_id or not player.is_downed:
 		return
 	if option == DownedResolver.LET_GO:
-		_let_go(player, skill_id)
+		_let_go(player, kept_skill_ids, bought_slot)
 		return
 	var params := player.downed_panel_params
 	var skill_available := player.can_sacrifice_skill(skill_id)
@@ -642,15 +645,27 @@ func request_downed_action(
 	_arena.game_over._check_downed_afford_or_die(player)
 
 
-## Let go (D-DEATH, RFC 0007 B3): the body names the one skill it keeps — any it
-## holds, whatever its proficiency — or none, and dies. It pays nothing, draws no
-## roll, and reports one free `panel_resolved` frame ahead of the death, which is
-## the ordinary one and settles what is kept once the death beat ends. A named
-## skill the body does not hold is a no-op, like every other invalid request.
-func _let_go(player: PlayerActor, skill_id: String) -> void:
-	if not skill_id.is_empty() and not player.can_keep_skill(skill_id):
+## Let go (D-DEATH, RFC 0007 B3, RFC 0011 (proposed)): the body names the skills
+## it keeps — any it holds, whatever their proficiency — or none, and dies. It
+## pays nothing, draws no roll, and reports one free `panel_resolved` frame ahead
+## of the death, which is the ordinary one and settles what is kept once the
+## death beat ends. The list must fit the body's slots (`DownedKeep`, cap first),
+## and a buy must be one more than it holds and paid from the skills it does not
+## name; then every name must be the body's own. Anything else is a no-op, like
+## every other invalid request. The slots entry is never written here: whether a
+## buy took is the oracle's answer to the death frame.
+func _let_go(player: PlayerActor, kept: PackedStringArray, bought: bool) -> void:
+	var slots := _arena.run_state.body_slots
+	var held := RunSlots.held_for(slots, player.actor_id)
+	var unlocked := RunSlots.unlocked_for(slots, player.actor_id)
+	var price := RunSlots.next_price_for(slots, player.actor_id)
+	var owned := SkillLedger.skills_for(player.actor_id)
+	if not DownedKeep.accepts(kept, owned, held, unlocked, price, bought):
 		return
-	player._pending_death_kept_skill_id = skill_id
+	if not player.can_keep_skills(kept):
+		return
+	player._pending_death_kept_skill_ids = kept
+	player._pending_death_bought_slot = bought
 	player._pending_death_was_let_go = true
 	player.is_downed = false
 	_arena.game_over._report_persona_panel_resolved(

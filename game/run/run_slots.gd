@@ -12,8 +12,9 @@ extends RefCounted
 ##
 ## Absent means one held, locked: the default before any `slots` object
 ## arrives (offline, or an oracle before A2), and after a death that keeps
-## nothing, which ends the body and its slots with it. The game never buys a
-## slot here: nothing on this side sends `bought_slot`.
+## nothing, which ends the body and its slots with it. The game never offers a
+## buy here; the authority accepts one only through `DownedKeep`, and never
+## writes the entry for it: the oracle's next `slots` does.
 
 const HELD_KEY := ContractLinkChecks.SLOTS_HELD_FIELD
 const UNLOCKED_KEY := ContractLinkChecks.SLOTS_UNLOCKED_FIELD

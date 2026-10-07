@@ -247,7 +247,7 @@ func test_a_solo_let_go_ends_the_run_and_keeps_only_the_named_skill() -> void:
 	TestSupport.down_player(self, player, 1000.0)
 
 	_arena.turn_controller.request_downed_action(
-		player.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:kept"
+		player.actor_id, DownedResolver.LET_GO, "", "", PackedStringArray(["skill:kept"])
 	)
 	await TestSupport.finish_death(self, _arena)
 

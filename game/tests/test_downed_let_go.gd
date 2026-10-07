@@ -70,7 +70,7 @@ func test_let_go_with_a_skill_named_reports_a_free_frame_and_dies_keeping_it() -
 	assert_array(ContractLoader.validate("link_message", wrapped)).is_empty()
 	assert_bool(_player.is_downed).is_false()
 	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:tide")
+	assert_array(_player._pending_death_kept_skill_ids).is_equal(PackedStringArray(["skill:tide"]))
 	assert_bool(_player._pending_death_was_let_go).is_true()
 
 
@@ -87,7 +87,7 @@ func test_let_go_with_nothing_named_dies_keeping_nothing() -> void:
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_str(str(_panel_frames[-1]["option"])).is_equal("let_go")
 	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_empty()
+	assert_array(_player._pending_death_kept_skill_ids).is_empty()
 	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING, 0.001)
 
 
@@ -99,7 +99,7 @@ func test_let_go_naming_a_skill_the_body_does_not_hold_is_a_no_op() -> void:
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(
-		_player.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:theirs"
+		_player.actor_id, DownedResolver.LET_GO, "", "", PackedStringArray(["skill:theirs"])
 	)
 
 	assert_array(_panel_frames).is_empty()
@@ -108,12 +108,12 @@ func test_let_go_naming_a_skill_the_body_does_not_hold_is_a_no_op() -> void:
 
 	_grant("skill:worn", 0.0)
 	_arena.turn_controller.request_downed_action(
-		_player.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:worn"
+		_player.actor_id, DownedResolver.LET_GO, "", "", PackedStringArray(["skill:worn"])
 	)
 
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:worn")
+	assert_array(_player._pending_death_kept_skill_ids).is_equal(PackedStringArray(["skill:worn"]))
 
 
 ## A skill worn to zero is still the body's to keep, so the panel's own row
@@ -168,7 +168,7 @@ func test_the_panel_keeps_a_zero_proficiency_skill_named_on_its_row() -> void:
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_str(str(_panel_frames[-1]["option"])).is_equal("let_go")
 	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:worn")
+	assert_array(_player._pending_death_kept_skill_ids).is_equal(PackedStringArray(["skill:worn"]))
 
 
 ## The touch surface's row offers the same worn skill, and a tap on it then on
@@ -199,7 +199,7 @@ func test_the_touch_row_keeps_a_zero_proficiency_skill() -> void:
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_str(str(_panel_frames[-1]["option"])).is_equal("let_go")
 	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:worn")
+	assert_array(_player._pending_death_kept_skill_ids).is_equal(PackedStringArray(["skill:worn"]))
 
 
 ## The touch surface offers let go as its fifth button and forwards the payer
@@ -220,7 +220,7 @@ func test_the_touch_let_go_button_forwards_the_skill_on_the_payer_row() -> void:
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_str(str(_panel_frames[-1]["option"])).is_equal("let_go")
 	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_equal("skill:tide")
+	assert_array(_player._pending_death_kept_skill_ids).is_equal(PackedStringArray(["skill:tide"]))
 
 
 ## #348: a skill whose id is "scar" is a skill, so letting go on its entry keeps
@@ -241,7 +241,7 @@ func test_let_go_keeps_a_skill_named_scar_not_nothing() -> void:
 
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_equal("scar")
+	assert_array(_player._pending_death_kept_skill_ids).is_equal(PackedStringArray(["scar"]))
 	assert_bool(_panel_frames[-1].has("paid_with") or _panel_frames[-1].has("skill_id")).is_false()
 
 
@@ -261,7 +261,7 @@ func test_let_go_on_the_real_scar_entry_keeps_nothing_beside_a_skill_named_scar(
 
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_bool(_player.is_dead).is_true()
-	assert_str(_player._pending_death_kept_skill_id).is_empty()
+	assert_array(_player._pending_death_kept_skill_ids).is_empty()
 	assert_bool(_panel_frames[-1].has("paid_with") or _panel_frames[-1].has("skill_id")).is_false()
 
 

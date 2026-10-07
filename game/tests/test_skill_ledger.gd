@@ -140,7 +140,7 @@ func test_keep_only_drops_every_other_skill_of_that_actor_alone() -> void:
 	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:lost"}))
 	SkillLedger.apply_grant("player:2", TestSupport.make_skill({"id": "skill:theirs"}))
 
-	SkillLedger.keep_only("player:1", "skill:kept")
+	SkillLedger.keep_only("player:1", PackedStringArray(["skill:kept"]))
 
 	var kept := SkillLedger.skills_for("player:1")
 	assert_array(kept).has_size(1)
@@ -157,8 +157,8 @@ func test_keep_only_twice_is_the_same_as_once() -> void:
 	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:kept"}))
 	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:lost"}))
 
-	SkillLedger.keep_only("player:1", "skill:kept")
-	SkillLedger.keep_only("player:1", "skill:kept")
+	SkillLedger.keep_only("player:1", PackedStringArray(["skill:kept"]))
+	SkillLedger.keep_only("player:1", PackedStringArray(["skill:kept"]))
 
 	assert_array(SkillLedger.skills_for("player:1")).has_size(1)
 	assert_str(String(SkillLedger.skills_for("player:1")[0]["id"])).is_equal("skill:kept")
@@ -171,10 +171,55 @@ func test_keep_only_with_no_skill_named_empties_that_actor() -> void:
 	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:two"}))
 	SkillLedger.apply_grant("player:2", TestSupport.make_skill({"id": "skill:theirs"}))
 
-	SkillLedger.keep_only("player:1", "")
+	SkillLedger.keep_only("player:1", PackedStringArray())
 
 	assert_array(SkillLedger.skills_for("player:1")).is_empty()
 	assert_array(SkillLedger.skills_for("player:2")).has_size(1)
+
+
+## A death keeps every named skill (RFC 0011 (proposed)): two named are two kept,
+## each at the proficiency it had, and the rest of that body's skills go.
+func test_keep_only_keeps_every_skill_named() -> void:
+	SkillLedger.apply_grant(
+		"player:1", TestSupport.make_skill({"id": "skill:tide", "proficiency": 12.0})
+	)
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:lost"}))
+	SkillLedger.apply_grant(
+		"player:1", TestSupport.make_skill({"id": "skill:ember", "proficiency": 40.0})
+	)
+
+	SkillLedger.keep_only("player:1", PackedStringArray(["skill:tide", "skill:ember"]))
+
+	var kept := SkillLedger.skills_for("player:1")
+	assert_array(kept).has_size(2)
+	assert_float(float(kept[0]["proficiency"])).is_equal_approx(12.0, 0.001)
+	assert_float(float(kept[1]["proficiency"])).is_equal_approx(40.0, 0.001)
+
+
+## The ledger keeps its own order, not the order the names came in.
+func test_keep_only_keeps_the_ledger_order() -> void:
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:first"}))
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:middle"}))
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:last"}))
+
+	SkillLedger.keep_only("player:1", PackedStringArray(["skill:last", "skill:first"]))
+
+	var ids: Array = SkillLedger.skills_for("player:1").map(
+		func(entry: Dictionary) -> String: return String(entry["id"])
+	)
+	assert_array(ids).is_equal(["skill:first", "skill:last"])
+
+
+## A name the body does not hold keeps nothing extra: only held names survive.
+func test_keep_only_ignores_a_name_the_body_does_not_hold() -> void:
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:kept"}))
+	SkillLedger.apply_grant("player:1", TestSupport.make_skill({"id": "skill:lost"}))
+
+	SkillLedger.keep_only("player:1", PackedStringArray(["skill:unknown", "skill:kept"]))
+
+	var kept := SkillLedger.skills_for("player:1")
+	assert_array(kept).has_size(1)
+	assert_str(String(kept[0]["id"])).is_equal("skill:kept")
 
 
 func test_a_grant_replicates_to_a_second_peer() -> void:

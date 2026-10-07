@@ -229,10 +229,6 @@ var _downed_panel_attempts := 0
 ## discipline `hp_max` already keeps between those two. Authority-only, like
 ## `_downed_panel_attempts` above.
 var _downed_ceiling_spent := 0.0
-## What the death in flight keeps (D-DEATH, RFC 0007 B3): the skill a let go
-## named, or empty for nothing kept. Stamped where the death is chosen and read
-## once the death beat settles it. Authority-only, like the two above.
-var _pending_death_kept_skill_id := ""
 ## Whether the death in flight was a let go rather than nothing left, which is
 ## all the run's end needs to say why it ended. Authority-only.
 var _pending_death_was_let_go := false
