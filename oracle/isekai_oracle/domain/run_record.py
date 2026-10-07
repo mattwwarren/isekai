@@ -33,6 +33,12 @@ Two properties hold for every fold, and the tests pin both:
 
 The caps bound one record (D-5): the worst case, every cap full and every
 string at its longest, is held under ``MAX_RECORD_CHARS`` by a unit test.
+
+**A run's record as the next rotation reads it.** :class:`PreviousRun` is the
+run that turned the wheel to a rotation, as ``floors.turn.previous_run`` reads
+it back: the record, and the ``deepest_floor`` column beside it. It has
+something to say only when the record holds a fact (``has_facts``); a close
+that no hello preceded carries an empty record and a depth, and says nothing.
 """
 
 from __future__ import annotations
@@ -196,6 +202,30 @@ class RecordTotals:
     entered: tuple[int, ...]
     cleared: tuple[int, ...]
     deepest: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class PreviousRun:
+    """The run that turned the wheel to a rotation, as that rotation reads it.
+
+    RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). Returned
+    faithfully by ``floors.turn.previous_run``, an empty record included; the
+    rule that an empty record has nothing to say lives here, in ``has_facts``.
+    """
+
+    run_id: str
+    deepest_floor: int
+    record: RunRecord
+
+    @property
+    def has_facts(self) -> bool:
+        """Whether the record holds a floor entered, a Rite or a bravest. The ``deepest_floor`` column is no fact."""
+        return bool(self.record["floors"] or self.record["rites"] or self.record["bravest"])
+
+    @property
+    def deepest(self) -> int:
+        """The deeper of the column and the deepest floor the record entered (``run_summary``'s rule)."""
+        return max(self.deepest_floor, aggregate(self.record).deepest or 0)
 
 
 def empty_record() -> RunRecord:
