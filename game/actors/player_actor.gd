@@ -78,6 +78,14 @@ var _applied_vitals_will_bonus := 0.0
 ## accumulated on the authority from where the last step ended.
 var _turn_distance_px := 0.0
 var _turn_distance_from := Vector2.ZERO
+## What the death in flight keeps (D-DEATH, RFC 0011 (proposed)): the skills a
+## let go named, in the order named, or empty for nothing kept. Stamped by
+## `TurnBasedCombat._let_go`, read by the death frame at once and by the ledger
+## once the death beat settles it, then cleared. Authority-only.
+var _pending_death_kept_skill_ids := PackedStringArray()
+## Whether that let go bought one more slot (RFC 0011 (proposed)). Stamped and
+## cleared with the list above; the slots entry itself stays the oracle's.
+var _pending_death_bought_slot := false
 
 @onready var screens: PlayerScreens = $PlayerScreens
 @onready var camera_rig: PlayerCameraRig = $PlayerCameraRig
@@ -285,17 +293,27 @@ func _count_turn_distance() -> void:
 ## The one way a downed body answers (D-DOWNED): every surface — the panel's
 ## number keys and buttons, the touch buttons, the bot — asks with the option's
 ## contract name, the payer the body chose (D-SACRIFICE) and, for a skill, which
-## one, and the authority decides (D-INPUT, D-AUTH).
+## one, and the authority decides (D-INPUT, D-AUTH). A let go also names the
+## skills it keeps and whether it buys one more slot (RFC 0011 (proposed)).
 func request_downed_action(
-	option: String, paid_with := ContractLinkChecks.PAID_WITH_DEFAULT, skill_id := ""
+	option: String,
+	paid_with := ContractLinkChecks.PAID_WITH_DEFAULT,
+	skill_id := "",
+	kept_skill_ids := PackedStringArray(),
+	bought_slot := false,
 ) -> void:
 	var arena := Arena.containing(self)
 	if arena == null or not is_downed:
 		return
+	var turns := arena.turn_controller
 	if _has_active_multiplayer_peer():
-		arena.turn_controller.request_downed_action.rpc_id(1, actor_id, option, paid_with, skill_id)
+		turns.request_downed_action.rpc_id(
+			1, actor_id, option, paid_with, skill_id, kept_skill_ids, bought_slot
+		)
 	else:
-		arena.turn_controller.request_downed_action(actor_id, option, paid_with, skill_id)
+		turns.request_downed_action(
+			actor_id, option, paid_with, skill_id, kept_skill_ids, bought_slot
+		)
 
 
 ## Every skill this body could give up proficiency from on the downed panel
@@ -325,8 +343,14 @@ func keepable_skill_ids() -> Array[String]:
 	return ids
 
 
-func can_keep_skill(skill_id: String) -> bool:
-	return not skill_id.is_empty() and keepable_skill_ids().has(skill_id)
+## Whether every one of `skill_ids` is this body's to keep: none empty, each in
+## `keepable_skill_ids`. Naming nothing is keeping nothing, which is always legal.
+func can_keep_skills(skill_ids: PackedStringArray) -> bool:
+	var keepable := keepable_skill_ids()
+	for skill_id: String in skill_ids:
+		if skill_id.is_empty() or not keepable.has(skill_id):
+			return false
+	return true
 
 
 ## A scar can pay while the ceiling is still above the floor no scar cuts below.
