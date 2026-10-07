@@ -717,7 +717,7 @@ class TestPlayerDeathEndsTheBody:
         assert all("player:" not in str(value) for value in ended.__dict__.values())
 
     @pytest.mark.asyncio
-    async def test_omitting_the_keep_decision_leaves_the_body_open(
+    async def test_omitting_the_keep_decision_ends_the_body(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         actor = "player:body-keep-omitted"
@@ -728,8 +728,8 @@ class TestPlayerDeathEndsTheBody:
             session, death_without_keep_decision, replay_key="replay:body-keep-omitted:1"
         )
 
-        [row] = await body_rows(session_maker, actor)
-        assert (row.ordinal, row.ended_at) == (0, None)
+        _zero, one = await body_rows(session_maker, actor)
+        assert (one.ordinal, one.ended_at, one.slots) == (1, None, 1)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("door", ["ratchet_death_roll", "cant_pay_fallthrough", "let_go_naming_none"])
