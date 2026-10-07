@@ -16,10 +16,17 @@ extends Control
 ## The payer is picked from one flat row above the options: the ceiling (the
 ## default), a scar, then each skill the body holds, in the ledger's order.
 ## Choosing a skill names that skill; nothing here picks one for the body.
-## For let go the same row names what is kept: a skill keeps that skill, and the
-## ceiling or a scar keeps nothing. A skill worn to zero is on the row because
-## it can still be kept; parked on it, the four paid options grey out, since it
-## pays for nothing.
+## While the keep row is hidden, the same row names what let go keeps: a skill
+## keeps that skill, and the ceiling or a scar keeps nothing. A skill worn to
+## zero is on the row because it can still be kept; parked on it, the four paid
+## options grey out, since it pays for nothing.
+##
+## The keep row (D-KEEP, RFC 0011 (proposed) B1b) shows once the body holds more
+## than one slot or a buy is on offer, between the payer row and the options,
+## and is then the only source of the let-go list: each skill toggles, in click
+## order, and the buy toggle asks for one more. Its rules are `DownedKeepRow`'s;
+## let go is drawn disabled, and sends nothing, while the authority would refuse
+## the keep. Hidden, the panel is exactly as it was.
 ##
 ## Gated on `is_downed`, not on combat: a body can be downed outside a fight, and
 ## a downed body is never "in combat" anyway, since it is not targetable.
@@ -50,6 +57,24 @@ const ROW_SEPARATION_PX := 8
 ## `ui_focus_next` would consume at the Control-focus layer before
 ## `_unhandled_input` ever saw it once a panel Button holds focus.
 const CYCLE_SOURCE_KEY := KEY_BRACKETRIGHT
+## `[` names the payer row's skill on the keep row and `\` toggles the buy
+## (D-INPUT, #352); like `]`, neither is a built-in `ui_*` action.
+const KEEP_KEY := KEY_BRACKETLEFT
+const BUY_KEY := KEY_BACKSLASH
+const OPTIONS_ROW_Y_PX := 86.0
+## The keep row's status label and row, between the payer row (ending at y 72)
+## and the options, which move down by `KEEP_ROW_EXTRA_PX` only while it shows.
+## The label's height is explicit: a default one would overlap the row.
+const KEEP_STATUS_Y_PX := 76.0
+const KEEP_STATUS_HEIGHT_PX := 20.0
+const KEEP_ROW_Y_PX := 98.0
+const KEEP_BUTTON_HEIGHT_PX := 30.0
+const KEEP_ROW_EXTRA_PX := 52.0
+const KEEP_BUTTON_WIDTH_PX := 110.0
+const BUY_BUTTON_WIDTH_PX := 230.0
+## Plain UI copy (D-CARD); the buy's tooltip is `RunSlots.PRICE_LINE`.
+const BUY_TOGGLE_LABEL := "Keep one more: %d proficiency"
+const KEEP_ORDER_LABEL := "%d. %s"
 
 var player: PlayerActor = null
 ## Touch mode draws its own five downed buttons, so this panel must not also
@@ -67,6 +92,14 @@ var _source_buttons: Array[Button] = []
 var _source_entries: Array[Dictionary] = []
 var _selected_source := ContractLinkChecks.PAID_WITH_DEFAULT
 var _selected_skill_id := ""
+var _options_row: HBoxContainer = null
+var _keep := DownedKeepRow.new()
+var _keep_status: Label = null
+var _keep_row: HBoxContainer = null
+## Parallel to `_keep_entries`, as `_source_buttons` is to `_source_entries`.
+var _keep_buttons: Array[Button] = []
+var _keep_entries: Array[Dictionary] = []
+var _keep_extra := 0.0
 
 
 func _ready() -> void:
@@ -88,8 +121,9 @@ func _process(_delta: float) -> void:
 		or player.is_game_over
 	):
 		visible = false
-		# Every downing starts on the ceiling, the default payer.
+		# Every downing starts on the ceiling, the default payer, naming nothing.
 		_select_entry(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
+		_keep.reset()
 		return
 	visible = true
 	refresh()
@@ -114,6 +148,17 @@ func source_entries() -> Array[Dictionary]:
 	return _source_entries.duplicate(true)
 
 
+func keep_button_for(entry: Dictionary) -> Button:
+	var index := _keep_entries.find(entry)
+	if index < 0:
+		return null
+	return _keep_buttons[index]
+
+
+func keep_entries() -> Array[Dictionary]:
+	return _keep_entries.duplicate(true)
+
+
 func refresh() -> void:
 	if _status == null or player == null:
 		return
@@ -122,6 +167,7 @@ func refresh() -> void:
 		_rebuild_sources(entries)
 	if not entries.has(_selected_entry()):
 		_select_entry(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
+	_refresh_keep()
 	var params := player.downed_panel_params
 	var skill_available := player.can_sacrifice_skill(_selected_skill_id)
 	var scar_available := player.can_sacrifice_scar()
@@ -138,7 +184,7 @@ func refresh() -> void:
 		var button := button_for(option)
 		if option == DownedResolver.LET_GO:
 			button.text = "%s [%d]" % [_label_for(option), index + 1]
-			button.disabled = false
+			button.disabled = not _keep.can_let_go()
 			continue
 		var cost := DownedResolver.cost_for_source(option, _selected_source, params)
 		button.text = (
@@ -164,6 +210,14 @@ func _unhandled_input(input: InputEvent) -> void:
 		_cycle_source()
 		get_viewport().set_input_as_handled()
 		return
+	if key.physical_keycode == KEEP_KEY or key.physical_keycode == BUY_KEY:
+		_keep.sync_for(player)
+		if key.physical_keycode == KEEP_KEY:
+			_keep.toggle_skill(_selected_skill_id)
+		else:
+			_keep.toggle_buy()
+		get_viewport().set_input_as_handled()
+		return
 	var index := key.physical_keycode - KEY_1
 	if index < 0 or index >= DownedResolver.OPTIONS.size():
 		return
@@ -181,7 +235,7 @@ func _fit_viewport() -> void:
 func _panel_position() -> Vector2:
 	return Vector2(
 		maxf(PANEL_MARGIN_PX, (size.x - PANEL_SIZE.x) * 0.5),
-		maxf(PANEL_MARGIN_PX, size.y - PANEL_SIZE.y - PANEL_MARGIN_PX)
+		maxf(PANEL_MARGIN_PX, size.y - PANEL_SIZE.y - _keep_extra - PANEL_MARGIN_PX)
 	)
 
 
@@ -210,12 +264,32 @@ func _build() -> void:
 	_source_row.add_theme_constant_override("separation", ROW_SEPARATION_PX)
 	_panel.add_child(_source_row)
 
-	var row := HBoxContainer.new()
-	row.name = "Options"
-	row.position = Vector2(18.0, 86.0)
-	row.size = Vector2(PANEL_SIZE.x - 36.0, BUTTON_HEIGHT_PX)
-	row.add_theme_constant_override("separation", ROW_SEPARATION_PX)
-	_panel.add_child(row)
+	_keep_status = Label.new()
+	_keep_status.name = "KeepStatus"
+	_keep_status.visible = false
+	_keep_status.add_theme_font_size_override("font_size", OPTION_BUTTON_FONT_SIZE_PX)
+	_keep_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_keep_status.add_theme_color_override("font_color", STATUS_COLOR)
+	_panel.add_child(_keep_status)
+	# Sized once in the tree: out of it, the label's minimum height is the
+	# default font's, which would hold it above the explicit height.
+	_keep_status.position = Vector2(18.0, KEEP_STATUS_Y_PX)
+	_keep_status.size = Vector2(PANEL_SIZE.x - 36.0, KEEP_STATUS_HEIGHT_PX)
+
+	_keep_row = HBoxContainer.new()
+	_keep_row.name = "Keep"
+	_keep_row.visible = false
+	_keep_row.position = Vector2(18.0, KEEP_ROW_Y_PX)
+	_keep_row.size = Vector2(PANEL_SIZE.x - 36.0, KEEP_BUTTON_HEIGHT_PX)
+	_keep_row.add_theme_constant_override("separation", ROW_SEPARATION_PX)
+	_panel.add_child(_keep_row)
+
+	_options_row = HBoxContainer.new()
+	_options_row.name = "Options"
+	_options_row.position = Vector2(18.0, OPTIONS_ROW_Y_PX)
+	_options_row.size = Vector2(PANEL_SIZE.x - 36.0, BUTTON_HEIGHT_PX)
+	_options_row.add_theme_constant_override("separation", ROW_SEPARATION_PX)
+	_panel.add_child(_options_row)
 	for option: String in DownedResolver.OPTIONS:
 		var button := Button.new()
 		button.text = _label_for(option)
@@ -224,7 +298,7 @@ func _build() -> void:
 		button.add_theme_font_size_override("font_size", OPTION_BUTTON_FONT_SIZE_PX)
 		button.pressed.connect(_choose.bind(option))
 		_buttons[option] = button
-		row.add_child(button)
+		_options_row.add_child(button)
 
 
 ## Rebuilt only when the list's membership changes — a skill granted, or one
@@ -250,6 +324,74 @@ func _rebuild_sources(entries: Array[Dictionary]) -> void:
 		_source_row.add_child(button)
 
 
+## Syncs the keep row and lays the panel out around it: the label and row show,
+## and the options and the panel move by `KEEP_ROW_EXTRA_PX`, only while it is
+## shown, so a hidden row leaves every number as it was.
+func _refresh_keep() -> void:
+	_keep.sync_for(player)
+	var entries := _keep.entries()
+	if entries != _keep_entries:
+		_rebuild_keep(entries)
+	var shown := _keep.shown()
+	_keep_status.visible = shown
+	_keep_row.visible = shown
+	_keep_extra = KEEP_ROW_EXTRA_PX if shown else 0.0
+	_panel.size.y = PANEL_SIZE.y + _keep_extra
+	_options_row.position.y = OPTIONS_ROW_Y_PX + _keep_extra
+	_panel.position = _panel_position()
+	_keep_status.text = _keep.status_line()
+	for index: int in _keep_entries.size():
+		var entry := _keep_entries[index]
+		var button := _keep_buttons[index]
+		button.text = _keep_label(entry)
+		button.set_pressed_no_signal(_keep.is_on(entry))
+		if entry == DownedKeepRow.buy_entry():
+			button.tooltip_text = RunSlots.PRICE_LINE % _keep.price()
+
+
+## Rebuilt only when the entries change, like `_rebuild_sources`, and narrowed
+## the same way, since the ledger is uncapped: the buy button keeps its width
+## and the skill buttons share what is left.
+func _rebuild_keep(entries: Array[Dictionary]) -> void:
+	for child: Node in _keep_row.get_children():
+		_keep_row.remove_child(child)
+		child.queue_free()
+	_keep_buttons.clear()
+	_keep_entries = entries.duplicate(true)
+	var buy := DownedKeepRow.buy_entry()
+	var skills := entries.size() - (1 if entries.has(buy) else 0)
+	var room := PANEL_SIZE.x - 36.0 - float(ROW_SEPARATION_PX * maxi(0, entries.size() - 1))
+	if entries.has(buy):
+		room -= BUY_BUTTON_WIDTH_PX
+	var width := minf(KEEP_BUTTON_WIDTH_PX, room / float(maxi(1, skills)))
+	for entry: Dictionary in entries:
+		var button := Button.new()
+		button.toggle_mode = true
+		button.clip_text = entry != buy
+		button.custom_minimum_size = Vector2(
+			BUY_BUTTON_WIDTH_PX if entry == buy else width, KEEP_BUTTON_HEIGHT_PX
+		)
+		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		button.add_theme_font_size_override("font_size", OPTION_BUTTON_FONT_SIZE_PX)
+		button.pressed.connect(_toggle_keep.bind(entry))
+		_keep_buttons.append(button)
+		_keep_row.add_child(button)
+
+
+func _toggle_keep(entry: Dictionary) -> void:
+	_keep.sync_for(player)
+	_keep.toggle(entry)
+	refresh()
+
+
+func _keep_label(entry: Dictionary) -> String:
+	if entry == DownedKeepRow.buy_entry():
+		return BUY_TOGGLE_LABEL % roundi(_keep.price())
+	var order := _keep.order_of(entry)
+	var skill_name := _keep.name_of(entry)
+	return skill_name if order == 0 else KEEP_ORDER_LABEL % [order, skill_name]
+
+
 func _select_entry(entry: Dictionary) -> void:
 	_selected_source = DownedResolver.source_of_entry(entry)
 	_selected_skill_id = DownedResolver.skill_id_of_entry(entry)
@@ -271,8 +413,18 @@ func _cycle_source() -> void:
 func _choose(option: String) -> void:
 	if player == null:
 		return
-	var kept := DownedKeep.named_by_payer(option, _selected_skill_id)
-	player.request_downed_action(option, _selected_source, _selected_skill_id, kept)
+	# The authority refuses an unacceptable keep silently; refusing it here too
+	# keeps the number key from sending what the disabled button would not.
+	_keep.sync_for(player)
+	if option == DownedResolver.LET_GO and not _keep.can_let_go():
+		return
+	player.request_downed_action(
+		option,
+		_selected_source,
+		_selected_skill_id,
+		_keep.list_for(option, _selected_skill_id),
+		_keep.bought_for(option)
+	)
 
 
 func _price_label(cost: float) -> String:
@@ -312,11 +464,11 @@ func _entry_label(entry: Dictionary) -> String:
 		ContractLinkChecks.PAID_WITH_SCAR:
 			return "Scar"
 	var skill_id := DownedResolver.skill_id_of_entry(entry)
-	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
+	var owned := SkillLedger.skills_for(player.actor_id)
+	var skill_name := DownedKeepRow.name_for(owned, skill_id)
+	for skill: Dictionary in owned:
 		if String(skill.get("id", "")) == skill_id:
-			return (
-				"%s %d" % [String(skill.get("name", skill_id)), roundi(float(skill["proficiency"]))]
-			)
+			return "%s %d" % [skill_name, roundi(float(skill["proficiency"]))]
 	return skill_id
 
 

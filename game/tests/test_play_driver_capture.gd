@@ -224,6 +224,80 @@ func test_the_downed_source_hook_targets_a_held_skill() -> void:
 	SkillLedger.clear()
 
 
+## RFC 0011 (proposed) B1b: a skill target also names that skill on the keep row,
+## through the panel's own key; nothing the driver sends ever buys, and the
+## default scar target sends nothing new.
+func test_the_driver_sends_the_keep_key_only_for_a_skill_target_and_never_the_buy_key() -> void:
+	assert_int(PLAY_DRIVER_SCRIPT.downed_keep_key_for(ContractLinkChecks.PAID_WITH_SKILL)).is_equal(
+		DownedPanel.KEEP_KEY
+	)
+	var kinds := [ContractLinkChecks.PAID_WITH_DEFAULT, ContractLinkChecks.PAID_WITH_SCAR, "", "?"]
+	for kind: String in kinds:
+		assert_int(PLAY_DRIVER_SCRIPT.downed_keep_key_for(kind)).is_equal(KEY_NONE)
+	for kind: String in kinds + [ContractLinkChecks.PAID_WITH_SKILL]:
+		assert_int(PLAY_DRIVER_SCRIPT.downed_keep_key_for(kind)).is_not_equal(DownedPanel.BUY_KEY)
+	var default_target := str(PLAY_DRIVER_SCRIPT._DOWNED_SOURCE_SCHEDULE[9])
+	assert_int(PLAY_DRIVER_SCRIPT.downed_keep_key_for(default_target)).is_equal(KEY_NONE)
+
+
+## A held-2 body offered a buy: the scripted keep key names exactly the skill
+## the row was parked on, and the let go it sends keeps that one and buys none.
+func test_the_scripted_keep_key_names_exactly_the_skill_it_targets_and_never_buys() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	for skill_id: String in ["skill:tide", "skill:ember", "skill:gale", "skill:moss"]:
+		var skill := TestSupport.make_skill({"id": skill_id, "proficiency": 30.0})
+		assert_bool(SkillLedger.apply_grant(player.actor_id, skill)).is_true()
+	RunSlots.store(
+		arena.run_state.body_slots,
+		player.actor_id,
+		{RunSlots.HELD_KEY: 2, RunSlots.UNLOCKED_KEY: true, RunSlots.NEXT_PRICE_KEY: 10.0}
+	)
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
+	var panel := player.screens.downed_panel()
+	panel._process(0.0)
+	assert_bool(panel.keep_entries().has(DownedKeepRow.buy_entry())).is_true()
+	var tide := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:tide")
+	panel.source_button_for(tide).pressed.emit()
+
+	var keep_key := PLAY_DRIVER_SCRIPT.downed_keep_key_for(ContractLinkChecks.PAID_WITH_SKILL)
+	panel._unhandled_input(PLAY_DRIVER_SCRIPT._key_event(keep_key, true))
+	panel._unhandled_input(PLAY_DRIVER_SCRIPT._key_event(keep_key, false))
+
+	assert_array(panel._keep.named()).is_equal(PackedStringArray(["skill:tide"]))
+	assert_bool(panel._keep.buy).is_false()
+	panel._unhandled_input(PLAY_DRIVER_SCRIPT.downed_panel_event_for(DownedResolver.LET_GO, true))
+	assert_array(player._pending_death_kept_skill_ids).is_equal(PackedStringArray(["skill:tide"]))
+	assert_bool(player._pending_death_bought_slot).is_false()
+
+
+## The unchanged path, driver side (R4's grep, superseded): one slot and no buy
+## on offer hide the row, so the let_go schedule's keep key is a no-op and the
+## payer row still names what is kept.
+func test_the_scripted_keep_key_is_a_no_op_with_one_slot_and_the_payer_row_names_it() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	arena.actors.add_child(player, true)
+	var skill := TestSupport.make_skill({"id": "skill:tide", "proficiency": 30.0})
+	assert_bool(SkillLedger.apply_grant(player.actor_id, skill)).is_true()
+	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING)
+	var panel := player.screens.downed_panel()
+	panel._process(0.0)
+	var tide := DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:tide")
+	panel.source_button_for(tide).pressed.emit()
+
+	var keep_key := PLAY_DRIVER_SCRIPT.downed_keep_key_for(ContractLinkChecks.PAID_WITH_SKILL)
+	panel._unhandled_input(PLAY_DRIVER_SCRIPT._key_event(keep_key, true))
+
+	assert_array(panel.keep_entries()).is_empty()
+	assert_array(panel._keep.named()).is_empty()
+	panel._unhandled_input(PLAY_DRIVER_SCRIPT.downed_panel_event_for(DownedResolver.LET_GO, true))
+	assert_array(player._pending_death_kept_skill_ids).is_equal(PackedStringArray(["skill:tide"]))
+
+
 ## The default schedule ships one entry, a scar targeted before AGGRESS's own
 ## press, so an ordinary capture actually exercises a non-default payer rather
 ## than scheduling a permanent no-op.

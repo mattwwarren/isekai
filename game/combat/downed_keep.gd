@@ -46,6 +46,28 @@ static func accepts(
 	)
 
 
+## Whether any keep could buy one more slot (RFC 0011 (proposed) B1b): buying
+## must mean something (`RunSlots.price_shown`), the body must own more skills
+## than it holds, and the best case — every skill but the `held + 1` least
+## proficient left unnamed — must cover `next_price`. A surface offers the buy
+## only when this holds: asked of an empty selection instead, it would offer
+## buys no selection can satisfy. True exactly when some `held + 1` names make
+## `accepts(..., true)` true.
+static func buy_possible(owned: Array, held: int, unlocked: bool, next_price: float) -> bool:
+	if not RunSlots.price_shown({RunSlots.UNLOCKED_KEY: unlocked, RunSlots.HELD_KEY: held}):
+		return false
+	if owned.size() <= held:
+		return false
+	var proficiencies: Array[float] = []
+	for entry: Dictionary in owned:
+		proficiencies.append(maxf(0.0, float(entry.get("proficiency", 0.0))))
+	proficiencies.sort()
+	var best := 0.0
+	for index: int in range(held + 1, proficiencies.size()):
+		best += proficiencies[index]
+	return best >= next_price
+
+
 ## What a buy is paid from: the proficiency of every skill in `owned` that
 ## `named` leaves out. A negative or missing proficiency counts as nothing.
 static func unnamed_proficiency(named: PackedStringArray, owned: Array) -> float:
@@ -57,8 +79,9 @@ static func unnamed_proficiency(named: PackedStringArray, owned: Array) -> float
 	return total
 
 
-## The list a surface sends for the option it asks with: a let go names the
-## skill parked on the payer row, and every other option names nothing.
+## The list a surface sends for the option it asks with while its keep row is
+## hidden (`DownedKeepRow.list_for`): a let go names the skill parked on the
+## payer row, and every other option names nothing.
 static func named_by_payer(option: String, skill_id: String) -> PackedStringArray:
 	if option != DownedResolver.LET_GO or skill_id.is_empty():
 		return PackedStringArray()
