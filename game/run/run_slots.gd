@@ -53,6 +53,13 @@ static func has_entry(by_actor: Dictionary, actor_id: String) -> bool:
 	return by_actor.get(actor_id) is Dictionary
 
 
+## `actor_id`'s entry for a surface to read (RFC 0011 (proposed) B1b): empty when
+## absent (one held, locked), else a copy, so a surface can never write the
+## stored entry.
+static func entry_for(by_actor: Dictionary, actor_id: String) -> Dictionary:
+	return _entry(by_actor, actor_id).duplicate()
+
+
 static func held_for(by_actor: Dictionary, actor_id: String) -> int:
 	return int(_entry(by_actor, actor_id).get(HELD_KEY, DEFAULT_HELD))
 
