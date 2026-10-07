@@ -31,7 +31,6 @@ from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, RunRecord
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta
@@ -58,6 +57,7 @@ from isekai_oracle.tests.integration.conftest import (
     _taught_jobs,
     body_row_is_locked,
     body_rows,
+    committed_claim,
     floor_with_bravest,
     run_row,
     seed_run,
@@ -766,17 +766,6 @@ def _bested_key(actor: str, ordinal: int) -> str:
     return teaching_service._bravest_bested_key(settings.world_id, actor, BRAVEST_EVENT_ID, ordinal)
 
 
-async def _claimed(session_maker: async_sessionmaker[AsyncSession], key: str) -> bool:
-    """Whether ``key`` is in the ledger as committed, asked from a session of its own."""
-    async with session_maker() as observer:
-        count = (
-            await observer.execute(
-                select(func.count()).select_from(IngestedEvent).where(col(IngestedEvent.event_id) == key)
-            )
-        ).scalar_one()
-    return int(count) == 1
-
-
 async def _bested(session_maker: async_sessionmaker[AsyncSession], actor: str) -> list[bool]:
     """Whether each of ``actor``'s bodies, in ordinal order, has bested the bravest, as committed."""
     return [row.bested_bravest_at is not None for row in await body_rows(session_maker, actor)]
@@ -851,7 +840,7 @@ class TestBravestTeachingMarksTheBody:
 
         await link_service.ingest_events(session, [first])
         assert await _bested(session_maker, actor) == [True]
-        assert await _claimed(session_maker, _bested_key(actor, 0)) is True
+        assert await committed_claim(session_maker, _bested_key(actor, 0)) is True
 
         await body_service.end_current_body(session, actor)
         await session.commit()
@@ -859,7 +848,7 @@ class TestBravestTeachingMarksTheBody:
         await link_service.ingest_events(session, [first.model_copy(update={"id": f"{first.id}-body-one-again"})])
 
         assert await _bested(session_maker, actor) == [True, True]
-        assert await _claimed(session_maker, _bested_key(actor, 1)) is True
+        assert await committed_claim(session_maker, _bested_key(actor, 1)) is True
         assert await _committed_jobs(session_maker, actor) == 2
 
     @pytest.mark.asyncio
@@ -880,7 +869,7 @@ class TestBravestTeachingMarksTheBody:
             if actor == second_player:
                 seen_by_the_second.append(
                     (
-                        await _claimed(session_maker, _bested_key(first_player, 0)),
+                        await committed_claim(session_maker, _bested_key(first_player, 0)),
                         await _bested(session_maker, first_player),
                         await _committed_jobs(session_maker, first_player),
                     )
@@ -899,7 +888,7 @@ class TestBravestTeachingMarksTheBody:
 
         assert seen_by_the_second == [(True, [True], 1)]
         for player in (first_player, second_player):
-            assert await _claimed(session_maker, _bested_key(player, 0)) is True
+            assert await committed_claim(session_maker, _bested_key(player, 0)) is True
             assert await _bested(session_maker, player) == [True]
             assert await _committed_jobs(session_maker, player) == 1
 
@@ -949,7 +938,7 @@ class TestBravestTeachingMarksTheBody:
         with pytest.raises(RuntimeError, match="the job could not be queued"):
             await link_service.ingest_events(session, [_bravest_break(actor, SocialBreakState.YIELD)])
 
-        assert await _claimed(session_maker, _bested_key(actor, 0)) is False
+        assert await committed_claim(session_maker, _bested_key(actor, 0)) is False
         assert await _bested(session_maker, actor) == [False]
         assert await body_row_is_locked(session_maker, actor) is True
         await session.rollback()

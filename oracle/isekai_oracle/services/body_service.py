@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import sqlalchemy as sa
 from sqlalchemy import select, update
@@ -75,6 +75,7 @@ class BodyEnded:
     ended_ordinal: int
     slots_lost: int
     next_ordinal: int
+    bested_bravest: bool = field(compare=False, default=False)
 
 
 _NO_BODY = BodyState(ordinal=FIRST_ORDINAL, slots=DEFAULT_SLOTS, bested_bravest=False)
@@ -193,8 +194,8 @@ async def mark_bested_bravest(session: AsyncSession, actor: str, ordinal: int) -
     return result.first() is not None
 
 
-async def _close_open_body(session: AsyncSession, actor: str) -> tuple[int, int] | None:
-    """Close ``actor``'s open body by compare-and-set; its ``(ordinal, slots)``, or ``None`` if none was open.
+async def _close_open_body(session: AsyncSession, actor: str) -> tuple[int, int, bool] | None:
+    """Close ``actor``'s open body by compare-and-set; its state, or ``None`` if none was open.
 
     Under READ COMMITTED a statement that waited on another ender's row lock
     re-checks ``ended_at IS NULL`` against the winner's row version, skips it,
@@ -205,14 +206,14 @@ async def _close_open_body(session: AsyncSession, actor: str) -> tuple[int, int]
         update(Body)
         .where(col(Body.actor) == actor, col(Body.ended_at).is_(None))
         .values(ended_at=sa.func.now())
-        .returning(col(Body.ordinal), col(Body.slots))
+        .returning(col(Body.ordinal), col(Body.slots), col(Body.bested_bravest_at))
         .execution_options(synchronize_session=False)
     )
     row = result.first()
     if row is None:
         return None
-    ordinal, slots = row
-    return int(ordinal), int(slots)
+    ordinal, slots, bested_bravest_at = row
+    return int(ordinal), int(slots), bested_bravest_at is not None
 
 
 async def end_current_body(session: AsyncSession, actor: str) -> BodyEnded:
@@ -233,10 +234,15 @@ async def end_current_body(session: AsyncSession, actor: str) -> BodyEnded:
     for attempt in range(1, END_BODY_MAX_ATTEMPTS + 1):
         closed = await _close_open_body(session, actor)
         if closed is not None:
-            ended_ordinal, slots = closed
+            ended_ordinal, slots, bested_bravest = closed
             next_ordinal = ended_ordinal + 1
             await session.execute(pg_insert(Body).values(actor=actor, ordinal=next_ordinal, slots=DEFAULT_SLOTS))
-            return BodyEnded(ended_ordinal=ended_ordinal, slots_lost=slots, next_ordinal=next_ordinal)
+            return BodyEnded(
+                ended_ordinal=ended_ordinal,
+                slots_lost=slots,
+                next_ordinal=next_ordinal,
+                bested_bravest=bested_bravest,
+            )
         if attempt < END_BODY_MAX_ATTEMPTS:
             LOGGER.info(
                 "body_end_retry",

@@ -458,11 +458,16 @@ class TestDeathFrame:
 
     @staticmethod
     def _death_frame(seq: int, actor: str, floor: int = 2, t_ms: int = 9000, **optional: JsonValue) -> dict[str, Any]:
-        # The optional fields -- kept_skills, bought_slot, epoch -- are passed
-        # by name and land only when given, so an absent one is omitted rather
-        # than null: DeathPayload refuses an explicit null for each, since
-        # absence is what "kept nothing" and "a game from before #335" mean.
-        payload: dict[str, Any] = {"actor": actor, "floor": floor, "killer": "player:1", "t_ms": t_ms, **optional}
+        # A player death must explicitly declare its keep decision; the helper's
+        # default is the producer's explicit keep-nothing marker.
+        payload: dict[str, Any] = {
+            "actor": actor,
+            "floor": floor,
+            "killer": "player:1",
+            "t_ms": t_ms,
+            "kept_skills": [],
+            **optional,
+        }
         return {"type": "death", "seq": seq, "payload": payload}
 
     @staticmethod
@@ -506,7 +511,7 @@ class TestDeathFrame:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(link_message_fixture("valid", "38_death_keeps_nothing.json"))
+            await socket.send(self._death_frame(1, "player:1", floor=3, t_ms=9000, kept_skills=[]))
             assert (await socket.receive_json())["type"] == "ack"
 
         assert await self._skill_ids(session, "player:1") == []
@@ -738,7 +743,7 @@ class TestDeathFrame:
         async with open_link() as socket:
             assert await socket.accepted()
             with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
-                await socket.send(link_message_fixture("valid", "38_death_keeps_nothing.json"))
+                await socket.send(self._death_frame(1, "player:1", floor=3, t_ms=9000, kept_skills=[]))
                 assert (await socket.receive_json())["type"] == "ack"
 
         records = [record for record in caplog.records if record.message == "link_death_reported"]
@@ -850,16 +855,16 @@ class TestDeathFrame:
         session_maker: async_sessionmaker[AsyncSession],
         actor: str,
     ) -> None:
-        """RFC 0011 (proposed) A1: ``kept_skills`` absent is a keep-nothing death; the identical resend is a replay."""
+        """RFC 0011 (proposed) A1: an explicit empty ``kept_skills`` is keep-nothing; the resend is a replay."""
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._death_frame(1, actor, epoch="epoch-body"))
+            await socket.send(self._death_frame(1, actor, epoch="epoch-body", kept_skills=[]))
             assert (await socket.receive_json())["type"] == "ack"
         ended = [(row.ordinal, row.ended_at is None) for row in await body_rows(session_maker, actor)]
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._death_frame(1, actor, epoch="epoch-body"))
+            await socket.send(self._death_frame(1, actor, epoch="epoch-body", kept_skills=[]))
             assert (await socket.receive_json())["type"] == "ack"
 
         assert ended == [(0, False), (1, True)]

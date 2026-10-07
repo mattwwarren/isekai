@@ -26,10 +26,9 @@ from datetime import datetime
 from types import ModuleType
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-from sqlmodel import col
 
 from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
@@ -64,6 +63,7 @@ from isekai_oracle.tests.integration.conftest import (
     _vital,
     body_row_is_locked,
     body_rows,
+    committed_claim,
     death,
     floor_with_bravest,
     run_ended_payload,
@@ -148,17 +148,6 @@ def _talked_down(actor: str) -> Event:
 
 def _key(actor: str, ordinal: int) -> str:
     return teaching_service._bravest_bested_key(WORLD, actor, BRAVEST_EVENT_ID, ordinal)
-
-
-async def _claimed(session_maker: async_sessionmaker[AsyncSession], key: str) -> bool:
-    """Whether ``key`` is in the ledger as committed, asked from a session of its own."""
-    async with session_maker() as observer:
-        count = (
-            await observer.execute(
-                select(func.count()).select_from(IngestedEvent).where(col(IngestedEvent.event_id) == key)
-            )
-        ).scalar_one()
-    return int(count) == 1
 
 
 async def _jobs(session_maker: async_sessionmaker[AsyncSession], actor: str) -> int:
@@ -359,7 +348,7 @@ class TestEndCurrentBody:
         real_close = body_service._close_open_body
         misses = 0
 
-        async def miss_twice(own: AsyncSession, owner: str) -> tuple[int, int] | None:
+        async def miss_twice(own: AsyncSession, owner: str) -> tuple[int, int, bool] | None:
             nonlocal misses
             if misses < 2:
                 misses += 1
@@ -432,7 +421,7 @@ class TestEndCurrentBody:
             await skill_service.apply_player_death(session, death(actor), replay_key=replay_key)
         await session.rollback()
 
-        assert await _claimed(session_maker, replay_key) is False
+        assert await committed_claim(session_maker, replay_key) is False
         async with session_maker() as observer:
             assert [skill.id for skill in await skill_service.skills_for(observer, actor)] == [held_id]
             for kind in VitalKind:
@@ -520,7 +509,7 @@ class TestClaimAndMarkCommitTogether:
         async def probe_then_enqueue(own: AsyncSession, teaching: Teaching) -> object:
             seen_on_entry.append(
                 (
-                    await _claimed(session_maker, _key(killer, 0)),
+                    await committed_claim(session_maker, _key(killer, 0)),
                     await _bested(session_maker, killer),
                     await _jobs(session_maker, killer),
                     await body_row_is_locked(session_maker, killer),
@@ -534,7 +523,7 @@ class TestClaimAndMarkCommitTogether:
 
         assert job_id is not None
         assert seen_on_entry == [(False, [None], 0, True)]
-        assert await _claimed(session_maker, _key(killer, 0)) is True
+        assert await committed_claim(session_maker, _key(killer, 0)) is True
         [bested_at] = await _bested(session_maker, killer)
         assert bested_at is not None
         assert await _jobs(session_maker, killer) == 1
@@ -560,7 +549,7 @@ class TestClaimAndMarkCommitTogether:
         with pytest.raises(RuntimeError):
             await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, _bravest_death(killer))
 
-        assert await _claimed(session_maker, _key(killer, 0)) is False
+        assert await committed_claim(session_maker, _key(killer, 0)) is False
         assert await _bested(session_maker, killer) == [None]
         assert await body_row_is_locked(session_maker, killer) is True
         await session.rollback()
@@ -597,7 +586,7 @@ class TestClaimAndMarkCommitTogether:
 
         assert await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, _bravest_death(killer)) is None
 
-        assert await _claimed(session_maker, _key(killer, 0)) is True
+        assert await committed_claim(session_maker, _key(killer, 0)) is True
         [bested_at] = await _bested(session_maker, killer)
         assert bested_at is not None
         assert await _jobs(session_maker, killer) == 0
@@ -641,7 +630,7 @@ class TestACommitPersistsWhatTheCallerLeftPending:
 
         await body_service.current_body(session, actor_factory())
 
-        assert await _claimed(session_maker, pending) is True
+        assert await committed_claim(session_maker, pending) is True
 
 
 class TestTheClaimIsOncePerBody:
@@ -668,8 +657,8 @@ class TestTheClaimIsOncePerBody:
         )
 
         assert await _jobs(session_maker, killer) == 1
-        assert await _claimed(session_maker, _key(killer, 0)) is True
-        assert await _claimed(session_maker, _key(killer, 1)) is True
+        assert await committed_claim(session_maker, _key(killer, 0)) is True
+        assert await committed_claim(session_maker, _key(killer, 1)) is True
 
 
 class TestTheBestedMark:
@@ -686,7 +675,7 @@ class TestTheBestedMark:
         zero, one = await _bested(session_maker, killer)
         assert zero is None
         assert one is not None
-        assert await _claimed(session_maker, _key(killer, 1)) is True
+        assert await committed_claim(session_maker, _key(killer, 1)) is True
 
     async def test_besting_it_again_never_rewrites_the_mark(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
@@ -840,10 +829,10 @@ class TestPeek:
         await credit_service._claim_events(session, {pending})
 
         await body_service.peek_body(session, actor_factory())
-        assert await _claimed(session_maker, pending) is False
+        assert await committed_claim(session_maker, pending) is False
 
         await body_service.current_body(session, actor_factory())
-        assert await _claimed(session_maker, pending) is True
+        assert await committed_claim(session_maker, pending) is True
 
 
 class TestTheLegacyHeal:
@@ -898,7 +887,7 @@ class TestTheStaleOrdinalRace:
 
         assert ended == [BodyEnded(ended_ordinal=0, slots_lost=1, next_ordinal=1)]
         assert await _bested(session_maker, killer) == [None, None]
-        assert await _claimed(session_maker, _key(killer, 0)) is True
+        assert await committed_claim(session_maker, _key(killer, 0)) is True
 
 
 class TestWhatLeavesTheBodyAlone:

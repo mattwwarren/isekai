@@ -32,6 +32,7 @@ from isekai_oracle.models.actor_event_window import ActorEventWindow
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.body import Body
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
@@ -674,6 +675,17 @@ async def body_rows(session_maker: async_sessionmaker[AsyncSession], actor: str)
     async with session_maker() as fresh:
         result = await fresh.execute(select(Body).where(col(Body.actor) == actor).order_by(col(Body.ordinal)))
         return list(result.scalars().all())
+
+
+async def committed_claim(session_maker: async_sessionmaker[AsyncSession], key: str) -> bool:
+    """Whether ``key`` is in the committed ledger, read through a fresh session."""
+    async with session_maker() as observer:
+        count = (
+            await observer.execute(
+                select(func.count()).select_from(IngestedEvent).where(col(IngestedEvent.event_id) == key)
+            )
+        ).scalar_one()
+    return int(count) == 1
 
 
 @dataclass(frozen=True, slots=True)

@@ -36,6 +36,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,6 +59,7 @@ from isekai_oracle.domain.skill_progress import (
 )
 from isekai_oracle.domain.vitals import vitals_decay_amount
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.services import body_service, credit_service, stream_service
@@ -358,7 +360,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     # needs no ledger row of its own. The player's own id space, not
     # persona_id_from_actor -- an anonymous NPC has no persona either, and
     # "no persona" is not "player".
-    if not death.actor.startswith(social.PLAYER_ACTOR_PREFIX):
+    if not _death_should_be_applied(death):
         return
 
     claimed = await credit_service._claim_events(session, {replay_key})
@@ -373,6 +375,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     vitals_taken = await credit_service.decay_vitals_by(
         session, death.actor, vitals_decay_amount(decay_debt(death.floor))
     )
+
     rows = await _lock_skills(session, {death.actor})
     kept_id = death.kept_skills[0] if death.kept_skills else None
     kept_row = None
@@ -386,6 +389,8 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
         dropped_rows.append({"skill_id": row.id, "proficiency": row.proficiency})
         await session.delete(row)
     ended = await _end_body_if_kept_nothing(session, death)
+    if ended is not None:
+        _record_body_transition(session, death, ended, replay_key=replay_key)
     await session.commit()
 
     # After the commit, so nothing is drawn that a rollback could still take
@@ -413,16 +418,29 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
             "actor": death.actor,
             KEPT_SKILLS_FIELD: [kept_row.id] if kept_row is not None else [],
             "dropped": len(dropped_rows),
-            # No audit table for this delete -- none of the sibling proficiency
-            # mutations has one (same ruling as #318) -- so this line is the
-            # only recoverable record of what a permanent delete took
-            # (codex review #319 round 2).
             "dropped_skills": dropped_rows,
             # Every VitalKind decay_vitals_by reports on, not a fixed subset,
             # so a future VitalKind member needs no edit here.
             **{f"{kind.value}_decay_amount": amount for kind, amount in vitals_taken.items()},
         },
     )
+
+
+def _death_should_be_applied(death: DeathPayload) -> bool:
+    """Only player deaths with an explicit keep decision reach body mutation."""
+    if not death.actor.startswith(social.PLAYER_ACTOR_PREFIX):
+        return False
+    if KEPT_SKILLS_FIELD in death.model_fields_set:
+        return True
+    LOGGER.info(
+        "player_death_keep_decision_missing",
+        extra={
+            **get_logging_context(),
+            "actor_ref": body_service.actor_ref(death.actor),
+            "floor": death.floor,
+        },
+    )
+    return False
 
 
 async def _end_body_if_kept_nothing(session: AsyncSession, death: DeathPayload) -> BodyEnded | None:
@@ -437,6 +455,34 @@ async def _end_body_if_kept_nothing(session: AsyncSession, death: DeathPayload) 
     if death.kept_skills:
         return None
     return await body_service.end_current_body(session, death.actor)
+
+
+def _record_body_transition(session: AsyncSession, death: DeathPayload, ended: BodyEnded, *, replay_key: str) -> None:
+    """Append the keep-nothing transition audit in the death transaction."""
+    timestamp = datetime.now(UTC)
+    session.add(
+        ActivityLog(
+            action=ActivityAction.UPDATE,
+            resource_type="body_transition",
+            details={
+                "actor": death.actor,
+                "body_ordinal": ended.ended_ordinal,
+                "before": {
+                    "ordinal": ended.ended_ordinal,
+                    "slots": ended.slots_lost,
+                    "bested_bravest": ended.bested_bravest,
+                },
+                "after": {
+                    "ordinal": ended.next_ordinal,
+                    "slots": body_service.DEFAULT_SLOTS,
+                    "bested_bravest": False,
+                },
+                "source_frame_identity": replay_key,
+                "timestamp": timestamp.isoformat(),
+                "reason": KEPT_NOTHING_DOOR,
+            },
+        )
+    )
 
 
 def _log_body_ended(death: DeathPayload, ended: BodyEnded, *, skills_dropped: int) -> None:
