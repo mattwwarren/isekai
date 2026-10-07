@@ -212,7 +212,11 @@ async def _claim_bested(session: AsyncSession, world: str, actor: str, event_id:
             actor,
             state.ordinal,
             claim_source={"world": world, "event_id": event_id},
-            reason="won_claim" if won else "legacy_heal",
+            reason=(
+                body_service.BODY_BRAVEST_UNLOCK_REASON_WON_CLAIM
+                if won
+                else body_service.BODY_BRAVEST_UNLOCK_REASON_LEGACY_HEAL
+            ),
         )
         if marked and not won:
             await session.commit()

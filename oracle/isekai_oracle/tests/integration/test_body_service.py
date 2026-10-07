@@ -682,7 +682,7 @@ class TestTheBestedMark:
                 (
                     await observer.execute(
                         select(ActivityLog)
-                        .where(ActivityLog.resource_type == "body_bravest_unlock")
+                        .where(ActivityLog.resource_type == body_service.BODY_BRAVEST_UNLOCK_RESOURCE_TYPE)
                         .order_by(ActivityLog.created_at)
                     )
                 )
@@ -690,7 +690,10 @@ class TestTheBestedMark:
                 .all()
             )
 
-        assert [entry.details["reason"] for entry in entries] == ["won_claim", "legacy_heal"]
+        assert [entry.details["reason"] for entry in entries] == [
+            body_service.BODY_BRAVEST_UNLOCK_REASON_WON_CLAIM,
+            body_service.BODY_BRAVEST_UNLOCK_REASON_LEGACY_HEAL,
+        ]
         assert [entry.details["body_ordinal"] for entry in entries] == [0, 0]
         assert all(entry.details["before"] == {"bested_bravest": False} for entry in entries)
         assert all(entry.details["after"] == {"bested_bravest": True} for entry in entries)

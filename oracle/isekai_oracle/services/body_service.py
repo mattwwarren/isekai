@@ -60,6 +60,18 @@ settlement rolls back with it (fail-closed); the resent frame retries.
 ACTOR_REF_LENGTH = 12
 """Hex characters of ``actor_ref``, the length ``invention/client.py``'s ``prompt_key`` keeps."""
 
+BODY_BRAVEST_UNLOCK_RESOURCE_TYPE = "body_bravest_unlock"
+"""The activity-log resource type for a body's bravest unlock."""
+
+BODY_BRAVEST_UNLOCK_REASON_DEFAULT = "bested_bravest_claim"
+"""Fallback audit reason for a body's bravest unlock."""
+
+BODY_BRAVEST_UNLOCK_REASON_WON_CLAIM = "won_claim"
+"""Audit reason for a newly won bravest claim."""
+
+BODY_BRAVEST_UNLOCK_REASON_LEGACY_HEAL = "legacy_heal"
+"""Audit reason for healing a pre-body-era bravest claim."""
+
 
 @dataclass(frozen=True)
 class BodyState:
@@ -171,7 +183,7 @@ async def mark_bested_bravest(
     ordinal: int,
     *,
     claim_source: dict[str, str] | None = None,
-    reason: str = "bested_bravest_claim",
+    reason: str = BODY_BRAVEST_UNLOCK_REASON_DEFAULT,
 ) -> bool:
     """Stamp ``bested_bravest_at`` on ``actor``'s open body ``ordinal``, if unset; whether a row changed.
 
@@ -206,7 +218,7 @@ async def mark_bested_bravest(
     session.add(
         ActivityLog(
             action=ActivityAction.UPDATE,
-            resource_type="body_bravest_unlock",
+            resource_type=BODY_BRAVEST_UNLOCK_RESOURCE_TYPE,
             details={
                 "actor_ref": actor_ref(actor),
                 "body_ordinal": ordinal,
