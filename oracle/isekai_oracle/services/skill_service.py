@@ -390,7 +390,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
         await session.delete(row)
     ended = await _end_body_if_kept_nothing(session, death)
     if ended is not None:
-        _record_body_transition(session, death, ended, replay_key=replay_key)
+        _record_body_transition(session, death, ended)
     await session.commit()
 
     # After the commit, so nothing is drawn that a rollback could still take
@@ -427,20 +427,8 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
 
 
 def _death_should_be_applied(death: DeathPayload) -> bool:
-    """Only player deaths with an explicit keep decision reach body mutation."""
-    if not death.actor.startswith(social.PLAYER_ACTOR_PREFIX):
-        return False
-    if KEPT_SKILLS_FIELD in death.model_fields_set:
-        return True
-    LOGGER.info(
-        "player_death_keep_decision_missing",
-        extra={
-            **get_logging_context(),
-            "actor_ref": body_service.actor_ref(death.actor),
-            "floor": death.floor,
-        },
-    )
-    return False
+    """Only player deaths reach body mutation; omitted keeps normalize to empty."""
+    return death.actor.startswith(social.PLAYER_ACTOR_PREFIX)
 
 
 async def _end_body_if_kept_nothing(session: AsyncSession, death: DeathPayload) -> BodyEnded | None:
@@ -457,7 +445,7 @@ async def _end_body_if_kept_nothing(session: AsyncSession, death: DeathPayload) 
     return await body_service.end_current_body(session, death.actor)
 
 
-def _record_body_transition(session: AsyncSession, death: DeathPayload, ended: BodyEnded, *, replay_key: str) -> None:
+def _record_body_transition(session: AsyncSession, death: DeathPayload, ended: BodyEnded) -> None:
     """Append the keep-nothing transition audit in the death transaction."""
     timestamp = datetime.now(UTC)
     session.add(
@@ -465,7 +453,7 @@ def _record_body_transition(session: AsyncSession, death: DeathPayload, ended: B
             action=ActivityAction.UPDATE,
             resource_type="body_transition",
             details={
-                "actor": death.actor,
+                "actor_ref": body_service.actor_ref(death.actor),
                 "body_ordinal": ended.ended_ordinal,
                 "before": {
                     "ordinal": ended.ended_ordinal,
@@ -477,7 +465,6 @@ def _record_body_transition(session: AsyncSession, death: DeathPayload, ended: B
                     "slots": body_service.DEFAULT_SLOTS,
                     "bested_bravest": False,
                 },
-                "source_frame_identity": replay_key,
                 "timestamp": timestamp.isoformat(),
                 "reason": KEPT_NOTHING_DOOR,
             },
