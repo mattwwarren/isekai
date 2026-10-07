@@ -100,10 +100,10 @@ class GenerationOptions:
 
     persona_source: PersonaSource | None = None
     rotation: int | None = None
-    remembered_rumors: RememberedRumorMode = RememberedRumorMode.DISABLED
+    remembered_rumors: RememberedRumorMode = RememberedRumorMode.ENABLED
 
 
-_DEFAULT_OPTIONS = GenerationOptions()
+_DEFAULT_OPTIONS = GenerationOptions(remembered_rumors=RememberedRumorMode.ENABLED)
 
 
 def _remembered_rumor_mode(world: str, requested: RememberedRumorMode) -> RememberedRumorMode:
@@ -812,7 +812,13 @@ async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> Non
         if await _read_record(session, world, next_floor, rotation) is not None:
             return
         stage = "generate"
-        await generate_floor(session, world, next_floor, seed_for_world(world), GenerationOptions(rotation=rotation))
+        await generate_floor(
+            session,
+            world,
+            next_floor,
+            seed_for_world(world),
+            GenerationOptions(rotation=rotation, remembered_rumors=RememberedRumorMode.ENABLED),
+        )
     except Exception:
         # Rolled back before logging: swallowing the exception without also
         # clearing the failed transaction would hand the caller a session that
