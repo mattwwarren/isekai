@@ -8,9 +8,14 @@ is the one floor read that turns a teacher's id into the voice doing the teachin
 
 Two teachers share the path. A persona teaches from its own crossed motifs and
 its own text. Floor five's bravest (D-BRAVEST) teaches from the motif its floor
-document names, once per player: talked down, it teaches in its own name; killed,
+document names, once per body: talked down, it teaches in its own name; killed,
 the Chorus teaches in its stead -- D-CHORUS's one exception, recorded in
 ARCHITECTURE.md on 2026-09-28 and carried by D-BRAVEST.
+
+The body (RFC 0011 (proposed) A1, ``body_service``) is what "once" is counted
+against: the claim is keyed on the body's ordinal, a won claim marks the body's
+``bested_bravest_at``, and the claim, the mark and the job commit together in
+``enqueue_taught``'s own transaction.
 """
 
 from __future__ import annotations
@@ -33,7 +38,7 @@ from isekai_oracle.floors import curves, personas
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import Teaching
-from isekai_oracle.services import credit_service
+from isekai_oracle.services import body_service, credit_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -57,7 +62,7 @@ async def maybe_enqueue_teaching(session: AsyncSession, event: Event) -> UUID | 
     knows the teacher that broke, or nobody involved has crossed a motif this
     skill could honestly come out of. Only the last one is logged here -- and it
     is logged by ``enqueue_taught``, which is where the decision is actually
-    made. A bravest adds a fourth: it already taught this player once.
+    made. A bravest adds a fourth: it already taught this player's current body once.
     """
     break_state = social.detect_taught_break(event)
     if break_state is None:
@@ -130,8 +135,12 @@ async def maybe_enqueue_chorus_reward(session: AsyncSession, world: str, death: 
             motif_id=bravest.motif_id,
         ),
     )
-    if job_id is not None:
-        _log_enqueued(job_id, actor=death.killer, teacher=teacher, break_state=DEATH_BREAK_STATE)
+    if job_id is None:
+        # enqueue_taught commits only when it enqueues; the won claim and its
+        # body mark (rank 9) must not stay pending past this call.
+        await session.commit()
+        return None
+    _log_enqueued(job_id, actor=death.killer, teacher=teacher, break_state=DEATH_BREAK_STATE)
     return job_id
 
 
@@ -158,8 +167,13 @@ async def _enqueue_bravest_teaching(
             motif_id=bravest.motif_id,
         ),
     )
-    if job_id is not None:
-        _log_enqueued(job_id, actor=event.actor, teacher=event_id, break_state=break_state.value)
+    if job_id is None:
+        # As in maybe_enqueue_chorus_reward: on the ingest path credit_fires
+        # takes skills (rank 6) next on this same transaction, and a body lock
+        # (rank 9) carried into it would invert db/LOCK_ORDER.md.
+        await session.commit()
+        return None
+    _log_enqueued(job_id, actor=event.actor, teacher=event_id, break_state=break_state.value)
     return job_id
 
 
@@ -170,24 +184,75 @@ async def _bravest(session: AsyncSession, world: str, floor: int, event_id: str)
 
 
 async def _claim_bested(session: AsyncSession, world: str, actor: str, event_id: str) -> bool:
-    """Whether this is the first time ``actor`` bested this bravest -- claimed, so a second call says no.
+    """Whether this is the first time ``actor``'s current body bested this bravest -- claimed, so a second says no.
 
-    Permanent, and shared by both ways of besting it: a bravest talked down
-    and then killed by the same player rewards once, not twice.
+    Once per body (RFC 0011 (proposed) A1), and shared by both ways of besting
+    it: a bravest talked down and then killed by the same body rewards once,
+    not twice. A keep-nothing death opens a new body, whose key differs.
+
+    Order, and who commits what (operator option (c)): read the body
+    (``current_body`` may lazily insert ordinal 0 and commit that), claim the
+    ledger row, then -- unless the body already reads bested -- mark it
+    (``mark_bested_bravest``, rank 9). A WON claim's mark is left pending, so
+    the caller's ``enqueue_taught`` commits claim, mark and job in one
+    transaction and a failure before that commit loses neither the reward nor
+    the unlock; each caller commits itself if ``enqueue_taught`` returns
+    ``None``. A LOST claim that still marked the body -- this body's own key
+    was already in the ledger, a claim written before bodies existed -- is
+    committed here, because no job follows to commit it. A lost claim on a
+    body already marked issues no statement at all.
     """
-    key = _bravest_bested_key(world, actor, event_id)
+    state = await body_service.current_body(session, actor)
+    key = _bravest_bested_key(world, actor, event_id, state.ordinal)
     claimed = await credit_service._claim_events(session, {key})
-    return claimed[key]
+    won = claimed[key]
+    if not state.bested_bravest:
+        marked = await body_service.mark_bested_bravest(session, actor, state.ordinal)
+        if marked and not won:
+            await session.commit()
+    return won
 
 
-def _bravest_bested_key(world: str, actor: str, event_id: str) -> str:
-    """A ledger key for one player besting one bravest, JSON-joined like ``api/link.py``'s ``_replay_key``.
+def _bravest_bested_key(world: str, actor: str, event_id: str, ordinal: int) -> str:
+    """A ledger key for one body besting one bravest, JSON-joined like ``api/link.py``'s ``_replay_key``.
 
     Actor and event ids both carry colons, so a colon-joined key could alias;
     a JSON list keeps each field its own element. ``world`` is in it because
-    floor event ids repeat across worlds and the ledger does not.
+    floor event ids repeat across worlds and the ledger does not. Body zero's
+    key is byte for byte the key every claim before bodies existed was written
+    under, so those claims still count for it; a later body appends its
+    ordinal, a five-element list no four-element key can equal.
     """
-    return json.dumps(["bravest_bested", world, actor, event_id])
+    if ordinal == body_service.FIRST_ORDINAL:
+        return json.dumps(["bravest_bested", world, actor, event_id])
+    return json.dumps(["bravest_bested", world, actor, event_id, ordinal])
+
+
+async def current_body_has_bested_bravest(session: AsyncSession, actor: str) -> bool:
+    """Whether ``actor``'s current body has bested floor five's bravest (the unlock RFC 0011 A2 reads).
+
+    Reads the open body's ``bested_bravest_at`` and nothing else: no floor
+    document, no ledger scan, no rotation, so the answer survives a wheel turn
+    and resets only when a keep-nothing death ends the body. Takes no row lock.
+
+    MAY COMMIT: a player with no body row gets ordinal 0 lazily, and that
+    insert commits at once, with anything else the session had pending. A2
+    (#546) calls it BEFORE the replay claim and the rank-2/rank-6 locks, never
+    mid-transaction; a caller that must not insert uses
+    ``peek_body_has_bested_bravest``. A2 must not assume the unlock is complete
+    for legacy actors: a claim written before bodies existed marks its body
+    only when the player meets the bravest again (``body_service.mark_bested_bravest``).
+    """
+    return (await body_service.current_body(session, actor)).bested_bravest
+
+
+async def peek_body_has_bested_bravest(session: AsyncSession, actor: str) -> bool:
+    """``current_body_has_bested_bravest`` without creating the body: never inserts, never commits, never locks.
+
+    A player with no row reads ``False``, which is what the lazy row would
+    hold. For any caller mid-transaction.
+    """
+    return (await body_service.peek_body(session, actor)).bested_bravest
 
 
 def _slug(name: str) -> str:
