@@ -427,20 +427,21 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
 
 
 def _death_should_be_applied(death: DeathPayload) -> bool:
-    """Only player deaths reach body mutation; omitted keeps normalize to empty."""
+    """Only player deaths reach body mutation."""
     return death.actor.startswith(social.PLAYER_ACTOR_PREFIX)
 
 
 async def _end_body_if_kept_nothing(session: AsyncSession, death: DeathPayload) -> BodyEnded | None:
-    """End the dying player's body when the frame kept nothing (RFC 0011 (proposed) A1), in this transaction.
+    """End the body only for an explicit empty keep decision, in this transaction.
 
-    Keyed on the frame's own ``kept_skills`` (R3), never on what the oracle
+    An omitted ``kept_skills`` field is not trusted as a destructive decision.
+    Keyed on the field's presence and value, never on what the oracle
     honoured: a frame naming a skill the player does not hold still chose to
     keep something, so its body stays. Every keep-nothing door -- a failed
     ratchet roll, a death that cannot pay, a let-go naming nothing -- arrives
-    as the same empty list. Taken after ``skills`` (rank 6): ``body`` is rank 9.
+    as the same explicit empty list. Taken after ``skills`` (rank 6): ``body`` is rank 9.
     """
-    if death.kept_skills:
+    if KEPT_SKILLS_FIELD not in death.model_fields_set or death.kept_skills:
         return None
     return await body_service.end_current_body(session, death.actor)
 

@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
-from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD
+from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD, DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
@@ -715,6 +715,21 @@ class TestPlayerDeathEndsTheBody:
         assert logged_number(ended, "skills_dropped") == 2
         assert "actor" not in ended.__dict__
         assert all("player:" not in str(value) for value in ended.__dict__.values())
+
+    @pytest.mark.asyncio
+    async def test_omitting_the_keep_decision_leaves_the_body_open(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        actor = "player:body-keep-omitted"
+        await seed_body(session, actor)
+        death_without_keep_decision = DeathPayload(actor=actor, floor=FLOOR, killer="player:1", t_ms=12_000)
+
+        await skill_service.apply_player_death(
+            session, death_without_keep_decision, replay_key="replay:body-keep-omitted:1"
+        )
+
+        [row] = await body_rows(session_maker, actor)
+        assert (row.ordinal, row.ended_at) == (0, None)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("door", ["ratchet_death_roll", "cant_pay_fallthrough", "let_go_naming_none"])
