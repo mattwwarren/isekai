@@ -702,7 +702,8 @@ func _submit_downed_action(action: String) -> void:
 	if player == null:
 		return
 	_set_turn_feedback(String(BUTTON_LABELS.get(action, action)).to_upper())
-	player.request_downed_action(action, _downed_source, _downed_skill_id)
+	var kept := DownedKeep.named_by_payer(action, _downed_skill_id)
+	player.request_downed_action(action, _downed_source, _downed_skill_id, kept)
 	queue_redraw()
 
 

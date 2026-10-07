@@ -98,14 +98,19 @@ func sacrifice_skill(actor: String, skill_id: String, amount: float) -> bool:
 	return false
 
 
-## A death keeps one skill and loses the rest (D-DEATH, RFC 0007 B3): every entry
-## `actor` holds except `keep_skill_id` is dropped, the kept one at the
-## proficiency it had. An empty `keep_skill_id` keeps nothing. Other actors'
-## entries are untouched.
-func keep_only(actor: String, keep_skill_id: String) -> void:
+## A death keeps the skills it named and loses the rest (D-DEATH, RFC 0007 B3,
+## RFC 0011 (proposed)): every entry `actor` holds whose id is not in
+## `keep_skill_ids` is dropped, each kept one at the proficiency it had, in the
+## ledger's own order rather than the order named. An empty list keeps nothing; a
+## name the body does not hold keeps nothing extra. Other actors' entries are
+## untouched.
+func keep_only(actor: String, keep_skill_ids: PackedStringArray) -> void:
 	var kept: Array = []
 	for entry: Dictionary in skills:
-		if String(entry.get("actor", "")) != actor or String(entry.get("id", "")) == keep_skill_id:
+		if (
+			String(entry.get("actor", "")) != actor
+			or keep_skill_ids.has(String(entry.get("id", "")))
+		):
 			kept.append(entry)
 	if kept.size() == skills.size():
 		return

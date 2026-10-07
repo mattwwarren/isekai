@@ -48,7 +48,7 @@ func test_a_let_go_death_frame_reports_the_kept_skill() -> void:
 	TestSupport.down_player(self, _first, TestSupport.ROOMY_CEILING, _KILLER_ID)
 
 	_arena.turn_controller.request_downed_action(
-		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
+		_first.actor_id, DownedResolver.LET_GO, "", "", PackedStringArray(["skill:tide"])
 	)
 
 	assert_int(_deaths.size()).is_equal(1)
@@ -142,7 +142,7 @@ func test_a_terminal_beat_offers_each_body_its_own_next_origin_kept_first() -> v
 	_grant(_second, "skill:spent", 0.0)
 	TestSupport.down_player(self, _first, TestSupport.ROOMY_CEILING, _KILLER_ID)
 	_arena.turn_controller.request_downed_action(
-		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:kept"
+		_first.actor_id, DownedResolver.LET_GO, "", "", PackedStringArray(["skill:kept"])
 	)
 	_second.hp_max = 1.0
 	_second.take_damage(_KILLING_BLOW, _KILLER_ID)
@@ -164,7 +164,7 @@ func test_a_terminal_beat_offers_each_body_its_own_next_origin_kept_last() -> vo
 	_second.take_damage(_KILLING_BLOW, _KILLER_ID)
 	TestSupport.down_player(self, _first, TestSupport.ROOMY_CEILING, _KILLER_ID)
 	_arena.turn_controller.request_downed_action(
-		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:kept"
+		_first.actor_id, DownedResolver.LET_GO, "", "", PackedStringArray(["skill:kept"])
 	)
 	assert_int(_arena.game_over._dying_players.size()).is_equal(2)
 
@@ -183,7 +183,7 @@ func test_one_death_while_another_stands_is_reborn_in_place() -> void:
 	TestSupport.down_player(self, _first, TestSupport.ROOMY_CEILING, _KILLER_ID)
 	assert_int(_arena.run_state.downing_count(_first.actor_id)).is_equal(1)
 	_arena.turn_controller.request_downed_action(
-		_first.actor_id, DownedResolver.LET_GO, ContractLinkChecks.PAID_WITH_SKILL, "skill:tide"
+		_first.actor_id, DownedResolver.LET_GO, "", "", PackedStringArray(["skill:tide"])
 	)
 
 	await TestSupport.finish_death(self, _arena)

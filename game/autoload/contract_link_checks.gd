@@ -228,7 +228,8 @@ static func _validate_link_returned(payload: Variant, where: String, errors: Arr
 ## the proficiency it held (D-DEATH, RFC 0011 (proposed)) -- unique non-empty
 ## ids, at most `MAX_KEPT_SKILLS`, optional, and absent means the body kept
 ## nothing; an explicit null is refused as a non-array. `bought_slot` is
-## optional and boolean; the game never sends it yet. `uniqueItems` has no
+## optional and boolean; the authority sends it, true, only when the let go it
+## accepted bought a slot (`DownedKeep`). `uniqueItems` has no
 ## GDScript spelling, so `_validate_kept_skills` checks size and repeats by hand.
 ## `epoch` names the sending game process's own link epoch (#335), which the
 ## oracle folds into this frame's replay key — optional and never null too.
