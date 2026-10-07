@@ -68,9 +68,8 @@ func test_a_let_go_keeps_every_skill_it_names_in_the_named_order() -> void:
 	assert_bool(_player.is_dead).is_true()
 	assert_int(_deaths.size()).is_equal(1)
 	var frame: Dictionary = _deaths[-1]
-	(
-		assert_array(frame[ContractLinkChecks.KEPT_SKILLS_FIELD])
-		. is_equal(["skill:ember", "skill:tide"])
+	assert_array(frame[ContractLinkChecks.KEPT_SKILLS_FIELD]).is_equal(
+		["skill:ember", "skill:tide"]
 	)
 	assert_bool(frame.has(ContractLinkChecks.BOUGHT_SLOT_FIELD)).is_false()
 	assert_array(ContractLoader.validate("death", frame)).is_empty()

@@ -160,18 +160,16 @@ func test_unnamed_proficiency_sums_only_the_skills_left_unnamed() -> void:
 func test_unnamed_proficiency_counts_a_negative_as_zero() -> void:
 	var owned := [_entry("skill:a", -7.0), _entry("skill:b", 2.0)]
 
-	(
-		assert_float(DownedKeep.unnamed_proficiency(PackedStringArray(), owned))
-		. is_equal_approx(2.0, 0.001)
+	assert_float(DownedKeep.unnamed_proficiency(PackedStringArray(), owned)).is_equal_approx(
+		2.0, 0.001
 	)
 
 
 func test_unnamed_proficiency_reads_a_missing_proficiency_as_zero() -> void:
 	var owned := [{"id": "skill:bare"}, _entry("skill:b", 2.5)]
 
-	(
-		assert_float(DownedKeep.unnamed_proficiency(PackedStringArray(), owned))
-		. is_equal_approx(2.5, 0.001)
+	assert_float(DownedKeep.unnamed_proficiency(PackedStringArray(), owned)).is_equal_approx(
+		2.5, 0.001
 	)
 
 
@@ -179,9 +177,8 @@ func test_unnamed_proficiency_reads_a_missing_proficiency_as_zero() -> void:
 
 
 func test_named_by_payer_names_the_skill_on_a_let_go() -> void:
-	(
-		assert_array(DownedKeep.named_by_payer(DownedResolver.LET_GO, "skill:tide"))
-		. is_equal(PackedStringArray(["skill:tide"]))
+	assert_array(DownedKeep.named_by_payer(DownedResolver.LET_GO, "skill:tide")).is_equal(
+		PackedStringArray(["skill:tide"])
 	)
 
 
