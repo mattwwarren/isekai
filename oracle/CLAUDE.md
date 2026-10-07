@@ -173,6 +173,13 @@ A row names its bodies' ids in `actors` but holds no per-actor credit, and its
 `record` (D-MEMORY, proposed) holds no player actor id and no build, bounded
 by the caps in `domain/run_record.py` (`MAX_RECORD_CHARS`).
 
+RFC 0011's `body` table (RFC 0011 (proposed) A1, #545) is outside this command
+too: `body` rows are never pruned. Only `player:` actors ever get one (created
+lazily by `services/body_service.py`, one per keep-nothing death after that),
+so no `enemy:` or `npc:` row exists for `retention_cli` to consider, and a
+player's closed bodies are the history its ordinals and once-per-body bravest
+claims are keyed on.
+
 ## Local dev note
 
 Do not `pre-commit install` here — the repo uses worktrees and the hook

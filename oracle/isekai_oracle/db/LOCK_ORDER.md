@@ -29,7 +29,8 @@ has to be total across all four rather than a pair of local conventions.
 5. **`actor_event_window`** — rows sorted by `actor`, locked fifth.
 6. **`skills`** — rows sorted by granted-skill id, locked sixth.
 7. **`run`** — rows sorted by `run_id`, locked seventh.
-8. **`world_record`** — one row per world, taken after `run`, locked last.
+8. **`world_record`** — one row per world, taken after `run`, locked eighth.
+9. **`body`** — rows sorted by `(actor, ordinal)`, locked ninth and last; no transaction holds it with `run` or `world_record`.
 
 Any transaction touching two or more of these takes them in this order; a
 transaction touching only one table is unaffected: a single-table transaction
@@ -48,8 +49,8 @@ the widest table's locks are still held for the shortest interval. Its rank
 is live rather than future-proofing from the day it was written — A2's
 `credit_service.ingest` holds `actor_progress` (1), `vital_credit` (2) and
 `verb_proficiency` (3) under one commit, and `skill_service`'s
-`apply_player_death` (RFC 0007 A2, #319) holds `vital_credit` (2) and `skills`
-(6) under another — no `actor_progress` in that one, since a player death no
+`apply_player_death` (RFC 0007 A2, #319) holds `vital_credit` (2), `skills`
+(6) and, since RFC 0011 A1 (#545), `body` (9) under another — no `actor_progress` in that one, since a player death no
 longer records or reads a pending debt row. That second transaction is why the
 vitals subtraction runs where it does: it settles the body's half of a death's
 cost before the skills are locked, because taking rank 2 after rank 6 is
@@ -103,8 +104,8 @@ it).
 
 `run` and its append-only `run_transition` audit rows (RFC 0010 D-RUN
 (proposed; ARCHITECTURE.md entry pending #538)) are ranked after every
-per-actor table so that only `world_record` (rank 8, below) is ever taken
-after them. Two writers hold them on the host
+per-actor table except `body` (rank 9, below), so that only `world_record` (rank 8, below) is ever taken
+after them; `body` ranks higher still, but no transaction holds it with `run`. Two writers hold them on the host
 session the link hands them, and both commit before returning, so
 the host never carries a `run` lock into anything else: `run_service.bind_run`
 locks the run a hello names and, when that hello creates a run naming bodies,
@@ -121,7 +122,7 @@ ranks 1-6, so it cannot be half of a cycle with the transaction it rides on —
 which is also why it is never folded into that transaction as a SAVEPOINT.
 
 `world_record` (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending
-#538)) is ranked last, after `run`, because the one transaction that holds
+#538)) is ranked eighth, after `run` (and before `body`, rank 9, which no transaction holds with it), because the one transaction that holds
 both takes them in that order: `run_service.close_run` locks the run row
 (the prior `FOR UPDATE` and the upsert) and then, for a `death` close,
 `floors.turn.turn_world` takes the world's row through its
@@ -136,9 +137,40 @@ session of its own holding neither rank.
 
 The turn's A4 hook, `floors.turn.enqueue_turn_work`, runs inside that
 transaction while it holds ranks 7 and 8, so it takes no lock on a ranked
-table: every other rank is lower, and taking one there would invert the order
-this page exists to enforce. It receives a statement-only session view, so it
+table: `body` (rank 9) is locked last, and every other rank is lower than it. It receives a statement-only session view, so it
 cannot commit, roll back or begin the host transaction.
+
+`body` (RFC 0011 (proposed) A1, #545) is ranked ninth, after `world_record`.
+The rank is a statement about order, not about any transaction that holds it
+with those two: none does. `run_service.close_run`, `floors.turn.turn_world`,
+`run_service.bind_run` and the fold (`run_service._fold`) never touch it, and
+`skill_service.apply_player_death`, its one multi-rank holder, takes
+`vital_credit` (2), `skills` (6) and then `body` (9) under one commit and never
+`run` or `world_record` (the run's fold of a death is `run_service.fold_death`,
+a session of its own after that commit). Its writers are
+`body_service.end_current_body`, which closes the open row with a
+compare-and-set `UPDATE ... WHERE ended_at IS NULL` and opens the next ordinal
+in the caller's transaction, and `body_service.mark_bested_bravest`, the same
+compare-and-set shape for one column (it never commits itself). A reader takes
+no row lock; `body_service.peek_body` additionally never inserts or commits.
+The lazy ordinal-0 insert in `body_service.current_body` commits at once.
+`teaching_service._claim_bested`'s mark does not commit after a won claim: it
+stays pending until `invention_service.enqueue_taught`'s own commit
+(`invention/service.py:167`) persists the claim, the mark and the job in one
+transaction, and each caller commits explicitly if `enqueue_taught` returns
+`None`, so the rank-9 lock is always released before
+`skill_service.credit_fires` takes `skills` (6) on the same open transaction
+(`link_service.ingest_events`); a `body` lock carried across that call would be
+taken before a rank-6 lock, the disagreement this page rules out. On the
+lost-claim heal path (no job follows) the mark commits at once. Which commit
+persists what: the lazy insert's commit persists the new ordinal-0 row; the
+heal's commit persists the mark alone (a lost claim inserted nothing);
+`enqueue_taught`'s commit persists a won claim, its mark and its job together.
+No commit here persists an earlier event's bravest claim early, because a won
+claim is never left pending past its own `enqueue_taught` (or the caller's
+defensive commit); anything else the host session already had pending would
+persist with the first of these commits, which is why `current_body` carries a
+may-commit warning.
 
 The hot path pays for this: every player event batch now adds a `SELECT` of
 the world's open runs, a `SELECT ... FOR UPDATE` on one `run` row and a commit,
