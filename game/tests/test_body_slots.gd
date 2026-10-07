@@ -404,7 +404,9 @@ func test_a_bot_with_no_slots_and_nothing_payable_keeps_nothing() -> void:
 
 ## The `play_driver --downed-options=let_go` route under `--skip-intro`: the
 ## panel's let go keeps exactly one skill and the frame never buys a slot, even
-## for a body holding three slots with buying unlocked.
+## for a body holding three slots with buying unlocked. Since B1b the route also
+## presses the keep key after parking the payer row on the skill, which names it
+## on the keep row a held-3 body is shown (and is a no-op for one slot).
 func test_a_scripted_let_go_with_unlocked_slots_keeps_exactly_one() -> void:
 	_seed_slots(ACTOR)
 	await _assert_scripted_let_go_keeps_one()
@@ -467,6 +469,10 @@ func _assert_scripted_let_go_keeps_one() -> void:
 		. pressed
 		. emit()
 	)
+	var keep_key := InputEventKey.new()
+	keep_key.pressed = true
+	keep_key.physical_keycode = DownedPanel.KEEP_KEY
+	panel._unhandled_input(keep_key)
 	panel.button_for(DownedResolver.LET_GO).pressed.emit()
 
 	assert_int(_panel_frames.size()).is_equal(1)
