@@ -28,17 +28,11 @@ from isekai_oracle.domain.run_record import (
 )
 from isekai_oracle.services import teaching_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.run_records import fold_facts, make_previous_run
 
 PLAYER = "player:1"
 PERSONA_ID = "persona:2:0"
 BRAVEST_EVENT_ID = "event:5:0"
-
-
-def _folded(facts: list[Fact]) -> RunRecord:
-    record = run_record.empty_record()
-    for fact in facts:
-        run_record.apply(record, fact)
-    return record
 
 
 def _canonical(record: RunRecord) -> str:
@@ -50,7 +44,7 @@ class TestApply:
         assert run_record.empty_record() == {"v": 1, "floors": {}, "rites": {}, "bravest": {}}
 
     def test_a_verb_is_counted_on_its_floor_and_a_break_by_its_state(self) -> None:
-        record = _folded(
+        record = fold_facts(
             [
                 VerbUsed(floor=2, verb=Verb.STRIKE, break_state=None),
                 VerbUsed(floor=2, verb=Verb.STRIKE, break_state=None),
@@ -64,7 +58,7 @@ class TestApply:
         assert record["floors"] == expected
 
     def test_a_killed_persona_is_named_with_its_killers(self) -> None:
-        record = _folded(
+        record = fold_facts(
             [
                 PersonaKilled(floor=3, persona_id=PERSONA_ID, name="Mara", killer="player"),
                 PersonaKilled(floor=3, persona_id=PERSONA_ID, name="Mara", killer="Old Tam"),
@@ -74,13 +68,13 @@ class TestApply:
         assert record["floors"]["3"]["killed"] == {PERSONA_ID: {"name": "Mara", "killers": ["Old Tam", "player"]}}
 
     def test_a_rite_is_named_with_its_motif(self) -> None:
-        record = _folded([RiteGranted(skill_id="skill:a", name="Answering Step", motif="dodge_then_strike")])
+        record = fold_facts([RiteGranted(skill_id="skill:a", name="Answering Step", motif="dodge_then_strike")])
 
         assert record["rites"] == {"skill:a": {"name": "Answering Step", "motif": "dodge_then_strike"}}
         assert record["floors"] == {}
 
     def test_a_bravest_records_every_path_it_was_bested_by(self) -> None:
-        record = _folded(
+        record = fold_facts(
             [
                 BravestBested(floor=5, event_id=BRAVEST_EVENT_ID, name="Hesk", path="yield"),
                 BravestBested(floor=5, event_id=BRAVEST_EVENT_ID, name=None, path=run_record.PATH_KILL),
@@ -100,14 +94,14 @@ class TestApply:
         ],
     )
     def test_folding_a_set_valued_fact_twice_changes_nothing(self, fact: Fact) -> None:
-        once = _folded([fact])
+        once = fold_facts([fact])
 
-        assert _folded([fact, fact]) == once
+        assert fold_facts([fact, fact]) == once
 
     def test_a_counted_fact_counts_every_arrival(self) -> None:
         fact = VerbUsed(floor=1, verb=Verb.DODGE, break_state=None)
 
-        assert _folded([fact, fact, fact])["floors"]["1"]["verbs"] == {"dodge": 3}
+        assert fold_facts([fact, fact, fact])["floors"]["1"]["verbs"] == {"dodge": 3}
 
 
 class TestOrderIndependence:
@@ -123,17 +117,17 @@ class TestOrderIndependence:
     )
 
     def test_any_permutation_folds_to_identical_json(self) -> None:
-        expected = _canonical(_folded(list(self.FACTS)))
+        expected = _canonical(fold_facts(list(self.FACTS)))
 
         for permutation in itertools.islice(itertools.permutations(self.FACTS), 0, None, 97):
-            assert _canonical(_folded(list(permutation))) == expected
+            assert _canonical(fold_facts(list(permutation))) == expected
 
     def test_two_names_for_one_key_settle_on_the_smaller_either_way(self) -> None:
         first = RiteGranted(skill_id="skill:a", name="Zed", motif="m")
         second = RiteGranted(skill_id="skill:a", name="Abe", motif="m")
 
-        assert _folded([first, second]) == _folded([second, first])
-        assert _folded([first, second])["rites"]["skill:a"]["name"] == "Abe"
+        assert fold_facts([first, second]) == fold_facts([second, first])
+        assert fold_facts([first, second])["rites"]["skill:a"]["name"] == "Abe"
 
 
 class TestCaps:
@@ -142,8 +136,8 @@ class TestCaps:
             VerbUsed(floor=floor, verb=Verb.DODGE, break_state=None) for floor in range(run_record.MAX_FLOORS + 5)
         ]
 
-        forward = _folded(facts)
-        backward = _folded(list(reversed(facts)))
+        forward = fold_facts(facts)
+        backward = fold_facts(list(reversed(facts)))
 
         assert forward == backward
         assert sorted(int(floor) for floor in forward["floors"]) == list(range(run_record.MAX_FLOORS))
@@ -154,7 +148,7 @@ class TestCaps:
             for index in range(run_record.MAX_RITES + 3)
         ]
 
-        record = _folded(list(reversed(facts)))
+        record = fold_facts(list(reversed(facts)))
 
         assert sorted(record["rites"]) == [f"skill:{index:03d}" for index in range(run_record.MAX_RITES)]
 
@@ -168,7 +162,7 @@ class TestCaps:
             for index in range(run_record.MAX_KILLERS + 2)
         ]
 
-        record = _folded(facts)
+        record = fold_facts(facts)
 
         killed = record["floors"]["1"]["killed"]
         assert len(killed) == run_record.MAX_KILLED_PER_FLOOR
@@ -182,8 +176,8 @@ class TestCaps:
             for index in range(run_record.MAX_KILLED_PER_FLOOR)
         ]
 
-        forward = _folded(facts)
-        backward = _folded(list(reversed(facts)))
+        forward = fold_facts(facts)
+        backward = fold_facts(list(reversed(facts)))
 
         assert forward == backward
         total = sum(len(entry["killed"]) for entry in forward["floors"].values())
@@ -197,10 +191,10 @@ class TestCaps:
             for index in range(run_record.MAX_BRAVEST + 4)
         ]
 
-        assert len(_folded(facts)["bravest"]) == run_record.MAX_BRAVEST
+        assert len(fold_facts(facts)["bravest"]) == run_record.MAX_BRAVEST
 
     def test_names_are_whitespace_collapsed_and_clipped(self) -> None:
-        record = _folded(
+        record = fold_facts(
             [
                 RiteGranted(skill_id="skill:a", name="  Answering \n  Step " + "x" * 80, motif="m"),
                 PersonaKilled(floor=1, persona_id=PERSONA_ID, name="Mara\t\tthe " + "y" * 80, killer="player"),
@@ -216,7 +210,7 @@ class TestCaps:
         assert len(persona_name) == PERSONA_NAME_MAX_LEN
 
     def test_ids_are_clipped(self) -> None:
-        record = _folded([RiteGranted(skill_id="skill:" + "z" * 200, name="r", motif="m" * 200)])
+        record = fold_facts([RiteGranted(skill_id="skill:" + "z" * 200, name="r", motif="m" * 200)])
 
         [(skill_id, rite)] = record["rites"].items()
         assert len(skill_id) == run_record.ID_MAX_LEN
@@ -250,7 +244,7 @@ class TestCaps:
             for path in ("yield", "follow", run_record.PATH_KILL)
         ]
 
-        record = _folded(facts)
+        record = fold_facts(facts)
         # Counts are the one unclipped number: price each at ten digits.
         for entry in record["floors"].values():
             for counts in (entry["verbs"], entry["breaks"]):
@@ -265,7 +259,7 @@ class TestCaps:
 
 class TestAggregate:
     def test_the_split_puts_strikes_against_every_social_verb(self) -> None:
-        record = _folded(
+        record = fold_facts(
             [
                 VerbUsed(floor=1, verb=Verb.STRIKE, break_state=None),
                 VerbUsed(floor=2, verb=Verb.STRIKE, break_state=None),
@@ -282,7 +276,7 @@ class TestAggregate:
         assert totals.breaks == {"follow": 1}
 
     def test_cleared_is_every_entered_floor_shallower_than_the_deepest(self) -> None:
-        record = _folded([VerbUsed(floor=floor, verb=Verb.DODGE, break_state=None) for floor in (1, 2, 3)])
+        record = fold_facts([VerbUsed(floor=floor, verb=Verb.DODGE, break_state=None) for floor in (1, 2, 3)])
 
         totals = run_record.aggregate(record)
 
@@ -291,7 +285,7 @@ class TestAggregate:
         assert totals.deepest == 3
 
     def test_a_floor_entered_again_on_the_way_up_does_not_change_what_is_cleared(self) -> None:
-        record = _folded([VerbUsed(floor=floor, verb=Verb.DODGE, break_state=None) for floor in (1, 2, 3, 2)])
+        record = fold_facts([VerbUsed(floor=floor, verb=Verb.DODGE, break_state=None) for floor in (1, 2, 3, 2)])
 
         assert run_record.aggregate(record).cleared == (1, 2)
 
@@ -303,9 +297,56 @@ class TestAggregate:
         assert totals.deepest is None
 
 
+class TestPreviousRun:
+    """A run's record as the next rotation reads it: whether it has facts, and how deep it went."""
+
+    def test_an_empty_record_has_no_facts(self) -> None:
+        assert not make_previous_run().has_facts
+
+    @pytest.mark.parametrize(
+        "fact",
+        [
+            VerbUsed(floor=2, verb=Verb.STRIKE, break_state=None),
+            RiteGranted(skill_id="skill:a", name="Answering Step", motif="dodge_then_strike"),
+            BravestBested(floor=5, event_id=BRAVEST_EVENT_ID, name="Bram", path=run_record.PATH_KILL),
+        ],
+        ids=["floors", "rites", "bravest"],
+    )
+    def test_floors_rites_or_bravest_alone_are_facts(self, fact: Fact) -> None:
+        assert make_previous_run([fact]).has_facts
+
+    def test_a_rite_alone_has_facts_with_no_floor_entered(self) -> None:
+        previous = make_previous_run([RiteGranted(skill_id="skill:a", name="Answering Step", motif="m")])
+
+        assert previous.record["floors"] == {}
+        assert previous.has_facts
+
+    def test_an_empty_record_with_a_deepest_column_still_has_no_facts(self) -> None:
+        previous = make_previous_run(deepest_floor=3)
+
+        assert not previous.has_facts
+        assert previous.deepest == 3
+
+    def test_deepest_takes_the_column_when_it_is_deeper_than_the_record(self) -> None:
+        previous = make_previous_run([VerbUsed(floor=2, verb=Verb.DODGE, break_state=None)], deepest_floor=4)
+
+        assert previous.deepest == 4
+
+    def test_deepest_takes_the_record_when_it_is_deeper_than_the_column(self) -> None:
+        previous = make_previous_run([VerbUsed(floor=6, verb=Verb.DODGE, break_state=None)], deepest_floor=4)
+
+        assert previous.deepest == 6
+
+    def test_deepest_is_zero_for_a_run_that_never_left_floor_zero(self) -> None:
+        previous = make_previous_run([VerbUsed(floor=0, verb=Verb.DODGE, break_state=None)])
+
+        assert previous.has_facts
+        assert previous.deepest == 0
+
+
 class TestNoBuildInTheRecord:
     def test_the_record_never_holds_a_skill_document_an_effect_or_a_player_id(self) -> None:
-        record = _folded(
+        record = fold_facts(
             [
                 RiteGranted(skill_id="skill:a", name="Answering Step", motif="dodge_then_strike"),
                 *run_record.event_facts(make_event(actor=PLAYER, verb=Verb.STRIKE)),
@@ -427,12 +468,12 @@ class TestLoad:
         assert run_record.load({}) == run_record.empty_record()
 
     def test_a_stored_record_round_trips_through_json(self) -> None:
-        record = _folded(list(TestOrderIndependence.FACTS))
+        record = fold_facts(list(TestOrderIndependence.FACTS))
 
         assert run_record.load(json.loads(json.dumps(record))) == record
 
     def test_loading_copies_rather_than_aliases(self) -> None:
-        stored = json.loads(json.dumps(_folded([VerbUsed(floor=1, verb=Verb.DODGE, break_state=None)])))
+        stored = json.loads(json.dumps(fold_facts([VerbUsed(floor=1, verb=Verb.DODGE, break_state=None)])))
 
         loaded = run_record.load(stored)
         run_record.apply(loaded, VerbUsed(floor=1, verb=Verb.DODGE, break_state=None))
