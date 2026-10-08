@@ -61,6 +61,7 @@ from isekai_oracle.tests.helpers.invention import generation_jobs_for
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
     FLOOR,
+    LegacyFloorFactory,
     _record_count,
     _stored_document,
     extra_log_fields,
@@ -544,6 +545,32 @@ class TestApplyPersonaText:
         entry = _persona_entry(await _stored_document(session, world, FLOOR), speaker.id)
         assert entry["source"] == "model"
         assert not {"disposition", "will_max", "hp_max"} & set(entry)
+
+    @pytest.mark.asyncio
+    async def test_a_floor_migration_rollback_is_refused_after_a_persona_rewrite(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """Fails safe: the stored document no longer equals the migration's audited ``after``."""
+        world = _world()
+        persona_id = "persona:3:0"
+        legacy_persona = {
+            "id": persona_id,
+            "name": "Oreni",
+            "room": "room:0",
+            "archetype": "lamplighter",
+            "text": "She keeps the lamps lit for whoever comes down next.",
+            "rumors": [],
+        }
+        await legacy_floor_record(world, 3, seed_for_world(world), respawn_after_s=120.0, personas=[legacy_persona])
+        migrated = await floor_service.migrate_floor_document(session, world, 3)
+        assert migrated is not None
+
+        assert await apply_persona_text(session, world, 3, persona_id, _line(persona_id)) is (
+            PersonaTextOutcome.APPLIED
+        )
+
+        with pytest.raises(RuntimeError, match="refusing unsafe rollback"):
+            await floor_service.rollback_floor_migration(session, migrated["migration_id"])
 
     @pytest.mark.asyncio
     async def test_it_never_stamps_recorded(self, session: AsyncSession) -> None:

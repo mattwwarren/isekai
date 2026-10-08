@@ -1,10 +1,12 @@
 """Where persona text comes from.
 
-A7 ships exactly one implementation, ``RecordedPersonaSource``. The live
-counterpart belongs to A5 (the job table that lets a restart re-drive an
-unfinished call, D-TEMPLATE) and C2 (provenance logging and the record
-command, D-LLM); building a narrow live client here would land a model call
-with no job row and no provenance trail behind it.
+One implementation, ``RecordedPersonaSource``, writes the text a floor is
+generated and stored with. The live line is not a second source: it is a job
+(RFC 0010 S3). ``floors.service.generate_floor`` enqueues one
+``generation_job`` per persona, and ``services.generation_job_service`` asks
+the model through the job row and the ``model_call`` provenance trail, then
+rewrites that persona's text with ``floors.service.apply_persona_text``. A
+model call made here would have neither behind it.
 
 No test may reach a live model at all (D-LLM), so the recorded source is not a
 stand-in for production -- it is the only source that exists yet. Its fixture

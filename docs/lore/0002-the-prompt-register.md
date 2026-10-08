@@ -144,3 +144,45 @@ closes #224.
 - `tests/fixtures/floor_gen/persona_prompt_2026-09-15.txt` still quotes the
   old clause. It is a dated record of a prompt actually sent, left as sent; the
   live persona source that will send the new `world_flavor` belongs to RFC 0010.
+
+## Checked against the prompts — 2026-10-07
+
+Read against `build_persona_prompt` in `prompt.py` as added by #528 (RFC 0010
+S3, a floor persona's own live line). The text read is the rendering pinned in
+`tests/fixtures/floor_gen/persona_prompt_snapshot.txt`: a record of a prompt
+*built* for a fixed input, not a prompt sent. The live capture is pending; the
+operator records it on the LAN host.
+
+- Holds, rule 1: the setting reaches the model only as the "The world"
+  section. The event and task lines say what happened and what to write, and
+  describe no setting. `NPC_VOICE` is reused unchanged, as fixed on 2026-09-27.
+- Holds, rule 2: no genre label. "game" appears only in the inherited
+  `NPC_VOICE` ("Game facts are authoritative") and in "game-state changes", the
+  same instruction wording the replacement and taunt prompts carry.
+- Holds, rule 3: the user message opens on an event, "Somebody has just come
+  down onto this floor and stopped within earshot of the speaker.", before it
+  asks for the line.
+- Holds, rule 4: plain imperatives, no "we" and no "I"; the speaker is "the
+  speaker", in the third person. The prompt plays neither the Chorus nor a
+  persona.
+- Holds, rule 5: the task is to write what the speaker says. Nothing says
+  design, balanced or ability.
+- Rule 6: a new prompt, so no capture is re-keyed. Its hash is its own, and no
+  capture keyed on it is committed yet.
+- Reserved and banned words: "floor" names a floor; no other reserved word is
+  in the prose. `archetype`, `disposition` and `room_kind` are data keys the
+  replacement prompt already carries. None of the banned words is in the prose.
+  One existing divergence, left at its source: the archetype value
+  `gate-warden` (`floors/personas.py`) contains "warden". It is data, supplied
+  where it is made, and the replacement prompt and the 2026-09-15 persona prompt
+  carry the same value.
+- The persona register: the archetype is asked for "a concrete work detail",
+  the room kind for where they work, the disposition for their attitude; the
+  format sentence asks for one or two spoken sentences, first person, supplied
+  names only. The prose never says motif, proficiency, mana, turn or level.
+  Because `disposition` is a key in view, a model could echo the word: a
+  quality risk for the pending live capture to show, not something a test can.
+- The recorded fallback text is third person and the live line is first
+  person, so one floor can carry both registers until every job lands.
+- `tests/fixtures/floor_gen/persona_prompt_2026-09-15.txt` stays a dated
+  record left as sent; the new snapshot does not replace it.

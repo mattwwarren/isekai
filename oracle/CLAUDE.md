@@ -21,7 +21,8 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   either side means retuning both.
 - Invention — RFC-scoped (A5/A6): recorded and live model clients, provenance
   logging, and job persistence in `invention/`; `floors/persona_source.py`
-  still ships only `RecordedPersonaSource`
+  ships only `RecordedPersonaSource`, and a persona's live line is a job
+  (`services/generation_job_service.py`, RFC 0010 S3), not a second source
 - Floors (`floors/` — layout, roster, rumors, service, document) — D-FLOOR
 - Personas (`floors/personas.py`, `floors/persona_source.py`) — D-NPC
 - Persistence (`models/`, `db/`, `alembic/`)
@@ -46,7 +47,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538) — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row; `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section
-- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538))
+- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind; persona lines first — RFC 0010 S3)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -72,6 +73,23 @@ one: `generate_floor` returns the stored row when it exists (even under a
 different seed), and `read_floor` fills in only the contract fields a stored
 document predates, leaving every field already present byte-identical. The
 player may be standing in these rooms — regenerating would move them.
+
+Two writers may change a stored document after it is first served, and each
+moves only what it names. `apply_backfill` retires a killed persona and adds
+the replacement and its spawn. `apply_persona_text` (RFC 0010 S3) rewrites one
+persona's `text` and sets its `source` to `model`, never the count and never
+`source: recorded` (absent means recorded); the persona jobs that call it are
+enqueued by `generate_floor`'s winning insert when `GenerationOptions.persona_jobs`
+is on (`None` follows `ORACLE_MODEL_MODE=live`), so a floor's persona lines can
+change after it is first served. A read-modify-write of a floor document takes
+its row lock through `_read_record_for_update`, which refreshes the row with
+`populate_existing=True`: sessions use `expire_on_commit=False`, and `FOR
+UPDATE` alone does not refresh a row a session already holds in its identity
+map. A floor-migration rollback (`rollback_floor_migration`) refuses, with
+`RuntimeError("floor document changed after migration; refusing unsafe
+rollback")`, on any floor whose stored document no longer equals the audited
+`after` — so it is refused, failing safe, on a floor whose personas were
+rewritten after the migration, as it already was after a backfill.
 
 Floors turn with the world (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry
 pending #538)). A row is keyed `(world, rotation, floor)`; a run that closes
