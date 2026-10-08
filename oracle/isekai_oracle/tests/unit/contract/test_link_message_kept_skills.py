@@ -34,6 +34,9 @@ from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, 
 DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
 DEATH: dict[str, JsonValue] = {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
 FIVE_IDS: list[JsonValue] = ["skill:one", "skill:two", "skill:three", "skill:four", "skill:five"]
+KEEP_BY_SLOTS = "keeps the first ids named, up to the slots the body holds"
+"""RFC 0011 (proposed) A2's keep rule, the one phrase the schema description and the model docstring share."""
+STALE_KEEP_FIRST = "honors only the first id"
 
 
 def _death_frame(**payload: JsonValue) -> dict[str, JsonValue]:
@@ -201,7 +204,9 @@ def test_the_schema_death_description_states_the_keys_meaning() -> None:
 
     assert "`kept_skills` names the skills the dying body keeps into its next run" in description
     assert "Order is significant" in description
-    assert "honors only the first id" in description
+    assert KEEP_BY_SLOTS in description
+    assert STALE_KEEP_FIRST not in description
+    assert "until RFC 0011 (proposed) A2" not in description
     assert (
         "`bought_slot` is true when the body is paying to keep one more skill than the slots it holds" in description
     )
@@ -222,3 +227,5 @@ def test_the_model_docstring_states_the_keys_meaning() -> None:
     assert "``kept_skills`` names the skills the dying body keeps" in doc
     assert "Order is significant" in doc
     assert "``bought_slot`` is true when the body is paying" in doc
+    assert KEEP_BY_SLOTS in doc
+    assert STALE_KEEP_FIRST not in doc

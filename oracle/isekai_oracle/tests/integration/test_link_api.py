@@ -400,7 +400,7 @@ class TestDeathFrame:
     async def test_a_death_keeping_two_skills_and_buying_a_slot_keeps_only_the_first(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
-        """RFC 0011 (proposed) S1: the second id and ``bought_slot`` are accepted and ignored until A2."""
+        """RFC 0011 (proposed) A2: the unbested body's buy is refused (slot_locked), so only the first id stays."""
         await grant_skill("player:1", id="skill:answering-step", proficiency=37.5)
         await grant_skill("player:1", id="skill:let-go", proficiency=12.0)
 
@@ -468,6 +468,8 @@ class TestDeathFrame:
             assert await socket.accepted()
             await socket.send(self._death_frame(1, actor, floor=3, t_ms=9000))
             assert (await socket.receive_json())["type"] == "ack"
+            # Every player death is followed by a refresh carrying the body's slots (RFC 0011 (proposed) A2).
+            assert (await socket.receive_json())["type"] == "refresh"
             await socket.send(self._death_frame(2, actor, floor=3, t_ms=10000))
             assert (await socket.receive_json())["type"] == "ack"
 

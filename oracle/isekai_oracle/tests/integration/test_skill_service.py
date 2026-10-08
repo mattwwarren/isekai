@@ -424,7 +424,7 @@ class TestApplyPlayerDeath:
     async def test_only_the_first_of_several_kept_skills_is_kept(
         self, session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
-        """RFC 0011 (proposed) S1: the rest of the list passed validation, so it is accepted and ignored until A2."""
+        """RFC 0011 (proposed) A2: one slot keeps the first named id; the rest is cut and logged (slot_mismatch)."""
         actor = "player:death-two-kept"
         first = await grant_skill(actor, id="skill:death-first", proficiency=42.0)
         second = await grant_skill(actor, id="skill:death-second", proficiency=17.0)
@@ -441,7 +441,7 @@ class TestApplyPlayerDeath:
     async def test_an_unknown_first_kept_id_drops_everything_even_when_the_second_is_held(
         self, session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
-        """No fall-through: the first id is the claim, and a claim the oracle cannot honour keeps nothing."""
+        """No fall-through: at one slot the first id is the whole claim; an unheld one keeps nothing."""
         actor = "player:death-unknown-first"
         held = await grant_skill(actor, id="skill:death-held-second", proficiency=40.0)
 
