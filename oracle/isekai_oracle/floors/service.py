@@ -17,12 +17,23 @@ a floor generated on a miss reads the run that turned the wheel to its rotation
 (``floors.turn.previous_run``) and carries that record's rumors whenever the
 record is non-empty, for every world; rotation zero never reads the record
 (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)).
+
+A stored document is immutable except where a writer below says otherwise:
+``apply_backfill`` moves ``personas`` and ``spawns`` after a death, and
+``apply_persona_text`` (RFC 0010 S3) rewrites one persona's ``text`` and sets
+its ``source`` to ``model`` after the floor is first served. Generation itself
+stays sync and pure and stores the recorded text; when the gate is on, the
+winning insert enqueues one ``generation_job`` per persona in its own
+transaction, and a scheduler registered by ``main.lifespan`` starts them after
+the commit. This module imports no service, so it owns no model call.
 """
 
 from __future__ import annotations
 
+import enum
 import hashlib
 import logging
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -37,6 +48,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona
+from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout, turn
 from isekai_oracle.floors import events as events_module
@@ -46,6 +58,8 @@ from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
+from isekai_oracle.models.invention_job import JobStatus
 
 LOGGER = logging.getLogger(__name__)
 
@@ -80,13 +94,46 @@ class GenerationOptions:
     of ``None`` is the world's current rotation (``floors.turn.current_rotation``,
     which never waits); an int is exactly that rotation.
 
+    ``persona_jobs`` is the gate on live persona lines (RFC 0010 S3): ``None``
+    follows the model mode (on only when ``ORACLE_MODEL_MODE`` is ``live``),
+    and a bool decides outright. Off, generation is exactly what it was before
+    the jobs: in ``recorded`` mode every job would fail on a missing capture,
+    and the document would gain nothing but failed rows behind it.
     """
 
     persona_source: PersonaSource | None = None
     rotation: int | None = None
+    persona_jobs: bool | None = None
 
 
 _DEFAULT_OPTIONS = GenerationOptions()
+
+PersonaJobScheduler = Callable[[Sequence[UUID]], None]
+"""Starts committed persona jobs by id. Registered by ``main.lifespan``; ``floors/`` imports no service."""
+
+_PERSONA_JOB_SCHEDULER: list[PersonaJobScheduler] = []
+
+
+def register_persona_job_scheduler(scheduler: PersonaJobScheduler | None) -> None:
+    """Install (or, with ``None``, remove) what starts persona jobs after a floor's insert commits.
+
+    Process-global, like ``link_service.configure``: ``main.lifespan`` registers
+    ``generation_job_service.schedule_jobs`` before serving and removes it at
+    shutdown. With none registered, enqueued rows stay ``queued`` and the next
+    boot's redrive starts them, which is the path an out-of-server caller of
+    ``generate_floor`` (``demo.seed_floor``) takes.
+    """
+    _PERSONA_JOB_SCHEDULER.clear()
+    if scheduler is not None:
+        _PERSONA_JOB_SCHEDULER.append(scheduler)
+
+
+class PersonaTextOutcome(enum.StrEnum):
+    """What ``apply_persona_text`` did, so a job can tell "already written" from "nobody to write for"."""
+
+    APPLIED = "applied"
+    ALREADY_MODEL = "already_model"
+    NOT_APPLICABLE = "not_applicable"
 
 
 def seed_for_rotation(world_seed: int, rotation: int) -> int:
@@ -145,6 +192,13 @@ async def generate_floor(
     On a miss this commits and then reads again, which leaves the session it
     was handed inside a new transaction; a caller that must not idle in one
     hands it a session of its own (``run_service._open_floor_zero``).
+
+    The stored document carries the recorded persona text. When the persona
+    gate is on (``GenerationOptions.persona_jobs``) and *this* call's insert
+    won, one ``generation_job`` per persona is inserted in the same
+    transaction, behind a savepoint so a failed job insert costs the jobs and
+    never the floor; the registered scheduler starts them after the commit.
+    A losing insert enqueues nothing, so two racing triggers ask once.
     """
     chosen = options or _DEFAULT_OPTIONS
     served = chosen.rotation if chosen.rotation is not None else await turn.current_rotation(session, world)
@@ -158,19 +212,107 @@ async def generate_floor(
     document = build_remembered_floor_document(
         personas_module.MintContext(floor, rotation_seed, served), world, persona_source, previous
     )
-    await session.execute(
+    inserted = await session.execute(
         pg_insert(FloorRecord)
         .values(
             world=world, rotation=served, floor=floor, seed=rotation_seed, document=document.model_dump(mode="json")
         )
         .on_conflict_do_nothing(index_elements=["world", "rotation", "floor"])
+        .returning(col(FloorRecord.id))
     )
+    won = inserted.scalar_one_or_none() is not None
+    job_ids: list[UUID] = []
+    if won and _persona_jobs_on(chosen):
+        job_ids = await _enqueue_in_savepoint(session, _FloorKey(world, floor, served), document.personas)
     await session.commit()
+    if job_ids:
+        _schedule_persona_jobs(job_ids, _FloorKey(world, floor, served))
 
     stored = await _read_record(session, world, floor, served)
     if stored is None:  # pragma: no cover - the insert above guarantees a row
         return document
     return _cached(stored, rotation_seed)
+
+
+@dataclass(frozen=True, slots=True)
+class _FloorKey:
+    """The row a set of persona jobs is for, carried whole so no helper takes three loose scalars."""
+
+    world: str
+    floor: int
+    rotation: int
+
+    def log_fields(self) -> dict[str, Any]:
+        return {**get_logging_context(), "world": self.world, "floor": self.floor, "rotation": self.rotation}
+
+
+def _persona_jobs_on(options: GenerationOptions) -> bool:
+    """The gate (RFC 0010 S3): an explicit choice wins, and ``None`` follows the model mode."""
+    if options.persona_jobs is not None:
+        return options.persona_jobs
+    return settings.oracle_model_mode == "live"
+
+
+async def _enqueue_in_savepoint(session: AsyncSession, key: _FloorKey, people: Sequence[Persona]) -> list[UUID]:
+    """Insert the floor's persona jobs behind a savepoint, returning their ids, or none if the insert failed.
+
+    The ``try`` encloses the savepoint rather than sitting inside it, so the
+    savepoint has already rolled back -- and the floor insert's transaction is
+    usable again -- by the time the failure is logged and swallowed. A floor
+    that cannot get its jobs is still a floor, with its recorded text.
+    """
+    try:
+        async with session.begin_nested():
+            return await _enqueue_persona_jobs(session, key, people)
+    except Exception as exc:
+        LOGGER.exception(
+            "persona_jobs_enqueue_failed",
+            extra={**key.log_fields(), "persona_count": len(people), "error_type": type(exc).__name__},
+        )
+        return []
+
+
+async def _enqueue_persona_jobs(session: AsyncSession, key: _FloorKey, people: Sequence[Persona]) -> list[UUID]:
+    """One ``queued`` persona job per persona, keyed so a second insert for the same persona is a no-op."""
+    if not people:
+        return []
+    result = await session.execute(
+        pg_insert(GenerationJob)
+        .values(
+            [
+                {
+                    "kind": GenerationJobKind.PERSONA,
+                    "world": key.world,
+                    "rotation": key.rotation,
+                    "floor": key.floor,
+                    "subject": persona.id,
+                    "status": JobStatus.QUEUED,
+                    "attempts": 0,
+                }
+                for persona in people
+            ]
+        )
+        .on_conflict_do_nothing(index_elements=["world", "rotation", "kind", "subject"])
+        .returning(col(GenerationJob.id))
+    )
+    return list(result.scalars().all())
+
+
+def _schedule_persona_jobs(job_ids: Sequence[UUID], key: _FloorKey) -> None:
+    """Hand committed jobs to the registered scheduler. Never raises: the floor is already stored.
+
+    A scheduler that fails leaves the rows ``queued``, and the next boot's
+    redrive starts them; generation must not fail over text it already has.
+    """
+    if not _PERSONA_JOB_SCHEDULER:
+        return
+    try:
+        _PERSONA_JOB_SCHEDULER[0](job_ids)
+    except Exception as exc:
+        LOGGER.exception(
+            "persona_job_schedule_failed",
+            extra={**key.log_fields(), "job_count": len(job_ids), "error_type": type(exc).__name__},
+        )
 
 
 def _cached(record: FloorRecord, seed: int) -> Floor:
@@ -716,15 +858,72 @@ async def apply_backfill(
     return Floor.model_validate(record.document)
 
 
+async def apply_persona_text(
+    session: AsyncSession, world: str, floor: int, persona_id: str, text: str
+) -> PersonaTextOutcome:
+    """Rewrite one persona's ``text`` and mark it ``source: model`` (RFC 0010 S3), and nothing else.
+
+    The second legitimate writer of a stored document, after ``apply_backfill``,
+    and narrower than it: one persona's ``text`` and ``source`` move, and every
+    other value -- the other personas, the count, ``rooms``, ``spawns`` -- is
+    written back exactly as stored. No missing-field fill is written either;
+    a stored persona that predates ``disposition``/``will_max``/``hp_max`` is
+    validated on a filled *copy*, so a legacy entry can neither raise here nor
+    gain a field.
+
+    The row is the persona's own rotation, read off its id, as
+    ``apply_backfill`` reads it. Locked through ``_read_record_for_update``,
+    which refreshes the row: a job read this floor before its model call, in
+    this same session, and without the refresh it would write over a sibling's
+    line. ``source: recorded`` is never written -- absent means recorded.
+
+    ``NOT_APPLICABLE`` when the floor or the persona is gone or the persona is
+    retired, ``ALREADY_MODEL`` when a concurrent or redriven job already wrote
+    it, ``APPLIED`` otherwise. Every return ends the transaction, so the row
+    lock is released before the caller's own terminal write.
+    """
+    record = await _read_record_for_update(session, world, floor, personas_module.persona_rotation(persona_id))
+    stored = None if record is None else next((p for p in record.document["personas"] if p["id"] == persona_id), None)
+    if record is None or stored is None or stored.get("retired"):
+        await session.commit()
+        return PersonaTextOutcome.NOT_APPLICABLE
+    if stored.get("source") == "model":
+        await session.commit()
+        return PersonaTextOutcome.ALREADY_MODEL
+
+    rewritten = {**stored, "text": text, "source": "model"}
+    filled, _ = _fill_persona(rewritten, record.seed, floor)
+    Persona.model_validate(filled)
+    record.document = {
+        **record.document,
+        "personas": [rewritten if entry["id"] == persona_id else entry for entry in record.document["personas"]],
+    }
+    session.add(record)
+    await session.commit()
+    LOGGER.info(
+        "floor_persona_text_applied",
+        extra={
+            **get_logging_context(),
+            "world": world,
+            "floor": floor,
+            "rotation": record.rotation,
+            "persona_id": persona_id,
+        },
+    )
+    return PersonaTextOutcome.APPLIED
+
+
 async def _read_record_for_update(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
     """``_read_record`` with the row lock a read-modify-write of the document needs.
 
     ``populate_existing`` refreshes a row already in the session's identity
     map. Sessions use ``expire_on_commit=False`` (``db/session.py``), so
     ``FOR UPDATE`` alone returns the locked row's *stale* ``record.document``
-    to a session that loaded it earlier -- a persona job or a backfill that
-    read the floor before its model call -- and that writer would put its
-    change on top of the old document, wiping whatever landed in between.
+    to a session that loaded it earlier and still holds it, and that writer
+    would put its change on top of the old document, wiping whatever landed in
+    between -- a sibling persona's line, or a backfill. The identity map holds
+    a row weakly, so whether a session still has it depends on who kept a
+    reference; a lock that is only correct when nobody did is not one.
     """
     result = await session.execute(
         select(FloorRecord)
