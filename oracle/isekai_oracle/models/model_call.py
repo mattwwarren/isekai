@@ -13,8 +13,10 @@ and ``client_kind`` is what stops the two being confused afterwards.
 ``client_kind`` is ``live``: a stub has no endpoint, and naming one would make
 the row claim a call that never left the process.
 
-Four job tables and the conversation table ask this model questions -- invention,
-mining, backfill, taunt and conversation -- so a row names one of five nullable FKs.
+Five job tables and the conversation table ask this model questions -- invention,
+mining, backfill, taunt, generation (RFC 0010 S3: a persona's line, and the
+later post-generation kinds) and conversation -- so a row names one of six
+nullable FKs.
 ``kind`` is carried *beside* those, rather than derived from which one is set,
 because ``job_id`` is shared by three pipeline kinds: an invention, a teaching
 and an evolution are the same table and different pipelines, and "which
@@ -40,12 +42,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
 from isekai_oracle.models.base import TimestampedTable
-
-
-def _lowercase_values(enum_cls: type[enum.Enum]) -> list[str]:
-    """``values_callable``, as in ``InventionJobBase.status``: a row read raw out of
-    Postgres should say ``timeout``, not ``TIMEOUT``."""
-    return [str(member.value) for member in enum_cls]
+from isekai_oracle.models.generation_job import lowercase_enum_values
 
 
 class ModelCallOutcome(enum.StrEnum):
@@ -93,6 +90,8 @@ class ModelCallKind(enum.StrEnum):
     MINING = "mining"
     CONVERSATION = "conversation"
     TAUNT = "taunt"
+    PERSONA = "persona"
+    """A floor persona's live line (RFC 0010 S3), asked by a ``generation_job`` of kind ``persona``."""
 
 
 class ModelCallBase(SQLModel):
@@ -102,7 +101,7 @@ class ModelCallBase(SQLModel):
                 ModelCallKind,
                 name="model_call_kind",
                 native_enum=False,
-                values_callable=_lowercase_values,
+                values_callable=lowercase_enum_values,
             ),
             nullable=False,
         )
@@ -161,13 +160,22 @@ class ModelCallBase(SQLModel):
         ),
     )
     """The taunt job this call belongs to (D-TAUNT), or ``None`` when another table asked."""
+    generation_job_id: UUID | None = Field(
+        default=None,
+        sa_column=sa.Column(
+            sa.UUID(as_uuid=True),
+            sa.ForeignKey("generation_job.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
+    )
+    """The generation job this call belongs to (RFC 0010 S3), or ``None`` when another table asked."""
     client_kind: ModelCallClientKind = Field(
         sa_column=sa.Column(
             sa.Enum(
                 ModelCallClientKind,
                 name="model_call_client_kind",
                 native_enum=False,
-                values_callable=_lowercase_values,
+                values_callable=lowercase_enum_values,
             ),
             nullable=False,
         )
@@ -186,7 +194,7 @@ class ModelCallBase(SQLModel):
                 ModelCallOutcome,
                 name="model_call_outcome",
                 native_enum=False,
-                values_callable=_lowercase_values,
+                values_callable=lowercase_enum_values,
             ),
             nullable=False,
         )
@@ -217,8 +225,10 @@ class ModelCall(TimestampedTable, ModelCallBase, table=True):
         sa.Index("ix_model_call_backfill_job_id", "backfill_job_id"),
         sa.Index("ix_model_call_conversation_turn_id", "conversation_turn_id"),
         sa.Index("ix_model_call_taunt_job_id", "taunt_job_id"),
+        sa.Index("ix_model_call_generation_job_id", "generation_job_id"),
         sa.CheckConstraint(
-            "num_nonnulls(job_id, mining_job_id, backfill_job_id, conversation_turn_id, taunt_job_id) = 1",
+            "num_nonnulls(job_id, mining_job_id, backfill_job_id, conversation_turn_id, taunt_job_id,"
+            " generation_job_id) = 1",
             name="ck_model_call_exactly_one_job_ref",
         ),
     )

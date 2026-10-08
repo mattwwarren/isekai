@@ -179,6 +179,49 @@ class TestCallProvenanceNamesOneJob:
         assert provenance.job_ref == ("conversation_turn_id", provenance.conversation_turn_id)
 
 
+class TestAPersonaCallNamesItsGenerationJob:
+    """RFC 0010 S3 (#528): a persona line hangs off the shared ``generation_job`` table."""
+
+    def test_a_persona_call_names_its_generation_job(self) -> None:
+        provenance = CallProvenance(
+            kind=ModelCallKind.PERSONA,
+            generation_job_id=uuid4(),
+            client_kind=ModelCallClientKind.STUB,
+            motif_id=None,
+            event_ids=("persona:3:0", "floor:3"),
+            prompt_hash=PROMPT_HASH,
+        )
+
+        assert provenance.job_ref == ("generation_job_id", provenance.generation_job_id)
+
+    def test_a_persona_call_naming_an_invention_job_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="must name its provenance parent as generation_job_id"):
+            CallProvenance(
+                kind=ModelCallKind.PERSONA,
+                job_id=uuid4(),
+                client_kind=ModelCallClientKind.STUB,
+                motif_id=None,
+                event_ids=(),
+                prompt_hash=PROMPT_HASH,
+            )
+
+    def test_a_generation_job_and_a_backfill_job_at_once_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="exactly one"):
+            CallProvenance(
+                kind=ModelCallKind.PERSONA,
+                generation_job_id=uuid4(),
+                backfill_job_id=uuid4(),
+                client_kind=ModelCallClientKind.STUB,
+                motif_id=None,
+                event_ids=(),
+                prompt_hash=PROMPT_HASH,
+            )
+
+    def test_the_persona_kind_hangs_off_the_generation_job_column(self) -> None:
+        assert model_calls._KIND_COLUMNS[ModelCallKind.PERSONA] == "generation_job_id"
+        assert ModelCallKind.PERSONA.value == "persona"
+
+
 class TestRetryPolicyIsDocumented:
     def test_the_malformed_round_is_one_extra_pass(self) -> None:
         assert model_calls.MALFORMED_RETRY_ROUNDS == 1

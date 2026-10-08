@@ -106,6 +106,36 @@ BODY_COLUMNS = {"actor", "ordinal", "slots", "started_at", "ended_at", "bested_b
 BODY_OPEN_INDEX = "uq_body_actor_open"
 BODY_CHECKS = {"ck_body_ordinal_non_negative", "ck_body_slots_at_least_one"}
 
+GENERATION_JOB_REVISION = "e3a7b95d1c60"
+"""The revision that adds the shared ``generation_job`` table and its ``model_call`` FK (RFC 0010 S3, #528)."""
+
+GENERATION_JOB_PREDECESSOR = "c6b8e1a29f47"
+"""Its ``down_revision``: the last schema with no generation job in it."""
+
+GENERATION_JOB_TABLE = "generation_job"
+GENERATION_JOB_COLUMNS = {
+    "id",
+    "created_at",
+    "updated_at",
+    "kind",
+    "world",
+    "rotation",
+    "floor",
+    "subject",
+    "status",
+    "attempts",
+    "prompt_hash",
+    "response_json",
+    "error",
+    "text",
+}
+GENERATION_JOB_UNIQUE = "uq_generation_job_world_rotation_kind_subject"
+GENERATION_JOB_INDEXES = {"ix_generation_job_created_at", "ix_generation_job_status", "ix_generation_job_world"}
+GENERATION_JOB_KIND_WIDTH = 32
+"""Sized for every kind A3, A4 and A5 will add, so none of them needs a widening migration."""
+
+MODEL_CALL_CHECK = "ck_model_call_exactly_one_job_ref"
+
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
     for head in alembic_runner.heads:
@@ -1081,7 +1111,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [BODY_TABLE_REVISION]
+    assert alembic_runner.heads == [GENERATION_JOB_REVISION]
 
 
 def _insert_floor_row(connection: Connection, world: str, floor: int, rotation: int | None = None) -> None:
@@ -1342,3 +1372,226 @@ def test_the_body_table_allows_one_open_body_per_actor_and_at_least_one_slot(
         _delete_body_rows(alembic_engine, first, second, third)
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)
+
+
+def _insert_generation_job(connection: Connection, world: str, subject: str, *, kind: str = "persona") -> str:
+    """A raw ``generation_job`` row, its ``rotation`` left to the column default."""
+    job_id = str(uuid4())
+    connection.execute(
+        sa.text(
+            "INSERT INTO generation_job (id, kind, world, floor, subject, status, attempts)"
+            " VALUES (:id, :kind, :world, 2, :subject, 'queued', 0)"
+        ),
+        {"id": job_id, "kind": kind, "world": world, "subject": subject},
+    )
+    return job_id
+
+
+def _insert_backfill_model_call(connection: Connection, world: str) -> tuple[str, str]:
+    """A ``backfill_job`` and its one ``model_call`` row: provenance that predates the generation job."""
+    backfill_job_id, row_id = str(uuid4()), str(uuid4())
+    connection.execute(
+        sa.text(
+            "INSERT INTO backfill_job"
+            " (id, world, floor, dead_persona_id, dead_actor, killer, t_ms, status, attempts)"
+            " VALUES (:id, :world, 2, 'persona:2:0', 'npc:persona:2:0', 'player:1', 0, 'granted', 1)"
+        ),
+        {"id": backfill_job_id, "world": world},
+    )
+    connection.execute(
+        sa.text(
+            "INSERT INTO model_call"
+            " (id, backfill_job_id, kind, client_kind, prompt_hash, prompt, latency_ms, outcome, attempt, event_ids)"
+            " VALUES (:id, :job, 'backfill', 'stub', 'hash', 'prompt', 1.0, 'ok', 1, '[]')"
+        ),
+        {"id": row_id, "job": backfill_job_id},
+    )
+    return backfill_job_id, row_id
+
+
+def _insert_persona_model_call(connection: Connection, generation_job_id: str) -> str:
+    row_id = str(uuid4())
+    connection.execute(
+        sa.text(
+            "INSERT INTO model_call"
+            " (id, generation_job_id, kind, client_kind, prompt_hash, prompt, latency_ms, outcome, attempt,"
+            "  event_ids)"
+            " VALUES (:id, :job, 'persona', 'stub', 'hash', 'prompt', 1.0, 'ok', 1, '[]')"
+        ),
+        {"id": row_id, "job": generation_job_id},
+    )
+    return row_id
+
+
+def _model_call_check(alembic_engine: Engine) -> str:
+    [check] = [
+        check
+        for check in sa.inspect(alembic_engine).get_check_constraints("model_call")
+        if check["name"] == MODEL_CALL_CHECK
+    ]
+    return str(check["sqltext"])
+
+
+def _delete_world_rows(alembic_engine: Engine, world: str) -> None:
+    """Every row a generation-job migration test seeded under ``world``, whichever schema is current."""
+    tables = _tables(alembic_engine)
+    with alembic_engine.begin() as connection:
+        connection.execute(
+            sa.text("DELETE FROM model_call WHERE backfill_job_id IN (SELECT id FROM backfill_job WHERE world = :w)"),
+            {"w": world},
+        )
+        connection.execute(sa.text("DELETE FROM backfill_job WHERE world = :w"), {"w": world})
+        connection.execute(sa.text("DELETE FROM floor_record WHERE world = :w"), {"w": world})
+        if GENERATION_JOB_TABLE in tables:
+            connection.execute(sa.text("DELETE FROM generation_job WHERE world = :w"), {"w": world})
+
+
+class TestGenerationJobMigration:
+    """``e3a7b95d1c60``: the shared ``generation_job`` table and ``model_call``'s sixth provenance column."""
+
+    def test_upgrade_creates_the_table_its_key_and_its_indexes(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        world = f"world-{uuid4().hex[:8]}"
+        try:
+            alembic_runner.migrate_down_to(GENERATION_JOB_PREDECESSOR)
+            assert GENERATION_JOB_TABLE not in _tables(alembic_engine)
+
+            alembic_runner.migrate_up_to(GENERATION_JOB_REVISION)
+
+            inspector = sa.inspect(alembic_engine)
+            columns = {column["name"]: column for column in inspector.get_columns(GENERATION_JOB_TABLE)}
+            assert set(columns) == GENERATION_JOB_COLUMNS
+            kind = columns["kind"]["type"]
+            assert isinstance(kind, sa.VARCHAR)
+            assert kind.length == GENERATION_JOB_KIND_WIDTH
+            assert columns["floor"]["nullable"] is True
+            assert columns["subject"]["nullable"] is False
+            assert columns["text"]["nullable"] is True
+            assert isinstance(columns["text"]["type"], sa.Text)
+            uniques = {
+                str(unique["name"]): unique["column_names"]
+                for unique in inspector.get_unique_constraints(GENERATION_JOB_TABLE)
+            }
+            assert uniques == {GENERATION_JOB_UNIQUE: ["world", "rotation", "kind", "subject"]}
+            indexes = {str(index["name"]) for index in inspector.get_indexes(GENERATION_JOB_TABLE)}
+            assert indexes >= GENERATION_JOB_INDEXES
+
+            with alembic_engine.begin() as connection:
+                job_id = _insert_generation_job(connection, world, "persona:2:0", kind="k" * GENERATION_JOB_KIND_WIDTH)
+                rotation = connection.execute(
+                    sa.text("SELECT rotation FROM generation_job WHERE id = :id"), {"id": job_id}
+                ).scalar_one()
+            assert rotation == 0
+        finally:
+            _delete_world_rows(alembic_engine, world)
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+    def test_upgrade_gives_model_call_a_sixth_provenance_parent(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        world = f"world-{uuid4().hex[:8]}"
+        try:
+            alembic_runner.migrate_down_to(GENERATION_JOB_PREDECESSOR)
+            assert "generation_job_id" not in _model_call_check(alembic_engine)
+
+            alembic_runner.migrate_up_to(GENERATION_JOB_REVISION)
+
+            inspector = sa.inspect(alembic_engine)
+            assert "generation_job_id" in {column["name"] for column in inspector.get_columns("model_call")}
+            [foreign_key] = [
+                key
+                for key in inspector.get_foreign_keys("model_call")
+                if key["name"] == "fk_model_call_generation_job_id"
+            ]
+            assert foreign_key["referred_table"] == GENERATION_JOB_TABLE
+            assert foreign_key["options"].get("ondelete") == "CASCADE"
+            assert "ix_model_call_generation_job_id" in {
+                str(index["name"]) for index in inspector.get_indexes("model_call")
+            }
+            check = _model_call_check(alembic_engine)
+            for column in (
+                "job_id",
+                "mining_job_id",
+                "backfill_job_id",
+                "conversation_turn_id",
+                "taunt_job_id",
+                "generation_job_id",
+            ):
+                assert column in check
+            with alembic_engine.begin() as connection:
+                job_id = _insert_generation_job(connection, world, "persona:2:0")
+                row_id = _insert_persona_model_call(connection, job_id)
+                kind = connection.execute(
+                    sa.text("SELECT kind FROM model_call WHERE id = :id"), {"id": row_id}
+                ).scalar_one()
+            assert kind == "persona"
+        finally:
+            _delete_world_rows(alembic_engine, world)
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+    def test_upgrade_keeps_a_populated_database(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        """No data step and no env var: floors, backfill jobs and their model calls upgrade as they stand."""
+        world = f"world-{uuid4().hex[:8]}"
+        try:
+            alembic_runner.migrate_down_to(GENERATION_JOB_PREDECESSOR)
+            with alembic_engine.begin() as connection:
+                _insert_floor_row(connection, world, 2)
+                _, row_id = _insert_backfill_model_call(connection, world)
+
+            alembic_runner.migrate_up_to(GENERATION_JOB_REVISION)
+
+            with alembic_engine.connect() as connection:
+                floors = connection.execute(
+                    sa.text("SELECT count(*) FROM floor_record WHERE world = :w"), {"w": world}
+                ).scalar_one()
+                backfills = connection.execute(
+                    sa.text("SELECT count(*) FROM backfill_job WHERE world = :w"), {"w": world}
+                ).scalar_one()
+                call = connection.execute(
+                    sa.text("SELECT kind, generation_job_id FROM model_call WHERE id = :id"), {"id": row_id}
+                ).one()
+            assert (floors, backfills) == (1, 1)
+            assert tuple(call) == ("backfill", None)
+        finally:
+            _delete_world_rows(alembic_engine, world)
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+    def test_downgrade_deletes_only_persona_provenance_and_drops_the_table(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        world = f"world-{uuid4().hex[:8]}"
+        try:
+            alembic_runner.migrate_up_to(GENERATION_JOB_REVISION)
+            with alembic_engine.begin() as connection:
+                _, kept_row = _insert_backfill_model_call(connection, world)
+                job_id = _insert_generation_job(connection, world, "persona:2:0")
+                persona_row = _insert_persona_model_call(connection, job_id)
+
+            alembic_runner.migrate_down_to(GENERATION_JOB_PREDECESSOR)
+
+            assert GENERATION_JOB_TABLE not in _tables(alembic_engine)
+            assert "generation_job_id" not in {
+                column["name"] for column in sa.inspect(alembic_engine).get_columns("model_call")
+            }
+            check = _model_call_check(alembic_engine)
+            assert "taunt_job_id" in check
+            assert "generation_job_id" not in check
+            with alembic_engine.connect() as connection:
+                remaining = {
+                    str(row_id)
+                    for (row_id,) in connection.execute(
+                        sa.text("SELECT id FROM model_call WHERE id = ANY(:ids)"),
+                        {"ids": [kept_row, persona_row]},
+                    ).all()
+                }
+            assert remaining == {kept_row}
+        finally:
+            _delete_world_rows(alembic_engine, world)
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)

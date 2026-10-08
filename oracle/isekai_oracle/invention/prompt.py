@@ -311,6 +311,63 @@ def build_taunt_prompt(prompt_input: TauntPromptInput) -> str:
     return chat_prompt(system=system, user=user)
 
 
+@dataclass(frozen=True)
+class PersonaPromptInput:
+    """What a generated persona's live line is conditioned on (RFC 0010 S3).
+
+    Deliberately not the record, the floor number or the rumors: the line is
+    what this person says to whoever has just come down, and the world reaches
+    the model only as ``world_flavor`` (Lore 0002, rule 1).
+    """
+
+    name: str
+    archetype: str
+    disposition: float
+    room_kind: str
+    world_flavor: str
+
+
+def build_persona_prompt(prompt_input: PersonaPromptInput) -> str:
+    """Write a floor persona's own first-person line, in the replacement and taunt prompts' register.
+
+    A list of sections joined by blank lines, as ``build_taunt_prompt`` is, so
+    a later kind (RFC 0010 A3) can put one more section after "The world". The
+    whole text is pinned by ``tests/fixtures/floor_gen/persona_prompt_snapshot.txt``.
+    """
+    system = "\n\n".join(
+        [
+            NPC_VOICE,
+            _section("The world", prompt_input.world_flavor),
+            (
+                'Return exactly one JSON object with one key, "text", and no other output. '
+                f"The text is one or two spoken sentences, first person, of at most {PERSONA_TEXT_MAX_LEN} "
+                "characters. Use only supplied proper names; do not invent locations, numbers or "
+                "game-state changes."
+            ),
+        ]
+    )
+    user = "\n\n".join(
+        [
+            "Somebody has just come down onto this floor and stopped within earshot of the speaker.",
+            "Write what the speaker says to whoever has just arrived. Use the speaker's archetype to choose a "
+            "concrete work detail, the room kind to say where they work, and the disposition to set their "
+            "attitude, from -1, cold, to 1, warm.",
+            _section(
+                "Who is speaking",
+                _as_json(
+                    {
+                        "name": prompt_input.name,
+                        "archetype": prompt_input.archetype,
+                        "disposition": round(prompt_input.disposition, 4),
+                        "room_kind": prompt_input.room_kind,
+                    }
+                ),
+            ),
+        ]
+    )
+    return chat_prompt(system=system, user=user)
+
+
 def build_conversation_prompt(prompt_input: ConversationPromptInput) -> str:
     """Build the bounded context for one NPC turn.
 

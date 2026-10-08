@@ -13,6 +13,7 @@ from isekai_oracle.models.body import Body
 from isekai_oracle.models.conversation_turn import ConversationTurn
 from isekai_oracle.models.document import Document
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.generation_job import GenerationJob
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.membership import Membership
@@ -42,6 +43,7 @@ __all__ = [
     "ConversationTurn",
     "Document",
     "FloorRecord",
+    "GenerationJob",
     "GrantedSkill",
     "IngestedEvent",
     "InventionJob",

@@ -98,6 +98,24 @@ TAUNT_MODEL_OPTIONS: dict[str, object] = {
 }
 """``BACKFILL_MODEL_OPTIONS``'s shape under its own schema name, so a live capture says which line it wrote."""
 
+PERSONA_MODEL_OPTIONS: dict[str, object] = {
+    **NON_THINKING_MODEL_OPTIONS,
+    "response_format": {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "persona_line",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+                "additionalProperties": False,
+            },
+        },
+    },
+}
+"""A generated persona's live line (RFC 0010 S3): ``TAUNT_MODEL_OPTIONS``'s shape under its own schema name."""
+
 _SECTION_START = f"## {MOTIF_SECTION_HEADING}\n"
 _SECTION_END = "\n## "
 _MOTIF_ID = re.compile(r'"id":\s*"([^"]+)"')

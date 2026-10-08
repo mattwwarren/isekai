@@ -28,6 +28,28 @@ class TestModelConfiguration:
 
         assert settings.oracle_model_timeout_s == 300.0
 
+    def test_the_persona_job_bound_defaults_to_two_minutes(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        settings = test_settings_factory()
+
+        assert settings.persona_job_bound_s == 120.0
+
+    def test_the_persona_job_bound_is_read_from_its_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ISEKAI_PERSONA_JOB_BOUND_S", "45.5")
+
+        assert Settings().persona_job_bound_s == 45.5
+
+    @pytest.mark.parametrize("bound", ["0", "-1"])
+    def test_a_persona_job_bound_that_is_not_positive_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, bound: str
+    ) -> None:
+        monkeypatch.setenv("ISEKAI_PERSONA_JOB_BOUND_S", bound)
+
+        with pytest.raises(ValidationError):
+            Settings()
+
 
 class TestJwtAlgorithmValidator:
     """Tests for JWT algorithm validation."""
