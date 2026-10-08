@@ -116,10 +116,13 @@ _KIND_COLUMNS: dict[ModelCallKind, str] = {
     ModelCallKind.BACKFILL: "backfill_job_id",
     ModelCallKind.CONVERSATION: "conversation_turn_id",
     ModelCallKind.TAUNT: "taunt_job_id",
+    ModelCallKind.PERSONA: "generation_job_id",
 }
 """Which foreign key each kind hangs off. Four kinds share ``job_id`` because
 they share ``invention_job``: the table is one state machine, and the pipelines
-differ only in what they were given to start from."""
+differ only in what they were given to start from. The post-generation kinds
+(RFC 0010 S3 on) share ``generation_job`` the same way, so a later kind adds
+only its member and its entry here."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -132,7 +135,8 @@ class CallProvenance:
 
     Exactly one provenance parent is set, and it must be the one ``kind`` names:
     a call is asked to invent a skill, mine a motif, replace a dead persona,
-    answer a conversation turn, or write a taunt, never two of those. Checked below as well as by
+    answer a conversation turn, write a taunt, or write a generated persona's
+    line, never two of those. Checked below as well as by
     the table's own CHECK, because a caller that got it wrong wants a readable
     error at construction rather than an ``IntegrityError`` several frames
     later from inside the audit write that is deliberately allowed to fail
@@ -142,8 +146,8 @@ class CallProvenance:
     kind: ModelCallKind
     client_kind: ModelCallClientKind
     motif_id: str | None
-    """The motif that caused this call, or ``None`` for a mining, backfill or
-    taunt call, none of which has one to name."""
+    """The motif that caused this call, or ``None`` for a mining, backfill,
+    taunt or persona call, none of which has one to name."""
     event_ids: Sequence[str]
     prompt_hash: str
     job_id: UUID | None = None
@@ -151,6 +155,7 @@ class CallProvenance:
     backfill_job_id: UUID | None = None
     conversation_turn_id: UUID | None = None
     taunt_job_id: UUID | None = None
+    generation_job_id: UUID | None = None
     model: str | None = None
     base_url: str | None = None
 
@@ -279,6 +284,7 @@ class RecordingModelClient:
                         backfill_job_id=provenance.backfill_job_id,
                         conversation_turn_id=provenance.conversation_turn_id,
                         taunt_job_id=provenance.taunt_job_id,
+                        generation_job_id=provenance.generation_job_id,
                         client_kind=provenance.client_kind,
                         model=provenance.model,
                         base_url=provenance.base_url,

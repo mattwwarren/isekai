@@ -75,6 +75,15 @@ class Settings(BaseSettings):
         alias="ORACLE_MODEL_TIMEOUT_S",
         description="Seconds each live model completion may run before retrying",
     )
+    persona_job_bound_s: float = Field(
+        default=120.0,
+        gt=0,
+        alias="ISEKAI_PERSONA_JOB_BOUND_S",
+        description=(
+            "Wall-clock seconds one persona-line job may spend in its model call, retries included, "
+            "once it holds a model-call slot; past it the job fails and the recorded text stays"
+        ),
+    )
     oracle_model_temperature: float = Field(default=0.7, ge=0, alias="ORACLE_MODEL_TEMPERATURE")
     oracle_demo_mode: bool = Field(
         default=False,
