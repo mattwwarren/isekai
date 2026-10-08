@@ -42,12 +42,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
 from isekai_oracle.models.base import TimestampedTable
-
-
-def _lowercase_values(enum_cls: type[enum.Enum]) -> list[str]:
-    """``values_callable``, as in ``InventionJobBase.status``: a row read raw out of
-    Postgres should say ``timeout``, not ``TIMEOUT``."""
-    return [str(member.value) for member in enum_cls]
+from isekai_oracle.models.generation_job import lowercase_enum_values
 
 
 class ModelCallOutcome(enum.StrEnum):
@@ -106,7 +101,7 @@ class ModelCallBase(SQLModel):
                 ModelCallKind,
                 name="model_call_kind",
                 native_enum=False,
-                values_callable=_lowercase_values,
+                values_callable=lowercase_enum_values,
             ),
             nullable=False,
         )
@@ -180,7 +175,7 @@ class ModelCallBase(SQLModel):
                 ModelCallClientKind,
                 name="model_call_client_kind",
                 native_enum=False,
-                values_callable=_lowercase_values,
+                values_callable=lowercase_enum_values,
             ),
             nullable=False,
         )
@@ -199,7 +194,7 @@ class ModelCallBase(SQLModel):
                 ModelCallOutcome,
                 name="model_call_outcome",
                 native_enum=False,
-                values_callable=_lowercase_values,
+                values_callable=lowercase_enum_values,
             ),
             nullable=False,
         )

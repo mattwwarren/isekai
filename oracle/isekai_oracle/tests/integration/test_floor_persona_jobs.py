@@ -415,10 +415,10 @@ class TestTheScheduler:
 
 
 class TestAJobInsertFailure:
-    """N4: a job insert that fails inside its savepoint costs the jobs, never the floor."""
+    """N4: a job insert failure rolls back a new floor so a later trigger can retry."""
 
     @pytest.mark.asyncio
-    async def test_the_floor_is_stored_recorded_and_the_failure_is_logged(
+    async def test_the_floor_insert_is_rolled_back_and_the_failure_is_logged(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         world = _world()
@@ -435,10 +435,7 @@ class TestAJobInsertFailure:
                 session, world, FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=True)
             )
 
-        assert await _record_count(session, world, FLOOR) == 1
-        stored = await _stored_document(session, world, FLOOR)
-        assert stored == generated.model_dump(mode="json")
-        assert all("source" not in entry for entry in stored["personas"])
+        assert await _record_count(session, world, FLOOR) == 0
         assert await generation_jobs_for(session, world) == []
         [failed] = [record for record in records if record.getMessage() == "persona_jobs_enqueue_failed"]
         assert failed.levelno == logging.ERROR

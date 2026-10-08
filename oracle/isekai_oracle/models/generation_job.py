@@ -48,9 +48,8 @@ class GenerationJobKind(enum.StrEnum):
     PERSONA = "persona"
 
 
-def _lowercase_values(enum_cls: type[enum.Enum]) -> list[str]:
-    """``values_callable``, as in ``InventionJobBase.status``: a row read raw out of
-    Postgres should say ``persona``, not ``PERSONA``."""
+def lowercase_enum_values(enum_cls: type[enum.Enum]) -> list[str]:
+    """Return enum values in their lowercase contract form for SQLAlchemy."""
     return [str(member.value) for member in enum_cls]
 
 
@@ -62,7 +61,7 @@ class GenerationJobBase(SQLModel):
                 name="generation_job_kind",
                 native_enum=False,
                 length=GENERATION_JOB_KIND_LENGTH,
-                values_callable=_lowercase_values,
+                values_callable=lowercase_enum_values,
             ),
             nullable=False,
         )
@@ -79,7 +78,7 @@ class GenerationJobBase(SQLModel):
                 JobStatus,
                 name="generation_job_status",
                 native_enum=False,
-                values_callable=_lowercase_values,
+                values_callable=lowercase_enum_values,
             ),
             nullable=False,
         )

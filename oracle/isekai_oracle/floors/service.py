@@ -71,6 +71,7 @@ SEED_MASK = 0x7FFFFFFF
 # read only by the explicit operator migration below.
 LEGACY_RESPAWN_AFTER_S = "respawn_after_s"
 FLOOR_MIGRATION_RESOURCE = "floor_record_migration"
+PERSONA_TEXT_SOURCE_MODEL = "model"
 
 
 class FloorMigrationRequiredError(RuntimeError):
@@ -196,8 +197,8 @@ async def generate_floor(
     The stored document carries the recorded persona text. When the persona
     gate is on (``GenerationOptions.persona_jobs``) and *this* call's insert
     won, one ``generation_job`` per persona is inserted in the same
-    transaction, behind a savepoint so a failed job insert costs the jobs and
-    never the floor; the registered scheduler starts them after the commit.
+    transaction, behind a savepoint so a failed job insert can roll back the
+    winning floor insert; the registered scheduler starts them after the commit.
     A losing insert enqueues nothing, so two racing triggers ask once.
     """
     chosen = options or _DEFAULT_OPTIONS
@@ -205,6 +206,15 @@ async def generate_floor(
     rotation_seed = seed_for_rotation(seed, served)
     existing = await _read_record(session, world, floor, served)
     if existing is not None:
+        if _persona_jobs_on(chosen):
+            document = Floor.model_validate(existing.document)
+            if document.personas:
+                repair_job_ids = await _enqueue_in_savepoint(
+                    session, _FloorKey(world, floor, served), document.personas
+                )
+                await session.commit()
+                if repair_job_ids:
+                    _schedule_persona_jobs(repair_job_ids, _FloorKey(world, floor, served))
         return _cached(existing, rotation_seed)
 
     persona_source = chosen.persona_source or default_persona_source()
@@ -221,10 +231,13 @@ async def generate_floor(
         .returning(col(FloorRecord.id))
     )
     won = inserted.scalar_one_or_none() is not None
-    job_ids: list[UUID] = []
+    job_ids: list[UUID] | None = []
     # A multi-row insert needs at least one row; a floor with no persona has no line to ask for.
     if won and document.personas and _persona_jobs_on(chosen):
         job_ids = await _enqueue_in_savepoint(session, _FloorKey(world, floor, served), document.personas)
+        if job_ids is None:
+            await session.rollback()
+            return document
     await session.commit()
     if job_ids:
         _schedule_persona_jobs(job_ids, _FloorKey(world, floor, served))
@@ -254,13 +267,14 @@ def _persona_jobs_on(options: GenerationOptions) -> bool:
     return settings.oracle_model_mode == "live"
 
 
-async def _enqueue_in_savepoint(session: AsyncSession, key: _FloorKey, people: Sequence[Persona]) -> list[UUID]:
-    """Insert the floor's persona jobs behind a savepoint, returning their ids, or none if the insert failed.
+async def _enqueue_in_savepoint(session: AsyncSession, key: _FloorKey, people: Sequence[Persona]) -> list[UUID] | None:
+    """Insert persona jobs behind a savepoint, returning their ids or ``None`` on failure.
 
     The ``try`` encloses the savepoint rather than sitting inside it, so the
     savepoint has already rolled back -- and the floor insert's transaction is
-    usable again -- by the time the failure is logged and swallowed. A floor
-    that cannot get its jobs is still a floor, with its recorded text.
+    usable again -- by the time the failure is logged and swallowed. A caller
+    inserting a new floor rolls back that insert; an existing floor remains a
+    durable marker for a later repair attempt.
     """
     try:
         async with session.begin_nested():
@@ -270,7 +284,7 @@ async def _enqueue_in_savepoint(session: AsyncSession, key: _FloorKey, people: S
             "persona_jobs_enqueue_failed",
             extra={**key.log_fields(), "persona_count": len(people), "error_type": type(exc).__name__},
         )
-        return []
+        return None
 
 
 async def _enqueue_persona_jobs(session: AsyncSession, key: _FloorKey, people: Sequence[Persona]) -> list[UUID]:
@@ -886,11 +900,11 @@ async def apply_persona_text(
     if record is None or stored is None or stored.get("retired"):
         await session.commit()
         return PersonaTextOutcome.NOT_APPLICABLE
-    if stored.get("source") == "model":
+    if stored.get("source") == PERSONA_TEXT_SOURCE_MODEL:
         await session.commit()
         return PersonaTextOutcome.ALREADY_MODEL
 
-    rewritten = {**stored, "text": text, "source": "model"}
+    rewritten = {**stored, "text": text, "source": PERSONA_TEXT_SOURCE_MODEL}
     filled, _ = _fill_persona(rewritten, record.seed, floor)
     Persona.model_validate(filled)
     record.document = {

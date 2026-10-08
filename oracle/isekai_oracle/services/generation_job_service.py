@@ -164,7 +164,7 @@ async def _persona_job(session: AsyncSession, key: _JobKey, model_client: ModelC
     persona = None if document is None else document.persona(key.subject)
     if document is None or persona is None or persona.retired:
         return _fallback(key, _Terminal(key.job_id, JobStatus.REJECTED, error=GONE_OR_RETIRED), GONE_OR_RETIRED)
-    if persona.source == "model":
+    if persona.source == floor_service.PERSONA_TEXT_SOURCE_MODEL:
         # A redrive of a job whose floor write already landed: finished, with no second call.
         return _Outcome(_Terminal(key.job_id, JobStatus.GRANTED), _context(key, 0) | {"reason": ALREADY_APPLIED})
 
