@@ -28,6 +28,7 @@ const DEFAULT_RUN_FLOORS := 3
 const ORACLE_TOKEN_ENV := "ISEKAI_ORACLE_TOKEN"
 const DEFAULT_CONNECT_HOST_SETTING := "isekai/default_connect_host"
 const DEFAULT_CONNECT_PORT_SETTING := "isekai/default_connect_port"
+const RECORD_PATH_KEY := "record_path"
 const CLIENT_CONNECT_TIMEOUT_S := 8.0
 const CLIENT_SPAWN_TIMEOUT_S := 8.0
 ## The most a connected client waits for the host to spawn its player (D-AUTH,
@@ -174,7 +175,7 @@ static func parse_launch_mode(
 		"touch": false,
 		"skip_intro": false,
 		"fresh_record": false,
-		"record_path": "",
+		RECORD_PATH_KEY: "",
 	}
 	for arg in args:
 		if arg == "--server":
@@ -223,7 +224,7 @@ static func parse_launch_mode(
 		elif arg == "--fresh-record":
 			parsed["fresh_record"] = true
 		elif arg.begins_with("--local-record="):
-			parsed["record_path"] = arg.trim_prefix("--local-record=")
+			parsed[RECORD_PATH_KEY] = arg.trim_prefix("--local-record=")
 	return parsed
 
 
@@ -296,7 +297,7 @@ static func local_record_path(parsed: Dictionary, suppressed: bool, args_injecte
 	var mode := int(parsed.get("mode", LaunchMode.HEADLESS_SERVER))
 	if not String(parsed.get("oracle", "")).is_empty() or mode == LaunchMode.REMOTE_CLIENT:
 		return ""
-	var explicit := String(parsed.get("record_path", ""))
+	var explicit := String(parsed.get(RECORD_PATH_KEY, ""))
 	if not explicit.is_empty():
 		return explicit
 	if (
