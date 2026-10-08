@@ -148,6 +148,33 @@ seed. For a repeatable test run:
 godot --path game -- --max-stats --floor=3 --seed=42
 ```
 
+The offline game remembers. It keeps one file, `user://local_record.json` (the
+game's first file under Godot's per-user data directory), holding only the last
+run that ended in death: how many such runs there have been (the rotation), the
+deepest floor that run reached (at most ten), each persona that died on each
+floor with what kind of thing killed it, and the names of the skills kept on a
+let go. It never leaves the machine. The next launch reads it into its floors
+as rumors about the last descender. A run that ends with everyone back up
+changes nothing, and a launch with `--oracle=<url>` neither reads nor writes
+the file (RFC 0010 D-MEMORY, proposed; the oracle keeps the online record).
+
+So a run is a function of its seed and the record: after a death, the same
+`--seed=` builds floors that remember it. To keep a repeatable run, point the
+record at a scratch file of your own, and add `--fresh-record` to begin each
+launch from rotation zero:
+
+```
+godot --path game -- --max-stats --floor=3 --seed=42 --local-record=/tmp/isekai-record.json
+godot --path game -- --max-stats --floor=3 --seed=42 --local-record=/tmp/isekai-record.json --fresh-record
+```
+
+`--fresh-record` applies once per launch, not again on the in-game restart, so
+a death in that launch still writes the record the restart then reads. It
+deletes only a file that reads as a valid record: any other file at a
+`--local-record=<path>` is left alone, with a warning, and the launch starts
+from rotation zero. A headless `--server`, a `--bot=` run and the test suites
+never touch the default file.
+
 Generated floors keep a connected room graph, checkpoint, boss, and an
 escalating hostile roster. Deeper floors can also contain a shop, firepit,
 social room, or miniboss. Walk into an event room and choose with `1`–`3` (or
