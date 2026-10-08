@@ -1,6 +1,7 @@
 """Shared fixtures for integration tests."""
 
 import json
+import logging
 from collections.abc import Awaitable, Callable, Generator, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -26,7 +27,12 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.domain.credit import use_count_from_proficiency
 from isekai_oracle.domain.run_record import RunRecord
 from isekai_oracle.floors import turn
-from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
+from isekai_oracle.floors.service import (
+    GenerationOptions,
+    generate_floor,
+    register_persona_job_scheduler,
+    seed_for_world,
+)
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import crossing_to_json
 from isekai_oracle.models.actor_event_window import ActorEventWindow
@@ -44,7 +50,7 @@ from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.models.world_record import WorldRecord
 from isekai_oracle.motifs.engine import SkillFire
-from isekai_oracle.services import run_service
+from isekai_oracle.services import generation_job_service, link_service, run_service
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_event
 from isekai_oracle.tests.helpers.invention import (
@@ -838,3 +844,56 @@ def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(invention_service, "SLEEP", instant)
+
+
+@pytest.fixture(autouse=True)
+def no_persona_job_scheduler() -> Iterator[None]:
+    """No persona-job scheduler is registered unless a test asks for one (RFC 0010 S3).
+
+    ``register_persona_job_scheduler`` is process-global: a scheduler a test
+    registered, or one a unit test's ``main.lifespan`` left behind, would
+    otherwise start jobs in a later test on the same worker, and a test that
+    expects its rows to stay ``queued`` would flake.
+    """
+    register_persona_job_scheduler(None)
+    yield
+    register_persona_job_scheduler(None)
+
+
+@pytest.fixture
+def persona_jobs_scheduled() -> None:
+    """Start persona jobs through the production post-commit seam, as ``main.lifespan`` does.
+
+    Teardown is ``no_persona_job_scheduler``'s reset, which runs after this.
+    """
+    register_persona_job_scheduler(generation_job_service.schedule_jobs)
+
+
+@pytest.fixture(autouse=True)
+def quiet_refresh_state() -> Iterator[None]:
+    """``link_service.mark_refresh_due`` writes process-lifetime state; every integration test needs a clean one.
+
+    Promoted here for the persona jobs (#528). Four private copies predate it and
+    are left in place as follow-up debt: ``test_backfill_service.py`` and
+    ``test_taunt_service.py`` (``quiet_refresh_state``), ``test_offer_service.py``
+    (``clean_link_state``) and ``test_link_service.py`` (``fresh_link_state``).
+    """
+    link_service.reset()
+    yield
+    link_service.reset()
+
+
+_STANDARD_LOG_RECORD_FIELDS = set(logging.LogRecord("", logging.INFO, "", 0, "", None, None).__dict__) | {
+    "message",
+    "asctime",
+}
+
+
+def extra_log_fields(record: logging.LogRecord) -> set[str]:
+    """Every ``extra`` key a log line carried, ``get_logging_context()``'s included.
+
+    For asserting a line's field set exactly. ``test_body_service.py`` and
+    ``test_skill_service.py`` each keep a private copy that also drops the
+    context keys; those are left as they are.
+    """
+    return set(record.__dict__) - _STANDARD_LOG_RECORD_FIELDS

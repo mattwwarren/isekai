@@ -21,8 +21,10 @@ or ``core/`` imports anything from ``isekai_oracle.tests``.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
+from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -36,7 +38,9 @@ from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.domain.vitals import full_attribute_profile
 from isekai_oracle.invention import service
+from isekai_oracle.invention.client import prompt_key
 from isekai_oracle.invention.prompt import PromptInput
+from isekai_oracle.models.generation_job import GenerationJob
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCall
 from isekai_oracle.models.skill import GrantedSkill
@@ -157,6 +161,67 @@ async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
     return job
 
 
+async def reload_generation_job(session: AsyncSession, job_id: UUID) -> GenerationJob:
+    """``_reload`` for the shared ``generation_job`` table (RFC 0010 S3).
+
+    The one home for a ``GenerationJob`` reload, so the persona suites do not
+    each grow a private copy the way ``test_backfill_service.py``'s ``_reload``
+    and this module's invention ``_reload`` did.
+    """
+    session.expire_all()
+    job: GenerationJob | None = await session.get(GenerationJob, job_id)
+    assert job is not None
+    return job
+
+
+async def generation_jobs_for(session: AsyncSession, world: str) -> list[GenerationJob]:
+    """Every ``generation_job`` row of one world, re-read from the table, in subject order."""
+    result = await session.execute(
+        select(GenerationJob)
+        .where(col(GenerationJob.world) == world)
+        .order_by(col(GenerationJob.subject))
+        .execution_options(populate_existing=True)
+    )
+    return list(result.scalars().all())
+
+
+class GatedClient:
+    """A model client whose one reply waits on a gate the test opens.
+
+    ``StubClient`` answers at once, so it cannot hold a call open while a test
+    does something else. This one sets ``entered`` when a call arrives and then
+    waits until ``release()``: the hanging client a bound test leaves closed,
+    and the gate a concurrency test opens once it has raced the call.
+    """
+
+    def __init__(self, reply: str) -> None:
+        self._reply = reply
+        self._gate = asyncio.Event()
+        self.entered = asyncio.Event()
+        self.calls = 0
+
+    async def complete(self, _prompt: str) -> str:
+        self.calls += 1
+        self.entered.set()
+        await self._gate.wait()
+        return self._reply
+
+    def release(self) -> None:
+        self._gate.set()
+
+
+def write_recorded_response(directory: Path, prompt: str, response: str) -> Path:
+    """Write the capture ``RecordedModelClient`` reads for ``prompt``: ``{prompt_key}.json`` holding ``response``.
+
+    A test-time fixture, never a committed capture: the prompt is built by the
+    test from the same builder the service calls, so the recorded client serves
+    the call without anyone claiming a model said it.
+    """
+    path = directory / f"{prompt_key(prompt)}.json"
+    path.write_text(json.dumps({"response": response}), encoding="utf-8")
+    return path
+
+
 async def model_calls_for(session: AsyncSession, job_id: UUID) -> list[ModelCall]:
     """Every provenance row naming one job, in attempt order, whichever job table it names.
 
@@ -178,6 +243,7 @@ async def model_calls_for(session: AsyncSession, job_id: UUID) -> list[ModelCall
                 col(ModelCall.backfill_job_id) == job_id,
                 col(ModelCall.mining_job_id) == job_id,
                 col(ModelCall.taunt_job_id) == job_id,
+                col(ModelCall.generation_job_id) == job_id,
             )
         )
         .order_by(col(ModelCall.attempt))
