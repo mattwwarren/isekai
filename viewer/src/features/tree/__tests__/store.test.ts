@@ -227,8 +227,14 @@ describe('a decay event', () => {
       type: 'decay',
       payload: { actor: 'player:1', distribution: {}, reset: true },
     })
-    const once = treeReducer(reset, { type: 'grant', payload: { actor: 'player:1', skill: keptFirst } })
-    const next = treeReducer(once, { type: 'grant', payload: { actor: 'player:1', skill: keptSecond } })
+    const once = treeReducer(reset, {
+      type: 'grant',
+      payload: { actor: 'player:1', skill: keptFirst },
+    })
+    const next = treeReducer(once, {
+      type: 'grant',
+      payload: { actor: 'player:1', skill: keptSecond },
+    })
 
     expect(next.skills[first.id]?.proficiency).toBe(42)
     expect(next.skills[second.id]?.proficiency).toBe(17)
