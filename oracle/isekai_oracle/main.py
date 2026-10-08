@@ -52,18 +52,25 @@ from isekai_oracle.core.logging import LoggingMiddleware, configure_logging
 from isekai_oracle.core.metrics import metrics_app
 from isekai_oracle.core.pagination import configure_pagination
 from isekai_oracle.db.session import PoolConfig, create_db_engine, create_session_maker
-from isekai_oracle.floors.service import FloorMigrationRequiredError
+from isekai_oracle.floors.service import FloorMigrationRequiredError, register_persona_job_scheduler
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
-from isekai_oracle.services import actor_window_service, backfill_service, link_service, mining_service, taunt_service
+from isekai_oracle.services import (
+    actor_window_service,
+    backfill_service,
+    generation_job_service,
+    link_service,
+    mining_service,
+    taunt_service,
+)
 from isekai_oracle.services.motif_tracker_service import load_all
 
 logger = logging.getLogger(__name__)
 
 
 async def _redrive_unfinished_jobs(app: FastAPI) -> None:
-    """Restart the invention, backfill, mining and taunt jobs a previous process left unfinished.
+    """Restart the invention, backfill, mining, taunt and generation jobs a previous process left unfinished.
 
     Unlike the lifespan's two state reloads, this logs and continues rather than
     re-raising: those guard database connectivity, where a failure means nothing
@@ -100,6 +107,13 @@ async def _redrive_unfinished_jobs(app: FastAPI) -> None:
         logger.info("Taunt jobs re-driven: %d", taunt_redriven)
     except Exception:
         logger.exception("Failed to re-drive unfinished taunt jobs on startup")
+
+    try:
+        async with app.state.async_session_maker() as session:
+            generation_redriven = await generation_job_service.redrive_unfinished(session)
+        logger.info("Generation jobs re-driven: %d", generation_redriven)
+    except Exception:
+        logger.exception("Failed to re-drive unfinished generation jobs on startup")
 
 
 @asynccontextmanager
@@ -182,7 +196,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     await _redrive_unfinished_jobs(app)
 
+    # A floor generated from here on starts its persona jobs after its insert
+    # commits (RFC 0010 S3); floors/ imports no service, so it is handed this.
+    register_persona_job_scheduler(generation_job_service.schedule_jobs)
+
     yield
+
+    register_persona_job_scheduler(None)
 
     # Shutdown: Clean up resources
     # Drain in-flight invention jobs before the engine goes away: not
@@ -198,6 +218,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                 backfill_service.drain_jobs(),
                 mining_service.drain_jobs(),
                 taunt_service.drain_jobs(),
+                generation_job_service.drain_jobs(),
             ),
             timeout=settings.shutdown_drain_timeout_s,
         )
