@@ -1,15 +1,27 @@
 """Shared fixtures for integration tests."""
 
+import asyncio
+import contextlib
 import json
-from collections.abc import Awaitable, Callable, Generator, Iterable, Iterator, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Generator,
+    Iterable,
+    Iterator,
+    MutableMapping,
+    Sequence,
+)
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from types import ModuleType
-from typing import Any, cast
+from types import ModuleType, TracebackType
+from typing import Any, Self, cast
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
 from sqlalchemy import event, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
@@ -23,12 +35,15 @@ from isekai_oracle.contract.common import FloorEventKind, RoomKind, Verb
 from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload, RunEndReason
 from isekai_oracle.core.config import settings
+from isekai_oracle.db.session import get_session
 from isekai_oracle.domain.credit import use_count_from_proficiency
 from isekai_oracle.domain.run_record import RunRecord
 from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import crossing_to_json
+from isekai_oracle.main import app
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.actor_event_window import ActorEventWindow
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.body import Body
@@ -43,10 +58,12 @@ from isekai_oracle.models.user import User
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.models.world_record import WorldRecord
-from isekai_oracle.motifs.engine import SkillFire
-from isekai_oracle.services import run_service
+from isekai_oracle.motifs.engine import MotifEngine, SkillFire
+from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.services import body_service, link_service, run_service
+from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.effects import make_skill
-from isekai_oracle.tests.helpers.events import make_event
+from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
     StubClient,
@@ -528,14 +545,19 @@ KILLER = "player:1"
 T_MS = 12_000
 
 
-def death(actor: str, floor: int = FLOOR, kept_skills: list[str] | None = None) -> DeathPayload:
+def death(
+    actor: str, floor: int = FLOOR, kept_skills: list[str] | None = None, *, bought_slot: bool = False
+) -> DeathPayload:
     """The wire payload a game sends when a body falls.
 
     It is what schedules a backfill or a taunt, and what ``apply_player_death`` reads.
+    ``bought_slot`` is keyword-only, so every positional caller keeps its meaning.
     """
     # ``None`` means nothing kept; ``DeathPayload`` refuses an explicit null, so
     # it is spelled as the empty list rather than passed through.
-    return DeathPayload(actor=actor, floor=floor, killer=KILLER, t_ms=T_MS, kept_skills=kept_skills or [])
+    return DeathPayload(
+        actor=actor, floor=floor, killer=KILLER, t_ms=T_MS, kept_skills=kept_skills or [], bought_slot=bought_slot
+    )
 
 
 BRAVEST_FLOOR = 5
@@ -692,6 +714,22 @@ async def body_rows(session_maker: async_sessionmaker[AsyncSession], actor: str)
         return list(result.scalars().all())
 
 
+async def slot_purchase_rows(session_maker: async_sessionmaker[AsyncSession], actor: str) -> list[ActivityLog]:
+    """Every committed slot-purchase audit row of ``actor``, oldest first, read through a session of its own.
+
+    Matched on the row's ``actor_ref``, the only actor the audit carries: the
+    raw ``player:<peer_id>`` is never written to it.
+    """
+    async with session_maker() as observer:
+        result = await observer.execute(
+            select(ActivityLog)
+            .where(col(ActivityLog.resource_type) == body_service.BODY_SLOT_PURCHASE_RESOURCE_TYPE)
+            .order_by(col(ActivityLog.created_at))
+        )
+        rows = list(result.scalars().all())
+    return [row for row in rows if row.details.get("actor_ref") == body_service.actor_ref(actor)]
+
+
 async def committed_claim(session_maker: async_sessionmaker[AsyncSession], key: str) -> bool:
     """Whether ``key`` is in the committed ledger, read through a fresh session."""
     async with session_maker() as observer:
@@ -838,3 +876,115 @@ def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(invention_service, "SLEEP", instant)
+
+
+class LinkSocket(AsgiConnection):
+    """A websocket client for one link connection, spoken over raw ASGI."""
+
+    def __init__(self, application: FastAPI, path: str, headers: dict[str, str]) -> None:
+        super().__init__(
+            application,
+            {
+                "type": "websocket",
+                "asgi": {"version": "3.0", "spec_version": "2.3"},
+                "http_version": "1.1",
+                "scheme": "ws",
+                "path": path,
+                "raw_path": path.encode(),
+                "query_string": b"",
+                "root_path": "",
+                "headers": [(name.lower().encode(), value.encode()) for name, value in headers.items()],
+                "client": ("linktest", 50000),
+                "server": ("testserver", 80),
+                "subprotocols": [],
+                "state": {},
+            },
+        )
+
+    async def __aenter__(self) -> Self:
+        await self._start({"type": "websocket.connect"})
+        return self
+
+    async def __aexit__(
+        self, _exc_type: type[BaseException] | None, _exc: BaseException | None, _tb: TracebackType | None
+    ) -> None:
+        await self._inbound.put({"type": "websocket.disconnect", "code": 1000})
+        if self._task is not None:
+            with contextlib.suppress(TimeoutError, asyncio.CancelledError):
+                await asyncio.wait_for(self._task, RECEIVE_TIMEOUT_S)
+
+    async def receive(self) -> MutableMapping[str, Any]:
+        return await self._receive()
+
+    async def accepted(self) -> bool:
+        return bool((await self.receive())["type"] == "websocket.accept")
+
+    async def send(self, document: dict[str, Any]) -> None:
+        await self._inbound.put({"type": "websocket.receive", "text": json.dumps(document)})
+
+    async def send_text(self, text: str) -> None:
+        await self._inbound.put({"type": "websocket.receive", "text": text})
+
+    async def receive_json(self) -> dict[str, Any]:
+        message = await self.receive()
+        assert message["type"] == "websocket.send", message
+        document: dict[str, Any] = json.loads(message["text"])
+        return document
+
+
+@pytest.fixture
+async def link_app(engine: AsyncEngine, session_maker: async_sessionmaker[AsyncSession]) -> AsyncGenerator[FastAPI]:
+    """The real app, wired to this worker's database, with the motif engine loaded.
+
+    Mirrors the ``client`` fixture's app.state/dependency plumbing; the HTTP
+    middleware it also installs is irrelevant here because every one of them is
+    a ``BaseHTTPMiddleware``, which passes a non-http scope straight through.
+    """
+
+    async def get_session_override() -> AsyncGenerator[AsyncSession]:
+        async with session_maker() as db:
+            yield db
+
+    app.state.engine = engine
+    app.state.async_session_maker = session_maker
+    app.dependency_overrides[get_session] = get_session_override
+    link_service.configure(MotifEngine(load_shipped_motifs()))
+    link_service.reset()
+    yield app
+    link_service.reset()
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def open_link(link_app: FastAPI) -> Callable[..., LinkSocket]:
+    def _open(*, world: str | None = None, token: str | None = None) -> LinkSocket:
+        headers = {} if token is None else {"X-Isekai-Token": token}
+        return LinkSocket(link_app, f"/worlds/{world or settings.world_id}/link", headers)
+
+    return _open
+
+
+def hello_frame(
+    seq: int, last_ack: int = 0, actors: list[str] | None = None, run: str | None = None
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {"world": settings.world_id, "last_ack": last_ack}
+    if actors is not None:
+        payload["actors"] = actors
+    # Omitted rather than null when absent: the contract refuses an explicit null run.
+    if run is not None:
+        payload["run"] = run
+    return {"type": "hello", "seq": seq, "payload": payload}
+
+
+VITALS_FLOOR = 2
+
+
+def damage_frame(seq: int, actor: str, hp_pct: float, t_ticks: int) -> dict[str, Any]:
+    """An event whose only interesting field is the actor's own remaining HP."""
+    ev = make_event(actor=actor, verb=Verb.DODGE, t_ticks=t_ticks, ctx=make_ctx(hp_pct=hp_pct, floor=VITALS_FLOOR))
+    return {"type": "event", "seq": seq, "payload": ev.model_dump(mode="json", by_alias=True)}
+
+
+def refresh_payloads(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every refresh payload in a batch of received frames, in the order they arrived."""
+    return [frame["payload"] for frame in frames if frame["type"] == "refresh"]

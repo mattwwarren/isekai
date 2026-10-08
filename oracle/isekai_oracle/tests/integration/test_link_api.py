@@ -13,18 +13,16 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import AsyncGenerator, Callable, MutableMapping, Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from http import HTTPStatus
-from types import TracebackType
 from typing import Any, ClassVar
 from uuid import UUID
 
 import pytest
-from fastapi import FastAPI
 from pydantic import JsonValue
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
@@ -34,22 +32,18 @@ from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
 from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD, DeathPayload, MeditatePayload, RunEndReason
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
-from isekai_oracle.db.session import get_session
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.credit import proficiency_from_use_count
 from isekai_oracle.domain.skill_progress import decay_debt
 from isekai_oracle.domain.vitals import CALM_CREDIT_PER_MEDITATION, calm_bonus, vitals_decay_amount
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
-from isekai_oracle.main import app
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.models.vital_credit import VitalCredit, VitalCreditDelta, VitalKind
-from isekai_oracle.motifs.engine import MotifEngine
-from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.services import (
     backfill_service,
     credit_service,
@@ -59,7 +53,6 @@ from isekai_oracle.services import (
     stream_service,
     taunt_service,
 )
-from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
@@ -71,15 +64,20 @@ from isekai_oracle.tests.integration.conftest import (
     BRAVEST_EVENT_ID,
     FLOOR,
     KILLER,
+    VITALS_FLOOR,
     GrantSkillFactory,
+    LinkSocket,
     _fire,
     _seed_vitals,
     _taught_jobs,
     _vital,
     body_rows,
+    damage_frame,
     floor_row,
     floor_with_bravest,
+    hello_frame,
     persona_response,
+    refresh_payloads,
     run_ended_payload,
     run_row,
     seed_body,
@@ -90,92 +88,6 @@ from isekai_oracle.tests.integration.test_taunt_service import LINE as TAUNT_LIN
 from isekai_oracle.tests.integration.test_taunt_service import TAUNT_FLOOR
 
 
-class LinkSocket(AsgiConnection):
-    """A websocket client for one link connection, spoken over raw ASGI."""
-
-    def __init__(self, application: FastAPI, path: str, headers: dict[str, str]) -> None:
-        super().__init__(
-            application,
-            {
-                "type": "websocket",
-                "asgi": {"version": "3.0", "spec_version": "2.3"},
-                "http_version": "1.1",
-                "scheme": "ws",
-                "path": path,
-                "raw_path": path.encode(),
-                "query_string": b"",
-                "root_path": "",
-                "headers": [(name.lower().encode(), value.encode()) for name, value in headers.items()],
-                "client": ("linktest", 50000),
-                "server": ("testserver", 80),
-                "subprotocols": [],
-                "state": {},
-            },
-        )
-
-    async def __aenter__(self) -> LinkSocket:
-        await self._start({"type": "websocket.connect"})
-        return self
-
-    async def __aexit__(
-        self, _exc_type: type[BaseException] | None, _exc: BaseException | None, _tb: TracebackType | None
-    ) -> None:
-        await self._inbound.put({"type": "websocket.disconnect", "code": 1000})
-        if self._task is not None:
-            with contextlib.suppress(TimeoutError, asyncio.CancelledError):
-                await asyncio.wait_for(self._task, RECEIVE_TIMEOUT_S)
-
-    async def receive(self) -> MutableMapping[str, Any]:
-        return await self._receive()
-
-    async def accepted(self) -> bool:
-        return bool((await self.receive())["type"] == "websocket.accept")
-
-    async def send(self, document: dict[str, Any]) -> None:
-        await self._inbound.put({"type": "websocket.receive", "text": json.dumps(document)})
-
-    async def send_text(self, text: str) -> None:
-        await self._inbound.put({"type": "websocket.receive", "text": text})
-
-    async def receive_json(self) -> dict[str, Any]:
-        message = await self.receive()
-        assert message["type"] == "websocket.send", message
-        document: dict[str, Any] = json.loads(message["text"])
-        return document
-
-
-@pytest.fixture
-async def link_app(engine: AsyncEngine, session_maker: async_sessionmaker[AsyncSession]) -> AsyncGenerator[FastAPI]:
-    """The real app, wired to this worker's database, with the motif engine loaded.
-
-    Mirrors the ``client`` fixture's app.state/dependency plumbing; the HTTP
-    middleware it also installs is irrelevant here because every one of them is
-    a ``BaseHTTPMiddleware``, which passes a non-http scope straight through.
-    """
-
-    async def get_session_override() -> AsyncGenerator[AsyncSession]:
-        async with session_maker() as db:
-            yield db
-
-    app.state.engine = engine
-    app.state.async_session_maker = session_maker
-    app.dependency_overrides[get_session] = get_session_override
-    link_service.configure(MotifEngine(load_shipped_motifs()))
-    link_service.reset()
-    yield app
-    link_service.reset()
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def open_link(link_app: FastAPI) -> Callable[..., LinkSocket]:
-    def _open(*, world: str | None = None, token: str | None = None) -> LinkSocket:
-        headers = {} if token is None else {"X-Isekai-Token": token}
-        return LinkSocket(link_app, f"/worlds/{world or settings.world_id}/link", headers)
-
-    return _open
-
-
 @pytest.fixture
 def actor(actor_factory: Callable[[], str]) -> str:
     return actor_factory()
@@ -183,27 +95,6 @@ def actor(actor_factory: Callable[[], str]) -> str:
 
 def _event_frame(seq: int, actor: str, t_ticks: int = 0) -> dict[str, Any]:
     event = make_event(actor=actor, verb=Verb.INTIMIDATE, t_ticks=t_ticks)
-    return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
-
-
-def _hello_frame(
-    seq: int, last_ack: int = 0, actors: list[str] | None = None, run: str | None = None
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {"world": settings.world_id, "last_ack": last_ack}
-    if actors is not None:
-        payload["actors"] = actors
-    # Omitted rather than null when absent: the contract refuses an explicit null run.
-    if run is not None:
-        payload["run"] = run
-    return {"type": "hello", "seq": seq, "payload": payload}
-
-
-VITALS_FLOOR = 2
-
-
-def _damage_frame(seq: int, actor: str, hp_pct: float, t_ticks: int) -> dict[str, Any]:
-    """An event whose only interesting field is the actor's own remaining HP."""
-    event = make_event(actor=actor, verb=Verb.DODGE, t_ticks=t_ticks, ctx=make_ctx(hp_pct=hp_pct, floor=VITALS_FLOOR))
     return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
 
 
@@ -239,11 +130,6 @@ def _run_ended_frame(
     return {"type": "run_ended", "seq": seq, "payload": payload.model_dump(mode="json")}
 
 
-def _refreshes(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Every refresh payload in a batch of received frames, in the order they arrived."""
-    return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
-
-
 class TestHandshake:
     async def test_a_rejected_token_never_upgrades_the_socket(
         self, open_link: Callable[..., LinkSocket], monkeypatch: pytest.MonkeyPatch
@@ -275,7 +161,7 @@ class TestHandshake:
     async def test_a_hello_is_answered_with_the_oracles_own_hello(self, open_link: Callable[..., LinkSocket]) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1))
+            await socket.send(hello_frame(1))
             reply = await socket.receive_json()
 
         assert reply["type"] == "hello"
@@ -352,7 +238,7 @@ class TestGrantDelivery:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1))
+            await socket.send(hello_frame(1))
             await socket.receive_json()
             resent = await socket.receive_json()
 
@@ -378,7 +264,7 @@ class TestGrantDelivery:
             await socket.receive_json()
             grant = await socket.receive_json()
             await socket.send({"type": "ack", "seq": 2, "payload": {"seq": grant["seq"]}})
-            await socket.send(_hello_frame(3))
+            await socket.send(hello_frame(3))
             reply = await socket.receive_json()
             with pytest.raises(TimeoutError):
                 await socket.receive_json()
@@ -405,7 +291,7 @@ class TestGrantDelivery:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, last_ack=grant["seq"]))
+            await socket.send(hello_frame(1, last_ack=grant["seq"]))
             reply = await socket.receive_json()
             with pytest.raises(TimeoutError):
                 await socket.receive_json()
@@ -444,7 +330,7 @@ class TestGrantDelivery:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1))
+            await socket.send(hello_frame(1))
             await socket.receive_json()
             grant = await socket.receive_json()
 
@@ -966,7 +852,7 @@ class TestMeditateFrame:
 
         assert frames[0]["type"] == "ack"
         assert frames[0]["payload"]["seq"] == 1
-        refreshes = _refreshes(frames)
+        refreshes = refresh_payloads(frames)
         assert len(refreshes) == 1
         assert refreshes[0]["actor"] == actor
         assert refreshes[0]["floor"] == 3
@@ -990,7 +876,7 @@ class TestMeditateFrame:
                 assert (await socket.receive_json())["type"] == "ack"
                 frames.append(await socket.receive_json())
 
-        refreshes = _refreshes(frames)
+        refreshes = refresh_payloads(frames)
         assert [payload["floor"] for payload in refreshes] == [1, 2, 3]
         bonuses = [payload["vitals"]["calm_bonus"] for payload in refreshes]
         assert bonuses == sorted(bonuses)
@@ -1008,7 +894,7 @@ class TestMeditateFrame:
             assert (await socket.receive_json())["type"] == "refresh"
             await socket.send(_meditate_frame(2, actor, floor=1, t_ms=repeat_t_ms))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(_hello_frame(3))
+            await socket.send(hello_frame(3))
             after = await socket.receive_json()
 
         assert after["type"] == "hello"
@@ -1040,9 +926,9 @@ class TestMeditateFrame:
         """Since D-ASCENT gave floors stairs up, deepest-ever is no longer where the player stands."""
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
+            await socket.send(damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
             assert (await socket.receive_json())["type"] == "ack"
             earned = await socket.receive_json()
             await socket.send(_meditate_frame(3, actor, floor=1, t_ms=2000))
@@ -1096,11 +982,11 @@ class TestMeditateFrame:
 
         async with open_link() as second_socket:
             assert await second_socket.accepted()
-            await second_socket.send(_hello_frame(1, actors=[actor]))
+            await second_socket.send(hello_frame(1, actors=[actor]))
             frames = [await second_socket.receive_json(), await second_socket.receive_json()]
 
         assert frames[0]["type"] == "hello"
-        refreshes = _refreshes(frames)
+        refreshes = refresh_payloads(frames)
         assert [payload["actor"] for payload in refreshes] == [actor]
         assert refreshes[0]["vitals"]["calm_bonus"] == pytest.approx(FIRST_MEDITATION_CALM)
 
@@ -1513,7 +1399,7 @@ class TestRefreshFrame:
             assert await socket.accepted()
             with caplog.at_level(logging.WARNING, logger="isekai_oracle.api.link"):
                 await socket.send({"type": "refresh", "seq": 1, "payload": {"floor": 2}})
-                await socket.send(_hello_frame(2))
+                await socket.send(hello_frame(2))
                 # The hello's own reply is what proves the refresh was dropped
                 # rather than closing the connection under it.
                 reply = await socket.receive_json()
@@ -1624,7 +1510,7 @@ class TestGrantsReachTheViewer:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1))
+            await socket.send(hello_frame(1))
             with contextlib.suppress(TimeoutError):
                 while True:
                     await socket.receive_json()
@@ -1690,7 +1576,7 @@ class TestOfferFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1))
+            await socket.send(hello_frame(1))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         offers = [frame for frame in frames if frame["type"] == "offer"]
@@ -1778,7 +1664,7 @@ class TestOfferFrames:
                         "payload": {"offer_id": "offer:link-7", "candidates": [], "exhausted": True},
                     }
                 )
-                await socket.send(_hello_frame(2))
+                await socket.send(hello_frame(2))
                 reply = await socket.receive_json()
 
         assert reply["type"] == "hello"
@@ -1799,12 +1685,12 @@ class TestVitalsDelivery:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
+            await socket.send(damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
-        refreshes = _refreshes(frames)
+        refreshes = refresh_payloads(frames)
         assert len(refreshes) == 1
         assert refreshes[0]["actor"] == actor
         assert refreshes[0]["floor"] == VITALS_FLOOR
@@ -1816,9 +1702,9 @@ class TestVitalsDelivery:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
             first = await socket.receive_json()
-            await socket.send(_damage_frame(2, actor, hp_pct=100.0, t_ticks=1000))
+            await socket.send(damage_frame(2, actor, hp_pct=100.0, t_ticks=1000))
             second = await socket.receive_json()
 
         assert first["type"] == "ack"
@@ -1836,7 +1722,7 @@ class TestVitalsDelivery:
             await socket.send(_social_frame(2, speaker, listener, will_pct=30.0, t_ticks=1000))
             frames = [await socket.receive_json() for _ in range(3)]
 
-        refreshes = _refreshes(frames)
+        refreshes = refresh_payloads(frames)
         assert sorted(payload["actor"] for payload in refreshes) == [speaker, listener]
         for payload in refreshes:
             assert payload["vitals"]["will_max_bonus"] > 0.0
@@ -1845,17 +1731,17 @@ class TestVitalsDelivery:
         """``send_refreshes`` is reached from three branches; the hello one is the second."""
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
+            await socket.send(damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
             assert (await socket.receive_json())["type"] == "ack"
             assert (await socket.receive_json())["type"] == "refresh"
             link_service.mark_actor_growth_due(actor)
-            await socket.send(_hello_frame(3))
+            await socket.send(hello_frame(3))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         assert frames[0]["type"] == "hello"
-        assert [payload["actor"] for payload in _refreshes(frames)] == [actor]
+        assert [payload["actor"] for payload in refresh_payloads(frames)] == [actor]
 
     async def test_growth_also_rides_an_offer_reply(
         self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
@@ -1869,9 +1755,9 @@ class TestVitalsDelivery:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
+            await socket.send(damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
             assert (await socket.receive_json())["type"] == "ack"
             assert (await socket.receive_json())["type"] == "refresh"
             link_service.mark_actor_growth_due(actor)
@@ -1885,7 +1771,7 @@ class TestVitalsDelivery:
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         assert frames[0]["type"] == "ack"
-        assert [payload["actor"] for payload in _refreshes(frames)] == [actor]
+        assert [payload["actor"] for payload in refresh_payloads(frames)] == [actor]
 
 
 class TestAttributeDelivery:
@@ -1902,12 +1788,12 @@ class TestAttributeDelivery:
         """All six travel together or the game cannot tell a zero from an absence."""
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
+            await socket.send(damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
-        refreshes = _refreshes(frames)
+        refreshes = refresh_payloads(frames)
         assert len(refreshes) == 1
         assert tuple(refreshes[0]["attributes"]) == ATTRIBUTES
         assert all(isinstance(value, float) for value in refreshes[0]["attributes"].values())
@@ -1932,12 +1818,12 @@ class TestAttributeDelivery:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
+            await socket.send(damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
-        refreshes = _refreshes(frames)
+        refreshes = refresh_payloads(frames)
         assert len(refreshes) == 1
         assert "attributes" not in refreshes[0]
         assert refreshes[0]["vitals"]["hp_max_bonus"] > 0.0
@@ -1950,7 +1836,7 @@ class TestAttributeDelivery:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, actors=[stranger]))
+            await socket.send(hello_frame(1, actors=[stranger]))
             reply = await socket.receive_json()
 
         assert reply["type"] == "hello"
@@ -1962,9 +1848,9 @@ class TestVitalsHelloResend:
     @staticmethod
     async def _credit_and_forget(socket: LinkSocket, actor: str) -> None:
         """Earn vitality, then drop the in-memory due-set the way a restart would."""
-        await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+        await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
         assert (await socket.receive_json())["type"] == "ack"
-        await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
+        await socket.send(damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
         assert (await socket.receive_json())["type"] == "ack"
         assert (await socket.receive_json())["type"] == "refresh"
         link_service.reset()
@@ -1975,11 +1861,11 @@ class TestVitalsHelloResend:
         async with open_link() as socket:
             assert await socket.accepted()
             await self._credit_and_forget(socket, actor)
-            await socket.send(_hello_frame(3, actors=[actor]))
+            await socket.send(hello_frame(3, actors=[actor]))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         assert frames[0]["type"] == "hello"
-        refreshes = _refreshes(frames)
+        refreshes = refresh_payloads(frames)
         assert [payload["actor"] for payload in refreshes] == [actor]
         assert refreshes[0]["floor"] == VITALS_FLOOR
         assert refreshes[0]["vitals"]["hp_max_bonus"] > 0.0
@@ -1991,7 +1877,7 @@ class TestVitalsHelloResend:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, actors=[stranger]))
+            await socket.send(hello_frame(1, actors=[stranger]))
             assert (await socket.receive_json())["type"] == "hello"
             await socket.send(_event_frame(2, stranger))
             second = await socket.receive_json()
@@ -2006,9 +1892,9 @@ class TestVitalsHelloResend:
         async with open_link() as socket:
             assert await socket.accepted()
             await self._credit_and_forget(socket, actor)
-            await socket.send(_hello_frame(3, actors=actors))
+            await socket.send(hello_frame(3, actors=actors))
             assert (await socket.receive_json())["type"] == "hello"
-            await socket.send(_damage_frame(4, actor, hp_pct=100.0, t_ticks=2000))
+            await socket.send(damage_frame(4, actor, hp_pct=100.0, t_ticks=2000))
             second = await socket.receive_json()
 
         assert second["type"] == "ack"
@@ -2022,12 +1908,12 @@ class TestVerbModifierDelivery:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(_damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
+            await socket.send(damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
-        refreshes = _refreshes(frames)
+        refreshes = refresh_payloads(frames)
         assert len(refreshes) == 1
         assert refreshes[0]["actor"] == actor
         assert "dodge" in refreshes[0]["verbs"]
@@ -2052,11 +1938,11 @@ class TestVerbModifierDelivery:
             await socket.send(_event_frame(1, actor, t_ticks=0))
             assert (await socket.receive_json())["type"] == "ack"
             link_service.reset()
-            await socket.send(_hello_frame(2, actors=[actor]))
+            await socket.send(hello_frame(2, actors=[actor]))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         assert frames[0]["type"] == "hello"
-        refreshes = _refreshes(frames)
+        refreshes = refresh_payloads(frames)
         assert len(refreshes) == 1
         assert "verbs" in refreshes[0]
         assert "vitals" not in refreshes[0]
@@ -2067,7 +1953,7 @@ class TestVerbModifierDelivery:
         stranger = actor_factory()
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, actors=[stranger]))
+            await socket.send(hello_frame(1, actors=[stranger]))
             reply = await socket.receive_json()
 
         assert reply["type"] == "hello"
@@ -2259,10 +2145,10 @@ class TestTauntFrames:
 
             await socket.send(_event_frame(3, actor, t_ticks=1000))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(_hello_frame(4))
+            await socket.send(hello_frame(4))
             unnamed_hello = await socket.receive_json()
 
-            await socket.send(_hello_frame(5, actors=[actor]))
+            await socket.send(hello_frame(5, actors=[actor]))
             named_hello = await socket.receive_json()
 
         assert pushed["type"] == "refresh"
@@ -2306,7 +2192,7 @@ class TestRunBinding:
     async def _hello(self, open_link: Callable[..., LinkSocket], actors: list[str] | None, run: str | None) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, actors=actors, run=run))
+            await socket.send(hello_frame(1, actors=actors, run=run))
             assert (await socket.receive_json())["type"] == "hello"
 
     async def test_a_hello_naming_a_run_creates_it_once(
@@ -2401,7 +2287,7 @@ class TestRunBinding:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert (await socket.receive_json())["type"] == "hello"
             for frame in frames:
                 await socket.send(frame)
@@ -2416,7 +2302,7 @@ class TestRunBinding:
                     await socket.send(frame)
                     while (await socket.receive_json())["type"] != "ack":
                         pass
-                await socket.send(_hello_frame(6, actors=[actor], run=RUN_A))
+                await socket.send(hello_frame(6, actors=[actor], run=RUN_A))
                 while (await socket.receive_json())["type"] != "hello":
                     pass
         await taunt_service.drain_jobs()
@@ -2438,7 +2324,7 @@ class TestRunBinding:
                 assert await socket.accepted()
                 await socket.send(_event_frame(1, actor))
                 assert (await socket.receive_json())["type"] == "ack"
-                await socket.send(_hello_frame(2, actors=[actor], run=RUN_A))
+                await socket.send(hello_frame(2, actors=[actor], run=RUN_A))
                 while (await socket.receive_json())["type"] != "hello":
                     pass
 
@@ -2455,7 +2341,7 @@ class TestRunBinding:
         ):
             async with open_link() as socket:
                 assert await socket.accepted()
-                await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+                await socket.send(hello_frame(1, actors=[actor], run=RUN_A))
                 assert (await socket.receive_json())["type"] == "hello"
                 await socket.send(_run_ended_frame(2, RUN_A, actors=[actor]))
                 first = await socket.receive_json()
@@ -2484,7 +2370,7 @@ class TestRunBinding:
         """
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert (await socket.receive_json())["type"] == "hello"
             await socket.send(_run_ended_frame(2, RUN_A, actors=[actor]))
             ack = await socket.receive_json()
@@ -2500,7 +2386,7 @@ class TestRunBinding:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert (await socket.receive_json())["type"] == "hello"
             await socket.send(_run_ended_frame(2, RUN_A, reason="returned", actors=[actor]))
             assert (await socket.receive_json())["type"] == "ack"
@@ -2516,7 +2402,7 @@ class TestRunBinding:
             assert await socket.accepted()
             await socket.send(_run_ended_frame(1, RUN_A, reason="returned", actors=[actor]))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(_hello_frame(2, actors=[actor], run=RUN_A))
+            await socket.send(hello_frame(2, actors=[actor], run=RUN_A))
             assert (await socket.receive_json())["type"] == "hello"
 
         row = await _open_run(session_maker, RUN_A)
@@ -2564,7 +2450,7 @@ class TestMeditateBoundPerRun:
         """AC1. The ahead-of-hello shape is what the game's ``LinkBuffer`` replays on reconnect (R2)."""
         async with open_link() as first_socket:
             assert await first_socket.accepted()
-            await first_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await first_socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert (await first_socket.receive_json())["type"] == "hello"
             await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
             assert _types(await _receive(first_socket, 2)) == ["ack", "refresh"]
@@ -2572,15 +2458,15 @@ class TestMeditateBoundPerRun:
         async with open_link() as second_socket:
             assert await second_socket.accepted()
             if hello_first:
-                await second_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+                await second_socket.send(hello_frame(1, actors=[actor], run=RUN_A))
                 assert _types(await _receive(second_socket, 2)) == ["hello", "refresh"]
                 await second_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
                 assert _types(await _receive(second_socket, 1)) == ["ack"]
-                await second_socket.send(_hello_frame(3))
+                await second_socket.send(hello_frame(3))
                 assert _types(await _receive(second_socket, 1)) == ["hello"]
             else:
                 await second_socket.send(_meditate_frame(1, actor, floor=1, t_ms=1000))
-                await second_socket.send(_hello_frame(2, actors=[actor], run=RUN_A))
+                await second_socket.send(hello_frame(2, actors=[actor], run=RUN_A))
                 assert _types(await _receive(second_socket, 3)) == ["ack", "hello", "refresh"]
 
         assert await _calm_proficiency(session, actor) == pytest.approx(
@@ -2592,7 +2478,7 @@ class TestMeditateBoundPerRun:
     ) -> None:
         async with open_link() as first_socket:
             assert await first_socket.accepted()
-            await first_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await first_socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert (await first_socket.receive_json())["type"] == "hello"
             await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
             assert (await first_socket.receive_json())["type"] == "ack"
@@ -2600,7 +2486,7 @@ class TestMeditateBoundPerRun:
 
         async with open_link() as second_socket:
             assert await second_socket.accepted()
-            await second_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await second_socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert _types(await _receive(second_socket, 2)) == ["hello", "refresh"]
             await second_socket.send(_meditate_frame(2, actor, floor=2, t_ms=2000))
             assert (await second_socket.receive_json())["type"] == "ack"
@@ -2616,7 +2502,7 @@ class TestMeditateBoundPerRun:
         one, two = actor_factory(), actor_factory()
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, actors=[one, two], run=RUN_A))
+            await socket.send(hello_frame(1, actors=[one, two], run=RUN_A))
             assert _types(await _receive(socket, 1)) == ["hello"]
             await socket.send(_meditate_frame(2, one, floor=1, t_ms=1000))
             assert _types(await _receive(socket, 2)) == ["ack", "refresh"]
@@ -2624,7 +2510,7 @@ class TestMeditateBoundPerRun:
             assert _types(await _receive(socket, 2)) == ["ack", "refresh"]
             await socket.send(_meditate_frame(4, one, floor=1, t_ms=2000))
             assert _types(await _receive(socket, 1)) == ["ack"]
-            await socket.send(_hello_frame(5))
+            await socket.send(hello_frame(5))
             assert _types(await _receive(socket, 1)) == ["hello"]
 
         for body in (one, two):
@@ -2638,14 +2524,14 @@ class TestMeditateBoundPerRun:
         """AC2. RUN_A stays open (a hello abandons nothing); RUN_B is newest and names the body, so it wins."""
         async with open_link() as first_socket:
             assert await first_socket.accepted()
-            await first_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await first_socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert (await first_socket.receive_json())["type"] == "hello"
             await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
             assert _types(await _receive(first_socket, 2)) == ["ack", "refresh"]
 
         async with open_link() as second_socket:
             assert await second_socket.accepted()
-            await second_socket.send(_hello_frame(1, actors=[actor], run=RUN_B))
+            await second_socket.send(hello_frame(1, actors=[actor], run=RUN_B))
             assert _types(await _receive(second_socket, 2)) == ["hello", "refresh"]
             await second_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
             assert _types(await _receive(second_socket, 2)) == ["ack", "refresh"]
@@ -2660,11 +2546,11 @@ class TestMeditateBoundPerRun:
         """AC2 on a reused socket: the game's ``name_run`` sends a fresh hello, so the socket set cannot decide."""
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert _types(await _receive(socket, 1)) == ["hello"]
             await socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
             assert _types(await _receive(socket, 2)) == ["ack", "refresh"]
-            await socket.send(_hello_frame(3, actors=[actor], run=RUN_B))
+            await socket.send(hello_frame(3, actors=[actor], run=RUN_B))
             assert _types(await _receive(socket, 2)) == ["hello", "refresh"]
             await socket.send(_meditate_frame(4, actor, floor=1, t_ms=2000))
             assert _types(await _receive(socket, 2)) == ["ack", "refresh"]
@@ -2679,20 +2565,20 @@ class TestMeditateBoundPerRun:
         """R4: the actor's run is ambiguous, so the bound stays on the socket and never refuses a credit."""
         async with open_link() as first_socket:
             assert await first_socket.accepted()
-            await first_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await first_socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert (await first_socket.receive_json())["type"] == "hello"
             await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
             assert _types(await _receive(first_socket, 2)) == ["ack", "refresh"]
 
         async with open_link() as second_socket:
             assert await second_socket.accepted()
-            await second_socket.send(_hello_frame(1, run=RUN_B))
+            await second_socket.send(hello_frame(1, run=RUN_B))
             assert _types(await _receive(second_socket, 1)) == ["hello"]
             await second_socket.send(_meditate_frame(2, actor, floor=1, t_ms=2000))
             assert _types(await _receive(second_socket, 2)) == ["ack", "refresh"]
             await second_socket.send(_meditate_frame(3, actor, floor=1, t_ms=3000))
             assert _types(await _receive(second_socket, 1)) == ["ack"]
-            await second_socket.send(_hello_frame(4))
+            await second_socket.send(hello_frame(4))
             assert _types(await _receive(second_socket, 1)) == ["hello"]
 
         assert await _calm_proficiency(session, actor) == pytest.approx(
@@ -2706,7 +2592,7 @@ class TestMeditateBoundPerRun:
         """The key is a JSON list of world, run, actor and floor, so an actor id's colons cannot alias."""
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert (await socket.receive_json())["type"] == "hello"
             await socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
             assert _types(await _receive(socket, 2)) == ["ack", "refresh"]
@@ -2727,7 +2613,7 @@ class TestMeditateBoundPerRun:
             assert _types(await _receive(first_socket, 2)) == ["ack", "refresh"]
             await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=2000))
             assert _types(await _receive(first_socket, 1)) == ["ack"]
-            await first_socket.send(_hello_frame(3))
+            await first_socket.send(hello_frame(3))
             assert _types(await _receive(first_socket, 1)) == ["hello"]
 
         async with open_link() as second_socket:
@@ -2762,21 +2648,21 @@ class TestMeditateBoundPerRun:
 
         async with open_link() as first_socket:
             assert await first_socket.accepted()
-            await first_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await first_socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert _types(await _receive(first_socket, 1)) == ["hello"]
             await first_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
             assert _types(await _receive(first_socket, 1)) == ["ack"]
-            await first_socket.send(_hello_frame(3))
+            await first_socket.send(hello_frame(3))
             assert _types(await _receive(first_socket, 1)) == ["hello"]
 
         credit_lands = True
         async with open_link() as second_socket:
             assert await second_socket.accepted()
-            await second_socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+            await second_socket.send(hello_frame(1, actors=[actor], run=RUN_A))
             assert _types(await _receive(second_socket, 1)) == ["hello"]
             await second_socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
             assert _types(await _receive(second_socket, 1)) == ["ack"]
-            await second_socket.send(_hello_frame(3))
+            await second_socket.send(hello_frame(3))
             assert _types(await _receive(second_socket, 1)) == ["hello"]
 
         assert await _calm_proficiency(session, actor) is None
@@ -2788,11 +2674,11 @@ class TestMeditateBoundPerRun:
         async with open_link() as one, open_link() as two:
             for socket in (one, two):
                 assert await socket.accepted()
-                await socket.send(_hello_frame(1, actors=[actor], run=RUN_A))
+                await socket.send(hello_frame(1, actors=[actor], run=RUN_A))
                 assert _types(await _receive(socket, 1)) == ["hello"]
             for socket in (one, two):
                 await socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
-                await socket.send(_hello_frame(3))
+                await socket.send(hello_frame(3))
 
             async def until_hello(socket: LinkSocket) -> list[str]:
                 seen: list[str] = []

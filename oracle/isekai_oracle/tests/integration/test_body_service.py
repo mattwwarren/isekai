@@ -34,7 +34,6 @@ from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.config import settings
-from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.floors import turn
 from isekai_oracle.invention import service as invention_service
@@ -48,7 +47,13 @@ from isekai_oracle.services import body_service, credit_service, run_service, sk
 from isekai_oracle.services.body_service import BodyEnded, BodyState
 from isekai_oracle.tests.helpers.db_barriers import StatementGate
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
+from isekai_oracle.tests.helpers.logs import (
+    capture_logs,
+    logged_extra_fields,
+    logged_named,
+    logged_number,
+    logged_text,
+)
 from isekai_oracle.tests.integration.conftest import (
     BESTED,
     BRAVEST_ACTOR,
@@ -87,17 +92,6 @@ BODY_WORD = re.compile(r"\bbody\b")
 LOCK_WAIT_EVENT = "Lock"
 
 ActorFactory = Callable[[], str]
-
-_STANDARD_RECORD_FIELDS = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message"}
-
-
-def _extra_fields(record: logging.LogRecord) -> set[str]:
-    """The ``extra`` a call site passed, minus the request context every log line carries."""
-    return set(record.__dict__) - _STANDARD_RECORD_FIELDS - set(get_logging_context())
-
-
-def _named(records: list[logging.LogRecord], event: str) -> list[logging.LogRecord]:
-    return [record for record in records if record.getMessage() == event]
 
 
 async def _backend_pid(session: AsyncSession) -> int:
@@ -315,7 +309,7 @@ class TestEndCurrentBody:
 
         assert ended_a == BodyEnded(ended_ordinal=1, slots_lost=1, next_ordinal=2)
         assert ended_b == BodyEnded(ended_ordinal=2, slots_lost=1, next_ordinal=3)
-        [retry] = _named(records, RETRY_LOG)
+        [retry] = logged_named(records, RETRY_LOG)
         assert logged_number(retry, "attempt") == 1
         assert logged_number(retry, "max_attempts") == body_service.END_BODY_MAX_ATTEMPTS
         rows = await body_rows(session_maker, actor)
@@ -363,10 +357,10 @@ class TestEndCurrentBody:
             await session.commit()
 
         assert ended == BodyEnded(ended_ordinal=0, slots_lost=1, next_ordinal=1)
-        retries = _named(records, RETRY_LOG)
+        retries = logged_named(records, RETRY_LOG)
         assert [logged_number(record, "attempt") for record in retries] == [1, 2]
         for record in retries:
-            assert _extra_fields(record) == {"actor_ref", "attempt", "max_attempts"}
+            assert logged_extra_fields(record) == {"actor_ref", "attempt", "max_attempts"}
             assert logged_text(record, "actor_ref") == body_service.actor_ref(actor)
             assert logged_number(record, "max_attempts") == body_service.END_BODY_MAX_ATTEMPTS
             assert all("player:" not in str(value) for value in record.__dict__.values())
@@ -394,7 +388,7 @@ class TestEndCurrentBody:
 
         assert body_service.actor_ref(actor) in str(raised.value)
         assert actor not in str(raised.value)
-        assert [logged_number(record, "attempt") for record in _named(records, RETRY_LOG)] == [1, 2]
+        assert [logged_number(record, "attempt") for record in logged_named(records, RETRY_LOG)] == [1, 2]
         assert _snapshot(await body_rows(session_maker, actor)) == before
 
     async def test_an_exhausted_retry_inside_a_death_rolls_the_whole_settlement_back(
