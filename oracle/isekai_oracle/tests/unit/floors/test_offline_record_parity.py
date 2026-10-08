@@ -76,7 +76,7 @@ def _ints(path: Path) -> dict[str, int]:
 @pytest.mark.parametrize("name", RUMOR_STRINGS)
 def test_the_record_rumor_strings_match(name: str) -> None:
     game = _strings(RECORD_RUMORS_GD)
-    assert name in game, f"record_rumors.gd has no `const {name} := \"...\"`"
+    assert name in game, f'record_rumors.gd has no `const {name} := "..."`'
     assert game[name] == getattr(rumors, name)
 
 
