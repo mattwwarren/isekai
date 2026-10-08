@@ -407,7 +407,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
 
     dropped_snapshots = _skill_deletion_snapshots(rows, kept_ids)
     dropped_rows: list[dict[str, str | float]] = [
-        {"skill_id": snapshot["skill_id"], "proficiency": snapshot["proficiency"]} for snapshot in dropped_snapshots
+        {"skill_id": snapshot["id"], "proficiency": snapshot["proficiency"]} for snapshot in dropped_snapshots
     ]
 
     _record_skill_deletion_audit(session, death, replay_key, dropped_snapshots)
@@ -473,17 +473,8 @@ async def _settle_keep(
 
 
 def _skill_deletion_snapshots(rows: list[GrantedSkill], kept_ids: set[str]) -> list[dict[str, Any]]:
-    """Capture every skill row that the death is about to delete."""
-    return [
-        {
-            "skill_id": row.id,
-            "proficiency": row.proficiency,
-            "use_count": row.use_count,
-            "skill_json": row.skill_json,
-        }
-        for row in rows
-        if row.id not in kept_ids
-    ]
+    """Capture every persistent field of each skill row the death is about to delete."""
+    return [row.model_dump(mode="json") for row in rows if row.id not in kept_ids]
 
 
 def _record_skill_deletion_audit(

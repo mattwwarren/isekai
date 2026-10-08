@@ -35,6 +35,7 @@ from isekai_oracle.domain.skill_progress import (
     use_count_from_proficiency,
 )
 from isekai_oracle.domain.vitals import vitals_decay_amount
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.services import body_service, skill_service, stream_service, teaching_service
@@ -1051,12 +1052,22 @@ class TestObservability:
 
     @pytest.mark.asyncio
     async def test_dropping_skills_logs_what_was_kept(
-        self, session: AsyncSession, grant_skill: GrantSkillFactory
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
     ) -> None:
         actor = "player:death-log"
         kept = await grant_skill(actor, id="skill:death-log-kept", proficiency=50.0)
-        await grant_skill(actor, id="skill:death-log-a", proficiency=20.0)
-        await grant_skill(actor, id="skill:death-log-b", proficiency=20.0)
+        dropped_a = await grant_skill(
+            actor,
+            id="skill:death-log-a",
+            proficiency=20.0,
+            use_count=3.0,
+            dormant=True,
+            evolved_at=datetime(2026, 1, 2, tzinfo=UTC),
+        )
+        dropped_b = await grant_skill(actor, id="skill:death-log-b", proficiency=20.0)
         await _seed_vitals(session, actor, proficiency=40.0)
 
         with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
@@ -1074,6 +1085,14 @@ class TestObservability:
             {"skill_id": "skill:death-log-a", "proficiency": pytest.approx(20.0)},
             {"skill_id": "skill:death-log-b", "proficiency": pytest.approx(20.0)},
         ]
+        async with session_maker() as observer:
+            result = await observer.execute(
+                select(ActivityLog).where(col(ActivityLog.resource_type) == skill_service.SKILL_DELETION_RESOURCE_TYPE)
+            )
+            [audit] = list(result.scalars())
+        assert sorted(audit.details["skills"], key=lambda row: row["id"]) == sorted(
+            [dropped_a.model_dump(mode="json"), dropped_b.model_dump(mode="json")], key=lambda row: row["id"]
+        )
         expected = vitals_decay_amount(decay_debt(FLOOR))
         for kind in VitalKind:
             assert logged_number(dropped, f"{kind.value}_decay_amount") == pytest.approx(expected)
