@@ -823,18 +823,27 @@ def verify_unlock(rows: Sequence[Row]) -> None:
         _require(bounds == (before + 1, end), f"descent seed {seed} k {k}: unlock bounds {bounds}")
 
 
-def verify_stable(rows: Sequence[Row]) -> None:
+def verify_stable(rows: Sequence[Row], built: Sequence[Row]) -> None:
     _require(len(rows) == EXPECTED_ROWS, f"{len(rows)} rows, expected {EXPECTED_ROWS}")
     for row in rows:
         _require(not FORBIDDEN_KEYS & row.keys(), "a row carries an event id key")
         texts = [value for value in row.values() if isinstance(value, str)]
         _require(not any(EVENT_ID.match(text) for text in texts), "a row carries an event id")
-    _require(serialise(build_rows()) == serialise(rows), "two in-process builds differ")
+    _require(serialise(built) == serialise(rows), "selected results do not match build_rows()")
+    _require(serialise(build_rows()) == serialise(built), "two in-process builds differ")
 
 
-def verify() -> int:
-    rows = build_rows()
+def verify(path: Path) -> int:
+    rows = read_rows(path)
+    built = build_rows()
     checks: list[tuple[str, Callable[[], None]]] = [
+        (
+            "committed results",
+            lambda: _require(
+                path.read_text() == serialise(built),
+                "selected results file does not match build_rows()",
+            ),
+        ),
         ("prices", verify_prices),
         ("fresh state", verify_fresh_state),
         ("kills per cycle", verify_kills),
@@ -844,7 +853,7 @@ def verify() -> int:
         ("structural cells", lambda: verify_structural(rows)),
         ("termination and statuses", lambda: verify_statuses(rows)),
         ("unlock proxy", lambda: verify_unlock(rows)),
-        ("byte-stability", lambda: verify_stable(rows)),
+        ("byte-stability", lambda: verify_stable(rows, built)),
     ]
     for name, check in checks:
         try:
@@ -870,7 +879,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     path: Path = args.out
     if args.verify:
-        return verify()
+        return verify(path)
     if args.run:
         rows = build_rows()
         path.write_text(serialise(rows))
