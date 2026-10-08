@@ -54,6 +54,11 @@ const ORACLE_LOAD_TIMEOUT_S := 5.0
 
 ## Applied to every request this node makes. Public only so a test can shorten it.
 var request_timeout_s := ORACLE_LOAD_TIMEOUT_S
+## The offline mirror's memory of the last wiped run (RFC 0010 D-MEMORY
+## (proposed; ARCHITECTURE.md entry pending #538)), read into every offline
+## floor by `RecordRumors.overlay`. Null unless `GameBootstrap` armed one on a
+## real offline launch; null and an unarmed record both leave floors untouched.
+var local_record: LocalRecord = null
 
 var _oracle_base_url := ""
 var _world_id := ""
@@ -238,13 +243,22 @@ func _load_local(floor: int) -> void:
 			_local_seed if _local_seed != 0 else LocalFloorGenerator.seed_for_world(_world_id)
 		)
 		var generated := LocalFloorGenerator.build(_world_id, floor, seed)
-		_accept(generated, "generated offline floor %d" % floor)
+		_accept(_remembered(generated), "generated offline floor %d" % floor)
 		return
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		_fail("cannot read %s" % path)
 		return
-	_accept(JSON.parse_string(file.get_as_text()), path)
+	_accept(_remembered(JSON.parse_string(file.get_as_text())), path)
+
+
+## An offline floor as the last wiped run left it: bundled and generated alike,
+## so the record reaches floors 0-2 too. Anything that is not a document passes
+## through for `_accept` to refuse.
+func _remembered(parsed: Variant) -> Variant:
+	if not parsed is Dictionary:
+		return parsed
+	return RecordRumors.overlay(parsed, local_record)
 
 
 func _on_request_completed(
