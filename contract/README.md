@@ -28,8 +28,14 @@ is that `downed` frame's `downed_by`; the contract cannot check that across fram
 order the player named them; it is optional, absent and `[]` both mean nothing
 kept, and it is never null. `bought_slot` is optional too and defaults to
 false; true means the body pays to keep one more skill than the slots it holds.
-Today the oracle honors only the first id and ignores `bought_slot` (RFC 0011
-A2, #546), and the game sends at most one id and never `bought_slot`. The
+The oracle keeps the first ids named, up to the slots the body holds, and a
+true `bought_slot` buys one more only if the body has bested floor five's
+bravest, holds fewer than five slots and the skills it does not keep cover
+the price (RFC 0011 (proposed) A2, #546); a refused purchase keeps only the
+first ids up to the slots already held. The game sends the list in the order
+the player named it and `bought_slot` only when the let-go bought a slot
+(`game/scenes/game_over_flow.gd`). A `refresh` follows every player death and
+carries the body's `slots`, the authority on what it holds now. The
 single `kept_skill` of RFC 0007 S2 is retired and a frame still carrying it is
 refused, so the game and the oracle must ship together. `refresh` may carry
 `slots`, a body's slots: `held` (how many, at least 1), `unlocked` (true once

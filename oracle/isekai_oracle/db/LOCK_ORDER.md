@@ -151,9 +151,17 @@ a session of its own after that commit). Its writers are
 `body_service.end_current_body`, which closes the open row with a
 compare-and-set `UPDATE ... WHERE ended_at IS NULL` and opens the next ordinal
 in the caller's transaction, and `body_service.mark_bested_bravest`, the same
-compare-and-set shape for one column (it never commits itself). A reader takes
-no row lock; `body_service.peek_body` additionally never inserts or commits.
-The lazy ordinal-0 insert in `body_service.current_body` commits at once.
+compare-and-set shape for one column (it never commits itself), and
+`body_service.buy_slot`, a compare-and-set `UPDATE ... SET slots = slots + 1`
+pinned on the slots the caller read, taken after `skills` (it never commits
+itself). A reader takes no row lock; `body_service.peek_body` additionally
+never inserts or commits. The lazy ordinal-0 insert in
+`body_service.current_body` commits at once.
+`skill_service.apply_player_death` calls `current_body` once, before its replay
+claim and only when the frame names skills; its lazy insert commits anything
+the session already has pending, which can happen only for an actor with no
+body row (in practice a legacy actor that holds skills), and a keep-nothing
+death never calls it.
 `teaching_service._claim_bested`'s mark does not commit after a won claim: it
 stays pending until `invention_service.enqueue_taught`'s own commit
 (`invention/service.py:167`) persists the claim, the mark and the job in one

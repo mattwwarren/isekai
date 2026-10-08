@@ -10,17 +10,17 @@ actor is open, which the partial unique index ``uq_body_actor_open`` enforces,
 so ordinals run contiguously from 0.
 
 ``slots`` is how many skills the body may carry through a death; every body
-starts with one (``body_service.DEFAULT_SLOTS``), and buying more is A2's.
+starts with one (``body_service.DEFAULT_SLOTS``), and ``body_service.buy_slot``
+(A2, #546) raises it by one per purchase, at most to ``SLOT_MAX``.
 ``bested_bravest_at`` is set once the body bests floor five's bravest and is
-the unlock A2 reads. It lives on the row, not on a floor document, so it
+the unlock ``buy_slot`` pins on. It lives on the row, not on a floor document, so it
 survives a wheel turn; a new body starts with it null, and the closed row
 keeps its own timestamp as history that nothing reads again.
 
 Only ``player:`` actors have a body, and a body is keyed on
-``player:<peer_id>``. A2's (#546) slot purchase is blocked on player identity
-(#499, #503): bodies are keyed on ``player:<peer_id>``, which a reconnect may
-not preserve, so until identity survives a reconnect a body is only as durable
-as the peer id.
+``player:<peer_id>``. A2's (#546) slot purchase belongs to that key (#499,
+#503): a reconnect may not preserve the peer id, so until identity survives a
+reconnect a bought slot is only as durable as the peer id.
 
 No ``TimestampedTable`` and no ``updated_at``, after ``Run``: the row's moments
 are ``started_at``, ``ended_at`` and ``bested_bravest_at``. Never pruned -- see
