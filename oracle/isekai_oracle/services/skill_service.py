@@ -14,8 +14,11 @@ debt undone by one motif match.
 
 The second is that a player death touches several tables, so it takes them in
 ``db/LOCK_ORDER.md``'s order: ``vital_credit`` (rank 2), then ``skills``
-(rank 6), then ``body`` (rank 9, via ``body_service``) when the death kept
-nothing (RFC 0011 (proposed) A1). ``apply_player_death`` (RFC 0007 A2) is what holds them together now
+(rank 6), then ``body`` (rank 9, via ``body_service``): a death that kept
+nothing ends it (RFC 0011 (proposed) A1) and a death that buys a slot raises it
+by compare-and-set (A2, #546). ``body_service.current_body`` is read once
+before the replay claim, only when the frame names skills, because its lazy
+insert may commit. ``apply_player_death`` (RFC 0007 A2) is what holds them together now
 that ``record_death``, ``apply_decay`` and ``reset_decay`` are retired -- none
 of the three locks ``actor_progress`` any more, because a player death no
 longer records or spends a pending debt row. ``vital_credit`` is spent first
@@ -49,6 +52,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
+from isekai_oracle.domain.skill_keep import KeepDecision, decide_keep
 from isekai_oracle.domain.skill_progress import (
     DORMANCY_FLOOR,
     EVOLUTION_THRESHOLD,
@@ -63,7 +67,7 @@ from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.services import body_service, credit_service, stream_service
-from isekai_oracle.services.body_service import BodyEnded
+from isekai_oracle.services.body_service import BodyEnded, BodyState, SlotPurchase
 
 LOGGER = logging.getLogger(__name__)
 
@@ -292,7 +296,7 @@ async def _enqueue_evolutions(candidates: dict[str, SkillFire]) -> None:
 
 
 async def apply_player_death(session: AsyncSession, death: DeathPayload, *, replay_key: str) -> None:
-    """Drop every skill a dying player held except the one it chose to keep (D-DEATH, RFC 0007 A2).
+    """Drop every skill a dying player held except the ones it chose to keep, up to its slots (D-DEATH).
 
     Any NPC's death -- persona-backed or anonymous -- is the path
     ``backfill_service.schedule_backfill`` already owns (persona-backed) or
@@ -307,18 +311,29 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     ``enemy:miniboss:<event_id>``, outside ``npc:`` and no player either, and
     its death is ``teaching_service.maybe_enqueue_chorus_reward``'s to answer
     (RFC 0008 A3), not D-DEATH's. There is no decay debt to record and
-    nothing to distribute for a real player death -- everything beyond
-    the first id in ``kept_skills`` is simply gone, which a delete is: not a
+    nothing to distribute for a real player death (RFC 0007 A2) -- everything
+    the oracle does not keep is simply gone, which a delete is: not a
     zero-and-mark-dormant reset, because a dropped skill does not exist for
     this actor any more, dormant or otherwise.
 
-    ``kept_skills`` may name several skills, but S1's oracle honours only the
-    first (RFC 0011 (proposed); A2 widens it): the rest of the list and
-    ``bought_slot`` passed contract validation, so they are accepted and
-    ignored. A first id naming a skill the actor does not hold is a claim the
-    oracle cannot honour -- the same disagreement ``apply_panel_sacrifice``
-    drops rather than raises -- and there is no fall-through to the second id.
-    Everything is dropped in that case too.
+    ``kept_skills`` may name up to the body's slots (RFC 0011 (proposed) A2):
+    the oracle keeps the first ids named, up to the slots the body holds, that
+    it finds held. When ``bought_slot`` is true and the list is one longer than
+    the slots, it buys the slot (``body_service.buy_slot``) only if
+    ``domain.skill_keep.decide_keep`` accepts: unlocked, below ``SLOT_MAX``,
+    every id held, and the skills not kept cover ``slot_price``; any other
+    outcome refuses the whole purchase, logs ``player_death_slot_refused`` with
+    its code, and keeps the first ids up to the slots already held. An id the
+    actor does not hold is a claim the oracle cannot honour -- the same
+    disagreement ``apply_panel_sacrifice`` drops rather than raises -- and is
+    dropped with no fall-through: a later held id never takes its place.
+
+    The body is read once with ``body_service.current_body`` BEFORE the replay
+    claim, and only when the frame names skills: its lazy ordinal-0 insert may
+    commit, and nothing is pending yet at that point. The purchase is one
+    compare-and-set after the ``skills`` lock, pinned on the slots that read
+    saw; a miss (another death moved the body first) is a ``slot_mismatch``
+    refusal that keeps the first ids up to those slots, never a re-read.
 
     A frame that kept nothing also ends the player's body (RFC 0011 (proposed)
     A1): ``body_service.end_current_body`` closes it and opens the next in this
@@ -348,8 +363,8 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     because ``credit_service.decay_vitals_by`` is a drain, not an idempotent
     delete, and a resent frame must not take a second bite of
     ``vital_credit``. A second delivery of the same key applies nothing at
-    all: no second vitals decay, no second skill-drop pass, no second
-    broadcast -- logged as ``player_death_replayed``, the way a replayed
+    all: no second vitals decay, no second skill-drop pass, no second slot
+    purchase, no second broadcast -- logged as ``player_death_replayed``, the way a replayed
     sacrifice logs ``panel_sacrifice_replayed``. ``replay_key`` is built by
     the caller from the frame's own content (``api/link.py``'s
     ``DeathMessage`` branch has the exact shape) rather than accepted bare,
@@ -362,6 +377,10 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     # "no persona" is not "player".
     if not _death_should_be_applied(death):
         return
+
+    # Before the claim, and only for a frame that names skills: the lazy
+    # ordinal-0 insert commits, and here nothing of this death is pending yet.
+    body = await body_service.current_body(session, death.actor) if death.kept_skills else None
 
     claimed = await credit_service._claim_events(session, {replay_key})
     if not claimed[replay_key]:
@@ -377,14 +396,14 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     )
 
     rows = await _lock_skills(session, {death.actor})
-    kept_id = death.kept_skills[0] if death.kept_skills else None
-    kept_row = None
-    if kept_id is not None:
-        kept_row = next((row for row in rows if row.id == kept_id), None)
+    decision = None if body is None else await _settle_keep(session, death, body, rows)
+    by_id = {row.id: row for row in rows}
+    kept_rows = [] if decision is None else [by_id[skill_id] for skill_id in decision.kept]
+    kept_ids = {row.id for row in kept_rows}
 
     dropped_rows: list[dict[str, str | float]] = []
     for row in rows:
-        if kept_row is not None and row.id == kept_row.id:
+        if row.id in kept_ids:
             continue
         dropped_rows.append({"skill_id": row.id, "proficiency": row.proficiency})
         await session.delete(row)
@@ -393,30 +412,22 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
         _record_body_transition(session, death, ended)
     await session.commit()
 
-    # After the commit, so nothing is drawn that a rollback could still take
-    # back. The reset zeroes every node a viewer holds, the kept one included;
-    # the grant that follows is what restores it, so the order is load-bearing.
-    stream_service.broadcast(
-        death.actor, "decay", DecayDistribution(actor=death.actor, reset=True).model_dump(mode="json")
-    )
-    if kept_row is not None:
-        kept_document = Skill.model_validate({**kept_row.skill_json, "proficiency": kept_row.proficiency}).model_dump(
-            mode="json", by_alias=True
-        )
-        stream_service.broadcast(death.actor, "grant", {"actor": death.actor, "skill": kept_document})
+    _broadcast_death(death, kept_rows)
 
     if ended is not None:
         _log_body_ended(death, ended, skills_dropped=len(dropped_rows))
-    elif kept_row is None:
+    elif not kept_rows:
         # No body ended, so the frame named something; the oracle honoured none of it.
         _log_unhonoured_keep(death, skills_held=len(rows))
+    if body is not None and decision is not None:
+        _log_keep_decision(death, body, decision)
 
     LOGGER.info(
         "player_death_skills_dropped",
         extra={
             **get_logging_context(),
             "actor": death.actor,
-            KEPT_SKILLS_FIELD: [kept_row.id] if kept_row is not None else [],
+            KEPT_SKILLS_FIELD: [row.id for row in kept_rows],
             "dropped": len(dropped_rows),
             "dropped_skills": dropped_rows,
             # Every VitalKind decay_vitals_by reports on, not a fixed subset,
@@ -424,6 +435,52 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
             **{f"{kind.value}_decay_amount": amount for kind, amount in vitals_taken.items()},
         },
     )
+
+
+async def _settle_keep(
+    session: AsyncSession, death: DeathPayload, body: BodyState, rows: list[GrantedSkill]
+) -> KeepDecision:
+    """Decide the keep off the locked rows and the pre-claim body, and buy the slot if it was accepted.
+
+    One compare-and-set (``body_service.buy_slot``) after the ``skills`` lock,
+    pinned on the slots ``body`` read before the claim. A miss is a refusal --
+    ``KeepDecision.downgraded``, which keeps the first ids up to those slots --
+    and is never retried against a fresh read: failing closed under-keeps, it
+    never over-keeps.
+    """
+    decision = decide_keep(
+        death.kept_skills,
+        death.bought_slot,
+        body.slots,
+        body.bested_bravest,
+        {row.id: row.proficiency for row in rows},
+    )
+    if decision.bought and decision.price is not None and decision.discarded is not None:
+        purchase = SlotPurchase(
+            ordinal=body.ordinal, slots=body.slots, price=decision.price, discarded_proficiency=decision.discarded
+        )
+        if not await body_service.buy_slot(session, death.actor, purchase):
+            return decision.downgraded()
+    return decision
+
+
+def _broadcast_death(death: DeathPayload, kept_rows: list[GrantedSkill]) -> None:
+    """The reset, then one grant per kept skill in the order the player named them.
+
+    After the commit, so nothing is drawn that a rollback could still take
+    back. The reset zeroes every node a viewer holds, the kept ones included;
+    the grants that follow are what restore them, so the order is load-bearing.
+    The rows are read after the commit, which the session's
+    ``expire_on_commit=False`` allows.
+    """
+    stream_service.broadcast(
+        death.actor, "decay", DecayDistribution(actor=death.actor, reset=True).model_dump(mode="json")
+    )
+    for row in kept_rows:
+        document = Skill.model_validate({**row.skill_json, "proficiency": row.proficiency}).model_dump(
+            mode="json", by_alias=True
+        )
+        stream_service.broadcast(death.actor, "grant", {"actor": death.actor, "skill": document})
 
 
 def _death_should_be_applied(death: DeathPayload) -> bool:
@@ -505,6 +562,55 @@ def _log_unhonoured_keep(death: DeathPayload, *, skills_held: int) -> None:
             "floor": death.floor,
             "kept_named": len(death.kept_skills),
             "skills_held": skills_held,
+        },
+    )
+
+
+def _log_keep_decision(death: DeathPayload, body: BodyState, decision: KeepDecision) -> None:
+    """Log a refused or a bought slot, after the commit, so a rollback never logs a purchase."""
+    if decision.refusal is not None:
+        _log_slot_refused(death, body, decision)
+    if decision.bought:
+        _log_slot_bought(death, body, decision)
+
+
+def _log_slot_refused(death: DeathPayload, body: BodyState, decision: KeepDecision) -> None:
+    """The keep was cut back (RFC 0011 (proposed) A2): a refused purchase, a missed one, or an over-long list.
+
+    Info, not warning, matching ``body_kept_skill_not_held``: the frame
+    disagrees with the world the oracle holds, and the oracle drops the
+    difference rather than raising. Enumerated fields only: never the raw
+    ``player:<peer_id>``, the replay key or the killer.
+    """
+    LOGGER.info(
+        "player_death_slot_refused",
+        extra={
+            **get_logging_context(),
+            "actor_ref": body_service.actor_ref(death.actor),
+            "floor": death.floor,
+            "code": str(decision.refusal),
+            "bought_slot": death.bought_slot,
+            "slots_held": body.slots,
+            "kept_named": len(death.kept_skills),
+            "kept": list(decision.kept),
+        },
+    )
+
+
+def _log_slot_bought(death: DeathPayload, body: BodyState, decision: KeepDecision) -> None:
+    """One slot bought (RFC 0011 (proposed) A2), logged once its commit has landed. Enumerated fields only."""
+    LOGGER.info(
+        "body_slot_bought",
+        extra={
+            **get_logging_context(),
+            "actor_ref": body_service.actor_ref(death.actor),
+            "floor": death.floor,
+            "body_ordinal": body.ordinal,
+            "slots_before": body.slots,
+            "slots_after": body.slots + 1,
+            "price": decision.price,
+            "discarded_proficiency": decision.discarded,
+            "kept": list(decision.kept),
         },
     )
 
