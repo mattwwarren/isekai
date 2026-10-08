@@ -21,7 +21,10 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
@@ -33,6 +36,7 @@ from isekai_oracle.core.metrics import (
 from isekai_oracle.invention import model_calls, service
 from isekai_oracle.invention.client import ModelClient, ModelOutputError
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient
+from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import (
@@ -441,3 +445,74 @@ class TestTheWholeJobPathRecordsEveryAttempt:
         assert all(row.event_ids == list(event_ids) for row in rows)
         assert all(row.motif_id == MOTIF_ID for row in rows)
         assert all(row.prompt_hash == job.prompt_hash for row in rows)
+
+
+async def _generation_job(session: AsyncSession) -> UUID:
+    job = GenerationJob(
+        kind=GenerationJobKind.PERSONA,
+        world="model-call-world",
+        rotation=0,
+        floor=2,
+        subject=f"persona:2:{uuid4().hex[:4]}",
+        status=JobStatus.GRANTED,
+    )
+    session.add(job)
+    await session.commit()
+    await session.refresh(job)
+    return job.id
+
+
+async def _raw_model_call(session: AsyncSession, **parents: UUID) -> UUID:
+    """A ``model_call`` row written raw, so the table's own CHECK is what judges its parents."""
+    row_id = uuid4()
+    columns = ", ".join(parents)
+    values = ", ".join(f":{name}" for name in parents)
+    separator = ", " if parents else ""
+    await session.execute(
+        sa.text(
+            f"INSERT INTO model_call (id{separator}{columns}, kind, client_kind, prompt_hash, prompt, latency_ms,"
+            f" outcome, attempt, event_ids) VALUES (:id{separator}{values}, 'persona', 'stub', 'hash', 'prompt',"
+            " 1.0, 'ok', 1, '[]')"
+        ),
+        {"id": row_id, **parents},
+    )
+    await session.commit()
+    return row_id
+
+
+class TestThePersonaParentIsHeldByTheTable:
+    """RFC 0010 S3: ``generation_job_id`` is the sixth provenance column the DB CHECK counts."""
+
+    @pytest.mark.asyncio
+    async def test_a_row_naming_only_its_generation_job_is_accepted(self, session: AsyncSession) -> None:
+        job_id = await _generation_job(session)
+
+        await _raw_model_call(session, generation_job_id=job_id)
+
+        [row] = await model_calls_for(session, job_id)
+        assert row.kind == ModelCallKind.PERSONA
+
+    @pytest.mark.asyncio
+    async def test_a_row_naming_two_parents_is_refused(self, session: AsyncSession) -> None:
+        job_id = await _generation_job(session)
+        invention_job_id = await _make_job(session, status=JobStatus.GRANTED)
+
+        with pytest.raises(IntegrityError):
+            await _raw_model_call(session, generation_job_id=job_id, job_id=invention_job_id)
+        await session.rollback()
+
+    @pytest.mark.asyncio
+    async def test_a_row_naming_no_parent_is_refused(self, session: AsyncSession) -> None:
+        with pytest.raises(IntegrityError):
+            await _raw_model_call(session)
+        await session.rollback()
+
+    @pytest.mark.asyncio
+    async def test_deleting_the_generation_job_deletes_its_calls(self, session: AsyncSession) -> None:
+        job_id = await _generation_job(session)
+        await _raw_model_call(session, generation_job_id=job_id)
+
+        await session.execute(sa.delete(GenerationJob).where(col(GenerationJob.id) == job_id))
+        await session.commit()
+
+        assert await model_calls_for(session, job_id) == []
