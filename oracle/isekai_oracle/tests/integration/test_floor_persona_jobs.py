@@ -53,6 +53,7 @@ from isekai_oracle.floors.service import (
     register_persona_job_scheduler,
     seed_for_world,
 )
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
@@ -415,10 +416,10 @@ class TestTheScheduler:
 
 
 class TestAJobInsertFailure:
-    """N4: a job insert failure rolls back a new floor so a later trigger can retry."""
+    """N4: a job insert failure preserves a new floor for a later generation retry."""
 
     @pytest.mark.asyncio
-    async def test_the_floor_insert_is_rolled_back_and_the_failure_is_logged(
+    async def test_the_floor_insert_is_committed_and_the_failure_is_logged(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         world = _world()
@@ -433,7 +434,7 @@ class TestAJobInsertFailure:
         with capture_logs(floor_service.LOGGER) as records:
             await generate_floor(session, world, FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=True))
 
-        assert await _record_count(session, world, FLOOR) == 0
+        assert await _record_count(session, world, FLOOR) == 1
         assert await generation_jobs_for(session, world) == []
         [failed] = [record for record in records if record.getMessage() == "persona_jobs_enqueue_failed"]
         assert failed.levelno == logging.ERROR
@@ -448,9 +449,12 @@ class TestApplyPersonaText:
     @pytest.mark.asyncio
     async def test_it_writes_only_the_text_and_the_source(self, session: AsyncSession) -> None:
         world = _world()
-        generated = await generate_floor(session, world, DEEP_FLOOR, seed_for_world(world))
+        generated = await generate_floor(
+            session, world, DEEP_FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=True)
+        )
         speaker = generated.personas[1]
         before = await _stored_document(session, world, DEEP_FLOOR)
+        job = next(job for job in await generation_jobs_for(session, world) if job.subject == speaker.id)
 
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             outcome = await apply_persona_text(session, world, DEEP_FLOOR, speaker.id, _line(speaker.id))
@@ -465,6 +469,21 @@ class TestApplyPersonaText:
         assert extra_log_fields(applied) == set(get_logging_context()) | APPLIED_FIELDS
         assert logged_text(applied, "persona_id") == speaker.id
         assert logged_number(applied, "rotation") == 0
+        audit_result = await session.execute(
+            select(ActivityLog).where(ActivityLog.resource_type == floor_service.PERSONA_TEXT_RESOURCE)
+        )
+        [audit] = list(audit_result.scalars())
+        assert audit.details == {
+            "world": world,
+            "floor": DEEP_FLOOR,
+            "rotation": 0,
+            "persona_id": speaker.id,
+            "job_id": str(job.id),
+            "before": {"text": speaker.text, "source": None},
+            "after": {"text": _line(speaker.id), "source": "model"},
+            "timestamp": audit.details["timestamp"],
+            "reason": "live persona generation",
+        }
 
     @pytest.mark.asyncio
     async def test_a_rotation_one_persona_is_applied_on_its_own_rotation(self, session: AsyncSession) -> None:

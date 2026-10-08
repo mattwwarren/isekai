@@ -71,6 +71,7 @@ SEED_MASK = 0x7FFFFFFF
 # read only by the explicit operator migration below.
 LEGACY_RESPAWN_AFTER_S = "respawn_after_s"
 FLOOR_MIGRATION_RESOURCE = "floor_record_migration"
+PERSONA_TEXT_RESOURCE = "floor_persona_text"
 PERSONA_TEXT_SOURCE_MODEL = "model"
 
 
@@ -197,8 +198,8 @@ async def generate_floor(
     The stored document carries the recorded persona text. When the persona
     gate is on (``GenerationOptions.persona_jobs``) and *this* call's insert
     won, one ``generation_job`` per persona is inserted in the same
-    transaction, behind a savepoint so a failed job insert can roll back the
-    winning floor insert; the registered scheduler starts them after the commit.
+    transaction, behind a savepoint so a failed job insert can be retried after
+    the winning recorded floor commits; the registered scheduler starts them after the commit.
     A losing insert enqueues nothing, so two racing triggers ask once.
     """
     chosen = options or _DEFAULT_OPTIONS
@@ -236,8 +237,10 @@ async def generate_floor(
     if won and document.personas and _persona_jobs_on(chosen):
         job_ids = await _enqueue_in_savepoint(session, _FloorKey(world, floor, served), document.personas)
         if job_ids is None:
-            await session.rollback()
-            return document
+            # The savepoint has already rolled back the failed job insert. Keep
+            # the winning recorded floor durable so a later generation call can
+            # retry the missing jobs.
+            job_ids = []
     await session.commit()
     if job_ids:
         _schedule_persona_jobs(job_ids, _FloorKey(world, floor, served))
@@ -272,9 +275,8 @@ async def _enqueue_in_savepoint(session: AsyncSession, key: _FloorKey, people: S
 
     The ``try`` encloses the savepoint rather than sitting inside it, so the
     savepoint has already rolled back -- and the floor insert's transaction is
-    usable again -- by the time the failure is logged and swallowed. A caller
-    inserting a new floor rolls back that insert; an existing floor remains a
-    durable marker for a later repair attempt.
+    usable again -- by the time the failure is logged and swallowed. The caller
+    commits the recorded floor and leaves the missing jobs for a later generation retry.
     """
     try:
         async with session.begin_nested():
@@ -912,6 +914,36 @@ async def apply_persona_text(
         "personas": [rewritten if entry["id"] == persona_id else entry for entry in record.document["personas"]],
     }
     session.add(record)
+    generation_job_result = await session.execute(
+        select(GenerationJob.id).where(
+            GenerationJob.world == world,
+            GenerationJob.rotation == record.rotation,
+            GenerationJob.floor == floor,
+            GenerationJob.kind == GenerationJobKind.PERSONA,
+            GenerationJob.subject == persona_id,
+        )
+    )
+    generation_job = generation_job_result.scalar_one_or_none()
+    if generation_job is not None:
+        session.add(
+            ActivityLog(
+                id=uuid4(),
+                action=ActivityAction.UPDATE,
+                resource_type=PERSONA_TEXT_RESOURCE,
+                resource_id=record.id,
+                details={
+                    "world": world,
+                    "floor": floor,
+                    "rotation": record.rotation,
+                    "persona_id": persona_id,
+                    "job_id": str(generation_job),
+                    "before": {"text": stored.get("text"), "source": stored.get("source")},
+                    "after": {"text": text, "source": PERSONA_TEXT_SOURCE_MODEL},
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "reason": "live persona generation",
+                },
+            )
+        )
     await session.commit()
     LOGGER.info(
         "floor_persona_text_applied",
