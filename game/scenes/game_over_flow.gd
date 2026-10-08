@@ -235,6 +235,7 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 		target.game_over_reason = reason
 	if arena.run_state.end_run():
 		_report_run_ended(player, reason)
+		_record_run_close(reason)
 	arena._sync_run_state_to_all_players()
 
 
@@ -249,14 +250,13 @@ func _report_run_ended(player: PlayerActor, reason: String) -> void:
 	if arena.run_state.run_id.is_empty():
 		return
 	var actors: Array[String] = []
-	var returned := reason == GAME_OVER_RETURNED
+	var returned := _run_returned(reason)
 	for child in arena.actors.get_children():
 		if not child is PlayerActor or child.is_queued_for_deletion():
 			continue
 		var body := child as PlayerActor
 		if actors.size() < ContractLinkChecks.MAX_HELLO_ACTORS:
 			actors.append(body.actor_id)
-		returned = returned or arena.run_bottom.state_for(body) == RunBottom.RETURNED
 	if actors.is_empty():
 		actors.append(player.actor_id)
 	actors.sort()
@@ -271,6 +271,35 @@ func _report_run_ended(player: PlayerActor, reason: String) -> void:
 			}
 		)
 	)
+
+
+## Whether the run that just ended is `returned` rather than `death`: the game
+## ended on the return, or any body still in the arena came back up alive. The
+## one rule `run_ended` and the offline record both read.
+func _run_returned(reason: String) -> bool:
+	var arena := _arena()
+	var returned := reason == GAME_OVER_RETURNED
+	for child in arena.actors.get_children():
+		if not child is PlayerActor or child.is_queued_for_deletion():
+			continue
+		returned = (
+			returned or arena.run_bottom.state_for(child as PlayerActor) == RunBottom.RETURNED
+		)
+	return returned
+
+
+## The offline mirror's half of `_report_run_ended` (RFC 0010 D-MEMORY
+## (proposed; ARCHITECTURE.md entry pending #538)): beside it rather than in it,
+## because offline there is no run id and that frame returns early. Every close
+## clears what the record noted; only a death writes and turns the rotation. A
+## failed write is the record's to warn about, and never stops the game ending.
+func _record_run_close(reason: String) -> void:
+	var arena := _arena()
+	var record := arena.floor_loader.local_record
+	if record == null or not record.is_armed():
+		return
+	var close := LocalRecord.REASON_RETURNED if _run_returned(reason) else LocalRecord.REASON_DEATH
+	record.close_run(arena.run_state.deepest_floor, close)
 
 
 ## What follows a death, once it has been held its full beat. Public and
@@ -432,6 +461,7 @@ func _report_persona_death(actor: Actor) -> void:
 	var killer := actor.last_killer_id
 	if is_player and killer.is_empty():
 		killer = actor.downed_by if not actor.downed_by.is_empty() else actor.actor_id
+	_note_for_record(actor)
 	var payload := {
 		"actor": actor.actor_id,
 		"floor": _arena().floor_index,
@@ -444,6 +474,29 @@ func _report_persona_death(actor: Actor) -> void:
 		if player._pending_death_bought_slot:
 			payload[ContractLinkChecks.BOUGHT_SLOT_FIELD] = true
 	EventSink.submit_death(payload)
+
+
+## What the offline record keeps of a death (RFC 0010 D-MEMORY (proposed;
+## ARCHITECTURE.md entry pending #538)), filed under the same floor the death
+## frame names: a persona's name and its killer's kind, or the names of the
+## skills a player kept. Names are read from the ledger now, before the death
+## settles and prunes it. Nothing when no record is armed.
+func _note_for_record(actor: Actor) -> void:
+	var record := _arena().floor_loader.local_record
+	if record == null or not record.is_armed():
+		return
+	if not actor is PlayerActor:
+		var kind := LocalRecord.killer_kind(actor.last_killer_id)
+		record.note_death(_arena().floor_index, actor.persona_id, actor.persona_name, kind)
+		return
+	var kept_ids := (actor as PlayerActor)._pending_death_kept_skill_ids
+	if kept_ids.is_empty():
+		return
+	var names: Array[String] = []
+	for entry: Dictionary in SkillLedger.skills_for(actor.actor_id):
+		if kept_ids.has(String(entry.get("id", ""))):
+			names.append(String(entry.get("name", "")))
+	record.note_kept(names)
 
 
 ## A downed frame is a player's alone: only a player is ever downed (D-BRAVEST),
