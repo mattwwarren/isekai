@@ -484,15 +484,16 @@ class TestNothingToSpeakFor:
         _assert_fallback(records, JobStatus.REJECTED)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("floor", [FLOOR, None], ids=["ungenerated-floor", "no-floor-named"])
     async def test_a_missing_floor_is_rejected_without_a_call(
-        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient], floor: int | None
     ) -> None:
         world = _world()
         job = GenerationJob(
             kind=GenerationJobKind.PERSONA,
             world=world,
             rotation=0,
-            floor=FLOOR,
+            floor=floor,
             subject=f"persona:{FLOOR}:0",
             status=JobStatus.QUEUED,
         )
@@ -501,10 +502,12 @@ class TestNothingToSpeakFor:
         await session.refresh(job)
         client = serve_persona(generation_job_service, persona_response(LINE))
 
-        await generation_job_service.run_generation_job(job.id)
+        with capture_logs(generation_job_service.LOGGER) as records:
+            await generation_job_service.run_generation_job(job.id)
 
         assert (await reload_generation_job(session, job.id)).status == JobStatus.REJECTED
         assert client.calls == 0
+        _assert_fallback(records, JobStatus.REJECTED, "the persona is retired or gone")
 
 
 class TestTheClaim:
@@ -528,16 +531,19 @@ class TestTheSharedCap:
     async def test_queue_wait_on_the_semaphore_does_not_count_against_the_bound(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        bound = 0.05
+        # Long enough that the stub call and its model_call row write fit inside
+        # it on a loaded CI worker; the job then queues for 1.5x this.
+        bound = 1.0
         monkeypatch.setattr(settings, "persona_job_bound_s", bound)
-        _, _, job_id = await _floor_and_one_job(session)
+        world, _, job_id = await _floor_and_one_job(session)
         client = StubClient(persona_response(LINE))
         semaphore = invention_service.model_call_semaphore()
         await semaphore.acquire()
         await semaphore.acquire()
         try:
             task = asyncio.create_task(generation_job_service.run_generation_job(job_id, client))
-            await asyncio.sleep(bound * 4)
+            await _until_every_prompt_is_hashed(session, world, 1)
+            await asyncio.sleep(bound * 1.5)
             assert client.calls == 0, "the job reached the model while the shared cap was full"
         finally:
             semaphore.release()

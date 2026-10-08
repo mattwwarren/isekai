@@ -222,7 +222,8 @@ async def generate_floor(
     )
     won = inserted.scalar_one_or_none() is not None
     job_ids: list[UUID] = []
-    if won and _persona_jobs_on(chosen):
+    # A multi-row insert needs at least one row; a floor with no persona has no line to ask for.
+    if won and document.personas and _persona_jobs_on(chosen):
         job_ids = await _enqueue_in_savepoint(session, _FloorKey(world, floor, served), document.personas)
     await session.commit()
     if job_ids:
@@ -274,8 +275,6 @@ async def _enqueue_in_savepoint(session: AsyncSession, key: _FloorKey, people: S
 
 async def _enqueue_persona_jobs(session: AsyncSession, key: _FloorKey, people: Sequence[Persona]) -> list[UUID]:
     """One ``queued`` persona job per persona, keyed so a second insert for the same persona is a no-op."""
-    if not people:
-        return []
     result = await session.execute(
         pg_insert(GenerationJob)
         .values(
