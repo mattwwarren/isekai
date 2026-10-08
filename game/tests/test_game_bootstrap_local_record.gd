@@ -103,7 +103,9 @@ func test_a_booted_test_game_is_unarmed_and_null() -> void:
 
 
 func test_fresh_with_no_path_is_ignored() -> void:
-	_bootstrap = TestSupport.boot_game(self, _net.server_root, 0, PackedStringArray(["--fresh-record"]))
+	_bootstrap = TestSupport.boot_game(
+		self, _net.server_root, 0, PackedStringArray(["--fresh-record"])
+	)
 
 	assert_object(_bootstrap.arena.floor_loader.local_record).is_null()
 	assert_bool(GameBootstrap.fresh_record_applied).is_false()
@@ -112,7 +114,9 @@ func test_fresh_with_no_path_is_ignored() -> void:
 func test_an_explicit_path_arms_the_record_and_reads_its_rotation() -> void:
 	assert_bool(_seeded(2).save()).is_true()
 
-	_bootstrap = TestSupport.boot_game(self, _net.server_root, 0, PackedStringArray([_record_flag()]))
+	_bootstrap = TestSupport.boot_game(
+		self, _net.server_root, 0, PackedStringArray([_record_flag()])
+	)
 
 	var record := _bootstrap.arena.floor_loader.local_record
 	assert_object(record).is_not_null()

@@ -175,16 +175,19 @@ func test_a_kept_skill_is_remembered_by_name() -> void:
 
 func test_the_full_run_bot_passes_both_launches() -> void:
 	var forgetful := await _bot_run(null)
-	var seeded := LocalRecord.from_dict(
-		{
-			"rotation": 1,
-			"record":
+	var seeded := (
+		LocalRecord
+		. from_dict(
 			{
-				"deepest": 3,
-				"floors": {"2": {"killed": {_VESS: {"name": "Vess", "killers": ["player"]}}}},
-				"rites": [],
-			},
-		}
+				"rotation": 1,
+				"record":
+				{
+					"deepest": 3,
+					"floors": {"2": {"killed": {_VESS: {"name": "Vess", "killers": ["player"]}}}},
+					"rites": [],
+				},
+			}
+		)
 	)
 	var remembered := await _bot_run(seeded)
 

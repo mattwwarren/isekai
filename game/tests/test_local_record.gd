@@ -107,13 +107,16 @@ func test_a_missing_file_reads_as_rotation_zero() -> void:
 
 func test_an_unreadable_file_reads_as_rotation_zero() -> void:
 	var good_record := {"deepest": 3, "floors": {}, "rites": []}
-	var oversize := JSON.stringify(
-		{
-			"version": 1,
-			"rotation": 4,
-			"record": good_record,
-			"pad": "x".repeat(LocalRecord.MAX_RECORD_CHARS),
-		}
+	var oversize := (
+		JSON
+		. stringify(
+			{
+				"version": 1,
+				"rotation": 4,
+				"record": good_record,
+				"pad": "x".repeat(LocalRecord.MAX_RECORD_CHARS),
+			}
+		)
 	)
 	var cases := {
 		"garbage": "not json at all {",
@@ -122,7 +125,8 @@ func test_an_unreadable_file_reads_as_rotation_zero() -> void:
 		"no version": JSON.stringify({"rotation": 4, "record": good_record}),
 		"negative rotation": JSON.stringify({"version": 1, "rotation": -1, "record": good_record}),
 		"text rotation": JSON.stringify({"version": 1, "rotation": "4", "record": good_record}),
-		"fractional rotation": JSON.stringify({"version": 1, "rotation": 1.5, "record": good_record}),
+		"fractional rotation":
+		JSON.stringify({"version": 1, "rotation": 1.5, "record": good_record}),
 		"text deepest":
 		JSON.stringify(
 			{"version": 1, "rotation": 4, "record": {"deepest": "x", "floors": {}, "rites": []}}
@@ -285,7 +289,9 @@ func test_the_worst_case_record_stays_under_the_size_bound() -> void:
 
 func test_an_unarmed_record_writes_nothing() -> void:
 	var real_existed := FileAccess.file_exists(LocalRecord.DEFAULT_PATH)
-	var real_modified := FileAccess.get_modified_time(LocalRecord.DEFAULT_PATH) if real_existed else 0
+	var real_modified := (
+		FileAccess.get_modified_time(LocalRecord.DEFAULT_PATH) if real_existed else 0
+	)
 	var record := LocalRecord.new("")
 
 	record.note_death(2, _VESS, "Vess", LocalRecord.KILLER_PLAYER)
@@ -342,34 +348,36 @@ func test_fresh_leaves_a_file_that_is_not_a_record_alone() -> void:
 
 		assert_int(record.rotation).override_failure_message(label).is_equal(0)
 		assert_bool(FileAccess.file_exists(_path)).override_failure_message(label).is_true()
-		(
-			assert_str(FileAccess.get_file_as_string(_path))
-			. override_failure_message(label)
-			. is_equal(text)
+		assert_str(FileAccess.get_file_as_string(_path)).override_failure_message(label).is_equal(
+			text
 		)
 
 
 func test_from_dict_sanitises_as_a_read_does() -> void:
-	var record := LocalRecord.from_dict(
-		{
-			"rotation": 2,
-			"record":
+	var record := (
+		LocalRecord
+		. from_dict(
 			{
-				"deepest": 99,
-				"floors":
+				"rotation": 2,
+				"record":
 				{
-					"2":
+					"deepest": 99,
+					"floors":
 					{
-						"killed":
+						"2":
 						{
-							_VESS: {"name": "N".repeat(60), "killers": ["player", "enemy", "player"]},
-							_ORENI: {"name": "", "killers": ["enemy"]},
+							"killed":
+							{
+								_VESS:
+								{"name": "N".repeat(60), "killers": ["player", "enemy", "player"]},
+								_ORENI: {"name": "", "killers": ["enemy"]},
+							}
 						}
-					}
+					},
+					"rites": ["Zed", "Answering Step", "Zed"],
 				},
-				"rites": ["Zed", "Answering Step", "Zed"],
-			},
-		}
+			}
+		)
 	)
 
 	assert_int(record.rotation).is_equal(2)
@@ -402,17 +410,20 @@ func test_killer_kind_mirrors_the_oracle_labels() -> void:
 
 
 func _seed_record(path: String, deepest: int) -> LocalRecord:
-	return LocalRecord.from_dict(
-		{
-			"rotation": 1,
-			"record":
+	return (
+		LocalRecord
+		. from_dict(
 			{
-				"deepest": deepest,
-				"floors": {"2": {"killed": {_VESS: {"name": "Vess", "killers": ["player"]}}}},
-				"rites": [],
+				"rotation": 1,
+				"record":
+				{
+					"deepest": deepest,
+					"floors": {"2": {"killed": {_VESS: {"name": "Vess", "killers": ["player"]}}}},
+					"rites": [],
+				},
 			},
-		},
-		path
+			path
+		)
 	)
 
 

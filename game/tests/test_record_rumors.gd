@@ -108,9 +108,7 @@ func test_a_floor_two_death_gives_floor_zero_depth_only_and_floor_two_the_death(
 	)
 	for floor in [3, 10]:
 		var pool: Array = RecordRumors.overlay(_source_doc(floor), record)["rumors"]
-		assert_array(_texts(pool)).override_failure_message("floor %d" % floor).is_equal(
-			[_DEPTH_3]
-		)
+		assert_array(_texts(pool)).override_failure_message("floor %d" % floor).is_equal([_DEPTH_3])
 	var two: Array = RecordRumors.overlay(_source_doc(2), record)["rumors"]
 	assert_bool(_texts(two).has(_VESS_UNSAID)).is_true()
 
@@ -130,7 +128,10 @@ func test_floor_two_attaches_the_added_rumors_to_vess_only() -> void:
 func test_the_attach_walks_one_cursor_across_the_personas() -> void:
 	var doc := _three_persona_doc([[], [], []])
 	var record := _record_with(
-		{"6": {"killed": {"persona:a": _dead("Ana", ["enemy"]), "persona:b": _dead("Bo", ["enemy"])}}}
+		{
+			"6":
+			{"killed": {"persona:a": _dead("Ana", ["enemy"]), "persona:b": _dead("Bo", ["enemy"])}}
+		}
 	)
 
 	var overlaid := RecordRumors.overlay(doc, record)
@@ -141,19 +142,25 @@ func test_the_attach_walks_one_cursor_across_the_personas() -> void:
 	var held: Array = []
 	for persona: Dictionary in overlaid["personas"]:
 		held.append(persona["rumors"])
-	assert_array(held).is_equal(
-		[
-			["rumor:6:0", "rumor:6:1"],
-			["rumor:6:2", "rumor:6:0"],
-			["rumor:6:1", "rumor:6:2"],
-		]
+	(
+		assert_array(held)
+		. is_equal(
+			[
+				["rumor:6:0", "rumor:6:1"],
+				["rumor:6:2", "rumor:6:0"],
+				["rumor:6:1", "rumor:6:2"],
+			]
+		)
 	)
 
 
 func test_a_persona_already_holding_an_added_id_skips_it_and_stops_at_two() -> void:
 	var doc := _three_persona_doc([["rumor:6:0"], [], []])
 	var record := _record_with(
-		{"6": {"killed": {"persona:a": _dead("Ana", ["enemy"]), "persona:b": _dead("Bo", ["enemy"])}}}
+		{
+			"6":
+			{"killed": {"persona:a": _dead("Ana", ["enemy"]), "persona:b": _dead("Bo", ["enemy"])}}
+		}
 	)
 
 	var overlaid := RecordRumors.overlay(doc, record)
@@ -165,32 +172,43 @@ func test_a_persona_already_holding_an_added_id_skips_it_and_stops_at_two() -> v
 
 
 func test_kept_skills_give_floor_zero_a_rite_before_the_depth() -> void:
-	var record := LocalRecord.from_dict(
-		{
-			"rotation": 1,
-			"record":
+	var record := (
+		LocalRecord
+		. from_dict(
 			{
-				"deepest": 3,
-				"floors": {"2": {"killed": {_VESS: _dead("Vess", ["player"])}}},
-				"rites": ["Answering Step"],
-			},
-		}
+				"rotation": 1,
+				"record":
+				{
+					"deepest": 3,
+					"floors": {"2": {"killed": {_VESS: _dead("Vess", ["player"])}}},
+					"rites": ["Answering Step"],
+				},
+			}
+		)
 	)
 
 	var zero: Array = RecordRumors.overlay(_source_doc(0), record)["rumors"]
-	assert_array(zero).is_equal(
-		[
-			_player_rumor("rumor:0:0", "The ones below named the last descender Answering Step"),
-			_player_rumor("rumor:0:1", _DEPTH_3),
-		]
+	(
+		assert_array(zero)
+		. is_equal(
+			[
+				_player_rumor(
+					"rumor:0:0", "The ones below named the last descender Answering Step"
+				),
+				_player_rumor("rumor:0:1", _DEPTH_3),
+			]
+		)
 	)
 	var two: Array = RecordRumors.overlay(_source_doc(2), record)["rumors"]
-	assert_array(_texts(two).slice(2)).is_equal(
-		[
-			_VESS_UNSAID,
-			"The ones below named the last descender Answering Step",
-			_DEPTH_3,
-		]
+	(
+		assert_array(_texts(two).slice(2))
+		. is_equal(
+			[
+				_VESS_UNSAID,
+				"The ones below named the last descender Answering Step",
+				_DEPTH_3,
+			]
+		)
 	)
 
 
@@ -234,26 +252,40 @@ func test_the_pool_is_capped_at_six_in_priority_order() -> void:
 	var killed := {}
 	for letter in ["a", "b", "c", "d", "e"]:
 		killed["persona:%s" % letter] = _dead(letter.to_upper(), ["enemy"])
-	var record := LocalRecord.from_dict(
-		{
-			"rotation": 1,
-			"record": {"deepest": 3, "floors": {"2": {"killed": killed}}, "rites": ["Answering Step"]},
-		}
+	var record := (
+		LocalRecord
+		. from_dict(
+			{
+				"rotation": 1,
+				"record":
+				{"deepest": 3, "floors": {"2": {"killed": killed}}, "rites": ["Answering Step"]},
+			}
+		)
 	)
 
 	var two: Array = RecordRumors.overlay(_source_doc(2), record)["rumors"]
 
 	assert_int(two.size()).is_equal(RecordRumors.RUMOR_COUNT_MAX)
 	assert_array(_ids(two)).is_equal(
-		["rumor:world-1:4:0", "rumor:world-1:4:1", "rumor:2:2", "rumor:2:3", "rumor:2:4", "rumor:2:5"]
-	)
-	assert_array(_texts(two).slice(2)).is_equal(
 		[
-			"A died on floor 2",
-			"The ones below named the last descender Answering Step",
-			_DEPTH_3,
-			"B died on floor 2",
+			"rumor:world-1:4:0",
+			"rumor:world-1:4:1",
+			"rumor:2:2",
+			"rumor:2:3",
+			"rumor:2:4",
+			"rumor:2:5"
 		]
+	)
+	(
+		assert_array(_texts(two).slice(2))
+		. is_equal(
+			[
+				"A died on floor 2",
+				"The ones below named the last descender Answering Step",
+				_DEPTH_3,
+				"B died on floor 2",
+			]
+		)
 	)
 
 
