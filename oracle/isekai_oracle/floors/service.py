@@ -717,11 +717,20 @@ async def apply_backfill(
 
 
 async def _read_record_for_update(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
-    """``_read_record`` with the row lock a read-modify-write of the document needs."""
+    """``_read_record`` with the row lock a read-modify-write of the document needs.
+
+    ``populate_existing`` refreshes a row already in the session's identity
+    map. Sessions use ``expire_on_commit=False`` (``db/session.py``), so
+    ``FOR UPDATE`` alone returns the locked row's *stale* ``record.document``
+    to a session that loaded it earlier -- a persona job or a backfill that
+    read the floor before its model call -- and that writer would put its
+    change on top of the old document, wiping whatever landed in between.
+    """
     result = await session.execute(
         select(FloorRecord)
         .where(col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     record: FloorRecord | None = result.scalar_one_or_none()
     return record
