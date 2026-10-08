@@ -270,6 +270,13 @@ class TestHelloGating:
         assert payload["slots"] == _slots(slots, unlocked=bested)
         assert "vitals" not in payload
 
+    async def test_an_ungrown_non_player_gets_only_the_hello(self, open_link: Callable[..., LinkSocket]) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=["npc:persona:x:0"]))
+            assert (await socket.receive_json())["type"] == "hello"
+            await _next_is_hello(socket, 2)
+
     async def test_a_non_player_never_carries_slots(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession
     ) -> None:
