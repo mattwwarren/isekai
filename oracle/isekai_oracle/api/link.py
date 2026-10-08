@@ -44,6 +44,7 @@ from isekai_oracle.contract.link_message import (
     PanelResolvedMessage,
     ReturnedMessage,
     RunEndedMessage,
+    Slots,
 )
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.auth import IsekaiTokenDep
@@ -52,8 +53,10 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_event_roundtrip_ms, link_events_total
 from isekai_oracle.db.session import SessionDep
 from isekai_oracle.domain import social
+from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.services import (
     backfill_service,
+    body_service,
     credit_service,
     link_service,
     offer_service,
@@ -243,21 +246,34 @@ class _Connection:
         for actor in actors:
             await self.send_actor_growth(session, actor, None)
 
-    async def send_actor_growth(self, session: AsyncSession, actor: str, floor: int | None) -> None:
-        """One body's grown pools, verb modifiers and attributes, or nothing if it has grown none.
+    async def send_actor_growth(
+        self, session: AsyncSession, actor: str, floor: int | None, *, after_death: bool = False
+    ) -> None:
+        """One body's grown pools, verb modifiers, attributes and slots, or nothing if there is nothing to say.
 
         ``floor`` is what the frame names, for a caller that already knows which
         floor the growth happened on -- a meditation names its own, because the
         game acts on a refresh only when its floor is the one being played and
         D-ASCENT means deepest-ever is no longer that floor. ``None`` looks up
-        the deepest-ever floor instead, which is what every event-driven and
-        hello-driven frame wants. The lookup stays behind the early return, so a
-        body with nothing to send still costs no extra query.
+        the deepest-ever floor instead, which is what every event-driven,
+        hello-driven and post-death frame wants. The lookup stays behind the
+        early return, so a body with nothing to send still costs no extra floor
+        query.
+
+        A player's refresh also carries ``slots`` (RFC 0011 (proposed) A2), read
+        by ``body_service.peek_body``, which never inserts or commits. A growth
+        refresh always carries it; with no growth it is sent alone only when it
+        is not the default -- more than one slot held, or unlocked -- or when
+        ``after_death`` says a player death just settled, which is how the game
+        learns whether a purchase landed (#567): a refused one leaves ``held``
+        where it was. A non-player never carries ``slots``.
         """
         vitals = await credit_service.get_vitals(session, actor)
         verbs = await credit_service.get_verb_modifiers(session, actor)
         attributes = await credit_service.get_attributes(session, actor)
-        if vitals is None and verbs is None and attributes is None:
+        slots = await _body_slots(session, actor)
+        grown = vitals is not None or verbs is not None or attributes is not None
+        if not grown and not _slots_worth_sending(slots, after_death=after_death):
             return
         if floor is None:
             floor = await credit_service.get_last_seen_floor(session, actor)
@@ -268,6 +284,8 @@ class _Connection:
             payload["verbs"] = {verb.value: modifier.model_dump(mode="json") for verb, modifier in verbs.items()}
         if attributes is not None:
             payload["attributes"] = attributes.model_dump(mode="json")
+        if slots is not None:
+            payload["slots"] = slots.model_dump(mode="json")
         await self.send("refresh", payload)
 
     async def send_offers(self) -> None:
@@ -287,6 +305,27 @@ class _Connection:
                     "exhausted": ready.exhausted,
                 },
             )
+
+
+async def _body_slots(session: AsyncSession, actor: str) -> Slots | None:
+    """A player's slots as the refresh carries them, or ``None`` for an actor with no body.
+
+    ``next_price`` is ``slot_price(held)`` whether or not the body is unlocked
+    (the contract calls it meaningful only once it is), and ``0.0`` once the
+    body holds ``SLOT_MAX``: there is nothing left to buy.
+    """
+    if not body_service.has_body(actor):
+        return None
+    body = await body_service.peek_body(session, actor)
+    next_price = slot_price(body.slots) if body.slots < SLOT_MAX else 0.0
+    return Slots(held=body.slots, unlocked=body.bested_bravest, next_price=next_price)
+
+
+def _slots_worth_sending(slots: Slots | None, *, after_death: bool) -> bool:
+    """Whether ``slots`` goes out on a refresh with no growth: after a death, or when it is not the default."""
+    if slots is None:
+        return False
+    return after_death or slots.held > body_service.DEFAULT_SLOTS or slots.unlocked
 
 
 @router.websocket("/worlds/{world}/link")
@@ -470,6 +509,12 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
         fields[KEPT_SKILLS_FIELD] = list(message.payload.kept_skills)
     LOGGER.info("link_death_reported", extra={**get_logging_context(), "world": world, **fields})
     await connection.send("ack", {"seq": connection.inbound_watermark})
+    if body_service.has_body(message.payload.actor):
+        # After every player death, replays included and after the ack: the
+        # body's slots are how the game learns what the death kept and whether
+        # a purchase landed (RFC 0011 (proposed) A2, #567). floor=None, because
+        # the death floor would make the game re-fetch a floor it is not on.
+        await connection.send_actor_growth(session, message.payload.actor, None, after_death=True)
 
 
 async def _dispatch_report(
