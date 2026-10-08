@@ -212,6 +212,39 @@ describe('a decay event', () => {
     expect(next.dormant.sort()).toEqual(document.skills.map((skill) => skill.id).sort())
   })
 
+  it('restores every skill a death kept from the grants that follow the reset', () => {
+    // RFC 0011 (proposed) A2: a body with two slots keeps two skills, so the
+    // oracle sends one grant per kept skill after the reset.
+    const document = createActorSkills()
+    const [first, second] = document.skills
+    if (!first || !second || document.skills.length < 3) {
+      throw new Error('the fixture actor holds fewer than three skills')
+    }
+    const keptFirst = makeSkill({ id: first.id, proficiency: 42 })
+    const keptSecond = makeSkill({ id: second.id, proficiency: 17 })
+
+    const reset = treeReducer(seeded(document), {
+      type: 'decay',
+      payload: { actor: 'player:1', distribution: {}, reset: true },
+    })
+    const once = treeReducer(reset, {
+      type: 'grant',
+      payload: { actor: 'player:1', skill: keptFirst },
+    })
+    const next = treeReducer(once, {
+      type: 'grant',
+      payload: { actor: 'player:1', skill: keptSecond },
+    })
+
+    expect(next.skills[first.id]?.proficiency).toBe(42)
+    expect(next.skills[second.id]?.proficiency).toBe(17)
+    for (const other of document.skills.slice(2)) {
+      expect(next.skills[other.id]?.proficiency).toBe(0)
+    }
+    expect(next.dormant).not.toContain(first.id)
+    expect(next.dormant).not.toContain(second.id)
+  })
+
   it('leaves the tree shape alone', () => {
     const document = createActorSkills()
     const tree = seeded(document)
