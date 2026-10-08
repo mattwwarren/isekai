@@ -61,6 +61,12 @@ const CLIENT_RECONNECT_MAX_DELAY_S := 8.0
 ## decided per body from what it kept (`RunState._holds_a_skill`, D-BODY), never
 ## by writing this for every body at once.
 static var suppress_intro := false
+## Whether this process has already acted on `--fresh-record`. A static for
+## `suppress_intro`'s reason: `GameOverScreen.restart` reloads the scene, so
+## `_ready` runs again in the same process, and a second clear would delete the
+## record the death that ended the last run just wrote. Tests reset it as they
+## reset `suppress_intro`.
+static var fresh_record_applied := false
 
 var arena: Arena = null
 ## The port `_start_server` actually bound: -1 before it has, and when it could
@@ -126,6 +132,16 @@ var _client_status: Label = null
 ## wants the mechanics playground and not the run's first decision. A joining
 ## player gets a direct First Loan prompt once their body is spawned; the host
 ## alone also sees the two opening cards.
+##
+## The offline mirror remembers the last run that ended in death (RFC 0010
+## D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)); `local_record_path`
+## decides which launch does. `--local-record=<path>` is a developer's switch:
+## it names the record file for an offline launch, any offline launch, and is
+## ignored under `--oracle` or `--connect`. `--fresh-record` starts from rotation
+## zero by deleting the armed record first, but only a file that reads as a
+## record; anything else at that path is left alone with a warning. It applies
+## once per process, so the in-game restart keeps what the last run wrote, and
+## does nothing on a launch that remembers nothing.
 static func parse_launch_mode(
 	args: PackedStringArray,
 	environment_token: String = "",
@@ -157,6 +173,8 @@ static func parse_launch_mode(
 		"turn_based": true,
 		"touch": false,
 		"skip_intro": false,
+		"fresh_record": false,
+		"record_path": "",
 	}
 	for arg in args:
 		if arg == "--server":
@@ -202,6 +220,10 @@ static func parse_launch_mode(
 			parsed["touch"] = true
 		elif arg == "--skip-intro":
 			parsed["skip_intro"] = true
+		elif arg == "--fresh-record":
+			parsed["fresh_record"] = true
+		elif arg.begins_with("--local-record="):
+			parsed["record_path"] = arg.trim_prefix("--local-record=")
 	return parsed
 
 
@@ -261,6 +283,32 @@ static func bottom_auto_answers(parsed: Dictionary, suppressed: bool) -> bool:
 	return suppressed or bool(parsed.get("skip_intro", false))
 
 
+## Where this launch keeps the offline record, or empty for a launch that
+## remembers nothing (D-MEMORY, proposed). Never with an oracle, which keeps the
+## record itself, and never on a remote client, whose floors are the host's. An
+## explicit `--local-record=<path>` wins on any other launch. Otherwise only a
+## real listen-server launch with a player at the keys remembers, in
+## `LocalRecord.DEFAULT_PATH`: not a bot, not a tool main (`suppressed`), not a
+## headless `--server`, and not a test that injected its own arguments
+## (`args_injected`), so no scripted or tested run ever touches the player's
+## file. Pure for `origin_armed`'s reason.
+static func local_record_path(parsed: Dictionary, suppressed: bool, args_injected: bool) -> String:
+	var mode := int(parsed.get("mode", LaunchMode.HEADLESS_SERVER))
+	if not String(parsed.get("oracle", "")).is_empty() or mode == LaunchMode.REMOTE_CLIENT:
+		return ""
+	var explicit := String(parsed.get("record_path", ""))
+	if not explicit.is_empty():
+		return explicit
+	if (
+		mode == LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
+		and String(parsed.get("bot", "")).is_empty()
+		and not suppressed
+		and not args_injected
+	):
+		return LocalRecord.DEFAULT_PATH
+	return ""
+
+
 static func _parse_endpoint(endpoint: String, into: Dictionary) -> void:
 	var colon := endpoint.rfind(":")
 	if colon == -1:
@@ -310,6 +358,13 @@ func _ready() -> void:
 	arena.floor_loader.configure(
 		parsed["oracle"], parsed["world"], parsed["oracle_token"], arena.run_state.run_seed
 	)
+	# Before the first floor loads, so floor zero already remembers. An empty path
+	# leaves the loader's record null, and `--fresh-record` with it unread.
+	var record_path := local_record_path(parsed, suppress_intro, _launch_args_set)
+	if not record_path.is_empty():
+		var fresh := bool(parsed["fresh_record"]) and not fresh_record_applied
+		fresh_record_applied = fresh_record_applied or bool(parsed["fresh_record"])
+		arena.floor_loader.local_record = LocalRecord.open(record_path, fresh)
 	arena.conversation_client.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
 	if _mode == LaunchMode.REMOTE_CLIENT:
 		_start_client(parsed["host"], parsed["port"])
