@@ -2,8 +2,134 @@
 
 ## Result
 
-Pending: this section is written from `simulate.py --run` and `--decide`
-output after the rule and method below were fixed.
+**Synthetic, balance-model-level; not evidence about play.** Every number
+below comes from `results.jsonl` (868 rows) through `simulate.py --decide` and
+`--summary`, under the rule and method fixed further down before the first run.
+
+**Discount verdict at the primary k = 3: `discount_needed_now` is true, and
+slot 2 is the only slot that trips the rule.** The best farmed configuration
+(N = 5, equal shares, on floor 1 or floor 2) affords slot 2 in a median of
+**1 refill cycle**: 10 raw fires on floor 1 and 10.5 on floor 2, against 21
+and 24 fires per cycle. That is at the 1-cycle threshold. Slot 3 needs at best
+**7 cycles** (threshold 1) and slot 4 at best **19 cycles** (threshold 2), so
+neither trips it.
+
+**The verdict flips with k (FIRES_PER_KILL). The price call is conditional on k
+and is not settled by this report.** At k = 1 (7 and 8 fires per cycle) slot
+2's best median is 2 cycles and `discount_needed_now` is false. At k = 3 and
+k = 6 it is 1 cycle and true. Slots 3 and 4 stay well above their thresholds
+at every k (at k = 6: 4 and 10 cycles).
+
+Read the verdict with these four caveats (each is set out under
+[Limits of this model](#limits-of-this-model)):
+
+1. It rests on `FIRES_PER_KILL`, which is invented, not observed.
+2. The kept set is worst-case, but the verdict takes the best case (minimum
+   cycles over configurations): a mixed aggregation.
+3. The farm starts fresh with no bravest-unlock gate, which biases cycles
+   upward, against "discount needed".
+4. Travel and refill-trigger time (D-ASCENT) are not modelled.
+
+### Fires per slot on the descent, k = 3
+
+Median over the 8 seeds, with the range in brackets. Raw fires equal the
+afford index. On every seed floor 5 is first reached at fire 97 and ends at
+fire 138 (floors 1-5 hold 7, 8, 8, 9 and 14 kills). "Purchasable" is
+`max(bound, afford index)` for each unlock-proxy bound.
+
+| Slot (price) | N, share | Raw fires (afford index) | Weighted fires | Purchasable, floor 5 first reached | Purchasable, end of floor 5 |
+|---|---|---:|---:|---:|---:|
+| 2 (20) | 3, equal | 79.5 (61-92) | 121.51 (92.12-134.49) | 97 | 138 |
+| 2 (20) | 3, skewed | 119 (94-137) | 192.73 (140.64-230.45) | 119 (97-137) | 138 |
+| 2 (20) | 5, equal | 11 (5-27) | 16.38 (7.99-40.48) | 97 | 138 |
+| 2 (20) | 5, skewed | 26 (19-63) | 39.38 (27.61-93.62) | 97 | 138 |
+| 3 (40) | 3, both | `structurally_unaffordable` | | | |
+| 3 (40) | 5, equal | 111.5 (104-115) | 174.35 (161.91-186.12) | 111.5 (104-115) | 138 |
+| 3 (40) | 5, skewed | 278 (228-314) | 592.20 (464.02-695.21) | 278 (228-314) | 278 (228-314) |
+| 4 (80) | 3, both | `structurally_unaffordable` | | | |
+| 4 (80) | 5, equal | 259.5 (236-278) | 541.19 (485.89-592.84) | 259.5 (236-278) | 259.5 (236-278) |
+| 4 (80) | 5, skewed | `unreached` on 8/8 seeds by the end of floor 9 (342 fires) | | | |
+
+At k = 3, N = 5 affords slot 3 on floor 5 on all 8 seeds (equal shares), and
+slot 4 on floor 8 (equal shares). The N = 5 skewed body, whose one discardable
+skill gets 1/31 of the fires, never affords slot 4 on the descent.
+
+### Fires per slot on a farmed floor, k = 3
+
+Each farm fire weighs exactly 1.15, so weighted fires are raw fires x 1.15 and
+the raw fires a slot needs are the same at every k; only fires per cycle
+change. Cycles are `ceil(raw fires / fires per cycle)`, 21 fires per cycle on
+floor 1 (7 kills) and 24 on floor 2 (8 kills), each cycle 300 s.
+
+| Slot (price) | N, share | Floor 1 raw fires | Floor 1 cycles | Floor 2 raw fires | Floor 2 cycles | Weighted (floor 1 / floor 2) |
+|---|---|---:|---:|---:|---:|---:|
+| 2 (20) | 3, equal | 87.5 (78-107) | 5 (4-6) | 84 (78-97) | 4 (4-5) | 100.62 / 96.60 |
+| 2 (20) | 3, skewed | 160.5 (137-176) | 8 (7-9) | 181 (111-237) | 8 (5-10) | 184.57 / 208.15 |
+| 2 (20) | 5, equal | 10 (8-15) | **1 (1-1)** | 10.5 (8-14) | **1 (1-1)** | 11.50 / 12.07 |
+| 2 (20) | 5, skewed | 42 (13-102) | 2.5 (1-5) | 37 (12-70) | 2 (1-3) | 48.30 / 42.55 |
+| 3 (40) | 3, both | `structurally_unaffordable` | | | | |
+| 3 (40) | 5, equal | 151.5 (142-171) | 8 (7-9) | 150 (140-160) | 7 (6-7) | 174.22 / 172.50 |
+| 3 (40) | 5, skewed | 560 (405-676) | 27 (20-33) | 531.5 (413-643) | 23 (18-27) | 644 / 611.23 |
+| 4 (80) | 3, both | `structurally_unaffordable` | | | | |
+| 4 (80) | 5, equal | 425.5 (408-476) | 21 (20-23) | 440.5 (413-491) | 19 (18-21) | 489.32 / 506.57 |
+| 4 (80) | 5, skewed | 2415 (2072-2765) | 115.5 (99-132) | 2385 (1871-2727) | 100 (78-114) | 2777.25 / 2742.75 |
+
+No farm row reached the `MAX_TOTAL_FIRES` horizon: the slowest farm scan
+(N = 5 skewed, slot 4) afforded at 2,765 fires at most. The 42 `unreached` rows
+are all descent rows (`descent_exhausted` after floor 9): 26 at k = 1 and 8
+each at k = 3 and k = 6.
+
+### Sensitivity to k: best median cycles per slot
+
+| Slot (threshold) | k = 1 (7 / 8 per cycle) | k = 3 (21 / 24) | k = 6 (42 / 48) | Every turn (428 per cycle, not a verdict input) |
+|---|---:|---:|---:|---:|
+| 2 (1 cycle) | 2 | **1** | **1** | 1 |
+| 3 (1 cycle) | 19 | 7 | 4 | 1 |
+| 4 (2 cycles) | 55.5 | 19 | 10 | 1 |
+| `discount_needed_now` | false | **true** | **true** | - |
+
+The last column is the upper bound on the rate: a skill firing on every one
+of the 428 turns in a 300 s cycle (300,000 ticks / 700 per turn) would afford
+every slot in one cycle.
+
+### Slot 5
+
+Slot 5 (price 160) is `structurally_unaffordable` in all four (N, share) rows,
+outside the acceptance: at held = 4, N = 5 leaves a discard pool of 0 and N = 3
+has no frame at all.
+
+### Recommended constants
+
+**Recommendation only: keep `SLOT_PRICE_BASE = 20.0` and
+`SLOT_PRICE_GROWTH = 2.0` (prices 20 / 40 / 80).** No constant changes in this
+change. A later ticket, or a pull request touching `ARCHITECTURE.md`, owns any
+change to `SLOT_*`.
+
+- **Slots 3 and 4 already cost play.** On the descent an N = 5 body affords
+  slot 3 on floor 5 and slot 4 on floor 8 (equal shares), or not by floor 9
+  (skewed). On a farm they take at best 7 and 19 cycles at k = 3, and 4 and 10
+  at k = 6, against thresholds of 1 and 2.
+- **Slot 4 has little room to rise.** At N = 5, slot 4 is paid from one skill,
+  and on the logistic curve a single skill's proficiency approaches 100 but
+  does not reach it. With growth 2.0, any base of 25 or more prices slot 4 at
+  100 or more, which a one-skill pool cannot pay.
+- **Slot 2's cost is the curve's intercept, not play.** At k = 3 an N = 5 body
+  (equal shares) affords slot 2 after a median of 10 to 11 raw fires, on the
+  descent and on both farms. The discarded
+  sum at that fire is 20.12-24.38 on the descent and 20.16-20.85 on the farm:
+  three spare skills fired about once each (3 x 6.61 = 19.83 at weight 1.15).
+  On the descent that is long before floor 5, so on every seed slot 2 is
+  purchasable the moment the unlock proxy opens (fire 97).
+
+**Observation for the operator, not a verdict input.** The pre-registered rule
+is tripped only by slot 2, and refilled-floor credit is not what makes slot 2
+cheap. By the closed form (not simulated), a once-fired skill sits at 6.61 at
+full farm credit and 6.45 at half credit
+(`skill_proficiency_from_use_count(1.15)` and `(0.575)`), so halving farm
+credit moves the discarded sum of three once-fired skills from 19.83 to only
+19.36. If slot 2 should cost play, the lever is the jump a fresh skill takes on
+its first fire, or slot 2's own price, not a refilled-floor discount. RFC 0011
+decision 5 reverses at this report; whether it does is the operator's call.
 
 ## Pre-registered rule
 
@@ -62,7 +188,8 @@ pure domain functions on an in-memory stream it builds itself.
   (`oracle/isekai_oracle/models/skill.py:49-50`). The table class is not
   instantiated.
 - **Credit.** Every fire is credited with `fire_credit(event, dormant=False)`
-  (`oracle/isekai_oracle/domain/skill_progress.py:138-149`), which is
+  (`oracle/isekai_oracle/domain/skill_progress.py:138-149`; RFC 0011's
+  `skill_progress.py:110` cite is stale), which is
   `FIRE_CREDIT` (1.0) times `difficulty_weight(event)`
   (`oracle/isekai_oracle/domain/credit.py:180-196`). The fired skill's
   `use_count` grows by that credit and its proficiency becomes
@@ -225,3 +352,334 @@ The farm rows carry no unlock columns.
 - **Travel and refill timing are not modelled.** Nothing is charged for
   walking between rooms or floors, or for triggering the refill (D-ASCENT: a
   floor refills only after it is left). A cycle is the nominal 300 s of kills.
+
+## simulate.py --decide
+
+The rule above, applied by `simulate.py --decide` to the committed
+`results.jsonl`. Its output, verbatim:
+
+```json
+{
+  "aggregation": "median over 8 seeds (mean of middle two; unreached = +inf), best over farm configurations",
+  "by_k": {
+    "k=1": {
+      "discount_needed_now": false,
+      "fires_per_cycle": {
+        "farm_f1": 7,
+        "farm_f2": 8
+      },
+      "slots": {
+        "slot_2": {
+          "best_cell": "farm_f1/N5/equal",
+          "best_median_cycles": 2.0,
+          "discount": false,
+          "threshold_cycles": 1
+        },
+        "slot_3": {
+          "best_cell": "farm_f2/N5/equal",
+          "best_median_cycles": 19.0,
+          "discount": false,
+          "threshold_cycles": 1
+        },
+        "slot_4": {
+          "best_cell": "farm_f2/N5/equal",
+          "best_median_cycles": 55.5,
+          "discount": false,
+          "threshold_cycles": 2
+        }
+      }
+    },
+    "k=3": {
+      "discount_needed_now": true,
+      "fires_per_cycle": {
+        "farm_f1": 21,
+        "farm_f2": 24
+      },
+      "slots": {
+        "slot_2": {
+          "best_cell": "farm_f1/N5/equal",
+          "best_median_cycles": 1.0,
+          "discount": true,
+          "threshold_cycles": 1
+        },
+        "slot_3": {
+          "best_cell": "farm_f2/N5/equal",
+          "best_median_cycles": 7.0,
+          "discount": false,
+          "threshold_cycles": 1
+        },
+        "slot_4": {
+          "best_cell": "farm_f2/N5/equal",
+          "best_median_cycles": 19.0,
+          "discount": false,
+          "threshold_cycles": 2
+        }
+      }
+    },
+    "k=6": {
+      "discount_needed_now": true,
+      "fires_per_cycle": {
+        "farm_f1": 42,
+        "farm_f2": 48
+      },
+      "slots": {
+        "slot_2": {
+          "best_cell": "farm_f1/N5/equal",
+          "best_median_cycles": 1.0,
+          "discount": true,
+          "threshold_cycles": 1
+        },
+        "slot_3": {
+          "best_cell": "farm_f1/N5/equal",
+          "best_median_cycles": 4.0,
+          "discount": false,
+          "threshold_cycles": 1
+        },
+        "slot_4": {
+          "best_cell": "farm_f2/N5/equal",
+          "best_median_cycles": 10.0,
+          "discount": false,
+          "threshold_cycles": 2
+        }
+      }
+    }
+  },
+  "cells_at_primary_k": {
+    "slot_2": {
+      "farm_f1/N3/equal": {
+        "median_cycles": 5.0,
+        "median_cycles_fractional": 4.1667,
+        "median_raw_fires": 87.5,
+        "status": "affordable"
+      },
+      "farm_f1/N3/skewed": {
+        "median_cycles": 8.0,
+        "median_cycles_fractional": 7.6428,
+        "median_raw_fires": 160.5,
+        "status": "affordable"
+      },
+      "farm_f1/N5/equal": {
+        "median_cycles": 1.0,
+        "median_cycles_fractional": 0.4762,
+        "median_raw_fires": 10.0,
+        "status": "affordable"
+      },
+      "farm_f1/N5/skewed": {
+        "median_cycles": 2.5,
+        "median_cycles_fractional": 2.0,
+        "median_raw_fires": 42.0,
+        "status": "affordable"
+      },
+      "farm_f2/N3/equal": {
+        "median_cycles": 4.0,
+        "median_cycles_fractional": 3.5,
+        "median_raw_fires": 84.0,
+        "status": "affordable"
+      },
+      "farm_f2/N3/skewed": {
+        "median_cycles": 8.0,
+        "median_cycles_fractional": 7.5417,
+        "median_raw_fires": 181.0,
+        "status": "affordable"
+      },
+      "farm_f2/N5/equal": {
+        "median_cycles": 1.0,
+        "median_cycles_fractional": 0.4375,
+        "median_raw_fires": 10.5,
+        "status": "affordable"
+      },
+      "farm_f2/N5/skewed": {
+        "median_cycles": 2.0,
+        "median_cycles_fractional": 1.5416,
+        "median_raw_fires": 37.0,
+        "status": "affordable"
+      }
+    },
+    "slot_3": {
+      "farm_f1/N3/equal": {
+        "median_cycles": null,
+        "median_cycles_fractional": null,
+        "median_raw_fires": null,
+        "status": "structurally_unaffordable"
+      },
+      "farm_f1/N3/skewed": {
+        "median_cycles": null,
+        "median_cycles_fractional": null,
+        "median_raw_fires": null,
+        "status": "structurally_unaffordable"
+      },
+      "farm_f1/N5/equal": {
+        "median_cycles": 8.0,
+        "median_cycles_fractional": 7.2143,
+        "median_raw_fires": 151.5,
+        "status": "affordable"
+      },
+      "farm_f1/N5/skewed": {
+        "median_cycles": 27.0,
+        "median_cycles_fractional": 26.6667,
+        "median_raw_fires": 560.0,
+        "status": "affordable"
+      },
+      "farm_f2/N3/equal": {
+        "median_cycles": null,
+        "median_cycles_fractional": null,
+        "median_raw_fires": null,
+        "status": "structurally_unaffordable"
+      },
+      "farm_f2/N3/skewed": {
+        "median_cycles": null,
+        "median_cycles_fractional": null,
+        "median_raw_fires": null,
+        "status": "structurally_unaffordable"
+      },
+      "farm_f2/N5/equal": {
+        "median_cycles": 7.0,
+        "median_cycles_fractional": 6.25,
+        "median_raw_fires": 150.0,
+        "status": "affordable"
+      },
+      "farm_f2/N5/skewed": {
+        "median_cycles": 23.0,
+        "median_cycles_fractional": 22.1458,
+        "median_raw_fires": 531.5,
+        "status": "affordable"
+      }
+    },
+    "slot_4": {
+      "farm_f1/N3/equal": {
+        "median_cycles": null,
+        "median_cycles_fractional": null,
+        "median_raw_fires": null,
+        "status": "structurally_unaffordable"
+      },
+      "farm_f1/N3/skewed": {
+        "median_cycles": null,
+        "median_cycles_fractional": null,
+        "median_raw_fires": null,
+        "status": "structurally_unaffordable"
+      },
+      "farm_f1/N5/equal": {
+        "median_cycles": 21.0,
+        "median_cycles_fractional": 20.2619,
+        "median_raw_fires": 425.5,
+        "status": "affordable"
+      },
+      "farm_f1/N5/skewed": {
+        "median_cycles": 115.5,
+        "median_cycles_fractional": 115.0,
+        "median_raw_fires": 2415.0,
+        "status": "affordable"
+      },
+      "farm_f2/N3/equal": {
+        "median_cycles": null,
+        "median_cycles_fractional": null,
+        "median_raw_fires": null,
+        "status": "structurally_unaffordable"
+      },
+      "farm_f2/N3/skewed": {
+        "median_cycles": null,
+        "median_cycles_fractional": null,
+        "median_raw_fires": null,
+        "status": "structurally_unaffordable"
+      },
+      "farm_f2/N5/equal": {
+        "median_cycles": 19.0,
+        "median_cycles_fractional": 18.3542,
+        "median_raw_fires": 440.5,
+        "status": "affordable"
+      },
+      "farm_f2/N5/skewed": {
+        "median_cycles": 100.0,
+        "median_cycles_fractional": 99.375,
+        "median_raw_fires": 2385.0,
+        "status": "affordable"
+      }
+    }
+  },
+  "cycle_seconds": 300.0,
+  "discount_needed_now": true,
+  "per_slot_discount": {
+    "slot_2": true,
+    "slot_3": false,
+    "slot_4": false
+  },
+  "primary_k": 3,
+  "rule": "discount needed now iff a farmed floor affords slot 4 in <= 2 refill cycles, or slot 2 or 3 in <= 1",
+  "upper_bound_every_turn": {
+    "best_median_cycles": {
+      "slot_2": 1.0,
+      "slot_3": 1.0,
+      "slot_4": 1.0
+    },
+    "fires_per_cycle": 428,
+    "turns_per_cycle": 428.5714
+  },
+  "verdict_flips_with_k": true
+}
+```
+
+## Rubric
+
+Each layer of the [evaluation rubric](README.md) is reported on its own; no
+lower-layer pass is promoted.
+
+1. **Transport.** Not applicable: no model and no service was called. No
+   hostname, address or endpoint appears in the harness, the rows or this
+   report.
+2. **Generation schema.** Not applicable: nothing was generated. Every event is
+   built by `make_event` / `make_ctx` and validated by the contract's `Event`
+   model, so the stream is schema-valid input.
+3. **Engine contract.** Every credit, proficiency, price and keep decision is
+   the oracle's own unchanged domain code (`fire_credit`,
+   `skill_proficiency_from_use_count`, `slot_price`, `decide_keep`), and
+   `--verify` passes on all 868 rows. That makes each verdict the decision the
+   oracle would take on that state. It does not show the state arises in play.
+4. **Simulation.** The stream is synthetic and balance-model-level: an invented
+   `FIRES_PER_KILL`, stated context distributions, a fixed share of fires per
+   skill, no travel and no bravest. The balance simulator (`balance/`) is not
+   involved. Engine-valid is not balanced: this report does not claim that
+   20 / 40 / 80 is balanced, only how many fires it costs on this model.
+5. **Gameplay usefulness.** Not assessed. No game ran, the bravest unlock is a
+   proxy, and D-KEEP is still RFC 0011's proposal, its `ARCHITECTURE.md` entry
+   pending #550. **Balanced, implemented and reachable are not claimed.**
+6. **Dialogue quality.** Not applicable.
+7. **Instruction boundary.** Not applicable.
+8. **Evidence strength.** A diagnostic sample, not a benchmark. Eight world
+   seeds give the same rosters (7, 8, 8, 9, 14, 16, 16, 18 and 18 kills on
+   floors 1-9; telegraph tier 0 on floors 1-4, 1 on floor 5, 2 on floors 6-8
+   and 3 on floor 9), so the seeds vary only the descent's context draws and
+   every stream's motif assignment. The spread in the tables is that variation
+   and nothing else. One price schedule, two skill counts and two share shapes
+   were measured.
+
+## Reproduction
+
+From the repository root, after `uv sync` in `oracle/`:
+
+```bash
+S=docs/evaluations/2026-10-07-slot-price/simulate.py
+PYTHONPATH=oracle oracle/.venv/bin/python $S --verify    # invariants; exits non-zero on failure
+PYTHONPATH=oracle oracle/.venv/bin/python $S --run       # rewrites results.jsonl
+PYTHONPATH=oracle oracle/.venv/bin/python $S --decide    # the JSON above
+PYTHONPATH=oracle oracle/.venv/bin/python $S --summary   # the tables above, at every k
+```
+
+`--out PATH` writes or reads another results file. The whole `--verify` takes
+a few seconds. No test, CI job or gate runs this script, and it reaches no
+model (D-LLM).
+
+Checks run by hand for this report:
+
+- `--verify`: all ten checks passed on 868 rows.
+- Determinism: two `--run`s to scratch paths outside the tree were
+  byte-identical to each other and to the committed `results.jsonl`; two
+  `--decide`s printed byte-identical output.
+- From `oracle/`: `uv run ruff check --config pyproject.toml` and
+  `uv run ruff format --check --config pyproject.toml` on `simulate.py` passed,
+  and `uv run mypy --strict` on it found no issues. The harness carries no
+  `noqa`, no `type: ignore` and no `random.Random(...)` call: every stream is a
+  `keyed_random` stream.
+- `scripts/ci-local.sh`, run from this branch on top of `main`, printed
+  `PASS: oracle`, `PASS: viewer`, `PASS: scripts` and `PASS: game` (6,117
+  oracle tests passed at 97.20% coverage; 1,628 gdUnit4 cases, 0 failures).
+  The Actions `CI` workflow on the pull request is the merge gate.

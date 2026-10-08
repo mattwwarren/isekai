@@ -55,6 +55,10 @@ The current reports apply this distinction:
   skill cap from finish reasons and token usage alone, and records that its 5
   balance passes all had a win-rate delta of 0.0, so they do not show the
   widened effects were balanced, useful or reachable.
+- [slot-price evaluation](2026-10-07-slot-price.md) measures, on a seeded
+  synthetic fire stream, how many weighted skill fires a body needs to afford
+  slots two to four on a descent and on a farmed floor, and states that
+  balanced, implemented and reachable are not claimed.
 
 Future transcript reviews should use the same rubric before recommending a
 prompt, model, or gameplay change.
