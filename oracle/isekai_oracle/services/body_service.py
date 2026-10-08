@@ -1,4 +1,4 @@
-"""A player's body: read it, end it, mark it (RFC 0011 (proposed) A1, #545).
+"""A player's body: read it, end it, mark it, raise its slots (RFC 0011 (proposed) A1 #545, A2 #546).
 
 Only players have bodies. ``has_body`` names the player's id space
 positively, the way ``skill_service.apply_player_death`` does: an NPC, an
@@ -7,10 +7,11 @@ them without touching the database.
 
 **Rank 9.** ``body`` is rank 9 in ``db/LOCK_ORDER.md``, locked last. Its
 locking statements are the lazy ordinal-0 insert, the end's compare-and-set
-``UPDATE ... RETURNING`` (and the ordinal + 1 insert after it) and the
-one-column ``mark_bested_bravest`` ``UPDATE``. ``apply_player_death`` takes
-it after ``vital_credit`` (2) and ``skills`` (6); no transaction holds it
-together with ``run`` or ``world_record``.
+``UPDATE ... RETURNING`` (and the ordinal + 1 insert after it), the
+one-column ``mark_bested_bravest`` ``UPDATE`` and ``buy_slot``'s
+compare-and-set ``UPDATE ... SET slots = slots + 1``. ``apply_player_death``
+takes it after ``vital_credit`` (2) and ``skills`` (6); no transaction holds
+it together with ``run`` or ``world_record``.
 
 **The read rule.** A reader takes no row lock: the open row is read by a plain
 column ``SELECT`` -- columns, not entities, so no ``Body`` enters a
@@ -37,6 +38,7 @@ from sqlmodel import col
 
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
+from isekai_oracle.domain.skill_progress import SLOT_MAX
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.body import Body
 
@@ -46,7 +48,8 @@ FIRST_ORDINAL = 0
 """Every player's first body. Created lazily by the first read, never by a migration."""
 
 DEFAULT_SLOTS = 1
-"""Every body starts with one slot; buying more is A2's. ``models/body.py``'s server default restates it."""
+"""Every body starts with one slot; ``buy_slot`` (A2, #546) raises it by one per purchase, at most to
+``skill_progress.SLOT_MAX``. ``models/body.py``'s server default restates it."""
 
 END_BODY_MAX_ATTEMPTS = 8
 """How many compare-and-set statements ``end_current_body`` tries before it gives up.
@@ -72,6 +75,12 @@ BODY_BRAVEST_UNLOCK_REASON_WON_CLAIM = "won_claim"
 BODY_BRAVEST_UNLOCK_REASON_LEGACY_HEAL = "legacy_heal"
 """Audit reason for healing a pre-body-era bravest claim."""
 
+BODY_SLOT_PURCHASE_RESOURCE_TYPE = "body_slot_purchase"
+"""The activity-log resource type for a slot a body bought (RFC 0011 (proposed) A2)."""
+
+BODY_SLOT_PURCHASE_REASON_DEATH = "bought_at_death"
+"""Audit reason for a slot bought by a death frame's ``bought_slot``."""
+
 
 @dataclass(frozen=True)
 class BodyState:
@@ -90,6 +99,20 @@ class BodyEnded:
     slots_lost: int
     next_ordinal: int
     bested_bravest: bool = field(compare=False, default=False)
+
+
+@dataclass(frozen=True)
+class SlotPurchase:
+    """One accepted purchase as the caller read it: the body, its slots before, and what the death paid.
+
+    ``ordinal`` and ``slots`` are what ``buy_slot`` pins its compare-and-set on;
+    ``price`` and ``discarded_proficiency`` are only recorded in the audit row.
+    """
+
+    ordinal: int
+    slots: int
+    price: float
+    discarded_proficiency: float
 
 
 _NO_BODY = BodyState(ordinal=FIRST_ORDINAL, slots=DEFAULT_SLOTS, bested_bravest=False)
@@ -227,6 +250,59 @@ async def mark_bested_bravest(
                 "claim_source": claim_source or {"type": "unknown"},
                 "timestamp": timestamp.isoformat(),
                 "reason": reason,
+            },
+        )
+    )
+    return True
+
+
+async def buy_slot(session: AsyncSession, actor: str, purchase: SlotPurchase) -> bool:
+    """Raise ``actor``'s open body ``purchase.ordinal`` from ``purchase.slots`` by one; whether a row changed.
+
+    One compare-and-set ``UPDATE ... RETURNING``, pinned on everything the
+    caller read: the ordinal, an open body, the slots it holds now, the bested
+    mark (the unlock) and a count below ``SLOT_MAX``. Under READ COMMITTED a
+    racing purchase blocks on this row and then re-checks ``slots`` against the
+    winner's version, so two buys from the same read change one row. A miss is
+    the caller's refusal, never a retry. Takes the rank-9 row lock after
+    ``skills`` (6) and does NOT commit; ``skill_service.apply_player_death``
+    commits it with the rest of the death. A hit appends a
+    ``body_slot_purchase`` audit row naming the body by ``actor_ref``, never by
+    the raw ``player:<peer_id>``. A non-player buys nothing and no statement is
+    issued.
+    """
+    if not has_body(actor):
+        return False
+    result = await session.execute(
+        update(Body)
+        .where(
+            col(Body.actor) == actor,
+            col(Body.ordinal) == purchase.ordinal,
+            col(Body.ended_at).is_(None),
+            col(Body.slots) == purchase.slots,
+            col(Body.bested_bravest_at).is_not(None),
+            col(Body.slots) < SLOT_MAX,
+        )
+        .values(slots=col(Body.slots) + 1)
+        .returning(col(Body.slots))
+        .execution_options(synchronize_session=False)
+    )
+    if result.first() is None:
+        return False
+    timestamp = datetime.now(UTC)
+    session.add(
+        ActivityLog(
+            action=ActivityAction.UPDATE,
+            resource_type=BODY_SLOT_PURCHASE_RESOURCE_TYPE,
+            details={
+                "actor_ref": actor_ref(actor),
+                "body_ordinal": purchase.ordinal,
+                "before": {"slots": purchase.slots},
+                "after": {"slots": purchase.slots + 1},
+                "price": purchase.price,
+                "discarded_proficiency": purchase.discarded_proficiency,
+                "timestamp": timestamp.isoformat(),
+                "reason": BODY_SLOT_PURCHASE_REASON_DEATH,
             },
         )
     )
