@@ -61,7 +61,7 @@ func test_a_death_run_writes_the_record_and_the_next_launch_remembers_it() -> vo
 	var killed: Dictionary = written.previous["floors"]["2"]["killed"]
 	assert_dict(killed[_VESS]).is_equal({"name": "Vess", "killers": ["player"]})
 
-	var docs := _launch_docs(LocalRecord.open(_path), [0, 2])
+	var docs := await _launch_docs(LocalRecord.open(_path), [0, 2])
 
 	assert_int(docs[0]["rotation"]).is_equal(1)
 	assert_array(_texts(docs[0]["rumors"])).is_equal([_DEPTH_3])
@@ -73,9 +73,9 @@ func test_a_fresh_launch_builds_the_floors_it_built_before_any_record() -> void:
 	_arena.floor_loader.local_record = LocalRecord.open(_path)
 	await _die_after_killing_vess()
 	assert_bool(FileAccess.file_exists(_path)).is_true()
-	var baseline := _launch_docs(null, [0, 1, 2])
+	var baseline := await _launch_docs(null, [0, 1, 2])
 
-	var fresh := _launch_docs(LocalRecord.open(_path, true), [0, 1, 2])
+	var fresh := await _launch_docs(LocalRecord.open(_path, true), [0, 1, 2])
 
 	for floor in [0, 1, 2]:
 		(
@@ -163,9 +163,8 @@ func test_the_saved_depth_never_passes_the_offline_cap() -> void:
 
 func test_a_kept_skill_is_remembered_by_name() -> void:
 	_arena.floor_loader.local_record = LocalRecord.open(_path)
-	SkillLedger.skills.append(
-		{"id": "skill:answering-step", "name": "Answering Step", "actor": _player.actor_id}
-	)
+	var skill := TestSupport.make_skill({"id": "skill:answering-step", "name": "Answering Step"})
+	assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()
 	_player._pending_death_kept_skill_ids = PackedStringArray(["skill:answering-step"])
 	_arena.game_over._report_persona_death(_player)
 	_arena.game_over.end_game(_player)
@@ -242,6 +241,8 @@ func _launch_docs(record: LocalRecord, floors: Array) -> Dictionary:
 		arena.floor_loader.load_floor(floor)
 	arena.floor_loader.floor_loaded.disconnect(capture)
 	assert_array(docs.keys()).is_equal(floors)
+	# Each load tears the last floor down with `queue_free`; let that land.
+	await get_tree().process_frame
 	return docs
 
 
