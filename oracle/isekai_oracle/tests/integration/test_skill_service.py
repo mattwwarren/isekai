@@ -1068,8 +1068,8 @@ class TestObservability:
         assert logged_text(dropped, "actor") == actor
         assert logged_list(dropped, KEPT_SKILLS_FIELD) == ["skill:death-log-kept"]
         assert logged_number(dropped, "dropped") == 2
-        # No audit table backs a permanent delete, so this list is the only
-        # recoverable record of which rows and proficiencies it took.
+        # The structured deletion audit preserves the complete pre-delete rows;
+        # this log remains the compact operational summary.
         assert sorted(logged_list(dropped, "dropped_skills"), key=lambda row: row["skill_id"]) == [
             {"skill_id": "skill:death-log-a", "proficiency": pytest.approx(20.0)},
             {"skill_id": "skill:death-log-b", "proficiency": pytest.approx(20.0)},

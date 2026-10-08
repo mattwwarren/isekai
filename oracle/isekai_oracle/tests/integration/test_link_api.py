@@ -1420,8 +1420,8 @@ class TestRefreshFrame:
             await socket.send(_event_frame(1, actor))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
-        refreshes = [frame for frame in frames if frame["type"] == "refresh"]
-        assert [frame["payload"]["floor"] for frame in refreshes] == [4]
+        refreshes = refresh_payloads(frames)
+        assert [payload["floor"] for payload in refreshes] == [4]
 
     async def test_a_refresh_is_not_pushed_twice(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
         link_service.mark_refresh_due(4)

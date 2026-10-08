@@ -40,6 +40,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -73,6 +74,9 @@ LOGGER = logging.getLogger(__name__)
 
 KEPT_NOTHING_DOOR = "kept_nothing"
 """``body_ended``'s ``door``: the frame names none (R1), and every keep-nothing door arrives as one empty list."""
+
+SKILL_DELETION_RESOURCE_TYPE = "skill_deletion"
+SKILL_DELETION_REASON_DEATH = "player_death"
 
 
 @dataclass(frozen=True)
@@ -401,11 +405,15 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     kept_rows = [] if decision is None else [by_id[skill_id] for skill_id in decision.kept]
     kept_ids = {row.id for row in kept_rows}
 
-    dropped_rows: list[dict[str, str | float]] = []
+    dropped_snapshots = _skill_deletion_snapshots(rows, kept_ids)
+    dropped_rows: list[dict[str, str | float]] = [
+        {"skill_id": snapshot["skill_id"], "proficiency": snapshot["proficiency"]} for snapshot in dropped_snapshots
+    ]
+
+    _record_skill_deletion_audit(session, death, replay_key, dropped_snapshots)
     for row in rows:
         if row.id in kept_ids:
             continue
-        dropped_rows.append({"skill_id": row.id, "proficiency": row.proficiency})
         await session.delete(row)
     ended = await _end_body_if_kept_nothing(session, death)
     if ended is not None:
@@ -462,6 +470,42 @@ async def _settle_keep(
         if not await body_service.buy_slot(session, death.actor, purchase):
             return decision.downgraded()
     return decision
+
+
+def _skill_deletion_snapshots(rows: list[GrantedSkill], kept_ids: set[str]) -> list[dict[str, Any]]:
+    """Capture every skill row that the death is about to delete."""
+    return [
+        {
+            "skill_id": row.id,
+            "proficiency": row.proficiency,
+            "use_count": row.use_count,
+            "skill_json": row.skill_json,
+        }
+        for row in rows
+        if row.id not in kept_ids
+    ]
+
+
+def _record_skill_deletion_audit(
+    session: AsyncSession, death: DeathPayload, replay_key: str, snapshots: list[dict[str, Any]]
+) -> None:
+    """Record complete pre-delete skill snapshots in the death transaction."""
+    if not snapshots:
+        return
+    session.add(
+        ActivityLog(
+            action=ActivityAction.DELETE,
+            resource_type=SKILL_DELETION_RESOURCE_TYPE,
+            details={
+                "actor_ref": body_service.actor_ref(death.actor),
+                "replay_key": replay_key,
+                "floor": death.floor,
+                "timestamp": datetime.now(UTC).isoformat(),
+                "reason": SKILL_DELETION_REASON_DEATH,
+                "skills": snapshots,
+            },
+        )
+    )
 
 
 def _broadcast_death(death: DeathPayload, kept_rows: list[GrantedSkill]) -> None:
