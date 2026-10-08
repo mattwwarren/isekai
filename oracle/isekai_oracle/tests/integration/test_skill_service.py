@@ -25,7 +25,6 @@ from sqlmodel import col
 
 from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD, DeathPayload
 from isekai_oracle.core.config import settings
-from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
 from isekai_oracle.domain.skill_progress import (
     DORMANCY_FLOOR,
@@ -36,13 +35,21 @@ from isekai_oracle.domain.skill_progress import (
     use_count_from_proficiency,
 )
 from isekai_oracle.domain.vitals import vitals_decay_amount
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.services import body_service, skill_service, stream_service, teaching_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
+from isekai_oracle.tests.helpers.logs import (
+    capture_logs,
+    logged_events,
+    logged_extra_fields,
+    logged_list,
+    logged_number,
+    logged_text,
+)
 from isekai_oracle.tests.integration.conftest import (
     BESTED,
     FLOOR,
@@ -68,13 +75,6 @@ SACRIFICE_REPLAYED_LOG = "panel_sacrifice_replayed"
 EVOLVE_LOG = "skill_evolution_enqueued"
 BODY_ENDED_LOG = "body_ended"
 BODY_KEPT_NOT_HELD_LOG = "body_kept_skill_not_held"
-
-_STANDARD_RECORD_FIELDS = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message"}
-
-
-def _extra_fields(record: logging.LogRecord) -> set[str]:
-    """The ``extra`` a call site passed, minus the request context every log line carries."""
-    return set(record.__dict__) - _STANDARD_RECORD_FIELDS - set(get_logging_context())
 
 
 @pytest.fixture(autouse=True)
@@ -425,7 +425,7 @@ class TestApplyPlayerDeath:
     async def test_only_the_first_of_several_kept_skills_is_kept(
         self, session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
-        """RFC 0011 (proposed) S1: the rest of the list passed validation, so it is accepted and ignored until A2."""
+        """RFC 0011 (proposed) A2: one slot keeps the first named id; the rest is cut and logged (slot_mismatch)."""
         actor = "player:death-two-kept"
         first = await grant_skill(actor, id="skill:death-first", proficiency=42.0)
         second = await grant_skill(actor, id="skill:death-second", proficiency=17.0)
@@ -442,7 +442,7 @@ class TestApplyPlayerDeath:
     async def test_an_unknown_first_kept_id_drops_everything_even_when_the_second_is_held(
         self, session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
-        """No fall-through: the first id is the claim, and a claim the oracle cannot honour keeps nothing."""
+        """No fall-through: at one slot the first id is the whole claim; an unheld one keeps nothing."""
         actor = "player:death-unknown-first"
         held = await grant_skill(actor, id="skill:death-held-second", proficiency=40.0)
 
@@ -697,7 +697,7 @@ class TestPlayerDeathEndsTheBody:
         assert zero.ended_at is not None
         assert (one.ordinal, one.slots, one.ended_at, one.bested_bravest_at) == (1, 1, None, None)
         [ended] = [record for record in records if record.getMessage() == BODY_ENDED_LOG]
-        assert _extra_fields(ended) == {
+        assert logged_extra_fields(ended) == {
             "actor_ref",
             "floor",
             "ended_ordinal",
@@ -794,7 +794,7 @@ class TestPlayerDeathEndsTheBody:
         assert (row.ordinal, row.ended_at) == (0, None)
         assert BODY_ENDED_LOG not in logged_events(records)
         [mismatch] = [record for record in records if record.getMessage() == BODY_KEPT_NOT_HELD_LOG]
-        assert _extra_fields(mismatch) == {"actor_ref", "floor", "kept_named", "skills_held"}
+        assert logged_extra_fields(mismatch) == {"actor_ref", "floor", "kept_named", "skills_held"}
         assert logged_number(mismatch, "kept_named") == 2
         assert logged_number(mismatch, "skills_held") == 1
         assert logged_text(mismatch, "actor_ref") == body_service.actor_ref(actor)
@@ -1052,12 +1052,22 @@ class TestObservability:
 
     @pytest.mark.asyncio
     async def test_dropping_skills_logs_what_was_kept(
-        self, session: AsyncSession, grant_skill: GrantSkillFactory
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
     ) -> None:
         actor = "player:death-log"
         kept = await grant_skill(actor, id="skill:death-log-kept", proficiency=50.0)
-        await grant_skill(actor, id="skill:death-log-a", proficiency=20.0)
-        await grant_skill(actor, id="skill:death-log-b", proficiency=20.0)
+        dropped_a = await grant_skill(
+            actor,
+            id="skill:death-log-a",
+            proficiency=20.0,
+            use_count=3.0,
+            dormant=True,
+            evolved_at=datetime(2026, 1, 2, tzinfo=UTC),
+        )
+        dropped_b = await grant_skill(actor, id="skill:death-log-b", proficiency=20.0)
         await _seed_vitals(session, actor, proficiency=40.0)
 
         with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
@@ -1069,12 +1079,20 @@ class TestObservability:
         assert logged_text(dropped, "actor") == actor
         assert logged_list(dropped, KEPT_SKILLS_FIELD) == ["skill:death-log-kept"]
         assert logged_number(dropped, "dropped") == 2
-        # No audit table backs a permanent delete, so this list is the only
-        # recoverable record of which rows and proficiencies it took.
+        # The structured deletion audit preserves the complete pre-delete rows;
+        # this log remains the compact operational summary.
         assert sorted(logged_list(dropped, "dropped_skills"), key=lambda row: row["skill_id"]) == [
             {"skill_id": "skill:death-log-a", "proficiency": pytest.approx(20.0)},
             {"skill_id": "skill:death-log-b", "proficiency": pytest.approx(20.0)},
         ]
+        async with session_maker() as observer:
+            result = await observer.execute(
+                select(ActivityLog).where(col(ActivityLog.resource_type) == skill_service.SKILL_DELETION_RESOURCE_TYPE)
+            )
+            [audit] = list(result.scalars())
+        assert sorted(audit.details["skills"], key=lambda row: row["id"]) == sorted(
+            [dropped_a.model_dump(mode="json"), dropped_b.model_dump(mode="json")], key=lambda row: row["id"]
+        )
         expected = vitals_decay_amount(decay_debt(FLOOR))
         for kind in VitalKind:
             assert logged_number(dropped, f"{kind.value}_decay_amount") == pytest.approx(expected)

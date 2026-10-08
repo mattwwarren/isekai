@@ -39,6 +39,10 @@ Constants
 ``DECAY_BASE`` / ``DECAY_PER_FLOOR`` / ``DECAY_CAP``
     Death's proficiency debt, linear in the floor it happened on and capped so
     a deep death cannot erase a whole build in one fall (D-DEATH).
+``SLOT_MAX`` / ``SLOT_PRICE_BASE`` / ``SLOT_PRICE_GROWTH``
+    The most slots a body holds, and the price of the next one in proficiency
+    points (``slot_price``), paid at death out of the skills it does not keep
+    (RFC 0011 (proposed) A2). The prices are PLACEHOLDERS for E1 (#549).
 """
 
 from __future__ import annotations
@@ -62,6 +66,15 @@ EFFECT_SCALE_MAX: float = 1.0
 DECAY_BASE: float = 10.0
 DECAY_PER_FLOOR: float = 6.0
 DECAY_CAP: float = 60.0
+
+SLOT_MAX: int = 5
+"""The most slots a body holds (RFC 0011 (proposed) A2): never above the five ids one death frame can name."""
+
+SLOT_PRICE_BASE: float = 20.0
+"""What a body's second slot costs, in proficiency points. A PLACEHOLDER for E1 (#549) to evaluate."""
+
+SLOT_PRICE_GROWTH: float = 2.0
+"""Each further slot costs this many times the last (20 / 40 / 80 / 160). A PLACEHOLDER for E1 (#549) to evaluate."""
 
 PCT_SCALE: float = 100.0
 
@@ -105,6 +118,21 @@ def effect_scale_for_proficiency(proficiency: float) -> float:
 def decay_debt(floor: int) -> float:
     """The proficiency a death on ``floor`` costs, capped (D-DEATH)."""
     return min(DECAY_BASE + DECAY_PER_FLOOR * floor, DECAY_CAP)
+
+
+def slot_price(slots: int) -> float:
+    """What a body holding ``slots`` pays for one more, in proficiency points (RFC 0011 (proposed) A2).
+
+    Rounded to a whole number once, from the closed form, because the game
+    shows the price with ``%.0f``: a fractional price would be shown as
+    something it is not. Defined only where there is a slot to buy, from one
+    up to one below ``SLOT_MAX``; anything else raises ``ValueError``. The base
+    and growth are PLACEHOLDERS for E1 (#549) to evaluate.
+    """
+    if not 1 <= slots < SLOT_MAX:
+        msg = f"no slot to buy from {slots} slots: a body holds 1 to {SLOT_MAX}"
+        raise ValueError(msg)
+    return float(round(SLOT_PRICE_BASE * SLOT_PRICE_GROWTH ** (slots - 1)))
 
 
 def fire_credit(event: Event, *, dormant: bool) -> float:

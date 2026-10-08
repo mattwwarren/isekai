@@ -40,7 +40,7 @@ from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.motifs.run_summary import render_record
 from isekai_oracle.services import run_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
@@ -77,10 +77,6 @@ T0 = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
 def records() -> Iterator[list[logging.LogRecord]]:
     with capture_logs(logging.getLogger(LOGGER_NAME), logging.INFO) as captured:
         yield captured
-
-
-def _named(records: list[logging.LogRecord], event: str) -> list[logging.LogRecord]:
-    return [record for record in records if record.getMessage() == event]
 
 
 async def _row(session_maker: async_sessionmaker[AsyncSession], run_id: str) -> Run:
@@ -126,7 +122,7 @@ async def _assert_closed_and_turned_without_floor_zero(
     assert row.ended_at is not None
     assert await _rotation(session_maker) == 1
     assert await floor_row(session, WORLD, 0, 1) is None
-    [failed] = _named(records, "world_floor_zero_failed")
+    [failed] = logged_named(records, "world_floor_zero_failed")
     assert failed.levelno == logging.ERROR
     assert logged_text(failed, "world") == WORLD
     assert logged_text(failed, "run") == RUN_A
@@ -166,7 +162,7 @@ class TestBindRun:
         assert old.ended_at is None
         assert old.reason is None
         assert (await _row(session_maker, RUN_B)).ended_at is None
-        [abandoned] = _named(records, "link_run_abandoned")
+        [abandoned] = logged_named(records, "link_run_abandoned")
         assert (logged_text(abandoned, "run"), logged_text(abandoned, "by_run")) == (RUN_A, RUN_B)
 
     async def test_three_hellos_union_the_bodies_and_then_abandon(
@@ -237,7 +233,7 @@ class TestBindRun:
         player = actor_factory()
         await run_service.bind_run(session, settings.world_id, RUN_A, [player])
 
-        [bound] = _named(records, "link_run_bound")
+        [bound] = logged_named(records, "link_run_bound")
         assert logged_text(bound, "world") == settings.world_id
         assert logged_text(bound, "run") == RUN_A
         assert (bound.__dict__["run_created"], bound.__dict__["closed"]) == (True, False)
@@ -287,8 +283,8 @@ class TestCloseRun:
             closed.deepest_floor,
             [player],
         )
-        assert len(_named(records, "link_run_ended")) == 1
-        [ignored] = _named(records, "link_run_ended_ignored")
+        assert len(logged_named(records, "link_run_ended")) == 1
+        [ignored] = logged_named(records, "link_run_ended_ignored")
         assert (logged_text(ignored, "reason"), logged_text(ignored, "prior_reason")) == ("returned", "death")
 
     async def test_two_racing_closers_close_once(
@@ -334,8 +330,8 @@ class TestCloseRun:
 
         assert (outcome.closed, outcome.prior_reason) == (True, None)
         assert (await _row(session_maker, RUN_A)).reason is RunReason.DEATH
-        assert _named(records, "link_run_ended_ignored") == []
-        assert len(_named(records, "link_run_ended")) == 1
+        assert logged_named(records, "link_run_ended_ignored") == []
+        assert len(logged_named(records, "link_run_ended")) == 1
         transitions = (
             await session.execute(
                 select(RunTransition)
@@ -361,13 +357,13 @@ class TestCloseRun:
         assert (outcome.closed, outcome.prior_reason) == (False, RunReason.ABANDONED)
         row = await _row(session_maker, RUN_A)
         assert (row.ended_at, row.reason) == (T0, RunReason.ABANDONED)
-        [ignored] = _named(records, "link_run_ended_ignored")
+        [ignored] = logged_named(records, "link_run_ended_ignored")
         assert logged_text(ignored, "prior_reason") == "abandoned"
 
     async def test_the_closing_is_logged(self, session: AsyncSession, records: list[logging.LogRecord]) -> None:
         await run_service.close_run(session, settings.world_id, run_ended_payload(RUN_A, deepest_floor=6))
 
-        [ended] = _named(records, "link_run_ended")
+        [ended] = logged_named(records, "link_run_ended")
         assert (logged_text(ended, "run"), logged_text(ended, "reason")) == (RUN_A, "death")
         assert logged_number(ended, "deepest_floor") == 6
         assert ended.__dict__["inserted_closed"] is True
@@ -571,7 +567,7 @@ class TestADeathCloseTurnsTheWheel:
 
         assert (again.closed, again.rotation) == (False, None)
         assert await _rotation(session_maker) == 1
-        assert _named(records, "link_run_ended_ignored")
+        assert logged_named(records, "link_run_ended_ignored")
         assert await floor_service.read_floor(session, WORLD, 0, rotation=1) is not None
 
     async def test_a_returned_replay_builds_no_floor(self, session: AsyncSession) -> None:
@@ -702,7 +698,7 @@ class TestRouting:
     async def test_with_no_open_run_a_fold_is_skipped(self, records: list[logging.LogRecord]) -> None:
         await run_service.fold_events(settings.world_id, [_strike("player:nobody")])
 
-        [skipped] = _named(records, "run_fold_skipped")
+        [skipped] = logged_named(records, "run_fold_skipped")
         assert logged_text(skipped, "why") == "no_open_run"
         assert logged_number(skipped, "facts") == 1
 
@@ -729,7 +725,7 @@ class TestRouting:
 
         await run_service.fold_events(settings.world_id, [_strike(player)])
 
-        [skipped] = _named(records, "run_fold_skipped")
+        [skipped] = logged_named(records, "run_fold_skipped")
         assert logged_text(skipped, "why") == "run_closed"
         assert (await _row(session_maker, RUN_A)).record == {}
 
@@ -889,7 +885,7 @@ class TestTheFoldNeverTouchesTheHost:
 
         await run_service.fold_events(settings.world_id, [_strike(player)])
 
-        [failed] = _named(records, "run_fold_failed")
+        [failed] = logged_named(records, "run_fold_failed")
         assert logged_text(failed, "run") == RUN_A
         assert logged_number(failed, "facts") == 1
         # Readable without a refresh: an expired instance would have to lazy-load, and fail.

@@ -1,5 +1,5 @@
 {
-  "_reason": "Game to oracle: a death keeping two skills, in the order the player named them, and paying for one slot more than the body holds (RFC 0011 (proposed)). S1's oracle honors only the first id and ignores bought_slot until A2",
+  "_reason": "Game to oracle: a death keeping two skills, in the order the player named them, and paying for one slot more than the body holds (RFC 0011 (proposed)). The oracle buys the slot when the body has bested floor five's bravest and the skills not kept cover the price (A2); otherwise it keeps only the first id",
   "type": "death",
   "seq": 28,
   "payload": {

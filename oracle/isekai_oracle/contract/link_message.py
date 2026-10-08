@@ -178,10 +178,13 @@ class DeathPayload(ContractModel):
     answer -- the body kept nothing -- so the model holds ``[]`` either way, as
     ``HelloPayload.actors`` does, and a death from before RFC 0007 keeps
     validating. Order is significant: ``skill_service.apply_player_death``
-    honors only the first id until RFC 0011 (proposed) A2 widens it, and
-    ignores the rest. ``bought_slot`` is true when the body is paying to keep
-    one more skill than the slots it holds; it is optional, ``False`` when
-    absent, and ignored until A2. Neither is ever null. The single
+    keeps the first ids named, up to the slots the body holds, that it finds
+    held; an id it does not find held is dropped and a later one never takes
+    its place. ``bought_slot`` is true when the body is paying to keep one more
+    skill than the slots it holds; it is optional, ``False`` when absent, and it
+    buys the slot only when the oracle accepts the purchase
+    (``domain.skill_keep.decide_keep``): a refused purchase keeps only the first
+    ids up to the slots already held. Neither is ever null. The single
     ``kept_skill`` of RFC 0007 S2 is gone: the model forbids extra keys, so a
     frame still carrying it is refused.
 
