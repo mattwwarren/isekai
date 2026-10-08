@@ -431,9 +431,7 @@ class TestAJobInsertFailure:
 
         monkeypatch.setattr(floor_service, "_enqueue_persona_jobs", failing)
         with capture_logs(floor_service.LOGGER) as records:
-            generated = await generate_floor(
-                session, world, FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=True)
-            )
+            await generate_floor(session, world, FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=True))
 
         assert await _record_count(session, world, FLOOR) == 0
         assert await generation_jobs_for(session, world) == []
