@@ -29,6 +29,8 @@ size = Vector2(24, 24)
 ; authority applies the refresh frame's offsets, and the owning peer needs them
 ; to predict its own dodge window against the same numbers the authority
 ; resolves with.
+; Turn queue membership and input permission are server-owned too: clients
+; must know whose movement prediction is allowed before the audit can reject it.
 ; `floor_spawner.gd::_spawn_player_node` pins each one's authority to match.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_bgfcc"]
 properties/0/path = NodePath(".:position")
@@ -177,6 +179,12 @@ properties/43/replication_mode = 1
 properties/44/path = NodePath(".:dodging")
 properties/44/spawn = true
 properties/44/replication_mode = 1
+properties/45/path = NodePath(".:turn_queue_member")
+properties/45/spawn = true
+properties/45/replication_mode = 1
+properties/46/path = NodePath(".:turn_input_allowed")
+properties/46/spawn = true
+properties/46/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

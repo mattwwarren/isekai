@@ -5,8 +5,8 @@ extends Node
 ## clears only on meditation or death — never on a spend, a refund, or a clock.
 ##
 ## Kept apart from `ManaComponent` rather than folded into it because the two
-## pools have unrelated lifecycles: mana is spent and never regenerates, while
-## exhaustion is credited by failure and wiped wholesale. Same
+## pools have unrelated lifecycles: mana recovers on out-of-combat clock actions,
+## while exhaustion is credited by failure and cleared only at a respite. Same
 ## one-component-per-concern shape `MovementComponent`/`HitFeedbackComponent`
 ## already follow.
 ##

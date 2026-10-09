@@ -12,12 +12,10 @@ const TURN_MOVE_STEP_PX := 32.0
 ## Whose square this is has to be legible at a glance, so the player's fill is
 ## an identity rather than a disposition reading like every other body's.
 const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
-## How far the body has to have moved from where it fell before the respawn
-## counts as having happened. Keyed off position drift rather than off `is_dead`
-## directly: a cross-floor respawn clears `is_dead` while the new floor is still
-## building, and cutting the camera then would show the dim lifting over a floor
-## that is not there yet. Two pixels clears the physics solver's own noise floor
-## without waiting long enough to read as a late cut.
+## Position drift that warrants a hard camera cut when respawning. The authority
+## now keeps `is_dead` set until the landing exists, so this threshold only
+## distinguishes a teleport from a same-position respawn; it no longer decides
+## whether the death beat has ended.
 const RESPAWN_CUT_EPSILON_PX := 2.0
 const TAUNT_CARD_PATH := NodePath("TauntLayer/TauntCard")
 
@@ -43,6 +41,10 @@ var is_dead := false
 ## over screen and keeps every gameplay action disabled until a restart.
 var is_game_over := false
 var game_over_reason := ""
+## Server-owned turn membership and permission. Remote clients need these to
+## stop predicting steps while another queued player has the decision.
+var turn_queue_member := false
+var turn_input_allowed := false
 
 ## The bonus over `Meditation.BASE_DEPTH` from the last vitals frame. 0.0 is
 ## the base depth, never zero depth. `Meditation.try_meditate` reads it to
@@ -55,6 +57,11 @@ var calm_bonus := 0.0
 
 var _predicted_position := Vector2.ZERO
 var _turn_move_held := false
+## A networked move stays latched until the authority pairs its target and
+## request, so consecutive predictions cannot arrive as one large jump.
+var _remote_move_sequence := 0
+var _remote_move_pending := false
+var _remote_move_waiting_for_turn := false
 ## A strike request this remote peer has sent and not yet seen a beat answer.
 ## Re-armed by `TurnBasedCombat.beat_playback_started`, which fires on every peer.
 var _betray_request_latched := false
@@ -114,6 +121,7 @@ func _physics_process(_delta: float) -> void:
 		_reconcile()
 		return
 	var arena := Arena.containing(self)
+	_update_remote_move_gate()
 	_ensure_beat_connection(arena)
 	_track_break_transition()
 	if (
@@ -185,6 +193,8 @@ func _physics_process(_delta: float) -> void:
 ## own turn, then one board step or one panel verb.
 func _poll_turn_based(arena: Arena, turn_based_combat: bool, touch_enabled: bool) -> void:
 	if not arena.turn_controller.is_player_turn(self):
+		if _movement_input().is_zero_approx():
+			_turn_move_held = false
 		movement_component.input_direction = Vector2.ZERO
 		movement_component.hard_stop()
 		return
@@ -476,10 +486,10 @@ func is_other_modal_open() -> bool:
 
 
 ## The beat, as two edges rather than as a duration: the frame the death is
-## first seen, and the frame the respawn has actually moved the body. Nothing
-## announces either — `is_dead` and `global_position` both arrive replicated —
-## so both are noticed by watching a value move, the same convention
-## `Actor._track_hp_change` already follows.
+## first seen, and the authority's signal that the final respawn landing is
+## ready. The authority keeps `is_dead` set while a cross-floor destination
+## loads, so the same state change works for local and remote bodies and for a
+## checkpoint directly under the corpse.
 ##
 ## The camera cut is deliberately not smoothed: `Camera2D.position_smoothing` is
 ## what makes ordinary movement read as a follow, and letting it interpolate
@@ -498,11 +508,16 @@ func _watch_death_beat() -> void:
 		movement_component.hard_stop()
 		overlay.show_death(_floor_index())
 		return
-	if _death_beat_holding and global_position.distance_to(_death_spot) > RESPAWN_CUT_EPSILON_PX:
+	# GameOverFlow keeps `is_dead` set until the final landing is in place,
+	# including cross-floor loads. That state transition is the respawn signal;
+	# position alone is insufficient when the checkpoint is exactly where the
+	# player died.
+	if _death_beat_holding and not is_dead:
 		_death_beat_holding = false
-		var camera := get_node_or_null("Camera2D") as Camera2D
-		if camera != null:
-			camera.reset_smoothing()
+		if global_position.distance_to(_death_spot) > RESPAWN_CUT_EPSILON_PX:
+			var camera := get_node_or_null("Camera2D") as Camera2D
+			if camera != null:
+				camera.reset_smoothing()
 		overlay.lift()
 
 
@@ -512,10 +527,9 @@ func _watch_death_beat() -> void:
 func _watch_game_over() -> void:
 	var screen := screens.game_over_screen()
 	if not is_game_over:
-		if _game_over_seen:
-			_game_over_seen = false
-			if screen != null:
-				screen.close()
+		_game_over_seen = false
+		if screen != null:
+			screen.close()
 		return
 	if _game_over_seen:
 		return
@@ -806,6 +820,31 @@ func _apply_position_correction(to: Vector2) -> void:
 	_turn_distance_from = global_position
 	_turn_distance_px = 0.0
 	_turn_move_held = false
+	_remote_move_pending = false
+	_remote_move_waiting_for_turn = false
+
+
+func _begin_remote_move() -> int:
+	_remote_move_sequence += 1
+	_remote_move_pending = true
+	return _remote_move_sequence
+
+
+func _acknowledge_remote_move(
+	sequence: int, accepted: bool, to: Vector2, queued: bool, input_allowed: bool
+) -> void:
+	if sequence != _remote_move_sequence:
+		return
+	if not accepted:
+		_apply_position_correction(to)
+	else:
+		_remote_move_pending = false
+	_remote_move_waiting_for_turn = accepted and queued and not input_allowed
+
+
+func _update_remote_move_gate() -> void:
+	if _remote_move_waiting_for_turn and (not turn_queue_member or turn_input_allowed):
+		_remote_move_waiting_for_turn = false
 
 
 func _poll_verbs(skip_social := false) -> void:
@@ -873,7 +912,9 @@ func _aimed_target_path(verb := VerbParams.STRIKE) -> NodePath:
 	var reach := (
 		verb_controller.modified_spec(VerbParams.STRIKE).range if spec == null else spec.range
 	)
-	var nearest := nearest_peer_in_range(reach)
+	var nearest := nearest_peer_in_range(
+		reach, func(other: Actor) -> bool: return verb == VerbParams.STRIKE and other is PlayerActor
+	)
 	return NodePath() if nearest == null else nearest.get_path()
 
 
@@ -881,7 +922,10 @@ func aimed_target_for_verb(verb: String) -> Actor:
 	var spec := verb_controller.modified_spec(verb)
 	if spec == null:
 		return null
-	return nearest_peer_in_range(spec.range)
+	return nearest_peer_in_range(
+		spec.range,
+		func(other: Actor) -> bool: return verb == VerbParams.STRIKE and other is PlayerActor
+	)
 
 
 func nearest_conversation_target() -> NPCSquare:

@@ -712,8 +712,9 @@ See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ### D-MANA — Mana replaces stamina
 Every actor, hostile or not, has a mana pool starting at `mana_max` 100. Verbs
-cost mana only in combat, and nothing regenerates it on its own. Stamina is
-removed from the game, the contract, and the oracle: `stamina_pct` becomes
+cost mana only in combat. Completed out-of-combat actions restore it at 18 points
+per second of run-clock time; battle actions do not. Stamina is removed from the
+game, the contract, and the oracle: `stamina_pct` becomes
 `mana_pct`, `resource.stamina.max` becomes `resource.mana.max` with no regen
 target, and `costs.stamina` becomes `costs.mana`. D-SOCIAL's social verbs cost
 mana.

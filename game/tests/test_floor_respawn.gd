@@ -38,6 +38,30 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
+func test_shared_party_arrival_spreads_players_clear_of_stairs_up() -> void:
+	var second_player: PlayerActor = auto_free(TestSupport.make_player("player:second"))
+	_arena.actors.add_child(second_player, true)
+	_arena.build_floor(_floor_doc(1))
+	var stairs_up := TestSupport.find_stairs_up(_arena)
+	assert_object(stairs_up).is_not_null()
+
+	assert_float(_player.global_position.distance_to(second_player.global_position)).is_greater(
+		Arena.TILE_PX
+	)
+	assert_float(_player.global_position.distance_to(stairs_up.global_position)).is_greater(
+		Arena.TILE_PX
+	)
+	assert_float(second_player.global_position.distance_to(stairs_up.global_position)).is_greater(
+		Arena.TILE_PX
+	)
+
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	assert_bool(stairs_up.get_overlapping_bodies().has(_player)).is_false()
+	assert_bool(stairs_up.get_overlapping_bodies().has(second_player)).is_false()
+	assert_int(_arena.floor_index).is_equal(1)
+
+
 func test_leaving_a_floor_before_its_timer_fires_leaves_the_roster_unchanged_on_return() -> void:
 	_kill(HOSTILE_ID)
 

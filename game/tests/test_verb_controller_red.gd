@@ -96,15 +96,22 @@ func test_a_failed_roll_credits_exhaustion() -> void:
 
 
 ## Mana is spent only in combat (D-MANA), so out of one there is nothing for a
-## roll to answer for and the Event carries no `red` at all.
+## roll to answer for. The same action's run-clock time restores its mana.
 func test_out_of_combat_an_empty_pool_is_never_rolled_for() -> void:
 	_enemy.disposition = 1.0
 	_player.mana_component.current = -_player.mana_component.mana_params.max_mana
 	var before := _player.mana_component.current
+	var interval := TimelineClock.interval(_player)
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("success")
 	assert_bool(event["ctx"].has("red")).is_false()
-	assert_float(_player.mana_component.current).is_equal_approx(before, 0.001)
+	assert_float(_player.mana_component.current).is_equal_approx(
+		(
+			before
+			+ _player.mana_component.mana_params.out_of_combat_regen_per_second * interval / 1000.0
+		),
+		0.001
+	)
 
 
 ## "The same seed reproduces the same outcomes" — the acceptance criterion, read

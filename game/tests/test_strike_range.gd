@@ -60,6 +60,47 @@ func test_a_strike_70px_beyond_touching_misses() -> void:
 	assert_float(_enemy.hp).is_equal_approx(_enemy.hp_max, 0.001)
 
 
+func test_a_player_cannot_strike_another_player_by_aim_or_explicit_target() -> void:
+	var other_player: PlayerActor = auto_free(TestSupport.make_player("player:other"))
+	_arena.actors.add_child(other_player, true)
+	other_player.global_position = Vector2(24.0, 0.0)
+	_place_enemy_at_edge_gap(20.0)
+
+	assert_object(_player.aimed_target_for_verb("strike")).is_same(_enemy)
+	var hp_before: float = other_player.hp
+	var event: Dictionary = _player.verb_controller.resolve(
+		"strike", {"target": other_player, "shape": Attack.SHAPE_SWING}
+	)
+
+	assert_str(event["outcome"]).is_equal("fail")
+	assert_float(other_player.hp).is_equal_approx(hp_before, 0.001)
+
+
+func test_a_betraying_player_cannot_strike_a_player_outside_its_break_target() -> void:
+	var other_player: PlayerActor = auto_free(TestSupport.make_player("player:other"))
+	_arena.actors.add_child(other_player, true)
+	other_player.global_position = Vector2(24.0, 0.0)
+	_player.will_break_state = SocialParams.BETRAY_STATE
+	_player.will_break_until_ms = Arena.now_tick_of(_player) + 10000
+	_player.attention_id = _enemy.actor_id
+	var hp_before: float = other_player.hp
+
+	var event: Dictionary = (
+		_player
+		. verb_controller
+		. resolve(
+			"strike",
+			{
+				"target": other_player,
+				"shape": Attack.SHAPE_SWING,
+			}
+		)
+	)
+
+	assert_str(event["outcome"]).is_equal("fail")
+	assert_float(other_player.hp).is_equal_approx(hp_before, 0.001)
+
+
 func test_ctx_distance_is_edge_to_edge() -> void:
 	_enemy.global_position = Vector2(DEPENETRATION_DISTANCE_PX, 0.0)
 	var ctx: Dictionary = _player.verb_controller.resolve("observe", {"target": _enemy})["ctx"]

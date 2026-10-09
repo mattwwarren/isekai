@@ -16,6 +16,19 @@ extends Node
 ## common.json, matched against the floor document rather than assumed to be
 ## `rooms[0]` — the oracle names the entry, and index 0 only happens to be it.
 const ENTRY_ROOM_KIND := "entry"
+## Shared-floor arrivals get separate, two-tile-spaced positions so bodies do
+## not start stacked and collision resolution cannot push one into the entry's
+## stairs-up trigger. The west-centre slot is left open for that trigger.
+const ENTRY_PLAYER_OFFSETS := [
+	Vector2.ZERO,
+	Vector2(Arena.TILE_PX * 2.0, 0.0),
+	Vector2(0.0, Arena.TILE_PX * 2.0),
+	Vector2(Arena.TILE_PX * 2.0, Arena.TILE_PX * 2.0),
+	Vector2(0.0, -Arena.TILE_PX * 2.0),
+	Vector2(Arena.TILE_PX * 2.0, -Arena.TILE_PX * 2.0),
+	Vector2(-Arena.TILE_PX * 2.0, Arena.TILE_PX * 2.0),
+	Vector2(-Arena.TILE_PX * 2.0, -Arena.TILE_PX * 2.0),
+]
 
 ## What `FloorSpawner.spawn_actor_id` puts in front of every hostile id and
 ## nothing else — the boss (`FloorSpawner.BOSS_ACTOR_ID`) and any miniboss
@@ -109,8 +122,24 @@ func entry_room_center() -> Vector2:
 func place_at_entry(player: PlayerActor) -> bool:
 	if player == null or floor_doc.is_empty():
 		return false
-	player.global_position = entry_room_center()
+	player.global_position = entry_room_center() + _entry_player_offset(player)
 	return true
+
+
+## Players keep the same party slot across floor rebuilds and individual
+## respawns. The authority owns actor order, so this remains stable for every
+## server-side placement decision.
+func _entry_player_offset(player: PlayerActor) -> Vector2:
+	var parent := player.get_parent()
+	if parent == null:
+		return ENTRY_PLAYER_OFFSETS[0]
+	var slot := 0
+	for sibling in parent.get_children():
+		if sibling == player:
+			break
+		if sibling is PlayerActor and not sibling.is_queued_for_deletion():
+			slot += 1
+	return ENTRY_PLAYER_OFFSETS[slot % ENTRY_PLAYER_OFFSETS.size()]
 
 
 ## Records that `actor_id` will not be standing here again. Keyed by floor rather

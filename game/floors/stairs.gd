@@ -49,7 +49,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func touch(body: Node2D) -> bool:
-	if not is_inside_tree() or not is_multiplayer_authority():
+	if _descended or not is_inside_tree() or not is_multiplayer_authority():
 		return false
 	if not body is PlayerActor:
 		return false
@@ -59,5 +59,6 @@ func touch(body: Node2D) -> bool:
 	# The false bottom (D-BOTTOM): on floor ten, only a body that went on.
 	if not arena.run_bottom.gate_stairs(body as PlayerActor):
 		return false
+	_descended = true
 	arena.floor_loader.load_floor(arena.floor_index + 1)
 	return true

@@ -1,8 +1,7 @@
 extends GdUnitTestSuite
 
-# The pool itself, in isolation. Nothing here regenerates — D-MANA leaves
-# refilling to meditation and death — and nothing here stops at zero, because
-# spending past empty is the whole of D-RED.
+# The pool arithmetic in isolation. The turn clock drives out-of-combat recovery;
+# spending past empty is the red (D-RED).
 #
 # What a verb does about an empty pool is `test_verb_controller_red.gd`'s; this
 # suite only pins the arithmetic underneath it.

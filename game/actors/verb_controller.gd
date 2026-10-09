@@ -129,7 +129,8 @@ func modified_spec(verb: String) -> VerbSpec:
 ## `current` replicates from the server (D-AUTH), and this is the only node whose
 ## authority actually matches that: the actor body's own authority belongs to the
 ## owning peer, but VerbController's is pinned to the server regardless of who
-## owns the body. Nothing regenerates here either; the pool only ever falls.
+## owns the body. Out-of-combat recovery belongs to `TurnBasedCombat`, not this
+## held-stance drain.
 ##
 ## The whole block is gated on `_in_combat()` (D-MANA: mana is spent only in
 ## combat), and the drain never rolls — the one roll a held stance gets happened
@@ -572,6 +573,13 @@ func _target_for(verb: String, aim: Dictionary) -> Actor:
 		target = _actor.get_node_or_null(path) as Actor
 	if target != null and not target.is_targetable():
 		return null
+	if verb == VerbParams.STRIKE and _actor is PlayerActor and target is PlayerActor:
+		if not (
+			_actor.will_break_state == SocialParams.BETRAY_STATE
+			and _actor.is_will_broken()
+			and target.actor_id == _actor.attention_id
+		):
+			return null
 	return target
 
 

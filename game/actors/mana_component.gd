@@ -1,10 +1,9 @@
 class_name ManaComponent
 extends Node
 
-## The pool a verb spends in combat, and the one thing in the game that never
-## comes back on its own (D-MANA). Nothing regenerates it — meditation at a
-## checkpoint and a death reset are the only refills — so this component has no
-## `tick()` and no regen tunables at all.
+## The pool a verb spends in combat (D-MANA). Out of combat, completed actions
+## restore it from the shared run clock at `out_of_combat_regen_per_second`;
+## this component has no wall-clock tick, so idle time alone never restores it.
 ##
 ## `current` goes negative: spending past empty is the red (D-RED), and how far
 ## below zero the pool sits is what prices the next roll. `percent()` therefore
@@ -61,6 +60,15 @@ func spend(amount: float) -> bool:
 
 func refund(amount: float) -> void:
 	current = minf(mana_params.max_mana, current + amount)
+
+
+## Out-of-combat actions advance the shared clock in millisecond ticks. Recover
+## at the configured rate for that elapsed action time, through the red as well.
+func recharge_out_of_combat(elapsed_ticks: int) -> void:
+	if elapsed_ticks <= 0:
+		return
+	var amount := mana_params.out_of_combat_regen_per_second * float(elapsed_ticks) / 1000.0
+	refund(amount)
 
 
 ## Negative in the red, which is why this floors at -100.0 — `mana_pct` is a

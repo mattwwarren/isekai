@@ -4,3 +4,4 @@
 
 [resource]
 script = ExtResource("1_mana_params")
+out_of_combat_regen_per_second = 18.0

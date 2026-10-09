@@ -309,11 +309,16 @@ func test_the_tie_key_is_seeded_cached_for_the_fight_and_redrawn_after_reset() -
 func test_an_out_of_fight_step_advances_the_clock_by_the_walkers_interval() -> void:
 	var turns := _arena.turn_controller
 	var interval := TimelineClock.interval(_player)
+	var mana := _player.mana_component
+	mana.spend(mana.mana_params.max_mana)
 	assert_bool(turns.is_combat_for(_player)).is_false()
 
 	assert_bool(turns.request_player_move_step(_player, Vector2.RIGHT)).is_true()
 	var after_first := turns.current_tick
 	assert_int(_player.next_at).is_equal(after_first + interval)
+	assert_float(mana.current).is_equal_approx(
+		mana.mana_params.out_of_combat_regen_per_second * float(interval) / 1000.0, 0.001
+	)
 	assert_bool(turns.request_player_move_step(_player, Vector2.RIGHT)).is_true()
 
 	(
