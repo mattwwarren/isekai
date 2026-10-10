@@ -392,7 +392,11 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	if player == null or not is_instance_valid(player):
 		return
 	var arena := _arena()
-	player.is_dead = false
+	# A successful respawn means this body is playable again. If a terminal flag
+	# arrived ahead of the respawn result, clear it with the dead latch so the
+	# local game-over panel cannot remain over a living body.
+	player.is_game_over = false
+	player.game_over_reason = ""
 	player._pending_death_was_let_go = false
 	# Nothing but the kept skill survives a death (D-DEATH), so a spent-ceiling
 	# reduction (D-DOWNED, RFC 0007 B1) must not outlive one either. Restored
@@ -407,8 +411,16 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	# spiral that killed it would respawn already losing.
 	player.exhaustion_component.reset()
 	var home := arena.floor_state.last_checkpoint_key
-	if home.is_empty() or not arena.warp_to(home, player):
+	var queued_for_another_floor := false
+	if not home.is_empty() and arena.warp_to(home, player):
+		queued_for_another_floor = Arena.floor_from_checkpoint_key(home) != arena.floor_index
+	else:
 		arena.floor_state.place_at_entry(player)
+	if not queued_for_another_floor:
+		# Keep `is_dead` true until the body has its final position. This also
+		# lets the local death overlay finish when respawn returns to the exact
+		# point where the player died.
+		player.is_dead = false
 	arena.corpse_ledger.mark_respawned(player)
 	arena._cancel_run_event_for_peer(player.owner_peer_id)
 

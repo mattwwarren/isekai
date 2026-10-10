@@ -100,6 +100,17 @@ func test_beginning_battle_prepares_a_visible_enemy_tell() -> void:
 	assert_float(_enemy.telegraph_progress()).is_equal_approx(0.0, 0.001)
 
 
+func test_combat_does_not_restore_mana_from_out_of_fight_clock_actions() -> void:
+	var mana := _player.mana_component
+	mana.spend(mana.mana_params.max_mana)
+	var tick_before := _arena.turn_controller.current_tick
+
+	_arena.turn_controller.advance_out_of_fight(_player)
+
+	assert_float(mana.current).is_equal_approx(0.0, 0.001)
+	assert_int(_arena.turn_controller.current_tick).is_equal(tick_before)
+
+
 func test_a_disconnected_turn_player_ends_the_battle_before_the_next_tick() -> void:
 	_arena.turn_controller.begin_battle(_player)
 	_player.queue_free()

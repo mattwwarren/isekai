@@ -11,6 +11,8 @@ extends FloorTrigger
 ## front of them is exactly who the stairs up are for — so a `body_entered` is
 ## the whole of the interaction.
 
+var _ascending := false
+
 
 func _ready() -> void:
 	super()
@@ -18,11 +20,15 @@ func _ready() -> void:
 
 
 func touch(body: Node2D) -> bool:
-	if not is_inside_tree() or not is_multiplayer_authority():
+	if _ascending or not is_inside_tree() or not is_multiplayer_authority():
 		return false
 	if not body is PlayerActor:
 		return false
 	var arena := Arena.containing(self)
 	if arena == null:
 		return false
-	return arena.floor_transitions.ascend(body as PlayerActor)
+	_ascending = true
+	if arena.floor_transitions.ascend(body as PlayerActor):
+		return true
+	_ascending = false
+	return false

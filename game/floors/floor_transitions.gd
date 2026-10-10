@@ -94,8 +94,16 @@ func queue_respawn(target_floor: int, key: String, player: PlayerActor) -> void:
 ## entry-room placement — which is what a landing that finds no trigger falls
 ## back to, rather than leaving the player nowhere.
 func apply_pending(floor: int) -> void:
+	var arena := _arena()
+	if arena == null:
+		return
 	for entry in _take(_pending_respawn, floor):
-		place_at_checkpoint(entry["player"], String(entry["key"]))
+		var player: PlayerActor = entry["player"]
+		if not place_at_checkpoint(player, String(entry["key"])):
+			arena.floor_state.place_at_entry(player)
+		# A dead body stays frozen while a cross-floor checkpoint loads. Release it
+		# only after its destination and spawn position exist on this floor.
+		player.is_dead = false
 	for entry in _take(_pending_ascent, floor):
 		_place_at_stairs_down(entry["player"])
 

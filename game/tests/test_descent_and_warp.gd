@@ -111,6 +111,26 @@ func test_descending_puts_the_player_in_the_new_floors_entry_room() -> void:
 	await get_tree().process_frame
 
 
+func test_party_descent_does_not_bounce_back_up_on_entry_collision() -> void:
+	var second_player: PlayerActor = auto_free(TestSupport.make_player("player:second"))
+	_arena.actors.add_child(second_player, true)
+	_clear_the_floor()
+
+	assert_bool(_stairs().touch(_player)).is_true()
+	assert_int(_arena.floor_index).is_equal(1)
+	var stairs_up := TestSupport.find_stairs_up(_arena)
+	assert_object(stairs_up).is_not_null()
+
+	await _settle_physics()
+
+	assert_int(_arena.floor_index).is_equal(1)
+	assert_float(_player.global_position.distance_to(second_player.global_position)).is_greater(
+		Arena.TILE_PX
+	)
+	assert_bool(stairs_up.get_overlapping_bodies().has(_player)).is_false()
+	assert_bool(stairs_up.get_overlapping_bodies().has(second_player)).is_false()
+
+
 ## `"10:room:0"` sorts before `"2:room:0"` as text. The bug was inert while
 ## cross-floor warps were refused outright; it is a mis-aimed warp now that they
 ## are not.

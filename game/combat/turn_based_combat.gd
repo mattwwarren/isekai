@@ -69,6 +69,8 @@ var _beat_floor := 0
 ## The server's accepted position for every remote body (D-AUTH, #497).
 var _step_audit := RemoteStepAudit.new()
 
+@onready var _remote_player_protocol: RemotePlayerProtocol = $RemotePlayerProtocol
+
 
 func _ready() -> void:
 	_arena = get_parent() as Arena
@@ -95,6 +97,7 @@ func _physics_process(_delta: float) -> void:
 		var entry: Variant = _turn_queue[index]
 		if not is_instance_valid(entry) or not is_combat_for(entry as PlayerActor):
 			_remove_queue_slot(index)
+	_remote_player_protocol.sync_turn_permissions()
 
 
 ## An actor's readable battle radius is the widest targeted verb available to
@@ -177,23 +180,22 @@ func is_player_turn(player: PlayerActor) -> bool:
 		or _level_up_paused()
 	):
 		return false
-	if not enabled or not is_combat_for(player):
+	if not enabled:
 		return true
-	# The server owns the phase, which a client does not replicate, so this is a
-	# UI hint there: the client may ask, and the server re-judges both the ask and
-	# the step its body predicted (`_audit_remote_step`), rubber-banding an
-	# off-turn one.
+	# The server owns the phase. Its per-player permission is replicated with the
+	# body so a queued client stops predicting before the audit has to revert it.
 	if not is_multiplayer_authority():
+		return not player.turn_queue_member or player.turn_input_allowed
+	if not is_combat_for(player):
 		return true
 	if _turn_player != player:
 		return false
 	return phase == Phase.PLAYER
 
 
-## The authoritative request path uses the same phase read as the local panel.
-## A non-authority copy cannot know the server's exact phase, so it may submit a
-## request; the server accepts it only while this player's turn is open. Like
-## `is_player_turn`, this is a pure read with no side effects.
+## The local panel uses the replicated per-player permission as a hint; the
+## authority still validates every request against its exact phase and queue.
+## Like `is_player_turn`, this is a pure read with no side effects.
 func can_player_act(player: PlayerActor) -> bool:
 	if (
 		player == null
@@ -203,10 +205,13 @@ func can_player_act(player: PlayerActor) -> bool:
 		or _level_up_paused()
 	):
 		return false
-	if not enabled or not is_combat_for(player):
+	if not enabled:
 		return true
-	# A UI hint on a client, never trusted: see `is_player_turn`.
+	# Replicated permission limits queued clients; every request is still checked
+	# against the authority's own queue and phase.
 	if not is_multiplayer_authority():
+		return is_player_turn(player)
+	if not is_combat_for(player):
 		return true
 	return is_player_turn(player)
 
@@ -314,6 +319,7 @@ func _start_queue_with(player: PlayerActor) -> void:
 	phase = Phase.PLAYER
 	turn_index = 1
 	_prepare_attacks(player)
+	_remote_player_protocol.sync_turn_permissions()
 	phase_changed.emit(phase, turn_index)
 
 
@@ -327,6 +333,7 @@ func _ensure_enqueued(player: PlayerActor) -> void:
 		return
 	_enter_clock(player)
 	_turn_queue.append(player)
+	_remote_player_protocol.sync_turn_permissions()
 
 
 ## A body entering a fight is due no earlier than now, and keeps its place if it
@@ -339,15 +346,15 @@ func _commit_action(body: Actor, not_before: int = 0) -> void:
 	current_tick = maxi(current_tick, _clock.advance(body, not_before))
 
 
-## An out-of-fight decision spends the deciding body's interval on the same
-## run clock a fight does (D-CLOCK), so a floor's refill and every break keep
-## counting between fights — a step or a verb decision alike. Due no earlier
-## than now, the same floor a body entering a fight gets (`_enter_clock`).
-## Called on the authority only, by `Arena.on_turn_consumed` for a step or a
-## verb decision (#443).
+## Out-of-fight steps and verbs spend run-clock time and restore mana at its
+## configured rate; only the authority calls this via `Arena.on_turn_consumed`.
 func advance_out_of_fight(body: Actor) -> void:
+	if body == null or (body.verb_controller != null and body.verb_controller.is_in_combat()):
+		return
+	var previous_tick := current_tick
 	var acted_at := _clock.advance(body, current_tick + TimelineClock.interval(body))
 	current_tick = maxi(current_tick, acted_at)
+	body.mana_component.recharge_out_of_combat(current_tick - previous_tick)
 
 
 ## Drops `player` from wherever it stands in the queue (D-ORDER). See
@@ -371,11 +378,13 @@ func _remove_queue_slot(index: int) -> void:
 		_end_battle()
 		return
 	if not was_front:
+		_remote_player_protocol.sync_turn_permissions()
 		return
 	# The leaver's tells were aimed at a body that is no longer taking a turn.
 	_cancel_pending_attacks()
 	_prepare_attacks(_turn_player)
 	phase = Phase.PLAYER
+	_remote_player_protocol.sync_turn_permissions()
 	phase_changed.emit(phase, turn_index)
 
 
@@ -458,20 +467,28 @@ func player_action_resolved(player: PlayerActor, verb: String) -> void:
 		return
 	_prepare_attacks(next_player)
 	phase = Phase.PLAYER
+	_remote_player_protocol.sync_turn_permissions()
 	phase_changed.emit(phase, turn_index)
 
 
 ## Remote players predict the step locally; the server measures and pairs it.
 func player_move_resolved(player: PlayerActor) -> void:
 	if not is_multiplayer_authority():
-		if player != null and player._has_active_multiplayer_peer():
-			request_player_move.rpc_id(1, player.actor_id)
+		_remote_player_protocol.send_move_request(player)
 		return
 	_finish_player_move(player)
 
 
 ## The touch D-pad and keyboard share the same predicted one-step movement.
 func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
+	var remote_owner := (
+		player != null
+		and not is_multiplayer_authority()
+		and player._has_active_multiplayer_peer()
+		and player.is_local_player()
+	)
+	if remote_owner and (player._remote_move_pending or player._remote_move_waiting_for_turn):
+		return false
 	_begin_or_join_battle(player)
 	if (
 		player == null
@@ -486,7 +503,7 @@ func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
 	# combat, MovementComponent.post_move_step owns the normal turn-distance
 	# accounting and a blocked step costs nothing; for a remote body the server
 	# measures that walk itself (`_audit_remote_step`).
-	if is_combat_for(player):
+	if remote_owner or is_combat_for(player):
 		player_move_resolved(player)
 	return moved
 
@@ -495,17 +512,9 @@ func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
 func request_player_move(actor_id: String) -> void:
 	if not is_multiplayer_authority():
 		return
-	var sender_id := multiplayer.get_remote_sender_id()
-	if sender_id == 0:
-		sender_id = multiplayer.get_unique_id()
-	var player := _arena.actor_for_peer(sender_id) as PlayerActor
-	if player == null or player.actor_id != actor_id:
-		return
-	if _is_audited(player):
-		if not _pair_remote_move(player):
-			return
-	_begin_or_join_battle(player)
-	_finish_player_move(player)
+	_remote_player_protocol.receive_legacy_move_request(
+		actor_id, multiplayer.get_remote_sender_id()
+	)
 
 
 func _pair_remote_move(player: PlayerActor) -> bool:
@@ -568,6 +577,7 @@ func _finish_player_move(player: PlayerActor) -> void:
 	_arena.on_turn_consumed()
 	_prepare_attacks(next_player)
 	phase = Phase.PLAYER
+	_remote_player_protocol.sync_turn_permissions()
 	phase_changed.emit(phase, turn_index)
 
 
@@ -722,6 +732,7 @@ func request_answer_call_out(responder_id: String, target_id: String) -> void:
 		return
 	_prepare_attacks(next_player)
 	phase = Phase.PLAYER
+	_remote_player_protocol.sync_turn_permissions()
 	phase_changed.emit(phase, turn_index)
 
 
@@ -971,6 +982,7 @@ func _end_battle() -> void:
 	_battle_started = false
 	turn_index = 0
 	phase = Phase.PLAYER
+	_remote_player_protocol.sync_turn_permissions()
 
 
 func _cancel_pending_attacks() -> void:

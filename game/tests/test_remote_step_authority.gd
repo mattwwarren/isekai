@@ -110,6 +110,41 @@ func test_a_legal_step_that_arrives_before_its_rpc_is_kept_for_one_turn() -> voi
 	assert_int(turns.turn_index).is_equal(3)
 
 
+func test_a_remote_step_is_paired_to_its_destination_before_another_can_be_predicted() -> void:
+	var fight := await _fight()
+	if fight.is_empty():
+		return
+	_open_the_remotes_turn(fight)
+	var client_remote: PlayerActor = fight["client_remote"]
+	var client_turns := _net.client_arena.turn_controller
+	var server_remote: PlayerActor = fight["server_remote"]
+	var target := _REMOTE_AT + Vector2.DOWN * PlayerActor.TURN_MOVE_STEP_PX
+
+	# The loopback's host and client share one physics space, so mirror the
+	# owner's predicted destination directly as the network replicator does.
+	client_remote.global_position = target
+	client_turns.player_move_resolved(client_remote)
+	assert_bool(client_remote._remote_move_pending).is_true()
+	var predicted := client_remote.global_position
+	(
+		assert_bool(client_turns.request_player_move_step(client_remote, Vector2.RIGHT))
+		. override_failure_message("a second combat step predicted before the first was paired")
+		. is_false()
+	)
+	assert_vector(client_remote.global_position).is_equal_approx(predicted, _NEAR)
+
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				not client_remote._remote_move_pending
+				and server_remote.global_position.distance_to(target) < TestSupport.POSITION_EPSILON
+			)
+	)
+	assert_vector(_anchor(server_remote)).is_equal_approx(target, _NEAR)
+	assert_bool(client_remote._remote_move_pending).is_false()
+	assert_int(_net.server_arena.turn_controller.turn_index).is_equal(3)
+
+
 func test_an_rpc_first_step_past_the_leash_is_reverted_after_the_rpc_spends_the_turn() -> void:
 	var fight := await _fight()
 	if fight.is_empty():
@@ -143,6 +178,33 @@ func test_a_walk_out_of_a_fight_is_charged_from_the_measured_distance() -> void:
 	assert_int(turns.current_tick).is_equal(tick + 3 * TimelineClock.interval(server_remote))
 	assert_int(server_remote.turns_taken).is_equal(taken + 3)
 	_assert_at(fight, _REMOTE_AT + _STEP * 3.0)
+
+
+func test_a_remote_out_of_combat_move_is_acked_and_recharges_mana() -> void:
+	var fight := await _fight(false)
+	if fight.is_empty():
+		return
+	await _without_battle()
+	var turns := _net.server_arena.turn_controller
+	var client_remote: PlayerActor = fight["client_remote"]
+	var server_remote: PlayerActor = fight["server_remote"]
+	server_remote.mana_component.current = 0.0
+	var tick := turns.current_tick
+	var target := _REMOTE_AT + Vector2.DOWN * PlayerActor.TURN_MOVE_STEP_PX
+
+	client_remote.global_position = target
+	_net.client_arena.turn_controller.player_move_resolved(client_remote)
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				not client_remote._remote_move_pending
+				and server_remote.global_position.distance_to(target) < TestSupport.POSITION_EPSILON
+			)
+	)
+
+	assert_int(turns.current_tick).is_equal(tick + TimelineClock.interval(server_remote))
+	assert_float(server_remote.mana_component.current).is_equal_approx(12.6, 0.001)
+	assert_vector(_anchor(server_remote)).is_equal_approx(target, _NEAR)
 
 
 ## Ticket test 2: the notify RPC is gone, and a spam of move RPCs with no step

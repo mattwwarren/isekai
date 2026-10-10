@@ -204,23 +204,33 @@ func test_death_beat_opens_and_holds_on_death() -> void:
 	)
 
 
-func test_death_beat_lifts_once_the_respawn_clears_the_epsilon() -> void:
+func test_death_beat_lifts_when_respawn_finishes_at_the_same_position() -> void:
+	var overlay := _player.screens.death_overlay()
+	_player.is_dead = true
+	_player._watch_death_beat()
+
+	_player.is_dead = false
+	_player._watch_death_beat()
+
+	(
+		assert_bool(_player._death_beat_holding)
+		. override_failure_message("the beat kept holding after the authority completed respawn")
+		. is_false()
+	)
+	assert_bool(overlay.visible).is_true()  # It fades after input has been released.
+
+
+func test_a_death_beat_stays_held_after_position_drift_until_respawn_completes() -> void:
 	_player.is_dead = true
 	_player._watch_death_beat()
 
 	_player.global_position += Vector2(PlayerActor.RESPAWN_CUT_EPSILON_PX + 1.0, 0.0)
 	_player._watch_death_beat()
 
-	(
-		assert_bool(_player._death_beat_holding)
-		. override_failure_message("the beat kept holding past the respawn cut")
-		. is_false()
-	)
+	assert_bool(_player._death_beat_holding).is_true()
 
 
-## The epsilon exists to clear the physics solver's own jitter, not to gate on
-## `is_dead` -- so ordinary sub-pixel drift while still dead must not lift the
-## overlay and re-arm input mid-corpse (round-3 SHOULD_FIX).
+## Sub-epsilon jitter while still dead must not lift the overlay or re-arm input.
 func test_sub_epsilon_jitter_does_not_lift_the_overlay_while_still_dead() -> void:
 	var overlay := _player.screens.death_overlay()
 	_player.is_dead = true
@@ -239,6 +249,30 @@ func test_sub_epsilon_jitter_does_not_lift_the_overlay_while_still_dead() -> voi
 		. override_failure_message("sub-epsilon jitter hid the overlay early")
 		. is_true()
 	)
+
+
+func test_respawn_at_the_same_checkpoint_releases_the_death_overlay() -> void:
+	var checkpoint := _arena.floor_state.floor_root.get_node("Checkpoint") as Checkpoint
+	var game_over_screen := _player.screens.game_over_screen()
+	var key := FloorState.checkpoint_key(_arena.floor_index, checkpoint.room_id)
+	_arena.floor_state.visited_checkpoints[key] = true
+	_arena.floor_state.last_checkpoint_key = key
+	_player.global_position = checkpoint.global_position
+	_player.is_dead = true
+	_player.is_game_over = true
+	_player.game_over_reason = "stale terminal state"
+	_player._game_over_seen = true
+	game_over_screen.open(_player, _player.game_over_reason, _arena.floor_index)
+	_player._watch_death_beat()
+
+	_arena.game_over._respawn_player_after_death(_player)
+	_player._watch_death_beat()
+	_player._watch_game_over()
+
+	assert_bool(_player.is_dead).is_false()
+	assert_bool(_player._death_beat_holding).is_false()
+	assert_bool(_player.is_game_over).is_false()
+	assert_bool(game_over_screen.is_open()).is_false()
 
 
 ## The Event's `outcome`, which is all these tests read off a resolution.
