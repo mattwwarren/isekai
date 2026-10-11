@@ -29,13 +29,22 @@ from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
-from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD, DeathPayload, MeditatePayload, RunEndReason
+from isekai_oracle.contract.link_message import (
+    KEPT_SKILLS_FIELD,
+    LINK_MESSAGE_ADAPTER,
+    Account,
+    DeathPayload,
+    HelloMessage,
+    MeditatePayload,
+    RunEndReason,
+)
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.credit import proficiency_from_use_count
 from isekai_oracle.domain.skill_progress import decay_debt
 from isekai_oracle.domain.vitals import CALM_CREDIT_PER_MEDITATION, calm_bonus, vitals_decay_amount
+from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.models.backfill_job import BackfillJob
@@ -64,6 +73,7 @@ from isekai_oracle.tests.integration.conftest import (
     BRAVEST_EVENT_ID,
     FLOOR,
     KILLER,
+    PARAGRAPH,
     VITALS_FLOOR,
     GrantSkillFactory,
     LinkSocket,
@@ -72,6 +82,7 @@ from isekai_oracle.tests.integration.conftest import (
     _taught_jobs,
     _vital,
     body_rows,
+    commit_world_record,
     damage_frame,
     floor_row,
     floor_with_bravest,
@@ -170,6 +181,78 @@ class TestHandshake:
         # the hello it is answering is itself the first frame it read.
         assert reply["payload"]["last_ack"] == 1
         assert reply["seq"] >= 1
+
+
+class TestAccountOnHello:
+    """RFC 0010 A4: ``hello`` carries the world's account, with the rotation it was written at."""
+
+    SHIPPED: ClassVar[dict[str, JsonValue]] = {"rotation": 0, "text": turn.SHIPPED_ACCOUNT}
+
+    @staticmethod
+    async def _hello(open_link: Callable[..., LinkSocket]) -> dict[str, Any]:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1))
+            reply: dict[str, Any] = await socket.receive_json()
+        assert reply["type"] == "hello"
+        return reply
+
+    async def test_a_hello_at_rotation_zero_serves_the_shipped_paragraph(
+        self, open_link: Callable[..., LinkSocket]
+    ) -> None:
+        reply = await self._hello(open_link)
+
+        assert reply["payload"]["account"] == self.SHIPPED
+
+    async def test_a_written_paragraph_is_served_with_its_rotation(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(
+            session_maker, settings.world_id, rotation=1, account=Account(rotation=1, text=PARAGRAPH)
+        )
+
+        reply = await self._hello(open_link)
+
+        assert reply["payload"]["account"] == {"rotation": 1, "text": PARAGRAPH}
+
+    async def test_a_pending_job_shows_as_the_older_authoring_rotation(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """The world is at rotation 2 and its job is still asking: the lag is visible, never relabelled."""
+        await commit_world_record(
+            session_maker, settings.world_id, rotation=2, account=Account(rotation=1, text=PARAGRAPH)
+        )
+
+        reply = await self._hello(open_link)
+
+        assert reply["payload"]["account"] == {"rotation": 1, "text": PARAGRAPH}
+
+    async def test_the_reply_frame_is_a_contract_hello(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(
+            session_maker, settings.world_id, rotation=1, account=Account(rotation=1, text=PARAGRAPH)
+        )
+
+        reply = await self._hello(open_link)
+
+        message = LINK_MESSAGE_ADAPTER.validate_python(reply)
+        assert isinstance(message, HelloMessage)
+        assert message.payload.account == Account(rotation=1, text=PARAGRAPH)
+
+    async def test_after_a_reset_it_is_the_shipped_paragraph_again(
+        self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(
+            session_maker, settings.world_id, rotation=1, account=Account(rotation=1, text=PARAGRAPH)
+        )
+        async with session_maker() as resetter:
+            await turn.reset_world(resetter, settings.world_id)
+            await resetter.commit()
+
+        reply = await self._hello(open_link)
+
+        assert reply["payload"]["account"] == self.SHIPPED
 
 
 class TestMalformedFrames:

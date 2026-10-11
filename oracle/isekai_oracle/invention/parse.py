@@ -50,12 +50,13 @@ def parse_text_reply(raw: str) -> str:
     return text
 
 
-def parse_name_reply(raw: str) -> str:
-    """A floor's name (RFC 0010 A3): ``parse_text_reply``'s one ``text`` field, as one line.
+def parse_line_reply(raw: str) -> str:
+    """``parse_text_reply``'s one ``text`` field, as one line: a floor's name (RFC 0010 A3), an account paragraph (A4).
 
-    A name is said in passing, so every run of whitespace, a newline included,
-    collapses to one space. Nothing is cut: a name over its bound is rejected
-    by the caller's ``PersonaName`` check, never truncated here.
+    Every run of whitespace, a newline included, collapses to one space: a name
+    is said in passing, and an account is one paragraph. Nothing is cut: text
+    over its bound is rejected by the caller's contract check (``PersonaName``,
+    ``Account``), never truncated here.
     """
     return " ".join(parse_text_reply(raw).split())
 

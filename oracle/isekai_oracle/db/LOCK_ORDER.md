@@ -138,7 +138,12 @@ session of its own holding neither rank.
 The turn's A4 hook, `floors.turn.enqueue_turn_work`, runs inside that
 transaction while it holds ranks 7 and 8, so it takes no lock on a ranked
 table: `body` (rank 9) is locked last, and every other rank is lower than it. It receives a statement-only session view, so it
-cannot commit, roll back or begin the host transaction.
+cannot commit, roll back or begin the host transaction. Its one write (RFC
+0010 A4) is an insert on the unranked `generation_job`, behind a savepoint the
+view offers (`TurnWorkSession.savepoint`), which can only undo itself. The
+account job's write-back, `floors.turn.apply_account`, is a single-row
+`world_record` `UPDATE ... WHERE rotation = :n` in the job's own session after
+the handler's earlier commit, holding nothing else.
 
 `body` (RFC 0011 (proposed) A1, #545) is ranked ninth, after `world_record`.
 The rank is a statement about order, not about any transaction that holds it
