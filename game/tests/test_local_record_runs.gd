@@ -7,6 +7,10 @@ extends GdUnitTestSuite
 ## `GameBootstrap` arms it; a launch's floor documents are read off
 ## `FloorLoader.floor_loaded`, after the overlay. Every file lives under gdUnit4's
 ## `user://tmp`.
+##
+## Setup order is load-bearing: `_arena.run_state.start_run(seed)` comes first,
+## because it zeroes `deepest_floor` and `end_run` closes only an active run;
+## only then are `deepest_floor` and `floor_index` set.
 
 const _SEED := 20261007
 const _WORLD := "world-1"
@@ -219,6 +223,7 @@ func _die_after_killing_vess() -> void:
 
 
 func _kill_vess() -> void:
+	# After `start_run`, which zeroes `deepest_floor` (see the class doc).
 	_arena.run_state.deepest_floor = 3
 	# The floor a death is filed under is the arena's, as the death payload's is.
 	_arena.floor_index = 2
