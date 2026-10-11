@@ -343,6 +343,34 @@ class TestPreviousRun:
         assert previous.has_facts
         assert previous.deepest == 0
 
+    @pytest.mark.parametrize(
+        "fact",
+        [
+            VerbUsed(floor=3, verb=Verb.STRIKE, break_state=None),
+            PersonaKilled(floor=3, persona_id="persona:3:0", name="Mara", killer=run_record.KILLER_PLAYER),
+            BravestBested(floor=3, event_id=BRAVEST_EVENT_ID, name="Bram", path=run_record.PATH_KILL),
+        ],
+        ids=["verb", "kill", "bravest"],
+    )
+    def test_a_floor_a_fact_touched_is_touched(self, fact: Fact) -> None:
+        """RFC 0010 A3: a floor is touched exactly when the record has an entry for it."""
+        assert make_previous_run([fact]).touched(3)
+
+    def test_a_rite_alone_touches_no_floor(self) -> None:
+        previous = make_previous_run([RiteGranted(skill_id="skill:a", name="Answering Step", motif="m")])
+
+        assert previous.has_facts
+        assert not previous.touched(0)
+
+    def test_an_empty_record_touches_no_floor(self) -> None:
+        assert not make_previous_run(deepest_floor=3).touched(3)
+
+    def test_a_floor_the_record_never_reached_is_not_touched(self) -> None:
+        previous = make_previous_run([VerbUsed(floor=2, verb=Verb.DODGE, break_state=None)], deepest_floor=4)
+
+        assert previous.touched(2)
+        assert not previous.touched(3)
+
 
 class TestNoBuildInTheRecord:
     def test_the_record_never_holds_a_skill_document_an_effect_or_a_player_id(self) -> None:
