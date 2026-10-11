@@ -12,11 +12,24 @@ lazily by the first turn or reset, never by a read or a generation.
 
 **The turning flag.** ``turn_world`` sets ``turning`` in the same UPDATE that
 raises the rotation and clears it after the A4 hook (``enqueue_turn_work``)
-returns, all in one transaction, so A1's own writers never let a reader see it
-set. The hook cannot commit, roll back or begin because it receives a restricted
-statement-only view of the session. A flag found set in the database came from a write
-outside that transaction (A4, an operator); recovery is ``--reset`` or the next
-turn, never a resend.
+returns, all in one transaction, so no writer lets a reader see it set. The
+hook cannot commit, roll back or begin because it receives a restricted
+statement-only view of the session. A flag found set in the database came from
+a write outside that transaction (an operator); recovery is ``--reset`` or the
+next turn, never a resend.
+
+**The account from above** (RFC 0010 A4, D-ACCOUNT). The hook enqueues one
+``generation_job`` of kind ``account`` in the turn's own transaction, behind a
+savepoint of the hook's view, so the job is durable with the turn and a failed
+enqueue costs the turn nothing; ``run_service.close_run`` starts it after the
+commit through the registered scheduler, and a boot's redrive starts one a dead
+process left. Only under the live-mode gate (``model_jobs_on``), the one the
+persona and floor-name jobs use. The job writes the paragraph back through
+``apply_account``, a compare-and-set that lands only while the world is still
+at the job's rotation, and ``served_account`` serves it on ``hello`` as the
+contract's ``Account``: its ``rotation`` is the turn the paragraph was written
+at, and no row or no paragraph is the shipped one (``SHIPPED_ACCOUNT``,
+rotation 0).
 
 **Who may wait.** Three readers, and only one of them waits:
 
@@ -29,8 +42,9 @@ turn, never a resend.
   route, the read the player is blocked on: it ends the caller's transaction,
   polls the flag in short-lived sessions of its own for at most
   ``TURN_WAIT_BOUND_S``, and on timeout serves the previous rotation and logs
-  ``floor_read_turn_timeout``. Dormant in A1 (no A1 writer leaves the flag
-  visible); live once A4 does.
+  ``floor_read_turn_timeout``. Dormant: no writer leaves the flag visible
+  (A4 enqueues its account job inside the turn's transaction), so only a flag
+  written from outside it is ever waited on.
 
 **The previous run's record.** ``previous_run(session, world, rotation)`` reads
 back the run that turned the wheel to ``rotation`` (RFC 0010 D-MEMORY
@@ -67,26 +81,33 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
+import enum
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import NoReturn
-from uuid import uuid4
+from typing import Any, NoReturn
+from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Executable
 from sqlmodel import col
 
+from isekai_oracle.contract.link_message import Account
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import configure_logging, get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import run_record
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
+from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
+from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.run import Run
 from isekai_oracle.models.world_record import WorldRecord
 
@@ -114,6 +135,15 @@ OPERATION_TURN = "turn"
 """The audit row's ``operation`` for a turn: written by ``turn_world``, read by ``previous_run``."""
 HOOK_TRANSACTION_ERROR = "enqueue_turn_work must not commit or roll back the session"
 
+SHIPPED_ACCOUNT = (
+    "But we are only delaying the inevitable. No one makes it past floor 5. And the monsters always come back."
+)
+"""The account from above served at rotation zero, before any account job lands (RFC 0010 A4).
+
+Lore 0003's brief, its last three sentences verbatim. The offline game (B2,
+#535) holds the identical string so the connected and offline screens agree.
+"""
+
 DESCRIPTION = (
     "TESTING TOOL for disposable worlds. Raises a world's rotation by one without a run (the wheel a death "
     "turns), or with --reset returns it to rotation 0. A turn builds no floor; run the seed command it prints."
@@ -128,11 +158,25 @@ RESET_HELP = (
 
 @dataclass(frozen=True, slots=True)
 class TurnOutcome:
-    """One turn: the world, the rotation it left and the rotation it raised the wheel to."""
+    """One turn: the world, the rotation it left and the rotation it raised the wheel to.
+
+    ``run`` is the run that turned it (``None`` for a command turn), and
+    ``jobs`` the generation jobs the turn's hook enqueued in its transaction,
+    for the caller to start once that transaction has committed.
+    """
 
     world: str
     previous: int
     rotation: int
+    run: str | None = None
+    jobs: tuple[UUID, ...] = ()
+
+
+class AccountOutcome(enum.StrEnum):
+    """What ``apply_account`` did: wrote the paragraph, or found the world at another rotation (or no row)."""
+
+    APPLIED = "applied"
+    SUPERSEDED = "superseded"
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,16 +188,39 @@ class RotationPeek:
 
 
 class TurnWorkSession:
-    """Statement-only view of the turn transaction offered to the A4 hook."""
+    """Statement-only view of the turn transaction offered to the A4 hook.
 
-    __slots__ = ("__execute",)
+    It can execute a statement and take a savepoint, and nothing else: no
+    handle on the session, its connection or the transaction ever reaches the
+    hook. A savepoint can only undo itself; it cannot commit, roll back or
+    begin the host transaction, which is what the three refusals guard.
+    """
 
-    def __init__(self, execute: Callable[[Executable], Awaitable[object]]) -> None:
+    __slots__ = ("__begin_nested", "__execute")
+
+    def __init__(
+        self,
+        execute: Callable[[Executable], Awaitable[Result[Any]]],
+        begin_nested: Callable[[], AbstractAsyncContextManager[object]],
+    ) -> None:
         self.__execute = execute
+        self.__begin_nested = begin_nested
 
-    async def execute(self, statement: Executable) -> object:
+    async def execute(self, statement: Executable) -> Result[Any]:
         """Execute a statement without exposing transaction lifecycle methods."""
         return await self.__execute(statement)
+
+    @asynccontextmanager
+    async def savepoint(self) -> AsyncIterator[None]:
+        """Run the block inside a savepoint that rolls back alone if the block raises.
+
+        Yields ``None`` on purpose: the transaction object a savepoint opens
+        carries ``.session``, which would hand the hook the whole session.
+        ``txid_current()`` is the top-level transaction's id, so the turn's
+        guard reads the same value inside a savepoint and after one.
+        """
+        async with self.__begin_nested():
+            yield
 
     async def commit(self) -> NoReturn:
         """Reject a hook attempt before it can commit the host transaction."""
@@ -294,18 +361,135 @@ async def previous_run(session: AsyncSession, world: str, rotation: int) -> run_
     return run_record.PreviousRun(run_id=run_id, deepest_floor=int(row.deepest_floor), record=record)
 
 
-async def enqueue_turn_work(_session: TurnWorkSession, _outcome: TurnOutcome) -> None:
-    """Where A4 (#532) plugs the turn's own work in. A no-op in A1.
+async def served_account(session: AsyncSession, world: str) -> Account:
+    """The account ``hello`` serves: the stored paragraph as written, or the shipped one. No lock, never commits.
+
+    One SELECT of ``account``. The stored value is the contract's ``Account``
+    as JSON, so its ``rotation`` is the turn it was written at, which trails
+    the world's while the job for the newest turn is pending; the turning flag
+    changes nothing here. No row, or no paragraph yet, is
+    ``Account(rotation=0, text=SHIPPED_ACCOUNT)``. A value that will not read
+    back as an ``Account`` logs ``account_unreadable`` (counts only, never the
+    stored text) and serves the shipped paragraph, because ``hello`` must not
+    fail over it.
+    """
+    shipped = Account(rotation=0, text=SHIPPED_ACCOUNT)
+    stored: str | None = (
+        await session.execute(select(col(WorldRecord.account)).where(col(WorldRecord.world) == world))
+    ).scalar_one_or_none()
+    if stored is None:
+        return shipped
+    try:
+        return Account.model_validate_json(stored)
+    except ValidationError as exc:
+        # Counts only: ``str(exc)`` and ``exc.errors()`` echo the stored text back.
+        LOGGER.warning(
+            "account_unreadable",
+            extra={**get_logging_context(), "world": world, "error_count": exc.error_count()},
+        )
+        return shipped
+
+
+async def apply_account(session: AsyncSession, world: str, rotation: int, text: str) -> AccountOutcome:
+    """Write ``text`` as ``world``'s account for ``rotation``, only while the world is still at it. Commits.
+
+    One ``UPDATE ... WHERE rotation = :rotation RETURNING``: the row lock and
+    the compare-and-set in one statement, as ``turn_world``'s raise is, so a
+    late job for an earlier turn can never overwrite a later one. No row back
+    is ``SUPERSEDED`` (the wheel moved on, or the world has no row) and nothing
+    is written. Only ``account`` moves; no ``activity_log`` row is written: the
+    paragraph is replaced whole, and its provenance is the job row's ``text``
+    and ``response_json`` and its ``model_call`` row. ``text`` must already be
+    a valid ``Account`` text (the job validates it first).
+    """
+    stored = Account(rotation=rotation, text=text).model_dump_json()
+    landed = await session.execute(
+        update(WorldRecord)
+        .where(col(WorldRecord.world) == world, col(WorldRecord.rotation) == rotation)
+        .values(account=stored)
+        .returning(col(WorldRecord.world))
+        .execution_options(synchronize_session=False)
+    )
+    applied = landed.first() is not None
+    await session.commit()
+    if not applied:
+        return AccountOutcome.SUPERSEDED
+    LOGGER.info(
+        "account_applied",
+        extra={**get_logging_context(), "world": world, "rotation": rotation, "length": len(text)},
+    )
+    return AccountOutcome.APPLIED
+
+
+def model_jobs_on() -> bool:
+    """The live-mode gate every generation job's producer shares (RFC 0010 S3, A3, A4).
+
+    Off in ``recorded`` mode, where every job would fail on a missing capture
+    and leave nothing but failed rows behind it.
+    """
+    return settings.oracle_model_mode == "live"
+
+
+async def enqueue_turn_work(session: TurnWorkSession, outcome: TurnOutcome) -> tuple[UUID, ...]:
+    """The turn's own work (RFC 0010 A4): enqueue its account job, returning the ids enqueued. Never raises.
 
     Called by ``turn_world`` inside the close's single transaction, holding
-    ``run`` (rank 7) and ``world_record`` (rank 8) of ``db/LOCK_ORDER.md``. A
-    hook may execute statements on the view it is handed and nothing else:
-    transaction lifecycle methods are deliberately unavailable, and it takes no
-    lock on a ranked table -- every other rank is lower, and taking one now
-    would invert the order. A hook that
-    raises rolls back the close, the transition, the rotation raise and the
-    flag together, so the game's resend retries the whole close.
+    ``run`` (rank 7) and ``world_record`` (rank 8) of ``db/LOCK_ORDER.md``. It
+    may execute statements on the view it is handed and take a savepoint of
+    it, and nothing else: transaction lifecycle methods are deliberately
+    unavailable, and it takes no lock on a ranked table -- every other rank is
+    lower, and taking one now would invert the order. ``generation_job`` is
+    unranked.
+
+    The whole body is one ``try`` and the insert sits in a savepoint inside
+    it, ``floors.service._enqueue_in_savepoint``'s shape over the restricted
+    view: a failed statement has already been rolled back to the savepoint by
+    the time it is logged (``account_job_enqueue_failed``), so the turn's
+    transaction is still usable and the rotation commits without the job. A
+    Python ``try`` alone would not do: Postgres aborts the transaction after a
+    failed statement. The account never blocks the turn. ``turn_world``'s txid
+    check still refuses a hook that committed.
+
+    Under the live-mode gate only; off, it enqueues nothing. One job per turn,
+    keyed ``account:<world>:r<rotation>:<run or "command">`` with ``ON CONFLICT
+    DO NOTHING``, so a second call for the same turn enqueues none.
     """
+    try:
+        if not model_jobs_on():
+            return ()
+        async with session.savepoint():
+            return await _insert_account_job(session, outcome)
+    except Exception as exc:
+        LOGGER.exception(
+            "account_job_enqueue_failed",
+            extra={
+                **get_logging_context(),
+                "world": outcome.world,
+                "rotation": outcome.rotation,
+                "run": outcome.run,
+                "error_type": type(exc).__name__,
+            },
+        )
+        return ()
+
+
+async def _insert_account_job(work: TurnWorkSession, outcome: TurnOutcome) -> tuple[UUID, ...]:
+    """One ``queued`` account job for the turn, a no-op if the same turn already queued one."""
+    inserted = await work.execute(
+        pg_insert(GenerationJob)
+        .values(
+            kind=GenerationJobKind.ACCOUNT,
+            world=outcome.world,
+            rotation=outcome.rotation,
+            floor=None,
+            subject=f"account:{outcome.world}:r{outcome.rotation}:{outcome.run or SOURCE_COMMAND}",
+            status=JobStatus.QUEUED,
+            attempts=0,
+        )
+        .on_conflict_do_nothing(index_elements=["world", "rotation", "kind", "subject"])
+        .returning(col(GenerationJob.id))
+    )
+    return tuple(inserted.scalars().all())
 
 
 async def _txid(session: AsyncSession) -> int:
@@ -330,6 +514,11 @@ async def turn_world(
     The UPDATE is the row lock and the atomic raise in one statement, so two
     concurrent turns serialize on the row and each adds exactly one: the
     second waits for the first's transaction, then re-reads the raised value.
+
+    The returned outcome carries the ids of the jobs the hook enqueued
+    (``jobs``); the caller starts them only after its own commit. A hook that
+    raised would roll back the close, the rotation raise and the flag together;
+    the account hook never raises.
     """
     await _ensure_row(session, world)
     raised = await session.execute(
@@ -340,12 +529,13 @@ async def turn_world(
         .execution_options(synchronize_session=False)
     )
     rotation = int(raised.scalar_one())
-    outcome = TurnOutcome(world=world, previous=rotation - 1, rotation=rotation)
+    outcome = TurnOutcome(world=world, previous=rotation - 1, rotation=rotation, run=run)
 
     before = await _txid(session)
-    await enqueue_turn_work(TurnWorkSession(session.execute), outcome)
+    jobs = await enqueue_turn_work(TurnWorkSession(session.execute, session.begin_nested), outcome)
     if await _txid(session) != before:
         raise RuntimeError(HOOK_TRANSACTION_ERROR)
+    outcome = dataclasses.replace(outcome, jobs=jobs)
 
     await session.execute(
         update(WorldRecord)

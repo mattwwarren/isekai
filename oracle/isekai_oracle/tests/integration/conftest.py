@@ -34,7 +34,7 @@ from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import FloorEventKind, RoomKind, Verb
 from isekai_oracle.contract.floor import Floor, FloorEvent
-from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload, RunEndReason
+from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndedPayload, RunEndReason
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
 from isekai_oracle.domain.credit import use_count_from_proficiency
@@ -730,20 +730,37 @@ async def world_record_row(session_maker: async_sessionmaker[AsyncSession], worl
 
 
 async def commit_world_record(
-    session_maker: async_sessionmaker[AsyncSession], world: str, *, rotation: int, turning: bool = False
+    session_maker: async_sessionmaker[AsyncSession],
+    world: str,
+    *,
+    rotation: int,
+    turning: bool = False,
+    account: Account | str | None = None,
 ) -> None:
     """Upsert ``world``'s wheel and commit it in a session of its own.
 
     The one writer of a committed ``turning = true``: A1's own turn sets and
     clears the flag in one transaction, so no reader can ever see it set, and
     the bounded wait is exercised only through a row written here.
+
+    ``account`` is written only when given, so a caller that leaves it out
+    keeps whatever paragraph the row holds. An ``Account`` is stored as the
+    account job stores it (``model_dump_json``); a ``str`` is stored raw, for
+    the unreadable values ``served_account`` must degrade over.
     """
-    statement = pg_insert(WorldRecord).values(world=world, rotation=rotation, turning=turning)
+    values: dict[str, object] = {"rotation": rotation, "turning": turning}
+    if account is not None:
+        values["account"] = account if isinstance(account, str) else account.model_dump_json()
+    statement = pg_insert(WorldRecord).values(world=world, **values)
     async with session_maker() as writer:
-        await writer.execute(
-            statement.on_conflict_do_update(index_elements=["world"], set_={"rotation": rotation, "turning": turning})
-        )
+        await writer.execute(statement.on_conflict_do_update(index_elements=["world"], set_=values))
         await writer.commit()
+
+
+PARAGRAPH = (
+    "We say Mara fell on floor 3, and that Old Tam was standing over her. We say the monsters came back anyway."
+)
+"""A model-shaped account from above (RFC 0010 A4), shared by the account, wheel and hello suites."""
 
 
 LOCK_NOT_AVAILABLE = "55P03"

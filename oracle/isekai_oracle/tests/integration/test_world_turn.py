@@ -14,35 +14,48 @@ directly with ``commit_world_record``.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Callable
 
 import pytest
+import sqlalchemy as sa
 from sqlalchemy import func, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
-from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.contract.link_message import MAX_ACCOUNT_TEXT_LEN, Account, DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import run_record
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.run import Run, RunTransition
 from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.models.world_record import WorldRecord
 from isekai_oracle.services import link_service, run_service, taunt_service, teaching_service
 from isekai_oracle.tests.helpers.db_barriers import StatementGate
-from isekai_oracle.tests.helpers.invention import StubClient
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
+from isekai_oracle.tests.helpers.invention import StubClient, generation_jobs_for, jobs_of_kind
+from isekai_oracle.tests.helpers.logs import (
+    capture_logs,
+    logged_events,
+    logged_extra_fields,
+    logged_named,
+    logged_number,
+    logged_text,
+)
 from isekai_oracle.tests.integration.conftest import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
     BRAVEST_FLOOR,
     FLOOR,
     KILLER,
+    PARAGRAPH,
     T_MS,
     commit_world_record,
     death,
@@ -156,15 +169,21 @@ class TestTheHookMustNotCommit:
     ) -> None:
         seen: list[turn.TurnOutcome] = []
 
-        async def inspecting(hook_session: turn.TurnWorkSession, outcome: turn.TurnOutcome) -> None:
+        async def inspecting(hook_session: turn.TurnWorkSession, outcome: turn.TurnOutcome) -> tuple[()]:
             assert not hasattr(hook_session, "_session")
             assert not hasattr(hook_session, "session")
             assert not hasattr(hook_session, "connection")
+            assert not hasattr(hook_session, "begin_nested")
             for lifecycle_method in (hook_session.commit, hook_session.rollback, hook_session.begin):
                 with pytest.raises(RuntimeError, match="must not commit or roll back"):
                     await lifecycle_method()
             await hook_session.execute(select(1))
+            # A savepoint is offered, but it hands the hook no handle on the session.
+            async with hook_session.savepoint() as handle:
+                assert handle is None
+                await hook_session.execute(select(1))
             seen.append(outcome)
+            return ()
 
         monkeypatch.setattr(turn, "enqueue_turn_work", inspecting)
 
@@ -222,9 +241,10 @@ class TestTheHookMustNotCommit:
     ) -> None:
         seen: list[turn.TurnOutcome] = []
 
-        async def reading(hook_session: turn.TurnWorkSession, outcome: turn.TurnOutcome) -> None:
+        async def reading(hook_session: turn.TurnWorkSession, outcome: turn.TurnOutcome) -> tuple[()]:
             await hook_session.execute(select(1))
             seen.append(outcome)
+            return ()
 
         monkeypatch.setattr(turn, "enqueue_turn_work", reading)
 
@@ -449,11 +469,12 @@ class TestConcurrentTurns:
 
             first_hook = True
 
-            async def slow_hook(_hook_session: turn.TurnWorkSession, _outcome: turn.TurnOutcome) -> None:
+            async def slow_hook(_hook_session: turn.TurnWorkSession, _outcome: turn.TurnOutcome) -> tuple[()]:
                 nonlocal first_hook
                 if first_hook:
                     first_hook = False
                     await fired.wait()
+                return ()
 
             monkeypatch.setattr(turn, "enqueue_turn_work", slow_hook)
 
@@ -560,3 +581,263 @@ class TestTheCommand:
             f"python -m isekai_oracle.demo.seed_floor --world {WORLD}",
         ]
         assert await _count(session, FloorRecord) == 1
+
+
+ACCOUNT_RUN = "run:account"
+OTHER_RUN = "run:another"
+FIRST_PARAGRAPH = "We say somebody went down past floor 3 and did not come up."
+
+
+async def _account_jobs(session: AsyncSession, world: str = WORLD) -> list[GenerationJob]:
+    return jobs_of_kind(await generation_jobs_for(session, world), GenerationJobKind.ACCOUNT)
+
+
+async def _run_turn(session: AsyncSession, run: str = ACCOUNT_RUN) -> turn.TurnOutcome:
+    """Turn ``WORLD``'s wheel in ``run``'s name, as a death close does, and commit."""
+    outcome = await turn.turn_world(session, WORLD, source=turn.SOURCE_RUN_ENDED, run=run)
+    await session.commit()
+    return outcome
+
+
+async def _reset(session_maker: async_sessionmaker[AsyncSession]) -> None:
+    async with session_maker() as resetter:
+        await turn.reset_world(resetter, WORLD)
+        await resetter.commit()
+
+
+async def _activity_count(session: AsyncSession) -> int:
+    return int((await session.execute(select(func.count()).select_from(ActivityLog))).scalar_one())
+
+
+class TestTheAccountHook:
+    """RFC 0010 A4: the hook enqueues one account job per turn, in the turn's transaction, behind a savepoint."""
+
+    @pytest.fixture(autouse=True)
+    def gate_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+
+    async def test_a_run_turn_enqueues_one_job_and_names_it_on_the_outcome(self, session: AsyncSession) -> None:
+        outcome = await _run_turn(session)
+
+        [job] = await _account_jobs(session)
+        assert outcome.run == ACCOUNT_RUN
+        assert outcome.jobs == (job.id,)
+        assert (job.status, job.rotation, job.floor, job.attempts) == (JobStatus.QUEUED, 1, None, 0)
+        assert job.subject == f"account:{WORLD}:r1:{ACCOUNT_RUN}"
+
+    async def test_a_command_turn_enqueues_one_for_the_command(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await turn_and_commit(session_maker, WORLD)
+
+        [job] = await _account_jobs(session)
+        assert job.subject == f"account:{WORLD}:r1:command"
+
+    async def test_a_second_hook_call_for_the_same_turn_enqueues_none(self, session: AsyncSession) -> None:
+        outcome = await _run_turn(session)
+
+        again = await turn.enqueue_turn_work(turn.TurnWorkSession(session.execute, session.begin_nested), outcome)
+        await session.commit()
+
+        assert again == ()
+        assert len(await _account_jobs(session)) == 1
+
+    async def test_a_re_turn_by_another_run_after_a_reset_enqueues_a_new_job(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await _run_turn(session)
+        await _reset(session_maker)
+
+        outcome = await _run_turn(session, OTHER_RUN)
+
+        jobs = await _account_jobs(session)
+        assert {job.subject for job in jobs} == {
+            f"account:{WORLD}:r1:{ACCOUNT_RUN}",
+            f"account:{WORLD}:r1:{OTHER_RUN}",
+        }
+        [fresh] = [job for job in jobs if job.subject.endswith(OTHER_RUN)]
+        assert outcome.jobs == (fresh.id,)
+
+    async def test_a_command_re_turn_after_a_reset_reuses_its_subject_and_enqueues_none(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """R12, the testing tool's documented limit: ``account:<world>:r1:command`` conflicts after ``--reset``."""
+        await turn_and_commit(session_maker, WORLD)
+        await _reset(session_maker)
+
+        await turn_and_commit(session_maker, WORLD)
+
+        assert len(await _account_jobs(session)) == 1
+        assert await _rotation(session_maker) == 1
+
+    async def test_the_committed_flag_is_clear(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await _run_turn(session)
+
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert (row.rotation, row.turning) == (1, False)
+
+    async def test_the_gate_left_at_recorded_enqueues_none(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
+
+        outcome = await _run_turn(session)
+
+        assert outcome.jobs == ()
+        assert await _account_jobs(session) == []
+
+    async def test_a_failing_insert_is_absorbed_the_turn_commits_and_the_failure_is_logged(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def failing(work: turn.TurnWorkSession, _outcome: turn.TurnOutcome) -> tuple[()]:
+            # A real DBAPIError from Postgres, which poisons the transaction the savepoint has to absorb.
+            await work.execute(sa.text("SELECT 1/0"))
+            return ()
+
+        monkeypatch.setattr(turn, "_insert_account_job", failing)
+
+        with capture_logs(TURN_LOGGER) as records:
+            outcome = await _run_turn(session)
+
+        assert outcome.jobs == ()
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert (row.rotation, row.turning) == (1, False)
+        assert await _account_jobs(session) == []
+        [failed] = logged_named(records, "account_job_enqueue_failed")
+        assert failed.levelno == logging.ERROR
+        assert logged_extra_fields(failed) == {"world", "rotation", "run", "error_type"}
+        assert logged_text(failed, "world") == WORLD
+        assert logged_number(failed, "rotation") == 1
+        assert logged_text(failed, "run") == ACCOUNT_RUN
+        assert failed.exc_info is not None
+        assert isinstance(failed.exc_info[1], DBAPIError)
+        assert logged_text(failed, "error_type") == type(failed.exc_info[1]).__name__
+
+
+class TestApplyAccount:
+    """RFC 0010 A4: the account lands only while the world is still at its job's rotation, and moves nothing else."""
+
+    async def test_it_applies_at_the_jobs_rotation_and_stores_the_contracts_account(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1)
+
+        with capture_logs(TURN_LOGGER, logging.INFO) as records:
+            outcome = await turn.apply_account(session, WORLD, 1, PARAGRAPH)
+
+        assert outcome is turn.AccountOutcome.APPLIED
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert row.account == Account(rotation=1, text=PARAGRAPH).model_dump_json()
+        [applied] = logged_named(records, "account_applied")
+        assert applied.levelno == logging.INFO
+        assert logged_extra_fields(applied) == {"world", "rotation", "length"}
+        assert logged_text(applied, "world") == WORLD
+        assert logged_number(applied, "rotation") == 1
+        assert logged_number(applied, "length") == len(PARAGRAPH)
+
+    async def test_a_world_at_another_rotation_is_superseded_and_keeps_its_paragraph(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        theirs = Account(rotation=2, text=FIRST_PARAGRAPH)
+        await commit_world_record(session_maker, WORLD, rotation=2, account=theirs)
+
+        with capture_logs(TURN_LOGGER, logging.INFO) as records:
+            outcome = await turn.apply_account(session, WORLD, 1, PARAGRAPH)
+
+        assert outcome is turn.AccountOutcome.SUPERSEDED
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert row.account == theirs.model_dump_json()
+        assert logged_named(records, "account_applied") == []
+
+    async def test_a_world_with_no_row_is_superseded_and_gets_none(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        assert await turn.apply_account(session, WORLD, 1, PARAGRAPH) is turn.AccountOutcome.SUPERSEDED
+
+        assert await world_record_row(session_maker, WORLD) is None
+
+    async def test_it_writes_nothing_but_the_paragraph(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1, turning=True)
+        audits = await _activity_count(session)
+
+        await turn.apply_account(session, WORLD, 1, PARAGRAPH)
+
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert (row.rotation, row.turning) == (1, True)
+        assert await _activity_count(session) == audits
+
+
+class TestServedAccount:
+    """RFC 0010 A4: the paragraph as authored, with the rotation it was written at; the shipped one otherwise."""
+
+    SHIPPED = Account(rotation=0, text=turn.SHIPPED_ACCOUNT)
+
+    def test_the_shipped_paragraph_is_lore_0003s_last_three_sentences(self) -> None:
+        assert turn.SHIPPED_ACCOUNT == (
+            "But we are only delaying the inevitable. No one makes it past floor 5. And the monsters always come back."
+        )
+
+    async def test_a_world_with_no_row_serves_the_shipped_paragraph(self, session: AsyncSession) -> None:
+        assert await turn.served_account(session, WORLD) == self.SHIPPED
+
+    async def test_a_turned_world_with_no_paragraph_yet_serves_the_shipped_paragraph(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1)
+
+        assert await turn.served_account(session, WORLD) == self.SHIPPED
+
+    async def test_a_paragraph_at_the_worlds_rotation_is_served_as_written(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1, account=Account(rotation=1, text=PARAGRAPH))
+
+        assert await turn.served_account(session, WORLD) == Account(rotation=1, text=PARAGRAPH)
+
+    async def test_a_pending_job_shows_as_the_older_authoring_rotation(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=2, account=Account(rotation=1, text=PARAGRAPH))
+
+        assert await turn.served_account(session, WORLD) == Account(rotation=1, text=PARAGRAPH)
+
+    async def test_a_set_turning_flag_changes_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(
+            session_maker, WORLD, rotation=2, turning=True, account=Account(rotation=1, text=PARAGRAPH)
+        )
+
+        assert await turn.served_account(session, WORLD) == Account(rotation=1, text=PARAGRAPH)
+
+    @pytest.mark.parametrize(
+        "stored",
+        [
+            "the run that ended it",
+            json.dumps({"rotation": 1, "text": "x" * (MAX_ACCOUNT_TEXT_LEN + 1)}),
+        ],
+        ids=["plain-string", "over-600"],
+    )
+    async def test_an_unreadable_paragraph_degrades_to_the_shipped_one_and_logs_counts_only(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], stored: str
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1, account=stored)
+
+        with capture_logs(TURN_LOGGER) as records:
+            served = await turn.served_account(session, WORLD)
+
+        assert served == self.SHIPPED
+        [unreadable] = logged_named(records, "account_unreadable")
+        assert unreadable.levelno == logging.WARNING
+        assert logged_extra_fields(unreadable) == {"world", "error_count"}
+        assert logged_text(unreadable, "world") == WORLD
+        assert logged_number(unreadable, "error_count") >= 1

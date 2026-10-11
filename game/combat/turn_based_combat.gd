@@ -721,7 +721,6 @@ func request_answer_call_out(responder_id: String, target_id: String) -> void:
 		return
 	target.is_downed = false
 	target.downed_by = ""
-	target.downed_at_turn = -1
 	target.hp = minf(target.downed_panel_params.call_out_stand_hp, target.hp_max)
 	target.awaiting_call_out = false
 	_arena.game_over._report_persona_panel_resolved(
@@ -762,7 +761,6 @@ func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictiona
 			if bool(result["ends_downed"]):
 				player.is_downed = false
 				player.downed_by = ""
-				player.downed_at_turn = -1
 				player.hp = minf(params.struggle_stand_hp, player.hp_max)
 		DownedResolver.AGGRESS:
 			var downer := _arena.actor_for_id(player.downed_by)
@@ -782,7 +780,6 @@ func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictiona
 			if bool(result["ends_downed"]):
 				player.is_downed = false
 				player.downed_by = ""
-				player.downed_at_turn = -1
 				player.hp = minf(params.call_out_stand_hp, player.hp_max)
 
 

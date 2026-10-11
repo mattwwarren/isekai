@@ -13,20 +13,23 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+import sqlalchemy as sa
 from sqlalchemy import func, inspect, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract.common import SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor
-from isekai_oracle.contract.link_message import DeathPayload, RunEndReason
+from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndReason
 from isekai_oracle.core.config import settings
 from isekai_oracle.db import session as db_session
 from isekai_oracle.demo import seed_floor
@@ -34,19 +37,34 @@ from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, RunRecord
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
-from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
+from isekai_oracle.floors.service import (
+    GenerationOptions,
+    generate_floor,
+    register_persona_job_scheduler,
+    seed_for_world,
+)
+from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.ingested_event import IngestedEvent
+from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.motifs.run_summary import render_record
-from isekai_oracle.services import run_service
+from isekai_oracle.services import generation_job_service, run_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_number, logged_text
+from isekai_oracle.tests.helpers.invention import GatedClient, generation_jobs_for, jobs_of_kind
+from isekai_oracle.tests.helpers.logs import (
+    capture_logs,
+    logged_extra_fields,
+    logged_named,
+    logged_number,
+    logged_text,
+)
 from isekai_oracle.tests.integration.conftest import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
     BRAVEST_FLOOR,
     FLOOR,
     KILLER,
+    PARAGRAPH,
     RiteGranter,
     _record_count,
     _stored_document,
@@ -54,6 +72,7 @@ from isekai_oracle.tests.integration.conftest import (
     death,
     floor_row,
     floor_with_bravest,
+    persona_response,
     run_ended_payload,
     run_row,
     seed_run,
@@ -71,6 +90,9 @@ RUN_B = "run:b"
 RUN_C = "run:c"
 
 T0 = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
+
+CLOSE_BOUND_S = 10.0
+"""How long a test waits on a close or a job call before calling it hung."""
 
 
 @pytest.fixture
@@ -594,6 +616,253 @@ class TestADeathCloseTurnsTheWheel:
         row = await floor_row(session, WORLD, 0, 1)
         assert row is not None
         assert row.document["rotation"] == 1
+
+
+async def _account_jobs(session: AsyncSession) -> list[GenerationJob]:
+    return jobs_of_kind(await generation_jobs_for(session, WORLD), GenerationJobKind.ACCOUNT)
+
+
+class TestADeathCloseEnqueuesTheAccount:
+    """RFC 0010 A4, AC1: a death close queues exactly one account job, with the gate on (``ORACLE_MODEL_MODE=live``).
+
+    In the default ``recorded`` mode none is queued; the last test pins that.
+    """
+
+    @pytest.fixture(autouse=True)
+    def gate_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+
+    async def test_a_death_close_queues_exactly_one_account_job(self, session: AsyncSession) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+
+        outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert outcome.rotation == 1
+        [job] = await _account_jobs(session)
+        assert (job.status, job.rotation, job.floor) == (JobStatus.QUEUED, 1, None)
+        assert job.subject == f"account:{WORLD}:r1:{RUN_A}"
+
+    @pytest.mark.parametrize("prior", ["death", "abandoned"])
+    async def test_a_close_of_an_already_closed_run_queues_no_second(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], prior: str
+    ) -> None:
+        """A replayed death close, and a close of a row already abandoned, never reach the hook."""
+        if prior == "death":
+            await seed_run(session, RUN_A, [KILLER])
+            await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+        else:
+            await seed_run(session, RUN_A, ended_at=T0, reason=RunReason.ABANDONED)
+
+        again = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert (again.closed, again.rotation) == (False, None)
+        assert len(await _account_jobs(session)) == (1 if prior == "death" else 0)
+        assert await _rotation(session_maker) == (1 if prior == "death" else None)
+
+    async def test_a_returned_close_queues_none(self, session: AsyncSession) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A, reason="returned"))
+
+        assert await _account_jobs(session) == []
+
+    async def test_a_hello_that_records_an_abandoned_candidate_queues_none(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        player = actor_factory()
+        await run_service.bind_run(session, WORLD, RUN_A, [player])
+
+        await run_service.bind_run(session, WORLD, RUN_B, [player])
+
+        assert await _account_jobs(session) == []
+
+    async def test_two_runs_dying_at_once_queue_one_job_each_for_rotations_one_and_two(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await seed_run(session, RUN_A, [KILLER])
+        await seed_run(session, RUN_B, ["player:2"])
+
+        async def close(run: str) -> None:
+            async with session_maker() as own:
+                await run_service.close_run(own, WORLD, run_ended_payload(run))
+
+        await asyncio.gather(close(RUN_A), close(RUN_B))
+
+        jobs = await _account_jobs(session)
+        assert sorted(job.rotation for job in jobs) == [1, 2]
+        turned_by: set[str] = set()
+        for job in jobs:
+            # Each job names the run that turned the wheel to its rotation, whichever close won the row.
+            previous = await turn.previous_run(session, WORLD, job.rotation)
+            assert previous is not None
+            assert job.subject == f"account:{WORLD}:r{job.rotation}:{previous.run_id}"
+            turned_by.add(previous.run_id)
+        assert turned_by == {RUN_A, RUN_B}
+
+    async def test_with_the_gate_left_at_recorded_none_is_queued(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The default mode (R10): no account job, and ``hello`` serves the shipped paragraph."""
+        monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
+        await seed_run(session, RUN_A, [KILLER])
+
+        outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert outcome.rotation == 1
+        assert await _account_jobs(session) == []
+        assert await turn.served_account(session, WORLD) == Account(rotation=0, text=turn.SHIPPED_ACCOUNT)
+
+    async def test_the_job_is_scheduled_once_after_the_commit(self, session: AsyncSession) -> None:
+        """F1: floor 0's persona jobs share the registry, so only the account id's call is counted."""
+        calls: list[tuple[list[UUID], bool]] = []
+
+        def recording(job_ids: Sequence[UUID]) -> None:
+            calls.append((list(job_ids), session.in_transaction()))
+
+        register_persona_job_scheduler(recording)
+        await seed_run(session, RUN_A, [KILLER])
+
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        [job] = await _account_jobs(session)
+        carrying = [index for index, (ids, _) in enumerate(calls) if job.id in ids]
+        assert len(carrying) == 1
+        [index] = carrying
+        assert calls[index] == ([job.id], False), "the account job was scheduled before the close committed"
+        assert all(index < other for other in range(len(calls)) if other != index)
+        replayed_from = len(calls)
+
+        await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert all(job.id not in ids for ids, _ in calls[replayed_from:])
+
+    async def test_a_scheduler_that_raises_never_fails_the_close(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        def broken(_job_ids: Sequence[UUID]) -> None:
+            message = "no loop to schedule on"
+            raise RuntimeError(message)
+
+        register_persona_job_scheduler(broken)
+        await seed_run(session, RUN_A, [KILLER])
+
+        with capture_logs(floor_service.LOGGER) as captured:
+            outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        assert outcome.rotation == 1
+        [failed] = logged_named(captured, "turn_job_schedule_failed")
+        assert failed.levelno == logging.ERROR
+        assert logged_extra_fields(failed) == {"world", "rotation", "job_count", "error_type"}
+        assert logged_text(failed, "world") == WORLD
+        assert logged_number(failed, "rotation") == 1
+        assert logged_number(failed, "job_count") == 1
+        assert logged_text(failed, "error_type") == "RuntimeError"
+        assert {job.status for job in await _account_jobs(session)} == {JobStatus.QUEUED}
+        assert await _rotation(session_maker) == 1
+
+    async def test_a_model_that_never_answers_does_not_hold_the_close(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gated = GatedClient(persona_response(PARAGRAPH))
+        monkeypatch.setattr(generation_job_service, "default_model_client", lambda: gated)
+        register_persona_job_scheduler(generation_job_service.schedule_jobs)
+        await seed_run(session, RUN_A, [KILLER])
+
+        try:
+            outcome = await asyncio.wait_for(
+                run_service.close_run(session, WORLD, run_ended_payload(RUN_A)), CLOSE_BOUND_S
+            )
+            assert outcome.rotation == 1
+            await asyncio.wait_for(gated.entered.wait(), CLOSE_BOUND_S)
+        finally:
+            gated.release()
+            await generation_job_service.drain_jobs()
+
+        assert await turn.served_account(session, WORLD) == Account(rotation=1, text=PARAGRAPH)
+
+
+class TestAFailingEnqueueNeverBlocksTheClose:
+    """R1: an account enqueue that fails costs the player nothing; the wipe commits whole."""
+
+    @pytest.fixture(autouse=True)
+    def gate_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+
+    async def _assert_the_turn_committed_without_a_job(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        outcome: run_service.CloseOutcome,
+        failed: list[logging.LogRecord],
+    ) -> logging.LogRecord:
+        assert (outcome.closed, outcome.rotation) == (True, 1)
+        world_row = await world_record_row(session_maker, WORLD)
+        assert world_row is not None
+        assert (world_row.rotation, world_row.turning) == (1, False)
+        row = await _row(session_maker, RUN_A)
+        assert row.ended_at is not None
+        assert row.reason == RunReason.DEATH
+        assert await turn.previous_run(session, WORLD, 1) is not None
+        assert await _account_jobs(session) == []
+        [record] = logged_named(failed, "account_job_enqueue_failed")
+        assert record.levelno == logging.ERROR
+        assert record.exc_info is not None
+        return record
+
+    async def test_a_failing_insert_still_commits_rotation_one_and_clears_the_flag(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(turn, "_insert_account_job", _poisoning_insert)
+        await seed_run(session, RUN_A, [KILLER])
+
+        with capture_logs(logging.getLogger(TURN_LOGGER_NAME)) as failed:
+            outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        record = await self._assert_the_turn_committed_without_a_job(session, session_maker, outcome, failed)
+        assert record.exc_info is not None
+        assert isinstance(record.exc_info[1], DBAPIError)
+
+    async def test_a_gate_that_raises_is_absorbed_too(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def raising() -> bool:
+            message = "the gate could not be read"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(turn, "model_jobs_on", raising)
+        await seed_run(session, RUN_A, [KILLER])
+
+        with capture_logs(logging.getLogger(TURN_LOGGER_NAME)) as failed:
+            outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        record = await self._assert_the_turn_committed_without_a_job(session, session_maker, outcome, failed)
+        assert logged_text(record, "error_type") == "RuntimeError"
+
+    async def test_without_the_savepoint_the_same_failure_poisons_the_close(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The control: it is the savepoint, not the ``try``, that keeps the turn's transaction alive."""
+
+        @asynccontextmanager
+        async def no_savepoint(_view: turn.TurnWorkSession) -> AsyncIterator[None]:
+            yield
+
+        monkeypatch.setattr(turn, "_insert_account_job", _poisoning_insert)
+        monkeypatch.setattr(turn.TurnWorkSession, "savepoint", no_savepoint)
+        await seed_run(session, RUN_A, [KILLER])
+
+        with pytest.raises(DBAPIError):
+            await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+        await session.rollback()
+
+        assert (await _row(session_maker, RUN_A)).ended_at is None
+        assert await world_record_row(session_maker, WORLD) is None
+
+
+async def _poisoning_insert(work: turn.TurnWorkSession, _outcome: turn.TurnOutcome) -> tuple[()]:
+    """A real DBAPIError from Postgres (``test_floor_persona_jobs.py``'s precedent), which aborts the transaction."""
+    await work.execute(sa.text("SELECT 1/0"))
+    return ()
 
 
 class TestFoldNamingAcrossATurn:

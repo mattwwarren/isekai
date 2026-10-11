@@ -14,8 +14,17 @@ from contextlib import contextmanager
 from typing import Any
 
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.models.generation_job import GenerationJobKind
+from isekai_oracle.models.invention_job import JobStatus
 
-_STANDARD_RECORD_FIELDS = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message"}
+# ``asctime`` is a formatter's artefact, set on the record only once a handler formats it.
+_STANDARD_RECORD_FIELDS = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
+
+JOB_CONTEXT_FIELDS = {"job_id", "kind", "world", "floor", "rotation", "subject", "attempts"}
+"""Every ``generation_job_*`` event's own fields (``generation_job_service._context``), the request context aside."""
+
+FALLBACK_FIELDS = JOB_CONTEXT_FIELDS | {"reason", "status"}
+"""A ``<kind>_job_fallback`` event's own fields: the job context, why, and how the job ended."""
 
 
 class _Recorder(logging.Handler):
@@ -72,6 +81,27 @@ def logged_number(record: logging.LogRecord, field: str) -> float:
     value = record.__dict__[field]
     assert isinstance(value, int | float), f"log field {field!r} is {type(value).__name__}, not a number"
     return float(value)
+
+
+def assert_job_fallback(
+    records: list[logging.LogRecord],
+    status: JobStatus,
+    reason: str | None = None,
+    kind: GenerationJobKind = GenerationJobKind.PERSONA,
+) -> None:
+    """``<kind>_job_fallback`` was logged once at WARNING, with exactly the job context plus ``reason`` and ``status``.
+
+    The request context is checked as present rather than subtracted away
+    unseen: every ``generation_job_service`` event spreads it.
+    """
+    [fallback] = logged_named(records, f"{kind.value}_job_fallback")
+    assert fallback.levelno == logging.WARNING
+    assert logged_extra_fields(fallback) == FALLBACK_FIELDS
+    assert set(get_logging_context()) <= set(fallback.__dict__)
+    assert logged_text(fallback, "status") == status.value
+    assert logged_text(fallback, "kind") == kind.value
+    if reason is not None:
+        assert logged_text(fallback, "reason") == reason
 
 
 def logged_list(record: logging.LogRecord, field: str) -> list[Any]:

@@ -186,9 +186,18 @@ async def generation_jobs_for(session: AsyncSession, world: str) -> list[Generat
     return list(result.scalars().all())
 
 
+def jobs_of_kind(jobs: list[GenerationJob], kind: GenerationJobKind) -> list[GenerationJob]:
+    """The rows of one kind among a world's shared generation-job rows, in the order given.
+
+    ``generation_jobs_for`` returns every kind: a rotation-one touched floor has
+    a ``floor_name`` row beside its persona rows, and a turn an ``account`` row.
+    """
+    return [job for job in jobs if job.kind == kind]
+
+
 def floor_name_jobs(jobs: list[GenerationJob]) -> list[GenerationJob]:
     """Return the floor-name jobs from a world's shared generation-job rows."""
-    return [job for job in jobs if job.kind == GenerationJobKind.FLOOR_NAME]
+    return jobs_of_kind(jobs, GenerationJobKind.FLOOR_NAME)
 
 
 class GatedClient:
@@ -227,6 +236,12 @@ def write_recorded_response(directory: Path, prompt: str, response: str) -> Path
     path.write_text(json.dumps({"response": response}), encoding="utf-8")
     return path
 
+
+SNAPSHOT_FLAVOR = "The descent is a stack of stone floors. Light comes from lamps someone else lit."
+"""The fixed ``world_flavor`` every dated prompt snapshot under ``fixtures/floor_gen/`` was built with.
+
+Passed explicitly by each snapshot test, so nothing read from settings reaches a pin.
+"""
 
 SYSTEM_MARKER = "=== system ===\n"
 USER_MARKER = "\n=== user ===\n"

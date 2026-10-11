@@ -12,7 +12,7 @@ import json
 import pytest
 
 from isekai_oracle.contract.skill import Provenance
-from isekai_oracle.invention.parse import parse_name_reply, parse_skill_document, strip_wrapper
+from isekai_oracle.invention.parse import parse_line_reply, parse_skill_document, strip_wrapper
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 
 MOTIF_ID = "dodge_then_strike"
@@ -180,23 +180,37 @@ class TestTaughtBy:
         }
 
 
-class TestParseNameReply:
-    """RFC 0010 A3 (#531): a floor's name is the one-key ``text`` reply, said as one line."""
+class TestParseLineReply:
+    """RFC 0010 A3 (#531) and A4 (#532): a floor's name or an account paragraph, the one-key reply as one line."""
 
     def test_it_reads_a_fenced_reply(self) -> None:
-        assert parse_name_reply('```json\n{"text": "Mara\'s Landing"}\n```') == "Mara's Landing"
+        assert parse_line_reply('```json\n{"text": "Mara\'s Landing"}\n```') == "Mara's Landing"
 
     def test_it_reads_a_prose_wrapped_reply(self) -> None:
-        assert parse_name_reply('Here it is: {"text": "The Quiet Turn"} -- hope it fits.') == "The Quiet Turn"
+        assert parse_line_reply('Here it is: {"text": "The Quiet Turn"} -- hope it fits.') == "The Quiet Turn"
 
     def test_interior_whitespace_and_newlines_collapse_to_single_spaces(self) -> None:
-        assert parse_name_reply(json.dumps({"text": "  Where\n Mara   fell\t "})) == "Where Mara fell"
+        assert parse_line_reply(json.dumps({"text": "  Where\n Mara   fell\t "})) == "Where Mara fell"
 
     @pytest.mark.parametrize("text", ["", "   ", "\n\t"])
     def test_an_empty_name_is_refused(self, text: str) -> None:
         with pytest.raises(ValueError, match="no text"):
-            parse_name_reply(json.dumps({"text": text}))
+            parse_line_reply(json.dumps({"text": text}))
 
     def test_a_reply_with_no_object_is_refused(self) -> None:
         with pytest.raises(ValueError, match="no JSON object"):
-            parse_name_reply("Mara's Landing")
+            parse_line_reply("Mara's Landing")
+
+    def test_a_600_character_paragraph_with_an_interior_newline_collapses_to_one_line(self) -> None:
+        paragraph = "w" * 299 + "\n" + "x" * 300
+
+        line = parse_line_reply(json.dumps({"text": paragraph}))
+
+        assert line == "w" * 299 + " " + "x" * 300
+        assert len(line) == 600
+        assert "\n" not in line
+
+    def test_it_reads_a_prose_wrapped_fenced_paragraph(self) -> None:
+        reply = 'Here is what they say:\n```json\n{"text": "We say the stair\\nkeeps its own."}\n```\nThat is all.'
+
+        assert parse_line_reply(reply) == "We say the stair keeps its own."

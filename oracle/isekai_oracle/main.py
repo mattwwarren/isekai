@@ -196,8 +196,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     await _redrive_unfinished_jobs(app)
 
-    # A floor generated from here on starts its persona jobs after its insert
-    # commits (RFC 0010 S3); floors/ imports no service, so it is handed this.
+    # A floor generated from here on starts its persona and floor-name jobs after
+    # its insert commits (RFC 0010 S3, A3), and a death close its turn's account
+    # job after the close commits (A4); floors/ imports no service, so it is handed this.
     register_persona_job_scheduler(generation_job_service.schedule_jobs)
 
     yield

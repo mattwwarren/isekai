@@ -9,9 +9,15 @@ UUID key this row has no use for).
 ``rotation`` is the ordinal a ``death`` close raises by one
 (``floors/turn.py``); ``floor_record`` is keyed on ``(world, rotation, floor)``
 so a turn never edits a stored floor. ``turning`` is set and cleared inside the
-turn's single transaction, so A1's own writers never expose it; A4 (#532) owns
-how it ever becomes visible. ``account`` is the turn's account of the run that
-ended it -- A4's to write; nothing in A1 does.
+turn's single transaction, so no writer exposes it: A4 (#532) enqueues its
+account job inside that transaction and leaves the flag as A1 does.
+
+``account`` is the account from above (RFC 0010 A4), stored as the contract's
+``Account`` serialized to JSON (``{"rotation": N, "text": ...}``) and written
+only by ``floors.turn.apply_account`` when an account job lands, or cleared to
+``NULL`` by ``reset_world``. Its inner ``rotation`` is the turn it was written
+at, which trails this row's ``rotation`` while the job for the newest turn is
+still pending; ``NULL`` is the shipped paragraph (``floors.turn.served_account``).
 
 ``world_record`` is rank 8 in ``db/LOCK_ORDER.md``, taken after ``run``.
 """

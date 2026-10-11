@@ -28,13 +28,16 @@ import pytest
 
 from isekai_oracle.invention.client import PERSONA_MODEL_OPTIONS, prompt_key
 from isekai_oracle.invention.prompt import NPC_VOICE, STAIR_RECORD_HEADING, PersonaPromptInput, build_persona_prompt
-from isekai_oracle.tests.helpers.invention import FORMAT_SENTENCE_START, prompt_system_and_user, read_prompt_snapshot
+from isekai_oracle.tests.helpers.invention import (
+    FORMAT_SENTENCE_START,
+    SNAPSHOT_FLAVOR,
+    prompt_system_and_user,
+    read_prompt_snapshot,
+)
 
 FLOOR_GEN_FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "floor_gen"
 SNAPSHOT_PATH = FLOOR_GEN_FIXTURES / "persona_prompt_snapshot.txt"
 STAIR_SNAPSHOT_PATH = FLOOR_GEN_FIXTURES / "persona_prompt_stair_snapshot.txt"
-
-SNAPSHOT_FLAVOR = "The descent is a stack of stone floors. Light comes from lamps someone else lit."
 
 SNAPSHOT_INPUT = PersonaPromptInput(
     name="Oreni",

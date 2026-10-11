@@ -47,7 +47,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538) — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row; `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section
-- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind; persona lines first — RFC 0010 S3)
+- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -98,8 +98,39 @@ backfill.
 
 Adding a `GenerationJobKind` is a rolling-deployment boundary. Drain workers
 that predate the kind before enabling the producer gate; before rolling back,
-check that `generation_job` has no row with `kind = 'floor_name'`. Once such a
-row exists, rollback to a worker that cannot decode the kind is forbidden.
+check that `generation_job` has no row with `kind IN ('floor_name', 'account')`.
+Once such a row exists, rollback to a worker that cannot decode the kind is
+forbidden.
+
+The account from above (RFC 0010 A4, D-ACCOUNT) is one paragraph per world,
+rewritten after each turn. Under the same live-mode gate (`ORACLE_MODEL_MODE=live`,
+`floors.turn.model_jobs_on`), a death close's turn enqueues one `account`
+generation job in the close's own transaction, behind a savepoint of the
+hook's view, so a failed enqueue logs `account_job_enqueue_failed` and the turn
+still commits; `close_run` starts the job after the commit through the
+registered scheduler. The job asks from `world_flavor`, the paragraph the world
+serves now and the whole previous run's record, validates the reply as the
+contract's `Account` (at most 600 characters, rejected and never cut), and
+writes it into `world_record.account` as that `Account`'s JSON with a
+compare-and-set on the rotation (`floors.turn.apply_account`); any failure
+leaves the previous paragraph and logs `account_job_fallback`. In `recorded`
+mode (the default) no account job is queued and `hello` serves the shipped
+paragraph.
+
+- `hello`'s `account.rotation` is the rotation the paragraph was *written* at,
+  not the world's: 0 is the shipped paragraph (Lore 0003's last three
+  sentences, `floors.turn.SHIPPED_ACCOUNT`); while the newest turn's job is
+  pending it trails the world's rotation, and the next `hello` after the job
+  lands carries the new paragraph. `hello` never waits on the job.
+- A job superseded before its call or its write (the wheel turned again) is
+  rejected and its paragraph dropped, so that run's contribution is lost; the
+  next job continues from the last paragraph that landed.
+- The model call is bounded by `persona_job_bound_s` (env
+  `ISEKAI_PERSONA_JOB_BOUND_S`, default 120 s), the bound
+  `generation_job_service._ask` applies to every generation-job kind. It takes
+  one of the two shared model-call slots (`MAX_INVENTION_JOBS_IN_FLIGHT`, no
+  priority), so an account call can sit ahead of player-facing persona and
+  invention calls for up to that bound.
 
 Floors turn with the world (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry
 pending #538)). A row is keyed `(world, rotation, floor)`; a run that closes
@@ -193,7 +224,13 @@ collide with that era's conversation history, backfill jobs and run records;
 never reset a world whose history matters. Under `python -m` Python warns that
 the module was found in `sys.modules` before execution (`floors/__init__`
 imports `floors.service`, which imports `floors.turn`); the warning is harmless
-and is not suppressed.
+and is not suppressed. With the live-mode gate on, a command turn queues an
+account job like any turn (RFC 0010 A4); it names no run and so has no record
+to tell, and the job is rejected without a model call. `--reset` clears the
+world's paragraph, so `hello` serves the shipped one again; a later turn by a
+different run enqueues a fresh account job, but a command re-turn to the same
+rotation reuses its job's key (`account:<world>:r<N>:command`) and enqueues
+none.
 
 RFC 0010's `run` table (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry
 pending #538)) is outside this command entirely: `run` rows are never pruned.
