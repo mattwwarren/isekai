@@ -87,6 +87,28 @@ def floor_section(previous: PreviousRun | None, floor: int) -> str | None:
     return rendered.removeprefix(f"{HEADING}\n")
 
 
+def record_section(previous: PreviousRun | None) -> str | None:
+    """The whole previous run, without its heading line: the account prompt's stair section body (RFC 0010 A4).
+
+    ``None`` when there is no previous run (rotation zero, a command turn) or
+    the rendering is the bare ``HEADING`` (an empty record at depth zero), so
+    the account is never asked about a run that says nothing. Never ``""``.
+
+    A depth-only record (no facts, but a ``deepest_floor``) is a section on
+    purpose: where the last run went past five, the account says so (RFC 0010
+    Epic III). ``PreviousRun.has_facts`` governs rumors, not this. The body is
+    cut by ``RECORD_LIMIT_CHARS`` before the strip, so it is at most that bound
+    less the heading line. A Rite-only record renders its heading and then a
+    blank line, which the strip removes too, so the body opens on ``rites``.
+    """
+    if previous is None:
+        return None
+    rendered = render_record(previous.record, deepest_floor=previous.deepest_floor)
+    if rendered == HEADING:
+        return None
+    return rendered.removeprefix(HEADING).lstrip("\n")
+
+
 def _whole(record: RunRecord, deepest_floor: int) -> str:
     totals = run_record.aggregate(record)
     deepest = max(deepest_floor, totals.deepest or 0)
