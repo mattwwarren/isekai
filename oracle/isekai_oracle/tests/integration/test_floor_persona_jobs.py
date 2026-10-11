@@ -63,7 +63,7 @@ from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallKind
-from isekai_oracle.tests.helpers.invention import floor_name_jobs, generation_jobs_for
+from isekai_oracle.tests.helpers.invention import floor_name_jobs, generation_jobs_for, jobs_of_kind
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
     FLOOR,
@@ -634,10 +634,6 @@ async def test_the_unique_key_refuses_a_second_job_for_one_persona(session: Asyn
     await session.rollback()
 
 
-def _persona_jobs(jobs: list[GenerationJob]) -> list[GenerationJob]:
-    return [job for job in jobs if job.kind == GenerationJobKind.PERSONA]
-
-
 async def _touched_world(session: AsyncSession, floor: int = FLOOR) -> str:
     """A fresh world turned to rotation one by a death whose record touched ``floor``."""
     world = _world()
@@ -666,7 +662,7 @@ class TestTheFloorNameEnqueue:
         assert (job.world, job.floor, job.rotation) == (world, FLOOR, 1)
         assert job.status == JobStatus.QUEUED
         assert job.attempts == 0
-        assert len(_persona_jobs(jobs)) == len(generated.personas)
+        assert len(jobs_of_kind(jobs, GenerationJobKind.PERSONA)) == len(generated.personas)
 
     @pytest.mark.asyncio
     async def test_a_touched_floor_with_no_personas_still_enqueues_its_name(
@@ -690,7 +686,7 @@ class TestTheFloorNameEnqueue:
 
         assert generated.personas == []
         jobs = await generation_jobs_for(session, world)
-        assert _persona_jobs(jobs) == []
+        assert jobs_of_kind(jobs, GenerationJobKind.PERSONA) == []
         assert len(floor_name_jobs(jobs)) == 1
 
     @pytest.mark.asyncio
@@ -768,7 +764,7 @@ class TestTheFloorNameEnqueue:
 
         jobs = await generation_jobs_for(session, world)
         assert floor_name_jobs(jobs) == []
-        assert len(_persona_jobs(jobs)) == len(generated.personas)
+        assert len(jobs_of_kind(jobs, GenerationJobKind.PERSONA)) == len(generated.personas)
 
     @pytest.mark.asyncio
     async def test_a_failed_name_enqueue_keeps_the_floor_and_the_persona_jobs(
@@ -787,7 +783,7 @@ class TestTheFloorNameEnqueue:
         assert await _record_count(session, world, FLOOR, rotation=1) == 1
         jobs = await generation_jobs_for(session, world)
         assert floor_name_jobs(jobs) == []
-        assert len(_persona_jobs(jobs)) == len(generated.personas)
+        assert len(jobs_of_kind(jobs, GenerationJobKind.PERSONA)) == len(generated.personas)
         [failed] = [record for record in records if record.getMessage() == "floor_name_job_enqueue_failed"]
         assert failed.levelno == logging.ERROR
         assert extra_log_fields(failed) == set(get_logging_context()) | FLOOR_NAME_ENQUEUE_FAILED_FIELDS
