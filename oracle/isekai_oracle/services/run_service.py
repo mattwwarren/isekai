@@ -29,7 +29,12 @@ signal -- raises the world's rotation by one through ``floors.turn.turn_world``
 in the close's own transaction, taking ``world_record`` (rank 8) after ``run``
 (rank 7). A ``returned`` close, a replay and a hello that records an abandoned
 candidate raise none. A failure in the turn rolls the close back with it, so
-the game's resend retries both. After the commit, the new rotation's floor 0
+the game's resend retries both. Under the live-mode gate the turn also
+enqueues one ``account`` generation job in that transaction (RFC 0010 A4),
+behind a savepoint, so a failed enqueue never rolls the close back. After the
+commit, the turn's jobs are handed to the registered scheduler
+(``floors.service.schedule_turn_jobs``), so the account's model call is
+detached and never holds the close, and then the new rotation's floor 0
 is built in a short-lived session of its own (``_open_floor_zero``), never the
 host's, so the next run's ``GET floors/0`` finds it; a failure there is logged
 (``world_floor_zero_failed``) and never fails the close. A replay of a death
@@ -232,6 +237,7 @@ async def close_run(session: AsyncSession, world: str, payload: RunEndedPayload)
     if turned is None:
         return CloseOutcome(closed=True, inserted=inserted, prior_reason=None)
     turn.log_turned(turned, source=turn.SOURCE_RUN_ENDED, run=payload.run)
+    floor_service.schedule_turn_jobs(turned.jobs, world=world, rotation=turned.rotation)
     await _open_floor_zero(world, payload.run, turned.rotation)
     return CloseOutcome(closed=True, inserted=inserted, prior_reason=None, rotation=turned.rotation)
 

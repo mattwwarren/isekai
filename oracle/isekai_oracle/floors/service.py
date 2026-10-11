@@ -51,7 +51,6 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona, PersonaName
-from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout, turn
 from isekai_oracle.floors import events as events_module
@@ -117,19 +116,22 @@ class GenerationOptions:
 _DEFAULT_OPTIONS = GenerationOptions()
 
 PersonaJobScheduler = Callable[[Sequence[UUID]], None]
-"""Starts committed persona jobs by id. Registered by ``main.lifespan``; ``floors/`` imports no service."""
+"""Starts committed generation jobs by id. Registered by ``main.lifespan``; ``floors/`` imports no service."""
 
 _PERSONA_JOB_SCHEDULER: list[PersonaJobScheduler] = []
 
 
 def register_persona_job_scheduler(scheduler: PersonaJobScheduler | None) -> None:
-    """Install (or, with ``None``, remove) what starts persona jobs after a floor's insert commits.
+    """Install (or, with ``None``, remove) what starts any committed generation job.
 
-    Process-global, like ``link_service.configure``: ``main.lifespan`` registers
-    ``generation_job_service.schedule_jobs`` before serving and removes it at
-    shutdown. With none registered, enqueued rows stay ``queued`` and the next
-    boot's redrive starts them, which is the path an out-of-server caller of
-    ``generate_floor`` (``demo.seed_floor``) takes.
+    A floor's persona and floor-name jobs after its insert commits, and a
+    turn's account job after the death close commits (``schedule_turn_jobs``,
+    RFC 0010 A4). Process-global, like ``link_service.configure``:
+    ``main.lifespan`` registers ``generation_job_service.schedule_jobs`` before
+    serving and removes it at shutdown. With none registered, enqueued rows
+    stay ``queued`` and the next boot's redrive starts them, which is the path
+    an out-of-server caller of ``generate_floor`` (``demo.seed_floor``) or of
+    the turn command takes.
     """
     _PERSONA_JOB_SCHEDULER.clear()
     if scheduler is not None:
@@ -284,10 +286,13 @@ class _FloorKey:
 
 
 def _persona_jobs_on(options: GenerationOptions) -> bool:
-    """The gate (RFC 0010 S3): an explicit choice wins, and ``None`` follows the model mode."""
+    """The gate (RFC 0010 S3): an explicit choice wins, and ``None`` follows the model mode (``turn.model_jobs_on``).
+
+    One definition of the mode gate, shared with the turn's account job (RFC 0010 A4).
+    """
     if options.persona_jobs is not None:
         return options.persona_jobs
-    return settings.oracle_model_mode == "live"
+    return turn.model_jobs_on()
 
 
 async def _enqueue_in_savepoint(session: AsyncSession, key: _FloorKey, people: Sequence[Persona]) -> list[UUID] | None:
@@ -369,19 +374,39 @@ async def _enqueue_floor_name_job(session: AsyncSession, key: _FloorKey, subject
 
 
 def _schedule_persona_jobs(job_ids: Sequence[UUID], key: _FloorKey) -> None:
-    """Hand committed generation jobs to the registered scheduler. Never raises: the floor is already stored.
+    """Hand a floor's committed generation jobs to the registered scheduler. Never raises: the floor is stored.
 
     A scheduler that fails leaves the rows ``queued``, and the next boot's
     redrive starts them; generation must not fail over text it already has.
     """
-    if not _PERSONA_JOB_SCHEDULER:
+    _schedule_committed(job_ids, "persona_job_schedule_failed", key.log_fields())
+
+
+def schedule_turn_jobs(job_ids: Sequence[UUID], *, world: str, rotation: int) -> None:
+    """Hand a turn's committed generation jobs to the registered scheduler (RFC 0010 A4). Never raises.
+
+    ``run_service.close_run`` calls it after the death close commits, with the
+    ids ``turn.turn_world``'s hook enqueued (``TurnOutcome.jobs``): ``floors/``
+    imports no service, so the turn path reaches the scheduler only through
+    here. A no-op for no ids or no scheduler; a scheduler that fails logs
+    ``turn_job_schedule_failed`` and leaves the rows ``queued`` for the next
+    boot's redrive, and the close, already committed, never fails over it.
+    """
+    _schedule_committed(
+        job_ids, "turn_job_schedule_failed", {**get_logging_context(), "world": world, "rotation": rotation}
+    )
+
+
+def _schedule_committed(job_ids: Sequence[UUID], failed_event: str, fields: dict[str, Any]) -> None:
+    """The one body both schedulers share: start ``job_ids``, or log ``failed_event`` with ``fields``. Never raises."""
+    if not job_ids or not _PERSONA_JOB_SCHEDULER:
         return
     try:
         _PERSONA_JOB_SCHEDULER[0](job_ids)
     except Exception as exc:
         LOGGER.exception(
-            "persona_job_schedule_failed",
-            extra={**key.log_fields(), "job_count": len(job_ids), "error_type": type(exc).__name__},
+            failed_event,
+            extra={**fields, "job_count": len(job_ids), "error_type": type(exc).__name__},
         )
 
 
