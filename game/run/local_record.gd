@@ -21,8 +21,10 @@ extends RefCounted
 ##
 ## Unarmed is an empty `path`: nothing is read or written. `GameBootstrap` arms
 ## one only on a real offline launch, and leaves `FloorLoader.local_record` null
-## otherwise. A file that is corrupt, oversize or another version reads as
-## rotation zero and is overwritten at the next death: it is derived data.
+## otherwise. A file that is corrupt, oversize, another version or any other
+## shape than the record's reads as rotation zero and is never replaced: a
+## death, `save()` and `--fresh-record` all leave it, with one warning. Only a
+## missing file, or one that reads as a record, is written.
 
 const DEFAULT_PATH := "user://local_record.json"
 
@@ -53,9 +55,22 @@ const REASON_RETURNED := "returned"
 
 const _PLAYER_PREFIX := "player:"
 const _NPC_PREFIX := "npc:"
+const _TEMP_SUFFIX := ".tmp"
+## The exact key sets of a record file and of its `record`: a record the game
+## wrote has these and no others.
+const _FILE_KEYS: Array[String] = ["version", "rotation", "record"]
+const _RECORD_KEYS: Array[String] = ["deepest", "floors", "rites"]
 const _FRESH_GUARD_WARNING := (
 	"local_record: --fresh-record left the file alone"
 	+ " (not a record of this version, or could not be removed)"
+)
+const _UNREADABLE_WARNING := (
+	"local_record: unreadable or wrong version, starting at rotation zero"
+	+ " and will not be replaced"
+)
+const _FOREIGN_WRITE_WARNING := (
+	"local_record: a file that is not a record of this version stands there,"
+	+ " so nothing was written"
 )
 
 ## Where the record lives; empty is unarmed.
@@ -65,6 +80,9 @@ var path := ""
 var rotation := 0
 ## The previous wiped run's record, as the file's `record` key held it.
 var previous: Dictionary = {}
+## A file stood at `path` at `open` and did not read as a record of this
+## version. `close_run` and `save` never replace it.
+var foreign := false
 
 ## This run's fold so far, written over `previous` in the file when it ends.
 var _run: Dictionary = {}
@@ -77,21 +95,24 @@ func _init(record_path := "") -> void:
 
 
 ## The record at `record_path`. A missing file is rotation zero, silently; one
-## that does not read as a record of this version is rotation zero with one
-## warning. `fresh` (`--fresh-record`) deletes the file first, but only one that
-## reads as a record of this version: anything else at a user-supplied path is
-## left alone with one warning. The record stays armed either way.
+## that does not read as a record of this version is rotation zero, `foreign`
+## and never replaced, with one warning. `fresh` (`--fresh-record`) deletes the
+## file first, but only one that reads as a record of this version: anything
+## else at a user-supplied path is left alone with one warning. The record stays
+## armed either way.
 static func open(record_path: String, fresh := false) -> LocalRecord:
 	var record := LocalRecord.new(record_path)
 	if not record.is_armed() or not FileAccess.file_exists(record_path):
 		return record
 	var parsed := _parse_file(FileAccess.get_file_as_string(record_path))
+	record.foreign = parsed.is_empty()
 	if fresh:
 		if parsed.is_empty() or DirAccess.remove_absolute(record_path) != OK:
 			push_warning(_FRESH_GUARD_WARNING)
 		return record
 	if parsed.is_empty() or not record._adopt(parsed):
-		push_warning("local_record: unreadable or wrong version, starting at rotation zero")
+		record.foreign = true
+		push_warning(_UNREADABLE_WARNING)
 	return record
 
 
@@ -114,8 +135,8 @@ static func killer_kind(killer_id: String) -> String:
 	return KILLER_ENEMY
 
 
-## Writes `rotation` and `previous` as they stand. False when unarmed or the
-## write failed.
+## Writes `rotation` and `previous` as they stand. False when unarmed, the file
+## there is foreign, or the write failed.
 func save() -> bool:
 	if not is_armed():
 		return false
@@ -142,7 +163,8 @@ func note_kept(names: Array) -> void:
 ## The run ended. Whatever it noted is cleared on every close, so a returned
 ## run's deaths never fold into a later run's record. Only a death on an armed
 ## record writes: the rotation read at `open` plus one, and this run's fold in
-## place of `previous`. True when it wrote. Never fatal.
+## place of `previous`. True when it wrote; false when the file there is foreign,
+## which is left as it is. Never fatal.
 func close_run(deepest_floor: int, reason: String) -> bool:
 	var fold := _run
 	_run = _empty_record()
@@ -165,10 +187,13 @@ func _adopt(data: Dictionary) -> bool:
 
 
 ## Temporary file, then a rename over the record, so a failed write never
-## leaves half a record behind.
+## leaves half a record behind. Nothing is touched when the file at `path`, or
+## one already at the temporary path, is not a record of ours.
 func _write(turned: int, record: Dictionary) -> bool:
 	var text := JSON.stringify({"version": VERSION, "rotation": turned, "record": record})
-	var temporary := path + ".tmp"
+	var temporary := path + _TEMP_SUFFIX
+	if not _may_replace(temporary):
+		return false
 	var file := FileAccess.open(temporary, FileAccess.WRITE)
 	if file == null:
 		return _write_failed(FileAccess.get_open_error(), temporary)
@@ -189,9 +214,23 @@ func _write_failed(error: Error, temporary: String) -> bool:
 	return false
 
 
+## Whether a write may go ahead. Not when the file at `path` is `foreign`, and
+## not when a file that is not a record of this version already stands at
+## `temporary`: opening it for writing would truncate it. One warning, with no
+## path and no contents, says so; a leftover temporary that is a record is ours.
+func _may_replace(temporary: String) -> bool:
+	var blocked := foreign
+	if not blocked and FileAccess.file_exists(temporary):
+		blocked = _parse_file(FileAccess.get_file_as_string(temporary)).is_empty()
+	if blocked:
+		push_warning(_FOREIGN_WRITE_WARNING)
+	return not blocked
+
+
 ## The file's top-level object when it reads as a record of this version --
-## within `MAX_RECORD_CHARS`, a JSON object, `version == VERSION` -- else empty.
-## The one test both a read and the `fresh` guard apply.
+## within `MAX_RECORD_CHARS`, a JSON object, `version == VERSION`, and the shape
+## `_is_record_shape` names -- else empty. The one test a read, the `fresh` guard
+## and the write guard all apply.
 static func _parse_file(text: String) -> Dictionary:
 	if text.length() > MAX_RECORD_CHARS:
 		return {}
@@ -202,7 +241,27 @@ static func _parse_file(text: String) -> Dictionary:
 	var version: Variant = parsed.get("version")
 	if not ContractChecks.is_integer(version) or int(version) != VERSION:
 		return {}
-	return parsed
+	return parsed if _is_record_shape(parsed) else {}
+
+
+## The keys and types of a file `_write` produced: exactly `version`, `rotation`
+## (an integer, not negative) and `record`; and in `record` exactly `deepest` (an
+## integer), `floors` (an object) and `rites` (an array). Anything finer, such as
+## an entry in `floors`, is `_sanitised`'s to drop or clamp with the file kept.
+static func _is_record_shape(parsed: Dictionary) -> bool:
+	var record: Variant = parsed.get("record")
+	return (
+		parsed.size() == _FILE_KEYS.size()
+		and parsed.has_all(_FILE_KEYS)
+		and ContractChecks.is_integer(parsed["rotation"])
+		and int(parsed["rotation"]) >= 0
+		and record is Dictionary
+		and (record as Dictionary).size() == _RECORD_KEYS.size()
+		and (record as Dictionary).has_all(_RECORD_KEYS)
+		and ContractChecks.is_integer(record["deepest"])
+		and record["floors"] is Dictionary
+		and record["rites"] is Array
+	)
 
 
 ## `value` refolded under every cap and clip, or null when it is not a record
