@@ -43,8 +43,7 @@ func _arena() -> Arena:
 ## every other body dies at the blow (`Actor.take_damage`, D-BRAVEST), so the
 ## type is the guard. The downed player is offered the downed panel — unless its
 ## ceiling already covers no option, in which case no panel opens and the death
-## comes at once. `downed_at_turn` is still stamped for the turn after the one
-## it fell in, though nothing reads it any more (#557 removes it).
+## comes at once.
 func handle_downed(player: PlayerActor, killer_id: String) -> void:
 	var arena := _arena()
 	if not arena.is_multiplayer_authority() or player == null or player.is_downed:
@@ -53,7 +52,6 @@ func handle_downed(player: PlayerActor, killer_id: String) -> void:
 		return
 	player.is_downed = true
 	player.downed_by = killer_id
-	player.downed_at_turn = arena.turn_index + 1
 	# Every downing starts with no open call-out (D-ORDER): an ask left open by
 	# an earlier downing that ended some other way is not this one's.
 	player.awaiting_call_out = false
@@ -129,15 +127,14 @@ func _resolve_broken_will_while_downed(player: PlayerActor) -> bool:
 
 
 ## A downing-cost hijack (D-RATCHET): the body stands back up driven by the
-## break state the tunable names, rather than dying. `is_downed` and
-## `downed_at_turn` end the same way struggle/call-out stand the body back up
+## break state the tunable names, rather than dying. `is_downed` ends the same
+## way struggle/call-out stand the body back up
 ## (`TurnBasedCombat._apply_downed_outcome`); `downed_by` is left alone on
 ## purpose -- the hijack's whole point is that the body keeps walking with
 ## whoever downed it, which `_hijack_attention_target` reads straight off this
 ## same field.
 func _hijack(player: PlayerActor, params: DownedPanelParams) -> void:
 	player.is_downed = false
-	player.downed_at_turn = -1
 	player.hp = minf(params.hijack_stand_hp, player.hp_max)
 	var state := params.downing_break_hijack_state
 	_hijack_attention_target(player, state)
