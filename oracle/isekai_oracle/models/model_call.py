@@ -92,6 +92,8 @@ class ModelCallKind(enum.StrEnum):
     TAUNT = "taunt"
     PERSONA = "persona"
     """A floor persona's live line (RFC 0010 S3), asked by a ``generation_job`` of kind ``persona``."""
+    FLOOR_NAME = "floor_name"
+    """A floor's name (RFC 0010 A3), asked by a ``generation_job`` of kind ``floor_name``."""
 
 
 class ModelCallBase(SQLModel):
