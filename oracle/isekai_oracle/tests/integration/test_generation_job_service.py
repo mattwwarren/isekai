@@ -20,7 +20,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
@@ -48,6 +48,7 @@ from isekai_oracle.invention.prompt import (
     build_floor_name_prompt,
     build_persona_prompt,
 )
+from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
@@ -849,6 +850,55 @@ class TestTheFloorName:
         [completed] = _events(records, "generation_job_completed")
         assert logged_text(completed, "reason") == generation_job_service.FLOOR_ALREADY_NAMED
         assert (await _stored_document(session, world, FLOOR, rotation=1))["name"] == NAME
+
+    @pytest.mark.asyncio
+    async def test_a_name_applied_elsewhere_during_the_call_ends_the_job_granted_without_a_fallback(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world, _, job_id = await _floor_name_job(session)
+        gated = GatedClient(persona_response("Another Name"))
+
+        with capture_logs(generation_job_service.LOGGER, logging.INFO) as records:
+            task = asyncio.create_task(generation_job_service.run_generation_job(job_id, gated))
+            await asyncio.wait_for(gated.entered.wait(), POLL_BOUND_S)
+            async with session_maker() as other:
+                assert await apply_floor_name(other, world, FLOOR, 1, NAME) is FloorNameOutcome.APPLIED
+            gated.release()
+            await task
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.text is None
+        assert job.response_json == {"raw": persona_response("Another Name")}
+        assert "floor_name_job_fallback" not in logged_events(records)
+        [completed] = _events(records, "generation_job_completed")
+        assert logged_text(completed, "reason") == generation_job_service.FLOOR_ALREADY_NAMED
+        assert link_service.refreshes_due() == []
+        assert (await _stored_document(session, world, FLOOR, rotation=1))["name"] == NAME
+
+    @pytest.mark.asyncio
+    async def test_a_floor_deleted_during_the_call_ends_the_job_rejected(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world, _, job_id = await _floor_name_job(session)
+        gated = GatedClient(persona_response(NAME))
+
+        with capture_logs(generation_job_service.LOGGER) as records:
+            task = asyncio.create_task(generation_job_service.run_generation_job(job_id, gated))
+            await asyncio.wait_for(gated.entered.wait(), POLL_BOUND_S)
+            async with session_maker() as other:
+                await other.execute(
+                    delete(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.rotation) == 1)
+                )
+                await other.commit()
+            gated.release()
+            await task
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == generation_job_service.FLOOR_GONE
+        _assert_fallback(records, JobStatus.REJECTED, generation_job_service.FLOOR_GONE, GenerationJobKind.FLOOR_NAME)
+        assert link_service.refreshes_due() == []
 
     @pytest.mark.asyncio
     async def test_a_floor_the_record_never_touched_is_rejected_without_a_call(self, session: AsyncSession) -> None:
