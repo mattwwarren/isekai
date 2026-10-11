@@ -1043,8 +1043,6 @@ async def apply_floor_name(
         await session.commit()
         return FloorNameOutcome.ALREADY_NAMED
 
-    record.document = {**record.document, "name": valid}
-    session.add(record)
     generation_job_result = await session.execute(
         select(GenerationJob.id).where(
             GenerationJob.world == world,
@@ -1055,25 +1053,31 @@ async def apply_floor_name(
         )
     )
     generation_job = generation_job_result.scalar_one_or_none()
-    if generation_job is not None:
-        session.add(
-            ActivityLog(
-                id=uuid4(),
-                action=ActivityAction.UPDATE,
-                resource_type=FLOOR_NAME_RESOURCE,
-                resource_id=record.id,
-                details={
-                    "world": world,
-                    "floor": floor,
-                    "rotation": record.rotation,
-                    "job_id": str(generation_job),
-                    "before": {"name": None},
-                    "after": {"name": valid},
-                    "timestamp": datetime.now(UTC).isoformat(),
-                    "reason": "live floor name generation",
-                },
-            )
+    record.document = {**record.document, "name": valid}
+    session.add(record)
+    audit_details: dict[str, Any] = {
+        "world": world,
+        "floor": floor,
+        "rotation": record.rotation,
+        "before": {"name": None},
+        "after": {"name": valid},
+        "timestamp": datetime.now(UTC).isoformat(),
+    }
+    if generation_job is None:
+        audit_details.update(
+            {"initiator": "floors.service.apply_floor_name", "reason": "direct floor name application"}
         )
+    else:
+        audit_details.update({"job_id": str(generation_job), "reason": "live floor name generation"})
+    session.add(
+        ActivityLog(
+            id=uuid4(),
+            action=ActivityAction.UPDATE,
+            resource_type=FLOOR_NAME_RESOURCE,
+            resource_id=record.id,
+            details=audit_details,
+        )
+    )
     await session.commit()
     LOGGER.info(
         "floor_name_applied",

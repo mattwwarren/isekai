@@ -41,7 +41,7 @@ from isekai_oracle.invention import service
 from isekai_oracle.invention.client import prompt_key
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import PromptInput
-from isekai_oracle.models.generation_job import GenerationJob
+from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCall
 from isekai_oracle.models.skill import GrantedSkill
@@ -184,6 +184,11 @@ async def generation_jobs_for(session: AsyncSession, world: str) -> list[Generat
         .execution_options(populate_existing=True)
     )
     return list(result.scalars().all())
+
+
+def floor_name_jobs(jobs: list[GenerationJob]) -> list[GenerationJob]:
+    """Return the floor-name jobs from a world's shared generation-job rows."""
+    return [job for job in jobs if job.kind == GenerationJobKind.FLOOR_NAME]
 
 
 class GatedClient:

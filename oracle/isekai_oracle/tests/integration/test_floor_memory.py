@@ -34,10 +34,9 @@ from isekai_oracle.floors.service import (
     seed_for_world,
 )
 from isekai_oracle.models.floor import FloorRecord
-from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.services import run_service
-from isekai_oracle.tests.helpers.invention import generation_jobs_for
+from isekai_oracle.tests.helpers.invention import floor_name_jobs, generation_jobs_for
 from isekai_oracle.tests.helpers.run_records import fold_facts
 from isekai_oracle.tests.integration.conftest import (
     KILLER,
@@ -90,10 +89,6 @@ async def _remembered(session: AsyncSession, floor: int, rotation: int = 1) -> F
     await _forget(session, floor, rotation)
     world = settings.world_id
     return await generate_floor(session, world, floor, seed_for_world(world), GenerationOptions(rotation=rotation))
-
-
-def _floor_name_jobs(jobs: list[GenerationJob]) -> list[GenerationJob]:
-    return [job for job in jobs if job.kind == GenerationJobKind.FLOOR_NAME]
 
 
 def _player_texts(document: Floor) -> list[str]:
@@ -189,7 +184,7 @@ class TestTheRecordNamesTheFloors:
         await die(session, record=_wipe(), deepest_floor=4)
 
         floor_zero = await _stored(session, 0, 1)
-        [job] = _floor_name_jobs(await generation_jobs_for(session, settings.world_id))
+        [job] = floor_name_jobs(await generation_jobs_for(session, settings.world_id))
         assert (job.subject, job.floor, job.rotation, job.status) == (floor_zero.id, 0, 1, JobStatus.QUEUED)
 
     async def test_a_floor_the_wipe_never_touched_is_not_queued_for_a_name(
@@ -203,7 +198,7 @@ class TestTheRecordNamesTheFloors:
         )
 
         jobs = await generation_jobs_for(session, settings.world_id)
-        assert [job.floor for job in _floor_name_jobs(jobs)] == [0]
+        assert [job.floor for job in floor_name_jobs(jobs)] == [0]
         assert any(job.floor == UNTOUCHED_FLOOR for job in jobs), "the gate was on, so its persona jobs were queued"
 
     async def test_with_the_gate_left_at_recorded_no_name_is_queued(self, session: AsyncSession) -> None:

@@ -96,6 +96,11 @@ rollback")`, on any floor whose stored document no longer equals the audited
 rewritten or that was named after the migration, as it already was after a
 backfill.
 
+Adding a `GenerationJobKind` is a rolling-deployment boundary. Drain workers
+that predate the kind before enabling the producer gate; before rolling back,
+check that `generation_job` has no row with `kind = 'floor_name'`. Once such a
+row exists, rollback to a worker that cannot decode the kind is forbidden.
+
 Floors turn with the world (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry
 pending #538)). A row is keyed `(world, rotation, floor)`; a run that closes
 with reason `death` raises the world's rotation in `world_record` by one

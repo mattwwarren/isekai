@@ -16,6 +16,12 @@ floor document's id for a floor-name job. The unique key ``(world, rotation,
 kind, subject)`` is the ``ON CONFLICT DO NOTHING`` target, so one subject of
 one rotation is asked for at most once.
 
+Adding a kind is a rolling-deployment boundary. Workers that predate the kind
+must be drained before the producer gate is enabled, and a rollback to such a
+worker is forbidden once a row of the new kind exists: its enum reader cannot
+decode that value. The deployment check is the durable-row check
+``generation_job.kind = 'floor_name'`` before rollback.
+
 Reuses ``JobStatus`` from ``models.invention_job``, because the state machine
 is the same one; ``granted`` names text this job wrote, or text it found
 already written.
