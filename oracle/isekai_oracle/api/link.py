@@ -54,6 +54,7 @@ from isekai_oracle.core.metrics import link_event_roundtrip_ms, link_events_tota
 from isekai_oracle.db.session import SessionDep
 from isekai_oracle.domain import social
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
+from isekai_oracle.floors import turn
 from isekai_oracle.services import (
     backfill_service,
     body_service,
@@ -417,6 +418,10 @@ async def _dispatch(
         taunts = await taunt_service.stored_taunts(session, message.payload.actors)
         if taunts:
             hello["taunts"] = [taunt.model_dump(mode="json") for taunt in taunts]
+        # The account from above (RFC 0010 A4), always sent: its rotation is the
+        # turn it was written at, 0 for the shipped paragraph, and a job still
+        # asking shows as an older rotation rather than holding the hello.
+        hello["account"] = (await turn.served_account(session, world)).model_dump(mode="json")
         await connection.send("hello", hello)
         actors = await link_service.actors_with_undelivered_grants(session)
         await connection.send_grants(await link_service.undelivered_grants(session, actors))
