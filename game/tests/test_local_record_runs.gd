@@ -149,6 +149,14 @@ func test_a_write_failure_still_ends_the_game() -> void:
 	assert_bool(FileAccess.file_exists(unwritable)).is_false()
 
 
+func test_a_death_never_replaces_a_foreign_file_at_the_record_path() -> void:
+	await _assert_a_death_leaves_the_file_whole("Dear diary, today I descended.")
+
+
+func test_a_death_never_replaces_a_json_file_that_only_says_version_one() -> void:
+	await _assert_a_death_leaves_the_file_whole('{"version": 1, "name": "not a record"}')
+
+
 func test_the_saved_depth_never_passes_the_offline_cap() -> void:
 	_arena.floor_loader.local_record = LocalRecord.open(_path)
 	_arena.run_state.deepest_floor = 15
@@ -224,6 +232,20 @@ func _kill_vess() -> void:
 	)
 	vess.take_damage(1.0e6, "player:x")
 	assert_float(vess.hp).is_less_equal(0.0)
+
+
+## `text` stands at the record path when the run dies: the game still ends, the
+## file is byte-identical, and no `.tmp` was left beside it.
+func _assert_a_death_leaves_the_file_whole(text: String) -> void:
+	var file := FileAccess.open(_path, FileAccess.WRITE)
+	assert_object(file).is_not_null()
+	file.store_string(text)
+	file.close()
+	_arena.floor_loader.local_record = LocalRecord.open(_path)
+	await _die_after_killing_vess()
+	assert_bool(_arena.run_state.is_active()).is_false()
+	assert_str(FileAccess.get_file_as_string(_path)).is_equal(text)
+	assert_array(DirAccess.get_files_at(_dir)).is_equal(PackedStringArray(["record.json"]))
 
 
 ## A later launch: a fresh arena and loader holding `record`, and each of

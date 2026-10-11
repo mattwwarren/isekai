@@ -102,6 +102,7 @@ func test_a_missing_file_reads_as_rotation_zero() -> void:
 	var record := LocalRecord.open(_path)
 	assert_int(record.rotation).is_equal(0)
 	assert_bool(record.is_armed()).is_true()
+	assert_bool(record.foreign).is_false()
 	assert_bool(FileAccess.file_exists(_path)).is_false()
 
 
@@ -139,6 +140,7 @@ func test_an_unreadable_file_reads_as_rotation_zero() -> void:
 		var record := LocalRecord.open(_path)
 		assert_int(record.rotation).override_failure_message(label).is_equal(0)
 		assert_int(record.previous["deepest"]).override_failure_message(label).is_equal(0)
+		assert_bool(record.foreign).override_failure_message(label).is_true()
 
 
 func test_a_write_with_no_parent_directory_fails_without_raising() -> void:
@@ -313,6 +315,7 @@ func test_fresh_clears_a_valid_record() -> void:
 	var record := LocalRecord.open(_path, true)
 
 	assert_int(record.rotation).is_equal(0)
+	assert_bool(record.foreign).is_false()
 	assert_bool(FileAccess.file_exists(_path)).is_false()
 	assert_bool(record.is_armed()).is_true()
 
@@ -339,6 +342,11 @@ func test_fresh_leaves_a_file_that_is_not_a_record_alone() -> void:
 		"no version": JSON.stringify({"rotation": 2, "record": {}}),
 		"wrong version": JSON.stringify({"version": 7, "rotation": 2, "record": {}}),
 		"oversize": JSON.stringify({"version": 1, "pad": "x".repeat(LocalRecord.MAX_RECORD_CHARS)}),
+		"bare version": JSON.stringify({"version": 1}),
+		"foreign json with version 1": JSON.stringify({"name": "x", "version": 1, "scripts": {}}),
+		"no rotation":
+		JSON.stringify({"version": 1, "record": {"deepest": 3, "floors": {}, "rites": []}}),
+		"no record": JSON.stringify({"version": 1, "rotation": 2}),
 	}
 	for label: String in cases:
 		var text: String = cases[label]
@@ -347,6 +355,7 @@ func test_fresh_leaves_a_file_that_is_not_a_record_alone() -> void:
 		var record := LocalRecord.open(_path, true)
 
 		assert_int(record.rotation).override_failure_message(label).is_equal(0)
+		assert_bool(record.foreign).override_failure_message(label).is_true()
 		assert_bool(FileAccess.file_exists(_path)).override_failure_message(label).is_true()
 		assert_str(FileAccess.get_file_as_string(_path)).override_failure_message(label).is_equal(
 			text
@@ -409,6 +418,324 @@ func test_killer_kind_mirrors_the_oracle_labels() -> void:
 	assert_str(LocalRecord.killer_kind("")).is_equal(LocalRecord.KILLER_ENEMY)
 
 
+func test_a_json_file_with_only_a_version_is_not_a_record() -> void:
+	_assert_rejected("bare version", JSON.stringify({"version": 1}))
+	_assert_rejected(
+		"foreign json with version 1",
+		JSON.stringify({"name": "not a record", "version": 1, "scripts": {}})
+	)
+
+
+func test_a_record_file_must_carry_rotation_and_record() -> void:
+	_assert_rejected("no rotation", _edited(["rotation"], null, true))
+	_assert_rejected("no record", _edited(["record"], null, true))
+
+
+func test_a_record_must_carry_deepest_floors_and_rites() -> void:
+	for key: String in ["deepest", "floors", "rites"]:
+		_assert_rejected("no " + key, _edited(["record", key], null, true))
+
+
+func test_a_file_with_an_unknown_key_is_not_a_record() -> void:
+	_assert_rejected("top-level extra", _edited(["title"], "not ours"))
+	_assert_rejected("record extra", _edited(["record", "note"], "not ours"))
+
+
+func test_what_a_death_writes_always_reads_as_a_record() -> void:
+	var nothing := LocalRecord.open(_path)
+	assert_bool(nothing.close_run(0, LocalRecord.REASON_DEATH)).is_true()
+
+	var reread := LocalRecord.open(_path)
+	assert_bool(reread.foreign).is_false()
+	assert_int(reread.rotation).is_equal(1)
+	var cleared := LocalRecord.open(_path, true)
+	assert_bool(cleared.foreign).is_false()
+	assert_bool(FileAccess.file_exists(_path)).is_false()
+
+	var run := LocalRecord.open(_path)
+	run.note_death(2, _VESS, "Vess", LocalRecord.KILLER_PLAYER)
+	run.note_kept(["Answering Step"])
+	assert_bool(run.close_run(3, LocalRecord.REASON_DEATH)).is_true()
+
+	var populated := LocalRecord.open(_path)
+	assert_bool(populated.foreign).is_false()
+	assert_int(populated.rotation).is_equal(1)
+	assert_int(populated.previous["deepest"]).is_equal(3)
+	assert_array(populated.previous["rites"]).is_equal(["Answering Step"])
+
+
+func test_a_bad_version_rejects_the_file() -> void:
+	var cases := {"text": "1", "other number": 2, "fraction": 1.5, "null": null, "array": []}
+	for label: String in cases:
+		_assert_rejected("version " + label, _edited(["version"], cases[label]))
+
+
+func test_a_bad_rotation_rejects_the_whole_file() -> void:
+	var cases := {
+		"negative": -1, "text": "4", "fraction": 1.5, "null": null, "bool": true, "array": []
+	}
+	for label: String in cases:
+		_assert_rejected("rotation " + label, _edited(["rotation"], cases[label]))
+
+
+func test_a_non_integer_deepest_rejects_the_whole_file() -> void:
+	var cases := {"text": "x", "fraction": 1.5, "null": null, "array": []}
+	for label: String in cases:
+		_assert_rejected("deepest " + label, _edited(["record", "deepest"], cases[label]))
+
+
+func test_an_out_of_range_deepest_clamps_and_keeps_the_file() -> void:
+	var cases := {"negative": [-3, 0], "past the cap": [99, 10], "at the cap": [10, 10]}
+	for label: String in cases:
+		var row: Array = cases[label]
+		var text := _edited(["record", "deepest"], row[0])
+		var record := _assert_kept("deepest " + label, text)
+		assert_int(record.previous["deepest"]).override_failure_message(label).is_equal(row[1])
+
+
+func test_a_bad_floors_container_rejects_the_whole_file() -> void:
+	var cases := {"array": [], "text": "x", "null": null}
+	for label: String in cases:
+		_assert_rejected("floors " + label, _edited(["record", "floors"], cases[label]))
+
+
+func test_a_bad_rites_container_rejects_the_whole_file() -> void:
+	var cases := {"object": {}, "text": "x", "null": null}
+	for label: String in cases:
+		_assert_rejected("rites " + label, _edited(["record", "rites"], cases[label]))
+
+
+func test_a_malformed_floor_entry_is_dropped_and_the_file_kept() -> void:
+	var good_floor: Dictionary = _good_file()["record"]["floors"]["2"]
+	var floors := {
+		"abc": good_floor,
+		"1.5": good_floor,
+		"-1": good_floor,
+		"3": "not an object",
+		"4": {"killed": []},
+		"2": good_floor,
+	}
+
+	var record := _assert_kept("floors", _edited(["record", "floors"], floors))
+
+	assert_array((record.previous["floors"] as Dictionary).keys()).is_equal(["2"])
+	assert_array((record.previous["floors"]["2"]["killed"] as Dictionary).keys()).is_equal([_VESS])
+
+
+func test_a_floor_key_past_the_cap_is_kept_as_written() -> void:
+	var good_floor: Dictionary = _good_file()["record"]["floors"]["2"]
+
+	var record := _assert_kept("floors", _edited(["record", "floors"], {"99": good_floor}))
+
+	assert_array((record.previous["floors"] as Dictionary).keys()).is_equal(["99"])
+	var killed: Dictionary = record.previous["floors"]["99"]["killed"]
+	assert_dict(killed[_VESS]).is_equal({"name": "Vess", "killers": ["player"]})
+
+
+func test_a_malformed_death_entry_is_dropped_and_the_file_kept() -> void:
+	var killed := {
+		"persona:bad:1": "not an object",
+		"persona:bad:2": {"killers": ["player"]},
+		"persona:bad:3": {"name": 7, "killers": ["player"]},
+		"persona:bad:4": {"name": "Four", "killers": "player"},
+		"persona:bad:5": {"name": "Five", "killers": ["dragon", 3]},
+		"persona:bad:6": {"name": "  \t\n ", "killers": ["player"]},
+		"persona:bad:7": {"name": "Seven"},
+		"": {"name": "Ghost", "killers": ["player"]},
+		_VESS: {"name": "Vess", "killers": ["player"]},
+	}
+
+	var record := _assert_kept("killed", _edited(["record", "floors"], {"2": {"killed": killed}}))
+
+	var kept: Dictionary = record.previous["floors"]["2"]["killed"]
+	assert_array(kept.keys()).is_equal([_VESS])
+
+
+func test_a_long_or_untidy_name_and_id_clamp_on_read() -> void:
+	var long_id := "persona:" + "i".repeat(112)
+	var killed := {
+		long_id: {"name": "N".repeat(60), "killers": ["enemy"]},
+		"persona:tidy": {"name": "  Al \t b\n", "killers": ["enemy"]},
+	}
+
+	var record := _assert_kept("killed", _edited(["record", "floors"], {"2": {"killed": killed}}))
+
+	var kept: Dictionary = record.previous["floors"]["2"]["killed"]
+	assert_int(kept.size()).is_equal(2)
+	var clipped_id := long_id.substr(0, LocalRecord.ID_MAX_LEN)
+	assert_bool(kept.has(clipped_id)).is_true()
+	assert_int(String(kept[clipped_id]["name"]).length()).is_equal(LocalRecord.NAME_MAX_LEN)
+	assert_str(kept["persona:tidy"]["name"]).is_equal("Al b")
+
+
+func test_killers_are_filtered_sorted_and_unique_on_read() -> void:
+	var killed := {_VESS: {"name": "Vess", "killers": ["player", "dragon", 3, "enemy", "player"]}}
+
+	var record := _assert_kept("killed", _edited(["record", "floors"], {"2": {"killed": killed}}))
+
+	var entry: Dictionary = record.previous["floors"]["2"]["killed"][_VESS]
+	assert_array(entry["killers"]).is_equal(["enemy", "player"])
+
+
+func test_a_bad_rite_entry_is_dropped_and_the_rest_clamp_on_read() -> void:
+	var rites := [3, "", "   ", null, "Zed", "Zed", "R".repeat(60)]
+
+	var record := _assert_kept("rites", _edited(["record", "rites"], rites))
+
+	assert_array(record.previous["rites"]).is_equal(["R".repeat(LocalRecord.NAME_MAX_LEN), "Zed"])
+
+
+func test_an_over_cap_file_is_trimmed_on_read() -> void:
+	var killed := {}
+	for index in 40:
+		killed["persona:p:%02d" % (39 - index)] = {"name": "Name", "killers": ["enemy"]}
+	var rites: Array = []
+	for index in 100:
+		rites.append("Rite %03d" % (99 - index))
+	var data := _good_file()
+	data["record"]["floors"] = {"1": {"killed": killed}}
+	data["record"]["rites"] = rites
+
+	var record := _assert_kept("over cap", JSON.stringify(data))
+
+	var kept: Dictionary = record.previous["floors"]["1"]["killed"]
+	assert_int(kept.size()).is_equal(LocalRecord.MAX_KILLED_PER_FLOOR)
+	var ids := kept.keys()
+	ids.sort()
+	assert_str(ids[0]).is_equal("persona:p:00")
+	assert_str(ids[-1]).is_equal("persona:p:31")
+	var kept_rites: Array = record.previous["rites"]
+	assert_int(kept_rites.size()).is_equal(LocalRecord.MAX_RITES)
+	assert_str(kept_rites[0]).is_equal("Rite 000")
+	assert_str(kept_rites[-1]).is_equal("Rite 063")
+
+
+func test_a_death_never_replaces_a_foreign_file() -> void:
+	var cases := {
+		"prose": "Dear diary, today I descended.",
+		"array": "[1, 2, 3]",
+		"wrong version": JSON.stringify({"version": 7, "rotation": 2, "record": {}}),
+		"bare version": JSON.stringify({"version": 1}),
+		"foreign json with version 1": JSON.stringify({"name": "x", "version": 1, "scripts": {}}),
+		"oversize": JSON.stringify({"version": 1, "pad": "x".repeat(LocalRecord.MAX_RECORD_CHARS)}),
+	}
+	for label: String in cases:
+		var text: String = cases[label]
+		_write_text(_path, text)
+		var record := LocalRecord.open(_path)
+		assert_bool(record.foreign).override_failure_message(label).is_true()
+		record.note_death(2, _VESS, "Vess", LocalRecord.KILLER_PLAYER)
+
+		var wrote := record.close_run(3, LocalRecord.REASON_DEATH)
+
+		assert_bool(wrote).override_failure_message(label).is_false()
+		_assert_untouched(label, _path, text)
+		var left_tmp := FileAccess.file_exists(_path + ".tmp")
+		assert_bool(left_tmp).override_failure_message(label).is_false()
+
+
+func test_fresh_then_a_death_leaves_a_foreign_file_whole() -> void:
+	var text := "Dear diary, today I descended."
+	_write_text(_path, text)
+	var record := LocalRecord.open(_path, true)
+	assert_bool(record.foreign).is_true()
+	record.note_death(2, _VESS, "Vess", LocalRecord.KILLER_PLAYER)
+
+	assert_bool(record.close_run(3, LocalRecord.REASON_DEATH)).is_false()
+
+	_assert_untouched("prose", _path, text)
+	assert_bool(FileAccess.file_exists(_path + ".tmp")).is_false()
+
+
+func test_save_never_replaces_a_foreign_file() -> void:
+	var text := "Dear diary, today I descended."
+	_write_text(_path, text)
+	var record := LocalRecord.open(_path)
+	assert_bool(record.foreign).is_true()
+
+	assert_bool(record.save()).is_false()
+
+	_assert_untouched("prose", _path, text)
+	assert_bool(FileAccess.file_exists(_path + ".tmp")).is_false()
+
+
+func test_a_valid_record_is_not_foreign_and_a_death_replaces_it() -> void:
+	assert_bool(_seed_record(_path, 3).save()).is_true()
+	var record := LocalRecord.open(_path)
+	assert_bool(record.foreign).is_false()
+	assert_int(record.rotation).is_equal(1)
+	record.note_death(4, _ORENI, "Oreni", LocalRecord.KILLER_ENEMY)
+
+	assert_bool(record.close_run(5, LocalRecord.REASON_DEATH)).is_true()
+
+	var reread := LocalRecord.open(_path)
+	assert_int(reread.rotation).is_equal(2)
+	assert_int(reread.previous["deepest"]).is_equal(5)
+
+
+func test_fresh_removing_a_valid_record_leaves_the_path_writable() -> void:
+	assert_bool(_seed_record(_path, 3).save()).is_true()
+	var record := LocalRecord.open(_path, true)
+	assert_bool(record.foreign).is_false()
+	assert_bool(FileAccess.file_exists(_path)).is_false()
+	record.note_death(2, _VESS, "Vess", LocalRecord.KILLER_PLAYER)
+
+	assert_bool(record.close_run(3, LocalRecord.REASON_DEATH)).is_true()
+
+	assert_int(LocalRecord.open(_path).rotation).is_equal(1)
+
+
+func test_a_close_that_writes_nothing_leaves_a_foreign_file_whole() -> void:
+	var text := "Dear diary, today I descended."
+	_write_text(_path, text)
+	var record := LocalRecord.open(_path)
+	record.note_death(2, _VESS, "Vess", LocalRecord.KILLER_PLAYER)
+
+	assert_bool(record.close_run(2, LocalRecord.REASON_RETURNED)).is_false()
+	assert_bool(record.close_run(2, "abandoned")).is_false()
+
+	_assert_untouched("prose", _path, text)
+	assert_bool(FileAccess.file_exists(_path + ".tmp")).is_false()
+
+
+func test_a_foreign_temp_file_is_never_replaced() -> void:
+	var temporary := _path + ".tmp"
+	var prose := "Dear diary, today I descended."
+	_write_text(temporary, prose)
+	var record := LocalRecord.open(_path)
+	assert_bool(record.foreign).is_false()
+	record.note_death(2, _VESS, "Vess", LocalRecord.KILLER_PLAYER)
+
+	assert_bool(record.close_run(3, LocalRecord.REASON_DEATH)).is_false()
+
+	_assert_untouched("temp, path absent", temporary, prose)
+	assert_bool(FileAccess.file_exists(_path)).is_false()
+
+	var original := JSON.stringify(_good_file())
+	_write_text(_path, original)
+	var again := LocalRecord.open(_path)
+	assert_bool(again.foreign).is_false()
+	assert_int(again.rotation).is_equal(4)
+	again.note_death(2, _VESS, "Vess", LocalRecord.KILLER_PLAYER)
+
+	assert_bool(again.close_run(3, LocalRecord.REASON_DEATH)).is_false()
+
+	_assert_untouched("record beside a foreign temp", _path, original)
+	_assert_untouched("temp, record present", temporary, prose)
+
+
+func test_a_leftover_temp_that_is_a_record_is_replaced() -> void:
+	var temporary := _path + ".tmp"
+	_write_text(temporary, JSON.stringify(_good_file()))
+	var record := LocalRecord.open(_path)
+	record.note_death(2, _VESS, "Vess", LocalRecord.KILLER_PLAYER)
+
+	assert_bool(record.close_run(3, LocalRecord.REASON_DEATH)).is_true()
+
+	assert_int(LocalRecord.open(_path).rotation).is_equal(1)
+	assert_bool(FileAccess.file_exists(temporary)).is_false()
+
+
 func _seed_record(path: String, deepest: int) -> LocalRecord:
 	return (
 		LocalRecord
@@ -438,3 +765,65 @@ func _pair_less(a: Array, b: Array) -> bool:
 	if a[0] != b[0]:
 		return a[0] < b[0]
 	return a[1] < b[1]
+
+
+## A record file as `_write` would write it, rotation 4: the file every
+## per-field case below edits one field of.
+func _good_file() -> Dictionary:
+	return {
+		"version": 1,
+		"rotation": 4,
+		"record":
+		{
+			"deepest": 3,
+			"floors": {"2": {"killed": {_VESS: {"name": "Vess", "killers": ["player"]}}}},
+			"rites": ["Answering Step"],
+		},
+	}
+
+
+## `_good_file()`'s JSON with the value at `keys` (a path of dictionary keys)
+## set to `value`, or erased.
+func _edited(keys: Array, value: Variant = null, erase := false) -> String:
+	var data := _good_file()
+	var holder: Dictionary = data
+	for key: String in keys.slice(0, -1):
+		holder = holder[key]
+	var last: String = keys[-1]
+	if erase:
+		holder.erase(last)
+	else:
+		holder[last] = value
+	return JSON.stringify(data)
+
+
+## `text` at `_path` is not a record: it reads as rotation zero with nothing
+## remembered, is foreign, and is left as it was.
+func _assert_rejected(label: String, text: String) -> void:
+	_write_text(_path, text)
+	var record := LocalRecord.open(_path)
+	assert_int(record.rotation).override_failure_message(label).is_equal(0)
+	assert_int(record.previous["deepest"]).override_failure_message(label).is_equal(0)
+	assert_dict(record.previous["floors"]).override_failure_message(label).is_empty()
+	assert_array(record.previous["rites"]).override_failure_message(label).is_empty()
+	assert_bool(record.foreign).override_failure_message(label).is_true()
+	_assert_untouched(label, _path, text)
+
+
+## `text` at `_path` is a record: its rotation (4, `_good_file()`'s) is adopted
+## and it is not foreign. The record, for the case's own assertions.
+func _assert_kept(label: String, text: String) -> LocalRecord:
+	_write_text(_path, text)
+	var record := LocalRecord.open(_path)
+	assert_int(record.rotation).override_failure_message(label).is_equal(4)
+	assert_bool(record.foreign).override_failure_message(label).is_false()
+	return record
+
+
+## The file at `file_path` exists and holds exactly `text`. Every case text is
+## ASCII, so a string compare is a byte compare.
+func _assert_untouched(label: String, file_path: String, text: String) -> void:
+	assert_bool(FileAccess.file_exists(file_path)).override_failure_message(label).is_true()
+	assert_str(FileAccess.get_file_as_string(file_path)).override_failure_message(label).is_equal(
+		text
+	)
