@@ -8,7 +8,9 @@ one pins the persona prompt's two messages, split with ``prompt_messages``, to
 is also the dated record the Lore 0002 entry cites, so it is readable as text
 rather than as one JSON line. The package's autouse ``pinned_world_flavor``
 still applies, but every input here passes its own ``world_flavor``, so nothing
-read from settings reaches the snapshot.
+read from settings reaches the snapshot. ``persona_prompt_stair_snapshot.txt``
+pins the same prompt with a floor's slice of the previous run (RFC 0010 A3,
+#531); both are read by the shared ``read_prompt_snapshot``.
 
 Whole-string equality pins the text this ticket wrote. It is not a lore
 compliance check: Lore 0002 says no test asserts a prompt obeys the lore page,
@@ -25,10 +27,12 @@ from typing import Any
 import pytest
 
 from isekai_oracle.invention.client import PERSONA_MODEL_OPTIONS, prompt_key
-from isekai_oracle.invention.messages import prompt_messages
-from isekai_oracle.invention.prompt import NPC_VOICE, PersonaPromptInput, build_persona_prompt
+from isekai_oracle.invention.prompt import NPC_VOICE, STAIR_RECORD_HEADING, PersonaPromptInput, build_persona_prompt
+from isekai_oracle.tests.helpers.invention import FORMAT_SENTENCE_START, prompt_system_and_user, read_prompt_snapshot
 
-SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "floor_gen" / "persona_prompt_snapshot.txt"
+FLOOR_GEN_FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "floor_gen"
+SNAPSHOT_PATH = FLOOR_GEN_FIXTURES / "persona_prompt_snapshot.txt"
+STAIR_SNAPSHOT_PATH = FLOOR_GEN_FIXTURES / "persona_prompt_stair_snapshot.txt"
 
 SNAPSHOT_FLAVOR = "The descent is a stack of stone floors. Light comes from lamps someone else lit."
 
@@ -40,25 +44,28 @@ SNAPSHOT_INPUT = PersonaPromptInput(
     world_flavor=SNAPSHOT_FLAVOR,
 )
 
-SYSTEM_MARKER = "=== system ===\n"
-USER_MARKER = "\n=== user ===\n"
+STAIR_BODY = """floor 3 (the deepest yet)
+
+verbs
+persuade: 1
+strike: 2
+
+killed
+Mara (by Old Tam)"""
+"""A floor's slice as ``run_summary.floor_section`` renders it; ``test_floor_section.py`` pins the same text."""
+
+STAIR_INPUT = dataclasses.replace(SNAPSHOT_INPUT, stair_record=STAIR_BODY)
+
 SPEAKER_HEADING = "## Who is speaking\n"
-FORMAT_SENTENCE_START = 'Return exactly one JSON object with one key, "text"'
+STAIR_SECTION_HEADING = f"## {STAIR_RECORD_HEADING}"
 
 
-def _snapshot() -> tuple[str, str]:
-    """The snapshot's system and user blocks, with ``# `` header lines dropped and the trailing newline stripped."""
-    lines = SNAPSHOT_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
-    body = "".join(line for line in lines if not line.startswith("# "))
-    assert body.startswith(SYSTEM_MARKER)
-    system, user = body.removeprefix(SYSTEM_MARKER).split(USER_MARKER, 1)
-    return system, user.removesuffix("\n")
+def _snapshot(path: Path = SNAPSHOT_PATH) -> tuple[str, str]:
+    return read_prompt_snapshot(path)
 
 
 def _messages(prompt_input: PersonaPromptInput = SNAPSHOT_INPUT) -> tuple[str, str]:
-    messages = prompt_messages(build_persona_prompt(prompt_input))
-    assert [message["role"] for message in messages] == ["system", "user"]
-    return messages[0]["content"], messages[1]["content"]
+    return prompt_system_and_user(build_persona_prompt(prompt_input))
 
 
 def _speaker(user: str) -> dict[str, Any]:
@@ -102,17 +109,60 @@ class TestItsShape:
         assert SNAPSHOT_FLAVOR not in user
 
     def test_the_system_message_opens_on_the_npc_voice_and_keeps_its_order(self) -> None:
-        """NPC voice, then the world, then the format sentence: A3 inserts a section after the world."""
+        """NPC voice, then the world, then the format sentence; with no record, nothing between them."""
         system, _ = _messages()
 
         assert system.startswith(NPC_VOICE)
         assert system.index(NPC_VOICE) < system.index("## The world") < system.index(FORMAT_SENTENCE_START)
+        assert STAIR_RECORD_HEADING not in system
 
-    @pytest.mark.parametrize("absent", ["rumor", "record", "died", "dead", '"floor"'])
-    def test_the_user_message_carries_no_rumor_record_floor_number_or_death(self, absent: str) -> None:
-        _, user = _messages()
+    @pytest.mark.parametrize("prompt_input", [SNAPSHOT_INPUT, STAIR_INPUT], ids=["no-record", "record"])
+    @pytest.mark.parametrize("absent", ["rumor", "record", "died", "dead", '"floor"', "stair"])
+    def test_the_user_message_carries_no_rumor_record_floor_number_or_death(
+        self, prompt_input: PersonaPromptInput, absent: str
+    ) -> None:
+        """The record travels in the system message after the world, never in the user message (RFC 0010 A3)."""
+        _, user = _messages(prompt_input)
 
         assert absent not in user.lower()
+        assert user == _messages(SNAPSHOT_INPUT)[1]
+
+
+class TestTheStairRecord:
+    """RFC 0010 A3: from rotation one, the floor's slice of the previous run is one more system section."""
+
+    def test_the_system_message_matches_the_stair_snapshot_whole(self) -> None:
+        system, _ = _messages(STAIR_INPUT)
+
+        assert system == _snapshot(STAIR_SNAPSHOT_PATH)[0]
+
+    def test_the_user_message_matches_the_stair_snapshot_whole(self) -> None:
+        _, user = _messages(STAIR_INPUT)
+
+        assert user == _snapshot(STAIR_SNAPSHOT_PATH)[1]
+
+    def test_the_user_message_is_byte_identical_to_the_prompt_without_a_record(self) -> None:
+        """R4: no instruction line and no user-message line is added; only the section is."""
+        assert _messages(STAIR_INPUT)[1] == _messages(SNAPSHOT_INPUT)[1]
+
+    def test_the_section_is_said_once_after_the_world_and_before_the_format_sentence(self) -> None:
+        system, user = _messages(STAIR_INPUT)
+
+        assert system.count(STAIR_SECTION_HEADING) == 1
+        assert STAIR_SECTION_HEADING not in user
+        assert (
+            system.index("## The world")
+            < system.index(f"{STAIR_SECTION_HEADING}\n{STAIR_BODY}")
+            < system.index(FORMAT_SENTENCE_START)
+        )
+
+    def test_no_record_builds_the_s3_snapshot_byte_for_byte(self) -> None:
+        assert build_persona_prompt(dataclasses.replace(STAIR_INPUT, stair_record=None)) == build_persona_prompt(
+            SNAPSHOT_INPUT
+        )
+
+    def test_the_record_changes_the_prompt_hash(self) -> None:
+        assert prompt_key(build_persona_prompt(STAIR_INPUT)) != prompt_key(build_persona_prompt(SNAPSHOT_INPUT))
 
 
 @pytest.mark.parametrize(
