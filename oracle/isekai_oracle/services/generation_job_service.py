@@ -47,7 +47,7 @@ from isekai_oracle.floors import turn
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import PERSONA_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
-from isekai_oracle.invention.parse import parse_name_reply, parse_text_reply
+from isekai_oracle.invention.parse import parse_line_reply, parse_text_reply
 from isekai_oracle.invention.prompt import (
     FloorNamePromptInput,
     PersonaPromptInput,
@@ -372,7 +372,7 @@ class _NameReply:
 async def _apply_name(session: AsyncSession, key: _JobKey, reply: _NameReply) -> _Outcome:
     """Validate the name as the floor's ``name`` (at most 40 characters, never cut), write it, and end the job."""
     try:
-        name = parse_name_reply(reply.raw)
+        name = parse_line_reply(reply.raw)
         Floor.model_validate(reply.document.model_dump() | {"name": name})
     except (ValueError, ValidationError) as exc:
         reason = backfill_service._reason(exc)
