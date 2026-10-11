@@ -27,10 +27,9 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 ## B3 wires real floors; every B1 Event reports the ground floor.
 @export var floor_index := 0
 
-## Turn-consuming decisions resolved on this arena, ever (D-DOWNED). Never reset,
-## unlike `TurnBasedCombat.turn_index`, which counts one battle's turns.
-## `GameOverFlow.handle_downed` still stamps a downed player's `downed_at_turn`
-## from it, though nothing reads that stamp any more (#557 removes both).
+## Turn-consuming decisions resolved on this arena, ever. Never reset, unlike
+## `TurnBasedCombat.turn_index`, which counts one battle's turns. Nothing in
+## production reads it; `test_downed_state.gd` pins which decisions advance it.
 var turn_index := 0
 
 var _floor_cleared := false

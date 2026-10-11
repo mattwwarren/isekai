@@ -180,7 +180,6 @@ func test_a_living_player_can_spend_a_turn_answering_a_downed_allys_call_out() -
 	assert_bool(a.is_downed).is_false()
 	assert_bool(a.awaiting_call_out).is_false()
 	assert_str(a.downed_by).is_empty()
-	assert_int(a.downed_at_turn).is_equal(-1)
 	assert_float(a.hp).is_equal_approx(
 		minf(a.downed_panel_params.call_out_stand_hp, a.hp_max), 0.001
 	)
