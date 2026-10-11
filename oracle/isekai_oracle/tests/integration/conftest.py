@@ -691,7 +691,8 @@ async def touched_record(
     """Turn ``world``'s wheel by a death whose record touched ``floors``, and return the new rotation.
 
     Every floor in ``floors`` gets one ``persuade``; with ``killed``, the first
-    also records a persona of that name killed by ``TOUCHED_KILLER``. The run
+    also records a persona of that name killed by ``TOUCHED_KILLER``. With no
+    floors the record is empty: a death that says nothing. The run
     is seeded closed by ``death`` and the wheel is turned in its name, which
     writes the same ``world_rotation`` audit row ``turn.previous_run`` reads.
 
@@ -712,7 +713,7 @@ async def touched_record(
         [KILLER],
         world=world,
         record=fold_facts(facts),
-        deepest_floor=max(floors),
+        deepest_floor=max(floors, default=0),
         reason=RunReason.DEATH,
         ended_at=datetime.now(UTC),
     )
