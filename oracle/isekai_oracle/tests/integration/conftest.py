@@ -38,7 +38,7 @@ from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload, R
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
 from isekai_oracle.domain.credit import use_count_from_proficiency
-from isekai_oracle.domain.run_record import RunRecord
+from isekai_oracle.domain.run_record import Fact, PersonaKilled, RunRecord, VerbUsed
 from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import (
     GenerationOptions,
@@ -58,7 +58,7 @@ from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
-from isekai_oracle.models.run import Run
+from isekai_oracle.models.run import Run, RunReason
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.user import User
 from isekai_oracle.models.verb_proficiency import VerbProficiency
@@ -79,6 +79,7 @@ from isekai_oracle.tests.helpers.invention import (
     valid_response,
     verdict,
 )
+from isekai_oracle.tests.helpers.run_records import fold_facts
 
 DEFAULT_TEST_ORG_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -678,6 +679,46 @@ async def die(
     """
     await seed_run(session, run, [KILLER], **({} if record is None else {"record": record}))
     await run_service.close_run(session, settings.world_id, run_ended_payload(run, deepest_floor=deepest_floor))
+
+
+TOUCHED_KILLER = "Old Tam"
+"""Who killed the persona ``touched_record`` records, a persona's name rather than a label."""
+
+
+async def touched_record(
+    session: AsyncSession, *floors: int, world: str | None = None, killed: str | None = None
+) -> int:
+    """Turn ``world``'s wheel by a death whose record touched ``floors``, and return the new rotation.
+
+    Every floor in ``floors`` gets one ``persuade``; with ``killed``, the first
+    also records a persona of that name killed by ``TOUCHED_KILLER``. The run
+    is seeded closed by ``death`` and the wheel is turned in its name, which
+    writes the same ``world_rotation`` audit row ``turn.previous_run`` reads.
+
+    Unlike ``die``, it builds no floor: ``close_run`` would pre-build the new
+    rotation's floor 0 through ``_open_floor_zero`` and hide a floor-0 name
+    enqueue, so the caller generates whatever floor it means to look at.
+    """
+    world = world or settings.world_id
+    facts: list[Fact] = [VerbUsed(floor=floor, verb=Verb.PERSUADE, break_state=None) for floor in floors]
+    if killed is not None:
+        facts.append(
+            PersonaKilled(floor=floors[0], persona_id=f"persona:{floors[0]}:0", name=killed, killer=TOUCHED_KILLER)
+        )
+    run_id = f"run:touched:{uuid4().hex[:8]}"
+    await seed_run(
+        session,
+        run_id,
+        [KILLER],
+        world=world,
+        record=fold_facts(facts),
+        deepest_floor=max(floors),
+        reason=RunReason.DEATH,
+        ended_at=datetime.now(UTC),
+    )
+    outcome = await turn.turn_world(session, world, source=turn.SOURCE_RUN_ENDED, run=run_id)
+    await session.commit()
+    return outcome.rotation
 
 
 async def world_record_row(session_maker: async_sessionmaker[AsyncSession], world: str) -> WorldRecord | None:
