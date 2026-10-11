@@ -42,8 +42,9 @@ rotation 0).
   route, the read the player is blocked on: it ends the caller's transaction,
   polls the flag in short-lived sessions of its own for at most
   ``TURN_WAIT_BOUND_S``, and on timeout serves the previous rotation and logs
-  ``floor_read_turn_timeout``. Dormant in A1 (no A1 writer leaves the flag
-  visible); live once A4 does.
+  ``floor_read_turn_timeout``. Dormant: no writer leaves the flag visible
+  (A4 enqueues its account job inside the turn's transaction), so only a flag
+  written from outside it is ever waited on.
 
 **The previous run's record.** ``previous_run(session, world, rotation)`` reads
 back the run that turned the wheel to ``rotation`` (RFC 0010 D-MEMORY
