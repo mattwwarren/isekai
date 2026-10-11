@@ -222,6 +222,37 @@ class TestAPersonaCallNamesItsGenerationJob:
         assert ModelCallKind.PERSONA.value == "persona"
 
 
+class TestAFloorNameCallNamesItsGenerationJob:
+    """RFC 0010 A3 (#531): a floor's name is the second kind on the shared ``generation_job`` table."""
+
+    def test_the_floor_name_kind_hangs_off_the_generation_job_column(self) -> None:
+        assert model_calls._KIND_COLUMNS[ModelCallKind.FLOOR_NAME] == "generation_job_id"
+        assert ModelCallKind.FLOOR_NAME.value == "floor_name"
+
+    def test_a_floor_name_call_names_its_generation_job(self) -> None:
+        provenance = CallProvenance(
+            kind=ModelCallKind.FLOOR_NAME,
+            generation_job_id=uuid4(),
+            client_kind=ModelCallClientKind.STUB,
+            motif_id=None,
+            event_ids=("floor:3",),
+            prompt_hash=PROMPT_HASH,
+        )
+
+        assert provenance.job_ref == ("generation_job_id", provenance.generation_job_id)
+
+    def test_a_floor_name_call_naming_a_backfill_job_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="must name its provenance parent as generation_job_id"):
+            CallProvenance(
+                kind=ModelCallKind.FLOOR_NAME,
+                backfill_job_id=uuid4(),
+                client_kind=ModelCallClientKind.STUB,
+                motif_id=None,
+                event_ids=(),
+                prompt_hash=PROMPT_HASH,
+            )
+
+
 class TestRetryPolicyIsDocumented:
     def test_the_malformed_round_is_one_extra_pass(self) -> None:
         assert model_calls.MALFORMED_RETRY_ROUNDS == 1

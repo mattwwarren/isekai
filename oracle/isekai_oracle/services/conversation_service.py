@@ -20,6 +20,7 @@ from isekai_oracle.contract.floor import Floor
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import personas
 from isekai_oracle.floors import service as floor_service
+from isekai_oracle.floors import turn as floor_turn
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import (
     NON_THINKING_MODEL_OPTIONS,
@@ -31,6 +32,7 @@ from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelCl
 from isekai_oracle.invention.prompt import ConversationPromptInput, build_conversation_prompt
 from isekai_oracle.models.conversation_turn import ConversationTurn, ConversationTurnStatus
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
+from isekai_oracle.motifs import run_summary
 
 MAX_MESSAGE_LENGTH = 500
 MAX_RESPONSE_LENGTH = 800
@@ -106,6 +108,9 @@ async def converse(
 
     history = await _read_history(session, request.world, request.actor, request.persona_id)
     rumor_texts = _rumor_texts(document, persona.rumors)
+    # From rotation one the persona speaks knowing what happened on this floor
+    # last time (RFC 0010 A3); rotation zero reads no record.
+    previous = await floor_turn.previous_run(session, request.world, document.rotation or 0)
     prompt = build_conversation_prompt(
         ConversationPromptInput(
             world_flavor=settings.world_flavor,
@@ -117,6 +122,7 @@ async def converse(
             rumors=rumor_texts,
             history=history,
             player_message=clean_message,
+            stair_record=run_summary.floor_section(previous, request.floor),
         )
     )
     prompt_hash = invention_service.compute_prompt_hash(prompt)

@@ -222,6 +222,14 @@ class PreviousRun:
         """Whether the record holds a floor entered, a Rite or a bravest. The ``deepest_floor`` column is no fact."""
         return bool(self.record["floors"] or self.record["rites"] or self.record["bravest"])
 
+    def touched(self, floor: int) -> bool:
+        """Whether a fact touched ``floor``: the record has an entry for it (RFC 0010 A3).
+
+        A verb, a kill and a bravest each make the entry; a Rite makes none. A
+        floor the run never reached has nothing to say, and gets no name.
+        """
+        return str(floor) in self.record["floors"]
+
     @property
     def deepest(self) -> int:
         """The deeper of the column and the deepest floor the record entered (``run_summary``'s rule)."""

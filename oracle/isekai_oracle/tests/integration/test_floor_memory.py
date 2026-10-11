@@ -34,7 +34,9 @@ from isekai_oracle.floors.service import (
     seed_for_world,
 )
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.services import run_service
+from isekai_oracle.tests.helpers.invention import floor_name_jobs, generation_jobs_for
 from isekai_oracle.tests.helpers.run_records import fold_facts
 from isekai_oracle.tests.integration.conftest import (
     KILLER,
@@ -49,6 +51,8 @@ RITE = "Answering Step"
 DEPTH_RUMOR = "The last descender got as far as floor 4"
 RITE_RUMOR = f"The ones below named the last descender {RITE}"
 DEATH_FLOOR = 4
+UNTOUCHED_FLOOR = 7
+"""Deeper than ``_wipe`` ever went, so its record has no entry for it."""
 OTHER_WORLD = "another-world"
 ACTOR_ID = re.compile(r"(player|npc|enemy|persona):")
 
@@ -167,6 +171,41 @@ class TestTheRecordReachesTheFloors:
 
         assert text in _player_texts(document)
         assert text in _player_texts(await _stored(session, DEATH_FLOOR, 1))
+
+
+class TestTheRecordNamesTheFloors:
+    """RFC 0010 A3, through the real close: a floor the wipe touched is queued for a name, from floor 0 on."""
+
+    async def test_with_the_gate_on_the_closes_floor_zero_is_queued_for_a_name(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+
+        await die(session, record=_wipe(), deepest_floor=4)
+
+        floor_zero = await _stored(session, 0, 1)
+        [job] = floor_name_jobs(await generation_jobs_for(session, settings.world_id))
+        assert (job.subject, job.floor, job.rotation, job.status) == (floor_zero.id, 0, 1, JobStatus.QUEUED)
+
+    async def test_a_floor_the_wipe_never_touched_is_not_queued_for_a_name(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+        await die(session, record=_wipe(), deepest_floor=4)
+
+        await generate_floor(
+            session, settings.world_id, UNTOUCHED_FLOOR, seed_for_world(settings.world_id), GenerationOptions()
+        )
+
+        jobs = await generation_jobs_for(session, settings.world_id)
+        assert [job.floor for job in floor_name_jobs(jobs)] == [0]
+        assert any(job.floor == UNTOUCHED_FLOOR for job in jobs), "the gate was on, so its persona jobs were queued"
+
+    async def test_with_the_gate_left_at_recorded_no_name_is_queued(self, session: AsyncSession) -> None:
+        await die(session, record=_wipe(), deepest_floor=4)
+
+        assert await _stored(session, 0, 1) is not None
+        assert await generation_jobs_for(session, settings.world_id) == []
 
 
 class TestEveryWorldReadsItsRecord:

@@ -19,13 +19,15 @@ record is non-empty, for every world; rotation zero never reads the record
 (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)).
 
 A stored document is immutable except where a writer below says otherwise:
-``apply_backfill`` moves ``personas`` and ``spawns`` after a death, and
+``apply_backfill`` moves ``personas`` and ``spawns`` after a death,
 ``apply_persona_text`` (RFC 0010 S3) rewrites one persona's ``text`` and sets
-its ``source`` to ``model`` after the floor is first served. Generation itself
-stays sync and pure and stores the recorded text; when the gate is on, the
-winning insert enqueues one ``generation_job`` per persona in its own
-transaction, and a scheduler registered by ``main.lifespan`` starts them after
-the commit. This module imports no service, so it owns no model call.
+its ``source`` to ``model`` after the floor is first served, and a third
+writer, ``apply_floor_name`` (RFC 0010 A3), sets the document's ``name`` once.
+Generation itself stays sync and pure and stores the recorded text; when the
+gate is on, the winning insert enqueues one ``generation_job`` per persona, and
+from rotation one a floor-name job for a floor the previous run touched, in its
+own transaction, and a scheduler registered by ``main.lifespan`` starts them
+after the commit. This module imports no service, so it owns no model call.
 """
 
 from __future__ import annotations
@@ -41,13 +43,14 @@ from functools import cache
 from typing import Any
 from uuid import UUID, uuid4
 
+from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
-from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona
+from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona, PersonaName
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import curves, layout, turn
@@ -73,6 +76,9 @@ LEGACY_RESPAWN_AFTER_S = "respawn_after_s"
 FLOOR_MIGRATION_RESOURCE = "floor_record_migration"
 PERSONA_TEXT_RESOURCE = "floor_persona_text"
 PERSONA_TEXT_SOURCE_MODEL = "model"
+FLOOR_NAME_RESOURCE = "floor_name"
+
+_FLOOR_NAME_ADAPTER: TypeAdapter[str] = TypeAdapter(PersonaName)
 
 
 class FloorMigrationRequiredError(RuntimeError):
@@ -138,6 +144,14 @@ class PersonaTextOutcome(enum.StrEnum):
     NOT_APPLICABLE = "not_applicable"
 
 
+class FloorNameOutcome(enum.StrEnum):
+    """What ``apply_floor_name`` did, so a job can tell "already named" from "no floor to name"."""
+
+    APPLIED = "applied"
+    ALREADY_NAMED = "already_named"
+    NOT_APPLICABLE = "not_applicable"
+
+
 def seed_for_rotation(world_seed: int, rotation: int) -> int:
     """A rotation's seed: the world seed turned by keyed RNG of ``(world seed, rotation)``.
 
@@ -200,7 +214,10 @@ async def generate_floor(
     won, one ``generation_job`` per persona is inserted in the same
     transaction, behind a savepoint so a failed job insert can be retried after
     the winning recorded floor commits; the registered scheduler starts them after the commit.
-    A losing insert enqueues nothing, so two racing triggers ask once.
+    A losing insert enqueues nothing, so two racing triggers ask once. Beside
+    them, under the same gate, a floor the previous run touched gets one
+    floor-name job (RFC 0010 A3) behind a savepoint of its own; it is never
+    retried, so a failed name enqueue leaves the floor unnamed.
     """
     chosen = options or _DEFAULT_OPTIONS
     served = chosen.rotation if chosen.rotation is not None else await turn.current_rotation(session, world)
@@ -232,18 +249,21 @@ async def generate_floor(
         .returning(col(FloorRecord.id))
     )
     won = inserted.scalar_one_or_none() is not None
-    job_ids: list[UUID] | None = []
+    key = _FloorKey(world, floor, served)
+    job_ids: list[UUID] = []
     # A multi-row insert needs at least one row; a floor with no persona has no line to ask for.
     if won and document.personas and _persona_jobs_on(chosen):
-        job_ids = await _enqueue_in_savepoint(session, _FloorKey(world, floor, served), document.personas)
-        if job_ids is None:
-            # The savepoint has already rolled back the failed job insert. Keep
-            # the winning recorded floor durable so a later generation call can
-            # retry the missing jobs.
-            job_ids = []
+        # ``None`` means the savepoint has already rolled back the failed job
+        # insert. Keep the winning recorded floor durable so a later generation
+        # call can retry the missing jobs.
+        job_ids = await _enqueue_in_savepoint(session, key, document.personas) or []
+    # A floor the previous run touched is named (RFC 0010 A3), whether or not it
+    # has personas. There is no repair path: a failed enqueue leaves it unnamed.
+    if won and previous is not None and previous.touched(floor) and _persona_jobs_on(chosen):
+        job_ids += await _enqueue_floor_name_in_savepoint(session, key, document.id) or []
     await session.commit()
     if job_ids:
-        _schedule_persona_jobs(job_ids, _FloorKey(world, floor, served))
+        _schedule_persona_jobs(job_ids, key)
 
     stored = await _read_record(session, world, floor, served)
     if stored is None:  # pragma: no cover - the insert above guarantees a row
@@ -313,8 +333,43 @@ async def _enqueue_persona_jobs(session: AsyncSession, key: _FloorKey, people: S
     return list(result.scalars().all())
 
 
+async def _enqueue_floor_name_in_savepoint(session: AsyncSession, key: _FloorKey, subject: str) -> list[UUID] | None:
+    """Insert the floor-name job behind a savepoint of its own, returning its id or ``None`` on failure.
+
+    ``_enqueue_in_savepoint``'s shape, and a sibling of it rather than a second
+    row in its insert, so a failed name enqueue never costs the persona jobs.
+    There is no repair path (RFC 0010 A3): the failure is logged and the floor
+    stays unnamed.
+    """
+    try:
+        async with session.begin_nested():
+            return await _enqueue_floor_name_job(session, key, subject)
+    except Exception as exc:
+        LOGGER.exception("floor_name_job_enqueue_failed", extra={**key.log_fields(), "error_type": type(exc).__name__})
+        return None
+
+
+async def _enqueue_floor_name_job(session: AsyncSession, key: _FloorKey, subject: str) -> list[UUID]:
+    """One ``queued`` floor-name job for the floor document ``subject``, a no-op if it is already queued."""
+    result = await session.execute(
+        pg_insert(GenerationJob)
+        .values(
+            kind=GenerationJobKind.FLOOR_NAME,
+            world=key.world,
+            rotation=key.rotation,
+            floor=key.floor,
+            subject=subject,
+            status=JobStatus.QUEUED,
+            attempts=0,
+        )
+        .on_conflict_do_nothing(index_elements=["world", "rotation", "kind", "subject"])
+        .returning(col(GenerationJob.id))
+    )
+    return list(result.scalars().all())
+
+
 def _schedule_persona_jobs(job_ids: Sequence[UUID], key: _FloorKey) -> None:
-    """Hand committed jobs to the registered scheduler. Never raises: the floor is already stored.
+    """Hand committed generation jobs to the registered scheduler. Never raises: the floor is already stored.
 
     A scheduler that fails leaves the rows ``queued``, and the next boot's
     redrive starts them; generation must not fail over text it already has.
@@ -956,6 +1011,79 @@ async def apply_persona_text(
         },
     )
     return PersonaTextOutcome.APPLIED
+
+
+async def apply_floor_name(
+    session: AsyncSession, world: str, floor: int, rotation: int, name: str
+) -> FloorNameOutcome:
+    """Set the document's one ``name`` field (RFC 0010 A3), once, and nothing else.
+
+    The third legitimate writer of a stored document, after ``apply_backfill``
+    and ``apply_persona_text``, and the narrowest: ``name`` is added and every
+    other value is written back exactly as stored. No missing-field fill is
+    written, so a legacy document gains nothing but its name. ``rotation`` is
+    passed in, not read off an id: a floor's id carries none.
+
+    Locked through ``_read_record_for_update`` for ``apply_persona_text``'s
+    reason. ``name`` is checked against ``PersonaName`` (1 to 40 characters)
+    before the lock is taken, and raises ``ValidationError`` when it is not
+    one; it is never cut.
+
+    ``NOT_APPLICABLE`` when the floor is gone, ``ALREADY_NAMED`` when a
+    concurrent or redriven job already named it, ``APPLIED`` otherwise. Every
+    return ends the transaction, so the row lock is released before the
+    caller's own terminal write.
+    """
+    valid = _FLOOR_NAME_ADAPTER.validate_python(name)
+    record = await _read_record_for_update(session, world, floor, rotation)
+    if record is None:
+        await session.commit()
+        return FloorNameOutcome.NOT_APPLICABLE
+    if record.document.get("name") is not None:
+        await session.commit()
+        return FloorNameOutcome.ALREADY_NAMED
+
+    generation_job_result = await session.execute(
+        select(GenerationJob.id).where(
+            GenerationJob.world == world,
+            GenerationJob.rotation == record.rotation,
+            GenerationJob.floor == floor,
+            GenerationJob.kind == GenerationJobKind.FLOOR_NAME,
+            GenerationJob.subject == record.document["id"],
+        )
+    )
+    generation_job = generation_job_result.scalar_one_or_none()
+    record.document = {**record.document, "name": valid}
+    session.add(record)
+    audit_details: dict[str, Any] = {
+        "world": world,
+        "floor": floor,
+        "rotation": record.rotation,
+        "before": {"name": None},
+        "after": {"name": valid},
+        "timestamp": datetime.now(UTC).isoformat(),
+    }
+    if generation_job is None:
+        audit_details.update(
+            {"initiator": "floors.service.apply_floor_name", "reason": "direct floor name application"}
+        )
+    else:
+        audit_details.update({"job_id": str(generation_job), "reason": "live floor name generation"})
+    session.add(
+        ActivityLog(
+            id=uuid4(),
+            action=ActivityAction.UPDATE,
+            resource_type=FLOOR_NAME_RESOURCE,
+            resource_id=record.id,
+            details=audit_details,
+        )
+    )
+    await session.commit()
+    LOGGER.info(
+        "floor_name_applied",
+        extra={**get_logging_context(), "world": world, "floor": floor, "rotation": record.rotation},
+    )
+    return FloorNameOutcome.APPLIED
 
 
 async def _read_record_for_update(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:

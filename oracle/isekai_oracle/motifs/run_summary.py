@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 
 from isekai_oracle.domain import run_record
-from isekai_oracle.domain.run_record import RunRecord
+from isekai_oracle.domain.run_record import PreviousRun, RunRecord
 from isekai_oracle.motifs.summary import bounded, counts
 
 HEADING = "What has happened on this stair"
@@ -68,6 +68,23 @@ def render_record(
         return bounded(_whole(loaded, deepest_floor), limit)
     limit = SLICE_LIMIT_CHARS if limit_chars is None else limit_chars
     return bounded(_slice(loaded, floor), limit)
+
+
+def floor_section(previous: PreviousRun | None, floor: int) -> str | None:
+    """``floor``'s slice of the previous run, without its heading line: the stair section's body (RFC 0010 A3).
+
+    ``None`` when there is no previous run (rotation zero) or the run never
+    touched the floor, so a prompt given it builds exactly as it did before.
+    Never ``""``: a touched floor's slice always opens on its ``floor n``
+    line. The prompt wraps the body under ``HEADING`` itself, so the slice's
+    own heading is stripped here rather than said twice. The slice is cut by
+    ``SLICE_LIMIT_CHARS`` before the strip, so the body is at most that bound
+    less the heading line, and may end mid-line.
+    """
+    if previous is None or not previous.touched(floor):
+        return None
+    rendered = render_record(previous.record, deepest_floor=previous.deepest_floor, floor=floor)
+    return rendered.removeprefix(f"{HEADING}\n")
 
 
 def _whole(record: RunRecord, deepest_floor: int) -> str:

@@ -11,9 +11,16 @@ sizes its ``VARCHAR`` to its longest member when the column is created, so
 declaring only ``persona`` would give ``VARCHAR(7)`` and the next kind a
 widening migration (``c2d7f6a1e904`` is that migration for ``model_call.kind``).
 
-``subject`` is what one job writes: the persona id for a persona job. The
-unique key ``(world, rotation, kind, subject)`` is the ``ON CONFLICT DO
-NOTHING`` target, so one subject of one rotation is asked for at most once.
+``subject`` is what one job writes: the persona id for a persona job, the
+floor document's id for a floor-name job. The unique key ``(world, rotation,
+kind, subject)`` is the ``ON CONFLICT DO NOTHING`` target, so one subject of
+one rotation is asked for at most once.
+
+Adding a kind is a rolling-deployment boundary. Workers that predate the kind
+must be drained before the producer gate is enabled, and a rollback to such a
+worker is forbidden once a row of the new kind exists: its enum reader cannot
+decode that value. The deployment check is the durable-row check
+``generation_job.kind = 'floor_name'`` before rollback.
 
 Reuses ``JobStatus`` from ``models.invention_job``, because the state machine
 is the same one; ``granted`` names text this job wrote, or text it found
@@ -46,6 +53,7 @@ class GenerationJobKind(enum.StrEnum):
     """Which text a generation job writes. One member per kind; each kind has one handler."""
 
     PERSONA = "persona"
+    FLOOR_NAME = "floor_name"
 
 
 def lowercase_enum_values(enum_cls: type[enum.Enum]) -> list[str]:
@@ -71,7 +79,7 @@ class GenerationJobBase(SQLModel):
     floor: int | None = Field(default=None, nullable=True)
     """The floor the text is for; ``None`` for a kind that belongs to a rotation, not a floor."""
     subject: str = Field(nullable=False)
-    """What this job writes: the persona id for a persona job."""
+    """What this job writes: the persona id for a persona job, the floor document's id for a floor-name job."""
     status: JobStatus = Field(
         sa_column=sa.Column(
             sa.Enum(

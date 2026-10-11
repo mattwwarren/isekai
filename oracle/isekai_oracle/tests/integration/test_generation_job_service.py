@@ -20,18 +20,20 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
-from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN, Floor, Persona
+from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, PERSONA_TEXT_MAX_LEN, Floor, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.floors import curves, personas
+from isekai_oracle.floors import curves, personas, turn
 from isekai_oracle.floors.service import (
+    FloorNameOutcome,
     GenerationOptions,
     PersonaTextOutcome,
     apply_backfill,
+    apply_floor_name,
     apply_persona_text,
     generate_floor,
     seed_for_world,
@@ -39,16 +41,25 @@ from isekai_oracle.floors.service import (
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import RecordedModelClient
 from isekai_oracle.invention.messages import prompt_messages
-from isekai_oracle.invention.prompt import PersonaPromptInput, build_persona_prompt
+from isekai_oracle.invention.prompt import (
+    STAIR_RECORD_HEADING,
+    FloorNamePromptInput,
+    PersonaPromptInput,
+    build_floor_name_prompt,
+    build_persona_prompt,
+)
+from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
+from isekai_oracle.motifs.run_summary import floor_section
 from isekai_oracle.services import backfill_service, generation_job_service, link_service
 from isekai_oracle.tests.helpers.invention import (
     GatedClient,
     StubClient,
     generation_jobs_for,
     model_calls_for,
+    prompt_system_and_user,
     reload_generation_job,
     write_recorded_response,
 )
@@ -58,6 +69,7 @@ from isekai_oracle.tests.integration.conftest import (
     _stored_document,
     extra_log_fields,
     persona_response,
+    touched_record,
 )
 
 WORLD = "generation-job-world"
@@ -90,14 +102,24 @@ async def _queued_floor(session: AsyncSession, world: str, floor: int = FLOOR) -
     return generated, await generation_jobs_for(session, world)
 
 
-async def _one_job(session: AsyncSession, world: str, persona: Persona, status: JobStatus) -> UUID:
-    """A single ``generation_job`` row for ``persona`` on a floor generated with the gate off."""
+async def _one_job(
+    session: AsyncSession,
+    world: str,
+    persona: Persona,
+    status: JobStatus,
+    kind: GenerationJobKind = GenerationJobKind.PERSONA,
+) -> UUID:
+    """A single ``generation_job`` row for ``persona`` on a floor generated with the gate off.
+
+    For a ``floor_name`` job the subject is the floor's id, and ``persona`` is
+    only the carrier of the rotation its id names.
+    """
     job = GenerationJob(
-        kind=GenerationJobKind.PERSONA,
+        kind=kind,
         world=world,
         rotation=personas.persona_rotation(persona.id),
         floor=FLOOR,
-        subject=persona.id,
+        subject=persona.id if kind is GenerationJobKind.PERSONA else f"floor:{world}:{FLOOR}",
         status=status,
     )
     session.add(job)
@@ -127,13 +149,18 @@ def _events(records: list[logging.LogRecord], event: str) -> list[logging.LogRec
     return [record for record in records if record.getMessage() == event]
 
 
-def _assert_fallback(records: list[logging.LogRecord], status: JobStatus, reason: str | None = None) -> None:
-    """``persona_job_fallback`` was logged once, with exactly the job context plus ``reason`` and ``status``."""
-    [fallback] = _events(records, "persona_job_fallback")
+def _assert_fallback(
+    records: list[logging.LogRecord],
+    status: JobStatus,
+    reason: str | None = None,
+    kind: GenerationJobKind = GenerationJobKind.PERSONA,
+) -> None:
+    """``<kind>_job_fallback`` was logged once, with exactly the job context plus ``reason`` and ``status``."""
+    [fallback] = _events(records, f"{kind.value}_job_fallback")
     assert fallback.levelno == logging.WARNING
     assert extra_log_fields(fallback) == set(get_logging_context()) | FALLBACK_FIELDS
     assert logged_text(fallback, "status") == status.value
-    assert logged_text(fallback, "kind") == GenerationJobKind.PERSONA.value
+    assert logged_text(fallback, "kind") == kind.value
     if reason is not None:
         assert logged_text(fallback, "reason") == reason
 
@@ -612,3 +639,354 @@ class TestObservability:
         assert "generation_job_claim_lost" in logged_events(records)
         assert (await reload_generation_job(session, job_id)).status == JobStatus.QUEUED
         assert _entry(await _stored_document(session, world, FLOOR), persona.id)["text"] == LINE
+
+
+MARA = "Mara"
+NAME = "Where Mara Fell"
+"""Short enough to be both a floor's name and a persona's line, so one script serves both prompts."""
+
+STAIR_SECTION_HEADING = f"## {STAIR_RECORD_HEADING}"
+
+
+def _persona_prompt(document: Floor, persona: Persona, stair_record: str | None = None) -> str:
+    """The persona prompt the handler builds for ``persona``, with or without the floor's slice."""
+    return build_persona_prompt(
+        PersonaPromptInput(
+            name=persona.name,
+            archetype=persona.archetype,
+            disposition=persona.disposition,
+            room_kind=backfill_service.room_kind(document, persona.room),
+            world_flavor=settings.world_flavor,
+            stair_record=stair_record,
+        )
+    )
+
+
+def _jobs_of(jobs: list[GenerationJob], kind: GenerationJobKind) -> list[GenerationJob]:
+    """``generation_jobs_for`` returns every kind; a rotation-one touched floor has a ``floor_name`` row too."""
+    return [job for job in jobs if job.kind == kind]
+
+
+async def _touched_floor(session: AsyncSession) -> tuple[str, Floor, list[GenerationJob]]:
+    """A rotation-one floor the previous run touched, with its jobs enqueued by generation and left ``queued``."""
+    world = _world()
+    await touched_record(session, FLOOR, world=world, killed=MARA)
+    generated, jobs = await _queued_floor(session, world)
+    return world, generated, jobs
+
+
+async def _floor_name_job(session: AsyncSession) -> tuple[str, Floor, UUID]:
+    world, generated, jobs = await _touched_floor(session)
+    [job] = _jobs_of(jobs, GenerationJobKind.FLOOR_NAME)
+    return world, generated, job.id
+
+
+async def _section(session: AsyncSession, world: str, rotation: int = 1) -> str | None:
+    return floor_section(await turn.previous_run(session, world, rotation), FLOOR)
+
+
+class TestThePersonaPromptCarriesTheStair:
+    """RFC 0010 A3: from rotation one, a persona job asks with its floor's slice of the previous run."""
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_one_persona_on_a_touched_floor_is_asked_with_the_slice(
+        self, session: AsyncSession
+    ) -> None:
+        world, generated, jobs = await _touched_floor(session)
+        job = _jobs_of(jobs, GenerationJobKind.PERSONA)[0]
+        persona = generated.persona(job.subject)
+        assert persona is not None
+
+        await generation_job_service.run_generation_job(job.id, StubClient(persona_response(LINE)))
+
+        [call] = await model_calls_for(session, job.id)
+        system, user = prompt_system_and_user(call.prompt)
+        assert system.count(STAIR_RECORD_HEADING) == 1
+        assert STAIR_RECORD_HEADING not in user
+        assert system.index("## The world") < system.index(STAIR_SECTION_HEADING)
+        assert f"floor {FLOOR} (the deepest yet)" in system
+        assert f"{MARA} (by Old Tam)" in system
+        assert call.prompt == _persona_prompt(generated, persona, await _section(session, world))
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_zero_persona_is_asked_with_no_slice(self, session: AsyncSession) -> None:
+        world, persona, job_id = await _floor_and_one_job(session)
+        generated = Floor.model_validate(await _stored_document(session, world, FLOOR))
+
+        await generation_job_service.run_generation_job(job_id, StubClient(persona_response(LINE)))
+
+        [call] = await model_calls_for(session, job_id)
+        assert call.prompt == _persona_prompt(generated, persona)
+        assert STAIR_RECORD_HEADING not in call.prompt
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_zero_persona_after_the_wheel_turned_is_asked_with_no_slice(
+        self, session: AsyncSession
+    ) -> None:
+        world, persona, job_id = await _floor_and_one_job(session)
+        generated = Floor.model_validate(await _stored_document(session, world, FLOOR))
+        await touched_record(session, FLOOR, world=world, killed=MARA)
+
+        await generation_job_service.run_generation_job(job_id, StubClient(persona_response(LINE)))
+
+        [call] = await model_calls_for(session, job_id)
+        assert call.prompt == _persona_prompt(generated, persona)
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_one_floor_the_previous_run_never_reached_is_asked_with_no_slice(
+        self, session: AsyncSession
+    ) -> None:
+        world = _world()
+        await touched_record(session, 1, world=world)
+        generated, jobs = await _queued_floor(session, world)
+        assert _jobs_of(jobs, GenerationJobKind.FLOOR_NAME) == []
+        job = _jobs_of(jobs, GenerationJobKind.PERSONA)[0]
+        persona = generated.persona(job.subject)
+        assert persona is not None
+
+        await generation_job_service.run_generation_job(job.id, StubClient(persona_response(LINE)))
+
+        [call] = await model_calls_for(session, job.id)
+        assert call.prompt == _persona_prompt(generated, persona)
+
+
+class TestTheFloorName:
+    """RFC 0010 A3: a touched floor's name is asked once, from what happened there, and written once."""
+
+    @pytest.mark.asyncio
+    async def test_a_granted_name_is_stored_and_nothing_else_moves(self, session: AsyncSession) -> None:
+        world, _, job_id = await _floor_name_job(session)
+        before = await _stored_document(session, world, FLOOR, rotation=1)
+
+        await generation_job_service.run_generation_job(job_id, StubClient(persona_response(NAME)))
+
+        assert await _stored_document(session, world, FLOOR, rotation=1) == before | {"name": NAME}
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.text == NAME
+        assert job.response_json == {"raw": persona_response(NAME), "text": NAME}
+        [call] = await model_calls_for(session, job_id)
+        assert call.kind == ModelCallKind.FLOOR_NAME
+        assert call.generation_job_id == job_id
+        assert call.event_ids == [f"floor:{FLOOR}"]
+        assert call.motif_id is None
+        assert call.prompt_hash == job.prompt_hash
+        assert link_service.refreshes_due() == [FLOOR]
+
+    @pytest.mark.asyncio
+    async def test_the_prompt_says_the_world_once_then_the_slice_then_which_floor(self, session: AsyncSession) -> None:
+        world, _, job_id = await _floor_name_job(session)
+
+        await generation_job_service.run_generation_job(job_id, StubClient(persona_response(NAME)))
+
+        [call] = await model_calls_for(session, job_id)
+        system, user = prompt_system_and_user(call.prompt)
+        assert (system + user).count("## The world") == 1
+        assert system.index("## The world") < system.index(STAIR_SECTION_HEADING)
+        assert "## Which floor" in user
+        section = await _section(session, world)
+        assert section is not None
+        assert call.prompt == build_floor_name_prompt(
+            FloorNamePromptInput(world_flavor=settings.world_flavor, floor=FLOOR, stair_record=section)
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_name_over_forty_characters_is_rejected_not_cut(self, session: AsyncSession) -> None:
+        world, _, job_id = await _floor_name_job(session)
+        before = await _stored_document(session, world, FLOOR, rotation=1)
+        reply = persona_response("x" * (PERSONA_NAME_MAX_LEN + 1))
+
+        with capture_logs(generation_job_service.LOGGER) as records:
+            await generation_job_service.run_generation_job(job_id, StubClient(reply))
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error is not None
+        assert str(PERSONA_NAME_MAX_LEN) in job.error
+        assert job.response_json == {"raw": reply}
+        assert job.text is None
+        assert await _stored_document(session, world, FLOOR, rotation=1) == before
+        _assert_fallback(records, JobStatus.REJECTED, job.error, GenerationJobKind.FLOOR_NAME)
+        assert link_service.refreshes_due() == []
+
+    @pytest.mark.asyncio
+    async def test_an_unusable_reply_is_rejected(self, session: AsyncSession) -> None:
+        world, _, job_id = await _floor_name_job(session)
+
+        with capture_logs(generation_job_service.LOGGER) as records:
+            await generation_job_service.run_generation_job(job_id, StubClient("I would rather not."))
+
+        assert (await reload_generation_job(session, job_id)).status == JobStatus.REJECTED
+        assert "name" not in await _stored_document(session, world, FLOOR, rotation=1)
+        _assert_fallback(records, JobStatus.REJECTED, kind=GenerationJobKind.FLOOR_NAME)
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("no_backoff")
+    async def test_an_unreachable_model_fails_the_job_after_its_attempts(self, session: AsyncSession) -> None:
+        """A terminal ``failed``: no redrive restarts it, so the floor stays unnamed (no repair path, R2)."""
+        world, _, job_id = await _floor_name_job(session)
+
+        with capture_logs(generation_job_service.LOGGER) as records:
+            await generation_job_service.run_generation_job(job_id, StubClient(httpx.ConnectError("refused")))
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.FAILED
+        assert job.attempts == invention_service.MAX_ATTEMPTS
+        assert len(await model_calls_for(session, job_id)) == invention_service.MAX_ATTEMPTS
+        assert "name" not in await _stored_document(session, world, FLOOR, rotation=1)
+        _assert_fallback(records, JobStatus.FAILED, kind=GenerationJobKind.FLOOR_NAME)
+
+    @pytest.mark.asyncio
+    async def test_a_redrive_after_the_name_landed_finishes_without_a_call(self, session: AsyncSession) -> None:
+        world, _, job_id = await _floor_name_job(session)
+        assert await apply_floor_name(session, world, FLOOR, 1, NAME) is FloorNameOutcome.APPLIED
+        client = StubClient(persona_response("Another Name"))
+
+        with capture_logs(generation_job_service.LOGGER, logging.INFO) as records:
+            await generation_job_service.run_generation_job(job_id, client)
+
+        assert (await reload_generation_job(session, job_id)).status == JobStatus.GRANTED
+        assert client.calls == 0
+        [completed] = _events(records, "generation_job_completed")
+        assert logged_text(completed, "reason") == generation_job_service.FLOOR_ALREADY_NAMED
+        assert (await _stored_document(session, world, FLOOR, rotation=1))["name"] == NAME
+
+    @pytest.mark.asyncio
+    async def test_a_name_applied_elsewhere_during_the_call_ends_the_job_granted_without_a_fallback(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world, _, job_id = await _floor_name_job(session)
+        gated = GatedClient(persona_response("Another Name"))
+
+        with capture_logs(generation_job_service.LOGGER, logging.INFO) as records:
+            task = asyncio.create_task(generation_job_service.run_generation_job(job_id, gated))
+            await asyncio.wait_for(gated.entered.wait(), POLL_BOUND_S)
+            async with session_maker() as other:
+                assert await apply_floor_name(other, world, FLOOR, 1, NAME) is FloorNameOutcome.APPLIED
+            gated.release()
+            await task
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.text is None
+        assert job.response_json == {"raw": persona_response("Another Name")}
+        assert "floor_name_job_fallback" not in logged_events(records)
+        [completed] = _events(records, "generation_job_completed")
+        assert logged_text(completed, "reason") == generation_job_service.FLOOR_ALREADY_NAMED
+        assert link_service.refreshes_due() == []
+        assert (await _stored_document(session, world, FLOOR, rotation=1))["name"] == NAME
+
+    @pytest.mark.asyncio
+    async def test_a_floor_deleted_during_the_call_ends_the_job_rejected(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world, _, job_id = await _floor_name_job(session)
+        gated = GatedClient(persona_response(NAME))
+
+        with capture_logs(generation_job_service.LOGGER) as records:
+            task = asyncio.create_task(generation_job_service.run_generation_job(job_id, gated))
+            await asyncio.wait_for(gated.entered.wait(), POLL_BOUND_S)
+            async with session_maker() as other:
+                await other.execute(
+                    delete(FloorRecord).where(col(FloorRecord.world) == world, col(FloorRecord.rotation) == 1)
+                )
+                await other.commit()
+            gated.release()
+            await task
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == generation_job_service.FLOOR_GONE
+        _assert_fallback(records, JobStatus.REJECTED, generation_job_service.FLOOR_GONE, GenerationJobKind.FLOOR_NAME)
+        assert link_service.refreshes_due() == []
+
+    @pytest.mark.asyncio
+    async def test_a_floor_the_record_never_touched_is_rejected_without_a_call(self, session: AsyncSession) -> None:
+        world = _world()
+        await touched_record(session, 1, world=world)
+        generated, _ = await _queued_floor(session, world)
+        job_id = await _one_job(session, world, generated.personas[0], JobStatus.QUEUED, GenerationJobKind.FLOOR_NAME)
+        client = StubClient(persona_response(NAME))
+
+        with capture_logs(generation_job_service.LOGGER) as records:
+            await generation_job_service.run_generation_job(job_id, client)
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == generation_job_service.FLOOR_NOT_TOUCHED
+        assert client.calls == 0
+        assert await model_calls_for(session, job_id) == []
+        _assert_fallback(
+            records, JobStatus.REJECTED, generation_job_service.FLOOR_NOT_TOUCHED, GenerationJobKind.FLOOR_NAME
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_floor_that_is_gone_is_rejected_without_a_call(self, session: AsyncSession) -> None:
+        world = _world()
+        job = GenerationJob(
+            kind=GenerationJobKind.FLOOR_NAME,
+            world=world,
+            rotation=1,
+            floor=FLOOR,
+            subject=f"floor:{world}:{FLOOR}",
+            status=JobStatus.QUEUED,
+        )
+        session.add(job)
+        await session.commit()
+        await session.refresh(job)
+        client = StubClient(persona_response(NAME))
+
+        with capture_logs(generation_job_service.LOGGER) as records:
+            await generation_job_service.run_generation_job(job.id, client)
+
+        reloaded = await reload_generation_job(session, job.id)
+        assert reloaded.status == JobStatus.REJECTED
+        assert reloaded.error == generation_job_service.FLOOR_GONE
+        assert client.calls == 0
+        _assert_fallback(records, JobStatus.REJECTED, generation_job_service.FLOOR_GONE, GenerationJobKind.FLOOR_NAME)
+
+    @pytest.mark.asyncio
+    async def test_a_recorded_capture_written_from_the_same_builder_serves_the_name(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The acceptance's "recorded fixtures serve the floor name", with no committed capture."""
+        world, _, job_id = await _floor_name_job(session)
+        section = await _section(session, world)
+        assert section is not None
+        prompt = build_floor_name_prompt(
+            FloorNamePromptInput(world_flavor=settings.world_flavor, floor=FLOOR, stair_record=section)
+        )
+        write_recorded_response(tmp_path, prompt, persona_response(NAME))
+        monkeypatch.setattr(
+            generation_job_service, "default_model_client", lambda: RecordedModelClient(directory=tmp_path)
+        )
+
+        await generation_job_service.run_generation_job(job_id)
+
+        assert (await _stored_document(session, world, FLOOR, rotation=1))["name"] == NAME
+        [call] = await model_calls_for(session, job_id)
+        assert call.client_kind.value == "recorded"
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("persona_jobs_scheduled")
+    async def test_generation_through_the_post_commit_seam_names_the_floor_and_its_personas_speak(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = _world()
+        await touched_record(session, FLOOR, world=world, killed=MARA)
+        serve_persona(generation_job_service, persona_response(NAME))
+
+        generated = await generate_floor(
+            session, world, FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=True)
+        )
+        await generation_job_service.drain_jobs()
+
+        stored = await _stored_document(session, world, FLOOR, rotation=1)
+        assert stored["name"] == NAME
+        assert {entry["id"]: (entry.get("source"), entry["text"]) for entry in stored["personas"]} == {
+            persona.id: ("model", NAME) for persona in generated.personas
+        }
+        jobs = await generation_jobs_for(session, world)
+        assert len(_jobs_of(jobs, GenerationJobKind.FLOOR_NAME)) == 1
+        assert len(_jobs_of(jobs, GenerationJobKind.PERSONA)) == len(generated.personas)
+        assert {job.status for job in jobs} == {JobStatus.GRANTED}

@@ -40,6 +40,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
 from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import service as floor_service
+from isekai_oracle.floors import turn
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import BACKFILL_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
@@ -48,6 +49,7 @@ from isekai_oracle.invention.prompt import BackfillPromptInput, build_backfill_p
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
+from isekai_oracle.motifs import run_summary
 from isekai_oracle.services import job_runner, link_service
 
 LOGGER = logging.getLogger(__name__)
@@ -201,6 +203,9 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         text=dead.text,
         existing=document.personas,
     )
+    # From rotation one the replacement speaks knowing what happened on this
+    # floor last time (RFC 0010 A3); rotation zero reads no record.
+    previous = await turn.previous_run(session, world, rotation)
     prompt = build_backfill_prompt(
         BackfillPromptInput(
             dead_name=dead.name,
@@ -211,6 +216,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             replacement_name=replacement.name,
             replacement_archetype=replacement.archetype,
             replacement_disposition=replacement.disposition,
+            stair_record=run_summary.floor_section(previous, floor),
         )
     )
     prompt_hash = invention_service.compute_prompt_hash(prompt)

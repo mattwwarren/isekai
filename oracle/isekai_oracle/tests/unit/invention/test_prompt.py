@@ -7,6 +7,7 @@ what makes that change a test failure instead.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -15,8 +16,10 @@ from typing import Any
 import pytest
 
 from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
+from isekai_oracle.invention.client import prompt_key
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import (
+    STAIR_RECORD_HEADING,
     BackfillPromptInput,
     ConversationPromptInput,
     PromptInput,
@@ -29,9 +32,16 @@ from isekai_oracle.invention.prompt import (
 from isekai_oracle.invention.prompt import (
     build_backfill_prompt as _build_backfill_prompt,
 )
+from isekai_oracle.motifs import run_summary
 from isekai_oracle.skills import clamps
 from isekai_oracle.tests.helpers.effects import make_skill
-from isekai_oracle.tests.helpers.invention import TEACHER_TEXT, make_prompt_input, make_teaching_prompt_input
+from isekai_oracle.tests.helpers.invention import (
+    FORMAT_SENTENCE_START,
+    TEACHER_TEXT,
+    make_prompt_input,
+    make_teaching_prompt_input,
+    prompt_system_and_user,
+)
 
 SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "invention" / "prompt_snapshot.txt"
 
@@ -468,3 +478,83 @@ class TestConversationPrompt:
         prompt_input = _conversation_input()
 
         assert build_conversation_prompt(prompt_input) == build_conversation_prompt(prompt_input)
+
+
+BACKFILL_PROMPT_KEY = "65fafab7a6879c4e"
+"""``build_backfill_prompt(dead_name="Vess", ...)``'s hash, pinned at 18ad171, before RFC 0010 A3."""
+
+CONVERSATION_PROMPT_KEY = "c8c2444f93c1d3c1"
+"""``_conversation_input()``'s hash, pinned at 18ad171, before RFC 0010 A3."""
+
+STAIR_BODY = "floor 3 (the deepest yet)\n\nverbs\npersuade: 1\nstrike: 2\n\nkilled\nMara (by Old Tam)"
+STAIR_SECTION = f"## {STAIR_RECORD_HEADING}\n{STAIR_BODY}"
+CONVERSATION_INSTRUCTION_START = "Stay in character and answer the player naturally."
+
+
+def _vess_backfill(stair_record: str | None = None) -> str:
+    return _build_backfill_prompt(
+        BackfillPromptInput(
+            dead_name="Vess",
+            archetype="gate-warden",
+            room_kind="entry",
+            killer="player:2",
+            world_flavor="Lamps burn below a forgotten city.",
+            replacement_name="Vey",
+            replacement_archetype="wall-listener",
+            replacement_disposition=0.2,
+            stair_record=stair_record,
+        )
+    )
+
+
+class TestTheStairRecord:
+    """RFC 0010 A3: the replacement and conversation prompts gain one system section, only when given a record.
+
+    A recorded capture is keyed by the prompt's hash (D-LLM), so with no record
+    both builders must hash exactly as they did before A3: the keys are pinned.
+    """
+
+    def test_the_heading_is_the_record_renderers_own(self) -> None:
+        """Restated in ``prompt.py``, which may not import the renderer; held equal here."""
+        assert STAIR_RECORD_HEADING == run_summary.HEADING
+
+    def test_no_record_builds_the_pinned_backfill_prompt(self) -> None:
+        assert prompt_key(_vess_backfill()) == BACKFILL_PROMPT_KEY
+        assert (
+            prompt_key(
+                build_backfill_prompt(dead_name="Vess", archetype="gate-warden", room_kind="entry", killer="player:2")
+            )
+            == BACKFILL_PROMPT_KEY
+        )
+
+    def test_no_record_builds_the_pinned_conversation_prompt(self) -> None:
+        assert prompt_key(build_conversation_prompt(_conversation_input())) == CONVERSATION_PROMPT_KEY
+
+    @pytest.mark.parametrize(
+        ("build", "instruction_start"),
+        [
+            pytest.param(_vess_backfill, FORMAT_SENTENCE_START, id="backfill"),
+            pytest.param(
+                lambda stair_record=None: build_conversation_prompt(_conversation_input(stair_record=stair_record)),
+                CONVERSATION_INSTRUCTION_START,
+                id="conversation",
+            ),
+        ],
+    )
+    def test_a_record_is_one_section_after_the_world_and_the_user_message_is_unchanged(
+        self, build: Callable[..., str], instruction_start: str
+    ) -> None:
+        bare_system, bare_user = prompt_system_and_user(build())
+        system, user = prompt_system_and_user(build(stair_record=STAIR_BODY))
+
+        assert system.count(f"## {STAIR_RECORD_HEADING}") == 1
+        assert STAIR_RECORD_HEADING not in user
+        assert system.index("## The world") < system.index(STAIR_SECTION) < system.index(instruction_start)
+        assert user == bare_user
+        assert system.replace(f"{STAIR_SECTION}\n\n", "") == bare_system
+
+    def test_the_invention_prompt_takes_no_record(self) -> None:
+        """Only the persona, replacement and conversation prompts carry the stair (and the floor-name prompt)."""
+        assert "stair_record" not in {field.name for field in dataclasses.fields(PromptInput)}
+        assert _headings(build_prompt(make_prompt_input())) == HEADINGS_WITHOUT_PARENT
+        assert build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS)) == SNAPSHOT_PATH.read_text()

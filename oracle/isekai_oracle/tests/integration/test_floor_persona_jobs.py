@@ -32,21 +32,26 @@ from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
-from isekai_oracle.contract.floor import Floor, Persona
+from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, Floor, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.floors import curves, personas
+from isekai_oracle.domain.run_record import PreviousRun
+from isekai_oracle.floors import curves, personas, turn
 from isekai_oracle.floors import service as floor_service
-from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
+from isekai_oracle.floors.persona_source import PersonaSource
 from isekai_oracle.floors.service import (
+    FloorNameOutcome,
     GenerationOptions,
     PersonaTextOutcome,
     apply_backfill,
+    apply_floor_name,
     apply_persona_text,
     generate_floor,
     read_floor,
@@ -58,7 +63,7 @@ from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallKind
-from isekai_oracle.tests.helpers.invention import generation_jobs_for
+from isekai_oracle.tests.helpers.invention import floor_name_jobs, generation_jobs_for
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
     FLOOR,
@@ -67,6 +72,8 @@ from isekai_oracle.tests.integration.conftest import (
     _stored_document,
     extra_log_fields,
     floor_row,
+    touched_record,
+    turn_and_commit,
 )
 
 WORLD = "persona-jobs-world"
@@ -77,6 +84,10 @@ DEEP_FLOOR = 8
 APPLIED_FIELDS = {"world", "floor", "rotation", "persona_id"}
 ENQUEUE_FAILED_FIELDS = {"world", "floor", "rotation", "persona_count", "error_type"}
 SCHEDULE_FAILED_FIELDS = {"world", "floor", "rotation", "job_count", "error_type"}
+FLOOR_NAME_APPLIED_FIELDS = {"world", "floor", "rotation"}
+FLOOR_NAME_ENQUEUE_FAILED_FIELDS = {"world", "floor", "rotation", "error_type"}
+
+NAME = "Where Mara Fell"
 
 
 def _world() -> str:
@@ -102,7 +113,11 @@ def _persona_entry(document: dict[str, Any], persona_id: str) -> dict[str, Any]:
 
 
 async def _stale_session(
-    stack: contextlib.AsyncExitStack, session_maker: async_sessionmaker[AsyncSession], world: str
+    stack: contextlib.AsyncExitStack,
+    session_maker: async_sessionmaker[AsyncSession],
+    world: str,
+    *,
+    rotation: int = 0,
 ) -> tuple[AsyncSession, FloorRecord]:
     """A session that read the floor and committed, as a job does before its call, and still holds the row.
 
@@ -111,8 +126,8 @@ async def _stale_session(
     without ``populate_existing``.
     """
     stale = await stack.enter_async_context(session_maker())
-    assert await read_floor(stale, world, DEEP_FLOOR) is not None
-    held = await floor_row(stale, world, DEEP_FLOOR)
+    assert await read_floor(stale, world, DEEP_FLOOR, rotation=rotation) is not None
+    held = await floor_row(stale, world, DEEP_FLOOR, rotation)
     assert held is not None
     await stale.commit()
     return stale, held
@@ -617,3 +632,348 @@ async def test_the_unique_key_refuses_a_second_job_for_one_persona(session: Asyn
     with pytest.raises(sa.exc.IntegrityError):
         await session.commit()
     await session.rollback()
+
+
+def _persona_jobs(jobs: list[GenerationJob]) -> list[GenerationJob]:
+    return [job for job in jobs if job.kind == GenerationJobKind.PERSONA]
+
+
+async def _touched_world(session: AsyncSession, floor: int = FLOOR) -> str:
+    """A fresh world turned to rotation one by a death whose record touched ``floor``."""
+    world = _world()
+    assert await touched_record(session, floor, world=world) == 1
+    return world
+
+
+async def _generate(session: AsyncSession, world: str, floor: int = FLOOR, *, persona_jobs: bool = True) -> Floor:
+    return await generate_floor(
+        session, world, floor, seed_for_world(world), GenerationOptions(persona_jobs=persona_jobs)
+    )
+
+
+class TestTheFloorNameEnqueue:
+    """RFC 0010 A3: the winning insert of a rotation-one floor the previous run touched enqueues one name job."""
+
+    @pytest.mark.asyncio
+    async def test_a_touched_rotation_one_floor_enqueues_one_queued_name_job(self, session: AsyncSession) -> None:
+        world = await _touched_world(session)
+
+        generated = await _generate(session, world)
+
+        jobs = await generation_jobs_for(session, world)
+        [job] = floor_name_jobs(jobs)
+        assert job.subject == generated.id == f"floor:{world}:{FLOOR}"
+        assert (job.world, job.floor, job.rotation) == (world, FLOOR, 1)
+        assert job.status == JobStatus.QUEUED
+        assert job.attempts == 0
+        assert len(_persona_jobs(jobs)) == len(generated.personas)
+
+    @pytest.mark.asyncio
+    async def test_a_touched_floor_with_no_personas_still_enqueues_its_name(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = await _touched_world(session)
+        # ``floors/service.py`` imports the builder by name and calls it positionally.
+        real = build_remembered_floor_document
+
+        def without_personas(
+            context: personas.MintContext, world: str, source: PersonaSource, previous: PreviousRun | None
+        ) -> Floor:
+            document = real(context, world, source, previous)
+            return document.model_copy(
+                update={"personas": [], "spawns": [spawn for spawn in document.spawns if spawn.persona_id is None]}
+            )
+
+        monkeypatch.setattr(floor_service, "build_remembered_floor_document", without_personas)
+
+        generated = await _generate(session, world)
+
+        assert generated.personas == []
+        jobs = await generation_jobs_for(session, world)
+        assert _persona_jobs(jobs) == []
+        assert len(floor_name_jobs(jobs)) == 1
+
+    @pytest.mark.asyncio
+    async def test_rotation_zero_enqueues_none_and_reads_no_record(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reads: list[int] = []
+
+        async def spying(_session: AsyncSession, _world: str, rotation: int) -> PreviousRun | None:
+            reads.append(rotation)
+            return None
+
+        monkeypatch.setattr(turn, "previous_run", spying)
+        world = _world()
+
+        await _generate(session, world)
+
+        assert floor_name_jobs(await generation_jobs_for(session, world)) == []
+        assert reads == []
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_one_floor_the_previous_run_never_reached_enqueues_none(
+        self, session: AsyncSession
+    ) -> None:
+        world = await _touched_world(session, floor=1)
+
+        await _generate(session, world)
+
+        assert floor_name_jobs(await generation_jobs_for(session, world)) == []
+
+    @pytest.mark.asyncio
+    async def test_a_death_with_an_empty_record_enqueues_none(self, session: AsyncSession) -> None:
+        world = _world()
+        assert await touched_record(session, world=world) == 1
+
+        await _generate(session, world)
+
+        assert floor_name_jobs(await generation_jobs_for(session, world)) == []
+
+    @pytest.mark.asyncio
+    async def test_the_gate_off_enqueues_none(self, session: AsyncSession) -> None:
+        world = await _touched_world(session)
+
+        await _generate(session, world, persona_jobs=False)
+
+        assert await generation_jobs_for(session, world) == []
+
+    @pytest.mark.asyncio
+    async def test_a_command_turn_enqueues_none(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = _world()
+        assert await turn_and_commit(session_maker, world) == 1
+
+        await _generate(session, world)
+
+        assert floor_name_jobs(await generation_jobs_for(session, world)) == []
+
+    @pytest.mark.asyncio
+    async def test_a_repeated_generate_enqueues_one_name_job(self, session: AsyncSession) -> None:
+        world = await _touched_world(session)
+
+        await _generate(session, world)
+        await _generate(session, world)
+
+        assert len(floor_name_jobs(await generation_jobs_for(session, world))) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_cached_unnamed_floor_is_never_given_a_name_job(self, session: AsyncSession) -> None:
+        """R2: no repair path. The persona jobs are repaired on a cached floor; the name job is not."""
+        world = await _touched_world(session)
+        generated = await _generate(session, world, persona_jobs=False)
+
+        await _generate(session, world)
+
+        jobs = await generation_jobs_for(session, world)
+        assert floor_name_jobs(jobs) == []
+        assert len(_persona_jobs(jobs)) == len(generated.personas)
+
+    @pytest.mark.asyncio
+    async def test_a_failed_name_enqueue_keeps_the_floor_and_the_persona_jobs(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = await _touched_world(session)
+
+        async def failing(failing_session: AsyncSession, *_args: object) -> list[UUID]:
+            await failing_session.execute(sa.text("SELECT 1/0"))
+            return []
+
+        monkeypatch.setattr(floor_service, "_enqueue_floor_name_job", failing)
+        with capture_logs(floor_service.LOGGER) as records:
+            generated = await _generate(session, world)
+
+        assert await _record_count(session, world, FLOOR, rotation=1) == 1
+        jobs = await generation_jobs_for(session, world)
+        assert floor_name_jobs(jobs) == []
+        assert len(_persona_jobs(jobs)) == len(generated.personas)
+        [failed] = [record for record in records if record.getMessage() == "floor_name_job_enqueue_failed"]
+        assert failed.levelno == logging.ERROR
+        assert extra_log_fields(failed) == set(get_logging_context()) | FLOOR_NAME_ENQUEUE_FAILED_FIELDS
+        assert logged_number(failed, "rotation") == 1
+        assert failed.exc_info is not None
+        assert isinstance(failed.exc_info[1], DBAPIError)
+        assert logged_text(failed, "error_type") == type(failed.exc_info[1]).__name__
+
+    @pytest.mark.asyncio
+    async def test_the_name_job_is_scheduled_in_the_same_single_call_as_the_persona_jobs(
+        self, session: AsyncSession
+    ) -> None:
+        world = await _touched_world(session)
+        calls: list[list[UUID]] = []
+        register_persona_job_scheduler(lambda job_ids: calls.append(list(job_ids)))
+
+        await _generate(session, world)
+
+        [scheduled] = calls
+        jobs = await generation_jobs_for(session, world)
+        assert sorted(scheduled) == sorted(job.id for job in jobs)
+        assert len(floor_name_jobs(jobs)) == 1
+
+
+class TestApplyFloorName:
+    """RFC 0010 A3: the third writer sets ``name`` once and moves nothing else."""
+
+    @pytest.mark.asyncio
+    async def test_it_writes_only_the_name(self, session: AsyncSession) -> None:
+        world = await _touched_world(session)
+        await _generate(session, world)
+        before = await _stored_document(session, world, FLOOR, rotation=1)
+        [job] = floor_name_jobs(await generation_jobs_for(session, world))
+        row = await floor_row(session, world, FLOOR, 1)
+        assert row is not None
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            outcome = await apply_floor_name(session, world, FLOOR, 1, NAME)
+
+        assert outcome is FloorNameOutcome.APPLIED
+        assert not session.in_transaction(), "the row lock outlived the apply"
+        assert await _stored_document(session, world, FLOOR, rotation=1) == before | {"name": NAME}
+        [applied] = [record for record in records if record.getMessage() == "floor_name_applied"]
+        assert applied.levelno == logging.INFO
+        assert extra_log_fields(applied) == set(get_logging_context()) | FLOOR_NAME_APPLIED_FIELDS
+        assert logged_number(applied, "rotation") == 1
+        audit_result = await session.execute(
+            select(ActivityLog).where(
+                ActivityLog.resource_type == floor_service.FLOOR_NAME_RESOURCE, ActivityLog.resource_id == row.id
+            )
+        )
+        [audit] = list(audit_result.scalars())
+        assert audit.details == {
+            "world": world,
+            "floor": FLOOR,
+            "rotation": 1,
+            "job_id": str(job.id),
+            "before": {"name": None},
+            "after": {"name": NAME},
+            "timestamp": audit.details["timestamp"],
+            "reason": "live floor name generation",
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_one_floor_is_named_on_its_own_rotation(self, session: AsyncSession) -> None:
+        world = _world()
+        await generate_floor(session, world, FLOOR, seed_for_world(world))
+        await generate_floor(session, world, FLOOR, seed_for_world(world), GenerationOptions(rotation=1))
+
+        outcome = await apply_floor_name(session, world, FLOOR, 1, NAME)
+
+        assert outcome is FloorNameOutcome.APPLIED
+        assert (await _stored_document(session, world, FLOOR, rotation=1))["name"] == NAME
+        assert "name" not in await _stored_document(session, world, FLOOR)
+
+    @pytest.mark.asyncio
+    async def test_an_already_named_floor_is_left_alone(self, session: AsyncSession) -> None:
+        world = _world()
+        await generate_floor(session, world, FLOOR, seed_for_world(world))
+        await apply_floor_name(session, world, FLOOR, 0, NAME)
+        before = await _stored_document(session, world, FLOOR)
+
+        outcome = await apply_floor_name(session, world, FLOOR, 0, "Another Name")
+
+        assert outcome is FloorNameOutcome.ALREADY_NAMED
+        assert not session.in_transaction()
+        assert await _stored_document(session, world, FLOOR) == before
+
+    @pytest.mark.asyncio
+    async def test_a_missing_floor_is_not_applicable(self, session: AsyncSession) -> None:
+        outcome = await apply_floor_name(session, _world(), FLOOR, 1, NAME)
+
+        assert outcome is FloorNameOutcome.NOT_APPLICABLE
+        assert not session.in_transaction()
+
+    @pytest.mark.asyncio
+    async def test_a_name_over_forty_characters_is_refused(self, session: AsyncSession) -> None:
+        world = _world()
+        await generate_floor(session, world, FLOOR, seed_for_world(world))
+        before = await _stored_document(session, world, FLOOR)
+        await session.commit()
+
+        with pytest.raises(ValidationError):
+            await apply_floor_name(session, world, FLOOR, 0, "x" * (PERSONA_NAME_MAX_LEN + 1))
+
+        assert not session.in_transaction(), "the refusal took the row lock before checking the name"
+        assert await _stored_document(session, world, FLOOR) == before
+
+    @pytest.mark.asyncio
+    async def test_a_legacy_floor_entry_is_named_without_gaining_fields(self, session: AsyncSession) -> None:
+        world = _world()
+        generated = await generate_floor(session, world, FLOOR, seed_for_world(world))
+        speaker = generated.personas[0]
+        legacy = await _stored_document(session, world, FLOOR)
+        for field in ("disposition", "will_max", "hp_max"):
+            del _persona_entry(legacy, speaker.id)[field]
+        await session.execute(sa.update(FloorRecord).where(col(FloorRecord.world) == world).values(document=legacy))
+        await session.commit()
+
+        outcome = await apply_floor_name(session, world, FLOOR, 0, NAME)
+
+        assert outcome is FloorNameOutcome.APPLIED
+        assert await _stored_document(session, world, FLOOR) == legacy | {"name": NAME}
+
+    @pytest.mark.asyncio
+    async def test_a_floor_migration_rollback_is_refused_after_a_naming(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """Fails safe: the stored document no longer equals the migration's audited ``after``."""
+        world = _world()
+        await legacy_floor_record(world, 3, seed_for_world(world), respawn_after_s=120.0)
+        migrated = await floor_service.migrate_floor_document(session, world, 3)
+        assert migrated is not None
+
+        assert await apply_floor_name(session, world, 3, 0, NAME) is FloorNameOutcome.APPLIED
+
+        with pytest.raises(RuntimeError, match="refusing unsafe rollback"):
+            await floor_service.rollback_floor_migration(session, migrated["migration_id"])
+
+
+class TestStaleLockBackfillVersusName:
+    """N1 for the third writer: a backfill and a name apply interleaved either way both survive."""
+
+    @pytest.mark.asyncio
+    async def test_a_name_apply_from_a_snapshot_taken_before_a_backfill_keeps_the_backfill(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _touched_world(session, floor=DEEP_FLOOR)
+        generated = await _generate(session, world, DEEP_FLOOR, persona_jobs=False)
+        dead = generated.personas[0]
+        replacement = _replacement(generated, dead)
+
+        async with contextlib.AsyncExitStack() as stack:
+            snapshot, _held = await _stale_session(stack, session_maker, world, rotation=1)
+            async with session_maker() as backfiller:
+                await apply_backfill(backfiller, world, DEEP_FLOOR, dead.id, replacement)
+            outcome = await apply_floor_name(snapshot, world, DEEP_FLOOR, 1, NAME)
+
+        assert outcome is FloorNameOutcome.APPLIED
+        after = await _stored_document(session, world, DEEP_FLOOR, rotation=1)
+        assert after["name"] == NAME
+        assert _persona_entry(after, dead.id)["retired"] is True
+        assert _persona_entry(after, replacement.id)["name"] == replacement.name
+        assert any(spawn.get("persona_id") == replacement.id for spawn in after["spawns"])
+        for persona in generated.personas[1:]:
+            assert _persona_entry(after, persona.id)["text"] == persona.text
+
+    @pytest.mark.asyncio
+    async def test_a_backfill_from_a_snapshot_taken_before_a_name_apply_keeps_the_name(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _touched_world(session, floor=DEEP_FLOOR)
+        generated = await _generate(session, world, DEEP_FLOOR, persona_jobs=False)
+        dead = generated.personas[0]
+        replacement = _replacement(generated, dead)
+
+        async with contextlib.AsyncExitStack() as stack:
+            backfiller, _held = await _stale_session(stack, session_maker, world, rotation=1)
+            async with session_maker() as applier:
+                outcome = await apply_floor_name(applier, world, DEEP_FLOOR, 1, NAME)
+            await apply_backfill(backfiller, world, DEEP_FLOOR, dead.id, replacement)
+
+        assert outcome is FloorNameOutcome.APPLIED
+        after = await _stored_document(session, world, DEEP_FLOOR, rotation=1)
+        assert after["name"] == NAME
+        assert _persona_entry(after, dead.id)["retired"] is True
+        assert _persona_entry(after, replacement.id)["name"] == replacement.name
+        for persona in generated.personas[1:]:
+            assert _persona_entry(after, persona.id)["text"] == persona.text

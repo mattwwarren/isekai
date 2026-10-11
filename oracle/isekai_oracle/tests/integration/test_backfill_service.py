@@ -24,15 +24,18 @@ from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import personas as persona_builder
+from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import generate_floor, read_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.messages import prompt_messages
+from isekai_oracle.invention.prompt import STAIR_RECORD_HEADING, BackfillPromptInput, build_backfill_prompt
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
+from isekai_oracle.motifs.run_summary import floor_section
 from isekai_oracle.services import backfill_service, link_service
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, model_calls_for
+from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, model_calls_for, prompt_system_and_user
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
     FLOOR,
@@ -41,6 +44,7 @@ from isekai_oracle.tests.integration.conftest import (
     _stored_document,
     death,
     persona_response,
+    touched_record,
     turn_and_commit,
 )
 
@@ -679,6 +683,83 @@ class TestRecordedCapture:
         replacement = _persona(updated, str(job.new_persona_id))
         assert replacement is not None
         assert "Oreni" in replacement.text
+
+
+def _expected_prompt(document: Floor, dead: Persona, stair_record: str | None = None) -> str:
+    """The prompt ``_work`` builds for ``dead``'s replacement on ``document``, minted in its own rotation."""
+    rotation = document.rotation or 0
+    replacement = persona_builder.backfill_persona(
+        persona_builder.MintContext(FLOOR, seed_for_world(document.world, rotation), rotation),
+        room=dead.room,
+        text=dead.text,
+        existing=document.personas,
+    )
+    return build_backfill_prompt(
+        BackfillPromptInput(
+            dead_name=dead.name,
+            archetype=dead.archetype,
+            room_kind=backfill_service.room_kind(document, dead.room),
+            killer=KILLER,
+            world_flavor=settings.world_flavor,
+            replacement_name=replacement.name,
+            replacement_archetype=replacement.archetype,
+            replacement_disposition=replacement.disposition,
+            stair_record=stair_record,
+        )
+    )
+
+
+class TestTheStairRecord:
+    """RFC 0010 A3: from rotation one, the replacement is asked with its floor's slice of the previous run."""
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_one_backfill_on_a_touched_floor_carries_the_slice(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        await touched_record(session, FLOOR, world=world, killed="Mara")
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        job_id = await _queued_job(session, world, dead.id)
+
+        await backfill_service.run_backfill_job(job_id, StubClient(persona_response(f"{dead.name} is gone.")))
+
+        [row] = await model_calls_for(session, job_id)
+        system, user = prompt_system_and_user(row.prompt)
+        assert system.count(STAIR_RECORD_HEADING) == 1
+        assert STAIR_RECORD_HEADING not in user
+        assert system.index("## The world") < system.index(f"## {STAIR_RECORD_HEADING}")
+        assert "Mara (by Old Tam)" in system
+        section = floor_section(await turn.previous_run(session, world, 1), FLOOR)
+        assert section is not None
+        assert row.prompt == _expected_prompt(document, dead, section)
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_zero_job_after_the_wheel_turned_carries_none(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        job_id = await _queued_job(session, world, dead.id)
+        await touched_record(session, FLOOR, world=world, killed="Mara")
+
+        await backfill_service.run_backfill_job(job_id, StubClient(persona_response(f"{dead.name} is gone.")))
+
+        [row] = await model_calls_for(session, job_id)
+        assert row.prompt == _expected_prompt(document, dead)
+        assert STAIR_RECORD_HEADING not in row.prompt
+
+    @pytest.mark.asyncio
+    async def test_a_rotation_one_floor_the_previous_run_never_reached_carries_none(
+        self, session: AsyncSession
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        await touched_record(session, 1, world=world)
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        job_id = await _queued_job(session, world, dead.id)
+
+        await backfill_service.run_backfill_job(job_id, StubClient(persona_response(f"{dead.name} is gone.")))
+
+        [row] = await model_calls_for(session, job_id)
+        assert row.prompt == _expected_prompt(document, dead)
 
 
 async def _restage(session: AsyncSession, world: str, document: Floor, rotation: int = 0) -> None:

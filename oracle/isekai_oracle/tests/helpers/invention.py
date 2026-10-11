@@ -39,8 +39,9 @@ from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.domain.vitals import full_attribute_profile
 from isekai_oracle.invention import service
 from isekai_oracle.invention.client import prompt_key
+from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import PromptInput
-from isekai_oracle.models.generation_job import GenerationJob
+from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCall
 from isekai_oracle.models.skill import GrantedSkill
@@ -185,6 +186,11 @@ async def generation_jobs_for(session: AsyncSession, world: str) -> list[Generat
     return list(result.scalars().all())
 
 
+def floor_name_jobs(jobs: list[GenerationJob]) -> list[GenerationJob]:
+    """Return the floor-name jobs from a world's shared generation-job rows."""
+    return [job for job in jobs if job.kind == GenerationJobKind.FLOOR_NAME]
+
+
 class GatedClient:
     """A model client whose one reply waits on a gate the test opens.
 
@@ -220,6 +226,35 @@ def write_recorded_response(directory: Path, prompt: str, response: str) -> Path
     path = directory / f"{prompt_key(prompt)}.json"
     path.write_text(json.dumps({"response": response}), encoding="utf-8")
     return path
+
+
+SYSTEM_MARKER = "=== system ===\n"
+USER_MARKER = "\n=== user ===\n"
+FORMAT_SENTENCE_START = 'Return exactly one JSON object with one key, "text"'
+"""How a one-key ``text`` prompt's format sentence opens: the persona, replacement, taunt and floor-name prompts'."""
+
+
+def read_prompt_snapshot(path: Path) -> tuple[str, str]:
+    """A whole-string prompt snapshot's system and user blocks.
+
+    The snapshots under ``fixtures/floor_gen/`` are header-commented records of
+    a prompt built for a fixed input: ``# `` header lines are dropped, the
+    system block follows ``SYSTEM_MARKER``, the user block follows
+    ``USER_MARKER``, and the file's trailing newline is not part of the prompt.
+    One reader for every such snapshot, so no suite keeps a private splitter.
+    """
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    body = "".join(line for line in lines if not line.startswith("# "))
+    assert body.startswith(SYSTEM_MARKER)
+    system, user = body.removeprefix(SYSTEM_MARKER).split(USER_MARKER, 1)
+    return system, user.removesuffix("\n")
+
+
+def prompt_system_and_user(prompt: str) -> tuple[str, str]:
+    """A built chat prompt's system and user message contents, asserting it carries exactly those two."""
+    messages = prompt_messages(prompt)
+    assert [message["role"] for message in messages] == ["system", "user"]
+    return messages[0]["content"], messages[1]["content"]
 
 
 async def model_calls_for(session: AsyncSession, job_id: UUID) -> list[ModelCall]:

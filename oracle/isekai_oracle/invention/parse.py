@@ -50,6 +50,16 @@ def parse_text_reply(raw: str) -> str:
     return text
 
 
+def parse_name_reply(raw: str) -> str:
+    """A floor's name (RFC 0010 A3): ``parse_text_reply``'s one ``text`` field, as one line.
+
+    A name is said in passing, so every run of whitespace, a newline included,
+    collapses to one space. Nothing is cut: a name over its bound is rejected
+    by the caller's ``PersonaName`` check, never truncated here.
+    """
+    return " ".join(parse_text_reply(raw).split())
+
+
 def parse_skill_document(
     raw: str,
     *,
