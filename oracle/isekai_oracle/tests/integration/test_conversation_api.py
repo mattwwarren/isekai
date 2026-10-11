@@ -15,14 +15,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
-from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.core.config import settings
+from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import generate_floor, seed_for_world
+from isekai_oracle.invention.prompt import STAIR_RECORD_HEADING, ConversationPromptInput, build_conversation_prompt
 from isekai_oracle.models.conversation_turn import ConversationTurn, ConversationTurnStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallKind, ModelCallOutcome
+from isekai_oracle.motifs.run_summary import floor_section
 from isekai_oracle.services import conversation_service
-from isekai_oracle.tests.helpers.invention import StubClient
-from isekai_oracle.tests.integration.conftest import turn_and_commit
+from isekai_oracle.tests.helpers.invention import StubClient, prompt_system_and_user
+from isekai_oracle.tests.integration.conftest import touched_record, turn_and_commit
 
 pytestmark = pytest.mark.asyncio
 
@@ -228,3 +231,65 @@ async def test_a_whitespace_only_message_is_unprocessable(
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
     assert response.json()["detail"] == "message must contain 1-500 characters"
+
+
+STAIR_QUESTION = "What happened down here?"
+
+
+async def _stair_call(session: AsyncSession, persona: Persona, actor: str) -> ModelCall:
+    """Converse once and return the ``model_call`` row the turn wrote, with its stored prompt."""
+    result = await conversation_service.converse(
+        session, _asking(actor, persona.id, STAIR_QUESTION), PromptCaptureClient("I was here for it.")
+    )
+    call: ModelCall = (
+        await session.execute(select(ModelCall).where(col(ModelCall.conversation_turn_id) == result.turn_id))
+    ).scalar_one()
+    return call
+
+
+def _expected_prompt(document: Floor, persona: Persona, stair_record: str | None = None) -> str:
+    """The prompt ``converse`` builds for a first turn with ``persona``, with or without the floor's slice."""
+    return build_conversation_prompt(
+        ConversationPromptInput(
+            world_flavor=settings.world_flavor,
+            floor=FLOOR,
+            npc_name=persona.name,
+            archetype=persona.archetype,
+            persona_text=persona.text,
+            disposition=persona.disposition,
+            rumors=conversation_service._rumor_texts(document, persona.rumors),
+            history=[],
+            player_message=STAIR_QUESTION,
+            stair_record=stair_record,
+        )
+    )
+
+
+async def test_a_rotation_one_persona_speaks_knowing_what_happened_on_its_floor(session: AsyncSession) -> None:
+    """RFC 0010 A3: the floor's slice of the previous run is one system section, after the world."""
+    await touched_record(session, FLOOR, killed="Mara")
+    document = await _floor_with_persona(session)
+    persona = document.personas[0]
+
+    call = await _stair_call(session, persona, "player:stair-one")
+
+    system, user = prompt_system_and_user(call.prompt)
+    assert system.count(STAIR_RECORD_HEADING) == 1
+    assert STAIR_RECORD_HEADING not in user
+    assert system.index("## The world") < system.index(f"## {STAIR_RECORD_HEADING}")
+    assert "Mara (by Old Tam)" in system
+    section = floor_section(await turn.previous_run(session, settings.world_id, 1), FLOOR)
+    assert section is not None
+    assert call.prompt == _expected_prompt(document, persona, section)
+    assert user == prompt_system_and_user(_expected_prompt(document, persona))[1]
+
+
+async def test_a_rotation_zero_persona_speaks_with_no_record(session: AsyncSession) -> None:
+    """Rotation zero reads no record: the prompt is built exactly as before RFC 0010 A3."""
+    document = await _floor_with_persona(session)
+    persona = document.personas[0]
+
+    call = await _stair_call(session, persona, "player:stair-zero")
+
+    assert call.prompt == _expected_prompt(document, persona)
+    assert STAIR_RECORD_HEADING not in call.prompt
