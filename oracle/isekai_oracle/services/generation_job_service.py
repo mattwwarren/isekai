@@ -7,8 +7,12 @@ registers starts them after the commit (``schedule_jobs``), and a boot's
 ``redrive_unfinished`` starts whatever a dead process left. The second kind is
 a floor's name (RFC 0010 A3), enqueued beside the persona jobs from rotation
 one for a floor the previous run touched; from rotation one, a persona's line
-is asked with that floor's slice of the record too. RFC 0010 A4 and A5 add a
-``GenerationJobKind`` member and an entry in ``_HANDLERS`` here, and need no
+is asked with that floor's slice of the record too. The third is the account
+from above (RFC 0010 A4): ``floors.turn``'s hook enqueues one in a death
+close's own transaction, ``run_service.close_run`` hands it to the same
+registered scheduler after the commit, and ``_account_job`` writes the
+paragraph back to the world through ``turn.apply_account``. RFC 0010 A5 adds a
+``GenerationJobKind`` member and an entry in ``_HANDLERS`` here, and needs no
 change to ``main.py``.
 
 The lifecycle is ``backfill_service``'s, on the shared ``job_runner``
@@ -17,12 +21,14 @@ primitives: claim a ``queued`` row into ``running``, ask the model through
 round-trip owes a ``model_call`` row), write the floor, then end the job with
 exactly one terminal compare-and-swap. The floor write lands before the
 terminal write, so a crash between them leaves a ``running`` job that a
-redrive re-enters, finds the persona already ``source: model``, and finishes
-without asking again.
+redrive re-enters, finds the persona already ``source: model`` (or the floor
+named, or the world's account already written for the job's rotation), and
+finishes without asking again.
 
 Whatever goes wrong, the stored document keeps what it had -- the recorded
-text, or no name: a failed or rejected job logs ``persona_job_fallback`` or
-``floor_name_job_fallback`` and ends, and nothing retries it.
+text, no name, or the world's previous paragraph: a failed or rejected job
+logs ``persona_job_fallback``, ``floor_name_job_fallback`` or
+``account_job_fallback`` and ends, and nothing retries it.
 """
 
 from __future__ import annotations
@@ -40,6 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.floor import Floor, Persona
+from isekai_oracle.contract.link_message import Account
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import service as floor_service
@@ -49,8 +56,10 @@ from isekai_oracle.invention.client import PERSONA_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
 from isekai_oracle.invention.parse import parse_line_reply, parse_text_reply
 from isekai_oracle.invention.prompt import (
+    AccountPromptInput,
     FloorNamePromptInput,
     PersonaPromptInput,
+    build_account_prompt,
     build_floor_name_prompt,
     build_persona_prompt,
 )
@@ -69,17 +78,21 @@ ALREADY_APPLIED = "the persona text was already applied"
 FLOOR_GONE = "the floor to name is gone"
 FLOOR_NOT_TOUCHED = "the previous run never reached this floor"
 FLOOR_ALREADY_NAMED = "the floor was already named"
+ACCOUNT_SUPERSEDED = "the wheel has turned past this account's rotation"
+ACCOUNT_NO_RECORD = "the turn has no record to tell"
+ACCOUNT_ALREADY_APPLIED = "the account for this rotation was already written"
 
 
 def default_model_client() -> ModelClient:
-    """The invention pipeline's client, asked for a persona line or a floor's name.
+    """The invention pipeline's client, asked for a persona line, a floor's name or the account from above.
 
     Zero-argument and module-level, as ``backfill_service.default_model_client``
     is, so a test can replace this service's client without answering another
-    service's prompts. One client for every kind: a floor-name call is
-    labelled with the persona line's ``persona_line`` schema, which asks for
-    the same one-key ``{"text": ...}`` reply but carries no 40-character bound;
-    that bound is checked after the call (``PersonaName``), never cut.
+    service's prompts. One client for every kind: a floor-name or account call
+    is labelled with the persona line's ``persona_line`` schema, which asks for
+    the same one-key ``{"text": ...}`` reply but carries neither the
+    40-character name bound nor the 600-character account bound; each is
+    checked after the call (``PersonaName``, ``Account``), never cut.
     """
     return invention_service.default_model_client(request_options=PERSONA_MODEL_OPTIONS)
 
@@ -232,6 +245,39 @@ async def _floor_name_job(session: AsyncSession, key: _JobKey, model_client: Mod
     return await _apply_name(session, key, _NameReply(raw, attempts, document))
 
 
+async def _account_job(session: AsyncSession, key: _JobKey, model_client: ModelClient | None) -> _Outcome:
+    """Ask what the people above now say about the stair, and write it as the world's account (RFC 0010 A4).
+
+    In order, each check before any call: an account already written for this
+    rotation finishes ``granted`` (a redrive whose write landed, even after the
+    wheel moved on); a world no longer at this rotation is ``rejected`` as
+    superseded; a turn with no record to tell (a command turn, a run row gone
+    or unreadable, an empty record at depth zero) is ``rejected``. The prompt
+    continues from the paragraph the world serves now.
+    """
+    served = await turn.served_account(session, key.world)
+    if served.rotation == key.rotation:
+        # A redrive of a job whose world write already landed: finished, with no second call.
+        return _Outcome(
+            _Terminal(key.job_id, JobStatus.GRANTED), _context(key, 0) | {"reason": ACCOUNT_ALREADY_APPLIED}
+        )
+    if (await turn.peek_rotation(session, key.world)).rotation != key.rotation:
+        return _fallback(key, _Terminal(key.job_id, JobStatus.REJECTED, error=ACCOUNT_SUPERSEDED), ACCOUNT_SUPERSEDED)
+    section = run_summary.record_section(await turn.previous_run(session, key.world, key.rotation))
+    if section is None:
+        return _fallback(key, _Terminal(key.job_id, JobStatus.REJECTED, error=ACCOUNT_NO_RECORD), ACCOUNT_NO_RECORD)
+
+    prompt = build_account_prompt(
+        AccountPromptInput(world_flavor=settings.world_flavor, previous=served.text, stair_record=section)
+    )
+    recorder = await _recorder(session, key, prompt, model_client)
+    raw, attempts, error = await _ask(recorder, prompt)
+    if raw is None:
+        reason = error or "the model gave no reply"
+        return _fallback(key, _Terminal(key.job_id, JobStatus.FAILED, attempts=attempts, error=reason), reason)
+    return await _apply_account(session, key, raw, attempts)
+
+
 async def _read_document(session: AsyncSession, key: _JobKey) -> Floor | None:
     if key.floor is None:
         return None
@@ -274,18 +320,22 @@ async def _recorder(
 _CALL_KINDS: dict[GenerationJobKind, ModelCallKind] = {
     GenerationJobKind.PERSONA: ModelCallKind.PERSONA,
     GenerationJobKind.FLOOR_NAME: ModelCallKind.FLOOR_NAME,
+    GenerationJobKind.ACCOUNT: ModelCallKind.ACCOUNT,
 }
 """The ``model_call.kind`` each job kind's call is recorded under."""
 
 
 def _event_ids(key: _JobKey) -> list[str]:
-    """A call's provenance window: the persona and its floor, or for a floor name the floor alone.
+    """A call's provenance window: the persona and its floor, a floor name's floor, or an account's rotation.
 
     A floor-name job's subject is the floor document's id, so repeating it
-    beside ``floor:<n>`` would add nothing.
+    beside ``floor:<n>`` would add nothing. An account belongs to a turn, not a
+    floor (its ``floor`` is ``None``); the job's subject names the turn's run.
     """
     if key.kind is GenerationJobKind.FLOOR_NAME:
         return [f"floor:{key.floor}"]
+    if key.kind is GenerationJobKind.ACCOUNT:
+        return [f"rotation:{key.rotation}"]
     return [key.subject, f"floor:{key.floor}"]
 
 
@@ -404,11 +454,40 @@ async def _apply_name(session: AsyncSession, key: _JobKey, reply: _NameReply) ->
     return _fallback(key, terminal, FLOOR_GONE)
 
 
+async def _apply_account(session: AsyncSession, key: _JobKey, raw: str, attempts: int) -> _Outcome:
+    """Validate the paragraph as the contract's ``Account`` (at most 600 characters, never cut), write it, end the job.
+
+    No ``mark_refresh_due``: the account is served on ``hello`` only.
+    """
+    try:
+        text = parse_line_reply(raw)
+        Account.model_validate({"rotation": key.rotation, "text": text})
+    except (ValueError, ValidationError) as exc:
+        reason = backfill_service._reason(exc)
+        terminal = _Terminal(
+            key.job_id, JobStatus.REJECTED, attempts=attempts, error=reason, response_json={"raw": raw}
+        )
+        return _fallback(key, terminal, reason)
+
+    outcome = await turn.apply_account(session, key.world, key.rotation, text)
+    if outcome is turn.AccountOutcome.APPLIED:
+        terminal = _Terminal(
+            key.job_id, JobStatus.GRANTED, attempts=attempts, response_json={"raw": raw, "text": text}, text=text
+        )
+        return _Outcome(terminal, _context(key, attempts))
+    # The wheel turned while this job was asking: the late paragraph is dropped, never written over a newer turn.
+    terminal = _Terminal(
+        key.job_id, JobStatus.REJECTED, attempts=attempts, error=ACCOUNT_SUPERSEDED, response_json={"raw": raw}
+    )
+    return _fallback(key, terminal, ACCOUNT_SUPERSEDED)
+
+
 def _fallback(key: _JobKey, terminal: _Terminal, reason: str) -> _Outcome:
     """Log that the document keeps what it had, and end the job with ``reason``.
 
     ``persona_job_fallback`` for a persona's line, ``floor_name_job_fallback``
-    for a floor's name: the event is named by the job's kind.
+    for a floor's name, ``account_job_fallback`` for the account from above:
+    the event is named by the job's kind.
     """
     context = _context(key, terminal.attempts) | {"reason": reason}
     LOGGER.warning(f"{key.kind.value}_job_fallback", extra=context | {"status": terminal.status.value})
@@ -432,5 +511,6 @@ def _context(key: _JobKey, attempts: int) -> dict[str, Any]:
 _HANDLERS: dict[GenerationJobKind, Handler] = {
     GenerationJobKind.PERSONA: _persona_job,
     GenerationJobKind.FLOOR_NAME: _floor_name_job,
+    GenerationJobKind.ACCOUNT: _account_job,
 }
 """One handler per kind. RFC 0010 A3, A4 and A5 each add a member and an entry, and nothing else here."""
