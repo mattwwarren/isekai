@@ -150,7 +150,9 @@ func test_a_write_with_no_parent_directory_fails_without_raising() -> void:
 
 	assert_bool(record.close_run(2, LocalRecord.REASON_DEATH)).is_false()
 	assert_bool(FileAccess.file_exists(_dir.path_join("missing/record.json"))).is_false()
-	assert_bool(FileAccess.file_exists(_dir.path_join("missing/record.json" + _TEMP_SUFFIX))).is_false()
+	assert_bool(
+		FileAccess.file_exists(_dir.path_join("missing/record.json" + _TEMP_SUFFIX))
+	).is_false()
 
 
 func test_deepest_is_clamped_on_write_and_on_read() -> void:
