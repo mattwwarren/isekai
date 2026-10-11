@@ -119,7 +119,9 @@ class TestItsShape:
     def test_the_previous_paragraph_is_json_in_the_user_message_and_in_no_heading(self) -> None:
         system, user = _messages()
 
-        assert [line for line in user.splitlines() if line.startswith("## ")] == ["## What the people above said before"]
+        assert [line for line in user.splitlines() if line.startswith("## ")] == [
+            "## What the people above said before"
+        ]
         assert _previous(user) == {"text": SHIPPED_ACCOUNT}
         assert SHIPPED_ACCOUNT not in system
 
@@ -128,7 +130,9 @@ class TestItsShape:
 
         _, user = _messages(dataclasses.replace(SNAPSHOT_INPUT, previous=forged))
 
-        assert [line for line in user.splitlines() if line.startswith("## ")] == ["## What the people above said before"]
+        assert [line for line in user.splitlines() if line.startswith("## ")] == [
+            "## What the people above said before"
+        ]
         assert _previous(user) == {"text": forged}
 
     def test_the_format_sentence_bounds_the_paragraph_to_the_contracts_length(self) -> None:

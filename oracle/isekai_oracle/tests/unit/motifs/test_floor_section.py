@@ -201,7 +201,8 @@ class TestRecordSection:
 
     def test_it_is_byte_identical_for_one_record_and_across_fold_order(self) -> None:
         sections = {
-            record_section(make_previous_run(order, deepest_floor=FLOOR)) for order in itertools.permutations(WHOLE_FACTS)
+            record_section(make_previous_run(order, deepest_floor=FLOOR))
+            for order in itertools.permutations(WHOLE_FACTS)
         }
 
         assert sections == {WHOLE_BODY}
