@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 
 const _VESS := "persona:world-1:4:1"
 const _ORENI := "persona:world-1:4:0"
+const _TEMP_SUFFIX := ".tmp"
 
 var _dir := ""
 var _path := ""
@@ -149,7 +150,7 @@ func test_a_write_with_no_parent_directory_fails_without_raising() -> void:
 
 	assert_bool(record.close_run(2, LocalRecord.REASON_DEATH)).is_false()
 	assert_bool(FileAccess.file_exists(_dir.path_join("missing/record.json"))).is_false()
-	assert_bool(FileAccess.file_exists(_dir.path_join("missing/record.json.tmp"))).is_false()
+	assert_bool(FileAccess.file_exists(_dir.path_join("missing/record.json" + _TEMP_SUFFIX))).is_false()
 
 
 func test_deepest_is_clamped_on_write_and_on_read() -> void:
@@ -630,7 +631,7 @@ func test_a_death_never_replaces_a_foreign_file() -> void:
 
 		assert_bool(wrote).override_failure_message(label).is_false()
 		_assert_untouched(label, _path, text)
-		var left_tmp := FileAccess.file_exists(_path + ".tmp")
+		var left_tmp := FileAccess.file_exists(_path + _TEMP_SUFFIX)
 		assert_bool(left_tmp).override_failure_message(label).is_false()
 
 
@@ -644,7 +645,7 @@ func test_fresh_then_a_death_leaves_a_foreign_file_whole() -> void:
 	assert_bool(record.close_run(3, LocalRecord.REASON_DEATH)).is_false()
 
 	_assert_untouched("prose", _path, text)
-	assert_bool(FileAccess.file_exists(_path + ".tmp")).is_false()
+	assert_bool(FileAccess.file_exists(_path + _TEMP_SUFFIX)).is_false()
 
 
 func test_save_never_replaces_a_foreign_file() -> void:
@@ -656,7 +657,7 @@ func test_save_never_replaces_a_foreign_file() -> void:
 	assert_bool(record.save()).is_false()
 
 	_assert_untouched("prose", _path, text)
-	assert_bool(FileAccess.file_exists(_path + ".tmp")).is_false()
+	assert_bool(FileAccess.file_exists(_path + _TEMP_SUFFIX)).is_false()
 
 
 func test_a_valid_record_is_not_foreign_and_a_death_replaces_it() -> void:
@@ -695,11 +696,11 @@ func test_a_close_that_writes_nothing_leaves_a_foreign_file_whole() -> void:
 	assert_bool(record.close_run(2, "abandoned")).is_false()
 
 	_assert_untouched("prose", _path, text)
-	assert_bool(FileAccess.file_exists(_path + ".tmp")).is_false()
+	assert_bool(FileAccess.file_exists(_path + _TEMP_SUFFIX)).is_false()
 
 
 func test_a_foreign_temp_file_is_never_replaced() -> void:
-	var temporary := _path + ".tmp"
+	var temporary := _path + _TEMP_SUFFIX
 	var prose := "Dear diary, today I descended."
 	_write_text(temporary, prose)
 	var record := LocalRecord.open(_path)
@@ -725,7 +726,7 @@ func test_a_foreign_temp_file_is_never_replaced() -> void:
 
 
 func test_a_leftover_temp_that_is_a_record_is_replaced() -> void:
-	var temporary := _path + ".tmp"
+	var temporary := _path + _TEMP_SUFFIX
 	_write_text(temporary, JSON.stringify(_good_file()))
 	var record := LocalRecord.open(_path)
 	record.note_death(2, _VESS, "Vess", LocalRecord.KILLER_PLAYER)
