@@ -74,14 +74,18 @@ different seed), and `read_floor` fills in only the contract fields a stored
 document predates, leaving every field already present byte-identical. The
 player may be standing in these rooms — regenerating would move them.
 
-Two writers may change a stored document after it is first served, and each
+Three writers may change a stored document after it is first served, and each
 moves only what it names. `apply_backfill` retires a killed persona and adds
 the replacement and its spawn. `apply_persona_text` (RFC 0010 S3) rewrites one
 persona's `text` and sets its `source` to `model`, never the count and never
-`source: recorded` (absent means recorded); the persona jobs that call it are
-enqueued by `generate_floor`'s winning insert when `GenerationOptions.persona_jobs`
-is on (`None` follows `ORACLE_MODEL_MODE=live`), so a floor's persona lines can
-change after it is first served. A read-modify-write of a floor document takes
+`source: recorded` (absent means recorded). `apply_floor_name` (RFC 0010 A3)
+sets the document's one `name` field and nothing else, once: a floor that
+already has a name is left as it is, and a floor the previous run never
+reached has none. The jobs that call these two are enqueued by
+`generate_floor`'s winning insert under the same `GenerationOptions.persona_jobs`
+gate (`None` follows `ORACLE_MODEL_MODE=live`), the floor-name job only from
+rotation one and only for a floor the previous run touched, so a floor's
+persona lines and name can change after it is first served. A read-modify-write of a floor document takes
 its row lock through `_read_record_for_update`, which refreshes the row with
 `populate_existing=True`: sessions use `expire_on_commit=False`, and `FOR
 UPDATE` alone does not refresh a row a session already holds in its identity
@@ -89,7 +93,8 @@ map. A floor-migration rollback (`rollback_floor_migration`) refuses, with
 `RuntimeError("floor document changed after migration; refusing unsafe
 rollback")`, on any floor whose stored document no longer equals the audited
 `after` — so it is refused, failing safe, on a floor whose personas were
-rewritten after the migration, as it already was after a backfill.
+rewritten or that was named after the migration, as it already was after a
+backfill.
 
 Floors turn with the world (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry
 pending #538)). A row is keyed `(world, rotation, floor)`; a run that closes
