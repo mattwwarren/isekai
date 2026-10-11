@@ -114,6 +114,15 @@ OPERATION_TURN = "turn"
 """The audit row's ``operation`` for a turn: written by ``turn_world``, read by ``previous_run``."""
 HOOK_TRANSACTION_ERROR = "enqueue_turn_work must not commit or roll back the session"
 
+SHIPPED_ACCOUNT = (
+    "But we are only delaying the inevitable. No one makes it past floor 5. And the monsters always come back."
+)
+"""The account from above served at rotation zero, before any account job lands (RFC 0010 A4).
+
+Lore 0003's brief, its last three sentences verbatim. The offline game (B2,
+#535) holds the identical string so the connected and offline screens agree.
+"""
+
 DESCRIPTION = (
     "TESTING TOOL for disposable worlds. Raises a world's rotation by one without a run (the wheel a death "
     "turns), or with --reset returns it to rotation 0. A turn builds no floor; run the seed command it prints."

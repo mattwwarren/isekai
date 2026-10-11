@@ -28,11 +28,14 @@ from isekai_oracle.invention.prompt import (
     FloorNamePromptInput,
     build_floor_name_prompt,
 )
-from isekai_oracle.tests.helpers.invention import FORMAT_SENTENCE_START, prompt_system_and_user, read_prompt_snapshot
+from isekai_oracle.tests.helpers.invention import (
+    FORMAT_SENTENCE_START,
+    SNAPSHOT_FLAVOR,
+    prompt_system_and_user,
+    read_prompt_snapshot,
+)
 
 SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "floor_gen" / "floor_name_prompt_snapshot.txt"
-
-SNAPSHOT_FLAVOR = "The descent is a stack of stone floors. Light comes from lamps someone else lit."
 
 STAIR_BODY = """floor 3 (the deepest yet)
 

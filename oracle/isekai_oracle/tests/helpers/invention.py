@@ -237,6 +237,12 @@ def write_recorded_response(directory: Path, prompt: str, response: str) -> Path
     return path
 
 
+SNAPSHOT_FLAVOR = "The descent is a stack of stone floors. Light comes from lamps someone else lit."
+"""The fixed ``world_flavor`` every dated prompt snapshot under ``fixtures/floor_gen/`` was built with.
+
+Passed explicitly by each snapshot test, so nothing read from settings reaches a pin.
+"""
+
 SYSTEM_MARKER = "=== system ===\n"
 USER_MARKER = "\n=== user ===\n"
 FORMAT_SENTENCE_START = 'Return exactly one JSON object with one key, "text"'
