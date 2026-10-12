@@ -6,14 +6,14 @@ extends GdUnitTestSuite
 # naming the port. `NetLoopback` is built without `connect_peers()` -- the game
 # under test brings its own peer -- and its `teardown()` tolerates that.
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 var _bootstrap: GameBootstrap
 var _blocker: ENetMultiplayerPeer
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:

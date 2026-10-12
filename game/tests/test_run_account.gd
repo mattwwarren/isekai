@@ -26,7 +26,7 @@ const THIRD := "The ledger-keeper counts one fewer at the checkpoint."
 
 var _arena: Arena
 var _player: PlayerActor
-var _net: TestSupport.NetLoopback = null
+var _net: NetLoopback = null
 var _client_body: PlayerActor = null
 var _guest: PlayerActor = null
 
@@ -502,7 +502,7 @@ func _room_center(room_id: String) -> Vector2:
 ## no floor (see the header). False (after failing the test) if the pair never
 ## came up.
 func _open_net() -> bool:
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	_client_body = await _net.spawn_client_owned_player() as PlayerActor
 	assert_object(_client_body).override_failure_message("the client never spawned").is_not_null()
 	if _client_body == null:

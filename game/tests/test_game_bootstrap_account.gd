@@ -16,14 +16,14 @@ const PLAY_DRIVER_SCRIPT := preload("res://tools/play/play_driver.gd")
 ## A local port nothing listens on (`test_floor_loader.gd`'s trick).
 const UNREACHABLE_ORACLE := "http://127.0.0.1:1"
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 var _bootstrap: GameBootstrap
 
 
 func before_test() -> void:
 	EventSink.clear()
 	GameBootstrap.suppress_intro = false
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:

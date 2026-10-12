@@ -21,13 +21,13 @@ extends GdUnitTestSuite
 const NOTICE_TEXT := "has not spawned your player"
 const GIVE_UP_TEXT := "did not spawn your player"
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 var _bootstrap: GameBootstrap
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	_bootstrap = GameBootstrap.new()
 	_bootstrap.use_launch_args(PackedStringArray(["--connect=127.0.0.1:1"]))
 	_net.client_root.add_child(_bootstrap)

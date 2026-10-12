@@ -341,7 +341,7 @@ func test_offer_abandoned_after_ttl_frees_the_slot() -> void:
 
 
 func test_two_players_level_up_independently_with_own_offers() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var client_body := await net.spawn_client_owned_player()
 	assert_bool(client_body != null).is_true()
 	if client_body == null:

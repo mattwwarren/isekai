@@ -5,12 +5,12 @@ extends GdUnitTestSuite
 # 1. `actor_for_peer` used to match any `Actor` with that id, so the enemy was
 # returned as "peer 1's body" and `spawn_player` never created a `PlayerActor`.
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:

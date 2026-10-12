@@ -195,7 +195,7 @@ func test_a_downed_player_never_runs_break_movement() -> void:
 ## D-AUTH: the owning client drives the broken body, the authority owns the
 ## break, and every peer ends up agreeing on where the body went.
 func test_remote_client_sees_the_same_broken_player_movement() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
 	assert_object(client_remote).is_not_null()
 	if client_remote == null:
@@ -394,7 +394,7 @@ func test_a_yielded_player_in_turn_based_mode_passes_its_turns_until_the_break_e
 ## The broken body's tick runs on its owning client, which is not the authority
 ## for a remote player — so passing its turn has to travel to the server.
 func test_a_remote_players_zero_direction_break_reaches_the_server_via_rpc() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
 	assert_object(client_remote).is_not_null()
 	if client_remote == null:
@@ -619,7 +619,7 @@ func test_a_fled_players_turn_passes_when_its_flee_target_dies_mid_break() -> vo
 ## arriving through replication instead.
 func test_a_remote_clients_held_turn_move_latch_clears_when_a_break_arrives_by_replication(
 ) -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
 	assert_object(client_remote).is_not_null()
 	if client_remote == null:
@@ -647,7 +647,7 @@ func test_a_remote_clients_held_turn_move_latch_clears_when_a_break_arrives_by_r
 
 
 func test_a_remote_clients_first_post_break_step_is_not_eaten_by_a_stale_latch() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
 	assert_object(client_remote).is_not_null()
 	if client_remote == null:
@@ -689,7 +689,7 @@ func test_a_remote_clients_first_post_break_step_is_not_eaten_by_a_stale_latch()
 ## The authority rewrites the deadline on a re-break into the state already
 ## held, so the state string alone would never show the transition.
 func test_a_re_break_into_the_same_state_resets_the_remote_latch() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
 	assert_object(client_remote).is_not_null()
 	if client_remote == null:
@@ -727,7 +727,7 @@ func test_a_re_break_into_the_same_state_resets_the_remote_latch() -> void:
 ## controller stays disabled: a refused swing is itself a spent decision, and an
 ## enabled one would fire a beat per refusal and measure round-trip cadence.
 func test_a_remote_betrayer_in_reach_sends_at_most_one_strike_request_per_beat() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
 	assert_object(client_remote).is_not_null()
 	if client_remote == null:
@@ -792,7 +792,7 @@ func test_a_remote_betrayer_in_reach_sends_at_most_one_strike_request_per_beat()
 
 
 func test_a_beat_re_arms_the_remote_betrayal_latch() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
 	assert_object(client_remote).is_not_null()
 	if client_remote == null:
@@ -821,7 +821,7 @@ func test_a_beat_re_arms_the_remote_betrayal_latch() -> void:
 ## never emits `beat_playback_started`, so latching would silence the betrayer.
 func test_a_remote_betrayer_with_the_turn_controller_disabled_keeps_the_local_cooldown_read(
 ) -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var client_remote := (await net.spawn_client_owned_player()) as PlayerActor
 	assert_object(client_remote).is_not_null()
 	if client_remote == null:
@@ -880,9 +880,7 @@ func _make_bodies_intangible(bodies: Array) -> void:
 
 ## `frames` client ticks with the loopback pumped between each, so a request the
 ## client sends has time to reach the server before the next tick.
-func _tick_client_with_pumps(
-	net: TestSupport.NetLoopback, client_body: PlayerActor, frames: int
-) -> void:
+func _tick_client_with_pumps(net: NetLoopback, client_body: PlayerActor, frames: int) -> void:
 	for _frame: int in frames:
 		client_body._physics_process(_DT)
 		await get_tree().process_frame

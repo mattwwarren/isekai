@@ -16,7 +16,7 @@ const _POSITION_EPSILON := 0.5
 
 var _player: PlayerActor
 var _enemy: EnemySquare
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 
 
 func before_test() -> void:
@@ -363,7 +363,7 @@ func test_two_hits_in_one_frame_each_flash_and_number_but_hit_stop_arms_once() -
 ## first is what makes the two directions actually diverge; at the origin the
 ## bug and the fix would have pointed the same way by coincidence.
 func test_a_non_authority_peer_lurches_away_from_the_attacker_not_the_origin() -> void:
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	var client_actor := await _net.spawn_client_owned_player()
 	(
 		assert_object(client_actor)
@@ -434,7 +434,7 @@ func test_a_non_authority_peer_lurches_away_from_the_attacker_not_the_origin() -
 ## The duplicate finding's other half: `last_parry_at_ms` has the same gap, so a
 ## remote peer never got the hit-stop hold for a parry it only observed.
 func test_a_non_authority_peer_observes_a_parry_the_same_moment_the_authority_does() -> void:
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	var client_actor := await _net.spawn_client_owned_player()
 	(
 		assert_object(client_actor)
@@ -600,7 +600,7 @@ func test_camera_shake_never_arms_without_a_local_camera() -> void:
 
 
 func _spawn_local_player() -> Actor:
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	var client_actor := await _net.spawn_client_owned_player()
 	(
 		assert_object(client_actor)
