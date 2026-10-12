@@ -7,6 +7,7 @@
 #
 # Usage:
 #   ORACLE_MODEL_NAME=<exact-model-id> scripts/demo.sh http://<lm-studio-host>:1234/v1
+#   ISEKAI_BALANCE_GATE=record scripts/demo.sh <url>   # tuning only: grant balance-refused skills
 #
 # The base URL is required and has no default on purpose: the LM Studio host is
 # on DHCP and moves, so a hardcoded address is a wrong answer that looks like a

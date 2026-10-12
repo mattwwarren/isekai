@@ -217,6 +217,18 @@ Configuration is `pydantic_settings.BaseSettings` reading `.env`
 per instance in v0.1.0), `LOG_LEVEL`, `ORACLE_TOKEN` (see Floors above). Copy
 `dotenv.example` to `.env`.
 
+`ISEKAI_BALANCE_GATE` is `enforce` (default) or `record` (#607). `record` keeps
+the balance check and its persisted `balance_code`/`balance_delta` but stops it
+refusing, at grant, evolution, offer candidates and teaching; the validator's
+refusals are unchanged. It is for tuning only: startup warns, and production
+refuses to start. Each overridden verdict logs `invention_balance_gate_recorded`
+once, at WARNING, after the terminal write lands. A `record`-granted skill is not
+marked on the `skills` row; the discriminator is `invention_job.status =
+'granted' AND balance_code <> 'balance_accepted'`, and it covers `granted` rows
+only: an `offered` or `declined` row can carry an overridden verdict too. Use a
+disposable database only: a granted skill can carry across runs (D-DEATH,
+D-RETURN), and flipping back to `enforce` does not undo it.
+
 ## Migrations
 
 Alembic lives at `oracle/alembic/`, run via `uv run alembic upgrade head`.
