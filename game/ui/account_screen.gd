@@ -68,11 +68,9 @@ static func bot_dismiss(on_arena: Arena, actor: PlayerActor) -> bool:
 		return false
 	var screen := actor.screens.account_screen()
 	if screen == null:
-		on_arena.run_account.dismiss(actor)
-		return true
+		return on_arena.run_account.dismiss(actor)
 	if screen.is_open():
-		screen.choose(DISMISS)
-		return true
+		return screen.choose(DISMISS)
 	return false
 
 
