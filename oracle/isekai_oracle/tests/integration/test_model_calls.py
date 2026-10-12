@@ -42,6 +42,7 @@ from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallKind, 
 from isekai_oracle.tests.helpers.invention import (
     StubClient,
     _make_job,
+    _raw_model_call,
     _record_sleeps,
     _reload,
     _run_one,
@@ -460,24 +461,6 @@ async def _generation_job(session: AsyncSession) -> UUID:
     await session.commit()
     await session.refresh(job)
     return job.id
-
-
-async def _raw_model_call(session: AsyncSession, **parents: UUID) -> UUID:
-    """A ``model_call`` row written raw, so the table's own CHECK is what judges its parents."""
-    row_id = uuid4()
-    columns = ", ".join(parents)
-    values = ", ".join(f":{name}" for name in parents)
-    separator = ", " if parents else ""
-    await session.execute(
-        sa.text(
-            f"INSERT INTO model_call (id{separator}{columns}, kind, client_kind, prompt_hash, prompt, latency_ms,"
-            f" outcome, attempt, event_ids) VALUES (:id{separator}{values}, 'persona', 'stub', 'hash', 'prompt',"
-            " 1.0, 'ok', 1, '[]')"
-        ),
-        {"id": row_id, **parents},
-    )
-    await session.commit()
-    return row_id
 
 
 class TestThePersonaParentIsHeldByTheTable:

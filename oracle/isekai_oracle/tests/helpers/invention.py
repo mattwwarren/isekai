@@ -26,10 +26,10 @@ import dataclasses
 import json
 from pathlib import Path
 from typing import Any, Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -153,6 +153,28 @@ async def _make_job(session: AsyncSession, *, status: JobStatus, actor: str = "p
     await session.commit()
     await session.refresh(job)
     return job.id
+
+
+async def _raw_model_call(session: AsyncSession, *, kind: str = "persona", **parents: UUID) -> UUID:
+    """A ``model_call`` row written raw, so the table's own CHECK is what judges its parents.
+
+    ``kind`` is written as given, so a test can store a value ``ModelCallKind`` does not define
+    (``model_call.kind`` is ``VARCHAR(12)``: twelve characters at most).
+    """
+    row_id = uuid4()
+    columns = ", ".join(parents)
+    values = ", ".join(f":{name}" for name in parents)
+    separator = ", " if parents else ""
+    await session.execute(
+        text(
+            f"INSERT INTO model_call (id{separator}{columns}, kind, client_kind, prompt_hash, prompt, latency_ms,"
+            f" outcome, attempt, event_ids) VALUES (:id{separator}{values}, :kind, 'stub', 'hash', 'prompt',"
+            " 1.0, 'ok', 1, '[]')"
+        ),
+        {"id": row_id, "kind": kind, **parents},
+    )
+    await session.commit()
+    return row_id
 
 
 async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
