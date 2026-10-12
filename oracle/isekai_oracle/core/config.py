@@ -9,6 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from isekai_oracle.core.storage import StorageProvider
 
+BALANCE_GATE_ENV_VAR = "ISEKAI_BALANCE_GATE"
+
 
 class ConfigurationError(ValueError):
     """Raised when configuration validation fails.
@@ -94,7 +96,7 @@ class Settings(BaseSettings):
     )
     balance_gate: Literal["enforce", "record"] = Field(
         default="enforce",
-        alias="ISEKAI_BALANCE_GATE",
+        alias=BALANCE_GATE_ENV_VAR,
         description=(
             "Whether a balance verdict refuses a skill. 'enforce' rejects a dominant or harmful skill; "
             "'record' still runs the check and keeps its verdict on the job row but grants the skill anyway. "
@@ -403,7 +405,7 @@ class Settings(BaseSettings):
         """
         if self.balance_gate != "enforce" and self.environment != "production":
             warnings.append(
-                "ISEKAI_BALANCE_GATE=record - balance verdicts are recorded, not enforced; "
+                f"{BALANCE_GATE_ENV_VAR}=record - balance verdicts are recorded, not enforced; "
                 "dominant and harmful skills will be granted"
             )
 
@@ -423,7 +425,9 @@ class Settings(BaseSettings):
             # access control -- not "degraded", as the dev/test warning reads.
             errors.append("ORACLE_TOKEN not set in production - floor routes have NO access control")
         if self.balance_gate != "enforce":
-            errors.append("ISEKAI_BALANCE_GATE=record in production - balance verdicts would not refuse; set enforce")
+            errors.append(
+                f"{BALANCE_GATE_ENV_VAR}=record in production - balance verdicts would not refuse; set enforce"
+            )
 
     def validate_config(self) -> list[str]:
         """Validate configuration for production readiness.
