@@ -92,6 +92,15 @@ class Settings(BaseSettings):
             "only in live model mode. Off, no rotation job is queued; moves already stored still apply"
         ),
     )
+    balance_gate: Literal["enforce", "record"] = Field(
+        default="enforce",
+        alias="ISEKAI_BALANCE_GATE",
+        description=(
+            "Whether a balance verdict refuses a skill. 'enforce' rejects a dominant or harmful skill; "
+            "'record' still runs the check and keeps its verdict on the job row but grants the skill anyway. "
+            "For tuning on a disposable database only; startup warns, and production refuses to start"
+        ),
+    )
     oracle_model_temperature: float = Field(default=0.7, ge=0, alias="ORACLE_MODEL_TEMPERATURE")
     oracle_demo_mode: bool = Field(
         default=False,
@@ -384,6 +393,20 @@ class Settings(BaseSettings):
         if not self.oracle_token and self.environment != "production":
             warnings.append("ORACLE_TOKEN not set - X-Isekai-Token check disabled for both floor routes")
 
+    def _validate_balance_gate_config(self, warnings: list[str]) -> None:
+        """Warn when a balance verdict no longer refuses.
+
+        ``record`` exists to tune the balance bands against skills the check
+        would have refused, so outside production it is allowed and loud.
+        Production's own refusal is escalated separately, in
+        ``_validate_production_config``.
+        """
+        if self.balance_gate != "enforce" and self.environment != "production":
+            warnings.append(
+                "ISEKAI_BALANCE_GATE=record - balance verdicts are recorded, not enforced; "
+                "dominant and harmful skills will be granted"
+            )
+
     def _validate_production_config(self, errors: list[str], warnings: list[str]) -> None:
         """Validate production environment configuration."""
         if self.environment != "production":
@@ -399,6 +422,8 @@ class Settings(BaseSettings):
             # an unset token here means the floor routes have zero live
             # access control -- not "degraded", as the dev/test warning reads.
             errors.append("ORACLE_TOKEN not set in production - floor routes have NO access control")
+        if self.balance_gate != "enforce":
+            errors.append("ISEKAI_BALANCE_GATE=record in production - balance verdicts would not refuse; set enforce")
 
     def validate_config(self) -> list[str]:
         """Validate configuration for production readiness.
@@ -434,6 +459,7 @@ class Settings(BaseSettings):
         self._validate_model_config(errors)
 
         self._validate_oracle_token_config(warnings)
+        self._validate_balance_gate_config(warnings)
         self._validate_production_config(errors, warnings)
 
         if errors:
