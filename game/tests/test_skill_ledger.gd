@@ -222,6 +222,107 @@ func test_keep_only_ignores_a_name_the_body_does_not_hold() -> void:
 	assert_str(String(kept[0]["id"])).is_equal("skill:kept")
 
 
+## The oracle refused a bought slot (#567): it kept the first `held` ids named,
+## so the game forgets the named ids past them, and only those. What goes comes
+## back in the order named; what stays keeps its proficiency and the ledger's own
+## order, and another body holding the same ids is not touched.
+func test_trim_keep_forgets_only_the_named_ids_past_held_and_returns_them_in_named_order() -> void:
+	_grant_ids("player:1", {"skill:first": 11.0, "skill:middle": 22.0})
+	_grant_ids("player:1", {"skill:last": 33.0, "skill:later": 44.0})
+	_grant_ids("player:2", {"skill:first": 5.0, "skill:middle": 6.0})
+
+	var removed := SkillLedger.trim_keep(
+		"player:1", PackedStringArray(["skill:last", "skill:first", "skill:middle"]), 1
+	)
+
+	assert_array(Array(removed)).is_equal(["skill:first", "skill:middle"])
+	var kept := SkillLedger.skills_for("player:1")
+	assert_array(_ids(kept)).is_equal(["skill:last", "skill:later"])
+	assert_float(float(kept[0]["proficiency"])).is_equal_approx(33.0, 0.001)
+	assert_float(float(kept[1]["proficiency"])).is_equal_approx(44.0, 0.001)
+	(
+		assert_array(_ids(SkillLedger.skills_for("player:2")))
+		. override_failure_message("another body's identical ids were forgotten")
+		. is_equal(["skill:first", "skill:middle"])
+	)
+
+
+## An accepted buy (or a game whose own count was stale-low) forgets nothing, a
+## name the body does not hold is skipped, and a second trim is a no-op.
+func test_trim_keep_forgets_nothing_when_held_covers_the_names_or_the_body_lacks_them() -> void:
+	_grant_ids("player:1", {"skill:a": 10.0, "skill:b": 20.0})
+	var named := PackedStringArray(["skill:a", "skill:b"])
+
+	assert_array(Array(SkillLedger.trim_keep("player:1", named, 2))).is_empty()
+	assert_array(Array(SkillLedger.trim_keep("player:1", named, 3))).is_empty()
+	assert_array(_ids(SkillLedger.skills_for("player:1"))).is_equal(["skill:a", "skill:b"])
+
+	var with_unheld := PackedStringArray(["skill:a", "skill:unheld", "skill:b"])
+	assert_array(Array(SkillLedger.trim_keep("player:1", with_unheld, 1))).is_equal(["skill:b"])
+	assert_array(_ids(SkillLedger.skills_for("player:1"))).is_equal(["skill:a"])
+
+	assert_array(Array(SkillLedger.trim_keep("player:1", with_unheld, 1))).is_empty()
+	assert_array(_ids(SkillLedger.skills_for("player:1"))).is_equal(["skill:a"])
+
+
+## The wire never sends `held` below one, and the trim errs toward keeping even
+## if it did: the first name always stays.
+func test_trim_keep_never_forgets_the_first_name_whatever_held_says() -> void:
+	var named := PackedStringArray(["skill:a", "skill:b"])
+	for held: int in [0, -3]:
+		SkillLedger.clear()
+		_grant_ids("player:1", {"skill:a": 10.0, "skill:b": 20.0})
+
+		var removed := SkillLedger.trim_keep("player:1", named, held)
+
+		assert_array(Array(removed)).override_failure_message("held %d" % held).is_equal(
+			["skill:b"]
+		)
+		assert_array(_ids(SkillLedger.skills_for("player:1"))).is_equal(["skill:a"])
+
+
+## Like `keep_only`, a trim announces nothing: nothing displays the ledger's
+## standing, and every reader reads it at the point of use.
+func test_trim_keep_emits_no_signal() -> void:
+	_grant_ids("player:1", {"skill:a": 10.0, "skill:b": 20.0})
+	monitor_signals(SkillLedger, false)
+
+	SkillLedger.trim_keep("player:1", PackedStringArray(["skill:a", "skill:b"]), 1)
+
+	assert_array(_ids(SkillLedger.skills_for("player:1"))).is_equal(["skill:a"])
+	await assert_signal(SkillLedger).is_not_emitted("skill_granted")
+	await assert_signal(SkillLedger).is_not_emitted("skill_changed")
+
+
+func test_a_trim_replicates_to_a_second_peer() -> void:
+	_net = NodeLoopback.new(
+		get_tree(), func() -> Node: return load(SKILL_LEDGER_SCRIPT).new(), "SkillLedger"
+	)
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NodeLoopback failed to connect peers").is_greater(0)
+	_net.server_node.apply_grant("player:1", TestSupport.make_skill({"id": "skill:a"}))
+	_net.server_node.apply_grant("player:1", TestSupport.make_skill({"id": "skill:b"}))
+	await _net.pump_until(func() -> bool: return _net.client_node.skills.size() == 2)
+
+	_net.server_node.trim_keep("player:1", PackedStringArray(["skill:a", "skill:b"]), 1)
+	await _net.pump_until(func() -> bool: return _net.client_node.skills.size() == 1)
+
+	(
+		assert_array(_ids(_net.client_node.skills_for("player:1")))
+		. override_failure_message("a trim never reached the second peer")
+		. is_equal(["skill:a"])
+	)
+
+
+func test_the_trim_log_line_has_the_pinned_format() -> void:
+	(
+		assert_str(
+			SkillLedger.trim_log_line("player:1", PackedStringArray(["skill:a", "skill:b"]), 1)
+		)
+		. is_equal("ledger: player:1 forgot skill:a,skill:b (oracle holds 1)")
+	)
+
+
 func test_a_grant_replicates_to_a_second_peer() -> void:
 	_net = NodeLoopback.new(
 		get_tree(), func() -> Node: return load(SKILL_LEDGER_SCRIPT).new(), "SkillLedger"
@@ -237,3 +338,16 @@ func test_a_grant_replicates_to_a_second_peer() -> void:
 		. override_failure_message("a granted skill never reached the second peer")
 		. has_size(1)
 	)
+
+
+## Grants each id in `proficiencies` to `actor`, in the dictionary's order.
+func _grant_ids(actor: String, proficiencies: Dictionary) -> void:
+	for skill_id: String in proficiencies:
+		var skill := TestSupport.make_skill(
+			{"id": skill_id, "proficiency": proficiencies[skill_id]}
+		)
+		assert_bool(SkillLedger.apply_grant(actor, skill)).is_true()
+
+
+func _ids(entries: Array) -> Array:
+	return entries.map(func(entry: Dictionary) -> String: return String(entry["id"]))

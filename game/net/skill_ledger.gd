@@ -103,7 +103,8 @@ func sacrifice_skill(actor: String, skill_id: String, amount: float) -> bool:
 ## `keep_skill_ids` is dropped, each kept one at the proficiency it had, in the
 ## ledger's own order rather than the order named. An empty list keeps nothing; a
 ## name the body does not hold keeps nothing extra. Other actors' entries are
-## untouched.
+## untouched. The oracle's late answer to a bought slot it refused is
+## `trim_keep`'s, not this one's.
 func keep_only(actor: String, keep_skill_ids: PackedStringArray) -> void:
 	var kept: Array = []
 	for entry: Dictionary in skills:
@@ -117,6 +118,45 @@ func keep_only(actor: String, keep_skill_ids: PackedStringArray) -> void:
 	# Reassigned rather than filtered in place, for `apply_grant`'s reason: the
 	# synchronizer only notices a new value.
 	skills = kept
+
+
+## The oracle's answer to a death that bought a slot (#567, RFC 0011 (proposed)
+## A2): it keeps the first `held` ids named and the game forgets the rest. The
+## oracle's kept set is the right one (D-PREDICT, D-SPLIT), so every id `named`
+## at index `held` or later that `actor` holds is dropped and returned in the
+## order named; everything else, unnamed ids included, stays at the proficiency
+## it had. A body may have been reborn holding new grants by the time the answer
+## lands, which is why this is not `keep_only`. `held` below one counts as one:
+## the first name is never forgotten. Like `keep_only` it emits no signal.
+##
+## This mirrors the oracle's refusal rule rather than reading a kept set off the
+## wire: `decide_keep`'s fallback `named[:slots]` (`skill_keep.py`) and the
+## contract's `death` description. A change to that rule, or a new way to buy a
+## slot, changes this function with it and with the golden death-to-refresh
+## fixture pair that pins the two together (#587).
+func trim_keep(actor: String, named: PackedStringArray, held: int) -> PackedStringArray:
+	var removed := PackedStringArray()
+	for index: int in range(maxi(held, 1), named.size()):
+		if has_skill_for(actor, named[index]):
+			removed.append(named[index])
+	if removed.is_empty():
+		return removed
+	var kept: Array = []
+	for entry: Dictionary in skills:
+		if String(entry.get("actor", "")) != actor or not removed.has(String(entry.get("id", ""))):
+			kept.append(entry)
+	# Reassigned rather than filtered in place, for `apply_grant`'s reason: the
+	# synchronizer only notices a new value.
+	skills = kept
+	print(trim_log_line(actor, removed, held))
+	return removed
+
+
+## The print line a trim emits, factored out for the reason
+## `OracleLink.hello_log_line` is: a `print()` line's content is otherwise not
+## assertable.
+static func trim_log_line(actor: String, removed: PackedStringArray, held: int) -> String:
+	return "ledger: %s forgot %s (oracle holds %d)" % [actor, ",".join(removed), held]
 
 
 func clear() -> void:

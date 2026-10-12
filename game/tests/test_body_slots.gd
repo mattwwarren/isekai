@@ -19,6 +19,14 @@ const JOINER_PEER := 2
 const UNLOCKED_THREE := {"held": 3, "unlocked": true, "next_price": 10.0}
 const VALID_DIR := "%s/fixtures/link_message/valid/%s"
 const INVALID_DIR := "%s/fixtures/link_message/invalid/%s"
+## Fixture 53's own list, in the order its player named them: the bought keep a
+## refused buy answers with one slot (#567).
+const BOUGHT_NAMES := ["skill:answering-step", "skill:let-go"]
+const PAYER := "skill:payer"
+## Held 1, so a buy names exactly fixture 53's two ids, paid by a 10.0 payer.
+const ONE_UNLOCKED := {"held": 1, "unlocked": true, "next_price": 10.0}
+## Fixture 53's floor, which the oracle's post-death refresh names.
+const ANSWER_FLOOR := 3
 
 var _arena: Arena
 var _player: PlayerActor
@@ -26,6 +34,7 @@ var _peer: TestSupport.StubPeer
 var _panel_frames: Array = []
 var _deaths: Array = []
 var _slots_seen: Array = []
+var _ledger_at_slots: Array = []
 var _floors_seen: Array = []
 
 
@@ -36,10 +45,12 @@ func before_test() -> void:
 	_panel_frames = []
 	_deaths = []
 	_slots_seen = []
+	_ledger_at_slots = []
 	_floors_seen = []
 	EventSink.panel_resolved_submitted.connect(_record_panel)
 	EventSink.death_submitted.connect(_record_death)
 	OracleLink.slots_received.connect(_record_slots)
+	OracleLink.slots_received.connect(_record_ledger_at_slots)
 	OracleLink.refresh_requested.connect(_record_floor)
 	_peer = TestSupport.StubPeer.new()
 	_arena = auto_free(TestSupport.make_arena())
@@ -58,6 +69,7 @@ func after_test() -> void:
 	await get_tree().process_frame
 	TestSupport.reset_oracle_link()
 	OracleLink.slots_received.disconnect(_record_slots)
+	OracleLink.slots_received.disconnect(_record_ledger_at_slots)
 	OracleLink.refresh_requested.disconnect(_record_floor)
 	EventSink.panel_resolved_submitted.disconnect(_record_panel)
 	EventSink.death_submitted.disconnect(_record_death)
@@ -486,6 +498,263 @@ func _assert_scripted_let_go_keeps_one() -> void:
 	assert_array(SkillLedger.skills_for(ACTOR)).has_size(1)
 
 
+# --- A refused buy (#567) ----------------------------------------------------
+
+
+## The exact match: a bought death the oracle has acked, then the first slots
+## refresh for that body, whose `held` is below the named count. Whatever came
+## before the ack, and a refresh with no slots after it, prune nothing. The
+## reconcile runs before `slots_received` fires, so every subscriber reads the
+## settled ledger.
+func test_a_refused_buy_forgets_the_extra_skill_once_the_death_is_acked() -> void:
+	_connect_link()
+	_grant_pair(ACTOR)
+	var death_seq := _send_bought_death()
+	_deliver(_ack_frame(1, death_seq))
+
+	_deliver(_refresh_frame(2, ANSWER_FLOOR))
+
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_true()
+
+	_deliver_slots(3, ACTOR, 1)
+
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step"]))
+	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_false()
+	assert_array(_slots_seen).has_size(1)
+	(
+		assert_array(_ledger_at_slots)
+		. override_failure_message("slots_received fired before the ledger was reconciled")
+		. is_equal([1])
+	)
+
+
+## R1: an accepted buy (`held` equal to the count) or a game whose own count was
+## stale-low (`held` above it) forgets nothing, and the answer consumes the
+## record, so a later refusal-shaped refresh finds nothing to act on.
+func test_an_answer_at_or_above_the_named_count_forgets_nothing_and_consumes_the_record() -> void:
+	_connect_link()
+	_grant_pair(ACTOR)
+	var seq := 0
+	for held: int in [2, 3, 5]:
+		var death_seq := _send_bought_death()
+		seq += 1
+		_deliver(_ack_frame(seq, death_seq))
+		if held == 2:
+			var accepted := _fixture(VALID_DIR, "54_refresh_with_slots.json")
+			seq = maxi(seq, int(accepted["seq"]))
+			_deliver(accepted)
+		else:
+			seq += 1
+			_deliver_slots(seq, ACTOR, held)
+
+		(
+			assert_array(_ledger_ids(ACTOR))
+			. override_failure_message("held %d forgot a skill" % held)
+			. is_equal(PackedStringArray(BOUGHT_NAMES))
+		)
+		assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_false()
+
+		seq += 1
+		_deliver_slots(seq, ACTOR, 1)
+
+		(
+			assert_array(_ledger_ids(ACTOR))
+			. override_failure_message("a consumed record answered again after held %d" % held)
+			. is_equal(PackedStringArray(BOUGHT_NAMES))
+		)
+
+
+## R1: a body with no bought death on record is never trimmed, whether it never
+## sent one, sent an ordinary death, had a later ordinary death erase the record,
+## or died offline where nothing is recorded at all.
+func test_a_refresh_with_no_bought_death_on_record_forgets_nothing() -> void:
+	_connect_link()
+	_grant_pair(ACTOR)
+
+	_deliver(_ack_frame(1, 999))
+	_deliver_slots(2, ACTOR, 1)
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+
+	var plain: Dictionary = _fixture(VALID_DIR, "37_death_keeps_a_skill.json")["payload"]
+	assert_bool(EventSink.submit_death(plain)).is_true()
+	OracleLink.poll(TestSupport.LINK_TICK)
+	_deliver(_ack_frame(3, _sent_seq(ContractLinkChecks.TYPE_DEATH)))
+	_deliver_slots(4, ACTOR, 1)
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+	assert_dict(OracleLink._bought_keeps).is_empty()
+
+	_send_bought_death()
+	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_true()
+	assert_bool(EventSink.submit_death(plain)).is_true()
+	OracleLink.poll(TestSupport.LINK_TICK)
+	_deliver(_ack_frame(5, _sent_seq(ContractLinkChecks.TYPE_DEATH)))
+	_deliver_slots(6, ACTOR, 1)
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+	assert_dict(OracleLink._bought_keeps).is_empty()
+
+	OracleLink.configure("", TestSupport.ORACLE_WORLD, "")
+	assert_bool(EventSink.submit_death(_bought_death_payload(ACTOR, BOUGHT_NAMES))).is_true()
+	assert_bool(OracleLink.is_active()).is_false()
+	assert_dict(OracleLink._bought_keeps).is_empty()
+
+
+## R1: until a watermark covers the death's seq, the oracle may not have applied
+## it, so a slots refresh is not its answer: one before any ack, one after an ack
+## just short of it, and one after a hello just short of it all prune nothing.
+## The record survives each, and a hello covering it settles it as an ack does.
+func test_a_refresh_the_death_is_not_acked_for_forgets_nothing() -> void:
+	_connect_link()
+	_grant_pair(ACTOR)
+	var death_seq := _send_bought_death()
+
+	_deliver_slots(1, ACTOR, 1)
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+
+	_deliver(_ack_frame(2, death_seq - 1))
+	_deliver_slots(3, ACTOR, 1)
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+
+	var short_hello := TestSupport.make_hello_frame(4)
+	short_hello["payload"]["last_ack"] = death_seq - 1
+	_deliver(short_hello)
+	_deliver_slots(5, ACTOR, 1)
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_true()
+
+	var covering_hello := TestSupport.make_hello_frame(6)
+	covering_hello["payload"]["last_ack"] = death_seq
+	_deliver(covering_hello)
+	_deliver_slots(7, ACTOR, 1)
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step"]))
+
+
+## R1 and co-op: a record is one body's, so another body's refresh never answers
+## it, even when that body holds the same ids, and each body's own answer trims
+## only that body.
+func test_each_body_is_answered_only_by_its_own_refresh() -> void:
+	_connect_link()
+	_grant_pair(ACTOR)
+	_grant_pair(OTHER)
+	var death_seq := _send_bought_death(ACTOR)
+	_deliver(_ack_frame(1, death_seq))
+
+	_deliver_slots(2, OTHER, 1)
+
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+	assert_array(_ledger_ids(OTHER)).is_equal(PackedStringArray(BOUGHT_NAMES))
+	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_true()
+
+	var other_seq := _send_bought_death(OTHER)
+	_deliver(_ack_frame(3, other_seq))
+	_deliver_slots(4, OTHER, 1)
+
+	assert_array(_ledger_ids(OTHER)).is_equal(PackedStringArray(["skill:answering-step"]))
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_true()
+
+	_deliver_slots(5, ACTOR, 2)
+
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_false()
+
+
+## A dropped socket keeps the record: the death is replayed under its own seq,
+## the replay's answer trims once, and a skill granted again afterwards is not
+## trimmed by a duplicate answer.
+func test_a_death_replayed_after_a_dropped_socket_reconciles_once() -> void:
+	_connect_link()
+	_grant_pair(ACTOR)
+	var death_seq := _send_bought_death()
+
+	_reconnect()
+
+	assert_int(_sent_seq(ContractLinkChecks.TYPE_DEATH)).is_equal(death_seq)
+	_deliver(_ack_frame(1, death_seq))
+	_deliver_slots(2, ACTOR, 1)
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step"]))
+
+	_grant("skill:let-go", 12.0)
+	_deliver_slots(3, ACTOR, 1)
+
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+
+
+## A5: the newest death for a body supersedes its record, so the answer trims
+## what the newer death named, never what an older one did.
+func test_a_newer_death_supersedes_the_pending_record() -> void:
+	_connect_link()
+	_grant_pair(ACTOR)
+	(
+		assert_bool(
+			SkillLedger.apply_grant(
+				ACTOR, TestSupport.make_skill({"id": "skill:extra", "proficiency": 8.0})
+			)
+		)
+		. is_true()
+	)
+	_send_bought_death()
+	var newer_seq := _send_bought_death(ACTOR, ["skill:answering-step", "skill:extra"])
+	_deliver(_ack_frame(1, newer_seq))
+
+	_deliver_slots(2, ACTOR, 1)
+
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+
+
+## A new link is a new world (`configure` runs `shutdown`, as a scene reload
+## does through `GameBootstrap`): a record from the old one answers nothing.
+func test_reconfiguring_the_link_clears_the_pending_record() -> void:
+	_connect_link()
+	_grant_pair(ACTOR)
+	_send_bought_death()
+
+	_peer = TestSupport.StubPeer.new()
+	_connect_link()
+
+	assert_dict(OracleLink._bought_keeps).is_empty()
+	_deliver(_ack_frame(1, 999))
+	_deliver_slots(2, ACTOR, 1)
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+
+
+## End to end through the real bought let go, on its common path: the oracle's
+## answer lands before the death beat settles. The frame the game reports is
+## fixture 53's shape, the extra skill goes on the answer, and settle's own keep
+## then drops only the unnamed payer.
+func test_a_refused_buy_through_the_real_let_go_is_forgotten_before_the_beat_settles() -> void:
+	var death_seq := _let_go_buying_a_slot()
+
+	_deliver(_ack_frame(1, death_seq))
+	_deliver_slots(2, ACTOR, 1)
+
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step", PAYER]))
+	assert_array(Array(_player._pending_death_kept_skill_ids)).is_equal(BOUGHT_NAMES)
+
+	await TestSupport.finish_death(self, _arena)
+
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step"]))
+
+
+## The record lives on the `OracleLink` autoload, not on the arena or its run:
+## an answer landing after the beat settled, the run ended and the sending arena
+## was freed still reconciles. (A production reload goes through `configure`,
+## which clears the record; that is the reconfigure case.)
+func test_the_answer_still_reconciles_after_the_beat_settled_and_the_arena_is_gone() -> void:
+	var death_seq := _let_go_buying_a_slot()
+	await TestSupport.finish_death(self, _arena)
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
+	var bodies: Array[PlayerActor] = [_player]
+	TestSupport.relaunch_run(self, bodies)
+	_arena.queue_free()
+	await get_tree().process_frame
+
+	_deliver(_ack_frame(1, death_seq))
+	_deliver_slots(2, ACTOR, 1)
+
+	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step"]))
+
+
 func _connect_link() -> void:
 	OracleLink.peer_factory = func() -> Variant: return _peer
 	TestSupport.connect_oracle_link()
@@ -529,6 +798,116 @@ func _grant(skill_id: String, proficiency: float) -> void:
 	assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()
 
 
+## `_grant` for any body: both `BOUGHT_NAMES`, the first held deeper.
+func _grant_pair(actor: String) -> void:
+	for pair: Array in [[BOUGHT_NAMES[0], 30.0], [BOUGHT_NAMES[1], 12.0]]:
+		var skill := TestSupport.make_skill({"id": pair[0], "proficiency": pair[1]})
+		assert_bool(SkillLedger.apply_grant(actor, skill)).is_true()
+
+
+## The body's ledger ids in ledger order; a sibling of `test_downed_let_go.gd`'s,
+## taking the actor because two bodies are in play here.
+func _ledger_ids(actor: String) -> PackedStringArray:
+	var ids := PackedStringArray()
+	for skill: Dictionary in SkillLedger.skills_for(actor):
+		ids.append(String(skill["id"]))
+	return ids
+
+
+func _deliver(frame: Dictionary) -> void:
+	_peer.deliver(frame)
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+
+## The oracle's post-death answer for one body: fixture 54's shape with `held`
+## set, held to the contract before it goes in.
+func _deliver_slots(seq: int, actor: String, held: int) -> void:
+	var frame := _refresh_frame(
+		seq, ANSWER_FLOOR, actor, {"held": held, "unlocked": true, "next_price": 30.0}
+	)
+	assert_array(ContractLoader.validate("link_message", frame)).is_empty()
+	_deliver(frame)
+
+
+## Fixture 53's death payload, for `actor`, naming `named`.
+func _bought_death_payload(actor: String, named: Array) -> Dictionary:
+	var recorded := _fixture(VALID_DIR, "53_death_keeps_two_with_bought_slot.json")
+	var payload: Dictionary = recorded["payload"]
+	payload["actor"] = actor
+	payload[ContractLinkChecks.KEPT_SKILLS_FIELD] = named.duplicate()
+	return payload
+
+
+## Reports a bought death the way `GameOverFlow` does, lets the link send it, and
+## returns the seq it went out under.
+func _send_bought_death(actor := ACTOR, named: Array = BOUGHT_NAMES) -> int:
+	assert_bool(EventSink.submit_death(_bought_death_payload(actor, named))).is_true()
+	OracleLink.poll(TestSupport.LINK_TICK)
+	return _sent_seq(ContractLinkChecks.TYPE_DEATH)
+
+
+## The seq of the last frame of `type_name` sent on the current peer. Only the
+## seq: the sent frame is the link's stamped copy, not what the game reported.
+func _sent_seq(type_name: String) -> int:
+	var frames := TestSupport.sent_of_type(_peer, type_name)
+	assert_array(frames).override_failure_message("no %s was sent" % type_name).is_not_empty()
+	return int(frames[-1]["seq"]) if not frames.is_empty() else -1
+
+
+## Copy of `test_oracle_link.gd`'s, private here by the convention
+## `test_let_go_keeps_many.gd` states.
+func _ack_frame(seq: int, watermark: int) -> Dictionary:
+	return {"type": "ack", "seq": seq, "payload": {"seq": watermark}}
+
+
+## Copy of `test_oracle_link.gd`'s: drops the socket, then opens a fresh stub
+## peer once the backoff has run.
+func _reconnect() -> void:
+	_peer.drop()
+	OracleLink.poll(TestSupport.LINK_TICK)
+	_peer = TestSupport.StubPeer.new()
+	OracleLink.peer_factory = func() -> Variant: return _peer
+	OracleLink.poll(OracleLink.BACKOFF_START_S)
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+
+## The real bought let go on a live link: the body holds both `BOUGHT_NAMES` and
+## a payer, one slot with buying unlocked, and names the two. Asserts the death
+## frame the game reported is fixture 53's shape, and returns the seq the link
+## sent it under.
+func _let_go_buying_a_slot() -> int:
+	_grant(BOUGHT_NAMES[0], 30.0)
+	_grant(BOUGHT_NAMES[1], 12.0)
+	_grant(PAYER, 10.0)
+	RunSlots.store(_arena.run_state.body_slots, ACTOR, ONE_UNLOCKED)
+	_connect_link()
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING, KILLER)
+
+	_arena.turn_controller.request_downed_action(
+		ACTOR,
+		DownedResolver.LET_GO,
+		ContractLinkChecks.PAID_WITH_DEFAULT,
+		"",
+		PackedStringArray(BOUGHT_NAMES),
+		true
+	)
+
+	assert_bool(_player.is_dead).is_true()
+	assert_int(_deaths.size()).is_equal(1)
+	var frame: Dictionary = _deaths[0] if not _deaths.is_empty() else {}
+	assert_array(ContractLoader.validate("death", frame)).is_empty()
+	assert_array(frame.get(ContractLinkChecks.KEPT_SKILLS_FIELD, [])).is_equal(BOUGHT_NAMES)
+	assert_bool(frame.get(ContractLinkChecks.BOUGHT_SLOT_FIELD, false)).is_true()
+	var recorded := _fixture(VALID_DIR, "53_death_keeps_two_with_bought_slot.json")
+	var expected_keys: Array = (recorded["payload"] as Dictionary).keys()
+	expected_keys.sort()
+	var keys := frame.keys()
+	keys.sort()
+	assert_array(keys).is_equal(expected_keys)
+	OracleLink.poll(TestSupport.LINK_TICK)
+	return _sent_seq(ContractLinkChecks.TYPE_DEATH)
+
+
 func _record_panel(payload: Dictionary) -> void:
 	_panel_frames.append(payload)
 
@@ -539,6 +918,12 @@ func _record_death(payload: Dictionary) -> void:
 
 func _record_slots(actor_id: String, slots: Dictionary) -> void:
 	_slots_seen.append([actor_id, slots])
+
+
+## What the body's ledger held when `slots_received` fired: the reconcile has to
+## have run before any subscriber reads it.
+func _record_ledger_at_slots(actor_id: String, _slots: Dictionary) -> void:
+	_ledger_at_slots.append(SkillLedger.skills_for(actor_id).size())
 
 
 func _record_floor(floor: int) -> void:
