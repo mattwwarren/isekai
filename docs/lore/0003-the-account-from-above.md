@@ -178,7 +178,7 @@ what it would cost to take the other one.
 ## Reserved ground
 
 This extends 0001's [reserved ground](0001-the-one-truth.md#reserved-ground-the-shared-world).
-Nothing here is built from.
+Nothing here is built from, apart from the mechanism the last paragraph names.
 
 **More than one stair.** The brief says villages, plural, fell, which means more
 than one basement. The oracle serves exactly one world (`world_id`, and its own
@@ -192,20 +192,23 @@ someone has to decide.
 
 **The world writing itself back.** The brief wants the game to build the world
 over the long term, and wants a model's mistakes to become lore. Within a run
-they already do, narrowly: a Rite's name and flavor persist exactly as the model
+they always did, narrowly: a Rite's name and flavor persist exactly as the model
 wrote them; later invention prompts are shown the skills they already have; a
 replacement persona is told who died and must name them; a conversation sees
-its own transcript. Nothing generated in a run reaches `world_flavor`, the next
-run, or the account above. A mechanism for that — a run's Rites, deaths, and
-rumors changing what the next prompt is told about the world, or what the
-surface says — is a decision nobody has made. It would be a `D-*` entry with
-its own RFC, not a paragraph here. This page says only that the account above
-is the kind of text such a mechanism would rewrite, and was written to be
-rewritten.
-
-[RFC 0010](../rfcs/0010-the-turn-of-the-wheel.md) proposes that mechanism:
-the oracle learns what a run is, the world turns when one ends, and the next
-run's floors, rumors, names, and this account are told what happened.
+its own transcript. Between runs they now do too, and the mechanism exists. The
+oracle keeps a bounded record of each run and the world turns when one ends
+with every body dead (D-RUN, D-WHEEL and D-MEMORY in
+[ARCHITECTURE.md](../../ARCHITECTURE.md), from
+[RFC 0010](../rfcs/0010-the-turn-of-the-wheel.md)); the next run's floors,
+rumors and floor names are told what happened, never what a body built, and
+`world_flavor` is still never rewritten (D-LORE), the record being a second
+section after it. This account is the text such a turn rewrites: the world
+writes one new paragraph in the surface's voice from the record and the one
+before it, and the hub shows it on a screen in the plain register, as something
+people say (D-ACCOUNT). A paragraph that is wrong about the run is kept, as a
+Rite's name is, and the surface stays free to be wrong. The world grows only
+inside a grammar of two ops (D-GROW); new rooms, realms, villages and stairs
+are still reserved ground and nothing here builds from them.
 
 ## Writing rules
 
