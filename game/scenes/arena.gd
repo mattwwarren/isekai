@@ -49,6 +49,7 @@ var _pending_run_events: Dictionary = {}
 @onready var run_level_up: RunLevelUp = $RunLevelUp
 @onready var run_taunt: RunTaunt = $RunTaunt
 @onready var run_bottom: RunBottom = $RunBottom
+@onready var run_account: RunAccount = $RunAccount
 @onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 @onready var conversation_client: ConversationClient = $ConversationClient
 @onready var conversation_flow: ConversationFlow = $ConversationFlow

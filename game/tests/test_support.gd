@@ -457,6 +457,8 @@ static func assert_input_flag_clear(suite: GdUnitTestSuite) -> void:
 		. is_false()
 	)
 	assert_oracle_link_idle(suite)
+	# R7: the account's seen-memory is process-wide too, and is forgotten here.
+	RunAccount.forget_seen()
 
 
 ## Awaits process frames until engine delta is tracking the wall clock again,

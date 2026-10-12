@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -16,6 +16,7 @@
 [ext_resource type="Script" path="res://run/run_taunt.gd" id="16_rtnt1"]
 [ext_resource type="Script" path="res://run/run_bottom.gd" id="17_rbtm1"]
 [ext_resource type="Script" path="res://combat/remote_player_protocol.gd" id="18_rp01"]
+[ext_resource type="Script" path="res://run/run_account.gd" id="19_racc1"]
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_clk01"]
 properties/0/path = NodePath(".:current_tick")
@@ -87,6 +88,12 @@ script = ExtResource("16_rtnt1")
 ; on RunState, which owns the run snapshot.
 [node name="RunBottom" type="Node" parent="." unique_id=1327581453]
 script = ExtResource("17_rbtm1")
+
+; The account from above (RFC 0010 B2), a flat sibling for RunLevelUp's reason.
+; The per-body screen state it reads and writes stays on RunState, which owns
+; the run snapshot.
+[node name="RunAccount" type="Node" parent="." unique_id=1327581455]
+script = ExtResource("19_racc1")
 
 [node name="CorpseLedger" type="Node" parent="." unique_id=1327581440]
 script = ExtResource("5_crpl1")
