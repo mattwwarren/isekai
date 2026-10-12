@@ -39,6 +39,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
 from isekai_oracle.core.auth import AuthMiddleware, CurrentUser, _parse_user_headers, get_user_from_headers
+from isekai_oracle.core.config import settings
 from isekai_oracle.core.tenants import TenantContext
 from isekai_oracle.db import session as db_session
 from isekai_oracle.db.session import create_session_maker, get_session
@@ -472,6 +473,18 @@ def fresh_stream_state() -> Generator[None]:
     stream_service.reset()
     yield
     stream_service.reset()
+
+
+@pytest.fixture(autouse=True)
+def balance_gate_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A balance verdict refuses in every test unless that test opts into ``record`` (#607).
+
+    ``settings`` is built from the process environment and a local ``.env``, so
+    a developer with ``ISEKAI_BALANCE_GATE=record`` exported for a tuning run
+    would otherwise turn every rejection test red. A test that wants the other
+    mode requests its own fixture, which instantiates after this one and wins.
+    """
+    monkeypatch.setattr(settings, "balance_gate", "enforce")
 
 
 class TestAuthMiddleware(BaseHTTPMiddleware):

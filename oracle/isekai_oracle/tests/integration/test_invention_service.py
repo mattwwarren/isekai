@@ -22,7 +22,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlmodel import col
 
@@ -58,7 +58,14 @@ from isekai_oracle.tests.helpers.invention import (
     valid_response,
     verdict,
 )
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
+from isekai_oracle.tests.helpers.logs import (
+    capture_logs,
+    logged_events,
+    logged_extra_fields,
+    logged_named,
+    logged_number,
+    logged_text,
+)
 from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire
 
 GRANTABLE_MOTIF = "dodge_then_strike"
@@ -1223,3 +1230,386 @@ class TestOfferCandidateStateMachine:
             JobStatus.FAILED,
             JobStatus.GRANTED,
         ]
+
+
+GATE_EVENT = "invention_balance_gate_recorded"
+GATE_EVENT_FIELDS = {"job_id", "actor", "motif_id", "attempts", "balance_code", "balance_delta"}
+
+
+@pytest.fixture
+def record_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``ISEKAI_BALANCE_GATE=record`` for one test.
+
+    Requested explicitly, so it instantiates after the root conftest's autouse
+    ``enforce`` pin and wins over it.
+    """
+    monkeypatch.setattr(settings, "balance_gate", "record")
+
+
+@pytest.fixture
+def stolen_claim(monkeypatch: pytest.MonkeyPatch, session: AsyncSession) -> None:
+    """Move the job row back to ``queued`` just before its terminal write, as a redrive reset would.
+
+    The real compare-and-swap then runs against a row that is no longer
+    ``running`` and affects zero rows, which is the lost-claim case reached
+    deterministically rather than by racing two tasks.
+    """
+    real_terminate = service._terminate
+    real_grant = service._grant
+
+    async def steal(job_id: UUID) -> None:
+        await session.execute(
+            update(InventionJob).where(col(InventionJob.id) == job_id).values(status=JobStatus.QUEUED)
+        )
+        await session.commit()
+
+    async def terminate(
+        work_session: AsyncSession, judged: service._JudgedJob, status: JobStatus, *, error: str | None
+    ) -> bool:
+        await steal(judged.job_id)
+        return await real_terminate(work_session, judged, status, error=error)
+
+    async def grant(
+        work_session: AsyncSession,
+        judged: service._JudgedJob,
+        crossing: MotifCrossing,
+        skill: Skill,
+        *,
+        from_status: JobStatus = JobStatus.RUNNING,
+    ) -> bool:
+        await steal(judged.job_id)
+        return await real_grant(work_session, judged, crossing, skill, from_status=from_status)
+
+    monkeypatch.setattr(service, "_terminate", terminate)
+    monkeypatch.setattr(service, "_grant", grant)
+
+
+def _judge_every_tier_as(monkeypatch: pytest.MonkeyPatch, code: str, delta: float) -> None:
+    monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(code, delta))
+
+
+async def _run_logged(session: AsyncSession, **crossing_overrides: object) -> tuple[UUID, list[logging.LogRecord]]:
+    """``_run_one`` with the invention logger captured at INFO, so a test can count what was emitted."""
+    with capture_logs(service.LOGGER, level=logging.INFO) as records:
+        job_id = await _run_one(session, **crossing_overrides)
+    return job_id, records
+
+
+@pytest.mark.usefixtures("record_gate")
+class TestBalanceGateRecord:
+    """#607: under ``record`` the verdict is kept and persisted but no longer refuses.
+
+    Every refusal that is not a balance verdict is unchanged: an invalid or
+    unparseable skill is still rejected, and the balance check does not run
+    for either.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("code", "delta"), [(DOMINANT, 0.42), (HARMFUL, -0.30)])
+    async def test_a_refused_verdict_is_granted_with_the_verdict_kept(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, code: str, delta: float
+    ) -> None:
+        _judge_every_tier_as(monkeypatch, code, delta)
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id, records = await _run_logged(session, actor="player:gate-grant")
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.error is None
+        assert job.skill_id is not None
+        assert job.balance_code == code
+        assert job.balance_delta == pytest.approx(delta)
+        assert await _skill_count(session, "player:gate-grant") == 1
+        assert len(logged_named(records, GATE_EVENT)) == 1
+
+    @pytest.mark.asyncio
+    async def test_the_gate_event_carries_the_job_the_motif_and_the_verdict_and_follows_the_grant(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _judge_every_tier_as(monkeypatch, DOMINANT, 0.42)
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id, records = await _run_logged(session)
+
+        [event] = logged_named(records, GATE_EVENT)
+        assert event.levelno == logging.WARNING
+        assert logged_extra_fields(event) == GATE_EVENT_FIELDS
+        assert logged_text(event, "job_id") == str(job_id)
+        assert logged_text(event, "actor") == "player:1"
+        assert logged_text(event, "motif_id") == GRANTABLE_MOTIF
+        assert logged_number(event, "attempts") == 1
+        assert logged_text(event, "balance_code") == DOMINANT
+        assert logged_number(event, "balance_delta") == pytest.approx(0.42)
+        messages = [record.getMessage() for record in records]
+        assert messages.index("skill_granted") < messages.index(GATE_EVENT)
+
+    @pytest.mark.asyncio
+    async def test_both_tiers_are_still_checked(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The check is the record: skipping the second tier would persist a verdict nobody computed."""
+        tiers: list[int] = []
+
+        def fake(_skill: Skill, crossing: MotifCrossing, **_kwargs: object) -> BalanceVerdict:
+            tiers.append(crossing.difficulty_tier)
+            return verdict(DOMINANT, 0.40)
+
+        monkeypatch.setattr(check, "check_balance", fake)
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        await _run_one(session, difficulty_tier=1)
+
+        assert tiers == [1, 2]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tiers", "recorded"),
+        [
+            ((verdict(ACCEPTED, 0.01), verdict(DOMINANT, 0.40)), verdict(DOMINANT, 0.40)),
+            ((verdict(HARMFUL, -0.30), verdict(ACCEPTED, 0.01)), verdict(HARMFUL, -0.30)),
+        ],
+    )
+    async def test_the_harsher_tier_is_the_one_recorded(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        tiers: tuple[BalanceVerdict, BalanceVerdict],
+        recorded: BalanceVerdict,
+    ) -> None:
+        verdicts = iter(tiers)
+        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: next(verdicts))
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id, records = await _run_logged(session, difficulty_tier=1)
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.balance_code == recorded.code
+        assert job.balance_delta == pytest.approx(recorded.delta)
+        assert len(logged_named(records, GATE_EVENT)) == 1
+
+    @pytest.mark.asyncio
+    async def test_an_accepted_verdict_logs_no_gate_event(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert accept_both_tiers is not None
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id, records = await _run_logged(session)
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.balance_code == ACCEPTED
+        assert logged_named(records, GATE_EVENT) == []
+
+    @pytest.mark.asyncio
+    async def test_a_validation_failure_is_still_rejected_and_never_balance_checked(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        checked: list[MotifCrossing] = []
+
+        def spy(_skill: Skill, crossing: MotifCrossing, **_kwargs: object) -> BalanceVerdict:
+            checked.append(crossing)
+            return verdict(DOMINANT, 0.42)
+
+        monkeypatch.setattr(check, "check_balance", spy)
+        forbidden = make_simple(target="verb.strike.power", op="set", value=40.0)
+        _serve(monkeypatch, StubClient(response_for([forbidden])))
+
+        job_id, records = await _run_logged(session)
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert "forbidden_op" in (job.error or "")
+        assert job.balance_code is None
+        assert checked == []
+        assert logged_named(records, GATE_EVENT) == []
+
+    @pytest.mark.asyncio
+    async def test_an_unparseable_response_is_still_rejected(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _serve(monkeypatch, StubClient("I would rather not invent a skill today."))
+
+        job_id, records = await _run_logged(session)
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert "unparseable" in (job.error or "")
+        assert logged_named(records, GATE_EVENT) == []
+
+    @pytest.mark.asyncio
+    async def test_an_evolution_is_granted_with_the_verdict_kept(
+        self,
+        session: AsyncSession,
+        grant_skill: GrantSkillFactory,
+        recorded_broadcasts: list[tuple[str, str, dict[str, Any]]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _judge_every_tier_as(monkeypatch, HARMFUL, -0.30)
+        _serve(monkeypatch, StubClient(valid_response()))
+        parent = await grant_skill("player:gate-evolve")
+        parent_id = parent.id
+
+        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+            job_id = await service.enqueue_evolution(session, parent, _fire("player:gate-evolve"))
+            await service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.balance_code == HARMFUL
+        granted = await session.get(GrantedSkill, job.skill_id or "")
+        assert granted is not None
+        assert Skill.model_validate(granted.skill_json).lineage == [parent_id]
+        assert [(actor, event) for actor, event, _payload in recorded_broadcasts] == [
+            ("player:gate-evolve", "evolution")
+        ]
+        assert len(logged_named(records, GATE_EVENT)) == 1
+
+    @pytest.mark.asyncio
+    async def test_an_offer_candidate_is_held_as_offered_and_counted_once_across_its_grant(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The event is counted when the candidate is held; choosing it later re-judges nothing and logs nothing."""
+        _judge_every_tier_as(monkeypatch, DOMINANT, 0.42)
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+            job_id = await _run_one(session, actor="player:gate-offer", offer_id="offer:gate")
+
+            held = await _reload(session, job_id)
+            assert held.status == JobStatus.OFFERED
+            assert held.balance_code == DOMINANT
+            assert await _skill_count(session, "player:gate-offer") == 0
+            assert len(logged_named(records, GATE_EVENT)) == 1
+
+            assert await service.grant_offer_candidate(session, held) is True
+
+        chosen = await _reload(session, job_id)
+        assert chosen.status == JobStatus.GRANTED
+        assert chosen.balance_code == DOMINANT
+        assert await _skill_count(session, "player:gate-offer") == 1
+        assert len(logged_named(records, GATE_EVENT)) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_candidate_retired_mid_call_keeps_its_verdict_on_the_declined_row(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A declined straggler's answer is written onto its row, so the verdict it persisted is counted."""
+        _judge_every_tier_as(monkeypatch, DOMINANT, 0.42)
+        client = _ParkedClient(valid_response())
+        _serve(monkeypatch, client)
+        crossing = make_crossing(actor="player:gate-straggler", offer_id="offer:straggler")
+
+        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+            job_id = await service.enqueue(session, crossing)
+            await client.started.wait()
+            try:
+                assert await service.decline_offer_candidates(session, [job_id]) == 1
+            finally:
+                client.release.set()
+                await service.drain_jobs()
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.DECLINED
+        assert job.balance_code == DOMINANT
+        assert await _skill_count(session, "player:gate-straggler") == 0
+        assert len(logged_named(records, GATE_EVENT)) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_taught_skill_is_granted_with_the_verdict_kept(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _judge_every_tier_as(monkeypatch, DOMINANT, 0.42)
+        _serve(monkeypatch, StubClient(valid_response()))
+        actor = actor_factory()
+        await _tracker_pair(session, f"npc:{TEACHER_PERSONA_ID}", TEACHER_MOTIF, 8.0)
+
+        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+            job_id = await _enqueue_break(session, actor)
+            await service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.balance_code == DOMINANT
+        granted = await session.get(GrantedSkill, job.skill_id or "")
+        assert granted is not None
+        assert Skill.model_validate(granted.skill_json).provenance.taught_by == TEACHER_PERSONA_ID
+        assert len(logged_named(records, GATE_EVENT)) == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("stolen_claim")
+    @pytest.mark.parametrize("offer_id", [None, "offer:stolen"])
+    async def test_a_lost_claim_logs_no_gate_event(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, offer_id: str | None
+    ) -> None:
+        """The event follows a write that landed: a task that lost its claim persisted nothing to count."""
+        _judge_every_tier_as(monkeypatch, DOMINANT, 0.42)
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id, records = await _run_logged(session, actor="player:gate-stolen", offer_id=offer_id)
+
+        assert (await _reload(session, job_id)).status == JobStatus.QUEUED
+        assert await _skill_count(session, "player:gate-stolen") == 0
+        assert logged_named(records, GATE_EVENT) == []
+        assert len(logged_named(records, "invention_job_claim_lost")) == 1
+        assert logged_events(records).isdisjoint({"skill_granted", "invention_offer_candidate_ready"})
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("offer_id", "expected_status", "expected_skills"),
+        [(None, JobStatus.GRANTED, 1), ("offer:race", JobStatus.OFFERED, 0)],
+    )
+    async def test_a_redrive_landing_mid_flight_logs_one_gate_event(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        offer_id: str | None,
+        expected_status: JobStatus,
+        expected_skills: int,
+    ) -> None:
+        """Two tasks reach a terminal write for one row; one compare-and-swap decides, and only its winner counts."""
+        _judge_every_tier_as(monkeypatch, DOMINANT, 0.42)
+        client = _ParkedClient(valid_response())
+        _serve(monkeypatch, client)
+        crossing = make_crossing(actor="player:gate-race", offer_id=offer_id)
+
+        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+            job_id = await service.enqueue(session, crossing)
+            await client.started.wait()
+            try:
+                assert await service.redrive_unfinished(session) == 1
+            finally:
+                client.release.set()
+                await service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == expected_status
+        assert await _skill_count(session, "player:gate-race") == expected_skills
+        assert len(logged_named(records, GATE_EVENT)) == 1
+        assert len(logged_named(records, "invention_job_claim_lost")) == 1
+
+
+class TestBalanceGateEnforce:
+    """The default is the behaviour the pipeline had before #607, with no new log line."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("code", "delta", "message"),
+        [(DOMINANT, 0.42, "balance_dominant/0.4200"), (HARMFUL, -0.30, "balance_harmful/-0.3000")],
+    )
+    async def test_a_refused_verdict_rejects_the_job(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, code: str, delta: float, message: str
+    ) -> None:
+        monkeypatch.setattr(settings, "balance_gate", "enforce")
+        _judge_every_tier_as(monkeypatch, code, delta)
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        job_id, records = await _run_logged(session, actor="player:gate-enforce")
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == message
+        assert job.balance_code == code
+        assert await _skill_count(session, "player:gate-enforce") == 0
+        assert logged_named(records, GATE_EVENT) == []

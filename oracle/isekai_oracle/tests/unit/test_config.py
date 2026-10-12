@@ -64,6 +64,23 @@ class TestModelConfiguration:
 
         assert Settings().rotation_moves is expected
 
+    def test_balance_gate_defaults_to_enforce(self, test_settings_factory: Callable[..., Settings]) -> None:
+        """#607: a balance verdict refuses unless the operator says it only records."""
+        settings = test_settings_factory()
+
+        assert settings.balance_gate == "enforce"
+
+    def test_balance_gate_is_read_from_its_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ISEKAI_BALANCE_GATE", "record")
+
+        assert Settings().balance_gate == "record"
+
+    def test_a_balance_gate_outside_the_two_values_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ISEKAI_BALANCE_GATE", "off")
+
+        with pytest.raises(ValidationError):
+            Settings()
+
 
 class TestJwtAlgorithmValidator:
     """Tests for JWT algorithm validation."""
@@ -458,6 +475,75 @@ class TestValidateConfig:
         warnings = settings.validate_config()
 
         assert not any("ORACLE_TOKEN" in w for w in warnings)
+
+    @pytest.mark.parametrize("environment", ["test", "local", "staging"])
+    def test_record_balance_gate_warns_outside_production(
+        self,
+        test_settings_factory: Callable[..., Settings],
+        environment: str,
+    ) -> None:
+        """A gate that only records is a tuning aid, and it must announce itself at startup."""
+        settings = test_settings_factory(environment=environment, balance_gate="record")
+
+        warnings = settings.validate_config()
+
+        assert any("ISEKAI_BALANCE_GATE" in warning for warning in warnings)
+
+    def test_enforce_balance_gate_does_not_warn(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        settings = test_settings_factory(balance_gate="enforce")
+
+        warnings = settings.validate_config()
+
+        assert not any("ISEKAI_BALANCE_GATE" in warning for warning in warnings)
+
+    def test_production_with_record_balance_gate_raises(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        """Production never serves a skill the balance check refused."""
+        settings = test_settings_factory(
+            environment="production",
+            cors_allowed_origins_raw="https://example.com",
+            balance_gate="record",
+        )
+
+        with pytest.raises(ConfigurationError) as exc_info:
+            settings.validate_config()
+
+        assert "ISEKAI_BALANCE_GATE" in str(exc_info.value)
+
+    def test_production_with_record_balance_gate_is_reported_once(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        """The dev/test warning and the production error are mutually exclusive: one report, not two."""
+        settings = test_settings_factory(
+            environment="production",
+            cors_allowed_origins_raw="https://example.com",
+            balance_gate="record",
+        )
+
+        with pytest.raises(ConfigurationError) as exc_info:
+            settings.validate_config()
+
+        assert str(exc_info.value).count("ISEKAI_BALANCE_GATE") == 1
+
+    def test_production_enforce_is_clean(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        settings = test_settings_factory(
+            environment="production",
+            cors_allowed_origins_raw="https://example.com",
+            balance_gate="enforce",
+        )
+
+        warnings = settings.validate_config()
+
+        assert not any("ISEKAI_BALANCE_GATE" in warning for warning in warnings)
 
     def test_auth_provider_warns_missing_jwt_public_key(
         self,

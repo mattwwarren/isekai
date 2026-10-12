@@ -5,7 +5,9 @@ retried, because the model not answering says nothing about the skill. A
 validation failure is not, because asking the same question again gets the same
 illegal answer. A balance failure is not either, and it is checked at two tiers
 rather than one: a skill that is fair where it was earned and dominant one
-floor down is not fair (R1).
+floor down is not fair (R1). ``ISEKAI_BALANCE_GATE=record`` (#607, tuning only)
+lifts that one refusal and nothing else: the check still runs at both tiers
+and its verdict is still persisted, but a refused skill is granted.
 
 Work runs in a task of its own with a session of its own, mirroring
 ``credit_service._generate_floors_below``: a job failing must not roll back the
@@ -140,10 +142,11 @@ def balance_tiers(crossing: MotifCrossing) -> tuple[int, int]:
 def harsher_verdict(first: BalanceVerdict, second: BalanceVerdict) -> BalanceVerdict:
     """Whichever of the two tiers judged the skill more severely.
 
-    Record-keeping only: a grant already requires both verdicts to be accepted,
-    so this never decides an outcome. A refusal outranks an acceptance; between
-    two acceptances the thinner margin to a band edge wins, and an exact tie
-    goes to the second (deeper-tier) verdict.
+    Record-keeping only: under ``enforce`` a grant already requires both
+    verdicts to be accepted, so this never decides an outcome; ``record``
+    persists this verdict and grants anyway. A refusal outranks an acceptance;
+    between two acceptances the thinner margin to a band edge wins, and an
+    exact tie goes to the second (deeper-tier) verdict.
     """
     if first.accepted != second.accepted:
         return second if first.accepted else first
@@ -498,7 +501,8 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         return
 
     if offer_id is not None:
-        await _hold_as_candidate(session, judged, context, offer_id=offer_id, skill_id=outcome.skill.id)
+        if await _hold_as_candidate(session, judged, context, offer_id=offer_id, skill_id=outcome.skill.id):
+            _log_balance_gate_recorded(context, outcome)
         return
 
     granted = await _grant(session, judged, crossing, outcome.skill)
@@ -508,8 +512,23 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             extra=context
             | {"skill_id": outcome.skill.id, "skill_name": outcome.skill.name, "power_total": outcome.power_total},
         )
+        _log_balance_gate_recorded(context, outcome)
     else:
         LOGGER.warning("invention_job_claim_lost", extra=context)
+
+
+def _log_balance_gate_recorded(context: dict[str, Any], outcome: _Outcome) -> None:
+    """Say that ``record`` let a refused verdict through, once the row that carries it has landed.
+
+    Called only after a terminal write that persisted the verdict succeeded, so
+    one event is one overridden row and a task that lost its claim logs none.
+    An accepted verdict is never overridden and logs nothing.
+    """
+    if outcome.balance_overridden:
+        LOGGER.warning(
+            "invention_balance_gate_recorded",
+            extra=context | {"balance_code": outcome.balance_code, "balance_delta": outcome.balance_delta},
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -522,6 +541,8 @@ class _Outcome:
     balance_code: str | None = None
     balance_delta: float | None = None
     message: str | None = None
+    balance_overridden: bool = False
+    """A grant whose recorded verdict was a refusal; only ``record`` produces one."""
 
 
 def _judge(
@@ -568,7 +589,9 @@ def _judge(
     ]
     recorded = harsher_verdict(*verdicts)
 
-    if not all(verdict.accepted for verdict in verdicts):
+    # Fails closed: anything but an explicit ``record`` refuses.
+    refused = not all(verdict.accepted for verdict in verdicts)
+    if refused and settings.balance_gate != "record":
         return _Outcome(
             document=document,
             balance_code=recorded.code,
@@ -582,6 +605,7 @@ def _judge(
         power_total=result.power_total,
         balance_code=recorded.code,
         balance_delta=recorded.delta,
+        balance_overridden=refused,
     )
 
 
@@ -690,7 +714,7 @@ async def _hold_as_candidate(
     *,
     offer_id: str,
     skill_id: str,
-) -> None:
+) -> bool:
     """Stop a level-up candidate at ``offered`` instead of granting it (#141).
 
     The skill is invented, validated and balanced by this point -- it is simply
@@ -703,19 +727,24 @@ async def _hold_as_candidate(
     land somewhere, or a straggler is the one call in the pipeline with no
     record of what it cost. ``_record_declined_straggler`` writes that answer
     onto the row it already occupies, without reviving it.
+
+    Returns whether a write landed: the ``offered`` status, or the straggler's
+    answer on its ``declined`` row. ``False`` is a lost claim.
     """
     if await _terminate(session, judged, JobStatus.OFFERED, error=None):
         LOGGER.info(
             "invention_offer_candidate_ready",
             extra=context | {"offer_id": offer_id, "skill_id": skill_id},
         )
-    elif await _record_declined_straggler(session, judged):
+        return True
+    if await _record_declined_straggler(session, judged):
         LOGGER.info(
             "invention_offer_candidate_declined",
             extra=context | {"offer_id": offer_id, "skill_id": skill_id},
         )
-    else:
-        LOGGER.warning("invention_job_claim_lost", extra=context)
+        return True
+    LOGGER.warning("invention_job_claim_lost", extra=context)
+    return False
 
 
 async def _record_declined_straggler(session: AsyncSession, judged: _JudgedJob) -> bool:
