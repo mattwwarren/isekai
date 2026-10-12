@@ -83,6 +83,14 @@ var _round_trips: Array = []
 var _offer_actors: Dictionary = {}
 var _next_offer_seq := 0
 
+# One record per body whose last death bought a slot (#567):
+# `{actor_id: {"seq": int, "named": PackedStringArray, "acked": bool}}`. An
+# ack/hello watermark covering `seq` marks it acked, and the first slots refresh
+# for that body after that is the oracle's answer. Kept across a dropped socket,
+# like `_offer_actors`, since the replay is expected to answer it; cleared on
+# `shutdown`.
+var _bought_keeps: Dictionary = {}
+
 # The bodies this client plays, which is what scopes the oracle's resend of
 # durable growth on hello (RFC 0004 A2). Game state rather than link state: a
 # body stays spawned across a reconnect, so this survives one.
@@ -168,6 +176,7 @@ func shutdown() -> void:
 	# Cleared here but deliberately not in `_on_socket_lost`: a new link is a new
 	# world, while a dropped socket is one the replay is expected to answer over.
 	_offer_actors.clear()
+	_bought_keeps.clear()
 	_hosted_actors.clear()
 	_run_id = ""
 	_next_offer_seq = 0
@@ -342,10 +351,12 @@ func receive_frame(frame: Variant) -> void:
 			var watermark := int(payload["seq"])
 			_buffer.ack(watermark)
 			_settle_round_trips(watermark)
+			_settle_bought_keeps(watermark)
 		ContractLinkChecks.TYPE_HELLO:
 			var watermark := int(payload["last_ack"])
 			_buffer.ack(watermark)
 			_settle_round_trips(watermark)
+			_settle_bought_keeps(watermark)
 			_emit_taunts(payload)
 		ContractLinkChecks.TYPE_GRANT:
 			SkillLedger.apply_grant(str(payload["actor"]), payload["skill"])
@@ -370,6 +381,8 @@ func receive_frame(frame: Variant) -> void:
 				verbs_received.emit(str(payload["actor"]), payload["verbs"])
 			if payload.has(ContractLinkChecks.SLOTS_FIELD):
 				var slots: Dictionary = payload[ContractLinkChecks.SLOTS_FIELD]
+				# Reconciled first, so every subscriber reads the settled ledger.
+				_reconcile_bought_keep(str(payload["actor"]), slots)
 				slots_received.emit(str(payload["actor"]), slots)
 			_emit_taunts(payload)
 		ContractLinkChecks.TYPE_OFFER:
@@ -475,6 +488,26 @@ func _settle_round_trips(watermark: int) -> void:
 			_event_sent_at_ms.erase(seq)
 
 
+## The oracle sends its ack only once the death is applied, and its dispatch is
+## sequential, so a watermark covering a bought death's seq means any refresh
+## read after it was generated after that death.
+func _settle_bought_keeps(watermark: int) -> void:
+	for record: Dictionary in _bought_keeps.values():
+		if int(record["seq"]) <= watermark:
+			record["acked"] = true
+
+
+## Trims the ledger to the oracle's answer only on an exact match: a record for
+## this body, already acked. Anything else prunes nothing and leaves the record,
+## so a miss keeps a skill rather than losing one.
+func _reconcile_bought_keep(actor: String, slots: Dictionary) -> void:
+	var record: Dictionary = _bought_keeps.get(actor, {})
+	if record.is_empty() or not bool(record["acked"]):
+		return
+	_bought_keeps.erase(actor)
+	SkillLedger.trim_keep(actor, record["named"], int(slots[ContractLinkChecks.SLOTS_HELD_FIELD]))
+
+
 func _median_round_trip_ms() -> float:
 	var sorted_values: Array = _round_trips.duplicate()
 	sorted_values.sort()
@@ -514,7 +547,8 @@ func _on_event_submitted(event: Dictionary) -> void:
 func _on_death_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue(ContractLinkChecks.TYPE_DEATH, _with_epoch(payload))
+	var envelope := _buffer.enqueue(ContractLinkChecks.TYPE_DEATH, _with_epoch(payload))
+	_note_bought_keep(str(payload.get("actor", "")), int(envelope["seq"]), payload)
 
 
 ## Buffered like the death it may precede, so the pair keeps its stream order
@@ -543,6 +577,20 @@ func _with_epoch(payload: Dictionary) -> Dictionary:
 	var stamped := payload.duplicate()
 	stamped["epoch"] = _buffer.epoch()
 	return stamped
+
+
+## A body's newest death supersedes whatever it had on record, so a stale record
+## can never trim a skill granted since (A5). Only a death that bought a slot has
+## an answer worth waiting for (D-ASK: bots and scripted bodies never buy).
+func _note_bought_keep(actor: String, seq: int, payload: Dictionary) -> void:
+	_bought_keeps.erase(actor)
+	if actor.is_empty() or payload.get(ContractLinkChecks.BOUGHT_SLOT_FIELD, false) != true:
+		return
+	_bought_keeps[actor] = {
+		"seq": seq,
+		"named": PackedStringArray(payload.get(ContractLinkChecks.KEPT_SKILLS_FIELD, [])),
+		"acked": false,
+	}
 
 
 ## Buffered like a death, and for the weaker version of the same reason: nothing

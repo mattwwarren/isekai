@@ -831,7 +831,8 @@ func _deliver_slots(seq: int, actor: String, held: int) -> void:
 
 ## Fixture 53's death payload, for `actor`, naming `named`.
 func _bought_death_payload(actor: String, named: Array) -> Dictionary:
-	var payload: Dictionary = _fixture(VALID_DIR, "53_death_keeps_two_with_bought_slot.json")["payload"]
+	var recorded := _fixture(VALID_DIR, "53_death_keeps_two_with_bought_slot.json")
+	var payload: Dictionary = recorded["payload"]
 	payload["actor"] = actor
 	payload[ContractLinkChecks.KEPT_SKILLS_FIELD] = named.duplicate()
 	return payload
@@ -897,8 +898,8 @@ func _let_go_buying_a_slot() -> int:
 	assert_array(ContractLoader.validate("death", frame)).is_empty()
 	assert_array(frame.get(ContractLinkChecks.KEPT_SKILLS_FIELD, [])).is_equal(BOUGHT_NAMES)
 	assert_bool(frame.get(ContractLinkChecks.BOUGHT_SLOT_FIELD, false)).is_true()
-	var recorded: Dictionary = _fixture(VALID_DIR, "53_death_keeps_two_with_bought_slot.json")["payload"]
-	var expected_keys := recorded.keys()
+	var recorded := _fixture(VALID_DIR, "53_death_keeps_two_with_bought_slot.json")
+	var expected_keys: Array = (recorded["payload"] as Dictionary).keys()
 	expected_keys.sort()
 	var keys := frame.keys()
 	keys.sort()
