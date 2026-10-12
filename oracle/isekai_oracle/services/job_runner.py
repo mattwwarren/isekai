@@ -15,7 +15,7 @@ from collections.abc import Callable, Coroutine
 from typing import Any, Protocol, cast
 from uuid import UUID
 
-from sqlalchemy import update
+from sqlalchemy import ColumnElement, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import SQLModel
 
@@ -97,16 +97,21 @@ async def redrive_unfinished(
     model: type[SQLModel],
     schedule: Schedule,
     model_client: ModelClient | None = None,
+    *,
+    where: ColumnElement[bool] | None = None,
 ) -> int:
-    """Reset queued/running rows and schedule them through the owning service."""
+    """Reset queued/running rows and schedule them through the owning service.
+
+    ``where`` narrows the rows that are reset and nothing else: it is how a
+    table with a ``kind`` leaves the rows this build cannot decode to a newer
+    worker, untouched and unscheduled, instead of resetting and crashing on them.
+    """
     status = model.status  # type: ignore[attr-defined]
     identifier = model.id  # type: ignore[attr-defined]
-    result = await session.execute(
-        update(model)
-        .where(status.in_(sorted(UNFINISHED_STATUSES)))
-        .values(status=JobStatus.QUEUED)
-        .returning(identifier)
-    )
+    statement = update(model).where(status.in_(sorted(UNFINISHED_STATUSES)))
+    if where is not None:
+        statement = statement.where(where)
+    result = await session.execute(statement.values(status=JobStatus.QUEUED).returning(identifier))
     job_ids = list(result.scalars().all())
     await session.commit()
     for job_id in job_ids:
