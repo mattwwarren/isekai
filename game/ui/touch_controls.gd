@@ -442,6 +442,9 @@ func _input(event: InputEvent) -> void:
 func _handle_modal_touch(surface: Control, at: Vector2) -> bool:
 	if surface is IntroSequence:
 		return (surface as IntroSequence).advance()
+	# A tap anywhere closes the account screen, as any press does (RFC 0010 B2).
+	if surface is AccountScreen:
+		return (surface as AccountScreen).choose(AccountScreen.DISMISS)
 	var target := _touch_target(surface, at)
 	if target is Button:
 		var button := target as Button

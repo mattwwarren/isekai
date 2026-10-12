@@ -13,6 +13,9 @@ extends Node
 ## The false bottom's question (D-BOTTOM), named once for the lookup and the
 ## touch-surface list below.
 const BOTTOM_SCREEN_PATH := "BottomLayer/BottomScreen"
+## The account from above (RFC 0010 B2), named once for the lookup and the
+## touch-surface list below.
+const ACCOUNT_SCREEN_PATH := "AccountLayer/AccountScreen"
 
 @onready var _player := get_parent() as PlayerActor
 
@@ -62,6 +65,15 @@ func is_bottom_screen_open() -> bool:
 	return screen != null and screen.is_open()
 
 
+func account_screen() -> AccountScreen:
+	return _player.get_node_or_null(ACCOUNT_SCREEN_PATH) as AccountScreen
+
+
+func is_account_screen_open() -> bool:
+	var screen := account_screen()
+	return screen != null and screen.is_open()
+
+
 func is_run_event_screen_open() -> bool:
 	var screen := run_event_screen()
 	return screen != null and screen.is_open()
@@ -93,6 +105,7 @@ func active_touch_surface() -> Control:
 		PlayerActor.TAUNT_CARD_PATH,
 		"ConversationLayer/ConversationScreen",
 		BOTTOM_SCREEN_PATH,
+		ACCOUNT_SCREEN_PATH,
 		"LevelUpLayer/LevelUpScreen",
 		"BuildLayer/BuildScreen",
 		"RunEventLayer/RunEventScreen",

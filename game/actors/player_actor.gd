@@ -156,6 +156,7 @@ func _physics_process(_delta: float) -> void:
 		or screens.is_conversation_screen_open()
 		or _is_level_up_screen_open()
 		or screens.is_bottom_screen_open()
+		or screens.is_account_screen_open()
 		or _is_origin_open()
 		or _is_taunt_card_open()
 		or (arena != null and not arena.is_floor_loaded())
@@ -476,6 +477,7 @@ func is_other_modal_open() -> bool:
 		or screens.is_conversation_screen_open()
 		or _is_level_up_screen_open()
 		or screens.is_bottom_screen_open()
+		or screens.is_account_screen_open()
 		or _is_origin_open()
 	):
 		return true
