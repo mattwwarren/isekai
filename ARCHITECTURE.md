@@ -357,9 +357,10 @@ mattered. It mints no new cosmology and, like all lore, gates nothing (D-LORE).
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
 ### D-ACCOUNT — The account above is written by the world and shown on a screen
-In live mode, each turn queues one model call to write one paragraph in the
-surface's voice from the record and the previous paragraph, stored on the world
-row against its rotation; in recorded mode, it serves the stored paragraph or,
+In live mode, each turn queues one account generation job. When its preconditions
+pass, the job may invoke one model call to write one paragraph in the surface's
+voice from the record and the previous paragraph, stored on the world row
+against its rotation; in recorded mode, it serves the stored paragraph or,
 if absent, the shipped one without a model call. `hello` always carries one:
 the stored paragraph, else the shipped one, the same string the offline game
 holds; the write is a model call in live mode only, so a stair that has never
