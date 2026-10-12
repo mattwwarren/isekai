@@ -131,6 +131,37 @@ Not yet run live: this recipe is covered by the suites, not by a recorded
 capture. Capturing the restore half of B1 and B4's ratchet is a separate
 playtest ticket.
 
+### Scripted account-screen and named-floor capture
+
+The account from above (RFC 0010 B2) is offered only to a body standing in the
+hub, and a scripted capture is a suppressed launch that auto-dismisses it and
+holds nothing. `--account-frame=N` (offline only) asks for the shipped paragraph
+from frame N until it has asked once, lifting the auto-dismissal, so it is the
+first offer. `--floor-name=<text>` (offline only) names the loaded floor document
+while it has no name, for the four named surfaces:
+
+```bash
+godot --rendering-method gl_compatibility --path game res://tools/play/play_main.tscn \
+  --write-movie <absolute-dir>/f.png --fixed-fps 30 --quit-after 420 \
+  -- --account-frame=12 --seed=1 --skip-intro --port=7778 --world=world-1
+godot --rendering-method gl_compatibility --path game res://tools/play/play_main.tscn \
+  --write-movie <absolute-dir-2>/f.png --fixed-fps 30 --quit-after 420 \
+  -- "--floor-name=The Lantern Stair" --death-frame=60 --downed-options=let_go \
+  --seed=1 --skip-intro --port=7778 --world=world-1
+ls <absolute-dir>/f*.png | wc -l
+```
+
+- Pick N before the schedule's first move (frame 30), or the body has left the
+  hub's entry room and the driver warns that no screen opens.
+- Expected stdout for the first: `account: player:1 offered rotation 0
+  (state=open, auto=false)`, and no `event:` lines while the screen is up. The
+  schedule presses actions, not input events, so it never dismisses the screen.
+- The second needs `--downed-options=let_go`: the default schedule never reaches
+  death. It shows the name on the death overlay, then on the game-over screen.
+- `--floor-name=` writes the loaded document only, never the oracle's.
+
+Recorded in [the 2026-10-12 capture](2026-10-12-account-screen-and-named-floor.md).
+
 ## Android LAN package
 
 The repository keeps `default_connect_host.android` empty so a personal address
@@ -177,6 +208,7 @@ capture or explicit statement that capture is still pending.
 | LAN reachability | Friend's client connects to host on UDP 7777 | None in the headless suite | APK hash, topology, host log, remote-client screenshot | Pending until a friend/device run |
 | First-floor playability | A hostile and a neutral body are present, so the run has an actionable opening | Floor fixture and networking suites | Short opening-floor recording | Automated roster pass; player-facing capture pending |
 | Taunt card (D-TAUNT, #395) | One card per body per run naming the boss, held behind every other modal, body frozen while it plays, never shown to scripted or bot bodies | `test_taunt_card.gd`, `test_oracle_link.gd`, `test_play_driver_capture.gd` | [2026-09-29 `--taunt-frame` capture](2026-09-29-taunt-card.md) | Automated pass; listen-server capture done; live-oracle and remote-client capture pending |
+| Account screen and named floor (RFC 0010 B2, #535) | The account offered once per rotation per body in the hub, waiting behind every other modal, dismissed by any press from its first frame, body frozen while it is up, never shown to a scripted or non-answering bot body; a floor's name beside its number on four surfaces, unnamed floors unchanged | `test_run_account.gd`, `test_account_screen.gd`, `test_oracle_link_account.gd`, `test_floor_names.gd`, `test_full_run_bot_account.gd`, `test_game_bootstrap_account.gd`, `test_play_driver_account.gd`, `test_offline_record_parity.py` | [2026-10-12 `--account-frame` / `--floor-name` capture](2026-10-12-account-screen-and-named-floor.md) | Automated pass; listen-server capture done; live-oracle, remote-client and guest-reconnect capture pending |
 
 The old round-3 analog-stick image is historical evidence only. If a new
 capture disagrees with this matrix, first record the build commit and package
