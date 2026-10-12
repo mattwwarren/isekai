@@ -723,6 +723,11 @@ async def touched_record(
     return outcome.rotation
 
 
+def unique_world(prefix: str) -> str:
+    """A world id no other test uses, so a suite's turns and rows never meet another's."""
+    return f"{prefix}-{uuid4().hex[:8]}"
+
+
 async def world_record_row(session_maker: async_sessionmaker[AsyncSession], world: str) -> WorldRecord | None:
     """``world``'s wheel as committed, read through a session of its own, the way ``run_row`` reads a run."""
     async with session_maker() as fresh:

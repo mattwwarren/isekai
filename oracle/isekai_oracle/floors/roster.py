@@ -9,7 +9,9 @@ a checkpoint (D-DEATH).
 
 from __future__ import annotations
 
+import math
 import random
+from collections.abc import Sequence
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Boss, Spawn
@@ -69,6 +71,36 @@ def generate_roster(floor: int, seed: int, graph: Layout) -> tuple[list[Spawn], 
         will_max=curves.boss_will_max(floor),
     )
     return spawns, boss
+
+
+def apply_roster_shift(spawns: Sequence[Spawn], shift: float) -> list[Spawn]:
+    """``spawns`` with their head-count scaled by ``1 + shift``: a ``roster_mix`` move (RFC 0010 A5).
+
+    ``shift`` is a fraction of the floor's hostile head-count, with its
+    standing held fixed: the new total is ``H * (1 + shift)`` rounded half up,
+    shared out room by room by cumulative rounding, so every room keeps its
+    place in the order and the total is exact. A spawn whose count rounds to
+    zero is dropped (``Spawn.count`` is at least one). Only ``count`` moves; no
+    draw is made, so the archetypes and the rooms are the ones generation
+    drew. A shift of zero returns the spawns as they are. ``generate_roster``'s
+    own signature is left alone: this is a post-step on what it built.
+    """
+    if shift == 0:
+        return list(spawns)
+    factor = 1 + shift
+    shifted: list[Spawn] = []
+    cumulative = 0
+    for spawn in spawns:
+        before = _round_half_up(cumulative * factor)
+        cumulative += spawn.count
+        count = _round_half_up(cumulative * factor) - before
+        if count > 0:
+            shifted.append(spawn.model_copy(update={"count": count}))
+    return shifted
+
+
+def _round_half_up(value: float) -> int:
+    return math.floor(value + 0.5)
 
 
 def boss_identity(seed: int, floor: int) -> tuple[str, str]:

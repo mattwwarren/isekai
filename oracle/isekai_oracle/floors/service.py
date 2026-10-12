@@ -16,7 +16,12 @@ zero generates exactly what it generated before the wheel. From rotation one,
 a floor generated on a miss reads the run that turned the wheel to its rotation
 (``floors.turn.previous_run``) and carries that record's rumors whenever the
 record is non-empty, for every world; rotation zero never reads the record
-(RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)).
+(RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)). On the
+same miss it reads the rotation grammar's stored moves for its rotation
+(``floors.turn.stored_moves``, RFC 0010 A5), rechecks them against that record
+and builds the floor with them; moves that fail the recheck, or fail to apply,
+build it without them, and never fail the serve. A stored floor is never
+edited by a move.
 
 A stored document is immutable except where a writer below says otherwise:
 ``apply_backfill`` moves ``personas`` and ``spawns`` after a death,
@@ -51,8 +56,10 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona, PersonaName
+from isekai_oracle.contract.rotation import RotationMove
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.floors import curves, layout, turn
+from isekai_oracle.domain.run_record import PreviousRun
+from isekai_oracle.floors import curves, layout, rotation_moves, turn
 from isekai_oracle.floors import events as events_module
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_remembered_floor_document
@@ -239,8 +246,9 @@ async def generate_floor(
 
     persona_source = chosen.persona_source or default_persona_source()
     previous = await turn.previous_run(session, world, served) if served >= 1 else None
-    document = build_remembered_floor_document(
-        personas_module.MintContext(floor, rotation_seed, served), world, persona_source, previous
+    stored_moves = await turn.stored_moves(session, world, served) if served >= 1 else None
+    document, moves_note = _build_with_moves(
+        personas_module.MintContext(floor, rotation_seed, served), world, persona_source, previous, stored_moves
     )
     inserted = await session.execute(
         pg_insert(FloorRecord)
@@ -252,6 +260,8 @@ async def generate_floor(
     )
     won = inserted.scalar_one_or_none() is not None
     key = _FloorKey(world, floor, served)
+    if won and moves_note is not None:
+        moves_note.log(key)
     job_ids: list[UUID] = []
     # A multi-row insert needs at least one row; a floor with no persona has no line to ask for.
     if won and document.personas and _persona_jobs_on(chosen):
@@ -283,6 +293,95 @@ class _FloorKey:
 
     def log_fields(self) -> dict[str, Any]:
         return {**get_logging_context(), "world": self.world, "floor": self.floor, "rotation": self.rotation}
+
+
+REASON_NO_PREVIOUS_RUN = "no_previous_run"
+REASON_APPLICATION_ERROR = "application_error"
+
+
+@dataclass(frozen=True, slots=True)
+class _MovesNote:
+    """What the rotation grammar's stored moves did to one built floor, logged only if its insert won.
+
+    ``reason`` is ``None`` when the moves applied; otherwise why none did:
+    ``REASON_NO_PREVIOUS_RUN``, a ``rotation_moves.RefusalCode`` value, or
+    ``REASON_APPLICATION_ERROR`` with the exception's class in ``error_type``.
+    """
+
+    moves: rotation_moves.FloorMoves
+    move_count: int
+    reason: str | None = None
+    error_type: str | None = None
+
+    def log(self, key: _FloorKey) -> None:
+        if self.reason is None:
+            LOGGER.info(
+                "rotation_moves_applied",
+                extra={
+                    **key.log_fields(),
+                    "shift": self.moves.shift,
+                    "extra_personas": len(self.moves.lineages),
+                },
+            )
+            return
+        # Counts and a class name only: a pydantic error's text would echo what the model wrote.
+        LOGGER.warning(
+            "rotation_moves_unapplied",
+            extra={
+                **key.log_fields(),
+                "reason": self.reason,
+                "move_count": self.move_count,
+                "error_type": self.error_type,
+            },
+        )
+
+
+def _build_with_moves(
+    context: personas_module.MintContext,
+    world: str,
+    persona_source: PersonaSource,
+    previous: PreviousRun | None,
+    stored: Sequence[RotationMove] | None,
+) -> tuple[Floor, _MovesNote | None]:
+    """Build the floor with the rotation grammar's stored moves (RFC 0010 A5), or without them if they cannot apply.
+
+    No stored moves, or none for this floor, builds exactly what generation
+    built before the grammar, and an error in that build propagates as it
+    always has. Moves that fail the recheck (``_floor_moves``) apply none. Any
+    error while rechecking or applying moves builds the floor again without
+    them: a stored move never fails a floor serve (R5). ``Exception`` only,
+    never ``BaseException``, so a cancellation still cancels.
+    """
+    note: _MovesNote | None = None
+    if stored:
+        try:
+            moves, reason = _floor_moves(stored, previous, context.floor)
+            if reason is not None:
+                note = _MovesNote(moves, len(stored), reason)
+            elif moves != rotation_moves.NO_MOVES:
+                built = build_remembered_floor_document(context, world, persona_source, previous, moves=moves)
+                return built, _MovesNote(moves, len(stored))
+        except Exception as exc:
+            note = _MovesNote(rotation_moves.NO_MOVES, len(stored), REASON_APPLICATION_ERROR, type(exc).__name__)
+    return build_remembered_floor_document(context, world, persona_source, previous), note
+
+
+def _floor_moves(
+    stored: Sequence[RotationMove], previous: PreviousRun | None, floor: int
+) -> tuple[rotation_moves.FloorMoves, str | None]:
+    """``floor``'s view of the stored moves after the recheck, or no moves and why (fail closed, R6).
+
+    A rotation with no previous run has no record to check a lineage against,
+    so none apply. Otherwise the whole stored list is rechecked: over the
+    budget, or any ``add_standing`` naming nobody the record shows killed on
+    its floor, and none of the list applies.
+    """
+    if previous is None:
+        return rotation_moves.NO_MOVES, REASON_NO_PREVIOUS_RUN
+    refusals = rotation_moves.check_moves(stored, rotation_moves.record_lineages(previous.record))
+    if refusals:
+        return rotation_moves.NO_MOVES, refusals[0].code.value
+    return rotation_moves.floor_moves(stored, floor), None
 
 
 def _persona_jobs_on(options: GenerationOptions) -> bool:
