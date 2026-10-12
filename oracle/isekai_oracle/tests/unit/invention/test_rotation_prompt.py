@@ -22,9 +22,10 @@ import pytest
 
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.rotation import ROSTER_SHIFT_LIMIT
+from isekai_oracle.core.config import settings
 from isekai_oracle.domain.run_record import Fact, PersonaKilled, VerbUsed
 from isekai_oracle.floors.rotation_moves import MOVE_BUDGET
-from isekai_oracle.invention.client import prompt_key, rotation_model_options
+from isekai_oracle.invention.client import LiveModelClient, RecordedModelClient, prompt_key, rotation_model_options
 from isekai_oracle.invention.messages import prompt_response_format
 from isekai_oracle.invention.prompt import (
     ROTATION_VOICE,
@@ -34,6 +35,7 @@ from isekai_oracle.invention.prompt import (
 )
 from isekai_oracle.invention.schema import rotation_output_schema
 from isekai_oracle.motifs.run_summary import record_section
+from isekai_oracle.services import generation_job_service
 from isekai_oracle.tests.helpers.invention import (
     ROTATION_FORMAT_SENTENCE_START,
     SNAPSHOT_FLAVOR,
@@ -163,3 +165,18 @@ class TestTheRequestOptions:
 
         assert options["reasoning_effort"] == "none"
         assert options["max_tokens"] == 256
+
+    def test_the_rotation_jobs_live_client_is_built_with_them(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Built, never called (D-LLM): the client a live rotation job would ask through carries these options."""
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+        monkeypatch.setattr(settings, "oracle_model_base_url", "http://example.test/v1")
+
+        client = generation_job_service.default_rotation_model_client()
+
+        assert isinstance(client, LiveModelClient)
+        assert client.request_options == rotation_model_options(MOVE_BUDGET)
+
+    def test_in_recorded_mode_it_is_the_recorded_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
+
+        assert isinstance(generation_job_service.default_rotation_model_client(), RecordedModelClient)
