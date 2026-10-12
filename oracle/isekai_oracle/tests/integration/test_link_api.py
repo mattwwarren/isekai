@@ -78,6 +78,7 @@ from isekai_oracle.tests.integration.conftest import (
     GrantSkillFactory,
     LinkSocket,
     _fire,
+    _held,
     _seed_vitals,
     _taught_jobs,
     _vital,
@@ -444,16 +445,12 @@ class TestDeathFrame:
             assert row is not None
             assert row.proficiency == pytest.approx(40.0 - deaths * per_death)
 
-    @staticmethod
-    async def _skill_ids(session: AsyncSession, actor: str) -> list[str]:
-        session.expire_all()
-        result = await session.execute(
-            select(col(GrantedSkill.id)).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
-        )
-        return list(result.scalars().all())
-
     async def test_a_death_with_a_kept_skill_leaves_only_that_skill_at_its_prior_proficiency(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
     ) -> None:
         await grant_skill("player:1", id="skill:answering-step", proficiency=37.5)
         await grant_skill("player:1", id="skill:let-go", proficiency=12.0)
@@ -463,12 +460,16 @@ class TestDeathFrame:
             await socket.send(link_message_fixture("valid", "37_death_keeps_a_skill.json"))
             assert (await socket.receive_json())["type"] == "ack"
 
-        assert await self._skill_ids(session, "player:1") == ["skill:answering-step"]
+        assert sorted(await _held(session_maker, "player:1")) == ["skill:answering-step"]
+        session.expire_all()
         result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:answering-step"))
         assert result.scalar_one().proficiency == pytest.approx(37.5)
 
     async def test_a_death_with_no_kept_skill_leaves_no_skills(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+        self,
+        open_link: Callable[..., LinkSocket],
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
     ) -> None:
         await grant_skill("player:1", id="skill:answering-step", proficiency=37.5)
         await grant_skill("player:1", id="skill:let-go", proficiency=12.0)
@@ -478,10 +479,14 @@ class TestDeathFrame:
             await socket.send(link_message_fixture("valid", "38_death_keeps_nothing.json"))
             assert (await socket.receive_json())["type"] == "ack"
 
-        assert await self._skill_ids(session, "player:1") == []
+        assert sorted(await _held(session_maker, "player:1")) == []
 
     async def test_a_death_keeping_two_skills_and_buying_a_slot_keeps_only_the_first(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
     ) -> None:
         """RFC 0011 (proposed) A2: the unbested body's buy is refused (slot_locked), so only the first id stays."""
         await grant_skill("player:1", id="skill:answering-step", proficiency=37.5)
@@ -492,12 +497,17 @@ class TestDeathFrame:
             await socket.send(link_message_fixture("valid", "53_death_keeps_two_with_bought_slot.json"))
             assert (await socket.receive_json())["type"] == "ack"
 
-        assert await self._skill_ids(session, "player:1") == ["skill:answering-step"]
+        assert sorted(await _held(session_maker, "player:1")) == ["skill:answering-step"]
+        session.expire_all()
         result = await session.execute(select(GrantedSkill).where(col(GrantedSkill.id) == "skill:answering-step"))
         assert result.scalar_one().proficiency == pytest.approx(37.5)
 
     async def test_an_npc_deaths_skills_are_untouched(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, grant_skill: GrantSkillFactory
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
     ) -> None:
         floor = await generate_floor(session, settings.world_id, 2, seed_for_world(settings.world_id))
         actor = f"npc:{floor.personas[0].id}"
@@ -510,7 +520,7 @@ class TestDeathFrame:
             assert (await socket.receive_json())["type"] == "ack"
         await backfill_service.drain_jobs()
 
-        assert await self._skill_ids(session, actor) == ["skill:npc-also-held", "skill:npc-held"]
+        assert sorted(await _held(session_maker, actor)) == ["skill:npc-also-held", "skill:npc-held"]
 
     async def test_a_replayed_death_frame_decays_vitals_once_even_across_a_reconnect(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession

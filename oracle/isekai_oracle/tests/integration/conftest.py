@@ -844,6 +844,13 @@ async def body_rows(session_maker: async_sessionmaker[AsyncSession], actor: str)
         return list(result.scalars().all())
 
 
+async def _held(session_maker: async_sessionmaker[AsyncSession], actor: str) -> dict[str, tuple[float, float]]:
+    """Every committed skill of ``actor`` as ``id -> (proficiency, use_count)``, through a session of its own."""
+    async with session_maker() as observer:
+        result = await observer.execute(select(GrantedSkill).where(col(GrantedSkill.actor) == actor))
+        return {row.id: (row.proficiency, row.use_count) for row in result.scalars().all()}
+
+
 async def slot_purchase_rows(session_maker: async_sessionmaker[AsyncSession], actor: str) -> list[ActivityLog]:
     """Every committed slot-purchase audit row of ``actor``, oldest first, read through a session of its own.
 
