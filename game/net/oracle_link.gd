@@ -49,6 +49,12 @@ signal slots_received(actor_id: String, slots: Dictionary)
 ## show is `RunTaunt`'s question, not the socket's.
 signal taunt_received(actor_id: String, taunt: Dictionary)
 
+## The account from above (RFC 0010 A4, B2): `{rotation, text}`, the one
+## paragraph the world serves, on every `hello` and never on a `refresh`.
+## Relayed unconditionally, with no dedup, for `taunt_received`'s reason: whether
+## it shows is `RunAccount`'s question, not the socket's.
+signal account_received(account: Dictionary)
+
 const BACKOFF_START_S := 0.5
 const BACKOFF_MAX_S := 8.0
 const TOKEN_HEADER := "X-Isekai-Token"
@@ -347,6 +353,9 @@ func receive_frame(frame: Variant) -> void:
 			_buffer.ack(watermark)
 			_settle_round_trips(watermark)
 			_emit_taunts(payload)
+			# Already held to the contract by the validate() above.
+			if payload.has("account"):
+				account_received.emit(payload["account"])
 		ContractLinkChecks.TYPE_GRANT:
 			SkillLedger.apply_grant(str(payload["actor"]), payload["skill"])
 		ContractLinkChecks.TYPE_EVENT:

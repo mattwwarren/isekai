@@ -82,7 +82,10 @@ func test_a_second_hello_relays_the_account_again() -> void:
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_array(_seen).has_size(2)
-	assert_array(_seen).is_equal([account, account])
+	# int(): the frame went over JSON, which has one number type.
+	for relayed: Dictionary in _seen:
+		assert_int(int(relayed["rotation"])).is_equal(3)
+		assert_str(String(relayed["text"])).is_equal(String(account["text"]))
 
 
 ## The account rides a hello only (A4): a refresh is the live push of growth and
