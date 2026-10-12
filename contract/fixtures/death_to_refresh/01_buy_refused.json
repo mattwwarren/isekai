@@ -1,0 +1,47 @@
+{
+  "_reason": "Death to refresh, a refused buy: the body holds two slots and has bested floor five's bravest, names three skills with bought_slot, and the skill it lets go of is worth 15 against a price of 40. The oracle refuses (slot_unaffordable), keeps the first two ids named, and its refresh shows held still 2. The game infers the refusal from held not rising and forgets the id at index 2.",
+  "skills": {
+    "skill:answering-step": 37.5,
+    "skill:let-go": 12.0,
+    "skill:tide-step": 30.0,
+    "skill:undertow": 15.0
+  },
+  "body": {
+    "slots": 2,
+    "unlocked": true,
+    "last_seen_floor": 5
+  },
+  "death": {
+    "type": "death",
+    "seq": 12,
+    "payload": {
+      "actor": "player:1",
+      "floor": 3,
+      "killer": "npc:persona:3:0",
+      "t_ms": 428000,
+      "kept_skills": [
+        "skill:answering-step",
+        "skill:let-go",
+        "skill:tide-step"
+      ],
+      "bought_slot": true
+    }
+  },
+  "refresh": {
+    "type": "refresh",
+    "seq": 2,
+    "payload": {
+      "floor": 5,
+      "actor": "player:1",
+      "slots": {
+        "held": 2,
+        "unlocked": true,
+        "next_price": 40.0
+      }
+    }
+  },
+  "kept": [
+    "skill:answering-step",
+    "skill:let-go"
+  ]
+}
