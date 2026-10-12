@@ -12,8 +12,6 @@ extends GdUnitTestSuite
 ## ticks (#307).
 
 const _MAX_PHYSICS_TICKS := 600
-## Ticks the bot is given after the dismissal to show it still plays.
-const _PLAY_ON_TICKS := 120
 const _WORLD := "world-1"
 const _LOCAL_SEED := 1
 
@@ -187,19 +185,19 @@ func _run_until_seen() -> Dictionary:
 	return run
 
 
-## After the dismissal the bot keeps playing: the body leaves the spot it was
-## held on, and the bot has not stopped.
+## After the dismissal the bot keeps playing: it clears floor zero and takes its
+## stairs down, finishing the one floor it was asked for, as it would with no
+## account at all.
 func _assert_plays_on() -> void:
-	var held_at := _player.global_position
-	for _tick: int in _PLAY_ON_TICKS:
+	for _tick: int in _MAX_PHYSICS_TICKS:
+		if _bot._finished:
+			break
 		await TestSupport.advance_one_physics_frame(self)
 	(
-		assert_float(_player.global_position.distance_to(held_at))
-		. override_failure_message("the body never moved after the account")
-		. is_greater(1.0)
-	)
-	(
 		assert_bool(_bot._finished)
-		. override_failure_message("the bot stopped: %s" % str(_bot.last_result))
-		. is_false()
+		. override_failure_message("the bot never finished (floor %d)" % _arena.floor_index)
+		. is_true()
 	)
+	assert_str(String(_bot.last_result.get("status", ""))).is_equal("passed")
+	assert_str(String(_bot.last_result.get("reason", ""))).is_equal("floors-cleared")
+	assert_int(_arena.floor_index).is_equal(FloorTransitions.HUB_FLOOR + 1)
