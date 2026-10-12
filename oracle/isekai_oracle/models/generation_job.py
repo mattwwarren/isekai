@@ -23,8 +23,12 @@ one rotation is asked for at most once.
 Adding a kind is a rolling-deployment boundary. Workers that predate the kind
 must be drained before the producer gate is enabled, and a rollback to such a
 worker is forbidden once a row of the new kind exists: its enum reader cannot
-decode that value. The deployment check is the durable-row check
-``generation_job.kind IN ('floor_name', 'account', 'rotation')`` before rollback.
+decode that value. A worker that boots beside such a row leaves it alone
+(``generation_job_service.redrive_unfinished`` restarts only the kinds it
+decodes), and the check before a rollback is a command, not a list written
+here: ``uv run python -m isekai_oracle.services.kind_boundary_cli`` prints the
+stored rows per kind and exits 1 when this build cannot decode one (see
+``oracle/CLAUDE.md``, "Management commands").
 
 Reuses ``JobStatus`` from ``models.invention_job``, because the state machine
 is the same one; ``granted`` names text this job wrote, or text it found
