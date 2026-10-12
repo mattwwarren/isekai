@@ -15,6 +15,7 @@ would be read first.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -24,14 +25,21 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.floors.service import generate_floor, seed_for_world
+from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.services import credit_service
-from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
+from isekai_oracle.tests.helpers.contract_fixtures import (
+    DEATH_TO_REFRESH_SCENARIOS,
+    death_to_refresh_scenario,
+    link_message_fixture,
+    payload_of,
+)
 from isekai_oracle.tests.integration.conftest import (
     BESTED,
     BRAVEST_ACTOR,
     OPEN,
     GrantSkillFactory,
     LinkSocket,
+    _held,
     _seed_vitals,
     body_rows,
     damage_frame,
@@ -172,6 +180,46 @@ class TestAfterAPlayerDeath:
         assert first["slots"] == second["slots"] == _slots(2, unlocked=True)
         assert [row.slots for row in await body_rows(session_maker, PLAYER)] == [2]
         assert len(await slot_purchase_rows(session_maker, PLAYER)) == 1
+
+
+class TestGoldenDeathToRefresh:
+    """The death-to-refresh pair (#587) through the real link: the refresh the oracle sends and the rows it keeps.
+
+    Each scenario is its own test, so each gets the autouse truncate. The game
+    suite ``test_slot_refusal_golden.gd`` delivers the same ``refresh`` and
+    asserts it forgets exactly what this keeps no longer.
+    """
+
+    @pytest.mark.parametrize("name", DEATH_TO_REFRESH_SCENARIOS)
+    async def test_the_refresh_and_the_kept_rows_are_the_scenarios(
+        self,
+        name: str,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        scenario = death_to_refresh_scenario(name)
+        actor = scenario.actor
+        for skill_id, proficiency in scenario.skills.items():
+            await grant_skill(actor, id=skill_id, proficiency=proficiency)
+        await seed_body(session, actor, slots=scenario.slots, stamps=BESTED if scenario.unlocked else OPEN)
+        session.add(ActorProgress(actor=actor, last_seen_floor=scenario.last_seen_floor, updated_at=datetime.now(UTC)))
+        await session.commit()
+        before = await _held(session_maker, actor)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            payload = await _ack_then_refresh(socket, scenario.death)
+
+        expected = payload_of(scenario.refresh)
+        assert payload == expected, scenario.why(f"the oracle refreshed with {payload}")
+        after = await _held(session_maker, actor)
+        assert after == {skill: before[skill] for skill in scenario.kept}, scenario.why(f"the oracle kept {after}")
+        [row] = await body_rows(session_maker, actor)
+        slots = expected["slots"]
+        assert isinstance(slots, dict)
+        assert row.slots == slots["held"], scenario.why(f"the body row holds {row.slots}")
 
 
 class TestNoRefreshForOtherDeaths:
