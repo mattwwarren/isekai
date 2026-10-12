@@ -470,7 +470,7 @@ async def _apply_account(session: AsyncSession, key: _JobKey, raw: str, attempts
         return _fallback(key, terminal, reason)
 
     outcome = await turn.apply_account(session, key.world, key.rotation, text)
-    if outcome is turn.AccountOutcome.APPLIED:
+    if outcome is turn.WriteOutcome.APPLIED:
         terminal = _Terminal(
             key.job_id, JobStatus.GRANTED, attempts=attempts, response_json={"raw": raw, "text": text}, text=text
         )

@@ -40,6 +40,7 @@ from isekai_oracle.db.session import get_session
 from isekai_oracle.domain.credit import use_count_from_proficiency
 from isekai_oracle.domain.run_record import Fact, PersonaKilled, RunRecord, VerbUsed
 from isekai_oracle.floors import turn
+from isekai_oracle.floors.rotation_moves import StoredMoves, dump_moves
 from isekai_oracle.floors.service import (
     GenerationOptions,
     generate_floor,
@@ -751,6 +752,27 @@ async def commit_world_record(
     values: dict[str, object] = {"rotation": rotation, "turning": turning}
     if account is not None:
         values["account"] = account if isinstance(account, str) else account.model_dump_json()
+    await _upsert_world_record(session_maker, world, values)
+
+
+async def commit_world_moves(
+    session_maker: async_sessionmaker[AsyncSession], world: str, *, rotation: int, moves: StoredMoves | str
+) -> None:
+    """Upsert ``world``'s wheel at ``rotation`` with ``moves`` stored (RFC 0010 A5), committed in its own session.
+
+    ``commit_world_record``'s sibling for the rotation grammar's column, kept
+    apart so neither grows past five parameters: a ``StoredMoves`` is stored
+    through ``dump_moves`` as the rotation job stores it, a ``str`` raw for the
+    values ``turn.stored_moves`` must degrade over. The flag and the account
+    are left as the row holds them.
+    """
+    stored = moves if isinstance(moves, str) else dump_moves(moves.rotation, moves.moves)
+    await _upsert_world_record(session_maker, world, {"rotation": rotation, "moves": stored})
+
+
+async def _upsert_world_record(
+    session_maker: async_sessionmaker[AsyncSession], world: str, values: dict[str, object]
+) -> None:
     statement = pg_insert(WorldRecord).values(world=world, **values)
     async with session_maker() as writer:
         await writer.execute(statement.on_conflict_do_update(index_elements=["world"], set_=values))

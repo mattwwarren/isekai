@@ -1615,7 +1615,9 @@ def _delete_world_record(alembic_engine: Engine, world: str) -> None:
 class TestWorldMovesMigration:
     """``b7d2e4f19a83``: one nullable Text column, ``world_record.moves``, and no data step."""
 
-    def test_upgrade_adds_moves_as_nullable_text(self, alembic_runner: MigrationContext, alembic_engine: Engine) -> None:
+    def test_upgrade_adds_moves_as_nullable_text(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
         try:
             alembic_runner.migrate_down_to(WORLD_MOVES_PREDECESSOR)
             assert set(_world_record_columns(alembic_engine)) == WORLD_RECORD_COLUMNS
