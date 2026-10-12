@@ -395,15 +395,18 @@ class Settings(BaseSettings):
         if not self.oracle_token and self.environment != "production":
             warnings.append("ORACLE_TOKEN not set - X-Isekai-Token check disabled for both floor routes")
 
-    def _validate_balance_gate_config(self, warnings: list[str]) -> None:
+    def _validate_balance_gate_config(self, errors: list[str], warnings: list[str]) -> None:
         """Warn when a balance verdict no longer refuses.
 
         ``record`` exists to tune the balance bands against skills the check
-        would have refused, so outside production it is allowed and loud.
+        would have refused, so it is only allowed for a process configured as
+        single-tenant and, outside production, is loud.
         Production's own refusal is escalated separately, in
         ``_validate_production_config``.
         """
-        if self.balance_gate != "enforce" and self.environment != "production":
+        if self.balance_gate == "record" and self.enforce_tenant_isolation:
+            errors.append("record balance gate requires ENFORCE_TENANT_ISOLATION=false for a single-tenant process")
+        if self.balance_gate != "enforce" and self.environment != "production" and not self.enforce_tenant_isolation:
             warnings.append(
                 f"{BALANCE_GATE_ENV_VAR}=record - balance verdicts are recorded, not enforced; "
                 "dominant and harmful skills will be granted"
@@ -463,7 +466,7 @@ class Settings(BaseSettings):
         self._validate_model_config(errors)
 
         self._validate_oracle_token_config(warnings)
-        self._validate_balance_gate_config(warnings)
+        self._validate_balance_gate_config(errors, warnings)
         self._validate_production_config(errors, warnings)
 
         if errors:
