@@ -59,7 +59,6 @@ from isekai_oracle.tests.integration.conftest import (
     KILLER,
     PARAGRAPH,
     T_MS,
-    commit_world_moves,
     commit_world_record,
     death,
     floor_with_bravest,
@@ -1072,7 +1071,7 @@ class TestApplyMoves:
     async def test_moves_tagged_with_another_rotation_are_none_and_silent(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
-        await commit_world_moves(session_maker, WORLD, rotation=2, moves=StoredMoves(rotation=1, moves=MOVES))
+        await commit_world_record(session_maker, WORLD, rotation=2, moves=StoredMoves(rotation=1, moves=MOVES))
 
         with capture_logs(TURN_LOGGER, logging.DEBUG) as records:
             assert await turn.stored_moves(session, WORLD, 2) is None
@@ -1082,7 +1081,7 @@ class TestApplyMoves:
     async def test_a_stored_empty_reply_reads_back_as_no_moves_not_none(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
-        await commit_world_moves(session_maker, WORLD, rotation=1, moves=StoredMoves(rotation=1, moves=[]))
+        await commit_world_record(session_maker, WORLD, rotation=1, moves=StoredMoves(rotation=1, moves=[]))
 
         assert await turn.stored_moves(session, WORLD, 1) == ()
 
@@ -1094,7 +1093,7 @@ class TestApplyMoves:
     async def test_an_unreadable_value_is_none_and_logs_counts_only(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], stored: str
     ) -> None:
-        await commit_world_moves(session_maker, WORLD, rotation=1, moves=stored)
+        await commit_world_record(session_maker, WORLD, rotation=1, moves=stored)
 
         with capture_logs(TURN_LOGGER) as records:
             assert await turn.stored_moves(session, WORLD, 1) is None
@@ -1107,7 +1106,7 @@ class TestApplyMoves:
         assert logged_number(unreadable, "error_count") >= 1
 
     async def test_reset_clears_the_moves(self, session_maker: async_sessionmaker[AsyncSession]) -> None:
-        await commit_world_moves(session_maker, WORLD, rotation=1, moves=dump_moves(1, MOVES))
+        await commit_world_record(session_maker, WORLD, rotation=1, moves=dump_moves(1, MOVES))
 
         async with session_maker() as resetter:
             await turn.reset_world(resetter, WORLD)

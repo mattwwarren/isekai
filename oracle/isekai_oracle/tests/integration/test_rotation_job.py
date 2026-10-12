@@ -45,7 +45,6 @@ from isekai_oracle.tests.helpers.invention import (
 from isekai_oracle.tests.helpers.logs import assert_job_fallback, capture_logs, logged_named, logged_text
 from isekai_oracle.tests.integration.conftest import (
     PARAGRAPH,
-    commit_world_moves,
     commit_world_record,
     persona_response,
     rotation_reply,
@@ -356,7 +355,7 @@ class TestThePreconditions:
     ) -> None:
         world, job_id = await _queued(session)
         landed = StoredMoves(rotation=1, moves=Rotation.model_validate_json(rotation_reply(ACCEPTED)).moves)
-        await commit_world_moves(session_maker, world, rotation=1, moves=landed)
+        await commit_world_record(session_maker, world, rotation=1, moves=landed)
         client = StubClient(json.dumps({"moves": []}))
 
         with capture_logs(generation_job_service.LOGGER, logging.INFO) as records:

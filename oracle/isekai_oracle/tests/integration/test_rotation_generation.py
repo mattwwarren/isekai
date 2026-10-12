@@ -4,7 +4,7 @@
 rechecks them against the previous run's record (budget and lineage, failing
 closed) and builds the floor with them; any error in applying them builds the
 floor without them, and the serve never fails over it. Every move here is
-stored directly with ``commit_world_moves``, so the setting is left off: a
+stored directly with ``commit_world_record(moves=...)``, so the setting is left off: a
 stored move applies whatever ``ISEKAI_ROTATION_MOVES`` says, because the
 setting gates only the producer.
 """
@@ -46,7 +46,7 @@ from isekai_oracle.tests.helpers.logs import (
     logged_text,
 )
 from isekai_oracle.tests.integration.conftest import (
-    commit_world_moves,
+    commit_world_record,
     floor_row,
     touched_record,
     turn_and_commit,
@@ -116,7 +116,7 @@ class TestStoredMovesApply:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         world = await _turned(session, "grown")
-        await commit_world_moves(session_maker, world, rotation=1, moves=_stored(1, ROSTER, STANDING))
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, STANDING))
         plain = await _plain(session, world)
 
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
@@ -144,7 +144,7 @@ class TestStoredMovesApply:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         world = await _turned(session, "grown-stored")
-        await commit_world_moves(session_maker, world, rotation=1, moves=_stored(1, STANDING))
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING))
 
         first = await _generate(session, world)
         again = await _generate(session, world)
@@ -164,7 +164,7 @@ class TestStoredMovesApply:
         monkeypatch.setattr(settings, "oracle_model_mode", "live")
         assert settings.rotation_moves is False
         world = await _turned(session, "setting-off")
-        await commit_world_moves(session_maker, world, rotation=1, moves=_stored(1, STANDING))
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING))
 
         grown = await _generate(session, world)
 
@@ -179,7 +179,7 @@ class TestStoredMovesApply:
     ) -> None:
         monkeypatch.setattr(settings, "oracle_model_mode", "live")
         world = await _turned(session, "grown-jobs")
-        await commit_world_moves(session_maker, world, rotation=1, moves=_stored(1, STANDING))
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING))
 
         grown = await _generate(session, world)
 
@@ -196,7 +196,7 @@ class TestStoredMovesFailClosed:
     ) -> None:
         world = await _turned(session, "stranger")
         stranger = {**STANDING, "lineage": "Oreni"}
-        await commit_world_moves(session_maker, world, rotation=1, moves=_stored(1, ROSTER, stranger))
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, stranger))
 
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             document = await _generate(session, world)
@@ -210,7 +210,7 @@ class TestStoredMovesFailClosed:
     ) -> None:
         """R6a: the stored shape holds any number of moves; the recheck enforces the budget."""
         world = await _turned(session, "over-budget")
-        await commit_world_moves(session_maker, world, rotation=1, moves=_stored(1, ROSTER, ROSTER, STANDING))
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, ROSTER, STANDING))
 
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             document = await _generate(session, world)
@@ -224,7 +224,7 @@ class TestStoredMovesFailClosed:
         """R6b: a command turn names no run, so there is no record to recheck against."""
         world = unique_world("no-previous")
         await turn_and_commit(session_maker, world)
-        await commit_world_moves(session_maker, world, rotation=1, moves=_stored(1, ROSTER))
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER))
 
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             document = await _generate(session, world)
@@ -237,7 +237,7 @@ class TestStoredMovesFailClosed:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], stored: str
     ) -> None:
         world = await _turned(session, "unreadable")
-        await commit_world_moves(session_maker, world, rotation=1, moves=stored)
+        await commit_world_record(session_maker, world, rotation=1, moves=stored)
 
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             document = await _generate(session, world)
@@ -249,7 +249,7 @@ class TestStoredMovesFailClosed:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         world = await _turned(session, "stale")
-        await commit_world_moves(session_maker, world, rotation=1, moves=_stored(0, ROSTER, STANDING))
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(0, ROSTER, STANDING))
 
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             document = await _generate(session, world)
@@ -262,7 +262,7 @@ class TestStoredMovesFailClosed:
     ) -> None:
         world = await _turned(session, "already-stored")
         before = await _generate(session, world)
-        await commit_world_moves(session_maker, world, rotation=1, moves=_stored(1, ROSTER, STANDING))
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, STANDING))
 
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             after = await _generate(session, world)
@@ -274,7 +274,7 @@ class TestStoredMovesFailClosed:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         world = unique_world("rotation-zero")
-        await commit_world_moves(session_maker, world, rotation=0, moves=_stored(0, ROSTER))
+        await commit_world_record(session_maker, world, rotation=0, moves=_stored(0, ROSTER))
 
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             document = await _generate(session, world)
@@ -317,7 +317,7 @@ class TestAnApplicationErrorNeverFailsTheServe:
         breakage: _Breakage,
     ) -> None:
         world = await _turned(session, "application-error")
-        await commit_world_moves(session_maker, world, rotation=1, moves=_stored(1, breakage.move))
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, breakage.move))
         plain = await _plain(session, world)
         monkeypatch.setattr(breakage.module, breakage.function, _raise)
 

@@ -781,13 +781,14 @@ async def world_record_row(session_maker: async_sessionmaker[AsyncSession], worl
         return row
 
 
-async def commit_world_record(
+async def commit_world_record(  # noqa: PLR0913
     session_maker: async_sessionmaker[AsyncSession],
     world: str,
     *,
     rotation: int,
     turning: bool = False,
     account: Account | str | None = None,
+    moves: StoredMoves | str | None = None,
 ) -> None:
     """Upsert ``world``'s wheel and commit it in a session of its own.
 
@@ -799,26 +800,17 @@ async def commit_world_record(
     keeps whatever paragraph the row holds. An ``Account`` is stored as the
     account job stores it (``model_dump_json``); a ``str`` is stored raw, for
     the unreadable values ``served_account`` must degrade over.
+
+    ``moves`` is written only when given, so a caller that leaves it out keeps
+    whatever rotation reply the row holds. A ``StoredMoves`` is serialized
+    through ``dump_moves``; a ``str`` is stored raw for unreadable values.
     """
     values: dict[str, object] = {"rotation": rotation, "turning": turning}
     if account is not None:
         values["account"] = account if isinstance(account, str) else account.model_dump_json()
+    if moves is not None:
+        values["moves"] = moves if isinstance(moves, str) else dump_moves(moves.rotation, moves.moves)
     await _upsert_world_record(session_maker, world, values)
-
-
-async def commit_world_moves(
-    session_maker: async_sessionmaker[AsyncSession], world: str, *, rotation: int, moves: StoredMoves | str
-) -> None:
-    """Upsert ``world``'s wheel at ``rotation`` with ``moves`` stored (RFC 0010 A5), committed in its own session.
-
-    ``commit_world_record``'s sibling for the rotation grammar's column, kept
-    apart so neither grows past five parameters: a ``StoredMoves`` is stored
-    through ``dump_moves`` as the rotation job stores it, a ``str`` raw for the
-    values ``turn.stored_moves`` must degrade over. The flag and the account
-    are left as the row holds them.
-    """
-    stored = moves if isinstance(moves, str) else dump_moves(moves.rotation, moves.moves)
-    await _upsert_world_record(session_maker, world, {"rotation": rotation, "moves": stored})
 
 
 async def _upsert_world_record(
