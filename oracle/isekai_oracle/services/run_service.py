@@ -64,8 +64,10 @@ Player identity is not settled here (#503, #499): ``player:<peer_id>`` can
 change across reconnects and a listen host is always ``player:1``. A frame
 with no intersecting body therefore lands in the newest open run of the world
 and can credit another party's run; a stale open run is outranked by
-intersection and recency, turns nothing, and is closed by the next new-run
-hello that intersects it.
+intersection and recency, turns nothing, and stays open until its trusted
+``run_ended``: the next new-run hello that intersects it only records an
+``abandoned`` candidate in ``run_transition``, and ``Run.ended_at`` and
+``Run.reason`` stay unset, so the run keeps folding.
 
 Two known losses, both at-most-once and never double-counting: a frame that
 arrives ahead of the very first hello of its run has no row to land on and is

@@ -2294,7 +2294,7 @@ class TestRunBinding:
         row = await _open_run(session_maker, RUN_A)
         assert (row.actors, row.ended_at) == ([actor], None)
 
-    async def test_a_hello_naming_a_new_run_for_the_same_body_abandons_the_old_one(
+    async def test_a_new_run_hello_for_the_same_body_records_an_abandoned_candidate_and_leaves_the_old_run_open(
         self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession], actor: str
     ) -> None:
         await self._hello(open_link, [actor], RUN_A)
@@ -2330,7 +2330,7 @@ class TestRunBinding:
         assert (await _open_run(session_maker, RUN_A)).ended_at is None
         assert (await _open_run(session_maker, RUN_B)).actors == []
 
-    async def test_three_hellos_union_the_bodies_and_then_abandon(
+    async def test_three_hellos_union_the_bodies_and_then_record_an_abandoned_candidate(
         self, open_link: Callable[..., LinkSocket], session_maker: async_sessionmaker[AsyncSession], actor: str
     ) -> None:
         """R8 over sockets: the game sends no ``actors`` until it hosts a body."""
@@ -2606,7 +2606,7 @@ class TestMeditateBoundPerRun:
     async def test_a_new_run_credits_the_same_floor_again_on_a_new_socket(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
     ) -> None:
-        """AC2. RUN_A stays open (a hello abandons nothing); RUN_B is newest and names the body, so it wins."""
+        """AC2. RUN_A stays open (a hello closes nothing); RUN_B is newest and names the body, so it wins."""
         async with open_link() as first_socket:
             assert await first_socket.accepted()
             await first_socket.send(hello_frame(1, actors=[actor], run=RUN_A))
