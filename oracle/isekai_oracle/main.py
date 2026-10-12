@@ -114,11 +114,11 @@ async def _check_row_kinds(app: FastAPI) -> None:
             "kinds, so generation_job rows of them are left for a newer worker and model_call provenance reads "
             "(api/skills.py, invention/record.py) raise LookupError, which the skill provenance route answers "
             "as 500; run python -m isekai_oracle.services.kind_boundary_cli for the full counts",
-            unknown["generation_job"],
-            unknown["model_call"],
+            unknown[kind_boundary.GENERATION_JOB_BOUNDARY.table],
+            unknown[kind_boundary.MODEL_CALL_BOUNDARY.table],
             extra={
-                "generation_job_kinds": unknown["generation_job"],
-                "model_call_kinds": unknown["model_call"],
+                "generation_job_kinds": unknown[kind_boundary.GENERATION_JOB_BOUNDARY.table],
+                "model_call_kinds": unknown[kind_boundary.MODEL_CALL_BOUNDARY.table],
             },
         )
 
