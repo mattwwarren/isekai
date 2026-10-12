@@ -506,7 +506,7 @@ func _watch_death_beat() -> void:
 		# Freezing the input alone leaves friction to carry whatever the body had
 		# when it fell, which is a corpse coasting for the length of the beat.
 		movement_component.hard_stop()
-		overlay.show_death(_floor_index())
+		overlay.show_death(_floor_index(), Arena.floor_name_of(self))
 		return
 	# GameOverFlow keeps `is_dead` set until the final landing is in place,
 	# including cross-floor loads. That state transition is the respawn signal;
@@ -542,7 +542,7 @@ func _watch_game_over() -> void:
 	if level_up != null:
 		level_up.close()
 	if screen != null:
-		screen.open(self, game_over_reason, _floor_index())
+		screen.open(self, game_over_reason, _floor_index(), Arena.floor_name_of(self))
 
 
 ## The floor the death happened on. `Arena.floor_index_of` is the one place

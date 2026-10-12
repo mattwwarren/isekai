@@ -56,12 +56,13 @@ func _ready() -> void:
 	_floor_label = _build_label("FloorLabel", "", FLOOR_LABEL_OFFSET_Y_PX, FLOOR_FONT_SIZE_PX)
 
 
-## Opens the beat on the floor the death happened on. Idempotent by way of the
-## tween being rebuilt: a second call while the first ramp is still running
-## re-aims it rather than stacking two of them on the same properties.
-func show_death(floor_index: int) -> void:
+## Opens the beat on the floor the death happened on, named when it has a name
+## (RFC 0010 B2). Idempotent by way of the tween being rebuilt: a second call
+## while the first ramp is still running re-aims it rather than stacking two of
+## them on the same properties.
+func show_death(floor_index: int, floor_name := "") -> void:
 	if _floor_label != null:
-		_floor_label.text = "floor %d" % floor_index
+		_floor_label.text = FloorState.with_name("floor %d" % floor_index, floor_name)
 	visible = true
 	_ramp_to(DIM_ALPHA, 1.0)
 

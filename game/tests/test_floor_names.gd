@@ -160,6 +160,10 @@ func test_a_client_that_received_the_floor_document_reads_the_same_name() -> voi
 	assert_int(port).is_greater(0)
 	if port <= 0:
 		return
+	# The client reports connected before the server has registered it, and a
+	# floor built before then is sent to nobody.
+	var server_api := _net.server_arena.multiplayer
+	await _net.pump_until(func() -> bool: return not server_api.get_peers().is_empty())
 	_net.server_arena.build_floor(_named_doc())
 	await _net.pump_until(func() -> bool: return _net.client_arena.floor_state.floor_name() != "")
 

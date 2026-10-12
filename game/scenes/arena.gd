@@ -79,6 +79,13 @@ static func floor_index_of(node: Node) -> int:
 	return 0 if arena == null else arena.floor_index
 
 
+## The name of the floor a node stands on, or empty outside an `Arena` — the same
+## bare-fixture fallback as `floor_index_of`, for `FloorState.with_name`.
+static func floor_name_of(node: Node) -> String:
+	var arena := containing(node)
+	return "" if arena == null else arena.floor_state.floor_name()
+
+
 ## "Now" on the run clock for a node, or 0 for any node outside an `Arena` —
 ## the same bare-fixture fallback as `floor_index_of`. Every gameplay deadline
 ## is stamped and read against this, never the wall clock (D-WALL).
