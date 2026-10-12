@@ -20,11 +20,13 @@ import pytest
 
 TESTS_ROOT = Path(__file__).resolve().parents[1]
 
-# The only fixtures that may call the service's ``reset``, as (file name, fixture
-# name). A fixture that must reset the service at a position the autouse one
+# The only fixtures that may call the service's ``reset``, as (POSIX path under
+# the tests root, fixture name). The path, not the file name: the tree has several
+# ``conftest.py`` files, and a same-named fixture in another one must not pass as
+# this one. A fixture that must reset the service at a position the autouse one
 # cannot reach belongs here with a comment on why; anything else should rely on
 # ``quiet_refresh_state`` instead of redefining it.
-ALLOWED: frozenset[tuple[str, str]] = frozenset({("conftest.py", "quiet_refresh_state")})
+ALLOWED: frozenset[tuple[str, str]] = frozenset({("integration/conftest.py", "quiet_refresh_state")})
 
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -52,8 +54,9 @@ def _fixtures(tree: ast.AST) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]
 
 def _fixtures_that_reset(path: Path) -> set[tuple[str, str]]:
     tree = ast.parse(path.read_text())
+    relative = path.relative_to(TESTS_ROOT).as_posix()
     return {
-        (path.name, fixture.name)
+        (relative, fixture.name)
         for fixture in _fixtures(tree)
         if any(_is_link_service_reset(n) for n in ast.walk(fixture))
     }
