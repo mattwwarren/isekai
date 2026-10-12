@@ -134,10 +134,10 @@ func test_the_screen_waits_out_the_origin_flow_and_a_pending_loan() -> void:
 func test_a_key_press_on_the_first_frame_dismisses_and_is_consumed() -> void:
 	_open()
 
-	_push(_key_event(KEY_SPACE, true))
+	TestSupport.press(self, KEY_SPACE)
 
 	_assert_dismissed_and_consumed()
-	_push(_key_event(KEY_SPACE, false))
+	TestSupport.release(self, KEY_SPACE)
 
 
 func test_a_mouse_press_on_the_first_frame_dismisses_and_is_consumed() -> void:
@@ -175,13 +175,13 @@ func test_a_screen_touch_on_the_first_frame_dismisses_and_is_consumed() -> void:
 ## not eat the paragraph before it is seen.
 func test_an_echo_or_a_release_does_not_dismiss() -> void:
 	_open()
-	var echo := _key_event(KEY_SPACE, true)
+	var echo := TestSupport.key_event(KEY_SPACE, true)
 	echo.echo = true
 
 	_push(echo)
 	assert_bool(_screen.is_open()).override_failure_message("an echo dismissed it").is_true()
 	assert_bool(get_viewport().is_input_handled()).is_false()
-	_push(_key_event(KEY_SPACE, false))
+	TestSupport.release(self, KEY_SPACE)
 
 	assert_bool(_screen.is_open()).override_failure_message("a release dismissed it").is_true()
 	assert_bool(get_viewport().is_input_handled()).is_false()
@@ -322,11 +322,3 @@ func _label_text(label_name: String) -> String:
 
 func _push(event: InputEvent) -> void:
 	get_viewport().push_input(event)
-
-
-static func _key_event(key: Key, pressed: bool) -> InputEventKey:
-	var event := InputEventKey.new()
-	event.keycode = key
-	event.physical_keycode = key
-	event.pressed = pressed
-	return event

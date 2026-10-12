@@ -461,6 +461,30 @@ static func assert_input_flag_clear(suite: GdUnitTestSuite) -> void:
 	RunAccount.forget_seen()
 
 
+## One key event, the shape a real keyboard delivers: `keycode` and
+## `physical_keycode` both set, so a handler reading either one sees `key`.
+## Build it directly for an echo (`event.echo = true`); `press` and `release`
+## are the common case.
+static func key_event(key: Key, pressed: bool) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.physical_keycode = key
+	event.pressed = pressed
+	return event
+
+
+## Pushes a press of `key` through `suite`'s viewport, the path a real key takes.
+## Takes the suite for the reason `advance_one_physics_frame` does: `get_viewport()`
+## is the caller's.
+static func press(suite: Node, key: Key) -> void:
+	suite.get_viewport().push_input(key_event(key, true))
+
+
+## The release that pairs with `press`.
+static func release(suite: Node, key: Key) -> void:
+	suite.get_viewport().push_input(key_event(key, false))
+
+
 ## Awaits process frames until engine delta is tracking the wall clock again,
 ## for a suite whose subject mixes the two: an afterimage spaced on
 ## `Time.get_ticks_msec()` but faded by a `Tween`, a wait on a `SceneTreeTimer`.

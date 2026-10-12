@@ -329,12 +329,12 @@ func test_the_screen_answers_its_number_keys_and_marks_the_press_handled() -> vo
 	screen.reconcile()
 	assert_bool(screen.is_open()).is_true()
 
-	_press(KEY_2)
+	TestSupport.press(self, KEY_2)
 
 	assert_bool(get_viewport().is_input_handled()).is_true()
 	assert_bool(screen.is_open()).is_false()
 	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.ON)
-	_release(KEY_2)
+	TestSupport.release(self, KEY_2)
 
 
 func test_the_screen_waits_behind_a_level_up_and_opens_once_it_closes() -> void:
@@ -443,13 +443,13 @@ func test_an_offline_ask_shows_the_card_first_and_one_press_dismisses_it() -> vo
 	assert_array(_player._taunt_card().cards).is_equal([BottomScreen.OFFLINE_CARD_TEXT])
 	assert_bool(screen.is_open()).is_false()
 
-	_press(KEY_SPACE)
+	TestSupport.press(self, KEY_SPACE)
 
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	assert_bool(get_viewport().is_input_handled()).is_true()
 	TestSupport.assert_input_flag_clear(self)
 	assert_bool(get_viewport().is_input_handled()).is_false()
-	_release(KEY_SPACE)
+	TestSupport.release(self, KEY_SPACE)
 
 
 ## After the card, the offline screen: one "go back" row, no "go on", and its own
@@ -475,19 +475,19 @@ func test_the_offline_screen_ignores_key_two_and_answers_key_one() -> void:
 	screen.reconcile()
 	assert_bool(screen.is_open()).is_true()
 
-	_press(KEY_2)
+	TestSupport.press(self, KEY_2)
 
 	assert_bool(get_viewport().is_input_handled()).is_false()
 	assert_bool(screen.is_open()).is_true()
 	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.ASKED)
-	_release(KEY_2)
+	TestSupport.release(self, KEY_2)
 
-	_press(KEY_1)
+	TestSupport.press(self, KEY_1)
 
 	assert_bool(get_viewport().is_input_handled()).is_true()
 	assert_bool(screen.is_open()).is_false()
 	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.BACK)
-	_release(KEY_1)
+	TestSupport.release(self, KEY_1)
 	TestSupport.assert_input_flag_clear(self)
 
 
@@ -835,19 +835,3 @@ func _open_net() -> bool:
 	_net.client_arena._floor_loaded = true
 	_net.server_arena.run_state.start_run(SEED)
 	return _guest != null
-
-
-func _press(key: Key) -> void:
-	get_viewport().push_input(_key_event(key, true))
-
-
-func _release(key: Key) -> void:
-	get_viewport().push_input(_key_event(key, false))
-
-
-static func _key_event(key: Key, pressed: bool) -> InputEventKey:
-	var event := InputEventKey.new()
-	event.keycode = key
-	event.physical_keycode = key
-	event.pressed = pressed
-	return event

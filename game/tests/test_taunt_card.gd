@@ -269,7 +269,7 @@ func test_a_taunt_is_held_while_a_level_up_menu_is_open_and_shown_when_it_closes
 	_arena.run_taunt._process(0.0)
 	assert_bool(_player._is_taunt_card_open()).is_true()
 
-	_press(KEY_1)
+	TestSupport.press(self, KEY_1)
 
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	(
@@ -277,7 +277,7 @@ func test_a_taunt_is_held_while_a_level_up_menu_is_open_and_shown_when_it_closes
 		. override_failure_message("the press that dismissed the card also spent a level-up")
 		. is_equal(1)
 	)
-	_release(KEY_1)
+	TestSupport.release(self, KEY_1)
 
 
 func test_the_hold_rule_covers_each_other_modal() -> void:
@@ -377,7 +377,7 @@ func test_a_modal_opened_over_the_card_is_covered_and_one_press_answers_only_the
 	var screen := TestSupport.open_level_up(_arena, _player)
 	assert_bool(screen != null and screen.is_open()).is_true()
 
-	_press(KEY_1)
+	TestSupport.press(self, KEY_1)
 
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	assert_bool(screen.is_open()).is_true()
@@ -386,7 +386,7 @@ func test_a_modal_opened_over_the_card_is_covered_and_one_press_answers_only_the
 		. override_failure_message("the press that dismissed the card also took a level-up choice")
 		. is_equal(1)
 	)
-	_release(KEY_1)
+	TestSupport.release(self, KEY_1)
 
 
 ## A harness or a bot has nobody to answer a modal: the line is consumed and
@@ -475,13 +475,13 @@ func test_a_suppressing_authority_still_rpcs_a_remote_owners_taunt() -> void:
 func test_any_input_on_the_cards_first_frame_dismisses_it_and_clears_the_input_flag() -> void:
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 
-	_press(KEY_SPACE)
+	TestSupport.press(self, KEY_SPACE)
 
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	assert_bool(get_viewport().is_input_handled()).is_true()
 	TestSupport.assert_input_flag_clear(self)
 	assert_bool(get_viewport().is_input_handled()).is_false()
-	_release(KEY_SPACE)
+	TestSupport.release(self, KEY_SPACE)
 
 
 func test_the_open_card_freezes_movement_input() -> void:
@@ -723,19 +723,3 @@ func _rpc_barrier() -> void:
 	_net.server_arena._sync_run_state_to(_guest)
 	await _net.pump_until(func() -> bool: return _net.client_arena.run_state.experience >= marker)
 	assert_int(_net.client_arena.run_state.experience).is_greater_equal(marker)
-
-
-func _press(key: Key) -> void:
-	get_viewport().push_input(_key_event(key, true))
-
-
-func _release(key: Key) -> void:
-	get_viewport().push_input(_key_event(key, false))
-
-
-static func _key_event(key: Key, pressed: bool) -> InputEventKey:
-	var event := InputEventKey.new()
-	event.keycode = key
-	event.physical_keycode = key
-	event.pressed = pressed
-	return event
