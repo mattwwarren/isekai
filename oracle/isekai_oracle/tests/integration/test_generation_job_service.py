@@ -20,7 +20,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import delete, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
@@ -51,16 +51,18 @@ from isekai_oracle.invention.prompt import (
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
-from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
+from isekai_oracle.models.model_call import ModelCall, ModelCallKind, ModelCallOutcome
 from isekai_oracle.motifs.run_summary import floor_section
 from isekai_oracle.services import backfill_service, generation_job_service, link_service
 from isekai_oracle.tests.helpers.invention import (
     GatedClient,
     StubClient,
     generation_jobs_for,
+    insert_raw_generation_job,
     jobs_of_kind,
     model_calls_for,
     prompt_system_and_user,
+    raw_generation_job_row,
     reload_generation_job,
     write_recorded_response,
 )
@@ -479,6 +481,74 @@ class TestARestart:
         assert client.calls == 0
         assert await model_calls_for(session, job_id) == []
         assert await _stored_document(session, world, FLOOR) == before
+
+
+async def _unknown_kind_jobs(session: AsyncSession) -> tuple[UUID, UUID]:
+    """A ``queued`` and a ``running`` row of a kind this build cannot decode, in a world of their own.
+
+    No entity read is ever asked about that world: ``generation_jobs_for`` would
+    raise ``LookupError`` on these rows.
+    """
+    world = _world()
+    queued = await insert_raw_generation_job(session, kind="future_kind", world=world, subject="future:queued")
+    running = await insert_raw_generation_job(
+        session, kind="future_kind", world=world, subject="future:running", status="running"
+    )
+    return queued, running
+
+
+class TestARollbackBoundary:
+    """#597: a redrive leaves a row of a kind this build cannot decode, queued or running, to a newer worker."""
+
+    @pytest.mark.asyncio
+    async def test_redrive_leaves_a_kind_it_cannot_decode_alone_and_requeues_the_known_rows(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        world = _world()
+        generated = await generate_floor(
+            session, world, FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=False)
+        )
+        known_queued = await _one_job(session, world, generated.personas[0], JobStatus.QUEUED)
+        known_running = await _one_job(session, world, generated.personas[1], JobStatus.RUNNING)
+        unknown_queued, unknown_running = await _unknown_kind_jobs(session)
+        before = {
+            job_id: await raw_generation_job_row(session, job_id) for job_id in (unknown_queued, unknown_running)
+        }
+
+        with pytest.raises(LookupError):
+            (
+                await session.execute(select(GenerationJob).where(col(GenerationJob.id) == unknown_queued))
+            ).scalars().all()
+        await session.rollback()
+
+        with capture_logs(generation_job_service.LOGGER, logging.ERROR) as records:
+            serve_persona(generation_job_service, persona_response(LINE))
+            redriven = await generation_job_service.redrive_unfinished(session)
+            await generation_job_service.drain_jobs()
+
+        assert redriven == 2
+        assert (await reload_generation_job(session, known_queued)).status == JobStatus.GRANTED
+        assert (await reload_generation_job(session, known_running)).status == JobStatus.GRANTED
+        for job_id, image in before.items():
+            assert await raw_generation_job_row(session, job_id) == image
+        assert logged_named(records, "generation_job_crashed") == []
+
+    @pytest.mark.asyncio
+    async def test_redrive_with_only_unknown_kind_rows_schedules_nothing(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        unknown_queued, unknown_running = await _unknown_kind_jobs(session)
+        before = {
+            job_id: await raw_generation_job_row(session, job_id) for job_id in (unknown_queued, unknown_running)
+        }
+        serve_persona(generation_job_service, persona_response(LINE))
+
+        assert await generation_job_service.redrive_unfinished(session) == 0
+        await generation_job_service.drain_jobs()
+
+        for job_id, image in before.items():
+            assert await raw_generation_job_row(session, job_id) == image
+        assert (await session.execute(select(func.count()).select_from(ModelCall))).scalar_one() == 0
 
 
 class TestNothingToSpeakFor:

@@ -26,10 +26,10 @@ import dataclasses
 import json
 from pathlib import Path
 from typing import Any, Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -155,6 +155,28 @@ async def _make_job(session: AsyncSession, *, status: JobStatus, actor: str = "p
     return job.id
 
 
+async def _raw_model_call(session: AsyncSession, *, kind: str = "persona", **parents: UUID) -> UUID:
+    """A ``model_call`` row written raw, so the table's own CHECK is what judges its parents.
+
+    ``kind`` is written as given, so a test can store a value ``ModelCallKind`` does not define
+    (``model_call.kind`` is ``VARCHAR(12)``: twelve characters at most).
+    """
+    row_id = uuid4()
+    columns = ", ".join(parents)
+    values = ", ".join(f":{name}" for name in parents)
+    separator = ", " if parents else ""
+    await session.execute(
+        text(
+            f"INSERT INTO model_call (id{separator}{columns}, kind, client_kind, prompt_hash, prompt, latency_ms,"
+            f" outcome, attempt, event_ids) VALUES (:id{separator}{values}, :kind, 'stub', 'hash', 'prompt',"
+            " 1.0, 'ok', 1, '[]')"
+        ),
+        {"id": row_id, "kind": kind, **parents},
+    )
+    await session.commit()
+    return row_id
+
+
 async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
     session.expire_all()
     job: InventionJob | None = await session.get(InventionJob, job_id)
@@ -184,6 +206,40 @@ async def generation_jobs_for(session: AsyncSession, world: str) -> list[Generat
         .execution_options(populate_existing=True)
     )
     return list(result.scalars().all())
+
+
+async def insert_raw_generation_job(
+    session: AsyncSession, *, kind: str, world: str, subject: str, status: str = "queued"
+) -> UUID:
+    """A ``generation_job`` row written raw, so its ``kind`` can be one ``GenerationJobKind`` does not define (#597).
+
+    Raw SQL is the only way to store a value the enum cannot encode. Such a row
+    cannot be read back as an entity: ``generation_jobs_for`` (and any entity
+    read) raises ``LookupError`` on it, so seed it in a world no entity read
+    asks about and read it only through ``raw_generation_job_row``.
+    """
+    result = await session.execute(
+        text(
+            "INSERT INTO generation_job (kind, world, subject, status, attempts)"
+            " VALUES (:kind, :world, :subject, :status, 0) RETURNING id"
+        ),
+        {"kind": kind, "world": world, "subject": subject, "status": status},
+    )
+    job_id: UUID = result.scalar_one()
+    await session.commit()
+    return job_id
+
+
+async def raw_generation_job_row(session: AsyncSession, job_id: UUID) -> str:
+    """One ``generation_job`` row as its whole-row text image, never decoded as an entity.
+
+    Comparing the image before and after is how a test proves a row was left
+    untouched: every column is in it, and ``updated_at`` alone has no
+    ``onupdate`` to prove anything.
+    """
+    result = await session.execute(text("SELECT g::text FROM generation_job AS g WHERE g.id = :id"), {"id": job_id})
+    row: str = result.scalar_one()
+    return row
 
 
 def jobs_of_kind(jobs: list[GenerationJob], kind: GenerationJobKind) -> list[GenerationJob]:

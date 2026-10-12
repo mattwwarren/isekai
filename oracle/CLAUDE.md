@@ -47,7 +47,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW (proposed; ARCHITECTURE.md entry pending #538); `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538) — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row; `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section
-- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -97,11 +97,13 @@ rewritten or that was named after the migration, as it already was after a
 backfill.
 
 Adding a `GenerationJobKind` is a rolling-deployment boundary. Drain workers
-that predate the kind before enabling the producer gate; before rolling back,
-check that `generation_job` has no row with
-`kind IN ('floor_name', 'account', 'rotation')`.
-Once such a row exists, rollback to a worker that cannot decode the kind is
-forbidden.
+that predate the kind before enabling the producer gate. Once a row of the new
+kind exists, rollback to a worker that cannot decode the kind is forbidden. A
+worker that boots beside such a row leaves it alone (the redrive restarts only
+the kinds it decodes) and logs `unknown_row_kinds_present` once at ERROR; before
+rolling back, run the rollback check under Management commands, which reads the
+kinds from the enums, not from a list written here. `ModelCallKind` is the same
+boundary.
 
 The account from above (RFC 0010 A4, D-ACCOUNT) is one paragraph per world,
 rewritten after each turn. Under the same live-mode gate (`ORACLE_MODEL_MODE=live`,
@@ -248,6 +250,24 @@ rows and ids of any other shape (including `actor:<instance_id>`) are never
 deleted. A5 (#191), A6 (#193) and RFC 0010 must not regress this rule: a new
 per-actor table or id shape needs its own clause here, and a delete is always
 by positive id-prefix membership plus idleness, never by exclusion.
+
+`uv run python -m isekai_oracle.services.kind_boundary_cli` is the rollback
+check for the `generation_job.kind` and `model_call.kind` columns (#597). It
+reads and prints only: for each table, every kind this build decodes (zero
+counts kept) in enum order, then any stored kind it does not, marked `UNKNOWN to
+this build`, and one verdict line. It exits 0 when every stored kind is one this
+build decodes and 1 when any is not (argparse errors exit 2). The kinds come from
+`GenerationJobKind` and `ModelCallKind` through `services/kind_boundary.py`;
+there is no list to keep in step. Rolling back to build Y that carries the
+command: run Y's image against the database and require exit 0. When Y predates
+the command (the A3 to A5 builds), Y cannot be asked and the check is advisory:
+run the current build's command and require 0 rows for every kind that Y's
+`GenerationJobKind` and `ModelCallKind` (`git show
+<Y>:oracle/isekai_oracle/models/generation_job.py` and `.../model_call.py`) do
+not define. A kind with rows is what a rollback strands: its unfinished jobs are
+never finished by Y, and `model_call` readers on Y raise `LookupError` (the skill
+provenance route answers 500). Every row counts, terminal ones included, because
+Y cannot decode those either.
 
 `uv run python -m isekai_oracle.floors.turn <world>` turns a world's wheel by
 one without a run, and `--reset` returns it to rotation 0 (RFC 0010 D-WHEEL

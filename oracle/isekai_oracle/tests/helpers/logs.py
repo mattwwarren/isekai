@@ -115,3 +115,10 @@ def logged_list(record: logging.LogRecord, field: str) -> list[Any]:
     value = record.__dict__[field]
     assert isinstance(value, list), f"log field {field!r} is {type(value).__name__}, not a list"
     return value
+
+
+def logged_mapping(record: logging.LogRecord, field: str) -> dict[str, Any]:
+    """One dict-valued ``extra`` field off a record, ``logged_list``'s sibling for a mapping."""
+    value = record.__dict__[field]
+    assert isinstance(value, dict), f"log field {field!r} is {type(value).__name__}, not a dict"
+    return value

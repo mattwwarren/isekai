@@ -7,6 +7,7 @@ error responses across the API.
 from __future__ import annotations
 
 import asyncio
+import logging
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -26,6 +27,8 @@ from isekai_oracle.main import (
     validation_exception_handler,
     value_error_exception_handler,
 )
+from isekai_oracle.main import logger as main_logger
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_text
 
 if TYPE_CHECKING:
     pass
@@ -143,38 +146,47 @@ class TestGenericExceptionHandler:
         assert "database" not in body
 
 
+def _boot_doubles() -> tuple[MagicMock, AsyncMock, MagicMock]:
+    """The app, engine and session maker a lifespan boots against, each answering what startup asks.
+
+    ``engine.begin()`` is a proper async context manager for the connectivity
+    check. Startup reloads persisted motif tracker state (issue #33), so the
+    session maker answers every SELECT with an empty result; the row-kind check
+    (#597) iterates that same result and so sees no stored rows.
+    """
+    mock_app = MagicMock()
+    mock_app.state = MagicMock()
+
+    mock_engine = AsyncMock()
+    mock_engine.begin = MagicMock()
+
+    mock_connection = AsyncMock()
+    mock_connection.execute = AsyncMock()
+
+    mock_context = AsyncMock()
+    mock_context.__aenter__ = AsyncMock(return_value=mock_connection)
+    mock_context.__aexit__ = AsyncMock(return_value=None)
+    mock_engine.begin.return_value = mock_context
+    mock_engine.dispose = AsyncMock()
+
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.all.return_value = []
+    mock_session = AsyncMock()
+    mock_session.execute = AsyncMock(return_value=mock_result)
+    mock_session_context = AsyncMock()
+    mock_session_context.__aenter__ = AsyncMock(return_value=mock_session)
+    mock_session_context.__aexit__ = AsyncMock(return_value=None)
+    mock_session_maker = MagicMock(return_value=mock_session_context)
+    return mock_app, mock_engine, mock_session_maker
+
+
 class TestLifespanEvents:
     """Tests for application lifespan startup/shutdown."""
 
     @pytest.mark.asyncio
     async def test_lifespan_startup_validates_config(self) -> None:
         """Should validate configuration on startup."""
-        mock_app = MagicMock()
-        mock_app.state = MagicMock()
-
-        mock_engine = AsyncMock()
-        mock_engine.begin = MagicMock()
-
-        # Create a proper async context manager for begin()
-        mock_connection = AsyncMock()
-        mock_connection.execute = AsyncMock()
-
-        mock_context = AsyncMock()
-        mock_context.__aenter__ = AsyncMock(return_value=mock_connection)
-        mock_context.__aexit__ = AsyncMock(return_value=None)
-        mock_engine.begin.return_value = mock_context
-        mock_engine.dispose = AsyncMock()
-
-        # Startup reloads persisted motif tracker state (issue #33), so the
-        # mocked session maker has to answer one SELECT with an empty result.
-        mock_result = MagicMock()
-        mock_result.scalars.return_value.all.return_value = []
-        mock_session = AsyncMock()
-        mock_session.execute = AsyncMock(return_value=mock_result)
-        mock_session_context = AsyncMock()
-        mock_session_context.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_session_context.__aexit__ = AsyncMock(return_value=None)
-        mock_session_maker = MagicMock(return_value=mock_session_context)
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
 
         with (
             patch("isekai_oracle.main.settings") as mock_settings,
@@ -282,29 +294,7 @@ class TestLifespanEvents:
     @pytest.mark.asyncio
     async def test_lifespan_swallows_a_redrive_failure_and_keeps_booting(self) -> None:
         """One undriveable invention job is a job, not a broken oracle -- boot must not stop for it."""
-        mock_app = MagicMock()
-        mock_app.state = MagicMock()
-
-        mock_engine = AsyncMock()
-        mock_engine.begin = MagicMock()
-
-        mock_connection = AsyncMock()
-        mock_connection.execute = AsyncMock()
-
-        mock_context = AsyncMock()
-        mock_context.__aenter__ = AsyncMock(return_value=mock_connection)
-        mock_context.__aexit__ = AsyncMock(return_value=None)
-        mock_engine.begin.return_value = mock_context
-        mock_engine.dispose = AsyncMock()
-
-        mock_result = MagicMock()
-        mock_result.scalars.return_value.all.return_value = []
-        mock_session = AsyncMock()
-        mock_session.execute = AsyncMock(return_value=mock_result)
-        mock_session_context = AsyncMock()
-        mock_session_context.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_session_context.__aexit__ = AsyncMock(return_value=None)
-        mock_session_maker = MagicMock(return_value=mock_session_context)
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
 
         with (
             patch("isekai_oracle.main.settings") as mock_settings,
@@ -333,29 +323,7 @@ class TestLifespanEvents:
     @pytest.mark.asyncio
     async def test_lifespan_shutdown_swallows_a_drain_timeout_and_still_disposes_the_engine(self) -> None:
         """A drain that outlives the shutdown timeout must not stop the engine from being disposed."""
-        mock_app = MagicMock()
-        mock_app.state = MagicMock()
-
-        mock_engine = AsyncMock()
-        mock_engine.begin = MagicMock()
-
-        mock_connection = AsyncMock()
-        mock_connection.execute = AsyncMock()
-
-        mock_context = AsyncMock()
-        mock_context.__aenter__ = AsyncMock(return_value=mock_connection)
-        mock_context.__aexit__ = AsyncMock(return_value=None)
-        mock_engine.begin.return_value = mock_context
-        mock_engine.dispose = AsyncMock()
-
-        mock_result = MagicMock()
-        mock_result.scalars.return_value.all.return_value = []
-        mock_session = AsyncMock()
-        mock_session.execute = AsyncMock(return_value=mock_result)
-        mock_session_context = AsyncMock()
-        mock_session_context.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_session_context.__aexit__ = AsyncMock(return_value=None)
-        mock_session_maker = MagicMock(return_value=mock_session_context)
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
 
         async def hang_past_the_timeout() -> None:
             await asyncio.sleep(10)
@@ -380,4 +348,82 @@ class TestLifespanEvents:
             async with lifespan(mock_app):
                 pass
 
+            mock_engine.dispose.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_lifespan_continues_when_the_kind_check_outlasts_its_bound(self) -> None:
+        """A row-kind count that never returns is a logged failure, never a boot that waits on it (#597)."""
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
+        redrive = AsyncMock(return_value=0)
+        entered = False
+
+        async def hang_past_the_bound(_session: object) -> dict[str, dict[str, int]]:
+            await asyncio.sleep(10)
+            return {}
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+            patch("isekai_oracle.main.kind_boundary.unknown_kind_counts", hang_past_the_bound),
+            patch("isekai_oracle.main.ROW_KIND_CHECK_TIMEOUT_SECONDS", 0.05),
+            patch("isekai_oracle.main.invention_service.redrive_unfinished", redrive),
+            capture_logs(main_logger, logging.ERROR) as records,
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 5.0
+
+            async with lifespan(mock_app):
+                entered = True
+
+            assert entered
+            redrive.assert_awaited_once()
+            [record] = records
+            assert record.getMessage().startswith("row_kind_check_failed reason=timeout")
+            assert logged_text(record, "reason") == "timeout"
+            mock_engine.dispose.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_lifespan_swallows_a_kind_check_failure_and_keeps_booting(self) -> None:
+        """A row-kind count that raises is a logged failure, and the redrives still run (#597)."""
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
+        redrive = AsyncMock(return_value=0)
+        entered = False
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+            patch(
+                "isekai_oracle.main.kind_boundary.unknown_kind_counts",
+                AsyncMock(side_effect=RuntimeError("db blip")),
+            ),
+            patch("isekai_oracle.main.invention_service.redrive_unfinished", redrive),
+            capture_logs(main_logger, logging.ERROR) as records,
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 5.0
+
+            async with lifespan(mock_app):
+                entered = True
+
+            assert entered
+            redrive.assert_awaited_once()
+            [record] = records
+            assert record.getMessage().startswith("row_kind_check_failed reason=error")
+            assert record.exc_info is not None
             mock_engine.dispose.assert_called_once()

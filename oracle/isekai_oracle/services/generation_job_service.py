@@ -77,7 +77,7 @@ from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.motifs import run_summary
-from isekai_oracle.services import backfill_service, job_runner, link_service
+from isekai_oracle.services import backfill_service, job_runner, kind_boundary, link_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -129,13 +129,22 @@ def schedule_jobs(job_ids: Sequence[UUID]) -> None:
 
 
 async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | None = None) -> int:
-    """Restart every job a previous process left queued or running, returning how many.
+    """Restart every known-kind job a previous process left queued or running, returning how many.
 
     Safe for ``backfill_service.redrive_unfinished``'s reason: the terminal
     write is a compare-and-swap, and a job that finds its text already written
-    finishes ``granted`` without a second call.
+    finishes ``granted`` without a second call. A row of a kind this build does
+    not know (one a newer build added) is left exactly as it is, queued or
+    running, for a worker that can decode it: this build could neither claim
+    nor finish it (``services.kind_boundary``).
     """
-    return await job_runner.redrive_unfinished(session, GenerationJob, _schedule, model_client)
+    return await job_runner.redrive_unfinished(
+        session,
+        GenerationJob,
+        _schedule,
+        model_client,
+        where=kind_boundary.known_kind_clause(kind_boundary.GENERATION_JOB_BOUNDARY),
+    )
 
 
 async def drain_jobs() -> None:
