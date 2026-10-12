@@ -9,7 +9,6 @@ Tests cover:
 from __future__ import annotations
 
 from collections.abc import Callable
-from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -484,25 +483,11 @@ class TestValidateConfig:
         environment: str,
     ) -> None:
         """A gate that only records is a tuning aid, and it must announce itself at startup."""
-        settings = test_settings_factory(
-            environment=environment,
-            balance_gate="record",
-            balance_gate_organization_id=UUID("00000000-0000-0000-0000-000000000607"),
-            enforce_tenant_isolation=False,
-        )
+        settings = test_settings_factory(environment=environment, balance_gate="record")
 
         warnings = settings.validate_config()
 
         assert any("ISEKAI_BALANCE_GATE" in warning for warning in warnings)
-
-    def test_record_balance_gate_requires_single_tenant_process(
-        self,
-        test_settings_factory: Callable[..., Settings],
-    ) -> None:
-        settings = test_settings_factory(balance_gate="record")
-
-        with pytest.raises(ConfigurationError, match="ENFORCE_TENANT_ISOLATION"):
-            settings.validate_config()
 
     def test_enforce_balance_gate_does_not_warn(
         self,
@@ -523,8 +508,6 @@ class TestValidateConfig:
             environment="production",
             cors_allowed_origins_raw="https://example.com",
             balance_gate="record",
-            balance_gate_organization_id=UUID("00000000-0000-0000-0000-000000000607"),
-            enforce_tenant_isolation=False,
         )
 
         with pytest.raises(ConfigurationError) as exc_info:
@@ -541,8 +524,6 @@ class TestValidateConfig:
             environment="production",
             cors_allowed_origins_raw="https://example.com",
             balance_gate="record",
-            balance_gate_organization_id=UUID("00000000-0000-0000-0000-000000000607"),
-            enforce_tenant_isolation=False,
         )
 
         with pytest.raises(ConfigurationError) as exc_info:

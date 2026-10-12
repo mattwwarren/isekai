@@ -1234,7 +1234,6 @@ class TestOfferCandidateStateMachine:
 
 GATE_EVENT = "invention_balance_gate_recorded"
 GATE_EVENT_FIELDS = {"job_id", "actor", "motif_id", "attempts", "balance_code", "balance_delta"}
-BALANCE_GATE_ORGANIZATION_ID = UUID("00000000-0000-0000-0000-000000000607")
 
 
 @pytest.fixture
@@ -1245,8 +1244,6 @@ def record_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     ``enforce`` pin and wins over it.
     """
     monkeypatch.setattr(settings, "balance_gate", "record")
-    monkeypatch.setattr(settings, "balance_gate_organization_id", BALANCE_GATE_ORGANIZATION_ID)
-    monkeypatch.setattr(settings, "enforce_tenant_isolation", False)
 
 
 @pytest.fixture

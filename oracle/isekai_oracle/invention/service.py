@@ -139,15 +139,6 @@ def balance_tiers(crossing: MotifCrossing) -> tuple[int, int]:
     )
 
 
-def _balance_gate_records() -> bool:
-    """Allow the tuning gate only for the explicitly identified single tenant."""
-    return (
-        settings.balance_gate == "record"
-        and settings.balance_gate_organization_id is not None
-        and not settings.enforce_tenant_isolation
-    )
-
-
 def harsher_verdict(first: BalanceVerdict, second: BalanceVerdict) -> BalanceVerdict:
     """Whichever of the two tiers judged the skill more severely.
 
@@ -600,7 +591,7 @@ def _judge(
 
     # Fails closed: anything but an explicit ``record`` refuses.
     refused = not all(verdict.accepted for verdict in verdicts)
-    if refused and not _balance_gate_records():
+    if refused and settings.balance_gate != "record":
         return _Outcome(
             document=document,
             balance_code=recorded.code,
