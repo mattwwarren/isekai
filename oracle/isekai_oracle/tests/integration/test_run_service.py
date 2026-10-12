@@ -168,7 +168,7 @@ class TestBindRun:
         assert row.deepest_floor == 0
         assert row.record == {}
 
-    async def test_a_new_run_for_an_overlapping_body_abandons_the_old_one(
+    async def test_a_new_run_for_an_overlapping_body_records_an_abandoned_candidate_and_leaves_the_old_run_open(
         self,
         session: AsyncSession,
         session_maker: async_sessionmaker[AsyncSession],
@@ -188,10 +188,10 @@ class TestBindRun:
         [abandoned] = logged_named(records, "link_run_abandoned")
         assert (logged_text(abandoned, "run"), logged_text(abandoned, "by_run")) == (RUN_A, RUN_B)
 
-    async def test_three_hellos_union_the_bodies_and_then_abandon(
+    async def test_three_hellos_union_the_bodies_and_then_record_an_abandoned_candidate(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: Callable[[], str]
     ) -> None:
-        """R8: a run first bound by a hello naming no bodies still learns them, and so can still be abandoned."""
+        """R8: a run first bound by a hello naming no bodies still learns them, and so can still draw a candidate."""
         player = actor_factory()
 
         bare = await run_service.bind_run(session, settings.world_id, RUN_A, [])
