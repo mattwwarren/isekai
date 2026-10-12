@@ -321,13 +321,14 @@ async def _seed_vitals(
     await session.commit()
 
 
-async def _seed_actor_progress(
+async def _seed_actor_progress(  # noqa: PLR0913 - test helper pins all progress fields callers need
     session: AsyncSession,
     actor: str,
     updated_at: datetime,
     *,
     last_hp_pct: float | None = None,
     last_target_will_pct: float | None = None,
+    last_seen_floor: int = 0,
 ) -> None:
     """One ``actor_progress`` row with a pinned ``updated_at``, the idle signal the retention command reads."""
     session.add(
@@ -335,6 +336,7 @@ async def _seed_actor_progress(
             actor=actor,
             last_hp_pct=last_hp_pct,
             last_target_will_pct=last_target_will_pct,
+            last_seen_floor=last_seen_floor,
             updated_at=updated_at,
         )
     )
@@ -842,6 +844,13 @@ async def body_rows(session_maker: async_sessionmaker[AsyncSession], actor: str)
     async with session_maker() as fresh:
         result = await fresh.execute(select(Body).where(col(Body.actor) == actor).order_by(col(Body.ordinal)))
         return list(result.scalars().all())
+
+
+async def _held(session_maker: async_sessionmaker[AsyncSession], actor: str) -> dict[str, tuple[float, float]]:
+    """Every committed skill of ``actor`` as ``id -> (proficiency, use_count)``, through a session of its own."""
+    async with session_maker() as observer:
+        result = await observer.execute(select(GrantedSkill).where(col(GrantedSkill.actor) == actor))
+        return {row.id: (row.proficiency, row.use_count) for row in result.scalars().all()}
 
 
 async def slot_purchase_rows(session_maker: async_sessionmaker[AsyncSession], actor: str) -> list[ActivityLog]:

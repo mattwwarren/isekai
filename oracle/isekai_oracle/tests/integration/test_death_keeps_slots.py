@@ -19,15 +19,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-from sqlmodel import col
 
 from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.models.ingested_event import IngestedEvent
-from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.services import body_service, skill_service, stream_service, teaching_service
 from isekai_oracle.services.body_service import BodyState, SlotPurchase
@@ -45,6 +42,7 @@ from isekai_oracle.tests.integration.conftest import (
     FLOOR,
     GrantSkillFactory,
     _capture_statements,
+    _held,
     _seed_vitals,
     _vital,
     body_rows,
@@ -84,13 +82,6 @@ AUDIT_KEYS = {
 }
 
 A, B, C, D, E, F = (f"skill:keep-{name}" for name in "abcdef")
-
-
-async def _held(session_maker: async_sessionmaker[AsyncSession], actor: str) -> dict[str, tuple[float, float]]:
-    """Every committed skill of ``actor`` as ``id -> (proficiency, use_count)``, through a session of its own."""
-    async with session_maker() as observer:
-        result = await observer.execute(select(GrantedSkill).where(col(GrantedSkill.actor) == actor))
-        return {row.id: (row.proficiency, row.use_count) for row in result.scalars().all()}
 
 
 def _ids(actor: str, *skills: str) -> list[str]:

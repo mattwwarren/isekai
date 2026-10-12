@@ -111,9 +111,58 @@ shape is judged by both validators.
 `game/contract/` is the bundled runtime mirror of the payload an exported game
 needs. Keep it synchronized with `scripts/sync-game-contract.sh`; CI diffs it.
 
+## The death-to-refresh pair (#587)
+
+`fixtures/death_to_refresh/` holds two scenarios of one bought slot, from the
+death the game reports to the refresh the oracle answers with:
+`01_buy_refused.json` (the skills not kept are worth less than the price, so
+the oracle refuses with `slot_unaffordable` and `held` stays 2) and
+`02_buy_accepted.json` (they cover it, so `held` rises to 3). The game learns
+which happened only from `held` (RFC 0011 (proposed) A2, #567): it forgets the
+ids named at index `held` or later (`SkillLedger.trim_keep`), which mirrors the
+oracle's own fallback (`decide_keep`'s `named[:slots]`) rather than reading a
+kept set off the wire. The pair pins the two sides together.
+
+Each file is one scenario, and its keys are declared here rather than by a
+schema:
+
+- `_reason` — annotation, stripped by both loaders.
+- `skills` — `{id: proficiency}`, every skill the body holds, in grant order.
+- `body` — `{slots, unlocked, last_seen_floor}`, the body before the death.
+- `death` — the whole `death` link frame the game sends.
+- `refresh` — the whole `refresh` link frame the oracle sends after the ack.
+- `kept` — the ids the oracle kept, in named order. It is the one stated
+  expectation both sides assert; neither recomputes it from `named` and
+  `held`, which would repeat the rule under test.
+
+The pair is evidence pinning today's behavior, not the rule. The rule is RFC
+0011 (proposed) A2 and the `death` paragraph above; `ARCHITECTURE.md` still
+lists slot buying as open.
+
+No matrix judges the directory. It is not a document type and has no schema;
+both matrices walk the document types' `valid` and `invalid` directories only,
+and `scripts/sync-game-contract.sh` does not copy it into `game/contract/`. Each
+side's validators still judge the two embedded frames, in three readers:
+
+- `oracle/isekai_oracle/tests/unit/domain/test_skill_keep_golden.py` —
+  `decide_keep` keeps exactly `kept` and reports exactly the refresh's `held`.
+- `TestGoldenDeathToRefresh` in
+  `oracle/isekai_oracle/tests/integration/test_link_slots.py` — the real link
+  answers the death with exactly the scenario's refresh payload and leaves
+  exactly `kept`, each at its prior proficiency.
+- `game/tests/test_slot_refusal_golden.gd` — delivers the refresh and asserts
+  both what `trim_keep` alone leaves and the settled ledger after
+  `SkillLedger.keep_only`: each is the oracle's `kept`.
+
+Both sides name the two files rather than globbing, and each has a guard test
+that the directory holds exactly those two. A retune of `SLOT_PRICE_*`, a change
+to `decide_keep`'s refusal rule, or a change to `SkillLedger.trim_keep` updates
+this directory in the same change.
+
 ## The CI fixture matrix
 
-Both sides judge every golden fixture and write a verdict matrix. CI's
+Both sides judge every golden fixture under a document-type directory and write
+a verdict matrix. CI's
 `contract` job downloads the two matrices and fails the build if they disagree
 — drift between the two validators is a test failure, not a mystery.
 

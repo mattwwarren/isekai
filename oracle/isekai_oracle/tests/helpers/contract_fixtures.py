@@ -9,12 +9,15 @@ Neither of the other fixture loaders in the tree belongs here --
 ``tests/unit/skills/test_validator.py`` resolves skill and effect documents by a
 different signature, and ``test_fixtures.py``'s sweep already holds the path it
 is iterating. ``payload_of`` narrows a loaded frame's payload for the same
-suites, so none of them keeps a private copy.
+suites, so none of them keeps a private copy. ``death_to_refresh_scenario``
+loads one scenario of the death-to-refresh pair (#587), a flat directory beside
+the document types that no matrix judges (``contract/README.md``).
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 
 from pydantic import JsonValue
 
@@ -23,6 +26,10 @@ from isekai_oracle.contract import validate
 DOWNED_FIXTURE = "23_downed.json"
 PANEL_FIXTURE = "25_panel_struggle.json"
 DEATH_FIXTURE = "30_death_after_downed.json"
+
+DEATH_TO_REFRESH_DIR = validate.FIXTURE_DIR / "death_to_refresh"
+DEATH_TO_REFRESH_SCENARIOS = ("01_buy_refused.json", "02_buy_accepted.json")
+"""The pair by name, not by glob: a missing file is a ``FileNotFoundError``, never a shrunken run."""
 
 
 def doc_fixture(doc_type: str, kind: str, name: str) -> dict[str, JsonValue]:
@@ -49,6 +56,83 @@ def payload_of(document: JsonValue) -> dict[str, JsonValue]:
     payload = document["payload"]
     assert isinstance(payload, dict)
     return payload
+
+
+@dataclass(frozen=True)
+class DeathToRefresh:
+    """One death-to-refresh scenario: what the body held, the death, the refresh, and what the oracle kept.
+
+    ``skills`` maps each held id to its proficiency in grant order. ``kept`` is
+    the scenario's one stated expectation, in named order: neither side
+    recomputes it from ``named`` and ``held``, which would repeat the rule
+    under test.
+    """
+
+    name: str
+    skills: dict[str, float]
+    slots: int
+    unlocked: bool
+    last_seen_floor: int
+    death: dict[str, JsonValue]
+    refresh: dict[str, JsonValue]
+    kept: tuple[str, ...]
+
+    @property
+    def actor(self) -> str:
+        actor = payload_of(self.death)["actor"]
+        assert isinstance(actor, str)
+        return actor
+
+    @property
+    def named(self) -> tuple[str, ...]:
+        """The ids the death frame names, in the order the player named them."""
+        named = payload_of(self.death)["kept_skills"]
+        assert isinstance(named, list)
+        return tuple(str(skill_id) for skill_id in named)
+
+    @property
+    def bought_slot(self) -> bool:
+        return payload_of(self.death).get("bought_slot") is True
+
+    def why(self, what: str) -> str:
+        """An assertion message naming this scenario's file and how to retune it."""
+        return f"{self.name}: {what}; retune: update contract/fixtures/death_to_refresh/"
+
+
+def death_to_refresh_scenario(name: str) -> DeathToRefresh:
+    """One scenario of the death-to-refresh pair by file name, annotations stripped."""
+    document = validate.strip_underscore_keys(json.loads((DEATH_TO_REFRESH_DIR / name).read_text()))
+    assert isinstance(document, dict)
+    skills = document["skills"]
+    body = document["body"]
+    death = document["death"]
+    refresh = document["refresh"]
+    kept = document["kept"]
+    assert isinstance(skills, dict)
+    assert isinstance(body, dict)
+    assert isinstance(death, dict)
+    assert isinstance(refresh, dict)
+    assert isinstance(kept, list)
+    slots = body["slots"]
+    unlocked = body["unlocked"]
+    last_seen_floor = body["last_seen_floor"]
+    assert isinstance(slots, int)
+    assert isinstance(unlocked, bool)
+    assert isinstance(last_seen_floor, int)
+    proficiencies: dict[str, float] = {}
+    for skill_id, proficiency in skills.items():
+        assert isinstance(proficiency, int | float)
+        proficiencies[skill_id] = float(proficiency)
+    return DeathToRefresh(
+        name=name,
+        skills=proficiencies,
+        slots=slots,
+        unlocked=unlocked,
+        last_seen_floor=last_seen_floor,
+        death=death,
+        refresh=refresh,
+        kept=tuple(str(skill_id) for skill_id in kept),
+    )
 
 
 def downed_sequence(option: str) -> list[dict[str, JsonValue]]:
