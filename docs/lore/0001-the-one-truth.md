@@ -302,11 +302,24 @@ word when a screen or a prompt first needs it.
 
 ## Reserved ground: the shared world
 
-Nothing in this section is implemented and nothing in it should be built from
-yet. It is written down because the lore above is already shaped for it, and a
+Apart from the next paragraph, nothing in this section is implemented and
+nothing in it should be built from yet. It is written down because the lore
+above is already shaped for it, and a
 claim left implicit now is a claim that has to be walked back later. Shared world
 between players is out of scope for v0.1.0 (D-SCOPE) and has its own RFC number
 reserved — RFC 0002 — since RFC 0001 was written.
+
+**One part of this ground now exists, and it is not the shared world.** The
+memory of a run travels to the next run on the same stair: the oracle keeps a
+bounded record of each run, the world turns when one ends with every body dead,
+and the next run's floors, rumors and names are told what happened (D-RUN,
+D-WHEEL and D-MEMORY in [ARCHITECTURE.md](../../ARCHITECTURE.md);
+[RFC 0010](../rfcs/0010-the-turn-of-the-wheel.md)). It travels to whoever plays
+next on that stair, and a rumor about the player names what the last run did and
+never who. That is the first thing to travel, and the line below it has not
+moved: what a living descender may hand another, a Rite or a loan stamped with a
+real player's name, is still reserved here and is RFC 0002's. What follows is
+read against that.
 
 **The opening card is already a shared-world sentence.** *We become one to
 vanquish evil* means, today, that you carry your own dead. It will mean, later,
