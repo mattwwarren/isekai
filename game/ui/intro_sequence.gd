@@ -145,7 +145,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(input: InputEvent) -> void:
-	if not is_playing() or not _is_press(input):
+	if not is_playing() or not is_press(input):
 		return
 	advance()
 	get_viewport().set_input_as_handled()
@@ -153,8 +153,9 @@ func _unhandled_input(input: InputEvent) -> void:
 
 ## Any deliberate press moves the card on: a key, a click, or a screen touch.
 ## An auto-repeat echo is not one, or a held key would eat both cards in a
-## frame and the opening would never be seen at all.
-static func _is_press(input: InputEvent) -> bool:
+## frame and the opening would never be seen at all. Public because the account
+## screen (`AccountScreen`) is dismissed by the same "any press".
+static func is_press(input: InputEvent) -> bool:
 	if input is InputEventKey:
 		var key := input as InputEventKey
 		return key.pressed and not key.is_echo()

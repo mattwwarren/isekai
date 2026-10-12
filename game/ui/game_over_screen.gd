@@ -26,6 +26,8 @@ var restart_flush_max_s := RESTART_FLUSH_MAX_S
 var reload_scene := Callable()
 var _reason := ""
 var _floor := 0
+## The floor's name at `open()`, empty for an unnamed floor (RFC 0010 B2).
+var _floor_name := ""
 var _restarting := false
 
 
@@ -38,10 +40,13 @@ func _ready() -> void:
 		viewport.size_changed.connect(_fit_viewport)
 
 
-func open(owner: PlayerActor, reason: String, floor_index: int) -> void:
+## `floor_name` is the floor's name, taken now so a floor rebuilt under the open
+## screen does not rename the one the run ended on.
+func open(owner: PlayerActor, reason: String, floor_index: int, floor_name := "") -> void:
 	player = owner
 	_reason = reason.strip_edges()
 	_floor = floor_index
+	_floor_name = floor_name
 	visible = true
 	_rebuild()
 
@@ -177,11 +182,12 @@ func _rebuild() -> void:
 
 
 func _status_text() -> String:
+	var floor := FloorState.with_name("Floor %d" % _floor, _floor_name)
 	if arena == null:
-		return "Floor %d" % _floor
+		return floor
 	return (
-		"Floor %d   •   Level %d   •   %d rebirth(s)"
-		% [_floor, arena.run_state.level, arena.run_state.rebirths]
+		"%s   •   Level %d   •   %d rebirth(s)"
+		% [floor, arena.run_state.level, arena.run_state.rebirths]
 	)
 
 

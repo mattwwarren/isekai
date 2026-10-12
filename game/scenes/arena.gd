@@ -49,6 +49,7 @@ var _pending_run_events: Dictionary = {}
 @onready var run_level_up: RunLevelUp = $RunLevelUp
 @onready var run_taunt: RunTaunt = $RunTaunt
 @onready var run_bottom: RunBottom = $RunBottom
+@onready var run_account: RunAccount = $RunAccount
 @onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 @onready var conversation_client: ConversationClient = $ConversationClient
 @onready var conversation_flow: ConversationFlow = $ConversationFlow
@@ -77,6 +78,13 @@ static func containing(node: Node) -> Arena:
 static func floor_index_of(node: Node) -> int:
 	var arena := containing(node)
 	return 0 if arena == null else arena.floor_index
+
+
+## The name of the floor a node stands on, or empty outside an `Arena` — the same
+## bare-fixture fallback as `floor_index_of`, for `FloorState.with_name`.
+static func floor_name_of(node: Node) -> String:
+	var arena := containing(node)
+	return "" if arena == null else arena.floor_state.floor_name()
 
 
 ## "Now" on the run clock for a node, or 0 for any node outside an `Arena` —

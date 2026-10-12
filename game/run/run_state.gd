@@ -132,6 +132,9 @@ var taunts_shown: Dictionary = {}
 ## authority and replicated here so a joining peer's screen reads the question
 ## from it. `offline` is the authority's, so no client reads its own flags (D-JOIN).
 var bottom_answers: Dictionary = {}
+## The account screen per body (RFC 0010 B2): `actor_id -> {"state", "rotation"}`, plus
+## `"text"` while open. Written by `RunAccount` on the authority, replicated here (D-JOIN).
+var account_screens: Dictionary = {}
 ## Each body's skill slots (RFC 0011 (proposed) B2): `actor_id -> {held,
 ## unlocked, next_price}`, authority-written from the oracle's refresh and
 ## replicated here; a peer reads only its own body's key (D-BODY). Absent means
@@ -183,6 +186,7 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	downing_counts = {}
 	taunts_shown = {}
 	bottom_answers = {}
+	account_screens = {}
 	body_slots = {}
 	_pending_player_snapshots = {}
 	changed.emit()
@@ -664,6 +668,7 @@ func snapshot() -> Dictionary:
 		"downing_counts": downing_counts.duplicate(true),
 		"taunts_shown": taunts_shown.duplicate(true),
 		"bottom_answers": bottom_answers.duplicate(true),
+		"account_screens": account_screens.duplicate(true),
 		BODY_SLOTS_KEY: body_slots.duplicate(true),
 		"active": active,
 	}
@@ -696,6 +701,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	downing_counts = _adopt_dictionary(state, "downing_counts", downing_counts)
 	taunts_shown = _adopt_dictionary(state, "taunts_shown", taunts_shown)
 	bottom_answers = _adopt_dictionary(state, "bottom_answers", bottom_answers)
+	account_screens = _adopt_dictionary(state, "account_screens", account_screens)
 	body_slots = _adopt_dictionary(state, BODY_SLOTS_KEY, body_slots)
 	active = bool(state.get("active", active))
 	changed.emit()

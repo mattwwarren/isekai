@@ -227,7 +227,7 @@ func _play_frame() -> void:
 	if _was_dead:
 		_was_dead = false
 		_replan_from_current_position()
-	if _handle_level_up() or _handle_event_screen() or _handle_bottom():
+	if _handle_level_up() or _handle_event_screen() or _handle_bottom() or _handle_account():
 		_release_movement()
 		return
 	# Ahead of the `floors_to_clear` block, not inside the clear one below it: a
@@ -729,6 +729,12 @@ func _handle_bottom() -> bool:
 	elif screen.is_open():
 		screen.choose(choice)
 	return true
+
+
+## The account from above (RFC 0010 B2), offered in the hub: dismissed as a player
+## would, last in the chain (`AccountScreen.bot_dismiss`). True while handled.
+func _handle_account() -> bool:
+	return AccountScreen.bot_dismiss(_arena, actor)
 
 
 func _observe_floor_clears() -> void:

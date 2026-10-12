@@ -6,7 +6,8 @@ extends GdUnitTestSuite
 ## suite ends by putting it back; the first two cases pin that the shared helper
 ## does put it back. The `OracleLink` autoload is process-wide too, and a suite
 ## that configures it leaves every later suite's level-up menu waiting on an
-## oracle; the last two pin the reset the same helper delegates to.
+## oracle; the next two pin the reset the same helper delegates to. The last pins
+## that it also forgets the account's process-wide seen-memory (RFC 0010 B2).
 
 
 func after_test() -> void:
@@ -49,3 +50,15 @@ func test_reset_oracle_link_is_a_noop_when_nothing_is_configured() -> void:
 	assert_bool(TestSupport.reset_oracle_link()).is_false()
 
 	assert_bool(OracleLink.is_active()).is_false()
+
+
+## R7: the account's seen-memory is process-wide (a `static var`, by design), so
+## the same seam that resets the link clears it: a suite that leaves a body marked
+## seen cannot hide the screen from the next suite's body of the same id.
+func test_assert_input_flag_clear_forgets_the_account_seen_memory() -> void:
+	RunAccount._seen["player:x"] = 3
+	assert_int(RunAccount.seen_rotation("player:x")).is_equal(3)
+
+	TestSupport.assert_input_flag_clear(self)
+
+	assert_int(RunAccount.seen_rotation("player:x")).is_equal(-1)

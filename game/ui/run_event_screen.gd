@@ -187,10 +187,13 @@ func _status_text() -> String:
 		return _status_override
 	if arena == null:
 		return ""
+	var floor := FloorState.with_name(
+		"Floor %d" % arena.floor_index, arena.floor_state.floor_name()
+	)
 	return (
-		"Floor %d   •   %d build point(s)   •   %d ember(s)"
+		"%s   •   %d build point(s)   •   %d ember(s)"
 		% [
-			arena.floor_index,
+			floor,
 			arena.run_state.upgrade_points,
 			arena.run_state.embers,
 		]

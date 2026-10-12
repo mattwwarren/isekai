@@ -457,6 +457,8 @@ static func assert_input_flag_clear(suite: GdUnitTestSuite) -> void:
 		. is_false()
 	)
 	assert_oracle_link_idle(suite)
+	# R7: the account's seen-memory is process-wide too, and is forgotten here.
+	RunAccount.forget_seen()
 
 
 ## Awaits process frames until engine delta is tracking the wall clock again,
@@ -764,12 +766,15 @@ static func make_taunt(actor_id: String, floor: int, boss_name: String, text: St
 
 
 ## A hello from the oracle, shaped like `01_hello.json` — or, with `taunts`, like
-## `41_hello_with_taunts.json`, the reconnect resend of every taunt still armed.
-## An empty list is the key's absence, which is what the schema means by none.
-static func make_hello_frame(seq: int, taunts: Array = []) -> Dictionary:
+## `41_hello_with_taunts.json`, the reconnect resend of every taunt still armed;
+## with `account`, like `47_hello_with_account.json`. An empty list or dictionary
+## is the key's absence, which is what the schema means by none.
+static func make_hello_frame(seq: int, taunts: Array = [], account: Dictionary = {}) -> Dictionary:
 	var payload := {"world": ORACLE_WORLD, "last_ack": 0}
 	if not taunts.is_empty():
 		payload["taunts"] = taunts
+	if not account.is_empty():
+		payload["account"] = account
 	return {"type": "hello", "seq": seq, "payload": payload}
 
 

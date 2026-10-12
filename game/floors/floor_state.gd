@@ -89,6 +89,16 @@ func floor_name() -> String:
 	return String(floor_doc.get("name", ""))
 
 
+## A floor label with its name, the one formatter for every surface that shows
+## one (RFC 0010 B2): `"<label> — <name>"`, or `label` untouched when the name is
+## empty or blank, so an unnamed floor reads exactly as it always has (rotation
+## zero, a floor the previous run never reached, every offline floor). The label
+## is the caller's, casing and all: the death overlay's `floor 3` stays lowercase.
+static func with_name(label: String, floor_name: String) -> String:
+	var trimmed := floor_name.strip_edges()
+	return label if trimmed.is_empty() else "%s — %s" % [label, trimmed]
+
+
 static func checkpoint_key(floor: int, room_id: String) -> String:
 	return "%d:%s" % [floor, room_id]
 

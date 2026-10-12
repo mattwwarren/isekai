@@ -156,6 +156,7 @@ func _physics_process(_delta: float) -> void:
 		or screens.is_conversation_screen_open()
 		or _is_level_up_screen_open()
 		or screens.is_bottom_screen_open()
+		or screens.is_account_screen_open()
 		or _is_origin_open()
 		or _is_taunt_card_open()
 		or (arena != null and not arena.is_floor_loaded())
@@ -476,6 +477,7 @@ func is_other_modal_open() -> bool:
 		or screens.is_conversation_screen_open()
 		or _is_level_up_screen_open()
 		or screens.is_bottom_screen_open()
+		or screens.is_account_screen_open()
 		or _is_origin_open()
 	):
 		return true
@@ -506,7 +508,7 @@ func _watch_death_beat() -> void:
 		# Freezing the input alone leaves friction to carry whatever the body had
 		# when it fell, which is a corpse coasting for the length of the beat.
 		movement_component.hard_stop()
-		overlay.show_death(_floor_index())
+		overlay.show_death(_floor_index(), Arena.floor_name_of(self))
 		return
 	# GameOverFlow keeps `is_dead` set until the final landing is in place,
 	# including cross-floor loads. That state transition is the respawn signal;
@@ -542,7 +544,7 @@ func _watch_game_over() -> void:
 	if level_up != null:
 		level_up.close()
 	if screen != null:
-		screen.open(self, game_over_reason, _floor_index())
+		screen.open(self, game_over_reason, _floor_index(), Arena.floor_name_of(self))
 
 
 ## The floor the death happened on. `Arena.floor_index_of` is the one place

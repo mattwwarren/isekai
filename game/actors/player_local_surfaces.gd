@@ -48,6 +48,7 @@ func attach_all() -> void:
 	_attach_turn_strip()
 	_attach_downed_panel()
 	_attach_bottom_screen()
+	_attach_account_screen()
 	_attach_conversation_screen()
 	_attach_teach_prompt()
 	_attach_touch_controls()
@@ -317,6 +318,20 @@ func _attach_bottom_screen() -> void:
 	layer.name = "BottomLayer"
 	var screen := BottomScreen.new()
 	screen.name = "BottomScreen"
+	screen.arena = Arena.containing(_player)
+	screen.player = _player
+	layer.add_child(screen)
+	_player.add_child(layer)
+
+
+## The account from above (RFC 0010 B2), on its own CanvasLayer for the same
+## reason. It waits out every other modal, so attach order only has to keep it
+## under the taunt card and game over, which attach later.
+func _attach_account_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "AccountLayer"
+	var screen := AccountScreen.new()
+	screen.name = "AccountScreen"
 	screen.arena = Arena.containing(_player)
 	screen.player = _player
 	layer.add_child(screen)

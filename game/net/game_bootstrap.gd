@@ -284,6 +284,23 @@ static func bottom_auto_answers(parsed: Dictionary, suppressed: bool) -> bool:
 	return suppressed or bool(parsed.get("skip_intro", false))
 
 
+## Whether this process marks the account from above (RFC 0010 B2) seen for its
+## own bodies rather than showing them the screen: a tool main's scripted capture
+## (`suppressed`), `--skip-intro`, and every bot except the two that answer the
+## screen as a player would (`FullRunBot`, as `full-run` and `strongarm`). The
+## default for a bot is inverted on purpose: a new bot is auto-dismissed, so it
+## never stalls on the modal in the hub, and opts in by name to be shown it. Such
+## a launch also holds nothing at boot (R5). Pure, and with no mode term, for
+## `bottom_auto_answers`' reasons.
+static func account_auto_dismissed(parsed: Dictionary, suppressed: bool) -> bool:
+	var bot := String(parsed.get("bot", ""))
+	return (
+		suppressed
+		or bool(parsed.get("skip_intro", false))
+		or (not bot.is_empty() and bot not in [FULL_RUN_BOT, STRONGARM_BOT])
+	)
+
+
 ## Where this launch keeps the offline record, or empty for a launch that
 ## remembers nothing (D-MEMORY, proposed). Never with an oracle, which keeps the
 ## record itself, and never on a remote client, whose floors are the host's. An
@@ -355,6 +372,7 @@ func _ready() -> void:
 	# Before the remote client's early return: its own bodies' cards are its own.
 	arena.run_taunt.card_suppressed = taunt_card_suppressed(parsed, suppress_intro)
 	arena.run_bottom.auto_answer = bottom_auto_answers(parsed, suppress_intro)
+	arena.run_account.auto_dismiss = account_auto_dismissed(parsed, suppress_intro)
 	arena.floor_index = maxi(0, int(parsed["floor"]))
 	arena.floor_loader.configure(
 		parsed["oracle"], parsed["world"], parsed["oracle_token"], arena.run_state.run_seed
@@ -382,6 +400,12 @@ func _ready() -> void:
 	# run now that the link has an epoch. Reordering is not possible, since
 	# `floor_loader.configure` reads the run's seed. Never on a remote client.
 	arena.run_state.run_id = OracleLink.name_run(arena.run_state.run_seed)
+	# Offline, the account from above is the shipped paragraph (RFC 0010 B2); a
+	# connected launch holds whatever its hello brings. A launch that auto-dismisses
+	# has nobody to show it to and holds nothing (R5), so a capture's own ask is the
+	# first offer. Never on a remote client: the offer is the authority's.
+	if not OracleLink.is_active() and not arena.run_account.auto_dismiss:
+		arena.run_account.hold_shipped()
 	# After the link, and never on a remote client (the early return above): the
 	# bot's whole purpose is to make events the authority emits and sends up.
 	if parsed["bot"] != "":

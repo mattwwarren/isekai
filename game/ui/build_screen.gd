@@ -32,13 +32,16 @@ func toggle() -> void:
 func refresh() -> void:
 	if _content == null or arena == null or player == null:
 		return
+	var floor := FloorState.with_name(
+		"Floor %d" % arena.floor_index, arena.floor_state.floor_name()
+	)
 	var lines := [
 		"BUILD",
 		"",
 		(
-			"Floor %d   •   Level %d   •   %d/%d XP   •   %d point(s)   •   %d ember(s)"
+			"%s   •   Level %d   •   %d/%d XP   •   %d point(s)   •   %d ember(s)"
 			% [
-				arena.floor_index,
+				floor,
 				arena.run_state.level,
 				arena.run_state.experience,
 				arena.run_level_up.xp_to_next_level(),
