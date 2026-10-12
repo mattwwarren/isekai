@@ -9,6 +9,7 @@ Tests cover:
 from __future__ import annotations
 
 from collections.abc import Callable
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -486,6 +487,7 @@ class TestValidateConfig:
         settings = test_settings_factory(
             environment=environment,
             balance_gate="record",
+            balance_gate_organization_id=UUID("00000000-0000-0000-0000-000000000607"),
             enforce_tenant_isolation=False,
         )
 
@@ -521,6 +523,7 @@ class TestValidateConfig:
             environment="production",
             cors_allowed_origins_raw="https://example.com",
             balance_gate="record",
+            balance_gate_organization_id=UUID("00000000-0000-0000-0000-000000000607"),
             enforce_tenant_isolation=False,
         )
 
@@ -538,6 +541,7 @@ class TestValidateConfig:
             environment="production",
             cors_allowed_origins_raw="https://example.com",
             balance_gate="record",
+            balance_gate_organization_id=UUID("00000000-0000-0000-0000-000000000607"),
             enforce_tenant_isolation=False,
         )
 

@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field, PrivateAttr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from isekai_oracle.core.storage import StorageProvider
 
-BALANCE_GATE_ENV_VAR = "ISEKAI_BALANCE_GATE"
+BALANCE_GATE_ENV_VAR: Literal["ISEKAI_BALANCE_GATE"] = "ISEKAI_BALANCE_GATE"
+BALANCE_GATE_ORGANIZATION_ENV_VAR: Literal["ISEKAI_BALANCE_GATE_ORGANIZATION_ID"] = (
+    "ISEKAI_BALANCE_GATE_ORGANIZATION_ID"
+)
 
 
 class ConfigurationError(ValueError):
@@ -101,6 +105,14 @@ class Settings(BaseSettings):
             "Whether a balance verdict refuses a skill. 'enforce' rejects a dominant or harmful skill; "
             "'record' still runs the check and keeps its verdict on the job row but grants the skill anyway. "
             "For tuning on a disposable database only; startup warns, and production refuses to start"
+        ),
+    )
+    balance_gate_organization_id: UUID | None = Field(
+        default=None,
+        alias=BALANCE_GATE_ORGANIZATION_ENV_VAR,
+        description=(
+            "Explicit organization identity for the single-tenant process allowed to use balance_gate=record; "
+            "record is refused without it"
         ),
     )
     oracle_model_temperature: float = Field(default=0.7, ge=0, alias="ORACLE_MODEL_TEMPERATURE")
@@ -404,6 +416,8 @@ class Settings(BaseSettings):
         Production's own refusal is escalated separately, in
         ``_validate_production_config``.
         """
+        if self.balance_gate == "record" and self.balance_gate_organization_id is None:
+            errors.append("record balance gate requires an explicit single-tenant organization identity")
         if self.balance_gate == "record" and self.enforce_tenant_isolation:
             errors.append("record balance gate requires ENFORCE_TENANT_ISOLATION=false for a single-tenant process")
         if self.balance_gate != "enforce" and self.environment != "production" and not self.enforce_tenant_isolation:
