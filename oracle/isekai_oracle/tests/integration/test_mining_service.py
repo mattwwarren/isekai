@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -95,12 +95,11 @@ def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def configured_engine() -> Iterator[MotifEngine]:
+def configured_engine() -> MotifEngine:
     """``add_mined_motif`` reaches the process-lifetime engine; a suite needs its own."""
     engine = MotifEngine(load_shipped_motifs())
     link_service.configure(engine)
-    yield engine
-    link_service.reset()
+    return engine
 
 
 async def _reload(session: AsyncSession, job_id: UUID) -> MiningJob:
