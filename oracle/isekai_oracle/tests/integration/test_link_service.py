@@ -12,7 +12,7 @@ Integration rather than unit because every step of that sequence is a write:
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -196,14 +196,6 @@ def _crossing_run(actor: str) -> list[Event]:
         make_event(actor=actor, verb=Verb.INTIMIDATE, t_ticks=index * STEP_MS, ctx=make_ctx(enemies_in_range=3))
         for index in range(HITS_TO_CROSS)
     ]
-
-
-@pytest.fixture(autouse=True)
-def fresh_link_state() -> Generator[None]:
-    """The delivery cache is process-lifetime state; a test must not inherit another's."""
-    link_service.reset()
-    yield
-    link_service.reset()
 
 
 @pytest.fixture

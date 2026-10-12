@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from uuid import UUID, uuid4
 
 import pytest
@@ -46,14 +46,6 @@ from isekai_oracle.tests.integration.conftest import (
 TAUNT_FLOOR = 5
 BRAVEST_NAME = "Hesk"
 LINE = f"{BRAVEST_NAME} knelt to you. I will not."
-
-
-@pytest.fixture(autouse=True)
-def quiet_refresh_state() -> Iterator[None]:
-    """``mark_actor_taunt_due`` writes process-lifetime state; a suite needs a clean one."""
-    link_service.reset()
-    yield
-    link_service.reset()
 
 
 @pytest.fixture

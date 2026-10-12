@@ -40,7 +40,7 @@ from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.run import Run, RunTransition
 from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.models.world_record import WorldRecord
-from isekai_oracle.services import link_service, run_service, taunt_service, teaching_service
+from isekai_oracle.services import run_service, taunt_service, teaching_service
 from isekai_oracle.tests.helpers.db_barriers import StatementGate
 from isekai_oracle.tests.helpers.invention import StubClient, generation_jobs_of_kind
 from isekai_oracle.tests.helpers.logs import (
@@ -444,10 +444,7 @@ class TestNothingButTheFloorRouteWaits:
 
         bravest = await teaching_service._bravest(session, world, BRAVEST_FLOOR, BRAVEST_EVENT_ID)
         job_id = await taunt_service.schedule_taunt_for_death(session, world, death(BRAVEST_ACTOR, BRAVEST_FLOOR))
-        try:
-            await taunt_service.drain_jobs()
-        finally:
-            link_service.reset()
+        await taunt_service.drain_jobs()
 
         assert bravest is not None
         assert bravest.name == "Hesk"

@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from uuid import UUID, uuid4
 
 import pytest
@@ -49,14 +49,6 @@ from isekai_oracle.tests.integration.conftest import (
 )
 
 WORLD = "backfill-world"
-
-
-@pytest.fixture(autouse=True)
-def quiet_refresh_state() -> Iterator[None]:
-    """``mark_refresh_due`` writes process-lifetime state; a suite needs a clean one."""
-    link_service.reset()
-    yield
-    link_service.reset()
 
 
 async def _floor_with_personas(session: AsyncSession, world: str) -> Floor:

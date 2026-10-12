@@ -49,11 +49,6 @@ def accept_every_skill(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(ACCEPTED, 0.01))
 
 
-@pytest.fixture(autouse=True)
-def clean_link_state() -> None:
-    link_service.reset()
-
-
 @pytest.fixture
 def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
     """Collapse the collection deadline so a test does not wait fifteen seconds."""
