@@ -33,6 +33,7 @@ from isekai_oracle.core.http_client import http_client
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.invention.messages import prompt_messages, prompt_response_format
 from isekai_oracle.invention.prompt import MOTIF_SECTION_HEADING
+from isekai_oracle.invention.schema import rotation_output_schema
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "invention"
 HASH_LENGTH = 16
@@ -115,6 +116,26 @@ PERSONA_MODEL_OPTIONS: dict[str, object] = {
     },
 }
 """A generated persona's live line (RFC 0010 S3): ``TAUNT_MODEL_OPTIONS``'s shape under its own schema name."""
+
+
+def rotation_model_options(max_moves: int) -> dict[str, object]:
+    """The rotation grammar's request options (RFC 0010 A5): the non-thinking profile and the derived schema.
+
+    A function rather than a constant like its siblings: the budget is
+    ``floors.rotation_moves.MOVE_BUDGET``, and this package imports nothing
+    from ``floors/`` (importing it would load ``floors.service`` with this
+    module). The schema is request-side only, outside the prompt hash as the
+    other kinds' are, and narrows what the model may return; the validator
+    still judges every reply.
+    """
+    return {
+        **NON_THINKING_MODEL_OPTIONS,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "rotation_moves", "strict": True, "schema": rotation_output_schema(max_moves)},
+        },
+    }
+
 
 _SECTION_START = f"## {MOTIF_SECTION_HEADING}\n"
 _SECTION_END = "\n## "

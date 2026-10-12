@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import jsonschema
 import pytest
 
+from isekai_oracle.contract import validate
 from isekai_oracle.contract.skill import Provenance
+from isekai_oracle.floors.rotation_moves import MOVE_BUDGET
 from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import effect_grammar_excerpt
-from isekai_oracle.invention.schema import skill_output_schema
-from isekai_oracle.skills.validator import validate
+from isekai_oracle.invention.schema import rotation_output_schema, skill_output_schema
+from isekai_oracle.skills.validator import validate as validate_skill
+from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 
 SIMPLE = {"target": "verb.strike.power", "op": "mul", "value": 1.05, "when": None, "duration": "instant"}
 
@@ -34,7 +38,7 @@ def test_each_effect_form_has_a_valid_concrete_example(effect: dict[str, Any]) -
     document = parse_skill_document(
         json.dumps(draft), provenance=Provenance(motif_id="test", event_ids=["test:1"], prompt_hash="test")
     )
-    result = validate(document, difficulty_tier=1, lineage_depth=0)
+    result = validate_skill(document, difficulty_tier=1, lineage_depth=0)
     assert result.accepted is not None, result.errors
 
 
@@ -109,3 +113,38 @@ def test_schema_cannot_be_mutated_for_future_requests() -> None:
 def test_conditions_match_runtime_operand_types(condition: dict[str, Any], valid: bool) -> None:
     validator = jsonschema.Draft202012Validator(skill_output_schema())
     assert validator.is_valid(_draft(SIMPLE | {"when": condition})) is valid
+
+
+class TestTheRotationRequestSchema:
+    """RFC 0010 A5: the request schema derived from the contract's ``Rotation``. It narrows; it replaces no check."""
+
+    @pytest.mark.parametrize("path", validate.iter_fixtures("rotation", "valid"), ids=lambda path: path.name)
+    def test_every_valid_fixture_is_accepted(self, path: Path) -> None:
+        validator = jsonschema.Draft202012Validator(rotation_output_schema(MOVE_BUDGET))
+
+        validator.validate(doc_fixture("rotation", "valid", path.name))
+
+    @pytest.mark.parametrize("path", validate.iter_fixtures("rotation", "invalid"), ids=lambda path: path.name)
+    def test_every_invalid_fixture_is_rejected(self, path: Path) -> None:
+        validator = jsonschema.Draft202012Validator(rotation_output_schema(MOVE_BUDGET))
+
+        assert not validator.is_valid(doc_fixture("rotation", "invalid", path.name))
+
+    def test_it_has_no_one_of_and_no_discriminator(self) -> None:
+        encoded = json.dumps(rotation_output_schema(MOVE_BUDGET))
+
+        assert "oneOf" not in encoded
+        assert "discriminator" not in encoded
+
+    def test_the_list_is_bounded_by_the_budget(self) -> None:
+        schema = rotation_output_schema(MOVE_BUDGET)
+        move = {"op": "roster_mix", "floor": 3, "shift": 0.1}
+
+        assert schema["properties"]["moves"]["maxItems"] == MOVE_BUDGET
+        assert not jsonschema.Draft202012Validator(schema).is_valid({"moves": [move] * (MOVE_BUDGET + 1)})
+
+    def test_it_cannot_be_mutated_for_future_requests(self) -> None:
+        schema = rotation_output_schema(MOVE_BUDGET)
+        schema["properties"].clear()
+
+        assert set(rotation_output_schema(MOVE_BUDGET)["properties"]) == {"moves"}

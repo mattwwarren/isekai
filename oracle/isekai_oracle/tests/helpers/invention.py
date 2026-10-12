@@ -257,6 +257,8 @@ SYSTEM_MARKER = "=== system ===\n"
 USER_MARKER = "\n=== user ===\n"
 FORMAT_SENTENCE_START = 'Return exactly one JSON object with one key, "text"'
 """How a one-key ``text`` prompt's format sentence opens: the persona, replacement, taunt and floor-name prompts'."""
+ROTATION_FORMAT_SENTENCE_START = 'Return exactly one JSON object with one key, "moves"'
+"""How the rotation prompt's format sentence opens (RFC 0010 A5): one key, ``moves``, not ``text``."""
 
 
 def read_prompt_snapshot(path: Path) -> tuple[str, str]:
